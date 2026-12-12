@@ -471,7 +471,10 @@ public struct ChatView: View {
         let models = rows.map { model(of: $0, placed: placed[$0.id] ?? ChatRow.lone, answered: answered) }
         let hidesOlder = window.hidesRows(of: allRows.count)
         return Group {
-            if A11yExp.has("plain") {
+            if A11yExp.has("probehosting") || A11yExp.has("probelabel") {
+                A11yProbeList(texts: models.map { $0.text ?? $0.row.id }, hosting: A11yExp.has("probehosting"))
+                    .padding(.top, headerHeight + DesignTokens.Chat.puckContentGap)
+            } else if A11yExp.has("plain") {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(models, id: \.row.id) { model in

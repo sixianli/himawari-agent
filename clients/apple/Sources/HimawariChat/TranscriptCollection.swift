@@ -74,6 +74,49 @@ final class RisingLayout: UICollectionViewCompositionalLayout {
     }
 }
 
+struct A11yProbeList: UIViewRepresentable {
+    let texts: [String]
+    let hosting: Bool
+
+    func makeCoordinator() -> Probe { Probe(texts: texts, hosting: hosting) }
+
+    func makeUIView(context: Context) -> UICollectionView {
+        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(80))
+        let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
+        let view = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout(section: NSCollectionLayoutSection(group: group)))
+        view.backgroundColor = .clear
+        view.dataSource = context.coordinator
+        view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "c")
+        return view
+    }
+
+    func updateUIView(_ view: UICollectionView, context: Context) {}
+
+    final class Probe: NSObject, UICollectionViewDataSource {
+        let texts: [String]
+        let hosting: Bool
+        init(texts: [String], hosting: Bool) {
+            self.texts = texts
+            self.hosting = hosting
+        }
+
+        func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { texts.count }
+
+        func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+            let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "c", for: indexPath)
+            let text = texts[indexPath.item]
+            if hosting {
+                cell.contentConfiguration = UIHostingConfiguration { Text(text).font(.body) }
+            } else {
+                var content = UIListContentConfiguration.cell()
+                content.text = text
+                cell.contentConfiguration = content
+            }
+            return cell
+        }
+    }
+}
+
 @MainActor
 final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     static let screen = "chat"
