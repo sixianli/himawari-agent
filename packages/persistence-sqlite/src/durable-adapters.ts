@@ -1487,6 +1487,8 @@ export class SqliteDurableAdapters {
       settleExtraction: (input) => this.context.write("perception.settleExtraction", input),
       recordCommandUtterance: (input) =>
         this.context.write("perception.recordCommandUtterance", input),
+      recordUse: (input) => this.context.write("perception.recordUse", input),
+      listUses: (input) => this.context.read("perception.listUses", input),
     });
   }
 

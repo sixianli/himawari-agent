@@ -2005,9 +2005,10 @@ export async function startTenantRuntime(
         onReadFailed: (failure) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
       });
+      const perceptionStore = repository.perception();
       const perceptionTools = new ProductionPerceptionTools({
         scope: perceptionScope,
-        store: repository.perception(),
+        store: perceptionStore,
         devices: repository.pairedDevices().listDevices,
         ...deviceActions.tools,
         readText: async (contentRef) => {
@@ -2020,6 +2021,12 @@ export async function startTenantRuntime(
         configuration: () =>
           configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS,
         now: () => clock.now(),
+        recordUse: (use) =>
+          perceptionStore.recordUse({
+            ...perceptionScope,
+            ...use,
+            usedAtMs: Date.parse(clock.now()),
+          }),
         ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
       });
       const runSources = repository.runExecutionSource(

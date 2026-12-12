@@ -494,6 +494,10 @@ public struct ChatView: View {
             olderSteps = 0
             showsWholeHistory = false
         }
+        .onChange(of: store.revealRequest) { _, request in
+            guard let request, request.threadId == threadId else { return }
+            jumpInCollection(to: request.messageId, shown: Array(transcriptWindow.shown(chatRows)))
+        }
     }
 
     private var whyJump: ((String) -> Void)? {

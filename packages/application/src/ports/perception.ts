@@ -310,6 +310,7 @@ export interface HealthOverview {
   readonly shownDays: number;
   readonly latestDay: string | null;
   readonly sleepMissingDays: number | null;
+  readonly uses: readonly PerceptionUse[];
 }
 
 export function perceptionTypesOfSense(sense: PerceptionSense): readonly PerceptionRecordType[] {
@@ -450,6 +451,7 @@ export interface PerceptionConfiguration {
   readonly healthBackfillDays: number;
   readonly healthSettleHours: number;
   readonly healthShownDays: number;
+  readonly healthShownUses: number;
   readonly healthSleepMissingDays: number;
 }
 
@@ -488,6 +490,7 @@ export const PERCEPTION_CONFIGURATION_DEFAULTS: PerceptionConfiguration = Object
   healthBackfillDays: 30,
   healthSettleHours: 6,
   healthShownDays: 30,
+  healthShownUses: 20,
   healthSleepMissingDays: 2,
 });
 
@@ -528,6 +531,7 @@ export const PERCEPTION_CONFIGURATION_RANGES: Readonly<
   healthBackfillDays: [1, 366],
   healthSettleHours: [0, 48],
   healthShownDays: [1, 366],
+  healthShownUses: [1, 200],
   healthSleepMissingDays: [1, 366],
 });
 
@@ -765,6 +769,14 @@ export interface PerceptionExtractionState {
   readonly updatedAt: string;
 }
 
+export interface PerceptionUse {
+  readonly runId: string;
+  readonly threadId: string;
+  readonly usedAtMs: number;
+  readonly messageId: string | null;
+  readonly contentRef: string | null;
+}
+
 export interface PerceptionStorePort {
   listRecordsBetween(
     input: PerceptionScope & {
@@ -811,6 +823,21 @@ export interface PerceptionStorePort {
   recordCommandUtterance(
     input: PerceptionScope & { readonly utteranceId: string; readonly now: string },
   ): Promise<void>;
+  recordUse(
+    input: PerceptionScope & {
+      readonly runId: string;
+      readonly toolCallId: string;
+      readonly senses: readonly PerceptionSense[];
+      readonly usedAtMs: number;
+    },
+  ): Promise<void>;
+  listUses(
+    input: PerceptionScope & {
+      readonly sense: PerceptionSense;
+      readonly sinceMs: number;
+      readonly limit: number;
+    },
+  ): Promise<readonly PerceptionUse[]>;
   commandUtterances(
     input: PerceptionScope & { readonly utteranceIds: readonly string[] },
   ): Promise<readonly string[]>;
