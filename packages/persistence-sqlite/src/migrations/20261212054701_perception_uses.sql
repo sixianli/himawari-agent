@@ -10,3 +10,4 @@ CREATE TABLE perception_uses (
 
 CREATE INDEX perception_uses_sense_time
   ON perception_uses(owner_id, agent_id, sense, used_at_ms);
+CREATE INDEX perception_uses_run ON perception_uses(run_id);
