@@ -142,6 +142,7 @@ export type ModelInvocationEvent =
       readonly retryable: boolean;
       readonly latencyMs: number;
       readonly occurredAt: string;
+      readonly rejection?: { readonly httpStatus: number | null };
     };
 
 export interface ModelPort {
@@ -243,7 +244,7 @@ export type RuntimeEvent =
       readonly type: "runtime.provider_observation";
       readonly runId: RunId;
       readonly phase: "request" | "response";
-      readonly payloadRef: PayloadRef;
+      readonly status?: number;
       readonly occurredAt: string;
     }
   | {
@@ -287,12 +288,7 @@ export interface AgentRuntimePort {
 
 export interface RuntimeProjectionCapture {
   readonly runId: RunId;
-  readonly kind:
-    | "message"
-    | "tool_intent"
-    | "tool_result"
-    | "provider_request"
-    | "provider_response";
+  readonly kind: "message" | "tool_intent" | "tool_result";
   readonly value: unknown;
   readonly dataClassification: DataClassification;
   readonly sensitiveLiterals?: readonly string[];

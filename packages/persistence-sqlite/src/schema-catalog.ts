@@ -335,6 +335,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with governed Run deletion and retain no provider Payload",
   ),
   entry(
+    "model_invocation_rejections",
+    "ModelInvocationIdentityPort",
+    "one model call the provider refused before answering, so it cost nothing: HTTP status and time only",
+    "metadata_only",
+    "cascade with its model invocation identity",
+  ),
+  entry(
     "approval_requests",
     "AuthorizationStorePort",
     "pending to terminal",

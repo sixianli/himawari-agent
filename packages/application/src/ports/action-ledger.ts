@@ -32,7 +32,7 @@ export const ACTION_WITHDRAWN_ERROR_CODE = "OWNER_WITHDREW";
 export const ACTION_UNDO_CHANGED_ERROR_CODE = "UNDO_TARGET_CHANGED";
 export const ACTION_UNDO_GONE_ERROR_CODE = "UNDO_TARGET_GONE";
 export const ACTION_UNDO_FAILED_ERROR_CODE = "UNDO_FAILED";
-export type ActionUndoResult = "undone" | "changed" | "gone";
+export type ActionUndoResult = "undone" | "changed" | "gone" | "pending";
 
 export const ACTION_LEDGER_LOCALES = Object.freeze(["zh", "en", "ja"] as const);
 export type ActionLedgerLocale = (typeof ACTION_LEDGER_LOCALES)[number];

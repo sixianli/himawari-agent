@@ -996,6 +996,7 @@ it("propagates Run cancellation and remaining deadline to embedding and retains 
     markStarted: vi.fn(async () => {}),
     releaseReserved: vi.fn(async () => {}),
     settle: vi.fn(async () => {}),
+    settleRejected: vi.fn(async () => {}),
     markUnknown: vi.fn(async () => {}),
   };
   const send = vi.fn(async (options?: { timeoutMs?: number; signal?: AbortSignal }) => {
@@ -1089,6 +1090,7 @@ it("[P3-2] a memory tool search whose Run lost its execution lease while embeddi
       if (!leaseHeld) throw leaseError();
     }),
     settle: vi.fn(async () => {}),
+    settleRejected: vi.fn(async () => {}),
     markUnknown: vi.fn(async () => {}),
   };
   const memory = createProductionRunMemory({
@@ -1181,6 +1183,7 @@ it("drops the automatic memory lookup for the turn when its embedding takes over
         markStarted: vi.fn(async () => {}),
         releaseReserved: vi.fn(async () => {}),
         settle: vi.fn(async () => {}),
+        settleRejected: vi.fn(async () => {}),
         markUnknown: vi.fn(async () => {}),
       };
       permits.push(permit);
@@ -1275,6 +1278,7 @@ it("gives a slow recall-tool embedding three seconds, then asks once more under 
         markStarted: vi.fn(async () => {}),
         releaseReserved: vi.fn(async () => {}),
         settle: vi.fn(async () => {}),
+        settleRejected: vi.fn(async () => {}),
         markUnknown: vi.fn(async () => {}),
       };
       permits.push(permit);
@@ -1529,6 +1533,7 @@ it.each([
       markStarted: vi.fn(async () => {}),
       releaseReserved: vi.fn(async () => {}),
       settle: vi.fn(async () => {}),
+      settleRejected: vi.fn(async () => {}),
       markUnknown: vi.fn(async () => {}),
     };
     const begin = vi.fn(async () => ({ disposition: "fresh", permit }));
@@ -1644,6 +1649,7 @@ it.each([
       markStarted: vi.fn(async () => {}),
       releaseReserved: vi.fn(async () => {}),
       settle: vi.fn(async () => {}),
+      settleRejected: vi.fn(async () => {}),
       markUnknown: vi.fn(async () => {}),
     };
     const begin = vi.fn(async () => ({ disposition: "fresh", permit }));
@@ -1753,6 +1759,7 @@ it("retries an auxiliary text call once when the model answers with a tool call 
     markStarted: vi.fn(async () => {}),
     releaseReserved: vi.fn(async () => {}),
     settle: vi.fn(async () => {}),
+    settleRejected: vi.fn(async () => {}),
     markUnknown: vi.fn(async () => {}),
   };
   const begin = vi.fn(async () => ({ disposition: "fresh", permit }));
@@ -1931,6 +1938,7 @@ function embeddingAccountingFixture(mode: "query" | "projection", response: unkn
     markStarted: vi.fn(async () => undefined),
     releaseReserved: vi.fn(async () => undefined),
     settle: vi.fn(async () => undefined),
+    settleRejected: vi.fn(async () => {}),
     markUnknown: vi.fn(async () => undefined),
   };
   const budget = {
@@ -1938,6 +1946,7 @@ function embeddingAccountingFixture(mode: "query" | "projection", response: unkn
     markStarted: vi.fn(async () => undefined),
     releaseReserved: vi.fn(async () => undefined),
     settle: vi.fn(async () => undefined),
+    settleRejected: vi.fn(async () => {}),
     markUnknown: vi.fn(async () => undefined),
   };
   const send = vi.fn(async () => response as EmbeddingResponse);
@@ -2366,6 +2375,7 @@ it("[SI-2] files what an action review masked under its run's conversation, even
           markStarted: async () => undefined,
           releaseReserved: async () => undefined,
           settle: async () => undefined,
+          settleRejected: async () => undefined,
           markUnknown: async () => undefined,
         },
       }),

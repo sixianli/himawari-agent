@@ -12,6 +12,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_REASON_REPORT_MISSING,
   TOOL_RESULT_DEVICE_ACTION_REASON_TARGET_UNKNOWN,
 } from "@himawari-agent/prompt-catalog";
+import type { ActionUndoResult } from "../ports/action-ledger.js";
 import type { ActionKind, ActionRiskLevel, GovernedActionIntent } from "../ports/authorization.js";
 import type { DataClassification } from "../ports/common.js";
 import type { DecisionLedgerPort } from "../ports/decision-ledger.js";
@@ -476,6 +477,7 @@ export class DeviceActionService {
       risk,
       target,
       reversible: registration.reversible,
+      undoable: registration.undo !== undefined,
       ownerPresence,
       title: registration.title,
       detail,
@@ -950,6 +952,28 @@ export class DeviceActionService {
       action: plan.action,
       arguments: plan.arguments,
     });
+  }
+
+  async undoInvocation(input: {
+    readonly runId: string;
+    readonly toolCallId: string;
+  }): Promise<ActionUndoResult> {
+    const { scope, store } = this.#options;
+    const record = await store.readInvocation({ ...scope, ...input });
+    if (!record) return "gone";
+    const state = await this.#undoState(record);
+    if (state === "done") return "undone";
+    if (state === "pending") return "pending";
+    if (state === "failed") throw new Error("DEVICE_ACTION_UNDO_FAILED");
+    if (state === "none") return "gone";
+    const device = (await this.#options.devices(scope)).find(({ id }) => id === record.deviceId);
+    if (!device) return "gone";
+    const outcome = await this.undo({ device, actionId: record.id, ownerPresent: true });
+    if (outcome.kind !== "recorded") return "gone";
+    if (outcome.state === "succeeded") return "undone";
+    if (outcome.state === "failed" || outcome.state === "rejected" || outcome.state === "expired")
+      throw new Error("DEVICE_ACTION_UNDO_FAILED");
+    return "pending";
   }
 
   async views(input: {

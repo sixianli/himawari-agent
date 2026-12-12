@@ -435,6 +435,7 @@ function countingAdmission(
             assertActive: async () => undefined,
             markStarted: async () => undefined,
             releaseReserved: async () => undefined,
+            settleRejected: async () => undefined,
             markUnknown: async () => undefined,
             settle: async (settled: ModelInvocationUsage) => {
               usage.inputTokens +=
