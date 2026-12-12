@@ -52,3 +52,35 @@ export function observeProviderRejections(
     return response;
   };
 }
+
+export interface ProviderAcceptance {
+  readonly fetch: FetchFunction;
+  readonly rejectedBeforeOutput: () => { readonly httpStatus: number | null } | undefined;
+}
+
+export function observeProviderAcceptance(
+  fetch: FetchFunction,
+  refusedBeforeSending: (error: unknown) => boolean,
+): ProviderAcceptance {
+  let mayHaveBeenServed = false;
+  let rejectedStatus: number | null | undefined;
+  return {
+    fetch: async (input, init) => {
+      let response: Response;
+      try {
+        response = await fetch(input, init);
+      } catch (error) {
+        if (refusedBeforeSending(error)) rejectedStatus ??= null;
+        else mayHaveBeenServed = true;
+        throw error;
+      }
+      if (response.ok) mayHaveBeenServed = true;
+      else rejectedStatus = response.status;
+      return response;
+    },
+    rejectedBeforeOutput: () =>
+      mayHaveBeenServed || rejectedStatus === undefined
+        ? undefined
+        : { httpStatus: rejectedStatus },
+  };
+}

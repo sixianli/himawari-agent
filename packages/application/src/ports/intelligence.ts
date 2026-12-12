@@ -142,6 +142,7 @@ export type ModelInvocationEvent =
       readonly retryable: boolean;
       readonly latencyMs: number;
       readonly occurredAt: string;
+      readonly rejection?: { readonly httpStatus: number | null };
     };
 
 export interface ModelPort {

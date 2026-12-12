@@ -824,6 +824,8 @@ export class SqliteDurableAdapters {
       releaseReserved: (input) =>
         this.context.write("modelInvocation.releaseReserved", { scope, input }),
       settle: (input) => this.context.write("modelInvocation.settle", { scope, input }),
+      settleRejected: (input) =>
+        this.context.write("modelInvocation.settleRejected", { scope, input }),
       markUnknown: (input) => this.context.write("modelInvocation.markUnknown", { scope, input }),
       read: (input) => this.context.read("modelInvocation.read", { scope, input }),
     });

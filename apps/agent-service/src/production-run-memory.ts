@@ -238,6 +238,13 @@ export function createProductionRunMemory(options: {
             throw new Error("EMBEDDING_GATEWAY_COST_MISSING");
           await options.budget.settle({ ...identity, actualCostMicros, settledAt: options.now() });
         },
+        settleRejected: async () => {
+          await options.budget.settle({
+            ...identity,
+            actualCostMicros: 0,
+            settledAt: options.now(),
+          });
+        },
         markUnknown: async (reasonCode) => {
           await options.budget.markUnknown({ ...identity, reasonCode, observedAt: options.now() });
         },
@@ -257,6 +264,7 @@ export function createProductionRunMemory(options: {
             throw new Error("EMBEDDING_GATEWAY_COST_MISSING");
           mail.costMicros += actualCostMicros;
         },
+        settleRejected: async () => {},
         markUnknown: async () => {
           mail.costMicros += descriptor.estimatedCostMicros;
         },
@@ -274,6 +282,7 @@ export function createProductionRunMemory(options: {
         settle: async (usage) => {
           if (usage.reportedCostMicros !== 0) throw new Error("EMBEDDING_MAINTENANCE_COST_NONZERO");
         },
+        settleRejected: async () => {},
         markUnknown: async () => {},
       };
     } else {
