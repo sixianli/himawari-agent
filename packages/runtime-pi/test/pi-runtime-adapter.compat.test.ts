@@ -139,6 +139,7 @@ function allowAdmission(
     markStarted: async () => undefined,
     releaseReserved: async () => undefined,
     settle: async () => undefined,
+    settleRejected: async () => undefined,
     markUnknown: async () => undefined,
   },
 ): ModelInvocationAdmissionPort {
@@ -612,6 +613,7 @@ describe("Pi stream admission accounting", () => {
       markStarted: async () => undefined,
       releaseReserved: async () => undefined,
       settle: async () => undefined,
+      settleRejected: async () => undefined,
       markUnknown: async () => undefined,
     };
     const sameIdentityClone = { ...ADMISSION_MODEL };
@@ -661,6 +663,7 @@ describe("Pi stream admission accounting", () => {
       markStarted: async () => undefined,
       releaseReserved: async () => undefined,
       settle: async () => undefined,
+      settleRejected: async () => undefined,
       markUnknown: async () => undefined,
     };
     const adapter = createAdmissionAdapter(
@@ -692,6 +695,7 @@ describe("Pi stream admission accounting", () => {
       markStarted: async () => undefined,
       releaseReserved: async () => undefined,
       settle: async () => undefined,
+      settleRejected: async () => undefined,
       markUnknown: async () => undefined,
     };
     const adapter = createAdmissionAdapter(
@@ -716,6 +720,7 @@ describe("Pi stream admission accounting", () => {
       markStarted: async () => undefined,
       releaseReserved: async () => undefined,
       settle: async () => undefined,
+      settleRejected: async () => undefined,
       markUnknown: async () => undefined,
     };
     const mismatchedClaim: ModelInvocationExecutionContext["executionLease"] = {
@@ -751,6 +756,7 @@ describe("Pi stream admission accounting", () => {
       settle: async () => {
         order.push("settle");
       },
+      settleRejected: async () => undefined,
       markUnknown: async () => undefined,
     };
     const adapter = createAdmissionAdapter(
@@ -793,6 +799,7 @@ describe("Pi stream admission accounting", () => {
       markStarted: async () => undefined,
       releaseReserved: async () => undefined,
       settle: async () => undefined,
+      settleRejected: async () => undefined,
       markUnknown: async () => undefined,
     };
     const adapter = createAdmissionAdapter(
@@ -837,6 +844,7 @@ describe("Pi stream admission accounting", () => {
         settlementEntered();
         await settlementReleased;
       },
+      settleRejected: async () => undefined,
       markUnknown: async () => undefined,
     };
     const adapter = createAdmissionAdapter(permit, successfulOriginal, observedTerminals);
@@ -860,6 +868,7 @@ describe("Pi stream admission accounting", () => {
       settle: async () => {
         throw new Error("durable settlement failed");
       },
+      settleRejected: async () => undefined,
       markUnknown: async (reasonCode) => {
         unknown.push(reasonCode);
       },
@@ -884,6 +893,7 @@ describe("Pi stream admission accounting", () => {
       settle: async () => {
         throw new Error("settle must not run for invalid usage");
       },
+      settleRejected: async () => undefined,
       markUnknown: async (reasonCode) => {
         unknown.push(reasonCode);
       },
@@ -922,6 +932,7 @@ describe("Pi stream admission accounting", () => {
       settle: async () => {
         throw new Error("settle must not run");
       },
+      settleRejected: async () => undefined,
       markUnknown: async () => {
         throw new Error("unknown must not run while reservation is released");
       },
@@ -958,6 +969,7 @@ describe("Pi stream admission accounting", () => {
       settle: async () => {
         throw new Error("settle must not run");
       },
+      settleRejected: async () => undefined,
       markUnknown: async () => {
         throw new Error("unknown must not run");
       },
@@ -998,6 +1010,7 @@ describe("Pi stream admission accounting", () => {
       settle: async () => {
         throw new Error("settle must not run");
       },
+      settleRejected: async () => undefined,
       markUnknown: async () => {
         throw new Error("unknown must not run while reservation is released");
       },
@@ -1035,6 +1048,7 @@ describe("Pi stream admission accounting", () => {
       settle: async () => {
         throw new Error("settle must not run");
       },
+      settleRejected: async () => undefined,
       markUnknown: async () => {
         throw new Error("unknown must not run while reservation is released");
       },
@@ -1067,6 +1081,7 @@ describe("Pi stream admission accounting", () => {
       markStarted: async () => undefined,
       releaseReserved: async () => undefined,
       settle: async () => undefined,
+      settleRejected: async () => undefined,
       markUnknown: async () => {
         throw new Error("durable unknown write failed");
       },

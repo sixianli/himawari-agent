@@ -50,11 +50,16 @@ export type ModelInvocationUnknownReason =
 
 export type ModelInvocationRecordedUnknownReason = ModelInvocationUnknownReason | "owner_lost";
 
+export interface ModelInvocationRejection {
+  readonly httpStatus: number | null;
+}
+
 export interface ModelInvocationPermit {
   assertActive(): Promise<void>;
   markStarted(): Promise<void>;
   releaseReserved(): Promise<void>;
   settle(usage: ModelInvocationUsage): Promise<void>;
+  settleRejected(rejection: ModelInvocationRejection): Promise<void>;
   markUnknown(reasonCode: ModelInvocationUnknownReason): Promise<void>;
 }
 
@@ -145,11 +150,16 @@ export interface ModelInvocationIdentityUnknownInput
   readonly reasonCode: ModelInvocationUnknownReason;
 }
 
+export interface ModelInvocationIdentityRejectedInput
+  extends ModelInvocationIdentityTransitionInput,
+    ModelInvocationRejection {}
+
 export interface ModelInvocationIdentityPort {
   begin(input: ModelInvocationIdentityBeginInput): Promise<ModelInvocationIdentityBeginResult>;
   markStarted(input: ModelInvocationIdentityStartedInput): Promise<ModelInvocationIdentity>;
   releaseReserved(input: ModelInvocationIdentityTransitionInput): Promise<ModelInvocationIdentity>;
   settle(input: ModelInvocationIdentitySettlementInput): Promise<ModelInvocationIdentity>;
+  settleRejected(input: ModelInvocationIdentityRejectedInput): Promise<ModelInvocationIdentity>;
   markUnknown(input: ModelInvocationIdentityUnknownInput): Promise<ModelInvocationIdentity>;
   read(input: {
     readonly runId: RunId;

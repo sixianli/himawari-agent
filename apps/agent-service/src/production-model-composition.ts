@@ -51,6 +51,7 @@ const UNMETERED_PERMIT = Object.freeze({
   markStarted: async () => undefined,
   releaseReserved: async () => undefined,
   settle: async () => undefined,
+  settleRejected: async () => undefined,
   markUnknown: async () => undefined,
 });
 

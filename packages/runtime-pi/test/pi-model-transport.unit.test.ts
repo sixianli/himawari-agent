@@ -380,7 +380,7 @@ describe("PiModelTransport", () => {
     expect(payloads.writes.join("")).toBe(`password=${"x".repeat(12)}`);
   });
 
-  it("maps retryable provider failures without exposing the provider response", async () => {
+  it("maps retryable provider failures without exposing the provider response, as refused before any output", async () => {
     const payloads = payloadBoundary();
     const fetch = vi.fn(async () => new Response("unsafe response", { status: 429 }));
     const transport = new PiModelTransport({
@@ -405,6 +405,7 @@ describe("PiModelTransport", () => {
       type: "model.failed",
       errorCode: "AI_GATEWAY_RATE_LIMITED",
       retryable: true,
+      rejection: { httpStatus: 429 },
     });
     expect(JSON.stringify(events)).not.toContain("unsafe");
   });
@@ -434,6 +435,7 @@ describe("PiModelTransport", () => {
       errorCode: "AI_GATEWAY_RESPONSE_ERROR",
       retryable: false,
     });
+    expect(events.at(-1)).not.toHaveProperty("rejection");
   });
 
   async function sentBody(

@@ -247,6 +247,7 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
             settle: async (usage) => {
               settled = usage;
             },
+            settleRejected: async () => undefined,
             markUnknown: async () => {
               throw new Error("Successful fee must settle");
             },
@@ -295,6 +296,7 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
               settle: async () => {
                 throw new Error("Invalid fee must not settle");
               },
+              settleRejected: async () => undefined,
               markUnknown: async (reason) => {
                 unknown.push(reason);
               },
@@ -334,6 +336,7 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
             order.push("settle");
             settled = usage;
           },
+          settleRejected: async () => undefined,
           markUnknown: async () => {
             order.push("unknown");
           },
@@ -394,6 +397,7 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
             settle: async () => {
               order.push("settle");
             },
+            settleRejected: async () => undefined,
             markUnknown: async () => undefined,
           }),
       };
@@ -445,6 +449,7 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
           markStarted: async () => undefined,
           releaseReserved: async () => undefined,
           settle: async () => undefined,
+          settleRejected: async () => undefined,
           markUnknown: async () => undefined,
         }),
     };
@@ -525,6 +530,7 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
           settle: async () => {
             throw new Error("settle must not run");
           },
+          settleRejected: async () => undefined,
           markUnknown: async (reasonCode: ModelInvocationUnknownReason) => {
             unknown.push(reasonCode);
           },
@@ -558,6 +564,7 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
           settle: async () => {
             throw new Error("durable settlement failed");
           },
+          settleRejected: async () => undefined,
           markUnknown: async (reasonCode: ModelInvocationUnknownReason) => {
             unknown.push(reasonCode);
           },
@@ -602,6 +609,7 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
           settle: async () => {
             throw new Error("settle must not run");
           },
+          settleRejected: async () => undefined,
           markUnknown: async () => {
             throw new Error("unknown must not run");
           },
@@ -655,6 +663,7 @@ describe("model request cancellation", () => {
               settle: async () => {
                 events.push("settled");
               },
+              settleRejected: async () => undefined,
               markUnknown: async (reason) => {
                 events.push(`unknown:${reason}`);
               },
@@ -716,6 +725,7 @@ it("records cancellation when transport reports a terminal failure instead of th
           settle: async () => {
             throw Error("usage is unknown");
           },
+          settleRejected: async () => undefined,
           markUnknown: async (reason) => {
             unknown.push(reason);
           },
@@ -739,3 +749,52 @@ it("records cancellation when transport reports a terminal failure instead of th
   }
   expect(unknown).toEqual(["cancel_unresolved"]);
 });
+
+it.each([
+  { rejection: { httpStatus: 403 }, settled: [{ httpStatus: 403 }], unknown: [] },
+  { rejection: { httpStatus: null }, settled: [{ httpStatus: null }], unknown: [] },
+  { rejection: undefined, settled: [], unknown: ["provider_unresolved"] },
+])(
+  "settles a call refused before any output at no cost and keeps any other failure unresolved ($rejection)",
+  async ({ rejection, settled, unknown }) => {
+    const rejected: unknown[] = [];
+    const unresolved: string[] = [];
+    const model = provider({
+      admission: async () => ({
+        context: executionContext(),
+        begin: async () =>
+          freshAdmission({
+            assertActive: async () => undefined,
+            markStarted: async () => undefined,
+            releaseReserved: async () => undefined,
+            settle: async () => {
+              throw Error("a failed call has no usage to settle");
+            },
+            settleRejected: async (value) => {
+              rejected.push(value);
+            },
+            markUnknown: async (reason) => {
+              unresolved.push(reason);
+            },
+          }),
+      }),
+      transport: {
+        invoke: async function* () {
+          yield {
+            type: "model.failed",
+            invocationId: HANDLE.scopeRef,
+            errorCode: "AI_GATEWAY_AUTH_REJECTED",
+            retryable: false,
+            latencyMs: 0,
+            occurredAt: NOW,
+            ...(rejection === undefined ? {} : { rejection }),
+          };
+        },
+      },
+    });
+    for await (const _event of model.invoke(invocation())) {
+    }
+    expect(rejected).toEqual(settled);
+    expect(unresolved).toEqual(unknown);
+  },
+);
