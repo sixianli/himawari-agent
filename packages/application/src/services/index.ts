@@ -69,6 +69,7 @@ export * from "./review-prereview.js";
 export * from "./rule-review-service.js";
 export * from "./run-coordinator.js";
 export * from "./run-execution-input-service.js";
+export * from "./run-log-retention-service.js";
 export * from "./run-state-commit-coordinator.js";
 export * from "./runtime-continuation-service.js";
 export * from "./runtime-history-service.js";

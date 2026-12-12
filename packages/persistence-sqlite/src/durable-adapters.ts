@@ -62,6 +62,7 @@ import type {
   RunExecutionLease,
   RunExecutionLeaseReceipt,
   RunLifecyclePort,
+  RunLogRetentionPort,
   RunPayloadArtifactAuthority,
   RunPayloadArtifactPort,
   RunReconciliationCandidate,
@@ -1401,6 +1402,12 @@ export class SqliteDurableAdapters {
     return Object.freeze<RunObservationStorePort>({
       recordToolCall: (input) => this.context.write("runObservations.recordToolCall", input),
       recordFirstText: (input) => this.context.write("runObservations.recordFirstText", input),
+    });
+  }
+
+  runLogRetention(): RunLogRetentionPort {
+    return Object.freeze<RunLogRetentionPort>({
+      expire: (input) => this.context.write("runLogRetention.expire", input),
     });
   }
 

@@ -311,6 +311,17 @@ beforeEach(() => {
     readStart: vi.fn(async () => null),
     listChecks: vi.fn(async () => []),
   }));
+  repository["runLogRetention"] = vi.fn(() => ({
+    expire: vi.fn(async () => ({
+      runs: 0,
+      traceEvents: 0,
+      artifacts: 0,
+      payloads: 0,
+      payloadsStillReferenced: 0,
+      unregisteredArtifacts: 0,
+      more: false,
+    })),
+  }));
   boundary.open.mockResolvedValue(repository);
   lease = {
     start: vi.fn(async () => {

@@ -33,6 +33,7 @@ import {
   prereviewPromptId,
   RemoteExecutionBackend,
   RuleReviewService,
+  RunLogRetentionService,
   type RuntimeRequest,
   type RuntimeToolInvocation,
   recoverSandboxExecutionsAtStartup,
@@ -297,6 +298,7 @@ export const AGENT_SERVICE_ERROR_CODES = Object.freeze({
 
 const AUTHORITY_LEASE_DURATION_MS = 30_000;
 const REQUEST_TEXT_SWEEP_INTERVAL_MS = 3_600_000;
+const RUN_LOG_SWEEP_INTERVAL_MS = 86_400_000;
 const MACHINE_SAMPLE_INTERVAL_MS = 60_000;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
@@ -3540,6 +3542,35 @@ export async function startTenantRuntime(
           }),
       });
       void modelRoute.refresh();
+      const runLogs = new RunLogRetentionService({
+        port: activeRepository.runLogRetention(),
+        clock: productionClock(),
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        authority: () => activeAuthority.authorityFence(),
+      });
+      const sweepRunLogs = () =>
+        void runLogs
+          .sweep()
+          .then((swept) => {
+            if (swept.runs === 0) return;
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "run-log-retention.swept",
+              ...swept,
+            });
+          })
+          .catch((error: unknown) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "run-log-retention.sweep_failed",
+              code: stableErrorCode(error),
+            }),
+          );
+      sweepRunLogs();
+      const runLogSweepTimer = setInterval(sweepRunLogs, RUN_LOG_SWEEP_INTERVAL_MS);
+      runLogSweepTimer.unref();
+      runtimeTimers.add(runLogSweepTimer);
       runs = createProductionRunComposition({
         modelRoute,
         memorySnapshotCharacters,

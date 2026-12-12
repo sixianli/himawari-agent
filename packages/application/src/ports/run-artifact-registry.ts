@@ -7,7 +7,10 @@ export interface RunArtifactKindEntry {
   readonly prefix: string;
   readonly retention: RunArtifactRetention;
   readonly reader: string;
+  readonly keptWhileUndoable?: true;
 }
+
+export const RUN_LOG_RETENTION_DAYS = Object.freeze({ normal: 14, problem: 90 });
 
 const SAME_RUN_TOOLS =
   "同一轮的工具执行、宕机续跑和诊断（apps/agent-service/src/production-runtime-tools.ts）";
@@ -60,7 +63,8 @@ export const RUN_ARTIFACT_KINDS = {
     purpose: "trace",
     prefix: "runtime-tool-output:",
     retention: "run_log",
-    reader: SAME_RUN_TOOLS,
+    reader: `${SAME_RUN_TOOLS}；做过的事清单撤回时读原来那次的输出（apps/agent-service/src/action-undo.ts），所以这一轮有能撤回的事时不删`,
+    keptWhileUndoable: true,
   },
   "runtime-tool-diagnostic": {
     purpose: "trace",

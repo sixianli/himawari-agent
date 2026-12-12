@@ -72,6 +72,7 @@ import type {
   RunDispatchPort,
   RunExecutionSourcePort,
   RunLifecyclePort,
+  RunLogRetentionPort,
   RunPayloadArtifactAuthority,
   RunPayloadArtifactPort,
   RunReconciliationPort,
@@ -783,6 +784,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   modelRequestTexts(): ModelRequestTextIndexPort {
     return this.durable.modelRequestTexts();
+  }
+
+  runLogRetention(): RunLogRetentionPort {
+    return this.durable.runLogRetention();
   }
 
   runObservations(): RunObservationStorePort {

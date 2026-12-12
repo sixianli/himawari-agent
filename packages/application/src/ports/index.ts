@@ -72,6 +72,7 @@ export * from "./run-checkpoints.js";
 export * from "./run-dispatch.js";
 export * from "./run-execution-source.js";
 export * from "./run-lifecycle.js";
+export * from "./run-log-retention.js";
 export * from "./run-payload-artifacts.js";
 export * from "./runtime-history.js";
 export * from "./sandbox-execution.js";
