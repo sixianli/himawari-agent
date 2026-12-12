@@ -105,7 +105,11 @@ case "$mode" in
     rm -rf "$seed"
     python3 -I "$here/make-seed.py" "$scripts/scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json" "$scripts/scripts/delivery-mode/instances/andy-production.json" "$seed" || refuse SEED_FAILED "$seed"
     step first-install
-    HIMAWARI_REPO_URL="file://$origin" bash "$scripts/scripts/install/first-install.sh" "$old" "$seed" || refuse FIRST_INSTALL_FAILED "$old"
+    stat -c 'REHEARSAL_PATH %n %U:%G %a' / /opt /opt/himawari 2>/dev/null
+    if ! HIMAWARI_REPO_URL="file://$origin" bash "$scripts/scripts/install/first-install.sh" "$old" "$seed"; then
+      find /opt/himawari/node -maxdepth 2 \( ! -user root -o ! -group root -o -perm /022 \) ! -type l -printf 'REHEARSAL_NOT_ROOT_ONLY %u:%g %m %p\n' 2>/dev/null | head -n 20
+      refuse FIRST_INSTALL_FAILED "$old"
+    fi
     step host-tools
     bash "$scripts/scripts/install/prepare-host-tools.sh" "$old" || refuse HOST_TOOLS_FAILED "$old"
     step embedding
