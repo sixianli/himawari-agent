@@ -49,6 +49,35 @@ wait_ready() {
   return 1
 }
 
+grant_existing_workspace() {
+  local checkout="$1" plan_file plan grant_id root host_id state_root release expires
+  plan_file="$checkout/scripts/delivery-mode/packet-template/inputs/workspace-grant-binding.py"
+  if [[ ! -f "$plan_file" ]]; then
+    echo "REHEARSAL_WORKSPACE_GRANT_NOT_EXPECTED: the deploy packet reads no existing workspace grant"
+    return 0
+  fi
+  step workspace-grant
+  plan="$(python3 -I -c 'import ast,json,sys; tree=ast.parse(open(sys.argv[1]).read()); print(json.dumps(next(ast.literal_eval(node.value) for node in ast.walk(tree) if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "PLAN")))' "$plan_file")" || refuse WORKSPACE_GRANT_FAILED "no PLAN in $plan_file"
+  grant_id="$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["grantId"])' "$plan")"
+  root="$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["canonicalPath"])' "$plan")"
+  host_id="$(config_value runPolicy coding hostId)"
+  state_root="$(config_value stateRoot)"
+  release="$(systemctl show -p ExecStart --value himawari-prod.service | grep -oE "$release_pattern" | head -n 1)"
+  expires="$(date -u -d '+90 days' +%Y-%m-%dT%H:%M:%S.000Z)"
+  install -d -o himawari-prod -g himawari-prod -m 0700 "$root"
+  for subdirectory in $(python3 -I -c 'import json,sys; print(" ".join(json.loads(sys.argv[1])["subdirectories"]))' "$plan"); do
+    install -d -o himawari-prod -g himawari-prod -m 0700 "$root/$subdirectory"
+  done
+  systemctl stop himawari-prod.service
+  runuser -u himawari-prod -- env -i HOME="$state_root" PATH="/opt/himawari/node/bin:/usr/bin:/bin" LANG=C.UTF-8 \
+    "$release/bin/himawari" workspace grant --config /etc/himawari/config.json --directory "$root" --host-id "$host_id" --id "$grant_id" --expires-at "$expires" --confirm "$root" > /dev/null \
+    || refuse WORKSPACE_GRANT_FAILED "himawari workspace grant $grant_id"
+  python3 -I -c 'import json,sys; handle=open(sys.argv[1], "r+"); config=json.load(handle); config["runPolicy"]["coding"]["grantId"]=sys.argv[2]; handle.seek(0); handle.write(json.dumps(config, indent=2) + "\n"); handle.truncate(); handle.close()' /etc/himawari/config.json "$grant_id"
+  echo "REHEARSAL_WORKSPACE_GRANT $grant_id root=$root expires=$expires"
+  systemctl start himawari-prod.service
+  wait_ready || refuse WORKSPACE_GRANT_FAILED "the old release did not become ready with the workspace grant"
+}
+
 create_owner_account() {
   step owner-account
   local state_root release work
@@ -156,6 +185,7 @@ case "$mode" in
         refuse FIRST_INSTALL_FAILED "$old"
       fi
     fi
+    grant_existing_workspace "$checkout"
     step host-tools
     bash "$scripts/scripts/install/prepare-host-tools.sh" "$old" || refuse HOST_TOOLS_FAILED "$old"
     step embedding
