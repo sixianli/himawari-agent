@@ -121,13 +121,13 @@ def static_root_configuration(packet):
 
 
 def startup_phases(packet):
-    startup_phases.audits = None
+    startup_phases.ready = None
     source = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
     tree = ast.parse(source)
-    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('startup_phases', 'content_audits_completed') or isinstance(node, ast.Assign) and [target.id for target in node.targets if isinstance(target, ast.Name)] == ['startup_phase_baseline_ms']]
+    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('startup_phases', 'both_services_ready') or isinstance(node, ast.Assign) and [target.id for target in node.targets if isinstance(target, ast.Name)] == ['startup_phase_baseline_ms']]
     namespace = {'json': json}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), 'S7-switch-start-readback.py', 'exec'), namespace)
-    startup_phases.audits = namespace['content_audits_completed']
+    startup_phases.ready = namespace['both_services_ready']
     return namespace['startup_phases'], namespace['startup_phase_baseline_ms']
 
 
@@ -196,8 +196,8 @@ class StartupPhaseTest(RenderedPacket):
         spawn = (0, {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'name': 'worker'})
         good = phases(startup_journal('start', [spawn, digest(30879, 0, False)]), 'start', baseline)
         self.assertEqual(good['warnings'], [])
-        missed = phases(startup_journal('start', [spawn, (9000, {'component': 'platform-node', 'event': 'sandbox_runtime.fingerprint_cache_missed', 'reused': 0, 'hashed': 5}), (9100, {'component': 'platform-node', 'event': 'sandbox_runtime.content_audit_retrying'})]), 'start', baseline)
-        self.assertEqual([warning['step'] for warning in missed['warnings']], ['runtime-fingerprint-cache-missed', 'content-audit-retrying'])
+        missed = phases(startup_journal('start', [spawn, (9000, {'component': 'platform-node', 'event': 'sandbox_runtime.fingerprint_cache_missed', 'reused': 0, 'hashed': 5})]), 'start', baseline)
+        self.assertEqual([warning['step'] for warning in missed['warnings']], ['runtime-fingerprint-cache-missed'])
         self.assertEqual(good['runtimeDigests'][0]['reused'], 30879)
         for reused, hashed, retried in [(0, 30879, False), (10, 1, False), (30879, 0, True)]:
             bad = phases(startup_journal('start', [spawn, digest(reused, hashed, retried)]), 'start', baseline)
@@ -290,21 +290,19 @@ class StartupPhaseTest(RenderedPacket):
         self.assertIn('MAINTENANCE_FILE_UNSAFE', result.stderr)
         self.assertEqual(runs, {})
 
-    def test_the_switch_waits_for_both_background_content_audits_before_declaring_the_start_healthy(self):
+    def test_the_switch_is_healthy_once_both_services_are_ready_without_runtime_protection_audits(self):
         source = (self.render() / 'systemd' / 'S7-switch-start-readback.py').read_text()
-        self.assertIn("sandbox_runtime.content_audit_completed", source)
-        self.assertIn("if audits_completed and all(", source)
+        self.assertNotIn('content_audit', source, '[I-261212-5e7x]')
+        self.assertIn('if both_services_ready(messages):', source)
         startup_phases(self.render())
-        event = lambda name, pid: {'event': 'sandbox_runtime.content_audit_' + name, 'pid': pid}
-        gate = startup_phases.audits
-        self.assertFalse(gate([]))
-        self.assertFalse(gate([event('started', 11), event('completed', 11)]))
-        self.assertFalse(gate([event('started', 11), event('completed', 11), event('completed', 11)]))
-        self.assertFalse(gate([event('started', 11), event('started', 11), event('completed', 11), event('started', 12), event('completed', 12)]))
-        self.assertTrue(gate([event('started', 11), event('started', 11), event('completed', 11), event('completed', 11), event('started', 12), event('completed', 12)]))
-        self.assertFalse(gate([event('started', True), event('started', 12), event('completed', 12), event('completed', True)]))
-        self.assertTrue(gate([event('started', 11), event('superseded', 11), event('started', 12), event('completed', 12)]))
-        self.assertIn("'__PKT_LABEL_UPPER___SWITCH_CONTENT_AUDITS_NOT_COMPLETED' if not audits_completed".replace('__PKT_LABEL_UPPER__', 'TWELFTH'), (self.render() / 'systemd' / 'S7-switch-start-readback.py').read_text())
+        ready = startup_phases.ready
+        spawn = {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'name': 'worker'}
+        agent = {'component': 'agent-service', 'event': 'service.ready'}
+        worker = {'component': 'execution-worker', 'event': 'service.ready'}
+        self.assertTrue(ready([spawn, 'plain text', agent, worker]), '[I-261212-5e7x]')
+        self.assertFalse(ready([spawn, agent]))
+        self.assertFalse(ready([spawn, worker]))
+        self.assertFalse(ready([{'component': 'platform-node', 'event': 'service.ready'}, worker]))
 
     def test_a_missing_or_malformed_phase_baseline_is_refused(self):
         self.assertEqual(json.loads(packet_maker.startup_phase_baseline(INSTANCE))['sandbox-services-created'], 6000)
