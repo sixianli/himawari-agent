@@ -368,7 +368,7 @@ function snapshotCurrent(root, directory) {
 }
 
 export function gitleaksHistoryScope({ root, context, head }) {
-  const ancestry = head ?? (context.event === "pull_request" ? context.headSha : undefined);
+  const ancestry = head ?? context.headSha;
   assert(ancestry === undefined || /^[a-f0-9]{40}$/.test(ancestry), "GITLEAKS_HEAD_INVALID");
   const range = ancestry ?? "--all";
   const commits = Number(git(root, ["rev-list", "--count", range]).trim());
