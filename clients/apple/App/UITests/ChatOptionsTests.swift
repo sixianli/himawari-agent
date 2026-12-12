@@ -38,4 +38,26 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
         XCTAssertEqual(plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", "条记忆")).count, 0, "an answer that changed no memory shows a memory line")
     }
+
+    func testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap() {
+        let app = DemoApp.launch("next-16-chat-held")
+        let bar = app.staticTexts["held-bar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "three waiting mails show no countdown above the composer")
+        XCTAssertTrue(bar.label.hasSuffix("秒后发出 3 件"), "the countdown does not say how many will go out: \(bar.label)")
+        app.buttons["held-withdraw"].tap()
+        XCTAssertTrue(app.buttons["held-pick-held-1"].waitForExistence(timeout: 5), "taking back three mails does not let the owner pick which")
+        XCTAssertTrue(app.buttons["held-withdraw-picked"].label == "全部撤回，一件都不做", "all three are not picked at first")
+        app.buttons["held-pick-held-0"].tap()
+        app.buttons["held-pick-held-1"].tap()
+        XCTAssertEqual(app.buttons["held-withdraw-picked"].label, "撤回 1 件，其余照做")
+        app.buttons["held-withdraw-picked"].tap()
+        let fewer = NSPredicate(format: "label ENDSWITH %@", "秒后发出 2 件")
+        expectation(for: fewer, evaluatedWith: app.staticTexts["held-bar"])
+        waitForExpectations(timeout: 5)
+        app.terminate()
+
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertFalse(plain.staticTexts["held-bar"].exists, "a chat with nothing waiting shows a countdown")
+    }
 }
