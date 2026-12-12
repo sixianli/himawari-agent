@@ -1030,9 +1030,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.stopped-by-owner": {
-    "sha256": "fb43c605e1b694a9d3821a1f504e18b22875f4f5efefa750e7eb134f129134d0",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "d61219a9524231a054ac23cbb07287bdf688e4e24dea803a9eeb5a9682c94710",
+    "changedIn": "ADR 0322 决定 9",
+    "reason": "停任务时取消还在等待窗口里的动作，停止报告写明哪些做完的动作能撤回（undo），不再说做完的一律撤不回"
   },
   "subthreads.timer-brief": {
     "sha256": "7d80b9b66ee51dc2f84b71dfbca87ae33751140224d05cafd7478c66af1a52bf",
@@ -2075,9 +2075,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.stop-subthread": {
-    "sha256": "b3f468ba99da5bc84ad25508b32548f279f61581a6264f6d2ac7a7c63c67eb3c",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "128d9b5c02fe141951c5d18195e27ea7cefe0819a62bc9d82d4826c84b9cef62",
+    "changedIn": "ADR 0322 决定 9",
+    "reason": "停任务时取消还在等待窗口里的动作，停止报告写明哪些做完的动作能撤回（undo），不再说做完的一律撤不回"
   },
   "tools.task-create": {
     "sha256": "b7c3d5bd53d205d831bb068a9b7e192e46230830a0dc468e30bb706014b1cf57",

@@ -1102,6 +1102,7 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("subthread.list", input),
       settle: (input) => this.context.write("subthread.settle", input),
       stopTree: (input) => this.context.write("subthread.stopTree", input),
+      reopen: (input) => this.context.write("subthread.reopen", input),
       branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
       listOrphans: (input) => this.context.read("subthread.listOrphans", input),
       taskTreeFacts: (input) => this.context.read("subthread.taskTreeFacts", input),

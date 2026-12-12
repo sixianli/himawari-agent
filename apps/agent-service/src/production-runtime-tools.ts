@@ -226,6 +226,7 @@ import {
   childSubthreadDescriptors,
   mainSubthreadDescriptors,
   type ProductionSubthreads,
+  SUBTHREAD_CAPABILITY_PREFIX,
   subthreadSideDescriptors,
 } from "./production-subthreads.js";
 import {
@@ -495,6 +496,16 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
       origin: null,
     }),
   };
+}
+
+export function subthreadLedgerRow(
+  invocation: Pick<RuntimeToolInvocation, "capabilityRef" | "arguments">,
+  row: ToolActionRow,
+): ToolActionRow {
+  return invocation.capabilityRef === `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_update` &&
+    invocation.arguments["met_note"] !== undefined
+    ? { ...row, undo: "none" }
+    : row;
 }
 
 function settingsTierRow(row: ToolActionRow, tier: SettingsAccess["tier"]): ToolActionRow {
@@ -1060,7 +1071,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-mail-send" && this.#options.mailSend)
       return (invocation, gate) => this.#mailSend(invocation, gate);
     if (row.targetType === "owner-subthread" && this.#options.subthreads)
-      return (invocation, gate) => this.#subthread(invocation, gate);
+      return (invocation, gate, gateFor) => {
+        const derived = subthreadLedgerRow(invocation, row);
+        return this.#subthread(invocation, gateFor && derived !== row ? gateFor(derived) : gate);
+      };
     if (row.targetType === "owner-plan" && this.#options.threadTasks)
       return (invocation, gate) => this.#threadTask(invocation, gate);
     if (row.targetType === "owner-options" && this.#options.messageOptions)

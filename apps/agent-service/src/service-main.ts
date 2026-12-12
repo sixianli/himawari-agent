@@ -2159,6 +2159,7 @@ export async function startTenantRuntime(
           }),
         approvals: repository.authorizationStore(),
         traces: repository.traceStore(),
+        ledger: repository.actionLedger(),
         toolActions,
         ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
         onTimerFailure: (error) =>
