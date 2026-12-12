@@ -317,7 +317,19 @@ public final class AppModel {
     public func useDemoDeviceStore(_ store: FileLocalStore?) {
         self.store = store
     }
+
+    func useDemoSenses(_ senses: SensesModel, chat: ChatStore) {
+        Self.connectRounds(senses, to: chat)
+        self.senses = senses
+    }
     #endif
+
+    private static func connectRounds(_ senses: SensesModel, to chat: ChatStore) {
+        senses.roundOpener = { [weak chat] use in
+            guard let chat, let messageId = use.messageId, chat.canReveal(messageId: messageId, in: use.threadId) else { return nil }
+            return { chat.reveal(messageId: messageId, in: use.threadId) }
+        }
+    }
 
     public var unsentMessages: Int? {
         guard let local = try? store ?? FileLocalStore.applicationSupport(named: "himawari-device") else { return nil }
@@ -395,6 +407,7 @@ public final class AppModel {
             )
             let senses = SensesModel(service: service, store: store)
             senses.authorizationChanged = { [weak actions] in actions?.deviceActionsChanged() }
+            Self.connectRounds(senses, to: chat)
             self.senses = senses
             phase = .active
             chat.start()

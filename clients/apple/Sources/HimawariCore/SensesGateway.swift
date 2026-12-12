@@ -112,17 +112,37 @@ public struct HealthDayView: Codable, Sendable, Equatable, Identifiable {
     public var id: String { day }
 }
 
+public struct PerceptionUseView: Codable, Sendable, Equatable, Identifiable {
+    public let runId: String
+    public let threadId: String
+    public let messageId: String?
+    public let words: String?
+    public let usedAt: String
+
+    public var id: String { runId }
+
+    public init(runId: String, threadId: String, messageId: String?, words: String?, usedAt: String) {
+        self.runId = runId
+        self.threadId = threadId
+        self.messageId = messageId
+        self.words = words
+        self.usedAt = usedAt
+    }
+}
+
 public struct HealthOverviewSnapshot: Codable, Sendable, Equatable {
     public let days: [HealthDayView]
     public let shownDays: Int
     public let latestDay: String?
     public let sleepMissingDays: Int?
+    public let uses: [PerceptionUseView]
 
-    public init(days: [HealthDayView], shownDays: Int, latestDay: String?, sleepMissingDays: Int?) {
+    public init(days: [HealthDayView], shownDays: Int, latestDay: String?, sleepMissingDays: Int?, uses: [PerceptionUseView]) {
         self.days = days
         self.shownDays = shownDays
         self.latestDay = latestDay
         self.sleepMissingDays = sleepMissingDays
+        self.uses = uses
     }
 }
 

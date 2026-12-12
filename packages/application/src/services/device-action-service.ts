@@ -32,7 +32,7 @@ import {
   type DevicePolicy,
 } from "../ports/device-actions.js";
 import type { PairedDevice, PairedDeviceScope } from "../ports/paired-devices.js";
-import type { DeviceMirrorItem, DeviceMirrorKind } from "../ports/perception.js";
+import type { DeviceMirrorItem, DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
 import { computeActionRisk } from "./action-policy-service.js";
 import {
   DEVICE_ACTION_LOCALES,
@@ -125,6 +125,7 @@ export interface DeviceActionDescription {
   readonly confirm: boolean;
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly usage?: string;
+  readonly readsSense?: PerceptionSense;
 }
 
 export type DeviceActionRequestOutcome =
@@ -225,6 +226,7 @@ export class DeviceActionService {
         confirm: !reads,
         parameters: describeDeviceActionParameters(registration.parameters),
         ...(registration.usage === undefined ? {} : { usage: registration.usage }),
+        ...(registration.readsSense === undefined ? {} : { readsSense: registration.readsSense }),
       });
     });
   }
