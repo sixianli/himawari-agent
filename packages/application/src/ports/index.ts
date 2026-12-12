@@ -50,6 +50,7 @@ export * from "./memory-reminders.js";
 export * from "./memory-review.js";
 export * from "./model-budget.js";
 export * from "./model-invocation.js";
+export * from "./model-route-alerts.js";
 export * from "./model-usage.js";
 export * from "./observability.js";
 export * from "./owner-intent-check.js";

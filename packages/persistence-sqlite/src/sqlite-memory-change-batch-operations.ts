@@ -5,6 +5,7 @@ import type {
   MemoryChangeBatchFlagRecord,
   MemoryChangeBatchItem,
   MemoryChangeBatchPosition,
+  MemoryChangeBatchResumable,
   MemoryChangeBatchRule,
   MemoryChangeBatchRuleAction,
   MemoryChangeBatchStatus,
@@ -50,6 +51,7 @@ function ruleItem(row: RuleItemRow): MemoryChangeBatchRule {
 }
 
 const batchColumns = `id, owner_id AS ownerId, agent_id AS agentId, kind, status, attempts,
+  charged_attempts AS chargedAttempts,
   source_through_at AS sourceThroughAt, source_through_message_id AS sourceThroughMessageId,
   output_ref AS outputRef, error_code AS errorCode, started_at AS startedAt,
   finished_at AS finishedAt, undone_at AS undoneAt, source_thread_id AS sourceThreadId,
@@ -73,6 +75,16 @@ type BeginInput = Scope & {
   startedAt: string;
   sourceThreadId?: string;
   sourceRunId?: string;
+};
+
+type SplitInput = {
+  id: string;
+  status: Exclude<MemoryChangeBatchStatus, "running">;
+  sourceThrough: MemoryChangeBatchPosition;
+  nextId: string;
+  nextThrough: MemoryChangeBatchPosition;
+  errorCode: string | null;
+  finishedAt: string;
 };
 
 const RUNS_PER_LOOKUP = 200;
@@ -126,6 +138,8 @@ export class SqliteMemoryChangeBatchOperations {
     switch (operation) {
       case "memoryChangeBatch.position":
         return this.position(payload as Scope & { kind: string });
+      case "memoryChangeBatch.resumable":
+        return this.resumable(payload as Scope & { kind: string });
       case "memoryChangeBatch.sourceMessagesAfter":
         return this.sourceMessagesAfter(
           payload as Scope & { after: MemoryChangeBatchPosition | null; limit: number },
@@ -146,8 +160,11 @@ export class SqliteMemoryChangeBatchOperations {
             sourceThrough: MemoryChangeBatchPosition | null;
             errorCode: string | null;
             finishedAt: string;
+            charged: boolean;
           },
         );
+      case "memoryChangeBatch.split":
+        return this.split(payload as SplitInput);
       case "memoryChangeBatch.read":
         return this.read((payload as { id: string }).id);
       case "memoryChangeBatch.listItems":
@@ -207,6 +224,38 @@ export class SqliteMemoryChangeBatchOperations {
     return row ? Object.freeze({ ...row }) : null;
   }
 
+  private resumable(input: Scope & { kind: string }): MemoryChangeBatchResumable | null {
+    const row = this.database
+      .prepare(
+        `SELECT ${batchColumns} FROM memory_change_batches
+        WHERE owner_id = ? AND agent_id = ? AND kind = ? AND status = 'failed'
+          AND source_through_at IS NOT NULL
+        ORDER BY source_through_at ASC, source_through_message_id ASC LIMIT 1`,
+      )
+      .get(input.ownerId, input.agentId, input.kind) as BatchRow | undefined;
+    if (!row) return null;
+    const batch = fromRow(row);
+    const through = batch.sourceThrough as MemoryChangeBatchPosition;
+    const before = this.database
+      .prepare(
+        `SELECT source_through_at AS at, source_through_message_id AS messageId
+        FROM memory_change_batches
+        WHERE owner_id = @ownerId AND agent_id = @agentId AND kind = @kind
+          AND status IN ('completed', 'gave_up') AND source_through_at IS NOT NULL
+          AND (source_through_at < @at
+            OR (source_through_at = @at AND source_through_message_id < @messageId))
+        ORDER BY source_through_at DESC, source_through_message_id DESC LIMIT 1`,
+      )
+      .get({
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        kind: input.kind,
+        at: through.at,
+        messageId: through.messageId,
+      }) as MemoryChangeBatchPosition | undefined;
+    return Object.freeze({ batch, from: before ? Object.freeze({ ...before }) : null });
+  }
+
   private sourceMessagesAfter(
     input: Scope & { after: MemoryChangeBatchPosition | null; limit: number },
   ): readonly MemoryBatchSourceMessage[] {
@@ -261,11 +310,19 @@ export class SqliteMemoryChangeBatchOperations {
           existing.kind !== input.kind
         )
           this.fail("PORT_CONFLICT", "Memory batch identity conflicts");
-        if (existing.status === "running" || existing.status === "failed")
+        if (existing.status === "running")
           this.database
             .prepare(
-              `UPDATE memory_change_batches SET status = 'running',
-                attempts = min(attempts + 1, 100), started_at = ?, finished_at = NULL
+              `UPDATE memory_change_batches SET attempts = min(attempts + 1, 100),
+                charged_attempts = min(charged_attempts + 1, 100), started_at = ?
+              WHERE id = ?`,
+            )
+            .run(input.startedAt, input.id);
+        if (existing.status === "failed")
+          this.database
+            .prepare(
+              `UPDATE memory_change_batches SET status = 'running', started_at = ?,
+                finished_at = NULL
               WHERE id = ?`,
             )
             .run(input.startedAt, input.id);
@@ -355,18 +412,22 @@ export class SqliteMemoryChangeBatchOperations {
     sourceThrough: MemoryChangeBatchPosition | null;
     errorCode: string | null;
     finishedAt: string;
+    charged: boolean;
   }): void {
     if (
       !FINISHED.has(input.status) ||
       !validPosition(input.sourceThrough) ||
       !validTime(input.finishedAt) ||
+      typeof input.charged !== "boolean" ||
       (input.errorCode !== null && !ERROR_CODE.test(input.errorCode))
     )
       this.fail("PORT_INVALID_OPERATION", "Memory batch finish is invalid");
+    const charge = input.charged ? 1 : 0;
     this.database
       .prepare(
         `UPDATE memory_change_batches SET status = ?, error_code = ?, finished_at = ?,
-          source_through_at = ?, source_through_message_id = ?
+          source_through_at = ?, source_through_message_id = ?,
+          attempts = min(attempts + ?, 100), charged_attempts = min(charged_attempts + ?, 100)
         WHERE id = ?`,
       )
       .run(
@@ -375,8 +436,79 @@ export class SqliteMemoryChangeBatchOperations {
         input.finishedAt,
         input.sourceThrough?.at ?? null,
         input.sourceThrough?.messageId ?? null,
+        charge,
+        charge,
         input.id,
       );
+  }
+
+  private split(input: SplitInput): void {
+    this.assertDiskHeadroom();
+    if (
+      !FINISHED.has(input.status) ||
+      !text(input.id, 128) ||
+      !text(input.nextId, 128) ||
+      input.nextId === input.id ||
+      input.sourceThrough === null ||
+      input.nextThrough === null ||
+      !validPosition(input.sourceThrough) ||
+      !validPosition(input.nextThrough) ||
+      !validTime(input.finishedAt) ||
+      (input.errorCode !== null && !ERROR_CODE.test(input.errorCode))
+    )
+      this.fail("PORT_INVALID_OPERATION", "Memory batch split is invalid");
+    const half = input.sourceThrough;
+    const rest = input.nextThrough;
+    if (half.at > rest.at || (half.at === rest.at && half.messageId >= rest.messageId))
+      this.fail("PORT_INVALID_OPERATION", "Memory batch split must leave a later remainder");
+    this.database.transaction(() => {
+      const batch = this.read(input.id);
+      if (!batch || batch.status !== "running")
+        this.fail("PORT_CONFLICT", "Memory batch is not running");
+      if (this.read(input.nextId)) this.fail("PORT_CONFLICT", "Memory batch identity conflicts");
+      const current = batch as MemoryChangeBatch;
+      const narrowing = input.status === "failed";
+      this.database
+        .prepare(
+          `UPDATE memory_change_batches SET status = ?, error_code = ?, finished_at = ?,
+            source_through_at = ?, source_through_message_id = ?,
+            output_ref = CASE WHEN ? THEN NULL ELSE output_ref END,
+            attempts = min(attempts + ?, 100),
+            charged_attempts = CASE WHEN ? THEN 0 ELSE charged_attempts END
+          WHERE id = ?`,
+        )
+        .run(
+          input.status,
+          input.errorCode,
+          input.finishedAt,
+          half.at,
+          half.messageId,
+          narrowing ? 1 : 0,
+          narrowing ? 1 : 0,
+          narrowing ? 1 : 0,
+          input.id,
+        );
+      this.database
+        .prepare(
+          `INSERT INTO memory_change_batches (
+            id, owner_id, agent_id, kind, status, attempts, charged_attempts, error_code,
+            started_at, finished_at, source_through_at, source_through_message_id,
+            source_thread_id, source_run_id
+          ) VALUES (?, ?, ?, ?, 'failed', 1, 0, NULL, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.nextId,
+          current.ownerId,
+          current.agentId,
+          current.kind,
+          input.finishedAt,
+          input.finishedAt,
+          rest.at,
+          rest.messageId,
+          current.sourceThreadId,
+          current.sourceRunId,
+        );
+    })();
   }
 
   private read(id: string): MemoryChangeBatch | undefined {

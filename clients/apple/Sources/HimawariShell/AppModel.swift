@@ -389,6 +389,7 @@ public final class AppModel {
                 images: Self.imageFitter
             )
             chat.onNotification = onDeviceNotification
+            chat.heldActions = GatewayHeldActions(http: api.http, confirmKey: keys.signer(.confirm))
             let reports = AppReporter(api: api, confirmKey: keys.signer(.confirm), store: store)
             chat.onConnectionChange = { [weak reports] online, offlineShown in
                 reports?.connectionChanged(online: online, offlineShown: offlineShown)

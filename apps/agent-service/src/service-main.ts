@@ -61,6 +61,7 @@ import {
   sqliteLibraryVersion,
 } from "@himawari-agent/persistence-sqlite";
 import {
+  ActionHoldHub,
   APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
   assertProductionSecretSource,
@@ -110,6 +111,7 @@ import {
   getPiModelPresentation,
 } from "@himawari-agent/runtime-pi";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
+import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { COMMAND_SILENCE_CHECK_INTERVAL_MS, CommandSilenceWatch } from "./command-silence-watch.js";
@@ -117,9 +119,16 @@ import { ContextExternalContent } from "./context-external-content.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
+import { ModelRouteMonitor } from "./model-route-monitor.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
+import {
+  announcingHolds,
+  ownerActionHold,
+  ProductionActionControl,
+  ProductionActionTryUndo,
+} from "./production-action-control.js";
 import { configuredAppCode, ProductionAppTools } from "./production-app-tools.js";
 import { ProductionApplePush } from "./production-apple-push.js";
 import { ProductionApprovalBoard } from "./production-approval-board.js";
@@ -242,7 +251,7 @@ import {
 } from "./production-run-memory.js";
 import { configuredWorkspaceRoot, createProductionRunPolicy } from "./production-run-policy.js";
 import { recordInCurrentRun } from "./production-run-timing.js";
-import { ProductionRuntimeTools } from "./production-runtime-tools.js";
+import { ProductionRuntimeTools, recordedToolOutput } from "./production-runtime-tools.js";
 import {
   createProductionSandboxServices,
   type ProductionTaskEnvironments,
@@ -747,6 +756,7 @@ export async function startTenantRuntime(
   let memoryWorker: ProductionMemoryWorker | undefined;
   let piFilePreparationPool: ReturnType<typeof createPiFilePreparationPool> | undefined;
   let http: ProductionHttpComposition | undefined;
+  const actionHoldHub = new ActionHoldHub();
   const deviceActionHub = new DeviceActionHub();
   const deviceNotificationHub = new DeviceNotificationHub();
   const devicePresence = new DevicePresence();
@@ -763,6 +773,7 @@ export async function startTenantRuntime(
   let resourceOnlyLoop: ProductionRunDispatchLoop | undefined;
   let resourceRecoveryDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
+  let modelRoute: ModelRouteMonitor | undefined;
   let runStopTimeoutMs = 30_000;
   let runInterruption: Promise<void> | undefined;
   let httpClosing: Promise<void> | undefined;
@@ -896,6 +907,7 @@ export async function startTenantRuntime(
         await runs?.titles?.stop();
         await runs?.memoryEpisodes?.stop();
         await webPush?.stop();
+        modelRoute?.close();
         applePushSender?.close();
         await proactive?.stop();
         await realEval?.stop();
@@ -1955,7 +1967,9 @@ export async function startTenantRuntime(
           },
         },
         registry: toolActions,
-        ledger: repository.actionLedger(),
+        ledger: announcingHolds(repository.actionLedger(), (threadId) =>
+          actionHoldHub.held(threadId),
+        ),
         hold: { seconds: ownerActionHoldSeconds(repository, configuration) },
         clock,
         ids,
@@ -2132,6 +2146,16 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
         conversation: async (runId) => subthreads.conversation(runId),
       });
+      const settingsTools = new ProductionSettingsTools({
+        gateway: () => http?.ownerSettings,
+        records: scopedSettingsChangeRecords({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          state: repository,
+          authority: () => invocationAuthority().lease,
+          now: () => clock.now(),
+        }),
+      });
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2255,16 +2279,7 @@ export async function startTenantRuntime(
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
         }),
-        settings: new ProductionSettingsTools({
-          gateway: () => http?.ownerSettings,
-          records: scopedSettingsChangeRecords({
-            ownerId: configuration.ownerId,
-            agentId: configuration.agentId,
-            state: repository,
-            authority: () => invocationAuthority().lease,
-            now: () => clock.now(),
-          }),
-        }),
+        settings: settingsTools,
         runSessionId: async (runId) => {
           const source = await runSources.read(runId);
           return source?.sourceType === "user_message" ? source.sessionId : undefined;
@@ -3507,7 +3522,26 @@ export async function startTenantRuntime(
         textSweepTimer.unref();
         runtimeTimers.add(textSweepTimer);
       }
+      const routeHealth = health;
+      const announceModelRoute = applePush;
+      modelRoute = new ModelRouteMonitor({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        store: activeRepository.modelRouteAlerts(),
+        observe: (dependency) => routeHealth?.observe(dependency),
+        ...(announceModelRoute
+          ? { announce: (announcement) => announceModelRoute.announceModelRoute(announcement) }
+          : {}),
+        now: () => clock.now(),
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model_route.monitor_failed",
+            code: stableErrorCode(error),
+          }),
+      });
+      void modelRoute.refresh();
       runs = createProductionRunComposition({
+        modelRoute,
         memorySnapshotCharacters,
         externalContent,
         ...(configuration.runPolicy?.toolRefusals
@@ -3859,7 +3893,51 @@ export async function startTenantRuntime(
         layout,
         trustedPeerBinding: () => peerBinding,
       });
+      const actionLedger = requireValue(repository).actionLedger();
+      const actionTryUndo = new ProductionActionTryUndo();
+      const actionControl = new ProductionActionControl({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        ledger: actionLedger,
+        undo: new ActionUndoService({
+          scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+          ledger: actionLedger,
+          handlers: actionUndoHandlers({
+            memory: memoryWriter,
+            reminders: reminderWriter,
+            rules: ownerRuleWriter,
+            tasks: subthreads,
+            ...(deviceActions ? { devices: deviceActions.service } : {}),
+            settings: settingsTools,
+          }),
+          output: (runId, toolCallId) =>
+            recordedToolOutput({
+              ownerId: configuration.ownerId,
+              agentId: configuration.agentId,
+              artifacts,
+              payloads,
+              protector: requireValue(protector),
+            })(runId as RuntimeToolInvocation["runId"], toolCallId),
+          clock,
+        }),
+        hold: ownerActionHold({
+          state: requireValue(repository),
+          configuration,
+          authority: () => invocationAuthority().lease,
+          clock,
+        }),
+        tryUndo: actionTryUndo,
+        threadTitle: async (threadId) => {
+          const subthread = await requireValue(repository)
+            .subthreads()
+            .read({ ownerId: configuration.ownerId, agentId: configuration.agentId, threadId });
+          return subthread ? (subthread.title ?? subthread.matter) : null;
+        },
+        clock,
+      });
       http = await createProductionHttpComposition({
+        actionControl,
+        actionHolds: actionHoldHub,
+        actionTryUndo,
         ...(capabilityReactivation ? { capabilityReactivation } : {}),
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
@@ -4052,6 +4130,7 @@ export async function startTenantRuntime(
         },
         ...dependencies.httpOptions,
         health,
+        ...(modelRoute ? { modelRoute } : {}),
       });
       http.app.addHook("onRequest", async (request, reply) => {
         const requestPath = request.url.split("?", 1)[0] ?? "";

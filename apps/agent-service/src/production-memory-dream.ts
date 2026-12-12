@@ -12,6 +12,7 @@ import {
   type MemoryChangeBatch,
   type MemoryChangeBatchAction,
   type MemoryChangeBatchPosition,
+  type MemoryChangeBatchResumable,
   type MemoryChangeBatchStorePort,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -35,6 +36,7 @@ import { toolResultCharacters } from "./production-conversation-tools.js";
 import {
   captureErrorCode,
   type MemoryCaptureCall,
+  MemoryModelNotChargedError,
   quoteFromOwnerMessage,
 } from "./production-memory-candidates.js";
 import {
@@ -342,6 +344,16 @@ function notAfter(message: MemoryBatchSourceMessage, through: MemoryChangeBatchP
   );
 }
 
+function earlier(left: MemoryChangeBatchPosition, right: MemoryChangeBatchPosition): boolean {
+  return left.at < right.at || (left.at === right.at && left.messageId < right.messageId);
+}
+
+function positionOf(message: MemoryBatchSourceMessage): MemoryChangeBatchPosition {
+  return { at: message.committedAt, messageId: message.id };
+}
+
+const BEGINNING: MemoryChangeBatchPosition = { at: "1970-01-01T00:00:00.000Z", messageId: "" };
+
 function digest(...parts: readonly string[]): string {
   return createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 32);
 }
@@ -425,6 +437,8 @@ export class ProductionMemoryDream {
     const scope = { ownerId, agentId, kind: DREAM_KIND };
     if ((await this.#options.book.readSettings({ ownerId, agentId })).capturePaused)
       return undefined;
+    const resumable = await this.#options.store.resumable(scope);
+    if (resumable) return this.#resume(request, resumable, settings, onAdmitted);
     const from = (await this.#options.store.position(scope)) ?? this.#initialPosition();
     const listed = await this.#options.store.sourceMessagesAfter({
       ownerId,
@@ -452,44 +466,150 @@ export class ProductionMemoryDream {
       ownerId,
       agentId,
       kind: DREAM_KIND,
-      id: `dream:${digest(ownerId, agentId, from.at, from.messageId)}`,
+      id: this.#batchId(request, from),
       startedAt: now,
       ...(request.threadId ? { sourceThreadId: request.threadId } : {}),
       sourceRunId: request.runId,
     });
     if (batch.status === "completed" || batch.status === "gave_up") return undefined;
+    return this.#attempt(request, batch, from, visible, firstPlan, settings, onAdmitted);
+  }
+
+  #batchId(request: RuntimeRequest, from: MemoryChangeBatchPosition): string {
+    return `dream:${digest(request.ownerId, request.agentId, from.at, from.messageId)}`;
+  }
+
+  async #resume(
+    request: RuntimeRequest,
+    resumable: MemoryChangeBatchResumable,
+    settings: DreamSettings,
+    onAdmitted: () => void,
+  ): Promise<DreamResult | undefined> {
+    const { ownerId, agentId } = request;
+    const through = resumable.batch.sourceThrough as MemoryChangeBatchPosition;
+    const listed = await this.#options.store.sourceMessagesAfter({
+      ownerId,
+      agentId,
+      after: resumable.from,
+      limit: SOURCE_LISTING_LIMIT,
+    });
+    const visible = listed.filter(
+      (message) => isModelVisible(message.dataClassification) && notAfter(message, through),
+    );
+    await this.#options.assertActive();
+    const batch = await this.#options.store.begin({
+      ownerId,
+      agentId,
+      kind: DREAM_KIND,
+      id: resumable.batch.id,
+      startedAt: this.#options.clock.now(),
+      ...(request.threadId ? { sourceThreadId: request.threadId } : {}),
+      sourceRunId: request.runId,
+    });
+    if (batch.status === "completed" || batch.status === "gave_up") return undefined;
+    return this.#attempt(
+      request,
+      batch,
+      resumable.from ?? BEGINNING,
+      visible,
+      undefined,
+      settings,
+      onAdmitted,
+    );
+  }
+
+  async #attempt(
+    request: RuntimeRequest,
+    batch: MemoryChangeBatch,
+    from: MemoryChangeBatchPosition,
+    visible: readonly MemoryBatchSourceMessage[],
+    firstPlan: DreamPlan | undefined,
+    settings: DreamSettings,
+    onAdmitted: () => void,
+  ): Promise<DreamResult | undefined> {
     const planned = batch.sourceThrough;
+    const messages =
+      planned === null ? visible : visible.filter((message) => notAfter(message, planned));
     const plan =
-      planned === null
+      planned === null && firstPlan
         ? firstPlan
-        : await this.#plan(
-            request,
-            from,
-            visible.filter((message) => notAfter(message, planned)),
-            settings,
-          );
+        : await this.#plan(request, from, messages, settings);
     if (!plan) {
-      await this.#finish(batch, "gave_up", planned, "MEMORY_DREAM_SOURCE_GONE");
+      await this.#finish(batch, "gave_up", planned, "MEMORY_DREAM_SOURCE_GONE", false);
       return undefined;
     }
-    if (batch.attempts > MEMORY_CHANGE_BATCH_MAX_ATTEMPTS) {
-      await this.#finish(batch, "gave_up", plan.through, batch.errorCode);
+    const outer = planned ?? plan.through;
+    if (batch.chargedAttempts >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS) {
+      await this.#exhausted(request, batch, plan, messages, outer, batch.errorCode);
       return undefined;
     }
     try {
       const result = await this.#dream(plan, batch, settings, onAdmitted);
-      await this.#finish(batch, "completed", plan.through, null);
+      await this.#close(request, batch, "completed", plan.through, outer, null);
       this.#options.onResult?.(result);
       return result;
     } catch (error) {
-      await this.#finish(
-        batch,
-        batch.attempts >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS ? "gave_up" : "failed",
-        plan.through,
-        captureErrorCode(error),
-      ).catch(this.#options.onFailure);
+      const code = captureErrorCode(error);
+      const charged = !(error instanceof MemoryModelNotChargedError);
+      const settled =
+        charged && batch.chargedAttempts + 1 >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS
+          ? this.#exhausted(request, batch, plan, messages, outer, code)
+          : this.#finish(batch, "failed", outer, code, charged);
+      await settled.catch(this.#options.onFailure);
       throw error;
     }
+  }
+
+  async #exhausted(
+    request: RuntimeRequest,
+    batch: MemoryChangeBatch,
+    plan: DreamPlan,
+    messages: readonly MemoryBatchSourceMessage[],
+    outer: MemoryChangeBatchPosition,
+    errorCode: string | null,
+  ): Promise<void> {
+    const second = plan.owners[Math.ceil(plan.owners.length / 2)]?.message;
+    const half =
+      plan.owners.length > 1 && second
+        ? messages.filter((message) => earlier(positionOf(message), positionOf(second))).at(-1)
+        : undefined;
+    if (half) {
+      const through = positionOf(half);
+      await this.#options.store.split({
+        id: batch.id,
+        status: "failed",
+        sourceThrough: through,
+        nextId: this.#batchId(request, through),
+        nextThrough: outer,
+        errorCode,
+        finishedAt: this.#options.clock.now(),
+      });
+      return;
+    }
+    await this.#close(request, batch, "gave_up", plan.through, outer, errorCode);
+  }
+
+  async #close(
+    request: RuntimeRequest,
+    batch: MemoryChangeBatch,
+    status: "completed" | "gave_up",
+    through: MemoryChangeBatchPosition,
+    outer: MemoryChangeBatchPosition,
+    errorCode: string | null,
+  ): Promise<void> {
+    if (!earlier(through, outer)) {
+      await this.#finish(batch, status, through, errorCode, status === "gave_up");
+      return;
+    }
+    await this.#options.store.split({
+      id: batch.id,
+      status,
+      sourceThrough: through,
+      nextId: this.#batchId(request, through),
+      nextThrough: outer,
+      errorCode,
+      finishedAt: this.#options.clock.now(),
+    });
   }
 
   async #finish(
@@ -497,6 +617,7 @@ export class ProductionMemoryDream {
     status: "completed" | "failed" | "gave_up",
     through: MemoryChangeBatchPosition | null,
     errorCode: string | null,
+    charged: boolean,
   ): Promise<void> {
     await this.#options.store.finish({
       id: batch.id,
@@ -504,6 +625,7 @@ export class ProductionMemoryDream {
       sourceThrough: through,
       errorCode,
       finishedAt: this.#options.clock.now(),
+      charged,
     });
   }
 

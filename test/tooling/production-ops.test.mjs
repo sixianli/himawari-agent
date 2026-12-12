@@ -1308,6 +1308,60 @@ memory.run("memory-b", "payload:memory-text-should-not-print", "fact", 0, 0, 1, 
     expect(child.stdout).not.toContain("should-not-print");
   });
 
+  it("lists unfinished memory batches with how many tries were paid for, and cascade requests by outcome", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE memory_change_batches (id TEXT, kind TEXT, status TEXT, attempts INTEGER, charged_attempts INTEGER, error_code TEXT, started_at TEXT, finished_at TEXT, source_through_at TEXT, undone_at TEXT)");
+db.exec("CREATE TABLE memory_cascade_requests (id INTEGER, outcome TEXT, requested_at TEXT, done_at TEXT)");
+const batch = db.prepare("INSERT INTO memory_change_batches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)");
+batch.run("dream:done", "dream", "completed", 1, 0, null, "2026-12-11T18:00:00.000Z", "2026-12-11T18:01:00.000Z", "2026-12-11T13:00:00.000Z");
+batch.run("dream:waiting", "dream", "failed", 1, 0, "AI_GATEWAY_AUTH_REJECTED", "2026-12-10T23:37:01.617Z", "2026-12-10T23:37:02.174Z", "2026-12-10T11:26:13.645Z");
+batch.run("cascade:4", "cascade", "gave_up", 4, 3, "MODEL_REQUEST_FAILED", "2026-12-10T10:00:00.000Z", "2026-12-10T10:00:01.000Z", null);
+const request = db.prepare("INSERT INTO memory_cascade_requests VALUES (?, ?, ?, ?)");
+request.run(1, "cascaded", "2026-12-09T10:00:00.000Z", "2026-12-09T10:01:00.000Z");
+request.run(2, null, "2026-12-10T10:00:00.000Z", null);
+request.run(4, "skipped", "2026-12-10T09:00:00.000Z", "2026-12-10T10:00:01.000Z");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    const line = (name) =>
+      JSON.parse(
+        child.stdout
+          .split("\n")
+          .find((text) => text.startsWith(`${name} `))
+          .slice(name.length + 1),
+      );
+    expect(
+      line("OPS_MEMORY_BATCHES_UNFINISHED").map((entry) => [
+        entry.id,
+        entry.status,
+        entry.charged_attempts,
+      ]),
+    ).toEqual([
+      ["dream:waiting", "failed", 0],
+      ["cascade:4", "gave_up", 3],
+    ]);
+    expect(line("OPS_MEMORY_CASCADES").map((entry) => [entry.outcome, entry.n])).toEqual([
+      ["cascaded", 1],
+      ["pending", 1],
+      ["skipped", 1],
+    ]);
+  });
+
   it("counts each device's sense records by day and kind, sealed, without their content", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
