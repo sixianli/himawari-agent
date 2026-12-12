@@ -80,7 +80,7 @@ verified_at: "1dff7a347b82464e9cecc0fbf58954e87bd21bc2"
 这一节写“决定”里各条的具体做法和实测数字，按实测调整，不进决定一节。
 
 - **写入量门槛怎么量（第 9 条）。** `test/integration/run-write-volume.test.ts` 用真实的生产组装跑两轮各调 5 次工具的回答，工具结果一轮每个 300 字节、一轮 6000 字节。“除新内容外”指全文副本：除对话记录条目和最终回答外，两轮多写的字节相差不超过 1 KB（改之前多写约 142 KB，第 4 步之前约 65 KB，现在约 3 字节）。每轮还有不随内容变的固定记账（每条过程记录本身、给手机的通知、计费），实测约 188 KB（改之前约 338 KB），做不到几 KB，另设上限 200 KB，做完下一条后按实测收紧。
-- **每条过程记录只占一行（第 3 条）。** 现在每条过程记录占三行：`trace_events` 一行（`record_json` 把各列整份重复一遍，每条约 590 字节）、`payloads` 一行（`encryption_metadata_json` 每条约 500 字节，比载荷本身还大）、`run_payload_artifacts` 一行。改成一条一行：行里只留列里没有的字段；事件自己的小载荷加密后直接放在这一行；加密信息只留解密必需的字节（随机数、认证标签、包好的数据密钥）。每条记录仍各用一把数据密钥，和 [AWS 数据库加密 SDK](https://docs.aws.amazon.com/database-encryption-sdk/latest/devguide/use-hierarchical-keyring.html) 一样；[Tink](https://developers.google.com/tink/wire-format) 的 AES-GCM 每条只多 28~33 字节。
+- **过程记录行里不重复各列（第 3 条）。** 每条过程记录原来占三行：`trace_events` 一行（`record_json` 把各列整份重复一遍，每条约 590 字节）、`payloads` 一行（`encryption_metadata_json` 每条约 500 字节）、`run_payload_artifacts` 一行。已做：`record_json` 只存列里没有的字段，读时把列补回去，每轮固定记账从约 188 KB 降到约 160 KB，门槛上限收到 168 KB（提交 d0e877fbe）。没做：把小载荷并进同一行、把加密信息压成只留必需字节。实测这两项每轮再省约 53 KB，按每天约 10 轮、留 14 天算，稳定后只少约 8 MB；代价是加密信息和载荷读法两次改存储格式，每次都要先上能读新格式的版本、再上写新格式的版本（防止上线失败退回旧版本后读不了），还要改导出、恢复点、密钥轮换等十来处读加密信息的地方。8 MB 不值这个风险，所以不做；以后库里过程记录的占比再变大，再按这里的实测重新算。
 
 <a id="options"></a>
 
