@@ -25,7 +25,7 @@ class DailyError(Exception):
 def read_token(path):
     try:
         with open(path, encoding="utf-8") as handle:
-            text = handle.read().strip()
+            text = handle.read(400).strip()
     except OSError as error:
         raise DailyError("TESTFLIGHT_DAILY_TOKEN_UNREADABLE") from error
     if not TOKEN_PATTERN.fullmatch(text):
