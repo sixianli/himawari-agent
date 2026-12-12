@@ -50,8 +50,7 @@ final class SensesPageTests: XCTestCase {
         let days = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "步"))
         XCTAssertEqual(days.count, 4, "the health page does not show one line per demo day")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "最近 ")).matching(NSPredicate(format: "label CONTAINS %@", "没读到睡眠")).firstMatch.exists, "the missing sleep hint shows although sleep was read every day")
-        days.element(boundBy: 0).tap()
-        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.bedAt")].firstMatch.waitForExistence(timeout: 5), "the day page shows no bedtime")
+        XCTAssertTrue(DemoApp.tap(days.element(boundBy: 0), until: app.staticTexts[SourceText.zh("HimawariSenses", "health.bedAt")].firstMatch), "the day page shows no bedtime")
         XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.steps")].firstMatch.exists, "the day page shows no steps")
         XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.resting")].firstMatch.exists, "the day page shows no resting heart rate")
     }
@@ -63,8 +62,7 @@ final class SensesPageTests: XCTestCase {
         XCTAssertTrue(app.buttons[SourceText.zh("HimawariSenses", "health.openSettings")].firstMatch.exists, "the missing sleep hint has no way to open iPhone Settings")
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "步")).element(boundBy: 0)
         XCTAssertTrue(first.exists, "the health page lists no days")
-        first.tap()
-        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.steps")].firstMatch.waitForExistence(timeout: 5), "the day page shows no steps")
+        XCTAssertTrue(DemoApp.tap(first, until: app.staticTexts[SourceText.zh("HimawariSenses", "health.steps")].firstMatch), "the day page shows no steps")
         XCTAssertFalse(app.staticTexts[SourceText.zh("HimawariSenses", "health.bedAt")].firstMatch.exists, "a day without sleep still shows a sleep section")
     }
 
@@ -74,12 +72,11 @@ final class SensesPageTests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the Himawari page did not open over the chat")
         let data = page.buttons["数据和应用"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(data, in: app), "the Himawari page has no Data and Apps row")
-        data.tap()
         let health = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "健康")).firstMatch
-        XCTAssertTrue(health.waitForExistence(timeout: 5), "Data and Apps has no health row")
-        health.tap()
+        XCTAssertTrue(DemoApp.tap(data, until: health), "Data and Apps has no health row")
         let used = app.staticTexts[SourceText.zh("HimawariSenses", "health.used")].firstMatch
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(used, in: app), "the health page has no Where it was used section")
+        XCTAssertTrue(DemoApp.tap(health, until: used), "the health page has no Where it was used section")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(used, in: app), "the Where it was used section cannot be scrolled to")
         let asked = SourceText.zh("HimawariSenses", "demo.healthUsedAsked")
         let gone = SourceText.zh("HimawariSenses", "demo.healthUsedGone")
         let opening = app.buttons.matching(identifier: "health.used")
