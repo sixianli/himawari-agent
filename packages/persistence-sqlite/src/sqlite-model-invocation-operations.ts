@@ -9,6 +9,7 @@ import type {
   ModelInvocationIdentityStartedInput,
   ModelInvocationIdentityStatus,
   ModelInvocationIdentityTransitionInput,
+  ModelInvocationIdentityRejectedInput,
   ModelInvocationIdentityUnknownInput,
   ModelInvocationPricing,
   ModelInvocationRecordedUnknownReason,
@@ -325,6 +326,20 @@ function parseUnknown(input: Record<string, unknown>): ModelInvocationIdentityUn
   };
 }
 
+function parseRejected(input: Record<string, unknown>): ModelInvocationIdentityRejectedInput {
+  const httpStatus = input["httpStatus"];
+  if (
+    httpStatus !== null &&
+    (typeof httpStatus !== "number" ||
+      !Number.isSafeInteger(httpStatus) ||
+      httpStatus < 100 ||
+      httpStatus > 599 ||
+      (httpStatus >= 200 && httpStatus < 300))
+  )
+    throw new TypeError("httpStatus must be null or a non-success HTTP status");
+  return { ...parseTransition(input), httpStatus };
+}
+
 function sha256(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
@@ -427,6 +442,8 @@ export class SqliteModelInvocationOperations {
           return this.settleSync(envelope);
         case "modelInvocation.markUnknown":
           return this.markUnknownSync(envelope);
+        case "modelInvocation.settleRejected":
+          return this.settleRejectedSync(envelope);
         case "modelInvocation.read":
           return this.readSync(envelope);
         default:
@@ -460,7 +477,7 @@ export class SqliteModelInvocationOperations {
         details: { runId: String(input.runId), logicalSlot: input.logicalSlot },
       };
     }
-    if (latest && latest.status !== "released") {
+    if (latest && latest.status !== "released" && !this.rejected(scope, latest)) {
       return {
         disposition: "replay",
         identity: this.toIdentity(latest),
@@ -683,6 +700,51 @@ export class SqliteModelInvocationOperations {
     const updated = this.readRowByInvocation(input.runId, input.invocationId, scope);
     if (!updated) return this.fail("PORT_INVALID_OPERATION", "Settled identity could not be read");
     return this.toIdentity(updated);
+  }
+
+  private settleRejectedSync(envelope: ParsedEnvelope): ModelInvocationIdentity {
+    const input = parseRejected(envelope.input);
+    this.assertDiskHeadroom();
+    return this.budget.runImmediateTransaction(() =>
+      this.settleRejectedWithinTransaction(envelope.scope, input),
+    );
+  }
+
+  private settleRejectedWithinTransaction(
+    scope: SqliteModelBudgetScope,
+    input: ModelInvocationIdentityRejectedInput,
+  ): ModelInvocationIdentity {
+    this.assertCurrentAuthority(scope, input.at);
+    const row = this.requireRow(scope, input.runId, input.invocationId, input.budgetOperationKey);
+    this.assertExecutionLease(row, input.executionLease);
+    if (row.status === "settled" && this.rejected(scope, row)) return this.toIdentity(row);
+    if (row.status !== "started") {
+      return this.fail("PORT_CONFLICT", "Only a started model invocation can be rejected");
+    }
+    const settled = this.settleWithinTransaction(scope, { ...input, actualCostMicros: 0 });
+    this.database
+      .prepare(
+        `INSERT INTO model_invocation_rejections (
+           owner_id, agent_id, invocation_id, http_status, rejected_at
+         ) VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(scope.ownerId, scope.agentId, input.invocationId, input.httpStatus, input.at);
+    return settled;
+  }
+
+  private rejected(
+    scope: SqliteModelBudgetScope,
+    row: { readonly invocationId: string; readonly status: string },
+  ): boolean {
+    if (row.status !== "settled") return false;
+    return (
+      this.database
+        .prepare(
+          `SELECT 1 FROM model_invocation_rejections
+           WHERE owner_id = ? AND agent_id = ? AND invocation_id = ?`,
+        )
+        .get(scope.ownerId, scope.agentId, row.invocationId) !== undefined
+    );
   }
 
   private markUnknownSync(envelope: ParsedEnvelope): ModelInvocationIdentity {

@@ -11,6 +11,7 @@ import {
   type ModelInvocationIdentity,
   type ModelInvocationIdentityPort,
   type ModelInvocationPermit,
+  type ModelInvocationRejection,
   type ModelInvocationPricing,
   type ModelInvocationSource,
   type ModelInvocationUsage,
@@ -542,6 +543,16 @@ export class ModelInvocationAdmissionService implements ModelInvocationAdmission
           executionLease: identity.executionLease,
           actualCostMicros,
           at: canonicalTimestamp(this.#clock.now(), "settledAt"),
+        });
+      },
+      settleRejected: async (rejection: ModelInvocationRejection) => {
+        await this.#invocations.settleRejected({
+          runId: identity.runId,
+          invocationId: identity.invocationId,
+          budgetOperationKey: identity.budgetOperationKey,
+          executionLease: identity.executionLease,
+          httpStatus: rejection.httpStatus,
+          at: canonicalTimestamp(this.#clock.now(), "rejectedAt"),
         });
       },
       markUnknown: async (reasonCode: Parameters<ModelInvocationPermit["markUnknown"]>[0]) => {

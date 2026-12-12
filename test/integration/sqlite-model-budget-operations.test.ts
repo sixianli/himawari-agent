@@ -2116,6 +2116,95 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
+    it("issues the next sequence after a started call the provider refused before any output, at no cost", async () => {
+      const fixtureState = await identityFixture();
+      try {
+        const first = await fixtureState.identity.begin(identityInput(fixtureState.claim));
+        if (first.disposition !== "fresh") throw new Error("Expected a fresh identity");
+        const transition = {
+          runId: RUN_ID,
+          invocationId: first.identity.invocationId,
+          budgetOperationKey: first.identity.budgetOperationKey,
+          executionLease: fixtureState.claim,
+          at: NOW,
+        };
+        await expect(
+          fixtureState.identity.settleRejected({ ...transition, httpStatus: 403 }),
+        ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
+        await fixtureState.identity.markStarted(transition);
+        await expect(
+          fixtureState.identity.settleRejected({ ...transition, httpStatus: 200 }),
+        ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
+        const refused = await fixtureState.identity.settleRejected({
+          ...transition,
+          httpStatus: 403,
+        });
+        expect(refused).toMatchObject({ status: "settled", actualCostMicros: 0 });
+        expect(
+          await fixtureState.identity.settleRejected({ ...transition, httpStatus: 403 }),
+        ).toMatchObject({ status: "settled", actualCostMicros: 0 });
+
+        const second = await fixtureState.identity.begin(identityInput(fixtureState.claim));
+        if (second.disposition !== "fresh") throw new Error("Expected a fresh second identity");
+        expect(second.identity.sequence).toBe(2);
+        await fixtureState.identity.markStarted({
+          ...transition,
+          invocationId: second.identity.invocationId,
+          budgetOperationKey: second.identity.budgetOperationKey,
+        });
+        await fixtureState.identity.settle({
+          ...transition,
+          invocationId: second.identity.invocationId,
+          budgetOperationKey: second.identity.budgetOperationKey,
+          actualCostMicros: 9,
+        });
+        expect(await fixtureState.identity.begin(identityInput(fixtureState.claim))).toMatchObject({
+          disposition: "replay",
+          identity: { sequence: 2, status: "settled" },
+        });
+
+        const snapshot = await fixtureState.budget.read({
+          parent: { kind: "run", runId: RUN_ID },
+          limit: 10,
+        });
+        expect(snapshot?.account).toMatchObject({
+          status: "active",
+          reservedCostMicros: 0,
+          spentCostMicros: 9,
+        });
+      } finally {
+        await fixtureState.resource.repository.close();
+      }
+    });
+
+    it("keeps a call that became unresolved from being turned into a refusal", async () => {
+      const fixtureState = await identityFixture();
+      try {
+        const first = await fixtureState.identity.begin(identityInput(fixtureState.claim));
+        if (first.disposition !== "fresh") throw new Error("Expected a fresh identity");
+        const transition = {
+          runId: RUN_ID,
+          invocationId: first.identity.invocationId,
+          budgetOperationKey: first.identity.budgetOperationKey,
+          executionLease: fixtureState.claim,
+          at: NOW,
+        };
+        await fixtureState.identity.markStarted(transition);
+        await fixtureState.identity.markUnknown({
+          ...transition,
+          reasonCode: "provider_unresolved",
+        });
+        await expect(
+          fixtureState.identity.settleRejected({ ...transition, httpStatus: 403 }),
+        ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
+        expect(await fixtureState.identity.begin(identityInput(fixtureState.claim))).toMatchObject({
+          disposition: "replay",
+        });
+      } finally {
+        await fixtureState.resource.repository.close();
+      }
+    });
+
     it("keeps a started identity in reconciliation across lease reclaim", async () => {
       const fixtureState = await identityFixture();
       try {

@@ -123,6 +123,7 @@ function setup() {
     markStarted: vi.fn(async () => {}),
     releaseReserved: vi.fn(async () => {}),
     settle: vi.fn(async () => {}),
+    settleRejected: vi.fn(async () => {}),
     markUnknown: vi.fn(async () => {}),
   };
   const request = {

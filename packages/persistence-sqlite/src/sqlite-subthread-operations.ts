@@ -146,6 +146,8 @@ export class SqliteSubthreadOperations {
         return this.settle(payload as Input<"settle">);
       case "subthread.stopTree":
         return this.stopTree(payload as Input<"stopTree">);
+      case "subthread.reopen":
+        return this.reopen(payload as Input<"reopen">);
       case "subthread.branchSpentMicros":
         return this.branchSpentMicros(payload as Input<"branchSpentMicros">);
       case "subthread.listOrphans":
@@ -370,6 +372,18 @@ export class SqliteSubthreadOperations {
         return record ? [record] : [];
       });
     })();
+  }
+
+  private reopen(input: Input<"reopen">): SubthreadRecord | undefined {
+    if (!text(input.threadId, 256) || !validTime(input.now))
+      this.invalid("Subthread reopen is invalid");
+    this.database
+      .prepare(
+        `UPDATE subthreads SET status = 'open', updated_at = ?
+         WHERE owner_id = ? AND agent_id = ? AND thread_id = ? AND status = 'stopped'`,
+      )
+      .run(input.now, input.ownerId, input.agentId, input.threadId);
+    return this.read(input);
   }
 
   private releaseWaits(

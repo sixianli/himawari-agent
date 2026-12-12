@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  ActionUndoResult,
   ClockPort,
   ConditionTaskRecord,
   ConditionTaskRepeat,
@@ -82,6 +83,15 @@ export interface ConditionTaskDependencies {
     },
   ) => Promise<{ readonly subthread: string; readonly timer: string }>;
   readonly cancelTimer: (id: string) => Promise<unknown>;
+  readonly restoreTimer: (id: string) => Promise<SubthreadTimerRecord | undefined>;
+}
+
+interface ConditionBefore {
+  readonly task: string;
+  readonly title: string;
+  readonly conditionRef: string;
+  readonly actionRef: string;
+  readonly expiresAt: string | null;
 }
 
 export interface ConditionTaskView {
@@ -254,6 +264,57 @@ export class ProductionConditionTasks {
     return views;
   }
 
+  async undoCreate(runId: string, toolCallId: string): Promise<ActionUndoResult> {
+    const task = await this.#read(`c-${digest([runId, toolCallId]).slice(0, 10)}`);
+    if (!task || task.status !== "waiting") return "gone";
+    return (await this.#end(task, "stopped")) ? "undone" : "changed";
+  }
+
+  async undoUpdate(
+    runId: string,
+    toolCallId: string,
+    settledAt: string,
+  ): Promise<ActionUndoResult> {
+    const saved = await this.#text(`condition-before:${digest([runId, toolCallId])}`);
+    if (saved === undefined) return "gone";
+    const before = JSON.parse(saved) as ConditionBefore;
+    const task = await this.#read(before.task);
+    if (!task || task.status !== "waiting") return "gone";
+    if (task.updatedAt > settledAt) return "changed";
+    const restored = await this.#deps.store.changeCondition({
+      ...this.#deps.scope,
+      id: task.id,
+      revision: task.revision,
+      title: before.title,
+      conditionRef: before.conditionRef,
+      actionRef: before.actionRef,
+      expiresAt: before.expiresAt,
+      now: this.#deps.clock.now(),
+    });
+    return restored ? "undone" : "changed";
+  }
+
+  async undoCancel(id: string, settledAt: string): Promise<ActionUndoResult> {
+    const task = await this.#read(id);
+    if (task?.status === "waiting") return "changed";
+    if (!task || task.status !== "stopped") return "gone";
+    if (task.updatedAt > settledAt) return "changed";
+    const now = this.#deps.clock.now();
+    if (task.expiresAt !== null && Date.parse(task.expiresAt) <= Date.parse(now)) return "gone";
+    if (task.timerId && (await this.#deps.restoreTimer(task.timerId))?.status !== "active")
+      return "gone";
+    const restored = await this.#deps.store.changeCondition({
+      ...this.#deps.scope,
+      id: task.id,
+      revision: task.revision,
+      status: "waiting",
+      now,
+    });
+    if (restored) return "undone";
+    if (task.timerId) await this.#deps.cancelTimer(task.timerId);
+    return "changed";
+  }
+
   async stopByOwner(id: string): Promise<ConditionTaskRecord | undefined> {
     const task = await this.#read(id);
     if (!task || task.status !== "waiting") return task;
@@ -373,6 +434,16 @@ export class ProductionConditionTasks {
     if (conditionRef && condition !== undefined) await this.#put(conditionRef, condition);
     if (actionRef && action !== undefined) await this.#put(actionRef, action);
     if (metRef && note !== undefined) await this.#put(metRef, note);
+    else {
+      const before: ConditionBefore = {
+        task: task.id,
+        title: task.title,
+        conditionRef: task.conditionRef,
+        actionRef: task.actionRef,
+        expiresAt: task.expiresAt,
+      };
+      await this.#put(`condition-before:${change}`, JSON.stringify(before));
+    }
     const changed = await this.#deps.store.changeCondition({
       ...this.#deps.scope,
       id: task.id,

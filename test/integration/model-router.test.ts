@@ -53,6 +53,7 @@ function allowModelAdmission() {
     markStarted: async () => undefined,
     releaseReserved: async () => undefined,
     settle: async () => undefined,
+    settleRejected: async () => undefined,
     markUnknown: async () => undefined,
   };
   const fresh = (input: ModelInvocationAdmissionInput): ModelInvocationAdmissionResult => ({

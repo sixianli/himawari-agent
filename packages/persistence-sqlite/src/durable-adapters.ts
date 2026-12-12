@@ -824,6 +824,8 @@ export class SqliteDurableAdapters {
       releaseReserved: (input) =>
         this.context.write("modelInvocation.releaseReserved", { scope, input }),
       settle: (input) => this.context.write("modelInvocation.settle", { scope, input }),
+      settleRejected: (input) =>
+        this.context.write("modelInvocation.settleRejected", { scope, input }),
       markUnknown: (input) => this.context.write("modelInvocation.markUnknown", { scope, input }),
       read: (input) => this.context.read("modelInvocation.read", { scope, input }),
     });
@@ -1100,6 +1102,7 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("subthread.list", input),
       settle: (input) => this.context.write("subthread.settle", input),
       stopTree: (input) => this.context.write("subthread.stopTree", input),
+      reopen: (input) => this.context.write("subthread.reopen", input),
       branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
       listOrphans: (input) => this.context.read("subthread.listOrphans", input),
       taskTreeFacts: (input) => this.context.read("subthread.taskTreeFacts", input),
