@@ -2109,6 +2109,7 @@ describe("production HTTP composition", () => {
           "App",
           "服务器",
           "模型服务",
+          "记忆整理",
         ]);
         const reversed = await screen(running, operatorSession, {
           from: NOW.getTime(),

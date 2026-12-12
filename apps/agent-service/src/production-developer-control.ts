@@ -25,6 +25,7 @@ import { monthStart, runsIn, type ScreenContext } from "./developer-screens/cont
 import { causeScreen, failedScreen } from "./developer-screens/failed.js";
 import { DAY_MS } from "./developer-screens/format.js";
 import { homeScreen } from "./developer-screens/home.js";
+import { memoryScreen } from "./developer-screens/memory.js";
 import { type ReleaseHistory, readReleaseHistory } from "./developer-screens/release-history.js";
 import { runsScreen } from "./developer-screens/runs.js";
 import { ttftScreen } from "./developer-screens/ttft.js";
@@ -60,6 +61,7 @@ const SCREENS: Partial<
   appbuild: { title: "这一版 App", build: appBuildScreen, stacks: true },
   hangs: { title: "卡死", build: hangsScreen, stacks: true },
   hang: { title: "这一次卡死", build: hangScreen, stacks: true },
+  memory: { title: "记忆整理", build: memoryScreen },
 };
 
 export interface ProductionDeveloperControlOptions {

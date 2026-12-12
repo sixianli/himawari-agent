@@ -38,6 +38,18 @@ public struct DeveloperRow: Decodable, Sendable, Equatable {
     public let swatch: String?
     public let spark: DeveloperSpark?
     public let open: DeveloperRoute?
+    public let reveal: DeveloperReveal?
+}
+
+public struct DeveloperReveal: Decodable, Sendable, Equatable {
+    public let threadId: String
+    public let messageId: String
+}
+
+public struct DeveloperText: Decodable, Sendable, Equatable {
+    public let label: String?
+    public let body: String
+    public let style: String
 }
 
 public struct DeveloperHeadline: Decodable, Sendable, Equatable {
@@ -152,6 +164,7 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
     case stack([DeveloperStackBar])
     case timeline(DeveloperTimeline)
     case frames([DeveloperFrame])
+    case text(DeveloperText)
     case unknown(String)
 
     private enum Keys: String, CodingKey {
@@ -172,6 +185,7 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
         case "stack": self = .stack(try container.decode([DeveloperStackBar].self, forKey: .bars))
         case "timeline": self = .timeline(try DeveloperTimeline(from: decoder))
         case "frames": self = .frames(try container.decode([DeveloperFrame].self, forKey: .frames))
+        case "text": self = .text(try DeveloperText(from: decoder))
         default: self = .unknown(kind)
         }
     }
