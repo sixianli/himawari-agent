@@ -35,13 +35,14 @@ def main(argv, runner=subprocess.run, errors=sys.stderr):
     parser = argparse.ArgumentParser()
     for name in ("--unit-path", "--releases-root", "--config", "--secret-dir", "--event-file"):
         parser.add_argument(name, required=True)
+    parser.add_argument("--kind", choices=("outage", "testflight"), default="outage")
     arguments = parser.parse_args(argv)
     try:
         cli, environment = serving_cli(arguments.unit_path, arguments.releases_root)
     except PushSetupError as error:
         print(str(error), file=errors)
         return 2
-    command = [cli, "push", "outage", "--config", arguments.config, "--secret-dir", arguments.secret_dir, "--event-file", arguments.event_file]
+    command = [cli, "push", arguments.kind, "--config", arguments.config, "--secret-dir", arguments.secret_dir, "--event-file", arguments.event_file]
     return runner(command, env=environment, check=False).returncode
 
 

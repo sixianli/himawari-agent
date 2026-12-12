@@ -11,6 +11,12 @@
       "reason": "心跳脚本写的一条停服事件 JSON，几百字节"
     }
   ],
+  "apps/admin-cli/src/testflight-push-command.ts": [
+    {
+      "call": "readFile(absoluteOption(arguments_, \"--event-file\"))",
+      "reason": "出包自查脚本写的一条推送事件 JSON，几百字节，读之前还限制了不超过 1 KiB"
+    }
+  ],
   "packages/persistence-sqlite/src/data-export/directory.ts": [
     {
       "call": "readFile(full)",
