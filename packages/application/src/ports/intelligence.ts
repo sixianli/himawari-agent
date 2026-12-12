@@ -243,7 +243,7 @@ export type RuntimeEvent =
       readonly type: "runtime.provider_observation";
       readonly runId: RunId;
       readonly phase: "request" | "response";
-      readonly payloadRef: PayloadRef;
+      readonly status?: number;
       readonly occurredAt: string;
     }
   | {
@@ -287,12 +287,7 @@ export interface AgentRuntimePort {
 
 export interface RuntimeProjectionCapture {
   readonly runId: RunId;
-  readonly kind:
-    | "message"
-    | "tool_intent"
-    | "tool_result"
-    | "provider_request"
-    | "provider_response";
+  readonly kind: "message" | "tool_intent" | "tool_result";
   readonly value: unknown;
   readonly dataClassification: DataClassification;
   readonly sensitiveLiterals?: readonly string[];

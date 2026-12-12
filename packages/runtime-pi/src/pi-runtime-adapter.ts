@@ -1808,18 +1808,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             hidden: true,
             factory: (pi: ExtensionAPI) => {
               pi.on("before_provider_request", async (event) => {
-                const payloadRef = await this.#dependencies.projection.capture({
-                  runId: request.runId,
-                  kind: "provider_request",
-                  value: redactObservation(event.payload),
-                  dataClassification: this.#visibleOf(request),
-                });
                 await enqueue(() => {
                   emit({
                     type: "runtime.provider_observation",
                     runId: request.runId,
                     phase: "request",
-                    payloadRef,
                     occurredAt: this.now(),
                   });
                 });
@@ -1827,18 +1820,12 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               });
               pi.on("after_provider_response", async (event) => {
                 servedModel = servedModelFromHeaders(event.headers);
-                const payloadRef = await this.#dependencies.projection.capture({
-                  runId: request.runId,
-                  kind: "provider_response",
-                  value: redactObservation({ status: event.status, headers: event.headers }),
-                  dataClassification: this.#visibleOf(request),
-                });
                 await enqueue(() => {
                   emit({
                     type: "runtime.provider_observation",
                     runId: request.runId,
                     phase: "response",
-                    payloadRef,
+                    status: event.status,
                     occurredAt: this.now(),
                   });
                 });
