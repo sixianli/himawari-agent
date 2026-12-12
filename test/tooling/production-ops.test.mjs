@@ -425,7 +425,15 @@ db.prepare("INSERT INTO sandbox_execution_observations VALUES ('job:1', 1, ?)").
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:a', ?)").run(times[3]);
 db.prepare("INSERT INTO capability_invocation_receipts VALUES ('run:a', 'web.search', 'search', 'payload:dinner query', ?, 'receipt:1')").run(times[2]);
 db.prepare("INSERT INTO sandbox_execution_records VALUES ('run:a', 1, ?, ?, 'job:1', 'receipt:1', ?)").run(JSON.stringify({ identity: { toolCallId: "call_1" }, command: "cat dinner.txt" }), times[2], JSON.stringify({ result: { endedAt: times[3], text: "dinner" } }));
-db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
+db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);
+db.exec("CREATE TABLE model_request_parts (run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(JSON.stringify([
+  { section: "tools", kind: "tool", name: "bash", weight: 1500, digest: "d1" },
+  { section: "system", kind: "section", name: "本轮能力", weight: 1800, digest: "d2" },
+  { section: "history", kind: "tool_result", name: "web_fetch", weight: 90000, digest: "d3" },
+  { section: "history", kind: "owner", name: "owner-message", weight: 300, digest: "d4" },
+  { section: "material", kind: "memory-snapshot", name: "dinner?", weight: 4000, digest: "d5" },
+]));`,
         database,
         JSON.stringify([at(0), at(1500), at(2500), at(4000)]),
       ],
@@ -470,6 +478,19 @@ db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);`,
       'OPS_TIMELINE_PHASE {"id":"run:a","status":"completed","created_at":"' +
         at(0) +
         '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
+    );
+    expect(child.stdout).toContain(
+      'OPS_CONTEXT_CALLS {"runs":1,"estimated_median":97600,"input_tokens_median":143295,"cache_read_median":0}',
+    );
+    expect(child.stdout).toContain("OPS_CONTEXT_PART section history mean=90300 median=90300");
+    expect(child.stdout).toContain(
+      "OPS_CONTEXT_PART name history tool_result web_fetch mean=90000 median=90000",
+    );
+    expect(child.stdout).toContain(
+      "OPS_CONTEXT_PART name system section 本轮能力 mean=1800 median=1800",
+    );
+    expect(child.stdout).toContain(
+      "OPS_CONTEXT_PART name material memory-snapshot other mean=4000 median=4000",
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_SANDBOX_PHASE {"run":"run:a","tool":"bash","duration_ms":1000,"requested_ms":-500,"started_ms":-500,"facts":{"result.endedAt":1000,"o1.reservation.reservedAt":-500}}',
@@ -545,6 +566,59 @@ db.exec("INSERT INTO thread_messages VALUES ('thread:main', 438, 'agent', 'paylo
     );
     for (const leaked of ["guangxi", "guilin", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("run-timeline given a start time names why each run in the window failed and the model gateway's status, without any conversation text", () => {
+    const directory = temporary();
+    const journal = path.join(directory, "journalctl-window");
+    const asked = path.join(directory, "journal-asks");
+    writeFileSync(
+      journal,
+      `#!/bin/bash
+echo "$*" >> ${JSON.stringify(asked)}
+case "$*" in
+  *magpie*)
+    echo "2026/12/10 09:27:03 opencode: opencode-go answered 429 to POST opencode.ai/inference/go/openai/v1/chat/completions; x-opencode-session ses_dad5"
+    echo "2026/12/10 09:27:03 gateway: pi's call to group/himawari-main on opencode-go failed: 429 after 1.2s: slow down, owner asked about secret dinner"
+    echo "2026/12/10 09:30:00 gateway: routed group/himawari-main to opencode-go"
+    ;;
+  *)
+    echo '{"timestamp":"2026-12-10T09:27:03.100Z","component":"agent-service","event":"model.stream_failed","runId":"run:inbox:abc","code":"PI_MODEL_RATE_LIMITED","message":"owner asked about secret dinner"}'
+    echo '{"timestamp":"2026-12-10T09:27:03.200Z","component":"agent-service","event":"model.request_rejected","runId":"run:inbox:abc","status":429,"host":"127.0.0.1:3425"}'
+    echo '{"timestamp":"2026-12-10T09:27:04.000Z","component":"agent-service","event":"run.timing","runId":"run:inbox:abc","terminalStatus":"failed","diagnosticCode":"PI_MODEL_ERROR","db.queue.n":3}'
+    echo '{"timestamp":"2026-12-10T09:28:00.000Z","component":"agent-service","event":"sqlite.checkpoint","busy":0}'
+    ;;
+esac
+`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run(
+      "run-timeline",
+      directory,
+      { HIMAWARI_OPS_JOURNALCTL: journal },
+      "2026-12-10T09:20Z\n",
+    );
+    expect(child.status).toBe(0);
+    expect(readFileSync(asked, "utf8")).toContain(
+      `--since @${Date.parse("2026-12-10T09:20:00Z") / 1000} --until @${Date.parse("2026-12-10T12:20:00Z") / 1000}`,
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_FAILURE "timestamp":"2026-12-10T09:27:03.100Z" "event":"model.stream_failed" "runId":"run:inbox:abc" "code":"PI_MODEL_RATE_LIMITED"',
+    );
+    expect(child.stdout).toContain(
+      '"event":"model.request_rejected" "runId":"run:inbox:abc" "status":429',
+    );
+    expect(child.stdout).toContain('"terminalStatus":"failed" "diagnosticCode":"PI_MODEL_ERROR"');
+    expect(child.stdout).toContain(
+      "OPS_TIMELINE_WINDOW_GATEWAY at=2026/12/10 09:27:03 part=opencode status=429",
+    );
+    expect(child.stdout).toContain(
+      "OPS_TIMELINE_WINDOW_GATEWAY at=2026/12/10 09:27:03 part=gateway status=429",
+    );
+    expect(child.stdout).toContain("OPS_TIMELINE_WINDOW_FAILURE_LINES service=3 side=2");
+    expect(child.stdout).not.toContain("secret dinner");
+    expect(child.stdout).not.toContain("sqlite.checkpoint");
+    expect(child.stdout).not.toContain("OPS_SEALED");
   });
 
   it("run-timeline refuses a start time that is not a plain UTC time", () => {

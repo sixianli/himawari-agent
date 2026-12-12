@@ -302,8 +302,8 @@ struct AuditFinding {
         }
         element = issue.element.map { element -> String in
             let name = [element.identifier, element.label].first { !$0.isEmpty } ?? "(unnamed)"
-            let frame = element.frame
-            return "\(element.elementType.rawValue):\(name) @(\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height)))"
+            let box = element.frame
+            return "\(element.elementType.rawValue):\(name) @(\(Int(box.minX)),\(Int(box.minY)),\(Int(box.width)),\(Int(box.height)))"
         } ?? "(no element)"
         key = AuditKey(scene: scene, mode: mode, type: Self.name(issue.auditType))
         detail = "\(issue.compactDescription) — \(issue.detailedDescription)" + (issue.element == nil ? " | \(String(reflecting: issue))" : "")
