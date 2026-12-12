@@ -2,6 +2,7 @@ import type {
   ModelInvocationIdentityPort,
   ModelRouteAlert,
   ModelRouteAlertPort,
+  ModelRouteOutage,
   ModelRouteReading,
   ModelRouteScope,
 } from "@himawari-agent/application";
@@ -31,12 +32,17 @@ const healthy: ModelRouteHealth = Object.freeze({
   reasonCode: null,
 });
 
-function rejectedHealth(httpStatus: number | null): ModelRouteHealth {
+function rejectedHealth(outage: ModelRouteOutage, alert: ModelRouteAlert | null): ModelRouteHealth {
   return Object.freeze({
     name: "model-provider",
     required: false,
     status: "unavailable",
-    reasonCode: httpStatus === null ? "MODEL_ROUTE_REJECTED" : `MODEL_ROUTE_HTTP_${httpStatus}`,
+    reasonCode:
+      outage.httpStatus === null
+        ? "MODEL_SERVICE_REFUSED"
+        : `MODEL_SERVICE_REFUSED_${outage.httpStatus}`,
+    since: outage.since,
+    alertedAt: sameOutage(alert, outage.since) ? (alert?.notifiedAt ?? null) : null,
   });
 }
 
@@ -47,6 +53,7 @@ function sameOutage(alert: ModelRouteAlert | null, since: string): boolean {
 export class ModelRouteMonitor {
   readonly #options: ModelRouteMonitorOptions;
   #reading: ModelRouteReading | null = null;
+  #alert: ModelRouteAlert | null = null;
   #probe: ModelRouteHealth | null = null;
   #chain: Promise<void> = Promise.resolve();
   #timer: unknown = null;
@@ -97,9 +104,10 @@ export class ModelRouteMonitor {
     if (this.#closed) return;
     const { store, scope } = this.#options;
     const reading = await store.read(scope);
-    this.#reading = reading;
-    this.#publish();
     const alert = await store.alert(scope);
+    this.#reading = reading;
+    this.#alert = alert;
+    this.#publish();
     const outage = reading.outage;
     if (outage) {
       if (sameOutage(alert, outage.since)) return this.#cancelTimer();
@@ -108,19 +116,20 @@ export class ModelRouteMonitor {
       if (now < due) return this.#schedule(due, now);
       this.#cancelTimer();
       await this.#announce({ state: "down", since: outage.since, httpStatus: outage.httpStatus });
-      await store.recordAlert({
+      this.#alert = await store.recordAlert({
         ...scope,
         state: "down",
         since: outage.since,
         httpStatus: outage.httpStatus,
         notifiedAt: this.#options.now(),
       });
+      this.#publish();
       return;
     }
     this.#cancelTimer();
     if (alert?.state !== "down" || reading.lastSuccessAt === null) return;
     await this.#announce({ state: "up", since: alert.since, recoveredAt: reading.lastSuccessAt });
-    await store.recordAlert({
+    this.#alert = await store.recordAlert({
       ...scope,
       state: "up",
       since: alert.since,
@@ -144,7 +153,7 @@ export class ModelRouteMonitor {
 
   #current(): ModelRouteHealth | null {
     const outage = this.#reading?.outage;
-    if (outage) return rejectedHealth(outage.httpStatus);
+    if (outage) return rejectedHealth(outage, this.#alert);
     if (this.#probe && this.#probe.status !== "healthy") return this.#probe;
     return this.#reading?.lastSuccessAt || this.#probe ? healthy : null;
   }

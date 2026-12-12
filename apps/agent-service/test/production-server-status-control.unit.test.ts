@@ -163,6 +163,53 @@ describe("server status", () => {
     ).toMatchObject({ reasonCode: "MODEL_ROUTE_UNREACHABLE" });
   });
 
+  it("passes on when a part started failing and when its alert went out, and null for parts without them", async () => {
+    const control = new ProductionServerStatusControl({
+      configuration: { ownerId: "owner" as never, agentId: "agent" as never },
+      health: {
+        authenticatedSnapshot: () => ({
+          live: true,
+          ready: true,
+          status: "degraded",
+          dependencies: [
+            { name: "worker", required: true, status: "healthy", reasonCode: null },
+            {
+              name: "model-provider",
+              required: false,
+              status: "unavailable",
+              reasonCode: "MODEL_SERVICE_REFUSED_403",
+              since: "2026-11-26T07:27:00.000Z",
+              alertedAt: "2026-11-26T07:32:00.000Z",
+            },
+          ],
+        }),
+      },
+      clock: { now: () => "2026-11-26T08:00:00.000Z" as never },
+      deployment: async () => null,
+      disk: async () => null,
+      host: () => Promise.reject(new Error("boom")),
+    });
+    const snapshot = await control.query(query);
+    expect((snapshot.payload as unknown as { dependencies: unknown[] }).dependencies).toEqual([
+      {
+        name: "worker",
+        required: true,
+        status: "healthy",
+        reasonCode: null,
+        since: null,
+        alertedAt: null,
+      },
+      {
+        name: "model-provider",
+        required: false,
+        status: "unavailable",
+        reasonCode: "MODEL_SERVICE_REFUSED_403",
+        since: "2026-11-26T07:27:00.000Z",
+        alertedAt: "2026-11-26T07:32:00.000Z",
+      },
+    ]);
+  });
+
   it("still answers when reading the release, the disk or the machine fails", async () => {
     const control = new ProductionServerStatusControl({
       configuration: { ownerId: "owner" as never, agentId: "agent" as never },

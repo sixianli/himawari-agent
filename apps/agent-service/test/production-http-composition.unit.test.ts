@@ -1630,6 +1630,8 @@ describe("production HTTP composition", () => {
           required,
           status,
           reasonCode,
+          since: null,
+          alertedAt: null,
         })),
       );
       const withoutSession = await running.composition.app.inject({

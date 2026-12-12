@@ -127,7 +127,14 @@ describe("device management gateway messages", () => {
         gatewayV2MessageSchema.parse(
           status({
             dependencies: [
-              { name: "sqlite", required: false, status: dependencyStatus, reasonCode: null },
+              {
+                name: "sqlite",
+                required: false,
+                status: dependencyStatus,
+                reasonCode: null,
+                since: null,
+                alertedAt: null,
+              },
             ],
           }),
         );
