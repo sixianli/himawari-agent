@@ -14,7 +14,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 const root = path.resolve(import.meta.dirname, "../..");
-const installer = path.join(root, "scripts/operations/testflight-daily/install-testflight-daily.sh");
+const installer = path.join(
+  root,
+  "scripts/operations/testflight-daily/install-testflight-daily.sh",
+);
 const directories = [];
 const token = `github_pat_${"b".repeat(40)}`;
 
@@ -38,11 +41,15 @@ const workflowsDirectory = path.join(root, ".github/workflows");
 const workflows = readdirSync(workflowsDirectory)
   .filter((name) => name.endsWith(".yml"))
   .map((name) => [name, parse(readFileSync(path.join(workflowsDirectory, name), "utf8"))]);
-const register = JSON.parse(readFileSync(path.join(root, "scripts/ci/schedule-register.json"), "utf8"));
+const register = JSON.parse(
+  readFileSync(path.join(root, "scripts/ci/schedule-register.json"), "utf8"),
+);
 
 describe("每天 TestFlight 出包不靠 GitHub 定时触发（I-261205-eiit）", () => {
   it("每个用 schedule 的工作流都在登记表里写明“晚几小时也无妨”，登记表里没有多余的行", () => {
-    const scheduled = workflows.filter(([, workflow]) => workflow.on?.schedule).map(([name]) => name);
+    const scheduled = workflows
+      .filter(([, workflow]) => workflow.on?.schedule)
+      .map(([name]) => name);
     expect(scheduled.sort()).toEqual(Object.keys(register.lateOk).sort());
   });
   it("TestFlight 工作流没有 schedule，只能手动或由生产机定时器触发；每日触发时没改 App 就不出", () => {
