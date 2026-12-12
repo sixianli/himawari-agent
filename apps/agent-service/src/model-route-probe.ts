@@ -9,6 +9,8 @@ export interface ModelRouteHealth {
   readonly required: false;
   readonly status: "healthy" | "unavailable";
   readonly reasonCode: string | null;
+  readonly since?: string | null;
+  readonly alertedAt?: string | null;
 }
 
 export interface ModelRouteProbeOptions {
