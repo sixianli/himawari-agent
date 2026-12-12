@@ -161,6 +161,8 @@
 "delete.sense.surroundings" = "周围环境";
 "delete.sense.presence" = "在不在身边";
 "demo.meeting" = "和田中开会";
+"demo.healthUsedAsked" = "再帮我确认一下第 2 件事";
+"demo.healthUsedGone" = "上个月睡得怎么样";
 "demo.dinner" = "和家人吃晚饭";
 "demo.clipboard" = "大阪站 3 号出口见";
 "demo.heard" = "下周三前把方案发给我";
@@ -178,6 +180,10 @@
 "health.lineSleep" = "睡 %@";
 "health.lineSteps" = "%@ 步";
 "health.summaryRow" = "每天的摘要";
+"health.used" = "用在了哪里";
+"health.usedQuote" = "“%@”";
+"health.usedNone" = "还没用到";
+"health.usedNoWords" = "这一轮没有留下对话";
 "health.deleteAll" = "删掉全部健康记录";
 "health.deleteTitle" = "删掉全部健康记录？";
 "health.deleteBody" = "Himawari 存的摘要删掉，苹果“健康”里的原始数据不受影响。";

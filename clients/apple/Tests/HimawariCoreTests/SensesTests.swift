@@ -317,6 +317,20 @@ import Testing
         #expect(await queue.pendingRecords.count == 2)
     }
 
+    @Test func healthSnapshotsCarryTheRoundsThatUsedHealthAndToleranceForOnesWithoutAMessage() throws {
+        let data = Data("""
+        {"days":[],"shownDays":30,"latestDay":null,"sleepMissingDays":30,"uses":[
+         {"runId":"run-a","threadId":"thread-main","messageId":"m-1","words":"我最近睡得怎么样","usedAt":"2026-12-12T01:00:00.000Z"},
+         {"runId":"run-b","threadId":"thread-main","messageId":null,"words":null,"usedAt":"2026-12-11T01:00:00.000Z"}
+        ]}
+        """.utf8)
+        let snapshot = try JSONDecoder().decode(HealthOverviewSnapshot.self, from: data)
+        #expect(snapshot.uses.map(\.id) == ["run-a", "run-b"])
+        #expect(snapshot.uses[0].words == "我最近睡得怎么样")
+        #expect(snapshot.uses[1].messageId == nil)
+        #expect(snapshot.uses[1].words == nil)
+    }
+
     @Test func deletionTargetsSendEveryFieldTheServerChecks() throws {
         func encoded(_ target: PerceptionDeletionTarget) throws -> [String: Any] {
             try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(target)) as? [String: Any])

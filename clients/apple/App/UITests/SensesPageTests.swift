@@ -50,8 +50,7 @@ final class SensesPageTests: XCTestCase {
         let days = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "步"))
         XCTAssertEqual(days.count, 4, "the health page does not show one line per demo day")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "最近 ")).matching(NSPredicate(format: "label CONTAINS %@", "没读到睡眠")).firstMatch.exists, "the missing sleep hint shows although sleep was read every day")
-        days.element(boundBy: 0).tap()
-        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.bedAt")].firstMatch.waitForExistence(timeout: 5), "the day page shows no bedtime")
+        XCTAssertTrue(DemoApp.tap(days.element(boundBy: 0), until: app.staticTexts[SourceText.zh("HimawariSenses", "health.bedAt")].firstMatch), "the day page shows no bedtime")
         XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.steps")].firstMatch.exists, "the day page shows no steps")
         XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.resting")].firstMatch.exists, "the day page shows no resting heart rate")
     }
@@ -63,8 +62,32 @@ final class SensesPageTests: XCTestCase {
         XCTAssertTrue(app.buttons[SourceText.zh("HimawariSenses", "health.openSettings")].firstMatch.exists, "the missing sleep hint has no way to open iPhone Settings")
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "步")).element(boundBy: 0)
         XCTAssertTrue(first.exists, "the health page lists no days")
-        first.tap()
-        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.steps")].firstMatch.waitForExistence(timeout: 5), "the day page shows no steps")
+        XCTAssertTrue(DemoApp.tap(first, until: app.staticTexts[SourceText.zh("HimawariSenses", "health.steps")].firstMatch), "the day page shows no steps")
         XCTAssertFalse(app.staticTexts[SourceText.zh("HimawariSenses", "health.bedAt")].firstMatch.exists, "a day without sleep still shows a sleep section")
+    }
+
+    func testTheHealthPageListsTheRoundsThatUsedHealthAndOnlyOpensOnesStillInTheConversation() {
+        let app = DemoApp.launch("19-senses-10-health-used")
+        let data = app.buttons["数据和应用"].firstMatch
+        XCTAssertTrue(data.waitForExistence(timeout: 10), "the Himawari page did not open over the chat with its Data and Apps row")
+        let health = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "健康")).firstMatch
+        XCTAssertTrue(DemoApp.tap(data, until: health), "Data and Apps has no health row")
+        let used = app.staticTexts[SourceText.zh("HimawariSenses", "health.used")].firstMatch
+        XCTAssertTrue(DemoApp.tap(health, until: used), "the health page has no Where it was used section")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(used, in: app), "the Where it was used section cannot be scrolled to")
+        let asked = SourceText.zh("HimawariSenses", "demo.healthUsedAsked")
+        let gone = SourceText.zh("HimawariSenses", "demo.healthUsedGone")
+        let opening = app.buttons.matching(identifier: "health.used")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(opening.firstMatch, in: app), "no used row can be opened")
+        XCTAssertEqual(opening.count, 1, "a used row whose message is not in the conversation can still be tapped")
+        XCTAssertTrue(opening.firstMatch.label.contains(asked), "the row that opens does not quote what was asked")
+        let any = app.descendants(matching: .any)
+        XCTAssertTrue(any.matching(NSPredicate(format: "label CONTAINS %@", gone)).firstMatch.exists, "a round whose message is gone is not listed")
+        XCTAssertTrue(any.matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariSenses", "health.usedNoWords"))).firstMatch.exists, "a round that left no conversation is not listed")
+        opening.firstMatch.tap()
+        XCTAssertTrue(used.waitForNonExistence(timeout: 5), "tapping a used row did not close the settings")
+        let bubble = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", asked)).firstMatch
+        let shown = NSPredicate { _, _ in DemoApp.onScreen(bubble, in: app) }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: shown, evaluatedWith: nil)], timeout: 5), .completed, "the chat did not scroll to the message of that round")
     }
 }

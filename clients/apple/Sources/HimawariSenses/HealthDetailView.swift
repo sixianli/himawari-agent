@@ -21,6 +21,7 @@ struct HealthDetailView: View {
                     switchCard
                     if collecting, let missing = overview?.sleepMissingDays { missingSleep(missing) }
                     if collecting || !(overview?.days.isEmpty ?? true) { knownSection }
+                    if let overview, collecting || !overview.uses.isEmpty { usedSection(overview.uses) }
                     keepSection
                     if model.canDelete { deleteLink }
                 }
@@ -123,6 +124,56 @@ struct HealthDetailView: View {
         }
     }
 
+    private func usedSection(_ uses: [PerceptionUseView]) -> some View {
+        GroupedSection(Text(L.text("health.used"))) {
+            if uses.isEmpty {
+                note(L.text("health.usedNone"))
+            } else {
+                ForEach(Array(uses.enumerated()), id: \.element.id) { index, use in
+                    if index > 0 { RowSeparator() }
+                    usedRow(use)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func usedRow(_ use: PerceptionUseView) -> some View {
+        if let open = model.roundOpener?(use) {
+            Button(action: open) { usedLabel(use, opens: true) }
+                .buttonStyle(.pressable)
+                .accessibilityIdentifier("health.used")
+        } else {
+            usedLabel(use, opens: false)
+                .accessibilityIdentifier("health.used")
+        }
+    }
+
+    private func usedLabel(_ use: PerceptionUseView, opens: Bool) -> some View {
+        HStack(spacing: DesignTokens.Size.rowGap) {
+            VStack(alignment: .leading, spacing: DesignTokens.Senses.factLabelGap) {
+                Text(use.words.map { L.format("health.usedQuote", $0) } ?? L.text("health.usedNoWords"))
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(use.words == nil ? Color.hmMuted : Color.hmText)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                if let at = HealthText.moment(use.usedAt) {
+                    Text(at)
+                        .hmType(DesignTokens.TypeScale.caption)
+                        .foregroundStyle(Color.hmMuted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if opens {
+                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                    .foregroundStyle(Color.hmMuted)
+            }
+        }
+        .frame(minHeight: DesignTokens.Size.rowMinHeight)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
     private var keepSection: some View {
         GroupedSection(Text(L.text("detail.keepSection"))) {
             SenseValueRow(title: L.text("health.summaryRow"), value: L.text("intro.keepUntilDeleted"), showsChevron: false)
@@ -208,6 +259,10 @@ enum HealthText {
     static func day(_ day: String) -> String {
         guard let date = PerceptionTime.noon(day) else { return day }
         return date.formatted(.dateTime.month().day().weekday())
+    }
+
+    static func moment(_ value: String) -> String? {
+        PerceptionTime.parse(value).map { $0.formatted(.dateTime.month().day().hour().minute()) }
     }
 
     static func time(_ value: String) -> String? {
