@@ -338,7 +338,7 @@ describe("iPhone 工作流", () => {
     expect(build?.run).toContain('"$APP_REF^{commit}"');
     expect(build?.run).toContain('-derivedDataPath "$RUNNER_TEMP/dd"');
   });
-  it("iPhone 作业的滚动门槛对照同机简单列表看掉帧，并给静止场景的主线程 CPU 设上限", () => {
+  it("iPhone 作业的滚动门槛数卡顿病根、对照同机简单列表看掉帧，并给静止场景的主线程 CPU 设上限", () => {
     const gate =
       workflow.jobs.iphone.steps.find((step) =>
         step.run?.startsWith("bash clients/apple/scripts/scroll-bench.sh"),
@@ -349,6 +349,11 @@ describe("iPhone 工作流", () => {
     expect(gate).toMatch(/--loads [^\n]*sheet-models-still/);
     expect(gate).toMatch(/--max-over-baseline [^\n]*sheet-models-still=\d+/);
     expect(gate).toMatch(/--max-main-cpu idle-realistic-still=\d+/);
+    expect(gate).toMatch(/--loads [^\n]*sheet-memory,/);
+    expect(gate).toContain("realistic.answerLayoutsBuiltWhileShowing=0");
+    expect(gate).toContain("realistic.mostSizingsOfOneRow=1");
+    expect(gate).toContain("sheet-memory.cellConfigures=0");
+    expect(gate).toContain("sheet-memory.cellSizings=0");
   });
   it("编完 iPhone App 就拿它生成一份函数名和行号表，并和苹果的 dwarfdump 抽样对照，TestFlight 送服务器的表用的是同一个脚本", () => {
     const steps = workflow.jobs.iphone.steps;
