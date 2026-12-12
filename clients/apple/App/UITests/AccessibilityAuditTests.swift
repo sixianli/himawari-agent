@@ -70,12 +70,12 @@ final class AccessibilityAuditTests: XCTestCase {
                     return true
                 }
                 let standardHeights = mode.name == "light" && found.contains(where: { $0.key.type == "dynamicType" && $0.identity == nil }) ? Self.heights(in: app) : nil
-                let treeBeforeReverify = app.debugDescription.replacingOccurrences(of: "\n", with: " ⏎ ")
+                let treeBeforeReverify = app.debugDescription.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("Other,") }.joined(separator: " ⏎ ")
                 found = try Self.reverifiedAfterScrolling(found, scene: scene, mode: mode, app: app)
                 if mode.name == "light" { found = Self.reverifiedAtLargestText(found, scene: scene) }
                 if let standardHeights { Self.reportFixedSizes(standardHeights, scene: scene) }
                 if found.contains(where: { $0.element == "(no element)" }) {
-                    print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(treeBeforeReverify.suffix(9000))")
+                    print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(treeBeforeReverify.prefix(9000))")
                 }
                 return (found, brightness)
             } catch {
