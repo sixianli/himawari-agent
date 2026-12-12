@@ -685,10 +685,14 @@ export class ProductionSubthreads {
         return { subthread: scheduled.subthread, timer: scheduled.timer };
       },
       cancelTimer: (id) => this.cancelTimer(id),
+      restoreTimer: (id) => this.restoreTimer(id),
     });
   }
 
-  get conditions(): Pick<ProductionConditionTasks, "list" | "stopByOwner" | "undoCreate"> {
+  get conditions(): Pick<
+    ProductionConditionTasks,
+    "list" | "stopByOwner" | "undoCreate" | "undoUpdate" | "undoCancel"
+  > {
     return this.#conditions;
   }
 
@@ -2161,6 +2165,24 @@ export class ProductionSubthreads {
     });
     if (!timer || (timer.status !== "active" && timer.status !== "paused")) return "gone";
     return (await this.cancelTimer(timer.id))?.status === "cancelled" ? "undone" : "changed";
+  }
+
+  async restoreTimer(id: string): Promise<SubthreadTimerRecord | undefined> {
+    const timer = await this.#options.store.readTimer({ ...this.#scope, id });
+    if (!timer || timer.status !== "cancelled") return timer;
+    const now = this.#options.clock.now();
+    const subthread = await this.#options.store.reopen({
+      ...this.#scope,
+      threadId: timer.threadId,
+      now,
+    });
+    if (subthread?.status !== "open") return timer;
+    return this.#setTimer(
+      id,
+      ["cancelled"],
+      "active",
+      nextFrom(storedSchedule(timer.schedule), now),
+    );
   }
 
   async cancelTimer(id: string): Promise<SubthreadTimerRecord | undefined> {

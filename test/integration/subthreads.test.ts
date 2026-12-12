@@ -49,6 +49,7 @@ import {
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
+import { subthreadLedgerRow } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import {
   cancelSubthreadRuns,
   childSubthreadDescriptors,
@@ -2291,6 +2292,118 @@ describe("subthreads opened by the main conversation", () => {
     expect(timers(f)).toMatchObject([{ status: "cancelled" }]);
     expect(await f.subthreads.conditions.undoCreate(said.runId, "call-pushed")).toBe("gone");
     expect(await f.subthreads.conditions.undoCreate(said.runId, "call-never")).toBe("gone");
+  });
+
+  it("[ADR-0322] undoing a change to a condition task puts back what it said before; a later change or a met note is not undone", async () => {
+    const f = await fixture();
+    const said = await f.ownerSays("yamada-edit", "山田回信了告诉我");
+    f.setNow("2026-11-25T01:00:00.000Z");
+    const task = (
+      (await f.call(said.runId, "condition_task_create", {
+        condition: "山田回了关于报价的那封信",
+        action: "告诉主人山田回信了",
+        repeat: "every",
+        title: "等山田回信",
+        created_by: "owner",
+      })) as { value: { task: string } }
+    ).value.task;
+    const main = await f.mainThread.ensure();
+    f.setNow("2026-11-25T01:01:00.000Z");
+    await f.call(
+      said.runId,
+      "condition_task_update",
+      {
+        task,
+        title: "等铃木回信",
+        condition: "铃木回了关于报价的那封信",
+        expires_at: "2026-11-30T18:00:00+09:00",
+      },
+      "call-edit",
+    );
+    expect(await f.subthreads.conditionBoard(main, true)).toContain("铃木");
+    f.setNow("2026-11-25T01:02:00.000Z");
+    expect(
+      await f.subthreads.conditions.undoUpdate(said.runId, "call-edit", "2026-11-25T01:01:00.000Z"),
+    ).toBe("undone");
+    const board = await f.subthreads.conditionBoard(main, true);
+    expect(board).toContain("山田回了关于报价的那封信");
+    expect(board).not.toContain("铃木");
+    expect(f.query("SELECT title, expires_at FROM condition_tasks WHERE id = ?", task)).toEqual([
+      { title: "等山田回信", expires_at: null },
+    ]);
+
+    f.setNow("2026-11-25T01:03:00.000Z");
+    await f.call(said.runId, "condition_task_update", { task, title: "等佐藤回信" }, "call-edit-2");
+    f.setNow("2026-11-25T01:04:00.000Z");
+    await f.call(said.runId, "condition_task_update", { task, title: "等高桥回信" }, "call-edit-3");
+    expect(
+      await f.subthreads.conditions.undoUpdate(
+        said.runId,
+        "call-edit-2",
+        "2026-11-25T01:03:00.000Z",
+      ),
+    ).toBe("changed");
+    await f.call(said.runId, "condition_task_update", { task, met_note: "铃木回信了" }, "call-met");
+    expect(
+      await f.subthreads.conditions.undoUpdate(said.runId, "call-met", "2026-11-25T01:04:00.000Z"),
+    ).toBe("gone");
+    const row = productionToolActionRegistry().forCapability(
+      "owner.subthread.condition_task_update",
+    );
+    if (!row) throw new Error("condition_task_update row expected");
+    const capabilityRef = row.capabilityRef;
+    expect(subthreadLedgerRow({ capabilityRef, arguments: { task, title: "x" } }, row).undo).toBe(
+      "program",
+    );
+    expect(
+      subthreadLedgerRow({ capabilityRef, arguments: { task, met_note: "回信了" } }, row).undo,
+    ).toBe("none");
+  });
+
+  it("[ADR-0322] undoing the stop of a condition task starts it again with its checking timer and subthread; a task that ran out of time stays ended", async () => {
+    const f = await fixture();
+    const said = await f.ownerSays("yamada-stop", "山田回信了告诉我");
+    f.setNow("2026-11-25T01:00:00.000Z");
+    const create = async (callId: string, expires?: string) =>
+      (
+        (await f.call(
+          said.runId,
+          "condition_task_create",
+          {
+            condition: `山田回了关于报价的那封信 ${callId}`,
+            action: "告诉主人山田回信了",
+            repeat: "once",
+            title: "等山田回信",
+            created_by: "owner",
+            check_every_minutes: 60,
+            ...(expires ? { expires_at: expires } : {}),
+          },
+          callId,
+        )) as { value: { task: string } }
+      ).value.task;
+    const polled = await create("call-polled");
+    f.setNow("2026-11-25T01:01:00.000Z");
+    await f.call(said.runId, "condition_task_cancel", { task: polled, reason: "先不用了" });
+    expect(timers(f)).toMatchObject([{ status: "cancelled" }]);
+    expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "stopped" }]);
+    f.setNow("2026-11-25T01:02:00.000Z");
+    expect(await f.subthreads.conditions.undoCancel(polled, "2026-11-25T01:01:00.000Z")).toBe(
+      "undone",
+    );
+    expect(conditions(f)).toMatchObject([{ id: polled, status: "waiting" }]);
+    expect(timers(f)).toMatchObject([{ status: "active" }]);
+    expect(timers(f)[0]?.next_at).not.toBeNull();
+    expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "open" }]);
+    expect(await f.subthreads.conditions.undoCancel(polled, "2026-11-25T01:01:00.000Z")).toBe(
+      "changed",
+    );
+
+    const soon = await create("call-soon", "2026-11-25T11:00:00+09:00");
+    f.setNow("2026-11-25T01:03:00.000Z");
+    await f.call(said.runId, "condition_task_cancel", { task: soon, reason: "先不用了" });
+    f.setNow("2026-11-25T03:00:00.000Z");
+    expect(await f.subthreads.conditions.undoCancel(soon, "2026-11-25T01:03:00.000Z")).toBe("gone");
+    expect(conditions(f).find(({ id }) => id === soon)?.status).toBe("stopped");
   });
 
   it("[ADR-0319] REVERSE: an every-time task keeps waiting after it is met, and stopping or expiry ends it", async () => {

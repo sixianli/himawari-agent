@@ -159,6 +159,8 @@ export function actionUndoHandlers(options: {
     undoSchedule(runId: string, toolCallId: string): Promise<ActionUndoResult>;
     readonly conditions: {
       undoCreate(runId: string, toolCallId: string): Promise<ActionUndoResult>;
+      undoUpdate(runId: string, toolCallId: string, settledAt: string): Promise<ActionUndoResult>;
+      undoCancel(id: string, settledAt: string): Promise<ActionUndoResult>;
     };
   };
   readonly devices?: {
@@ -222,6 +224,20 @@ export function actionUndoHandlers(options: {
     );
     handlers.set(`${SUBTHREAD_CAPABILITY_PREFIX}condition_task_create`, async ({ entry }) =>
       tasks.conditions.undoCreate(entry.runId, entry.toolCallId),
+    );
+    handlers.set(`${SUBTHREAD_CAPABILITY_PREFIX}condition_task_update`, async ({ entry }) =>
+      entry.settledAt === null
+        ? "gone"
+        : tasks.conditions.undoUpdate(entry.runId, entry.toolCallId, entry.settledAt),
+    );
+    handlers.set(
+      `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_cancel`,
+      async ({ entry, output }) => {
+        const id = field(await output(), "task");
+        return typeof id === "string" && entry.settledAt !== null
+          ? tasks.conditions.undoCancel(id, entry.settledAt)
+          : "gone";
+      },
     );
   }
   if (devices) {
