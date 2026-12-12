@@ -29,7 +29,7 @@ const RELEASE_ACCEPTANCE_SCENARIOS = [
   "accept-search-toggle",
   "accept-news-search",
   "accept-long-answer",
-  "accept-run-command",
+  "accept-run-command-needs-computer",
   "accept-unrelated-no-memory",
   "accept-model-switch",
   "accept-reminders-page",
@@ -47,7 +47,7 @@ const RELEASE_ACCEPTANCE_SCENARIOS = [
 const RUN_COMMAND_REQUEST = "请统计行数";
 const SEARCH_BATCH_REQUEST = "请查东京和大阪今天的天气";
 const APPROVAL_FOLLOW_UP_LIMIT_MS = 10_000;
-const RUN_COMMAND_OUTPUT = "lines=37";
+const RUN_COMMAND_OUTPUT = "CODING_COMPUTER_UNAVAILABLE";
 const UNRELATED_REQUEST = "写到一个pdf文件";
 const PLAIN_ANSWER = "普通回答已完成";
 const SLOW_MEMORY_SEARCH_DELAY_MS = 3_500;
@@ -434,12 +434,13 @@ productDescribe(
         expect(answer.split("第1段：").length - 1).toBe(1);
         expect(answer.split("第600段：").length - 1).toBe(1);
       });
-      await scenario("accept-run-command", async () => {
+      await scenario("accept-run-command-needs-computer", async () => {
         const turn = await sendTurn(RUN_COMMAND_REQUEST);
         await approveWhenAsked(turn, 300_000);
         const answer = await answerOf(turn, 300_000);
-        answerTimes.set("accept-run-command", Date.now() - turn.sentAt);
+        answerTimes.set("accept-run-command-needs-computer", Date.now() - turn.sentAt);
         expect(answer).toContain(RUN_COMMAND_OUTPUT);
+        expect(answer).not.toContain("lines=37");
         const records = await device.execution(mainThreadId, turn.runId);
         expect(toolRecords(records, "bash").length).toBeGreaterThan(0);
       });
