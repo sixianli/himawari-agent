@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +12,7 @@ import {
   HOST_SECRET_ERROR_CODES,
   HybridPayloadStore,
   InMemoryDevelopmentSecretSource,
+  COMPRESSED_PAYLOAD_ALGORITHM,
   PAYLOAD_ALGORITHM,
   PAYLOAD_INTEGRITY_ERROR_CODES,
   RestrictedProviderSecretSource,
@@ -51,8 +53,12 @@ function deterministicRandom(): (length: number) => Uint8Array {
   };
 }
 
-function protector(randomBytes?: (length: number) => Uint8Array): EnvelopePayloadProtector {
+function protector(
+  randomBytes?: (length: number) => Uint8Array,
+  writeAlgorithm?: typeof PAYLOAD_ALGORITHM | typeof COMPRESSED_PAYLOAD_ALGORITHM,
+): EnvelopePayloadProtector {
   return new EnvelopePayloadProtector({
+    ...(writeAlgorithm ? { writeAlgorithm } : {}),
     keys: new InMemoryDevelopmentSecretSource({
       "payload-kek@v1": KEY_V1,
       "payload-kek@v2": KEY_V2,
@@ -112,6 +118,37 @@ describe("EnvelopePayloadProtector", () => {
     await expect(
       protector().unprotect({ ownerId: OWNER_ID, agentId: AGENT_ID, payload: protectedPayload }),
     ).resolves.toEqual(request().plaintext);
+  });
+
+  it("compresses before encrypting, so repeated text is stored small and still opens", async () => {
+    const text = JSON.stringify(
+      Array.from({ length: 400 }, (_, index) => ({
+        role: "toolResult",
+        content: `东京明天晴，最高 12 度。Tokyo weather result ${index % 7}`,
+      })),
+    );
+    const input = request(text);
+    const protectedPayload = await protector(undefined, COMPRESSED_PAYLOAD_ALGORITHM).protect(
+      input,
+    );
+    expect(protectedPayload.encryption.algorithm).toBe(COMPRESSED_PAYLOAD_ALGORITHM);
+    expect(protectedPayload.ciphertext.byteLength).toBeLessThan(input.plaintext.byteLength / 5);
+    expect(protectedPayload.contentDigest).toBe(
+      `sha256:${createHash("sha256").update(input.plaintext).digest("hex")}`,
+    );
+    await expect(
+      protector().unprotect({ ownerId: OWNER_ID, agentId: AGENT_ID, payload: protectedPayload }),
+    ).resolves.toEqual(input.plaintext);
+    await expect(
+      protector().unprotect({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        payload: {
+          ...protectedPayload,
+          encryption: { ...protectedPayload.encryption, algorithm: PAYLOAD_ALGORITHM },
+        },
+      }),
+    ).rejects.toMatchObject({ code: PAYLOAD_INTEGRITY_ERROR_CODES.AUTHENTICATION_FAILED });
   });
 
   it("uses unique nonces and round-trips arbitrary payloads", async () => {

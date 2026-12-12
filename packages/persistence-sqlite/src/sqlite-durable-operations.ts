@@ -108,6 +108,7 @@ import { SqliteMemoryReminderOperations } from "./sqlite-memory-reminder-operati
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
+import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
 import { SqliteLedgerObservationOperations } from "./sqlite-observation-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
@@ -413,6 +414,7 @@ export class SqliteDurableOperations {
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
   private readonly ledgerObservation: SqliteLedgerObservationOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
+  private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly modelUsage: SqliteModelUsageOperations;
   private readonly runObservations: SqliteRunObservationOperations;
   private readonly modelRequestTexts: SqliteModelRequestTextOperations;
@@ -550,6 +552,7 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
+    this.modelRouteAlerts = new SqliteModelRouteAlertOperations(database, fail, assertDiskHeadroom);
     this.modelUsage = new SqliteModelUsageOperations(database, fail, assertDiskHeadroom);
     this.runObservations = new SqliteRunObservationOperations(database, fail, assertDiskHeadroom);
     this.modelRequestTexts = new SqliteModelRequestTextOperations(
@@ -756,6 +759,8 @@ export class SqliteDurableOperations {
       return this.ledgerObservation.execute(operation, payload);
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
+    if (operation.startsWith("modelRouteAlerts."))
+      return this.modelRouteAlerts.execute(operation, payload);
     if (operation.startsWith("modelUsage.")) return this.modelUsage.execute(operation, payload);
     if (operation.startsWith("runObservations."))
       return this.runObservations.execute(operation, payload);
@@ -1763,21 +1768,23 @@ export class SqliteDurableOperations {
           eventId: event.id,
         });
       }
-      const prior = this.database
-        .prepare(
-          `SELECT record_json AS recordJson FROM trace_events
-          WHERE run_id = ? ORDER BY sequence`,
-        )
-        .all(event.runId) as JsonRow[];
-      const records = parseRecords<TraceEvent>(prior);
-      const expectedSequence = records.length + 1;
+      const last = this.database
+        .prepare("SELECT max(sequence) AS sequence FROM trace_events WHERE run_id = ?")
+        .get(event.runId) as { sequence: number | null };
+      const expectedSequence = (last.sequence ?? 0) + 1;
       if (event.sequence !== expectedSequence) {
         this.fail("PORT_INVALID_OPERATION", `Trace event ${event.id} has an invalid sequence`, {
           expectedSequence: String(expectedSequence),
           sequence: String(event.sequence),
         });
       }
-      const first = records[0];
+      const [first] = parseRecords<TraceEvent>(
+        this.database
+          .prepare(
+            "SELECT record_json AS recordJson FROM trace_events WHERE run_id = ? AND sequence = 1",
+          )
+          .all(event.runId) as JsonRow[],
+      );
       if (
         first &&
         (first.ownerId !== event.ownerId ||
@@ -1788,7 +1795,12 @@ export class SqliteDurableOperations {
       ) {
         this.fail("PORT_INVALID_OPERATION", `Trace event ${event.id} is outside its Run scope`);
       }
-      if (event.parentEventId !== null && !records.some(({ id }) => id === event.parentEventId)) {
+      if (
+        event.parentEventId !== null &&
+        !this.database
+          .prepare("SELECT 1 FROM trace_events WHERE run_id = ? AND id = ?")
+          .get(event.runId, event.parentEventId)
+      ) {
         this.fail(
           "PORT_INVALID_OPERATION",
           `Trace parent ${event.parentEventId} is outside its Run`,

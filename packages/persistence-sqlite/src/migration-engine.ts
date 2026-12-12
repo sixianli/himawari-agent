@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { readFile as readFileAsync } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
@@ -818,6 +818,24 @@ function sha256(content: string | Uint8Array): string {
   return createHash("sha256").update(content).digest("hex");
 }
 
+const FILE_DIGEST_CHUNK_BYTES = 8 * 1024 * 1024;
+
+function fileSha256(filePath: string): string {
+  const hash = createHash("sha256");
+  const chunk = Buffer.allocUnsafe(FILE_DIGEST_CHUNK_BYTES);
+  const descriptor = openSync(filePath, "r");
+  try {
+    for (;;) {
+      const read = readSync(descriptor, chunk, 0, chunk.length, null);
+      if (read === 0) break;
+      hash.update(chunk.subarray(0, read));
+    }
+  } finally {
+    closeSync(descriptor);
+  }
+  return hash.digest("hex");
+}
+
 function compareVersions(left: string, right: string): number {
   const leftParts = left.split(".").map(Number);
   const rightParts = right.split(".").map(Number);
@@ -1037,7 +1055,7 @@ function verifySnapshot(
   }
   let snapshotDigest: string;
   try {
-    snapshotDigest = sha256(readFileSync(snapshot.snapshotPath));
+    snapshotDigest = fileSha256(snapshot.snapshotPath);
   } catch (error) {
     throw new SqliteMigrationError(
       SQLITE_MIGRATION_ERROR_CODES.SNAPSHOT_INVALID,
@@ -1375,7 +1393,7 @@ export async function createVerifiedMigrationSnapshot(
     snapshotPath: absoluteSnapshotPath,
     schemaSequence: sourceSequence,
     schemaFingerprint: snapshotFingerprint,
-    digest: sha256(readFileSync(absoluteSnapshotPath)),
+    digest: fileSha256(absoluteSnapshotPath),
     verifiedAt: new Date().toISOString(),
   });
 }

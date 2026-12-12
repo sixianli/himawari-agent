@@ -287,6 +287,30 @@
       ]
     },
     {
+      "feature": "对话底部发出前的倒计时和撤回",
+      "scenes": ["next-16-chat-held"],
+      "checks": "三封在等的信在输入框上面显示“N 秒后发出 3 件”；点撤回能挑哪几封，默认全选，撤回一封后剩两封；没有在等的对话不显示（倒计时走完自动消失要连真实服务器，还没测）",
+      "tests": [
+        "HimawariUITests/ChatOptionsTests/testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap"
+      ]
+    },
+    {
+      "feature": "做过的事：清单、撤回、试着撤回、发出前等几秒",
+      "scenes": [
+        "next-16-done-actions",
+        "next-16-done-actions-empty",
+        "next-16-done-action-undo",
+        "next-16-done-action-try",
+        "next-16-done-action-sent",
+        "next-16-done-action-changed"
+      ],
+      "checks": "清单每行写撤回状态，最下面有发出前等几秒；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮（改等待秒数要连真实服务器，还没测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt",
+        "HimawariUITests/SettingsPagesTests/testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari"
+      ]
+    },
+    {
       "feature": "照片和文件：同一个文件只占一行，显示最新版和“第 N 版”",
       "scenes": ["next-15-her-files"],
       "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来（旧版本的切换要连真实服务器，还没测）",

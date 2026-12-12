@@ -143,12 +143,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
 
   async capture(input: {
     readonly runId: RunId;
-    readonly kind:
-      | "message"
-      | "tool_intent"
-      | "tool_result"
-      | "provider_request"
-      | "provider_response";
+    readonly kind: "message" | "tool_intent" | "tool_result";
     readonly value: unknown;
     readonly dataClassification: DataClassification;
   }): Promise<PayloadRef> {

@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { DurableMemoryService, type RuntimeToolInvocation } from "@himawari-agent/application";
+import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
@@ -13,9 +14,19 @@ import {
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import {
+  ownerActionHold,
+  ProductionActionControl,
+  ProductionActionTryUndo,
+} from "../../apps/agent-service/src/production-action-control.js";
+import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.js";
+import {
   ProductionMemoryWriter,
   ProductionMemoryWriteTools,
 } from "../../apps/agent-service/src/production-memory-write.js";
+import {
+  ProductionOwnerRuleTools,
+  ProductionOwnerRuleWriter,
+} from "../../apps/agent-service/src/production-owner-rules.js";
 import {
   ProductionReminderTools,
   ProductionReminderWriter,
@@ -37,7 +48,7 @@ import {
 
 const THREAD_ID = "thread-capability-invocation";
 const TRIGGER_PAYLOAD = "payload-capability-invocation-trigger";
-const OWNER_SAID = "我下个月搬到东京，记一下";
+const OWNER_SAID = "我下个月搬到东京，记一下。扣款邮件以后必须通知我";
 const DEADLINE = new Date(Date.parse(T1) + 600_000).toISOString();
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 
@@ -133,6 +144,18 @@ async function setup() {
     clock,
     timeZone: "Asia/Tokyo",
   });
+  const ruleWriter = new ProductionOwnerRuleWriter({
+    configuration: scope,
+    rules: repository.ownerRules(),
+    reviews: repository.ruleReviews(),
+    memory,
+    memories: repository.productMemoryState(),
+    book: repository.memoryBook(),
+    threads: repository.threadRepository(),
+    payloads,
+    protector,
+    clock,
+  });
   const f = runtimeToolFixture();
   const registry = productionToolActionRegistry();
   const source = repository.runExecutionSource(OWNER_ID, AGENT_ID);
@@ -166,6 +189,7 @@ async function setup() {
     assertRunActive: async () => undefined,
     reminders: new ProductionReminderTools({ writer: reminderWriter, timeZone: "Asia/Tokyo" }),
     memoryWrite: { tools: new ProductionMemoryWriteTools({ writer: memoryWriter }), limits },
+    ownerRules: new ProductionOwnerRuleTools(ruleWriter),
     ownerScope,
     ledger: repository.actionLedger(),
     externalContent,
@@ -177,7 +201,11 @@ async function setup() {
   const undo = new ActionUndoService({
     scope,
     ledger,
-    handlers: actionUndoHandlers({ memory: memoryWriter, reminders: reminderWriter }),
+    handlers: actionUndoHandlers({
+      memory: memoryWriter,
+      reminders: reminderWriter,
+      rules: ruleWriter,
+    }),
     output: (runId, toolCallId) =>
       recordedToolOutput({
         ownerId: OWNER_ID,
@@ -219,14 +247,43 @@ async function setup() {
     const record = id ? await state.read(id) : undefined;
     return record ? read(record.contentRef) : undefined;
   };
+  const inbox = new ProductionInbox({
+    scope,
+    store: repository.inbox(),
+    payloads,
+    protector,
+    clock,
+  });
+  const tryUndo = new ProductionActionTryUndo();
+  tryUndo.registerSource(inbox.sources);
+  tryUndo.attach(inbox);
+  const control = new ProductionActionControl({
+    scope,
+    ledger,
+    undo,
+    tryUndo,
+    hold: ownerActionHold({
+      state: repository,
+      configuration: scope,
+      authority: () => SERVICE_AUTHORITY.lease,
+      clock,
+    }),
+    threadTitle: async (threadId) => (threadId === THREAD_ID ? "搬家的事" : null),
+    clock,
+  });
   return {
     run,
     textOf,
     undo,
+    control,
+    inbox: repository.inbox(),
+    read,
     ledger,
     state,
     reminders: repository.memoryReminders(),
     reminderWriter,
+    rules: repository.ownerRules(),
+    ruleWriter,
     advance,
     close: async () => {
       await repository.close();
@@ -440,6 +497,318 @@ it("[ADR-0322] only finished one-tap entries can be undone: unknown ids, undo en
       at: T1,
     });
     expect(await s.undo.undo(app.id)).toEqual({ kind: "not_undoable" });
+  } finally {
+    await s.close();
+  }
+});
+
+const RULE = {
+  quote: "扣款邮件以后必须通知我",
+  inferred: false,
+  standing: true,
+  type: "mail_must_notify",
+  summary: "扣款邮件一律提醒",
+  params: { phrases: ["扣款"] },
+};
+
+it("[ADR-0322] undoing a new rule retires it, and undoing the revoke of a rule turns it back on", async () => {
+  const s = await setup();
+  try {
+    const created = await s.run("rule.set", "call:rule", RULE);
+    expect(created.result).toMatchObject({ status: "active" });
+    expect(created.entry).toMatchObject({ tool: "rule_create", undo: "program", state: "done" });
+    const ruleId = created.result["ruleId"] as string;
+    s.advance(1_000);
+    expect(await s.undo.undo(created.entry.id)).toMatchObject({
+      entry: { undoOf: created.entry.id, state: "done", errorCode: null },
+    });
+    expect((await s.rules.read({ ...scope, ruleId }))?.status).toBe("retired");
+    expect(await s.ruleWriter.list()).toEqual([]);
+
+    const again = await s.run("rule.set", "call:rule-2", RULE);
+    const second = again.result["ruleId"] as string;
+    s.advance(1_000);
+    const revoked = await s.run("rule.undo", "call:revoke", { ruleId: second });
+    expect(revoked.entry).toMatchObject({ tool: "rule_revoke", undo: "program", state: "done" });
+    expect(await s.ruleWriter.list()).toEqual([]);
+    s.advance(1_000);
+    expect(await s.undo.undo(revoked.entry.id)).toMatchObject({ entry: { state: "done" } });
+    expect(await s.ruleWriter.list()).toMatchObject([
+      { ruleId: second, status: "active", enforced: true },
+    ]);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] undoing a new rule stops when the owner changed the rule since, and reports a rule they already turned off as gone", async () => {
+  const s = await setup();
+  try {
+    const created = await s.run("rule.set", "call:rule-changed", RULE);
+    const ruleId = created.result["ruleId"] as string;
+    s.advance(60_000);
+    await s.ruleWriter.undo(ruleId);
+    s.advance(1_000);
+    expect(await s.undo.undo(created.entry.id)).toMatchObject({
+      entry: { state: "not_done", errorCode: "UNDO_TARGET_GONE" },
+    });
+
+    const other = await s.run("rule.set", "call:rule-other", RULE);
+    const otherId = other.result["ruleId"] as string;
+    s.advance(60_000);
+    await s.ruleWriter.undo(otherId);
+    const retired = await s.rules.read({ ...scope, ruleId: otherId });
+    s.advance(1_000);
+    await s.rules.setStatus({
+      ...scope,
+      ruleId: otherId,
+      status: "active",
+      expectedRevision: retired?.revision ?? 0,
+      reason: "owner_confirmed",
+      now: new Date(Date.parse(T1) + 600_000).toISOString(),
+    });
+    const current = await s.rules.read({ ...scope, ruleId: otherId });
+    expect(current?.status).toBe("active");
+    expect(await s.undo.undo(other.entry.id)).toMatchObject({
+      entry: { state: "not_done", errorCode: "UNDO_TARGET_CHANGED" },
+    });
+    expect(await s.rules.read({ ...scope, ruleId: otherId })).toEqual(current);
+  } finally {
+    await s.close();
+  }
+});
+
+const ENVELOPE = {
+  schemaVersion: "gateway.v2",
+  correlationId: "correlation-actions",
+  causationId: null,
+  dataClassification: "private",
+  risk: "low",
+  authorizationRef: null,
+  scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+  authority: {
+    deploymentId: "deployment-capability-invocation",
+    authorityEpoch: 1,
+    fencingToken: 1,
+  },
+  actor: { actorType: "owner", actorId: OWNER_ID },
+} as const;
+
+const OWNER_COMMAND = {
+  ...ENVELOPE,
+  kind: "command",
+  messageId: "message-actions",
+  idempotencyKey: "device-actions",
+} as const;
+
+function actionsRead(threadId: string | null = null) {
+  return {
+    ...ENVELOPE,
+    kind: "query",
+    type: "actions.read",
+    messageId: "message-actions-read",
+    payload: { threadId, before: null },
+  } as never;
+}
+
+async function entriesOf(s: Awaited<ReturnType<typeof setup>>, threadId: string | null = null) {
+  const snapshot = (await s.control.query(actionsRead(threadId))) as unknown as {
+    payload: {
+      entries: { entryId: string; undo: string; state: string; title: string | null }[];
+      holdSeconds: number;
+    };
+  };
+  expect(() => gatewayV2MessageSchema.parse(snapshot)).not.toThrow();
+  return snapshot.payload;
+}
+
+it("[ADR-0322] the list of what Himawari did shows each entry once with whether it can be undone, and a tap undoes it", async () => {
+  const s = await setup();
+  try {
+    const { result, entry } = await s.run("memory.save", "call:list", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const before = await entriesOf(s);
+    expect(before).toMatchObject({ holdSeconds: 10, holdChoices: [0, 5, 10, 20, 30], more: false });
+    expect(before.entries).toMatchObject([
+      { entryId: entry.id, state: "done", undo: "available", threadTitle: "搬家的事" },
+    ]);
+    s.advance(1_000);
+    await s.control.execute({
+      ...OWNER_COMMAND,
+      type: "actions.change",
+      payload: { entryIds: [entry.id], action: "undo" },
+    } as never);
+    const after = await entriesOf(s);
+    expect(after.entries).toHaveLength(1);
+    expect(after.entries[0]).toMatchObject({ entryId: entry.id, undo: "undone" });
+    const memoryId = await s.state.byNumber({ ...scope, number: result["number"] as number });
+    expect((await s.state.read(memoryId as never))?.status).toBe("trashed");
+    await expect(
+      s.control.execute({
+        ...OWNER_COMMAND,
+        type: "actions.change",
+        payload: { entryIds: ["owner-scope:missing"], action: "undo" },
+      } as never),
+    ).rejects.toThrow("ACTION_NOT_FOUND");
+    await expect(
+      s.control.execute({
+        ...OWNER_COMMAND,
+        actor: { actorType: "system", actorId: "agent-service" },
+        type: "actions.change",
+        payload: { entryIds: [entry.id], action: "undo" },
+      } as never),
+    ).rejects.toThrow("ACTION_OWNER_REQUIRED");
+    expect((await entriesOf(s, "thread-other")).entries).toEqual([]);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] the seconds to wait before sending are saved for the owner and refused past the maximum", async () => {
+  const s = await setup();
+  try {
+    await s.control.execute({
+      ...OWNER_COMMAND,
+      type: "actions.hold.set",
+      payload: { seconds: 20 },
+    } as never);
+    expect((await entriesOf(s)).holdSeconds).toBe(20);
+    await s.control.execute({
+      ...OWNER_COMMAND,
+      type: "actions.hold.set",
+      payload: { seconds: 0 },
+    } as never);
+    expect((await entriesOf(s)).holdSeconds).toBe(0);
+    await expect(
+      s.control.execute({
+        ...OWNER_COMMAND,
+        type: "actions.hold.set",
+        payload: { seconds: 31 },
+      } as never),
+    ).rejects.toThrow("ACTION_HOLD_INVALID");
+    expect((await entriesOf(s)).holdSeconds).toBe(0);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] taking back an entry still waiting to be sent cancels it, and one already past its wait is refused", async () => {
+  const s = await setup();
+  try {
+    const held = async (toolCallId: string, holdUntil: string) =>
+      s.ledger.record({
+        ...scope,
+        id: `owner-scope:${toolCallId}`,
+        runId: RUN_ID,
+        toolCallId,
+        step: null,
+        threadId: THREAD_ID,
+        tool: "mail_send",
+        capabilityRef: "mail.send",
+        detail: { zh: "发邮件", en: "Send mail", ja: "メールを送る" },
+        title: "发邮件给 田中",
+        preview: null,
+        undo: "none",
+        createdAt: T1,
+        state: "started",
+        basis: "approved",
+        basisRef: null,
+        holdUntil,
+      });
+    const waiting = await held("call:wait", new Date(Date.parse(T1) + 10_000).toISOString());
+    const sent = await held("call:sent", T1);
+    const listed = await entriesOf(s, THREAD_ID);
+    expect(listed.entries.find(({ entryId }) => entryId === waiting.id)).toMatchObject({
+      state: "waiting",
+      undo: "withdrawable",
+    });
+    expect(listed.entries.find(({ entryId }) => entryId === sent.id)).toMatchObject({
+      state: "running",
+      undo: "none",
+    });
+    await s.control.execute({
+      ...OWNER_COMMAND,
+      type: "actions.change",
+      payload: { entryIds: [waiting.id], action: "withdraw" },
+    } as never);
+    expect(
+      (await entriesOf(s)).entries.find(({ entryId }) => entryId === waiting.id),
+    ).toMatchObject({ state: "withdrawn", undo: "none" });
+    await expect(
+      s.control.execute({
+        ...OWNER_COMMAND,
+        type: "actions.change",
+        payload: { entryIds: [sent.id], action: "withdraw" },
+      } as never),
+    ).rejects.toThrow();
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0322] trying to undo an app action asks Himawari in the main conversation to work out a fix, and an entry with a one-tap undo is refused", async () => {
+  const s = await setup();
+  try {
+    const app = await s.ledger.record({
+      ...scope,
+      id: "owner-scope:issue",
+      runId: RUN_ID,
+      toolCallId: "call:issue",
+      step: null,
+      threadId: THREAD_ID,
+      tool: "app_action",
+      capabilityRef: "app.action",
+      detail: { zh: "用连接的应用做事", en: "Use a connected app", ja: "連携したアプリを使う" },
+      title: "在 GitHub 建了 issue #214",
+      preview: null,
+      undo: "assisted",
+      createdAt: T1,
+      state: "started",
+      basis: "approved",
+      basisRef: null,
+      holdUntil: null,
+    });
+    await s.ledger.settle({
+      ...scope,
+      runId: RUN_ID,
+      toolCallId: "call:issue",
+      state: "done",
+      errorCode: null,
+      at: T1,
+    });
+    expect((await entriesOf(s)).entries).toMatchObject([{ entryId: app.id, undo: "try" }]);
+    await s.control.execute({
+      ...OWNER_COMMAND,
+      type: "actions.change",
+      payload: { entryIds: [app.id], action: "try_undo" },
+    } as never);
+    const [event] = await s.inbox.claimBatch({ ...scope, now: T1, limit: 10 });
+    expect(event).toMatchObject({
+      sourceKind: "action_try_undo",
+      sourceRef: app.id,
+      fromOwner: true,
+      externalContent: false,
+      threadId: null,
+    });
+    const summary = await s.read(event?.summaryRef ?? "");
+    expect(summary).toContain("在 GitHub 建了 issue #214");
+    expect(summary).toContain("试着撤回");
+
+    const { entry } = await s.run("memory.save", "call:try-program", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    await expect(
+      s.control.execute({
+        ...OWNER_COMMAND,
+        type: "actions.change",
+        payload: { entryIds: [entry.id], action: "try_undo" },
+      } as never),
+    ).rejects.toThrow("ACTION_NOT_UNDOABLE");
   } finally {
     await s.close();
   }

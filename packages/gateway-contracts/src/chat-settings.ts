@@ -170,6 +170,20 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     ja: "タイマーの一時停止・再開・取消",
   }),
   setting(
+    "actions.hold.set",
+    { type: "actions.read", payload: { threadId: null, before: null } },
+    2,
+    {
+      zh: "发信和连接应用的写操作发出前等几秒",
+      en: "Seconds to wait before sending mail or changing a connected app",
+      ja: "メール送信や連携アプリの変更前に待つ秒数",
+    },
+  ),
+  notSetting(
+    "actions.change",
+    "撤回和取消是主人在“做过的事”里亲手点的；聊天里要补救就直接用对应的工具，照常走同意",
+  ),
+  setting(
     "sensitive.interceptions.clear",
     { type: "sensitive.interceptions.read", payload: { before: null } },
     4,

@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
 import {
   type ClockPort,
   type ContextConversationRecallPort,
@@ -35,6 +34,7 @@ import {
   type WorkerRunPort,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
+import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
   historyKeptSince,
@@ -46,12 +46,17 @@ import {
   type ContextExternalContent,
   markRecalledExternalRecords,
 } from "./context-external-content.js";
+import { watchModelCharge } from "./model-charge-watch.js";
+import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
 import { ProductionBackgroundRuns } from "./production-background-runs.js";
 import type { FailureSource } from "./production-failure-isolation.js";
-import type { MemoryCaptureCall } from "./production-memory-candidates.js";
+import {
+  type MemoryCaptureCall,
+  MemoryModelNotChargedError,
+} from "./production-memory-candidates.js";
 import {
   ProductionMemoryCascade,
   type ProductionMemoryCascadeOptions,
@@ -86,6 +91,7 @@ import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 
 export interface ProductionRunCompositionOptions {
   readonly egress: ModelEgress;
+  readonly modelRoute?: Pick<ModelRouteMonitor, "watch">;
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly generateTitle?: (
@@ -241,7 +247,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
         runId: scope.runId,
         executionLease: scope.executionLease,
         dispatch,
-        invocations: repository.modelInvocationIdentityPort(ownerId, agentId, fence, lease),
+        invocations: options.modelRoute
+          ? options.modelRoute.watch(
+              repository.modelInvocationIdentityPort(ownerId, agentId, fence, lease),
+            )
+          : repository.modelInvocationIdentityPort(ownerId, agentId, fence, lease),
         clock,
         registry: options.modelRegistry,
       }),
@@ -653,34 +663,19 @@ export function createProductionRunComposition(options: ProductionRunComposition
     if (!memoryCaptureOptions) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
     const gate = await admission(request);
     if (!gate) throw new Error("MEMORY_CAPTURE_ADMISSION_UNAVAILABLE");
-    return memoryCaptureOptions.generate(
-      request,
-      prompt,
+    const watch = watchModelCharge(
       {
         context: gate.context,
-        begin: async (input) => {
-          const result = await gate.begin({ ...input, budgetAccount: "thread-title" });
-          if (result.disposition !== "fresh") return result;
-          const { permit } = result;
-          return {
-            ...result,
-            permit: {
-              assertActive: () => permit.assertActive(),
-              releaseReserved: () => permit.releaseReserved(),
-              settle: (usage) => permit.settle(usage),
-              settleRejected: (rejection) => permit.settleRejected(rejection),
-              markUnknown: (reason) => permit.markUnknown(reason),
-              markStarted: async () => {
-                await permit.markStarted();
-                onAdmitted();
-              },
-            },
-          };
-        },
+        begin: (input) => gate.begin({ ...input, budgetAccount: "thread-title" }),
       },
-      purpose,
-      call,
+      onAdmitted,
     );
+    try {
+      return await memoryCaptureOptions.generate(request, prompt, watch.gate, purpose, call);
+    } catch (error) {
+      if (!watch.charged()) throw new MemoryModelNotChargedError(error);
+      throw error;
+    }
   }
   const titledRuntime = createProductionTitledRuntime({
     runtime: timings.runtime(runtime, "pi"),
