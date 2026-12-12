@@ -746,6 +746,7 @@ export const governanceMessages = [
             swatch: null,
             spark: { values: [0, 1, null, 1], ticks: [0.5] },
             open: { screen: "failed", target: null },
+            reveal: null,
           },
         ],
       },

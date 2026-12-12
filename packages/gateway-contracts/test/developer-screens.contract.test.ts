@@ -12,6 +12,7 @@ const row = {
   swatch: null,
   spark: null,
   open: { screen: "failed", target: null },
+  reveal: null,
 };
 
 function screen(blocks: unknown[]) {
@@ -22,7 +23,10 @@ describe("developer screen contract", () => {
   it("accepts every kind of block the screens are drawn from", () => {
     const blocks = [
       { kind: "section", title: "要处理 1" },
-      { kind: "card", rows: [row] },
+      {
+        kind: "card",
+        rows: [row, { ...row, open: null, reveal: { threadId: "main", messageId: "msg-3" } }],
+      },
       {
         kind: "headline",
         items: [
@@ -192,6 +196,13 @@ describe("developer screen contract", () => {
     [
       "a maximum that is not a number",
       { kind: "bars", bars: [], maximum: Number.NaN, redFrom: null, format: "count" },
+    ],
+    [
+      "a way back to a chat message that names no message",
+      {
+        kind: "card",
+        rows: [{ ...row, open: null, reveal: { threadId: "main", messageId: "" } }],
+      },
     ],
     [
       "a link to a screen that does not exist",

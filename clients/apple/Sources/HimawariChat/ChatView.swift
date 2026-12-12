@@ -495,8 +495,10 @@ public struct ChatView: View {
             showsWholeHistory = false
         }
         .onChange(of: store.revealRequest) { _, request in
-            guard let request, request.threadId == threadId else { return }
-            jumpInCollection(to: request.messageId, shown: Array(transcriptWindow.shown(chatRows)))
+            if let request { reveal(request) { jumpInCollection(to: $0, shown: Array(transcriptWindow.shown(chatRows))) } }
+        }
+        .onAppear {
+            if let request = store.pendingReveal { reveal(request) { jumpInCollection(to: $0, shown: Array(transcriptWindow.shown(chatRows))) } }
         }
     }
 
@@ -522,6 +524,12 @@ public struct ChatView: View {
                     try? await Task.sleep(for: .seconds(scrollToTopAfter))
                     guard let first = transcriptWindow.shown(chatRows).first else { return }
                     withAnimation(.easeInOut(duration: 3)) { proxy.scrollTo(first.id, anchor: .top) }
+                }
+                .onChange(of: store.revealRequest) { _, request in
+                    if let request { reveal(request) { jump(to: $0, with: proxy) } }
+                }
+                .onAppear {
+                    if let request = store.pendingReveal { reveal(request) { jump(to: $0, with: proxy) } }
                 }
                 .onChange(of: latestJumps) { _, _ in
                     let collapses = olderSteps > 0 || showsWholeHistory
@@ -568,6 +576,12 @@ public struct ChatView: View {
         flash(messageId)
     }
     #endif
+
+    private func reveal(_ request: MessageReveal, jump: (String) -> Void) {
+        guard request.threadId == threadId else { return }
+        jump(request.messageId)
+        store.revealShown(request)
+    }
 
     private func flash(_ messageId: String) {
         flashing = messageId

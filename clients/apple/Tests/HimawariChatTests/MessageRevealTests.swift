@@ -19,4 +19,19 @@ struct MessageRevealTests {
         store.reveal(messageId: "q2", in: thread)
         #expect(store.revealRequest != first)
     }
+
+    @Test func aChatThatOpensAfterTheRevealStillFindsItOnceAndThenItIsGone() {
+        let store = ChatStore.demo(DemoChatFixtures.longConversation())
+        let thread = DemoChatFixtures.osakaThreadId
+        #expect(store.pendingReveal == nil)
+        store.reveal(messageId: "q2", in: thread)
+        let request = store.revealRequest
+        #expect(store.pendingReveal == request)
+        store.reveal(messageId: "q2", in: thread)
+        if let request { store.revealShown(request) }
+        #expect(store.pendingReveal == store.revealRequest)
+        if let latest = store.revealRequest { store.revealShown(latest) }
+        #expect(store.pendingReveal == nil)
+        #expect(store.revealRequest != nil)
+    }
 }

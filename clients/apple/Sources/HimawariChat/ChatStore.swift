@@ -62,6 +62,7 @@ public final class ChatStore {
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
     public private(set) var revealRequest: MessageReveal?
+    public private(set) var pendingReveal: MessageReveal?
 
     @ObservationIgnored private let api: DeviceAPI
     @ObservationIgnored private let outbox: Outbox
@@ -221,7 +222,13 @@ public final class ChatStore {
     }
 
     public func reveal(messageId: String, in threadId: String) {
-        revealRequest = MessageReveal(threadId: threadId, messageId: messageId, nonce: (revealRequest?.nonce ?? 0) + 1)
+        let request = MessageReveal(threadId: threadId, messageId: messageId, nonce: (revealRequest?.nonce ?? 0) + 1)
+        revealRequest = request
+        pendingReveal = request
+    }
+
+    public func revealShown(_ request: MessageReveal) {
+        if pendingReveal == request { pendingReveal = nil }
     }
 
     public func queuedMessages(in threadId: String) -> [OutboxItem] {

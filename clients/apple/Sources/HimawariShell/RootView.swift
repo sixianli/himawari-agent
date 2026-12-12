@@ -253,7 +253,11 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
-            tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } }
+            tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
+            messageOpener: { [chat] threadId, messageId in
+                guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
+                return { chat.reveal(messageId: messageId, in: threadId) }
+            }
         )
         .onDisappear {
             herOpensDevices = false

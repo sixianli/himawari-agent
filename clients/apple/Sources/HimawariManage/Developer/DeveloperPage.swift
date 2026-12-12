@@ -10,6 +10,7 @@ struct DeveloperPage: View {
     var route: DeveloperRoute = .home
     let open: (DeveloperRoute) -> Void
     var openStatus: (() -> Void)? = nil
+    var messageOpener: DeveloperMessageOpener? = nil
     @State private var choosingRange = false
     @State private var chosen: DeveloperRoute?
 
@@ -29,7 +30,7 @@ struct DeveloperPage: View {
                 }
                 .frame(minHeight: DesignTokens.Size.emptyMinHeight)
             case .loaded(let screen):
-                DeveloperBlocks(blocks: screen.blocks, open: open, select: { chosen = $0 })
+                DeveloperBlocks(blocks: screen.blocks, open: open, select: { chosen = $0 }, messageOpener: messageOpener)
             }
             if let openStatus {
                 Section {
@@ -61,10 +62,13 @@ struct DeveloperPage: View {
     }
 }
 
+public typealias DeveloperMessageOpener = (_ threadId: String, _ messageId: String) -> (() -> Void)?
+
 struct DeveloperBlocks: View {
     let blocks: [DeveloperBlock]
     let open: (DeveloperRoute) -> Void
     var select: (DeveloperRoute) -> Void = { _ in }
+    var messageOpener: DeveloperMessageOpener? = nil
 
     enum Item {
         case row(DeveloperRow)
@@ -80,13 +84,14 @@ struct DeveloperBlocks: View {
         let id: Int
         let header: String?
         var items: [Item]
+        var footer: String?
     }
 
     static func groups(_ blocks: [DeveloperBlock]) -> [Group] {
         var groups: [Group] = []
         var header: String?
         func start(_ index: Int, _ items: [Item]) {
-            groups.append(Group(id: index, header: header, items: items))
+            groups.append(Group(id: index, header: header, items: items, footer: nil))
             header = nil
         }
         func joins(_ fits: (Item) -> Bool) -> Int? {
@@ -125,6 +130,9 @@ struct DeveloperBlocks: View {
                 start(index, pairs.map(Item.pair))
             case .picker(let options):
                 start(index, [.picker(options)])
+            case .text(let text):
+                guard text.style == "body", text.label == nil, header == nil, let last = groups.indices.last, groups[last].footer == nil else { continue }
+                groups[last].footer = text.body
             case .unknown:
                 continue
             }
@@ -140,6 +148,8 @@ struct DeveloperBlocks: View {
                 }
             } header: {
                 if let header = group.header { Text(header).foregroundStyle(Color.hmMuted) }
+            } footer: {
+                if let footer = group.footer { Text(footer).foregroundStyle(Color.hmMuted) }
             }
         }
     }
@@ -151,6 +161,10 @@ struct DeveloperBlocks: View {
             if let route = row.open {
                 Button { open(route) } label: { DeveloperRowView(row: row, opens: true) }
                     .buttonStyle(.pressable)
+            } else if let reveal = row.reveal, let opens = messageOpener?(reveal.threadId, reveal.messageId) {
+                Button(action: opens) { DeveloperRowView(row: row, opens: true) }
+                    .buttonStyle(.pressable)
+                    .accessibilityIdentifier("developer.skippedMessage")
             } else {
                 DeveloperRowView(row: row, opens: false)
             }
