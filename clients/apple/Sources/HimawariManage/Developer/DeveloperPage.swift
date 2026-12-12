@@ -74,6 +74,8 @@ struct DeveloperBlocks: View {
         case picker([DeveloperPickerOption])
         case scatter(DeveloperScatter)
         case stack([DeveloperStackBar])
+        case timeline(DeveloperTimeline)
+        case frame(DeveloperFrame)
     }
 
     struct Group: Identifiable {
@@ -121,6 +123,14 @@ struct DeveloperBlocks: View {
                 }
             case .stack(let bars):
                 start(index, [.stack(bars)])
+            case .timeline(let timeline):
+                if let last = joins(afterHeadline) {
+                    groups[last].items.append(.timeline(timeline))
+                } else {
+                    start(index, [.timeline(timeline)])
+                }
+            case .frames(let frames):
+                start(index, frames.map(Item.frame))
             case .pairs(let pairs):
                 start(index, pairs.map(Item.pair))
             case .picker(let options):
@@ -166,6 +176,10 @@ struct DeveloperBlocks: View {
             DeveloperScatterView(scatter: scatter, open: open)
         case .stack(let bars):
             DeveloperStackView(bars: bars)
+        case .timeline(let timeline):
+            DeveloperTimelineView(timeline: timeline)
+        case .frame(let frame):
+            DeveloperFrameView(frame: frame)
         case .picker(let options):
             SegmentPicker(
                 selection: Binding(
@@ -197,6 +211,78 @@ struct DeveloperHeadlineView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct DeveloperTimelineView: View {
+    let timeline: DeveloperTimeline
+
+    private var points: [(at: Date, value: Double)] {
+        timeline.points.compactMap { point in point.v.map { (Date(millis: point.t), $0) } }
+    }
+
+    var body: some View {
+        Chart {
+            ForEach(Array(timeline.deploys.enumerated()), id: \.offset) { _, deploy in
+                RuleMark(x: .value("deploy", Date(millis: deploy))).foregroundStyle(Color.hmSeparator)
+            }
+            ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+                LineMark(x: .value("t", point.at), y: .value("v", point.value))
+                    .foregroundStyle(Color.hmText.opacity(DesignTokens.Opacity.chartThreshold))
+                if timeline.dots {
+                    PointMark(x: .value("t", point.at), y: .value("v", point.value))
+                        .symbolSize(DesignTokens.Size.scatterDot * DesignTokens.Size.scatterDot)
+                        .foregroundStyle(timeline.isRed(point.value) ? Color.hmDanger : Color.hmText)
+                        .accessibilityLabel(DeveloperFormat.stamp(Int64(point.at.timeIntervalSince1970 * 1000)))
+                        .accessibilityValue(DeveloperFormat.text(point.value, timeline.format))
+                }
+            }
+            if let target = timeline.target {
+                RuleMark(y: .value("target", target))
+                    .foregroundStyle(Color.hmText.opacity(DesignTokens.Opacity.chartThreshold))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            }
+        }
+        .chartXScale(domain: Date(millis: timeline.from)...Date(millis: max(timeline.to, timeline.from + 1)))
+        .chartYScale(domain: timeline.minimum...max(timeline.maximum, timeline.minimum + 1))
+        .chartYAxis {
+            AxisMarks(position: .leading, values: [timeline.minimum, timeline.target, timeline.maximum].compactMap { $0 }) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let number = value.as(Double.self) { Text(DeveloperFormat.text(number, timeline.format)) }
+                }
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: [Date(millis: timeline.from), Date(millis: timeline.to)]) { value in
+                AxisValueLabel(anchor: value.index == 0 ? .topLeading : .topTrailing) {
+                    if let date = value.as(Date.self) {
+                        Text(DeveloperFormat.stamp(Int64(date.timeIntervalSince1970 * 1000)))
+                    }
+                }
+            }
+        }
+        .frame(height: DesignTokens.Size.barChartHeight)
+        .accessibilityIdentifier("developer.timeline")
+    }
+}
+
+struct DeveloperFrameView: View {
+    let frame: DeveloperFrame
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            Text(frame.name)
+                .font(.subheadline.monospaced())
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(frame.own ? Color.hmText : Color.hmMuted)
+            if let location = frame.location {
+                Text(location).font(.footnote).foregroundStyle(Color.hmMuted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }

@@ -15,6 +15,8 @@ import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
+import { appBuildScreen, appScreen, hangScreen, hangsScreen } from "./developer-screens/app.js";
+import { type FrameResolver, NO_SYMBOLS } from "./developer-screens/call-stack.js";
 import { monthStart, runsIn, type ScreenContext } from "./developer-screens/context.js";
 import { causeScreen, failedScreen } from "./developer-screens/failed.js";
 import { DAY_MS } from "./developer-screens/format.js";
@@ -49,6 +51,10 @@ const SCREENS: Partial<
   cause: { title: "失败原因", build: causeScreen, questions: true },
   runs: { title: "所有轮次", build: runsScreen, questions: true },
   ttft: { title: "首字时间", build: ttftScreen, questions: true },
+  app: { title: "App", build: appScreen },
+  appbuild: { title: "这一版 App", build: appBuildScreen },
+  hangs: { title: "卡死", build: hangsScreen },
+  hang: { title: "这一次卡死", build: hangScreen },
 };
 
 export interface ProductionDeveloperControlOptions {
@@ -61,6 +67,7 @@ export interface ProductionDeveloperControlOptions {
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly dailySpendBudgetMicros?: number;
   readonly question?: (ref: string) => Promise<string | null>;
+  readonly resolveFrame?: FrameResolver;
 }
 
 export function firstLine(text: string): string | null {
@@ -132,6 +139,7 @@ export class ProductionDeveloperControl {
       dailyBudgetMicros: this.#options.dailySpendBudgetMicros ?? DEFAULT_DAILY_SPEND_BUDGET_MICROS,
       target,
       questions: new Map(),
+      resolveFrame: this.#options.resolveFrame ?? NO_SYMBOLS,
     };
     const context = page.questions ? { ...base, questions: await this.#questions(base) } : base;
     const payload: DeveloperScreen = {
