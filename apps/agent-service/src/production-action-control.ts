@@ -10,6 +10,7 @@ import {
   ApplicationPortError,
   type AuthorityFence,
   type ClockPort,
+  type GatewayAuthenticationContext,
   type IdempotentAgentCommand,
   PORT_ERROR_CODES,
   type ProductConfiguration,
@@ -208,7 +209,10 @@ export class ProductionActionControl {
     } as GatewayV2Snapshot;
   }
 
-  async execute(command: GatewayV2Command): Promise<{ resultRef: string; replayed: boolean }> {
+  async execute(
+    command: GatewayV2Command,
+    authentication?: Pick<GatewayAuthenticationContext, "sessionId">,
+  ): Promise<{ resultRef: string; replayed: boolean }> {
     const { scope } = this.#options;
     if (
       command.actor.actorType !== "owner" ||
@@ -226,7 +230,7 @@ export class ProductionActionControl {
     )
       throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "ACTION_ENTRIES_INVALID");
     if (action === "withdraw") return this.#withdraw(entryIds);
-    if (action === "undo") return this.#undoAll(entryIds);
+    if (action === "undo") return this.#undoAll(entryIds, authentication?.sessionId);
     return this.#tryUndo(entryIds);
   }
 
@@ -288,10 +292,13 @@ export class ProductionActionControl {
     return { resultRef: results.join(","), replayed: false };
   }
 
-  async #undoAll(entryIds: readonly string[]): Promise<{ resultRef: string; replayed: boolean }> {
+  async #undoAll(
+    entryIds: readonly string[],
+    sessionId: string | undefined,
+  ): Promise<{ resultRef: string; replayed: boolean }> {
     const results: string[] = [];
     for (const id of entryIds) {
-      const outcome = await this.#options.undo.undo(id);
+      const outcome = await this.#options.undo.undo(id, sessionId ? { sessionId } : {});
       if (outcome.kind === "not_found")
         throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "ACTION_NOT_FOUND");
       if (outcome.kind === "not_undoable")

@@ -2136,6 +2136,16 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
         conversation: async (runId) => subthreads.conversation(runId),
       });
+      const settingsTools = new ProductionSettingsTools({
+        gateway: () => http?.ownerSettings,
+        records: scopedSettingsChangeRecords({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          state: repository,
+          authority: () => invocationAuthority().lease,
+          now: () => clock.now(),
+        }),
+      });
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2259,16 +2269,7 @@ export async function startTenantRuntime(
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
         }),
-        settings: new ProductionSettingsTools({
-          gateway: () => http?.ownerSettings,
-          records: scopedSettingsChangeRecords({
-            ownerId: configuration.ownerId,
-            agentId: configuration.agentId,
-            state: repository,
-            authority: () => invocationAuthority().lease,
-            now: () => clock.now(),
-          }),
-        }),
+        settings: settingsTools,
         runSessionId: async (runId) => {
           const source = await runSources.read(runId);
           return source?.sourceType === "user_message" ? source.sessionId : undefined;
@@ -3877,6 +3878,7 @@ export async function startTenantRuntime(
             rules: ownerRuleWriter,
             tasks: subthreads,
             ...(deviceActions ? { devices: deviceActions.service } : {}),
+            settings: settingsTools,
           }),
           output: (runId, toolCallId) =>
             recordedToolOutput({

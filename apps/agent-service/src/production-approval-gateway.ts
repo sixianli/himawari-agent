@@ -387,7 +387,7 @@ export function createProductionApprovalGateway(options: {
         if (command.type.startsWith("timers.") && options.timerControl)
           return options.timerControl.execute(command);
         if (command.type.startsWith("actions.") && options.actionControl)
-          return options.actionControl.execute(command);
+          return options.actionControl.execute(command, authentication);
         if (command.type.startsWith("app.") && options.appReportControl)
           return options.appReportControl.execute(command);
         return searchAuthorization.set(command, options.executionAuthority());

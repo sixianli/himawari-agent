@@ -613,7 +613,10 @@ function actionsRead(threadId: string | null = null) {
 
 async function entriesOf(s: Awaited<ReturnType<typeof setup>>, threadId: string | null = null) {
   const snapshot = (await s.control.query(actionsRead(threadId))) as unknown as {
-    payload: { entries: { entryId: string; undo: string; state: string; title: string | null }[] };
+    payload: {
+      entries: { entryId: string; undo: string; state: string; title: string | null }[];
+      holdSeconds: number;
+    };
   };
   expect(() => gatewayV2MessageSchema.parse(snapshot)).not.toThrow();
   return snapshot.payload;
