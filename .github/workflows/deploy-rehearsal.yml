@@ -1,0 +1,131 @@
+name: Deploy rehearsal
+on:
+  pull_request:
+    paths:
+      - scripts/delivery-mode/rehearsal/**
+      - .github/workflows/deploy-rehearsal.yml
+  workflow_dispatch:
+    inputs:
+      old:
+        description: 先装好的旧版本（完整 40 位提交号）；留空就用 main 前一个合并
+        required: false
+        type: string
+      replay:
+        description: 填 1 就先重放 scripts/delivery-mode/rehearsal/replay.json 里那几次真实失败
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: deploy-rehearsal-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  rehearse:
+    name: deploy-rehearsal/old-to-new
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    env:
+      HIMAWARI_REHEARSAL_MODEL_CACHE: /tmp/rehearsal-model-cache
+      REHEARSAL_LOGS: /tmp/rehearsal-logs
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 定旧版本、新版本，以及要不要先重放真实失败
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          INPUT_OLD: ${{ inputs.old }}
+          INPUT_REPLAY: ${{ inputs.replay }}
+        run: |
+          new="$(git rev-parse HEAD)"
+          if [ "$EVENT_NAME" = pull_request ]; then
+            old="$(git merge-base "$BASE_SHA" "$new")"
+            replay=1
+          else
+            old="${INPUT_OLD:-$(git rev-parse HEAD^1)}"
+            replay="${INPUT_REPLAY:-0}"
+          fi
+          if [ "$replay" = 1 ]; then
+            old="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["old"])' scripts/delivery-mode/rehearsal/replay.json)"
+          fi
+          old="$(git rev-parse --verify "$old^{commit}")"
+          model_sha="$(git show "$old:scripts/delivery-mode/instances/andy-production.json" | python3 -I -c 'import json,sys; print((json.load(sys.stdin).get("configTargets",{}).get("embedding") or {}).get("artifactSha256","none"))')"
+          echo "old=$old" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+          echo "replay=$replay" >> "$GITHUB_OUTPUT"
+          echo "model=$model_sha" >> "$GITHUB_OUTPUT"
+          echo "旧版本 $old → 新版本 $new，重放真实失败：$replay" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$REHEARSAL_LOGS"
+          df -h / | tee -a "$REHEARSAL_LOGS/disk.txt"
+      - name: 取回缓存的本机向量模型
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ env.HIMAWARI_REHEARSAL_MODEL_CACHE }}
+          key: rehearsal-embedding-${{ steps.plan.outputs.model }}
+      - name: 像新生产机一样装好旧版本，并留下旧版本会留下的东西
+        env:
+          OLD: ${{ steps.plan.outputs.old }}
+        run: |
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh host "$OLD" "$GITHUB_WORKSPACE" 2>&1 | tee "$REHEARSAL_LOGS/host.log"
+          code="${PIPESTATUS[0]}"
+          sudo chmod -R a+rX "$HIMAWARI_REHEARSAL_MODEL_CACHE" 2>/dev/null || true
+          exit "$code"
+      - name: 存下本机向量模型
+        if: ${{ always() }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ env.HIMAWARI_REHEARSAL_MODEL_CACHE }}
+          key: rehearsal-embedding-${{ steps.plan.outputs.model }}
+      - name: 重放那几次只在生产上暴露的失败，每次都要停在同一步、同一报错
+        if: ${{ steps.plan.outputs.replay == '1' }}
+        run: |
+          set +e
+          count="$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["deploys"]))' scripts/delivery-mode/rehearsal/replay.json)"
+          failed=0
+          for index in $(seq 0 $((count - 1))); do
+            read -r commit stopped evidence < <(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))["deploys"][int(sys.argv[2])]; print(d["commit"], d["stoppedAt"], d["evidence"])' scripts/delivery-mode/rehearsal/replay.json "$index")
+            log="$REHEARSAL_LOGS/replay-$index-$commit.log"
+            sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$commit" "$GITHUB_WORKSPACE" > "$log" 2>&1
+            code=$?
+            tail -n 40 "$log"
+            if python3 -I scripts/delivery-mode/rehearsal/expect.py "$log" "$code" "$stopped" "$evidence"; then
+              echo "- $commit 停在 $stopped，和生产那次一样" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- $commit 没有像生产那次一样停在 $stopped" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - name: 用这次的上线包从旧版本切到新版本
+        env:
+          NEW: ${{ steps.plan.outputs.new }}
+        run: |
+          set +e
+          log="$REHEARSAL_LOGS/deploy-new.log"
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$NEW" "$GITHUB_WORKSPACE" > "$log" 2>&1
+          code=$?
+          tail -n 80 "$log"
+          python3 -I scripts/delivery-mode/rehearsal/expect.py "$log" "$code" passed
+      - name: 再退回旧版本，旧版本要能起来
+        run: |
+          sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh rollback 2>&1 | tee "$REHEARSAL_LOGS/rollback.log"
+          exit "${PIPESTATUS[0]}"
+      - name: 收集上线日志和证据
+        if: ${{ always() }}
+        run: |
+          df -h / >> "$REHEARSAL_LOGS/disk.txt"
+          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
+          sudo find /var/lib/himawari-deploy/production -path '*/run-logs/*' -type f -exec cp --parents {} "$REHEARSAL_LOGS" \; 2>/dev/null || true
+          sudo chmod -R a+rX "$REHEARSAL_LOGS"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() }}
+        with:
+          name: deploy-rehearsal-logs
+          path: ${{ env.REHEARSAL_LOGS }}
+          retention-days: 14
