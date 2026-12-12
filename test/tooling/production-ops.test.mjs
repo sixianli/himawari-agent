@@ -547,6 +547,59 @@ db.exec("INSERT INTO thread_messages VALUES ('thread:main', 438, 'agent', 'paylo
       expect(child.stdout).not.toContain(leaked);
   });
 
+  it("run-timeline given a start time names why each run in the window failed and the model gateway's status, without any conversation text", () => {
+    const directory = temporary();
+    const journal = path.join(directory, "journalctl-window");
+    const asked = path.join(directory, "journal-asks");
+    writeFileSync(
+      journal,
+      `#!/bin/bash
+echo "$*" >> ${JSON.stringify(asked)}
+case "$*" in
+  *magpie*)
+    echo "2026/12/10 09:27:03 opencode: opencode-go answered 429 to POST opencode.ai/inference/go/openai/v1/chat/completions; x-opencode-session ses_dad5"
+    echo "2026/12/10 09:27:03 gateway: pi's call to group/himawari-main on opencode-go failed: 429 after 1.2s: slow down, owner asked about secret dinner"
+    echo "2026/12/10 09:30:00 gateway: routed group/himawari-main to opencode-go"
+    ;;
+  *)
+    echo '{"timestamp":"2026-12-10T09:27:03.100Z","component":"agent-service","event":"model.stream_failed","runId":"run:inbox:abc","code":"PI_MODEL_RATE_LIMITED","message":"owner asked about secret dinner"}'
+    echo '{"timestamp":"2026-12-10T09:27:03.200Z","component":"agent-service","event":"model.request_rejected","runId":"run:inbox:abc","status":429,"host":"127.0.0.1:3425"}'
+    echo '{"timestamp":"2026-12-10T09:27:04.000Z","component":"agent-service","event":"run.timing","runId":"run:inbox:abc","terminalStatus":"failed","diagnosticCode":"PI_MODEL_ERROR","db.queue.n":3}'
+    echo '{"timestamp":"2026-12-10T09:28:00.000Z","component":"agent-service","event":"sqlite.checkpoint","busy":0}'
+    ;;
+esac
+`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run(
+      "run-timeline",
+      directory,
+      { HIMAWARI_OPS_JOURNALCTL: journal },
+      "2026-12-10T09:20Z\n",
+    );
+    expect(child.status).toBe(0);
+    expect(readFileSync(asked, "utf8")).toContain(
+      `--since @${Date.parse("2026-12-10T09:20:00Z") / 1000} --until @${Date.parse("2026-12-10T12:20:00Z") / 1000}`,
+    );
+    expect(child.stdout).toContain(
+      'OPS_TIMELINE_WINDOW_FAILURE "timestamp":"2026-12-10T09:27:03.100Z" "event":"model.stream_failed" "runId":"run:inbox:abc" "code":"PI_MODEL_RATE_LIMITED"',
+    );
+    expect(child.stdout).toContain(
+      '"event":"model.request_rejected" "runId":"run:inbox:abc" "status":429',
+    );
+    expect(child.stdout).toContain('"terminalStatus":"failed" "diagnosticCode":"PI_MODEL_ERROR"');
+    expect(child.stdout).toContain(
+      "OPS_TIMELINE_WINDOW_GATEWAY at=2026/12/10 09:27:03 part=opencode status=429",
+    );
+    expect(child.stdout).toContain(
+      "OPS_TIMELINE_WINDOW_GATEWAY at=2026/12/10 09:27:03 part=gateway status=429",
+    );
+    expect(child.stdout).toContain("OPS_TIMELINE_WINDOW_FAILURE_LINES service=3 side=2");
+    expect(child.stdout).not.toContain("secret dinner");
+    expect(child.stdout).not.toContain("sqlite.checkpoint");
+    expect(child.stdout).not.toContain("OPS_SEALED");
+  });
+
   it("run-timeline refuses a start time that is not a plain UTC time", () => {
     const directory = temporary();
     const { child } = run("run-timeline", directory, {}, "2026-12-07; rm -rf /\n");
