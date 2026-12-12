@@ -386,6 +386,11 @@ describe("chat export", () => {
   it("[多人7] an export larger than the limit is refused before anything is decrypted (negative case)", async () => {
     const s = await side("too-large");
     await seedThread(s, "t-1", { messages: [{ text: "x".repeat(5000) }] });
+    const largestStored = s.database
+      .prepare("SELECT MAX(LENGTH(ciphertext)) FROM payloads WHERE owner_id = ? AND agent_id = ?")
+      .pluck()
+      .get(s.ownerId, s.agentId);
+    expect(largestStored).toBeLessThan(1000);
     await expect(
       buildChatExport({
         database: s.database,
