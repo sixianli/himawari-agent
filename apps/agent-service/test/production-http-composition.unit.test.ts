@@ -1625,11 +1625,13 @@ describe("production HTTP composition", () => {
         phoneStatus.payload.host.memoryTotalBytes,
       );
       expect(phoneStatus.payload.dependencies).toEqual(
-        webBody.dependencies.map(({ name, required, status, reasonCode }) => ({
+        webBody.dependencies.map(({ name, required, status, reasonCode, since, alertedAt }) => ({
           name,
           required,
           status,
           reasonCode,
+          since: since ?? null,
+          alertedAt: alertedAt ?? null,
         })),
       );
       const withoutSession = await running.composition.app.inject({
