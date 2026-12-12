@@ -1,10 +1,16 @@
 import { DEFAULT_SEARCH_ASK, type ProductMemoryRecord } from "@himawari-agent/application";
 import { HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { afterEach, describe, expect, it } from "vitest";
+import { ActionUndoService } from "../../apps/agent-service/src/action-undo.ts";
+import {
+  ownerActionHold,
+  ProductionActionControl,
+} from "../../apps/agent-service/src/production-action-control.ts";
 import { ProductionMemorySearch } from "../../apps/agent-service/src/production-memory-search.ts";
 import { ProductionSearchControl } from "../../apps/agent-service/src/production-search.ts";
 import {
   agentId,
+  authorityLease,
   createThread,
   type Harness,
   harness,
@@ -659,6 +665,109 @@ describe("手机记忆页检索经设备通道", () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
     const response = await search(h, client);
+    expect(response.statusCode).not.toBe(200);
+  });
+});
+
+describe("[ADR-0322] 手机“做过的事”经设备通道", () => {
+  const read = (h: Harness, client: PairedClient, threadId: string | null) =>
+    gateway(
+      h,
+      client,
+      gatewayBody({
+        gateway: "v2",
+        type: "actions.read",
+        command: false,
+        payload: { threadId, before: null },
+      }),
+    );
+  const withHeldMail = () =>
+    harness({
+      actionControl: ({ repository, clock }) => {
+        const scope = { ownerId, agentId };
+        const ledger = repository.actionLedger();
+        return new ProductionActionControl({
+          scope,
+          ledger,
+          undo: new ActionUndoService({
+            scope,
+            ledger,
+            handlers: new Map(),
+            output: async () => undefined,
+            clock,
+          }),
+          hold: ownerActionHold({
+            state: repository,
+            configuration: scope,
+            authority: () => authorityLease,
+            clock,
+          }),
+          threadTitle: async (threadId) => (threadId === "thread-held-mail" ? "约周四的会" : null),
+          clock,
+        });
+      },
+    });
+
+  it("手机读到等着发的信、能在窗口里撤回，撤回后它就不再等", async () => {
+    const h = await withHeldMail();
+    const client = await pairAndConfirm(h);
+    await createThread(h, "thread-held-mail");
+    const at = h.clock.now();
+    await h.repository.actionLedger().record({
+      id: "intent:held-mail",
+      ownerId,
+      agentId,
+      runId: "run-held-mail",
+      toolCallId: "call-held-mail",
+      step: null,
+      threadId: "thread-held-mail",
+      tool: "mail_send",
+      capabilityRef: "builtin:mail_send",
+      detail: { zh: "发邮件", en: "Send mail", ja: "メールを送る" },
+      title: "发邮件给 田中",
+      preview: null,
+      undo: "none",
+      createdAt: at,
+      state: "started",
+      basis: "approved",
+      basisRef: null,
+      holdUntil: new Date(Date.parse(at) + 10_000).toISOString(),
+    });
+    const before = await read(h, client, "thread-held-mail");
+    expect(before.statusCode, before.body).toBe(200);
+    expect(JSON.parse(before.body)).toMatchObject({
+      type: "actions.snapshot",
+      payload: {
+        entries: [
+          {
+            entryId: "intent:held-mail",
+            threadTitle: "约周四的会",
+            detail: { zh: "发邮件", en: "Send mail", ja: "メールを送る" },
+            state: "waiting",
+            undo: "withdrawable",
+          },
+        ],
+      },
+    });
+    const withdrawn = await gateway(
+      h,
+      client,
+      gatewayBody({
+        gateway: "v2",
+        type: "actions.change",
+        payload: { entryIds: ["intent:held-mail"], action: "withdraw" },
+      }),
+    );
+    expect(withdrawn.statusCode, withdrawn.body).toBe(200);
+    const after = JSON.parse((await read(h, client, "thread-held-mail")).body);
+    expect(after.payload.entries).toMatchObject([{ state: "withdrawn", undo: "none" }]);
+    expect(JSON.parse((await read(h, client, "thread-other")).body).payload.entries).toEqual([]);
+  });
+
+  it("没有装配“做过的事”时这个操作不可用，不返回空清单", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const response = await read(h, client, null);
     expect(response.statusCode).not.toBe(200);
   });
 });

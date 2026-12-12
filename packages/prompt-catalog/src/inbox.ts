@@ -345,3 +345,23 @@ export const APPROVAL_BOARD_LINE = templatePrompt({
     text(" 过期）"),
   ],
 });
+
+export const ACTION_TRY_UNDO_EVENT = templatePrompt({
+  id: "inbox.action-try-undo",
+  purpose:
+    "用户在“做过的事”里对一件没有一键撤回的事点了“试着撤回”时送进主对话的那件事的正文：做的是什么、什么时候做的，要模型先说怎么补救再用工具去做",
+  usedBy: ["apps/agent-service/src/production-action-control.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户在“做过的事”里对你做过的一件事点了“试着撤回”："),
+    slot("title"),
+    text("（"),
+    slot("detail"),
+    text("，做于 "),
+    slot("time"),
+    text(
+      "）。这件事没有现成的一键撤回，要你想办法补救：先查清它现在是什么样，用 user_notify 用一两句告诉用户你打算怎么补救、哪些补救不了，再用对应的工具去做。改外部账号的操作照常会出同意卡，用户同意了才会做。办不到就照实告诉用户。",
+    ),
+  ],
+});

@@ -55,6 +55,9 @@ public final class ChatStore {
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
+    public internal(set) var held: [String: [DoneAction]] = [:]
+    public private(set) var withdrawingHeld = false
+    public var failedWithdraw = false
 
     @ObservationIgnored private let api: DeviceAPI
     @ObservationIgnored private let outbox: Outbox
@@ -90,6 +93,8 @@ public final class ChatStore {
     @ObservationIgnored private var notice: OfflineNotice?
     @ObservationIgnored private var networkWatch: NetworkChangeWatch?
     @ObservationIgnored public var onNotification: (@MainActor (DeviceStreamEvent) -> Void)?
+    @ObservationIgnored public var heldActions: (any HeldActionsSource)?
+    @ObservationIgnored private var heldExpiry: [String: Task<Void, Never>] = [:]
     @ObservationIgnored public var onConnectionChange: (@MainActor (_ online: Bool, _ offlineShown: Bool) -> Void)?
 
     public init(
@@ -176,6 +181,35 @@ public final class ChatStore {
             }
         }
         watched = (threadId, stream, task)
+    }
+
+    public func refreshHeld(_ threadId: String) async {
+        guard let heldActions else { return }
+        guard let entries = try? await heldActions.held(threadId: threadId) else { return }
+        let waiting = entries.filter { $0.canWithdraw && $0.holdUntil != nil }
+        held[threadId] = waiting.isEmpty ? nil : waiting
+        heldExpiry[threadId]?.cancel()
+        guard let last = waiting.compactMap(\.holdUntil).max() else {
+            heldExpiry[threadId] = nil
+            return
+        }
+        heldExpiry[threadId] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, last.timeIntervalSinceNow) + 0.5))
+            guard !Task.isCancelled, let self else { return }
+            await self.refreshHeld(threadId)
+        }
+    }
+
+    public func withdrawHeld(_ entryIds: [String], in threadId: String) async {
+        guard let heldActions, !entryIds.isEmpty, !withdrawingHeld else { return }
+        withdrawingHeld = true
+        defer { withdrawingHeld = false }
+        do {
+            try await heldActions.withdraw(entryIds)
+        } catch {
+            failedWithdraw = true
+        }
+        await refreshHeld(threadId)
     }
 
     public func unwatch() {
@@ -672,10 +706,13 @@ public final class ChatStore {
         case .connected:
             connection = .online
             onDeviceActions()
+            if let wantedThreadId { await refreshHeld(wantedThreadId) }
             await flush()
             await refreshBackgroundWork()
         case .deviceActions:
             onDeviceActions()
+        case let .actionsHeld(threadId):
+            await refreshHeld(threadId)
         case .disconnected:
             connection = .connecting
         case let .thread(threadEvent):

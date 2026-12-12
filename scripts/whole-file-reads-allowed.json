@@ -1,0 +1,179 @@
+{
+  "apps/admin-cli/src/backup-push-command.ts": [
+    {
+      "call": "readFile(absoluteOption(arguments_, \"--event-file\"))",
+      "reason": "备份脚本写的一条推送事件 JSON，几百字节"
+    }
+  ],
+  "apps/admin-cli/src/outage-push-command.ts": [
+    {
+      "call": "readFile(eventFile)",
+      "reason": "心跳脚本写的一条停服事件 JSON，几百字节"
+    }
+  ],
+  "packages/persistence-sqlite/src/data-export/directory.ts": [
+    {
+      "call": "readFile(full)",
+      "reason": "上一行已拒绝超过 MAXIMUM_FILE_BYTES（512 MiB）的文件，并限制总大小"
+    }
+  ],
+  "packages/persistence-sqlite/src/sqlite-authority-transfer.ts": [
+    {
+      "call": "readFile(\n              path.join(\n                dataRoot,\n                \"payload-ciphertext\",\n                safeLogicalPath(`data/payload-ciphertext/${row.ciphertextPath ?? \"\"}`).replace(\n                  \"data/payload-ciphertext/\",\n                  \"\",\n                ),\n              ),\n            )",
+      "reason": "一份载荷的密文；载荷写入时整份在内存里，读回同样大小，不是数据库"
+    }
+  ],
+  "packages/persistence-sqlite/src/sqlite-recovery-point.ts": [
+    {
+      "call": "readFile(\n                path.join(\n                  restoredRoot,\n                  safeLogicalPath(`data/payload-ciphertext/${row.ciphertextPath ?? \"\"}`),\n                ),\n              )",
+      "reason": "一份载荷的密文；载荷写入时整份在内存里，读回同样大小，不是数据库"
+    }
+  ],
+  "scripts/delivery-mode/packet-template/maintenance/S9-control-files.py": [
+    {
+      "call": "return safe_path(filename, uid, mode).read_bytes()",
+      "reason": "只读 unit、配置和上线包里的控制文件，几 KB"
+    }
+  ],
+  "scripts/delivery-mode/packet-template/maintenance/maintenance-common.mjs": [
+    {
+      "call": "readFileSync(filename)",
+      "reason": "S0 读回、刚写下的报告、同意文件和 S2 检查报告这类 JSON，几 KB 到几百 KB",
+      "count": 4
+    },
+    {
+      "call": "readFileSync(fixed.configuration)",
+      "reason": "服务配置 config.json，几十 KB",
+      "count": 3
+    },
+    {
+      "call": "readFileSync(node)",
+      "reason": "锁定版本的 node 可执行文件，约 120 MB，大小随 Node 版本固定，不随数据增长"
+    },
+    {
+      "call": "readFileSync(originalPath)",
+      "reason": "S2 保存的原配置 config.json，几十 KB"
+    }
+  ],
+  "scripts/delivery-mode/packet-template/maintenance/raw-copy-recovery.mjs": [
+    {
+      "call": "readFileSync(filename)",
+      "reason": "刚写下的一份 JSON 记录，读回比对"
+    },
+    {
+      "call": "readFileSync(manifestPath)",
+      "reason": "原样副本的清单 JSON，只列文件名和摘要",
+      "count": 2
+    }
+  ],
+  "scripts/delivery-mode/packet-template/maintenance/run-maintenance.mjs": [
+    {
+      "call": "readFileSync(\"/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__/inputs/bindings.json\")",
+      "reason": "上线包的 bindings.json，几十 KB"
+    },
+    {
+      "call": "readFileSync(`${operations}/inputs/bindings.json`)",
+      "reason": "上线包的 bindings.json，几十 KB"
+    },
+    {
+      "call": "readFileSync(authorityPath)",
+      "reason": "authority.json，几百字节"
+    },
+    {
+      "call": "readFileSync(configPath)",
+      "reason": "服务配置 config.json，几十 KB",
+      "count": 2
+    },
+    {
+      "call": "readFileSync(fixed.configuration)",
+      "reason": "服务配置 config.json，几十 KB"
+    },
+    {
+      "call": "readFileSync(nextPath)",
+      "reason": "刚写下的 config.json.next，几十 KB"
+    }
+  ],
+  "scripts/delivery-mode/packet-template/maintenance/verify-single-sqlite-driver.mjs": [
+    {
+      "call": "readFileSync(filename)",
+      "reason": "这个检查自己刚建的两份空测试库和 better-sqlite3 的 .node 文件，都只有几 MB",
+      "count": 2
+    }
+  ],
+  "scripts/delivery-mode/packet-template/s0-db/read-s0-db.mjs": [
+    {
+      "call": "readFileSync(filename)",
+      "reason": "unit 文件和 pair-supervisor.mjs，几 KB"
+    },
+    {
+      "call": "readFileSync(fixed.configuration)",
+      "reason": "服务配置 config.json，几十 KB"
+    }
+  ],
+  "scripts/delivery-mode/packet-template/systemd/S2-stop-and-inspect.py": [
+    {
+      "call": "cmdline = (root / 'cmdline').read_bytes().decode('utf-8', errors='replace')",
+      "reason": "/proc 里一个进程的命令行，内核限制在几页以内"
+    },
+    {
+      "call": "return hashlib.sha256(pathlib.Path(filename).read_bytes()).hexdigest()",
+      "reason": "只给 unit、配置、pair-supervisor 和资格证据这类小文件算摘要；数据库不经过这里"
+    }
+  ],
+  "scripts/delivery-mode/packet-template/systemd/S7-startup-readback.mjs": [
+    {
+      "call": "readFileSync(filename)",
+      "reason": "上线包脚本、bindings、原配置和 node 可执行文件；最大的是固定版本的 node，约 120 MB"
+    }
+  ],
+  "scripts/delivery-mode/packet-template/systemd/S7-switch-start-readback.py": [
+    {
+      "call": "return filename.read_bytes()",
+      "reason": "unit、配置和上线包输入文件，几 KB 到几十 KB"
+    }
+  ],
+  "scripts/delivery-mode/release-cleanup-remote.py": [
+    {
+      "call": "arguments = (Path(proc_root) / pid / 'cmdline').read_bytes().split(b'\\0')",
+      "reason": "/proc 里一个进程的命令行，内核限制在几页以内"
+    },
+    {
+      "call": "references.append((base / 'cmdline').read_bytes().replace(b'\\0', b' ').decode(errors='replace'))",
+      "reason": "/proc 里一个进程的命令行，内核限制在几页以内"
+    }
+  ],
+  "scripts/delivery-mode/rollback-remote.py": [
+    {
+      "call": "config = sha(Path(plan['config']).read_bytes()) == plan['oldConfigSha256']",
+      "reason": "服务配置 config.json，几十 KB"
+    },
+    {
+      "call": "if sha(Path(plan['unitPath']).read_bytes()) != plan['oldUnitSha256']:",
+      "reason": "systemd unit，几 KB"
+    },
+    {
+      "call": "original = Path(mirror_path).read_bytes()",
+      "reason": "authority.json，几百字节"
+    },
+    {
+      "call": "unit = sha(Path(plan['unitPath']).read_bytes()) == plan['oldUnitSha256']",
+      "reason": "systemd unit，几 KB"
+    }
+  ],
+  "scripts/disk-hygiene/prune-local.py": [
+    {
+      "call": "config_text = Path(options.config).read_bytes()",
+      "reason": "清理规则配置，几 KB"
+    },
+    {
+      "call": "script_text = Path(__file__).read_bytes()",
+      "reason": "这个脚本自己"
+    }
+  ],
+  "scripts/operations/cloud-system-tool-bindings.mjs": [
+    {
+      "call": "readFile()",
+      "reason": "系统工具的可执行文件（bwrap、git 这类），几 MB"
+    }
+  ]
+}

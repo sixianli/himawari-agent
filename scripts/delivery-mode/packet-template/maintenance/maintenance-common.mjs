@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, readFileSync, lstatSync, readdirSync, readlinkSync, realpathSync, unlinkSync, writeFileSync, statfsSync } from "node:fs";
+import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readSync, lstatSync, readdirSync, readlinkSync, realpathSync, unlinkSync, writeFileSync, statfsSync } from "node:fs";
 import path from "node:path";
 import { hostname } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -20,6 +20,18 @@ export const newStaticRoot = `${newPrefix}/share/control-center`;
 export const sqliteDriverRoot = `${newPrefix}/lib/himawari-agent`;
 export const node = "/opt/himawari/node/bin/node";
 export const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+export function shaFile(filename) {
+  const hash = createHash("sha256");
+  const chunk = Buffer.allocUnsafe(8 * 1024 * 1024);
+  const descriptor = openSync(filename, "r");
+  try {
+    for (let read = readSync(descriptor, chunk, 0, chunk.length, null); read > 0; read = readSync(descriptor, chunk, 0, chunk.length, null)) hash.update(chunk.subarray(0, read));
+  } finally {
+    closeSync(descriptor);
+  }
+  return hash.digest("hex");
+}
 export function definitionsForLedger(migrations, ledgerIds) {
   const definitions = new Map(migrations.map((migration) => [ledgerMigrationId(migration), migration]));
   return ledgerIds.map((row) => definitions.get(ledgerMigrationId(row)));
@@ -404,7 +416,7 @@ function sidecarLedger(database) {
   const entry = (filename, digest) => {
     if (!present(filename)) return { exists: false };
     const info = lstatSync(filename);
-    return digest ? { exists: true, bytes: info.size, sha256: sha(readFileSync(filename)) } : { exists: true };
+    return digest ? { exists: true, bytes: info.size, sha256: shaFile(filename) } : { exists: true };
   };
   return { wal: entry(`${database}-wal`, true), shm: entry(`${database}-shm`, false) };
 }
@@ -592,7 +604,7 @@ export function describeMigrationSnapshot(source, stateRoot = fixed.stateRoot, o
   assert.equal(path.basename(source), "product.sqlite", "__PKT_LABEL_UPPER___MAINTENANCE_SNAPSHOT_PATH_INVALID");
   const info = safeFile(source, [owner]);
   assert.equal(info.mode & 0o777, 0o600, "__PKT_LABEL_UPPER___MAINTENANCE_SNAPSHOT_MODE_INVALID");
-  return { path: source, bytes: info.size, sha256: sha(readFileSync(source)), mode: "0600" };
+  return { path: source, bytes: info.size, sha256: shaFile(source), mode: "0600" };
 }
 
 export async function migrateDatabase(options) {

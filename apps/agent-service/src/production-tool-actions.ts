@@ -7,6 +7,7 @@ import {
   ToolActionRegistry,
   type ToolActionRow,
 } from "@himawari-agent/application";
+import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import {
@@ -893,7 +894,9 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
 export function productionToolActionRegistry(
   extra: readonly ToolActionRow[] = [],
 ): ToolActionRegistry {
-  return new ToolActionRegistry([...PRODUCTION_TOOL_ACTION_ROWS, ...extra]);
+  return new ToolActionRegistry([...PRODUCTION_TOOL_ACTION_ROWS, ...extra], {
+    oneTapUndo: ONE_TAP_UNDO_CAPABILITY_REFS,
+  });
 }
 
 export function builtInCapabilityFacts(
