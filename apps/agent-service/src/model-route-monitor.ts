@@ -1,0 +1,172 @@
+import type {
+  ModelInvocationIdentityPort,
+  ModelRouteAlert,
+  ModelRouteAlertPort,
+  ModelRouteReading,
+  ModelRouteScope,
+} from "@himawari-agent/application";
+import type { ModelRouteHealth } from "./model-route-probe.js";
+
+export const MODEL_ROUTE_ALERT_AFTER_MS = 5 * 60_000;
+
+export type ModelRouteAnnouncement =
+  | { readonly state: "down"; readonly since: string; readonly httpStatus: number | null }
+  | { readonly state: "up"; readonly since: string; readonly recoveredAt: string };
+
+export interface ModelRouteMonitorOptions {
+  readonly scope: ModelRouteScope;
+  readonly store: ModelRouteAlertPort;
+  readonly observe: (health: ModelRouteHealth) => void;
+  readonly announce?: (announcement: ModelRouteAnnouncement) => Promise<void>;
+  readonly now: () => string;
+  readonly onFailure: (error: unknown) => void;
+  readonly setTimer?: (callback: () => void, delayMs: number) => { unref?: () => void };
+  readonly clearTimer?: (timer: unknown) => void;
+}
+
+const healthy: ModelRouteHealth = Object.freeze({
+  name: "model-provider",
+  required: false,
+  status: "healthy",
+  reasonCode: null,
+});
+
+function rejectedHealth(httpStatus: number | null): ModelRouteHealth {
+  return Object.freeze({
+    name: "model-provider",
+    required: false,
+    status: "unavailable",
+    reasonCode: httpStatus === null ? "MODEL_ROUTE_REJECTED" : `MODEL_ROUTE_HTTP_${httpStatus}`,
+  });
+}
+
+function sameOutage(alert: ModelRouteAlert | null, since: string): boolean {
+  return alert?.state === "down" && alert.since === since;
+}
+
+export class ModelRouteMonitor {
+  readonly #options: ModelRouteMonitorOptions;
+  #reading: ModelRouteReading | null = null;
+  #probe: ModelRouteHealth | null = null;
+  #chain: Promise<void> = Promise.resolve();
+  #timer: unknown = null;
+  #timerDue: number | null = null;
+  #closed = false;
+
+  constructor(options: ModelRouteMonitorOptions) {
+    this.#options = options;
+  }
+
+  watch(port: ModelInvocationIdentityPort): ModelInvocationIdentityPort {
+    return Object.freeze<ModelInvocationIdentityPort>({
+      begin: (input) => port.begin(input),
+      markStarted: (input) => port.markStarted(input),
+      releaseReserved: (input) => port.releaseReserved(input),
+      markUnknown: (input) => port.markUnknown(input),
+      read: (input) => port.read(input),
+      settle: async (input) => {
+        const identity = await port.settle(input);
+        void this.refresh();
+        return identity;
+      },
+      settleRejected: async (input) => {
+        const identity = await port.settleRejected(input);
+        void this.refresh();
+        return identity;
+      },
+    });
+  }
+
+  probe(health: ModelRouteHealth): void {
+    this.#probe = health;
+    this.#publish();
+  }
+
+  refresh(): Promise<void> {
+    const next = this.#chain.then(() => this.#refresh());
+    this.#chain = next.catch((error: unknown) => this.#options.onFailure(error));
+    return this.#chain;
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#cancelTimer();
+  }
+
+  async #refresh(): Promise<void> {
+    if (this.#closed) return;
+    const { store, scope } = this.#options;
+    const reading = await store.read(scope);
+    this.#reading = reading;
+    this.#publish();
+    const alert = await store.alert(scope);
+    const outage = reading.outage;
+    if (outage) {
+      if (sameOutage(alert, outage.since)) return this.#cancelTimer();
+      const due = Date.parse(outage.since) + MODEL_ROUTE_ALERT_AFTER_MS;
+      const now = Date.parse(this.#options.now());
+      if (now < due) return this.#schedule(due, now);
+      this.#cancelTimer();
+      await this.#announce({ state: "down", since: outage.since, httpStatus: outage.httpStatus });
+      await store.recordAlert({
+        ...scope,
+        state: "down",
+        since: outage.since,
+        httpStatus: outage.httpStatus,
+        notifiedAt: this.#options.now(),
+      });
+      return;
+    }
+    this.#cancelTimer();
+    if (alert?.state !== "down" || reading.lastSuccessAt === null) return;
+    await this.#announce({ state: "up", since: alert.since, recoveredAt: reading.lastSuccessAt });
+    await store.recordAlert({
+      ...scope,
+      state: "up",
+      since: alert.since,
+      httpStatus: alert.httpStatus,
+      notifiedAt: this.#options.now(),
+    });
+  }
+
+  async #announce(announcement: ModelRouteAnnouncement): Promise<void> {
+    try {
+      await this.#options.announce?.(announcement);
+    } catch (error) {
+      this.#options.onFailure(error);
+    }
+  }
+
+  #publish(): void {
+    const current = this.#current();
+    if (current) this.#options.observe(current);
+  }
+
+  #current(): ModelRouteHealth | null {
+    const outage = this.#reading?.outage;
+    if (outage) return rejectedHealth(outage.httpStatus);
+    if (this.#probe && this.#probe.status !== "healthy") return this.#probe;
+    return this.#reading?.lastSuccessAt || this.#probe ? healthy : null;
+  }
+
+  #schedule(due: number, now: number): void {
+    if (this.#timerDue === due) return;
+    this.#cancelTimer();
+    const setTimer = this.#options.setTimer ?? ((callback, delay) => setTimeout(callback, delay));
+    const timer = setTimer(() => {
+      this.#timer = null;
+      this.#timerDue = null;
+      void this.refresh();
+    }, due - now);
+    timer.unref?.();
+    this.#timer = timer;
+    this.#timerDue = due;
+  }
+
+  #cancelTimer(): void {
+    if (this.#timer === null) return;
+    (this.#options.clearTimer ?? ((timer) => clearTimeout(timer as NodeJS.Timeout)))(this.#timer);
+    this.#timer = null;
+    this.#timerDue = null;
+  }
+}

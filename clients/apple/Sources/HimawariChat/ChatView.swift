@@ -159,6 +159,14 @@ public struct ChatView: View {
                         .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                 }
                 #endif
+                if let held = store.held[threadId], !held.isEmpty {
+                    HeldActionsBar(entries: held, working: store.withdrawingHeld) { ids in
+                        Task { await store.withdrawHeld(ids, in: threadId) }
+                    }
+                    .padding(.horizontal, DesignTokens.Size.composerInsetX)
+                    .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+                    .transition(reduceMotion ? .identity : .opacity)
+                }
                 if let replyingTo {
                     ReplyComposerBar(quote: quote(of: replyingTo)) { self.replyingTo = nil }
                         .padding(.horizontal, DesignTokens.Size.composerInsetX)
@@ -213,6 +221,7 @@ public struct ChatView: View {
             .environment(\.processOffline, store.offlineShown)
             .environment(\.writtenSoFar, { [store] itemId in store.written[itemId]?.text })
             .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
+            .alert(L.text("held.failed"), isPresented: Binding(get: { store.failedWithdraw }, set: { store.failedWithdraw = $0 })) {}
             .himawariScreenBackground()
             .task(id: threadId) {
                 olderSteps = 0
@@ -222,6 +231,7 @@ public struct ChatView: View {
                 MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
+                await store.refreshHeld(threadId)
             }
             .onDisappear {
                 store.unwatch()

@@ -77,7 +77,7 @@ export function productionDeviceActionAuthorization(
           actionKind: intent.actionKind,
           reversible: intent.reversible,
           sideEffect: intent.reversible ? "reversible" : "irreversible",
-          undo: intent.reversible ? "program" : "none",
+          undo: !intent.reversible ? "none" : intent.undoable ? "program" : "assisted",
           ownerPresenceRequired: intent.ownerPresence,
         },
         identity,

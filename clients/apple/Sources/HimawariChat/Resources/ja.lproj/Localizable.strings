@@ -152,3 +152,10 @@
 "chat.memory.view" = "見る";
 "process.file.writing" = "書いています";
 "process.file.open" = "書けた部分を開きます";
+"held.bar" = "%1$d 秒後に %2$d 件を送ります";
+"held.withdraw" = "取り消す";
+"held.collapse" = "閉じる";
+"held.withdrawAll" = "すべて取り消して送らない";
+"held.withdrawSome" = "%d 件を取り消し、残りは送る";
+"held.nonePicked" = "何も選んでいません";
+"held.failed" = "取り消せませんでした。もう送られたかもしれません";

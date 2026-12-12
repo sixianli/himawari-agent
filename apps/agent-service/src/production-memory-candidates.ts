@@ -624,6 +624,16 @@ export interface MemoryCaptureCall {
 
 const UNKNOWN_CAPTURE_ERROR = "MEMORY_CAPTURE_FAILED";
 
+export class MemoryModelNotChargedError extends Error {
+  readonly code: string;
+
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : "MEMORY_MODEL_NOT_CHARGED", { cause });
+    this.name = "MemoryModelNotChargedError";
+    this.code = captureErrorCode(cause);
+  }
+}
+
 export function captureErrorCode(error: unknown): string {
   const code =
     error !== null && typeof error === "object" && "code" in error && typeof error.code === "string"
