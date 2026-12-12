@@ -1331,7 +1331,7 @@ else {
   const label = (value) => (/^[\p{L}\p{N} ._:-]{1,60}$/u.test(String(value)) ? String(value) : "other");
   const totals = [];
   for (const call of calls) {
-    const parts = parsed(call.parts) ?? [];
+    const parts = (parsed(call.parts) ?? []).map((row) => (Array.isArray(row) ? { section: row[0], kind: row[1], name: row[2], weight: row[3] } : row));
     let total = 0;
     for (const part of parts) {
       const weight = Number(part.weight) || 0;

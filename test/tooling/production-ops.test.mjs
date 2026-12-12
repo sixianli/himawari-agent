@@ -428,11 +428,11 @@ db.prepare("INSERT INTO sandbox_execution_records VALUES ('run:a', 1, ?, ?, 'job
 db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);
 db.exec("CREATE TABLE model_request_parts (run_id TEXT, invocation_id TEXT, parts TEXT)");
 db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(JSON.stringify([
-  { section: "tools", kind: "tool", name: "bash", weight: 1500, digest: "d1" },
-  { section: "system", kind: "section", name: "本轮能力", weight: 1800, digest: "d2" },
-  { section: "history", kind: "tool_result", name: "web_fetch", weight: 90000, digest: "d3" },
-  { section: "history", kind: "owner", name: "owner-message", weight: 300, digest: "d4" },
-  { section: "material", kind: "memory-snapshot", name: "dinner?", weight: 4000, digest: "d5" },
+  ["tools", "tool", "bash", 1500, "d1"],
+  ["system", "section", "本轮能力", 1800, "d2"],
+  ["history", "tool_result", "web_fetch", 90000, "d3"],
+  ["history", "owner", "owner-message", 300, "d4"],
+  ["material", "memory-snapshot", "dinner?", 4000, "d5"],
 ]));`,
         database,
         JSON.stringify([at(0), at(1500), at(2500), at(4000)]),
