@@ -165,10 +165,16 @@ final class ChatInputProbeTests: XCTestCase {
             Thread.sleep(forTimeInterval: 1.5)
             attachScreenshot("probe15-selected-\(index)-at-\(Int(offset.dx))x\(Int(offset.dy))", app: relaunched)
             let copy = relaunched.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
-            UIPasteboard.general.string = ""
             if copy.waitForExistence(timeout: 5) { copy.tap() }
             Thread.sleep(forTimeInterval: 0.5)
-            print("PROBE select-word index=\(index) offset=\(offset) copied=\(UIPasteboard.general.string ?? "nil")")
+            relaunched.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+            Thread.sleep(forTimeInterval: 0.5)
+            let field = input(relaunched)
+            let paste = relaunched.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["粘贴", "Paste"])).firstMatch
+            _ = DemoApp.longPress(field, for: 1.2, until: paste)
+            if paste.exists { paste.tap() }
+            Thread.sleep(forTimeInterval: 0.5)
+            print("PROBE select-word index=\(index) offset=\(offset) copied=\((field.value as? String) ?? "nil")")
         }
         _ = item
     }
