@@ -500,3 +500,166 @@ describe("[ADR-0327] developer facts read from the product database", () => {
     }
   });
 });
+
+describe("scroll hitches the owner's App reported", () => {
+  const report = (entries: unknown[]) => ({
+    ownerId: "o",
+    agentId: "a",
+    receivedAt: "2026-12-12T08:10:00.000Z",
+    platform: "ios" as const,
+    appVersion: "2026.1212.1",
+    appBuild: "490",
+    osVersion: "26.1",
+    entries: entries as never,
+  });
+  const chat = {
+    entryId: "scroll-app-chat-01",
+    source: "app",
+    screen: "chat",
+    periodStart: "2026-12-12T08:00:00.000Z",
+    periodEnd: "2026-12-12T08:00:04.000Z",
+    scrollMs: 4000,
+    hitchMs: 18,
+    hitchRatioMsPerS: 4.5,
+  };
+  const day = {
+    entryId: "scroll-metrickit-01",
+    source: "metrickit",
+    screen: null,
+    periodStart: "2026-12-11T00:00:00.000Z",
+    periodEnd: "2026-12-12T00:00:00.000Z",
+    scrollMs: null,
+    hitchMs: null,
+    hitchRatioMsPerS: 6.2,
+  };
+
+  it("keeps each stretch once, with the App's version, and only for its owner", async () => {
+    const { repository, databasePath } = await openSeeded();
+    try {
+      const metrics = repository.developerMetrics();
+      expect(await metrics.recordAppScroll(report([chat, day]))).toBe(2);
+      expect(await metrics.recordAppScroll(report([chat]))).toBe(0);
+      const database = openQualifiedDatabase(databasePath);
+      try {
+        expect(
+          database
+            .prepare(
+              `SELECT owner_id AS ownerId, entry_id AS entryId, source, screen, scroll_ms AS scrollMs,
+                      hitch_ms AS hitchMs, hitch_ratio_ms_per_s AS ratio, app_build AS build
+                 FROM app_scroll_hitches ORDER BY entry_id`,
+            )
+            .all(),
+        ).toEqual([
+          {
+            ownerId: "o",
+            entryId: "scroll-app-chat-01",
+            source: "app",
+            screen: "chat",
+            scrollMs: 4000,
+            hitchMs: 18,
+            ratio: 4.5,
+            build: "490",
+          },
+          {
+            ownerId: "o",
+            entryId: "scroll-metrickit-01",
+            source: "metrickit",
+            screen: null,
+            scrollMs: null,
+            hitchMs: null,
+            ratio: 6.2,
+            build: "490",
+          },
+        ]);
+      } finally {
+        database.close();
+      }
+      expect(schemaCatalog.map((entry) => entry.table)).toContain("app_scroll_hitches");
+    } finally {
+      await repository.close();
+    }
+  });
+
+  it("refuses a stretch that ends before it starts, an unknown source or a ratio out of range", async () => {
+    const { repository } = await openSeeded();
+    try {
+      const metrics = repository.developerMetrics();
+      for (const bad of [
+        { ...chat, periodEnd: "2026-12-12T07:59:59.000Z" },
+        { ...chat, source: "guess" },
+        { ...chat, hitchRatioMsPerS: -1 },
+        { ...chat, hitchRatioMsPerS: 1001 },
+        { ...chat, scrollMs: -5 },
+      ])
+        await expect(metrics.recordAppScroll(report([bad]))).rejects.toThrow();
+    } finally {
+      await repository.close();
+    }
+  });
+});
+
+describe("call stacks of crashes and hangs the owner's App reported", () => {
+  const report = (entries: unknown[]) => ({
+    ownerId: "o",
+    agentId: "a",
+    receivedAt: "2026-12-12T08:10:00.000Z",
+    platform: "ios" as const,
+    appVersion: "2026.1212.1",
+    appBuild: "490",
+    osVersion: "26.1",
+    entries: entries as never,
+  });
+  const stack =
+    '{"callStackPerThread":true,"callStacks":[{"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Himawari","offsetIntoBinaryTextSegment":123456,"sampleCount":9}]}]}';
+  const hang = {
+    entryId: "hang-1796716800-1796803200-0",
+    kind: "hang",
+    occurredAt: "2026-12-12T00:00:00.000Z",
+    durationMs: 1800,
+  };
+  const stacks = (databasePath: string) => {
+    const database = openQualifiedDatabase(databasePath);
+    try {
+      return database
+        .prepare(
+          "SELECT entry_id AS entryId, call_stack AS callStack FROM app_reports WHERE entry_id LIKE 'hang-%'",
+        )
+        .all();
+    } finally {
+      database.close();
+    }
+  };
+
+  it("keeps the stack with the hang, and fills it in when a report sent earlier without one comes again", async () => {
+    const { repository, databasePath } = await openSeeded();
+    try {
+      const metrics = repository.developerMetrics();
+      expect(await metrics.recordAppReport(report([hang]))).toBe(1);
+      expect(stacks(databasePath)).toEqual([{ entryId: hang.entryId, callStack: null }]);
+      expect(await metrics.recordAppReport(report([{ ...hang, callStack: stack }]))).toBe(1);
+      expect(
+        await metrics.recordAppReport(report([{ ...hang, callStack: '{"other":true}' }])),
+      ).toBe(0);
+      expect(stacks(databasePath)).toEqual([{ entryId: hang.entryId, callStack: stack }]);
+    } finally {
+      await repository.close();
+    }
+  });
+
+  it("refuses a stack on a report that is not a crash or hang, one that is not a JSON object, or one too long", async () => {
+    const { repository } = await openSeeded();
+    try {
+      const metrics = repository.developerMetrics();
+      for (const bad of [
+        { ...hang, kind: "launch_to_usable", callStack: stack },
+        { ...hang, callStack: "not json" },
+        { ...hang, callStack: "[1]" },
+        { ...hang, callStack: "" },
+        { ...hang, callStack: `{"a":"${"x".repeat(65536)}"}` },
+      ])
+        await expect(metrics.recordAppReport(report([bad]))).rejects.toThrow();
+    } finally {
+      await repository.close();
+    }
+  });
+});

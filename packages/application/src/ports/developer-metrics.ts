@@ -64,6 +64,29 @@ export interface AppReport {
     readonly kind: (typeof APP_REPORT_ENTRY_KINDS)[number];
     readonly occurredAt: string;
     readonly durationMs: number | null;
+    readonly callStack?: string | null;
+  }[];
+}
+
+export const APP_SCROLL_SOURCES = ["metrickit", "app"] as const;
+
+export interface AppScrollReport {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly receivedAt: string;
+  readonly platform: "ios" | "macos";
+  readonly appVersion: string;
+  readonly appBuild: string;
+  readonly osVersion: string;
+  readonly entries: readonly {
+    readonly entryId: string;
+    readonly source: (typeof APP_SCROLL_SOURCES)[number];
+    readonly screen: string | null;
+    readonly periodStart: string;
+    readonly periodEnd: string;
+    readonly scrollMs: number | null;
+    readonly hitchMs: number | null;
+    readonly hitchRatioMsPerS: number;
   }[];
 }
 
@@ -164,4 +187,5 @@ export interface DeveloperMetricsPort {
   recordServiceStop(input: ServiceProcessStop): Promise<void>;
   forgetMachineSamples(input: MachineSampleExpiry): Promise<number>;
   recordAppReport(input: AppReport): Promise<number>;
+  recordAppScroll(input: AppScrollReport): Promise<number>;
 }

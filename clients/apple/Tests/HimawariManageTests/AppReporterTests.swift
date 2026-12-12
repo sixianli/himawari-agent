@@ -178,4 +178,179 @@ final class AppReporterTests: XCTestCase {
             "durationMs": .null,
         ])])
     }
+
+    private func settleScrolls(_ reports: AppReporter) async {
+        for _ in 0..<50 {
+            await Task.yield()
+            await reports.flush()
+            if reports.queuedScrolls.isEmpty { return }
+        }
+    }
+
+    private func submitted(_ sent: [[String: JSONValue]], _ type: String) -> [[String: JSONValue]] {
+        sent.compactMap { body -> [String: JSONValue]? in
+            guard body["type"] == .string(type), case let .object(payload)? = body["payload"] else { return nil }
+            return payload
+        }
+    }
+
+    func testScrollingMeasuredOnEachScreenIsSentWithTheBuildThatWasRunning() async throws {
+        let server = ReportServer()
+        let clock = Clock()
+        let reports = try reporter(server, clock: clock)
+        let start = Date(timeIntervalSince1970: 1_796_803_200)
+
+        reports.scrolled([
+            ScrollHitchSample(screen: "chat", periodStart: start, periodEnd: start.addingTimeInterval(30), scrollMs: 8000, hitchMs: 40),
+            ScrollHitchSample(screen: "model", periodStart: start, periodEnd: start.addingTimeInterval(5), scrollMs: 2000, hitchMs: 0),
+        ])
+        await settleScrolls(reports)
+
+        let payloads = submitted(await server.sent, "app.scroll.submit")
+        XCTAssertEqual(payloads.count, 1)
+        XCTAssertEqual(payloads.first?["appVersion"], .string("2026.1209.3"))
+        XCTAssertEqual(payloads.first?["appBuild"], .string("812"))
+        XCTAssertEqual(payloads.first?["entries"], .array([
+            .object([
+                "entryId": .string("scroll-a"),
+                "source": .string("app"),
+                "screen": .string("chat"),
+                "periodStart": .string("2026-12-09T08:00:00.000Z"),
+                "periodEnd": .string("2026-12-09T08:00:30.000Z"),
+                "scrollMs": .number(8000),
+                "hitchMs": .number(40),
+                "hitchRatioMsPerS": .number(5),
+            ]),
+            .object([
+                "entryId": .string("scroll-b"),
+                "source": .string("app"),
+                "screen": .string("model"),
+                "periodStart": .string("2026-12-09T08:00:00.000Z"),
+                "periodEnd": .string("2026-12-09T08:00:05.000Z"),
+                "scrollMs": .number(2000),
+                "hitchMs": .number(0),
+                "hitchRatioMsPerS": .number(0),
+            ]),
+        ]))
+    }
+
+    func testDailyAppleFiguresFromTwoBuildsAreSentSeparatelyAndOnlyOnce() async throws {
+        let server = ReportServer()
+        let clock = Clock()
+        let reports = try reporter(server, clock: clock)
+        let day = Date(timeIntervalSince1970: 1_796_716_800)
+        let older = try XCTUnwrap(AppReporter.scrollEntry(
+            periodStart: day, periodEnd: day.addingTimeInterval(86_400), hitchRatioMsPerS: 12.34, appVersion: "2026.1208.1", appBuild: "800"
+        ))
+        let newer = try XCTUnwrap(AppReporter.scrollEntry(
+            periodStart: day.addingTimeInterval(86_400), periodEnd: day.addingTimeInterval(172_800), hitchRatioMsPerS: 3, appVersion: "2026.1209.3", appBuild: "812"
+        ))
+
+        reports.measuredScrolling([older, newer])
+        reports.measuredScrolling([older])
+        await settleScrolls(reports)
+
+        let payloads = submitted(await server.sent, "app.scroll.submit")
+        XCTAssertEqual(payloads.map { $0["appBuild"] }, [.string("800"), .string("812")])
+        XCTAssertEqual(payloads.first?["entries"], .array([.object([
+            "entryId": .string("metrickit-1796716800-1796803200"),
+            "source": .string("metrickit"),
+            "screen": .null,
+            "periodStart": .string("2026-12-08T08:00:00.000Z"),
+            "periodEnd": .string("2026-12-09T08:00:00.000Z"),
+            "scrollMs": .null,
+            "hitchMs": .null,
+            "hitchRatioMsPerS": .number(12.3),
+        ])]))
+    }
+
+    func testAppleFiguresThatCannotBeARatioAreDropped() {
+        let day = Date(timeIntervalSince1970: 1_796_716_800)
+        XCTAssertNil(AppReporter.scrollEntry(periodStart: day, periodEnd: day, hitchRatioMsPerS: -1, appVersion: "1", appBuild: "1"))
+        XCTAssertNil(AppReporter.scrollEntry(periodStart: day, periodEnd: day, hitchRatioMsPerS: .nan, appVersion: "1", appBuild: "1"))
+        XCTAssertNil(AppReporter.scrollEntry(periodStart: day, periodEnd: day.addingTimeInterval(-1), hitchRatioMsPerS: 1, appVersion: "1", appBuild: "1"))
+        XCTAssertEqual(AppReporter.scrollEntry(periodStart: day, periodEnd: day, hitchRatioMsPerS: 5000, appVersion: "1", appBuild: "1")?.hitchRatioMsPerS, 1000)
+    }
+
+    func testScrollingThatCouldNotBeSentIsKeptAcrossRestartsAndSentLater() async throws {
+        let server = ReportServer()
+        await server.fail(true)
+        let clock = Clock()
+        let start = Date(timeIntervalSince1970: 1_796_803_200)
+        let first = try reporter(server, clock: clock)
+        first.scrolled([ScrollHitchSample(screen: "chat", periodStart: start, periodEnd: start, scrollMs: 1000, hitchMs: 100)])
+        await settleScrolls(first)
+        XCTAssertEqual(first.queuedScrolls.map(\.entryId), ["scroll-a"])
+
+        await server.fail(false)
+        let restarted = try reporter(server, clock: clock, ids: ["later"])
+        XCTAssertEqual(restarted.queuedScrolls.map(\.entryId), ["scroll-a"])
+        await restarted.flush()
+
+        XCTAssertEqual(submitted(await server.sent, "app.scroll.submit").count, 1)
+        XCTAssertEqual(restarted.queuedScrolls, [])
+        XCTAssertEqual(try reporter(server, clock: clock).queuedScrolls, [])
+    }
+
+    func testAHangWithItsCallStackGoesInItsOwnSubmitAndOtherReportsStayAsTheyWere() async throws {
+        let server = ReportServer()
+        let clock = Clock()
+        let reports = try reporter(server, clock: clock)
+        let stack = #"{"callStacks":[{"threadAttributed":true}]}"#
+        let hang = AppDiagnosticFinding(
+            kind: .hang,
+            periodStart: Date(timeIntervalSince1970: 1_796_716_800),
+            periodEnd: Date(timeIntervalSince1970: 1_796_803_200),
+            ordinal: 0,
+            durationMs: 1800,
+            callStack: nil
+        )
+        await server.fail(true)
+        reports.connectionChanged(online: false, offlineShown: true)
+        reports.connectionChanged(online: true, offlineShown: false)
+        reports.diagnosed([hang])
+        var withStack = hang
+        withStack.callStack = stack
+        reports.diagnosed([withStack])
+        await settle(reports)
+        await server.fail(false)
+        await settle(reports)
+
+        let sent = await server.sent
+        XCTAssertEqual(submitted(sent, "app.diagnostic.submit").first?["entries"], .array([.object([
+            "entryId": .string("hang-1796716800-1796803200-0"),
+            "kind": .string("hang"),
+            "occurredAt": .string("2026-12-09T08:00:00.000Z"),
+            "durationMs": .number(1800),
+            "callStack": .string(stack),
+        ])]))
+        XCTAssertEqual(submitted(sent, "app.report.submit").first?["entries"], .array([.object([
+            "entryId": .string("offline-a"),
+            "kind": .string("server_unreachable"),
+            "occurredAt": .string("2026-12-09T08:00:00.000Z"),
+            "durationMs": .number(0),
+        ])]))
+    }
+
+    func testOnlyTheThreadMetricKitBlamedIsKeptAndAStackTooBigOrUnreadableIsLeftOut() throws {
+        let tree = Data(#"{"callStackPerThread":true,"callStacks":[{"threadAttributed":false,"callStackRootFrames":[{"binaryName":"UIKitCore"}]},{"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Himawari","offsetIntoBinaryTextSegment":123456}]}]}"#.utf8)
+
+        let kept = try XCTUnwrap(AppReporter.blamedStack(tree))
+        let parsed = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(kept.utf8)) as? [String: Any])
+        let threads = try XCTUnwrap(parsed["callStacks"] as? [[String: Any]])
+        XCTAssertEqual(threads.count, 1)
+        XCTAssertEqual(threads.first?["threadAttributed"] as? Bool, true)
+
+        let huge = Data(#"{"callStacks":[{"threadAttributed":true,"name":"\#(String(repeating: "x", count: AppReporter.callStackLimit))"}]}"#.utf8)
+        XCTAssertNil(AppReporter.blamedStack(huge))
+        XCTAssertNil(AppReporter.blamedStack(Data("not json".utf8)))
+        XCTAssertNil(AppReporter.blamedStack(Data(#"{"callStacks":[]}"#.utf8)))
+    }
+
+    func testAnAppleHitchRatioIsKeptOnlyWhenItIsInMillisecondsPerSecond() {
+        XCTAssertEqual(AppReporter.millisecondsPerSecond(6.2, unit: "ms per s"), 6.2)
+        XCTAssertEqual(AppReporter.millisecondsPerSecond(6.2, unit: "ms/s"), 6.2)
+        XCTAssertNil(AppReporter.millisecondsPerSecond(0.0062, unit: ""))
+        XCTAssertNil(AppReporter.millisecondsPerSecond(6.2, unit: "s per s"))
+    }
 }

@@ -68,6 +68,8 @@ const OPERATIONS = "装、停、回滚能力是运维操作，只在设置页做
 const EXPORT_FILE = "导出的文件要在设置页下载，读回要带导出编号；聊天里先不做";
 const PAGE_SIGNAL = "设置页自己发的“看过了”信号，不是设置";
 const APP_REPORT = "App 自己上报的闪退、卡死、连不上和打开用时，不是设置";
+const APP_SCROLL = "App 自己上报的滚动掉帧比例，不是设置";
+const APP_DIAGNOSTIC = "App 自己上报的闪退和卡死时的调用栈，不是设置";
 
 export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("approval.respond", ANSWERS_A_CARD),
@@ -191,6 +193,8 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   }),
   notSetting("memory.page.viewed", PAGE_SIGNAL),
   notSetting("app.report.submit", APP_REPORT),
+  notSetting("app.diagnostic.submit", APP_DIAGNOSTIC),
+  notSetting("app.scroll.submit", APP_SCROLL),
   notSetting("memory.person.respond", ACTS_ON_ONE_ITEM),
   notSetting("memory.external.respond", ANSWERS_A_CARD),
   notSetting("memory.external.undo", MEMORY_CONTENT),
