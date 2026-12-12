@@ -27,6 +27,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { ConfiguredPiModelBindingPort, PiAgentRuntimeAdapter } from "@himawari-agent/runtime-pi";
 import { afterEach, describe, expect, it } from "vitest";
+import { watchModelCharge } from "../../apps/agent-service/src/model-charge-watch.ts";
 import { testModelEgress } from "../../packages/runtime-pi/test/helpers/model-egress.ts";
 
 const OWNER_ID = createOwnerId("owner-refused-call");
@@ -223,6 +224,7 @@ async function turnWithOneRetry(first: FirstReply) {
       clock: { now: () => NOW },
       registry: [{ ...binding.descriptor, ...binding.admissionCost }],
     });
+    const watches: ReturnType<typeof watchModelCharge>[] = [];
     const adapter = new PiAgentRuntimeAdapter({
       egress: testModelEgress(),
       projection: {
@@ -249,7 +251,7 @@ async function turnWithOneRetry(first: FirstReply) {
       cwd: process.cwd(),
       timeZone: "Asia/Tokyo",
       now: () => NOW,
-      admission: async () => admission,
+      admission: async () => watches.at(-1)?.gate,
       logicalSlot: (_request, ordinal) => `agent-stream:${ordinal}`,
     });
     const request = {
@@ -269,6 +271,7 @@ async function turnWithOneRetry(first: FirstReply) {
       executionLease,
     } as unknown as RuntimeRequest;
     const attempt = async () => {
+      watches.push(watchModelCharge(admission));
       const events: RuntimeEvent[] = [];
       for await (const event of adapter.run(request)) events.push(event);
       return events.find(
@@ -302,6 +305,7 @@ async function turnWithOneRetry(first: FirstReply) {
       firstTerminal,
       secondTerminal,
       requests: server.requests(),
+      charged: watches.map((watch) => watch.charged()),
       calls,
       accountStatus: budget?.account.status,
     };
@@ -317,6 +321,7 @@ describe("a model call the gateway refused before answering", () => {
     expect(outcome.firstTerminal).toBe("runtime.failed");
     expect(outcome.secondTerminal).toBe("runtime.completed");
     expect(outcome.requests).toBe(2);
+    expect(outcome.charged).toEqual([false, true]);
     expect(outcome.calls).toEqual([
       { slot: "agent-stream:1", sequence: 1, status: "settled", cost: 0, refused: 403 },
       { slot: "agent-stream:1", sequence: 2, status: "settled", cost: 15, refused: null },
@@ -328,6 +333,7 @@ describe("a model call the gateway refused before answering", () => {
     const outcome = await turnWithOneRetry("rate-limited");
     expect(outcome.firstTerminal).toBe("runtime.failed");
     expect(outcome.secondTerminal).toBe("runtime.completed");
+    expect(outcome.charged).toEqual([false, true]);
     expect(outcome.calls).toEqual([
       { slot: "agent-stream:1", sequence: 1, status: "settled", cost: 0, refused: 429 },
       { slot: "agent-stream:1", sequence: 2, status: "settled", cost: 15, refused: null },
@@ -339,6 +345,7 @@ describe("a model call the gateway refused before answering", () => {
     expect(outcome.firstTerminal).toBe("runtime.failed");
     expect(outcome.secondTerminal).toBe("runtime.failed");
     expect(outcome.requests).toBe(1);
+    expect(outcome.charged).toEqual([true, false]);
     expect(outcome.calls).toEqual([
       { slot: "agent-stream:1", sequence: 1, status: "unknown", cost: null, refused: null },
     ]);

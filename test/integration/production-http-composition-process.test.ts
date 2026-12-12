@@ -2777,7 +2777,20 @@ async function settingsConversation(service: Awaited<ReturnType<typeof openInsta
       )
       .toBe("completed");
   };
-  return { say, read, approve };
+  let commands = 0;
+  const command = async (type: string, payload: object) => {
+    commands += 1;
+    return device("gateway", {
+      gateway: "v2",
+      type,
+      messageId: `settings-command-${commands}`,
+      idempotencyKey: `settings-command-key-${commands}`,
+      dataClassification: "private",
+      risk: "low",
+      payload,
+    });
+  };
+  return { say, read, approve, command };
 }
 
 function settingsApprovals() {
@@ -2866,6 +2879,69 @@ it("[ADR 0315][SET-1] 在聊天里说“暂停记忆”就直接暂停，读回�
     expect(after).toMatchObject({ enabled: true, start: "23:00", end: "07:00" });
     expect(after["version"]).not.toBe(quiet["version"]);
     expect(settingsApprovals().filter((card) => card["status"] === "pending")).toEqual([]);
+  } finally {
+    chatReply = undefined;
+    await service.stop();
+  }
+}, 180_000);
+
+it("[ADR-0322] 聊天里改的设置在手机“做过的事”里一键撤回并读回；之后被改过就停下不覆盖", async () => {
+  const service = await openInstalledMain();
+  try {
+    const chat = await settingsConversation(service);
+    type Entry = { entryId: string; tool: string; undo: string };
+    const entries = async () =>
+      ((await chat.read("actions.read", { threadId: null, before: null }))["entries"] ??
+        []) as Entry[];
+    const latest = async (tool: string) => (await entries()).find((entry) => entry.tool === tool);
+
+    await chat.say("暂停记忆", [
+      {
+        tool: "settings_change",
+        input: { setting: "memory.settings.set", values: { capturePaused: true } },
+      },
+      { text: "已暂停记忆。" },
+    ]);
+    expect((await chat.read("memory.overview.read"))["capturePaused"]).toBe(true);
+    const paused = await latest("settings_change");
+    expect(paused?.undo).toBe("available");
+    const undone = await chat.command("actions.change", {
+      entryIds: [paused?.entryId],
+      action: "undo",
+    });
+    expect(undone.status, undone.raw).toBe(200);
+    expect((await chat.read("memory.overview.read"))["capturePaused"]).toBe(false);
+    expect((await entries()).find((entry) => entry.entryId === paused?.entryId)?.undo).toBe(
+      "undone",
+    );
+
+    await chat.say("再暂停一次记忆", [
+      {
+        tool: "settings_change",
+        input: { setting: "memory.settings.set", values: { capturePaused: true } },
+      },
+      { text: "已暂停记忆。" },
+    ]);
+    const again = (await entries()).find(
+      (entry) => entry.tool === "settings_change" && entry.entryId !== paused?.entryId,
+    );
+    expect(again?.undo).toBe("available");
+    await chat.say("恢复记忆", [
+      {
+        tool: "settings_change",
+        input: { setting: "memory.settings.set", values: { capturePaused: false } },
+      },
+      { text: "已恢复。" },
+    ]);
+    const stopped = await chat.command("actions.change", {
+      entryIds: [again?.entryId],
+      action: "undo",
+    });
+    expect(stopped.status, stopped.raw).toBe(200);
+    expect((await chat.read("memory.overview.read"))["capturePaused"]).toBe(false);
+    expect((await entries()).find((entry) => entry.entryId === again?.entryId)?.undo).toBe(
+      "changed",
+    );
   } finally {
     chatReply = undefined;
     await service.stop();

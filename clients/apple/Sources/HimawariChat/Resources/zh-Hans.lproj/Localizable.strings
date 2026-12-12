@@ -152,3 +152,10 @@
 "chat.memory.view" = "查看";
 "process.file.writing" = "正在写";
 "process.file.open" = "点开看已写的部分";
+"held.bar" = "%1$d 秒后发出 %2$d 件";
+"held.withdraw" = "撤回";
+"held.collapse" = "收起";
+"held.withdrawAll" = "全部撤回，一件都不做";
+"held.withdrawSome" = "撤回 %d 件，其余照做";
+"held.nonePicked" = "一件都没选";
+"held.failed" = "没撤回成功，可能已经发出去了";

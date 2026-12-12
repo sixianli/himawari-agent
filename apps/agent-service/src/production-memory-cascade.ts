@@ -37,12 +37,18 @@ import {
   placeholderTable,
   restorePlaceholders,
 } from "@himawari-agent/sensitive-capture";
-import { captureErrorCode, type MemoryCaptureCall } from "./production-memory-candidates.js";
+import {
+  captureErrorCode,
+  type MemoryCaptureCall,
+  MemoryModelNotChargedError,
+} from "./production-memory-candidates.js";
 import type { ProductionMemoryWriter } from "./production-memory-write.js";
 
 type MemoryId = ProductMemoryRecord["id"];
 
 export const CASCADE_KIND = "cascade" as const;
+
+const REFUSED_RETRY_INTERVAL_MS = 10 * 60_000;
 
 export interface CascadeSettings {
   readonly enabled: boolean;
@@ -306,6 +312,7 @@ function oneLine(text: string): string {
 export class ProductionMemoryCascade {
   readonly #options: ProductionMemoryCascadeOptions;
   #pending: Promise<void> | undefined;
+  #refusedAt = Number.NEGATIVE_INFINITY;
   #stopping = false;
 
   constructor(options: ProductionMemoryCascadeOptions) {
@@ -318,7 +325,8 @@ export class ProductionMemoryCascade {
       !this.#options.settings().enabled ||
       request.continuationRef ||
       request.knownToolResult ||
-      this.#pending
+      this.#pending ||
+      Date.parse(this.#options.clock.now()) - this.#refusedAt < REFUSED_RETRY_INTERVAL_MS
     )
       return Promise.resolve();
     let onAdmitted = () => {};
@@ -411,21 +419,26 @@ export class ProductionMemoryCascade {
       await done("cascaded");
       return undefined;
     }
-    if (batch.attempts > MEMORY_CHANGE_BATCH_MAX_ATTEMPTS) {
-      await this.#finish(batch, "gave_up", batch.errorCode);
+    if (batch.chargedAttempts >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS) {
+      await this.#finish(batch, "gave_up", batch.errorCode, false);
       await done("skipped");
       return undefined;
     }
     try {
       const result = await this.#cascade(plan, batch, settings, onAdmitted);
-      await this.#finish(batch, "completed", null);
+      await this.#finish(batch, "completed", null, false);
       await done("cascaded");
       return result;
     } catch (error) {
-      const gaveUp = batch.attempts >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS;
-      await this.#finish(batch, gaveUp ? "gave_up" : "failed", captureErrorCode(error)).catch(
-        this.#options.onFailure,
-      );
+      const charged = !(error instanceof MemoryModelNotChargedError);
+      if (!charged) this.#refusedAt = Date.parse(this.#options.clock.now());
+      const gaveUp = charged && batch.chargedAttempts + 1 >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS;
+      await this.#finish(
+        batch,
+        gaveUp ? "gave_up" : "failed",
+        captureErrorCode(error),
+        charged,
+      ).catch(this.#options.onFailure);
       if (gaveUp) await done("skipped").catch(this.#options.onFailure);
       throw error;
     }
@@ -435,6 +448,7 @@ export class ProductionMemoryCascade {
     batch: MemoryChangeBatch,
     status: "completed" | "failed" | "gave_up",
     errorCode: string | null,
+    charged: boolean,
   ): Promise<void> {
     await this.#options.store.finish({
       id: batch.id,
@@ -442,6 +456,7 @@ export class ProductionMemoryCascade {
       sourceThrough: null,
       errorCode,
       finishedAt: this.#options.clock.now(),
+      charged,
     });
   }
 

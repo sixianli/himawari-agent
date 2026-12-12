@@ -8,6 +8,11 @@ const ADMISSION_TYPES = /\bModelInvocationAdmission(?:Resolver|Port)\b/;
 const ADMISSION_BEGIN = /\.begin\(/;
 
 const REAL_ADMISSION_TESTS = {
+  "apps/agent-service/src/model-charge-watch.ts": {
+    test: "test/integration/model-call-refused-retry.test.ts",
+    imports: "apps/agent-service/src/model-charge-watch.ts",
+    uses: ["watchModelCharge(", "new ModelInvocationAdmissionService("],
+  },
   "apps/agent-service/src/production-run-memory.ts": {
     test: "test/integration/sqlite-model-budget-operations.test.ts",
     imports: "apps/agent-service/src/production-run-memory.ts",
