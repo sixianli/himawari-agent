@@ -53,6 +53,7 @@ import type {
   RuntimeCancelReason,
   RuntimeContinuationPort,
   RuntimeEvent,
+  RuntimeHistoryReference,
   RuntimeProjection,
   RuntimeProjectionContent,
   RuntimeProjectionMessage,
@@ -68,6 +69,7 @@ import {
   isModelVisible,
   ModelEgressRefusedError,
   memoryDateNote,
+  modelVisibleCeiling,
 } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_TOOL_GUIDELINES_HEADER,
@@ -112,9 +114,11 @@ import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
 import { nativeHistoryMessages } from "./pi-native-history.js";
 import {
   capturePiToolBatch,
-  type PiToolBatchContinuation,
+  PI_TOOL_BATCH_VERSION,
   piToolBatchSessionManager,
+  type RestoredPiToolBatch,
   restorePiToolBatch,
+  type SavedPiToolBatch,
 } from "./pi-tool-batch-continuation.js";
 import {
   PiToolProgressGuard,
@@ -1470,7 +1474,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   readonly #activeSessions = new Map<RuntimeRequest["runId"], AgentSession>();
   readonly #cancelledRuns = new Set<RuntimeRequest["runId"]>();
   readonly #runsCancelledForGood = new Set<RuntimeRequest["runId"]>();
-  readonly #historyWrites = new Map<RuntimeRequest["runId"], Promise<unknown>>();
+  readonly #historyWrites = new Map<
+    RuntimeRequest["runId"],
+    Promise<RuntimeHistoryReference | undefined>
+  >();
   readonly #visibleClassification = new Map<RuntimeRequest["runId"], DataClassification>();
 
   constructor(dependencies: PiAgentRuntimeAdapterDependencies) {
@@ -1494,6 +1501,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       this.#runsCancelledForGood.delete(request.runId);
       this.#visibleClassification.delete(request.runId);
     }
+  }
+
+  async #continuationHistory(
+    request: RuntimeRequest,
+    batch: SavedPiToolBatch,
+  ): Promise<readonly unknown[] | undefined> {
+    if (batch?.version !== PI_TOOL_BATCH_VERSION) return undefined;
+    const loadHistory = this.#dependencies.projection.loadHistory;
+    if (!loadHistory) throw new Error("RUNTIME_CONTINUATION_STORAGE_UNAVAILABLE");
+    const state = await loadHistory.call(
+      this.#dependencies.projection,
+      batch.history,
+      modelVisibleCeiling(),
+    );
+    this.#raiseVisible(request.runId, batch.history.dataClassification, request.dataClassification);
+    return state.messages;
   }
 
   #visibleOf(request: RuntimeRequest): DataClassification {
@@ -1654,7 +1677,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           : ((await this.#dependencies.continuations?.load(request, request.continuationRef)) as
               | {
                   identity: string;
-                  batch: PiToolBatchContinuation;
+                  batch: SavedPiToolBatch;
                   turnIndex: number;
                   messageSequence: number;
                   toolProgress?: PiToolProgressState;
@@ -1861,11 +1884,21 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       });
       await resourceLoader.reload();
 
-      const sessionManager = continuation
-        ? piToolBatchSessionManager(continuation.batch, systemPrompt, this.#dependencies.cwd, {
-            id: piSessionId(request),
-          })
-        : prehydrateSession(request, projection, binding.model, this.#dependencies.cwd);
+      const resumed = continuation
+        ? piToolBatchSessionManager(
+            continuation.batch,
+            await this.#continuationHistory(request, continuation.batch),
+            this.#dependencies.cwd,
+            { id: piSessionId(request) },
+          )
+        : undefined;
+      const historyBase =
+        continuation?.batch.version === PI_TOOL_BATCH_VERSION
+          ? continuation.batch.history
+          : projection.nativeHistory?.reference;
+      const sessionManager =
+        resumed?.sessionManager ??
+        prehydrateSession(request, projection, binding.model, this.#dependencies.cwd);
       const sessionFactory = this.#dependencies.createSession ?? createAgentSession;
       let restored: ReturnType<typeof restorePiToolBatch> | undefined;
       if (!getSupportedThinkingLevels(binding.model).includes(request.thinkingLevel ?? "off"))
@@ -1878,13 +1911,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         const active = this.#activeSessions.get(request.runId);
         const continuations = this.#dependencies.continuations;
         if (!active || !continuations) throw new Error("RUNTIME_CONTINUATION_STORAGE_UNAVAILABLE");
-        await this.#measure(request.runId, "tool.checkpoint.drain", () => eventChain);
-        const batch = capturePiToolBatch(
-          active,
-          invocation.toolCallId,
-          streamOrdinal,
-          systemPrompt,
-        );
+        const history = await this.#measure(request.runId, "tool.checkpoint.drain", async () => {
+          await eventChain;
+          return this.#historyWrites.get(request.runId);
+        });
+        if (!history || !("segmentId" in history))
+          throw new Error("RUNTIME_CONTINUATION_HISTORY_UNAVAILABLE");
+        const batch = capturePiToolBatch(active, invocation.toolCallId, streamOrdinal, history);
         const ref = await this.#measure(request.runId, "tool.checkpoint.save", () =>
           continuations.save(request, {
             identity,
@@ -2023,7 +2056,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         settingsManager,
       });
       const session = created.session;
-      restored = continuation ? restorePiToolBatch(session, continuation.batch) : undefined;
+      restored = resumed ? restorePiToolBatch(session, resumed.batch) : undefined;
       this.#activeSessions.set(request.runId, session);
       const unsubscribeBackground = this.#dependencies.tools.subscribeBackground?.(
         request.runId,
@@ -2086,9 +2119,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               dataClassification: this.#visibleOf(request),
               coveredRunIds: projection.coveredRunIds ?? [],
               messages,
-              ...(projection.nativeHistory?.reference
-                ? { base: projection.nativeHistory.reference }
-                : {}),
+              ...(historyBase ? { base: historyBase } : {}),
             }),
           );
           this.#historyWrites.set(request.runId, pending);
@@ -2401,7 +2432,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     reconciliation: {
       completedResult(
         toolCallId: string,
-      ): PiToolBatchContinuation["completedResults"][number] | undefined;
+      ): RestoredPiToolBatch["completedResults"][number] | undefined;
       begin(toolCallId: string, parallel: boolean): void;
       settle(toolCallId: string): void;
       assertKnown(toolCallId: string): void;

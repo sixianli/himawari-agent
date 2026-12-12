@@ -784,7 +784,7 @@ describe.each(["worker", "direct"] as const)(
           dataClassification: "private",
           messages: second,
           coveredRunIds: loaded.coveredRunIds,
-          base: loaded.reference,
+          ...(loaded.reference ? { base: loaded.reference } : {}),
         });
         const compacted = [
           { role: "compactionSummary", summary: "问了东京天气。", timestamp: 4 },

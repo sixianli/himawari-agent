@@ -119,7 +119,7 @@ describe("protected runtime history", () => {
       dataClassification: "private",
       messages: next,
       coveredRunIds: loaded.coveredRunIds,
-      base: loaded.reference,
+      ...(loaded.reference ? { base: loaded.reference } : {}),
     });
     expect(f.written.payloads - before).toBe(1);
     const state = await new RuntimeHistoryService(f.dependencies).load(head, "private");
@@ -128,6 +128,98 @@ describe("protected runtime history", () => {
       [createRunId("history-run-0"), first, second].sort(),
     );
     expect((await f.service.load(base, "private")).messages).toEqual(messages);
+  });
+
+  it("resumes its own run from a tool checkpoint position after a restart without copying any message", async () => {
+    const f = fixture();
+    const earlier = createRunId("history-resume-0");
+    const runId = createRunId("history-resume");
+    const base = await f.service.save({
+      runId: earlier,
+      dataClassification: "private",
+      messages,
+    });
+    const asked = [...messages, { role: "user", content: "再试一次", timestamp: 4 }];
+    await f.service.save({
+      runId,
+      dataClassification: "private",
+      messages: asked,
+      base,
+    });
+    const checkpoint = await f.service.save({
+      runId,
+      dataClassification: "private",
+      messages: [...asked, { ...messages[1], timestamp: 5 }],
+      base,
+    });
+    const lost = [...asked, { ...messages[1], timestamp: 5 }, { ...messages[2], timestamp: 6 }];
+    await f.service.save({
+      runId,
+      dataClassification: "private",
+      messages: lost,
+      base,
+    });
+    const restarted = new RuntimeHistoryService(f.dependencies);
+    const loaded = await restarted.load(checkpoint, "private");
+    const payloads = f.written.payloads;
+    const replayed = await restarted.save({
+      runId,
+      dataClassification: "private",
+      messages: loaded.messages,
+      base: checkpoint,
+    });
+    const finished = [
+      ...loaded.messages,
+      {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "write",
+        isError: false,
+        content: [{ type: "text", text: "已写入" }],
+        timestamp: 7,
+      },
+    ];
+    const head = await restarted.save({
+      runId,
+      dataClassification: "private",
+      messages: finished,
+      base: checkpoint,
+    });
+    expect(f.written.payloads - payloads).toBe(1);
+    expect(replayed.length).toBe(checkpoint.length);
+    expect(replayed.segmentId).not.toBe(checkpoint.segmentId);
+    const state = await new RuntimeHistoryService(f.dependencies).load(head, "private");
+    expect(state.messages).toEqual(finished);
+    expect([...state.coveredRunIds].sort()).toEqual([earlier, runId].sort());
+    expect((await f.service.load(checkpoint, "private")).messages).toEqual(loaded.messages);
+  });
+
+  it("branches inside the same process when a resumed run replays a shorter list than it last saved", async () => {
+    const f = fixture();
+    const runId = createRunId("history-replay");
+    const longer = [...messages, { role: "user", content: "后来的", timestamp: 4 }];
+    await f.service.save({
+      runId,
+      dataClassification: "private",
+      messages: longer,
+    });
+    const payloads = f.written.payloads;
+    const shorter = await f.service.save({
+      runId,
+      dataClassification: "private",
+      messages: messages.slice(0, 2),
+    });
+    const next = [...messages.slice(0, 2), { role: "user", content: "换个说法", timestamp: 8 }];
+    const head = await f.service.save({
+      runId,
+      dataClassification: "private",
+      messages: next,
+    });
+    expect(f.written.payloads - payloads).toBe(1);
+    expect(shorter.length).toBe(2);
+    expect(
+      (await new RuntimeHistoryService(f.dependencies).load(head, "private")).messages,
+    ).toEqual(next);
   });
 
   it("starts a new segment after compaction and leaves the earlier history readable", async () => {

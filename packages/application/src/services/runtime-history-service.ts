@@ -101,21 +101,21 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       return text;
     });
     const state = this.runs.get(input.runId) ?? (await this.startRun(input));
-    const extends_ =
-      state.segmentId !== undefined &&
-      state.entries.length <= serialized.length &&
-      state.entries.every(
-        (entry, index) =>
-          entry.serialized === serialized[index] &&
-          entry.dataClassification === input.dataClassification,
-      );
+    let shared = 0;
+    while (
+      shared < state.entries.length &&
+      shared < serialized.length &&
+      state.entries[shared]?.serialized === serialized[shared] &&
+      state.entries[shared]?.dataClassification === input.dataClassification
+    )
+      shared += 1;
     const known = new Map(
       state.entries.map((entry) => [`${entry.dataClassification}:${entry.serialized}`, entry]),
     );
-    const from = extends_ ? state.entries.length : 0;
-    const entries: Entry[] = extends_ ? [...state.entries] : [];
+    const branches = state.segmentId !== undefined && shared > 0;
+    const entries: Entry[] = branches ? state.entries.slice(0, shared) : [];
     const items: { position: number; messageRunId: RunId; operationKey: string }[] = [];
-    for (let index = from; index < serialized.length; index += 1) {
+    for (let index = entries.length; index < serialized.length; index += 1) {
       const text = serialized[index] as string;
       const entry =
         known.get(`${input.dataClassification}:${text}`) ??
@@ -128,14 +128,12 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
         operationKey: entry.operationKey,
       });
     }
-    const continues = extends_ && state.own && state.segmentId !== undefined;
+    const continues = branches && state.own && shared === state.entries.length;
     const segmentId = continues
       ? (state.segmentId as string)
       : this.dependencies.ids.next("conversation-segment");
     const parent =
-      !continues && extends_ && state.segmentId !== undefined && state.entries.length > 0
-        ? { segmentId: state.segmentId, length: state.entries.length }
-        : undefined;
+      !continues && branches ? { segmentId: state.segmentId as string, length: shared } : undefined;
     const newlyCovered = [...new Set([...(input.coveredRunIds ?? []), input.runId])].filter(
       (runId) => !state.covered.has(runId),
     );
@@ -194,12 +192,13 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       this.loaded.get(key) ??
       (await this.load(input.base, "restricted").then(() => this.loaded.get(key)));
     if (!loaded) throw new Error("RUNTIME_HISTORY_BASE_UNAVAILABLE");
+    const head = isConversationHead(input.base) ? input.base : undefined;
     return {
-      ...(isConversationHead(input.base) ? { segmentId: input.base.segmentId } : {}),
+      ...(head ? { segmentId: head.segmentId } : {}),
       own: false,
       entries: loaded.entries,
-      ...(isConversationHead(input.base) ? { baseRunId: input.base.runId } : {}),
-      covered: new Set(isConversationHead(input.base) ? loaded.covered : []),
+      ...(head && head.runId !== input.runId ? { baseRunId: head.runId } : {}),
+      covered: new Set(head ? loaded.covered : []),
     };
   }
 
