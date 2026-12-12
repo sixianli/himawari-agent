@@ -267,8 +267,6 @@ export function scenesOfChangedBaseline(baseText, headText) {
 
 export const MAX_PR_SCENES = 40;
 
-// 固定样本：改到设计令牌、RootView 这类牵出几十上百个场景的全局文件时，审这一组而不是随机抽。
-// 选法：覆盖聊天（空、回答中、失败、格式、选项、附件）、记忆、设置、Himawari 页（含个性化、语音、通知、关于、外观与气泡色）、定时、做过的事、登录；不随 main 增删场景而变，没了的场景自动跳过。
 export const FIXED_FANOUT_SAMPLE = [
   "04-chat",
   "16-chat-states-1-empty",
