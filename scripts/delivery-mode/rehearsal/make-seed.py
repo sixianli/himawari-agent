@@ -16,12 +16,29 @@ def secret_references(value):
             yield from secret_references(child)
 
 
+def with_public_fetch(config, targets):
+    run_policy = config.setdefault('runPolicy', {})
+    maximum = targets.get('publicFetchMaximumBytes')
+    coding = run_policy.get('coding') or {}
+    if 'publicFetch' in run_policy or not isinstance(maximum, int) or not coding.get('hostId') or not coding.get('workerInstanceId'):
+        return
+    run_policy['publicFetch'] = {
+        'scopeSource': 'private_temp',
+        'hostId': coding['hostId'],
+        'workerInstanceId': coding['workerInstanceId'],
+        'capabilityRef': 'himawari.public-fetch',
+        'capabilityVersion': '1.0.0',
+        'maximumBytes': maximum,
+    }
+
+
 def main():
     if len(sys.argv) != 4:
         raise SystemExit('usage: make-seed.py <config template> <deploy instance> <seed directory>')
     template, instance, seed = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
     config = json.loads(template.read_text())
     targets = json.loads(instance.read_text()).get('configTargets', {})
+    with_public_fetch(config, targets)
     config_path = seed / 'etc/himawari/config.json'
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(json.dumps(config, indent=2) + '\n')
