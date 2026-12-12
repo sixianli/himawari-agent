@@ -4,6 +4,7 @@ document_type: adr
 decision_status: accepted
 supersedes: ""
 superseded_by: ""
+amended_by: "docs/adr/0328-the-chat-top-shows-a-3d-himawari-that-moves-with-what-it-is-doing.md"
 date: "2026-12-04"
 covers: "clients/apple/scripts/make-app-icons.mjs, clients/apple/App/Brand.xcassets/**, clients/apple/App/iOS/Info.plist, clients/apple/Sources/HimawariDesign/Sunflower.swift, clients/apple/Sources/HimawariDesign/SunflowerSeeds.swift, clients/apple/Sources/HimawariDesign/GlassMark.swift, clients/apple/Sources/HimawariChat/ChatPuck.swift, clients/apple/Sources/HimawariManage/HerPage.swift, clients/apple/Sources/HimawariShell/LaunchCover.swift, clients/apple/Sources/HimawariShell/RootView.swift, test/tooling/apple-app-icon.test.mjs"
 verified_at: "91676869979f34d2636ac3c43d5da134ab123e2d"

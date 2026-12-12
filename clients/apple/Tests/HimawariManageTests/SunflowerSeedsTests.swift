@@ -42,28 +42,6 @@ final class SunflowerSeedsTests: XCTestCase {
         SunflowerSeeds.at(growth: growth, seeds: seeds, startsEmpty: true).filter { $0.radius > 0 }.count
     }
 
-    func testTheChatPuckKeepsItsWholeDiscWhileBusyAndOnlyGrowsNewSeedsFaster() {
-        let seeds = Int(DesignTokens.Chat.puckSeeds)
-        XCTAssertEqual(seeds, 105)
-        let speed = Double(DesignTokens.Chat.puckBusySpeed)
-        XCTAssertGreaterThan(speed, 1)
-        let counts = stride(from: 0.0, through: 20.0, by: 0.05).map {
-            SunflowerSeeds.at(growth: SunflowerSeeds.flowing(seconds: $0, seeds: seeds, speed: speed), seeds: seeds)
-                .filter { $0.radius > 0 && $0.opacity > 0.5 }.count
-        }
-        XCTAssertGreaterThanOrEqual(counts.min() ?? 0, seeds - 2)
-        XCTAssertLessThanOrEqual(counts.max() ?? 0, seeds + 1)
-        let reaches = stride(from: 0.0, through: 20.0, by: 0.5).map { second in
-            SunflowerSeeds.at(growth: SunflowerSeeds.flowing(seconds: second, seeds: seeds, speed: speed), seeds: seeds)
-                .filter { $0.radius > 0 }
-                .map { hypot($0.x - 24, $0.y - 24) + $0.radius }.max() ?? 0
-        }
-        XCTAssertEqual(reaches.min() ?? 0, reaches.max() ?? 0, accuracy: SunflowerSeeds.reach(seeds: seeds) * 0.05)
-        let busyAfterTen = SunflowerSeeds.flowing(seconds: 10, seeds: seeds, speed: speed)
-        XCTAssertGreaterThan(busyAfterTen, SunflowerSeeds.idling(seconds: 10, seeds: seeds))
-        XCTAssertEqual(busyAfterTen - SunflowerSeeds.resting(seeds: seeds), 10 * speed * SunflowerSeeds.growthPerSecond(seeds: seeds), accuracy: 0.0001)
-    }
-
     func testTheEmptyChatFlowerGrowsOnceAndStaysWhole() {
         XCTAssertEqual(visible(SunflowerSeeds.growingOnce(seconds: 0, seeds: 105), 105), 0)
         XCTAssertEqual(SunflowerSeeds.growingOnce(seconds: 1000, seeds: 105), SunflowerSeeds.resting(seeds: 105))

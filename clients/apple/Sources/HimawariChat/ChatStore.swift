@@ -350,6 +350,11 @@ public final class ChatStore {
         await send(text, in: threadId)
     }
 
+    public func latestProcessLine(in threadId: String) -> ProcessLine? {
+        guard let run = details[threadId]?.runs.last else { return nil }
+        return TranscriptLayout.line(records: executions[run.runId], runStatus: run.status)
+    }
+
     public func processLine(for runId: String, in threadId: String) -> ProcessLine? {
         guard let run = run(runId, in: threadId) else { return nil }
         return TranscriptLayout.line(records: executions[runId], runStatus: run.status)
