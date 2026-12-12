@@ -8,6 +8,7 @@ import type {
   SandboxExecutionProjectionContext,
   SandboxExecutionRecord,
 } from "@himawari-agent/application";
+import { payloadPlaintextBytes } from "@himawari-agent/application";
 import type {
   SandboxExecutionFacts,
   SandboxTaskTermination,
@@ -74,7 +75,7 @@ export function createProductionSandboxStreamResultRecovery(options: {
         saved.dataClassification !== original.receipt.dataClassification ||
         saved.contentType !== "application/octet-stream" ||
         saved.contentDigest !== `sha256:${recovered.source.digest}` ||
-        saved.ciphertext.byteLength > plan.resourceCeiling.maxOutputBytes + 131072
+        payloadPlaintextBytes(saved) > plan.resourceCeiling.maxOutputBytes + 131072
       )
         throw new Error("SANDBOX_RECOVERY_OUTPUT_CHANGED");
       const bytes = await options.protector.unprotect({

@@ -2,22 +2,26 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { PayloadRecord, PayloadStorePort } from "@himawari-agent/application";
+import {
+  type PayloadRecord,
+  type PayloadStorePort,
+  payloadPlaintextBytes,
+} from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  assertProductionSecretSource,
   CIPHERTEXT_STORE_ERROR_CODES,
+  COMPRESSED_PAYLOAD_ALGORITHM,
   ContentAddressedCiphertextStore,
   EnvelopePayloadProtector,
   HOST_SECRET_ERROR_CODES,
   HybridPayloadStore,
   InMemoryDevelopmentSecretSource,
-  COMPRESSED_PAYLOAD_ALGORITHM,
   PAYLOAD_ALGORITHM,
   PAYLOAD_INTEGRITY_ERROR_CODES,
   RestrictedProviderSecretSource,
   RestrictedSecretFileSource,
-  assertProductionSecretSource,
 } from "../src/index.js";
 
 const OWNER_ID = createOwnerId("owner-payload-test");
@@ -137,6 +141,34 @@ describe("EnvelopePayloadProtector", () => {
         },
       }),
     ).rejects.toMatchObject({ code: PAYLOAD_INTEGRITY_ERROR_CODES.AUTHENTICATION_FAILED });
+  });
+
+  it("states the plaintext size so size limits can be checked before decrypting", async () => {
+    const input = request("x".repeat(5000));
+    const payload = await protector().protect(input);
+    expect(payload.ciphertext.byteLength).toBeLessThan(1000);
+    expect(payload.encryption.plaintextBytes).toBe(5000);
+    expect(payloadPlaintextBytes(payload)).toBe(5000);
+  });
+
+  it("refuses a compressed payload whose envelope understates or omits its plaintext size", async () => {
+    const payload = await protector().protect(request("x".repeat(5000)));
+    const open = (encryption: PayloadRecord["encryption"]) =>
+      protector().unprotect({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        payload: { ...payload, encryption },
+      });
+    await expect(open({ ...payload.encryption, plaintextBytes: 100 })).rejects.toMatchObject({
+      code: PAYLOAD_INTEGRITY_ERROR_CODES.DIGEST_MISMATCH,
+    });
+    await expect(open({ ...payload.encryption, plaintextBytes: 6000 })).rejects.toMatchObject({
+      code: PAYLOAD_INTEGRITY_ERROR_CODES.DIGEST_MISMATCH,
+    });
+    const { plaintextBytes: _omitted, ...withoutSize } = payload.encryption;
+    await expect(open(withoutSize)).rejects.toMatchObject({
+      code: PAYLOAD_INTEGRITY_ERROR_CODES.INVALID_ENVELOPE,
+    });
   });
 
   it("uses unique nonces and round-trips arbitrary payloads", async () => {

@@ -146,7 +146,44 @@ function decrypt(
   }
 }
 
-function requireMetadata(payload: PayloadRecord): Required<PayloadRecord["encryption"]> {
+type ReadableMetadata = Required<Omit<PayloadRecord["encryption"], "plaintextBytes">> &
+  Pick<PayloadRecord["encryption"], "plaintextBytes">;
+
+function decompress(
+  opened: Uint8Array,
+  plaintextBytes: number | undefined,
+  payloadRef: string,
+): Uint8Array {
+  if (plaintextBytes === undefined || !Number.isSafeInteger(plaintextBytes) || plaintextBytes < 0) {
+    throw new PayloadIntegrityError(
+      PAYLOAD_INTEGRITY_ERROR_CODES.INVALID_ENVELOPE,
+      "Compressed payload envelope does not state its plaintext size",
+      { payloadRef },
+    );
+  }
+  let plaintext: Uint8Array;
+  try {
+    plaintext = new Uint8Array(
+      zstdDecompressSync(opened, { maxOutputLength: Math.max(plaintextBytes, 1) }),
+    );
+  } catch {
+    throw new PayloadIntegrityError(
+      PAYLOAD_INTEGRITY_ERROR_CODES.DIGEST_MISMATCH,
+      "Payload plaintext is larger than its envelope states",
+      { payloadRef },
+    );
+  }
+  if (plaintext.byteLength !== plaintextBytes) {
+    throw new PayloadIntegrityError(
+      PAYLOAD_INTEGRITY_ERROR_CODES.DIGEST_MISMATCH,
+      "Payload plaintext size does not match its envelope",
+      { payloadRef },
+    );
+  }
+  return plaintext;
+}
+
+function requireMetadata(payload: PayloadRecord): ReadableMetadata {
   const metadata = payload.encryption;
   if (
     !READABLE_ALGORITHMS.includes(metadata.algorithm) ||
@@ -169,7 +206,7 @@ function requireMetadata(payload: PayloadRecord): Required<PayloadRecord["encryp
       { payloadRef: payload.ref, algorithm: metadata.algorithm },
     );
   }
-  return metadata as Required<PayloadRecord["encryption"]>;
+  return metadata as ReadableMetadata;
 }
 
 export class EnvelopePayloadProtector implements PayloadProtectorPort {
@@ -219,6 +256,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
         wrapAuthenticationTag: encode(wrapped.authenticationTag),
         aadDigest: sha256(aad),
         ciphertextDigest: sha256(payloadEncryption.ciphertext),
+        plaintextBytes: request.plaintext.byteLength,
       }),
       storage: Object.freeze({ kind: "inline" as const }),
       contentDigest: sha256(request.plaintext),
@@ -261,7 +299,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
     );
     const plaintext =
       metadata.algorithm === COMPRESSED_PAYLOAD_ALGORITHM
-        ? new Uint8Array(zstdDecompressSync(opened))
+        ? decompress(opened, metadata.plaintextBytes, request.payload.ref)
         : opened;
     if (sha256(plaintext) !== request.payload.contentDigest) {
       throw new PayloadIntegrityError(
@@ -333,10 +371,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
     return Object.freeze({ ...encrypt(dek, kek, nonce, aad), nonce });
   }
 
-  async #unwrapDek(
-    payloadRef: string,
-    metadata: Required<PayloadRecord["encryption"]>,
-  ): Promise<Uint8Array> {
+  async #unwrapDek(payloadRef: string, metadata: ReadableMetadata): Promise<Uint8Array> {
     const kek = await this.#resolveKek(metadata.keyRef, metadata.kekVersion);
     return decrypt(
       decode(metadata.wrappedDek),
