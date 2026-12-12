@@ -33,6 +33,8 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
+  renderPrompt,
+  SUBTHREAD_STOPPED_BY_OWNER,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
   TOOL_ACTIVITY_PARAMETER_NAME,
 } from "@himawari-agent/prompt-catalog";
@@ -2641,6 +2643,19 @@ describe("subthreads opened by the main conversation", () => {
     await expect(
       f.call(childRun.runId, "subthread_open", { ...nestedBrief, title: "又一个" }),
     ).rejects.toMatchObject({ code: "SUBTHREAD_CLOSED" });
+  });
+
+  it("[ADR-0322] tells the model what a withdrawn action and each way to undo mean, instead of calling every done action final", () => {
+    const stop = mainSubthreadDescriptors().flatMap((tool) =>
+      tool.name === "subthread_stop" && "description" in tool ? [tool.description] : [],
+    )[0];
+    expect(stop).toContain("withdrawn 的还在发出前的等待里、已经取消、没有做出去");
+    expect(stop).toContain("program 的用户可以在“做过的事”里一键撤回");
+    expect(stop).not.toContain("已经做完、撤不回");
+    const report = renderPrompt(SUBTHREAD_STOPPED_BY_OWNER, { report: "{}" });
+    expect(report).toContain("withdrawn 的还在发出前的等待里");
+    expect(report).toContain("assisted 的可以请你试着补救");
+    expect(report).not.toContain("已经做完、撤不回");
   });
 
   it("[ADR-0322] stopping a task tree cancels what is still waiting to be sent and says which done actions can be undone", async () => {
