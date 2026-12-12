@@ -2707,18 +2707,21 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             ? takeServedModel()
             : undefined;
         const answeredBy = servedModel === undefined ? {} : { servedModel };
-        const payloadRef = await this.#dependencies.projection.capture({
-          runId: request.runId,
-          kind: "message",
-          value: {
-            ...(observation as Record<string, unknown>),
-            ...(event.type === "message_update"
-              ? contentBoundary(event.assistantMessageEvent)
-              : {}),
-            ...answeredBy,
-          },
-          dataClassification: this.#visibleOf(request),
-        });
+        const payloadRef =
+          event.message.role === "assistant"
+            ? await this.#dependencies.projection.capture({
+                runId: request.runId,
+                kind: "message",
+                value: {
+                  ...(observation as Record<string, unknown>),
+                  ...(event.type === "message_update"
+                    ? contentBoundary(event.assistantMessageEvent)
+                    : {}),
+                  ...answeredBy,
+                },
+                dataClassification: this.#visibleOf(request),
+              })
+            : undefined;
         const sequence = nextMessageSequence();
         const phase =
           event.type === "message_start"
@@ -2732,10 +2735,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           phase,
           role: event.message.role,
           sequence,
-          payloadRef,
+          ...(payloadRef ? { payloadRef } : {}),
           occurredAt: now,
         });
-        if (event.type === "message_end" && event.message.role === "assistant") {
+        if (payloadRef && event.type === "message_end" && event.message.role === "assistant") {
           mapped.push({
             type: "runtime.model_output",
             runId: request.runId,

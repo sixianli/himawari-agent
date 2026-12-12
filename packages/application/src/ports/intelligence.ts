@@ -230,7 +230,7 @@ export type RuntimeEvent =
       readonly phase: "started" | "updated" | "ended";
       readonly role: string;
       readonly sequence: number;
-      readonly payloadRef: PayloadRef;
+      readonly payloadRef?: PayloadRef;
       readonly occurredAt: string;
     }
   | {

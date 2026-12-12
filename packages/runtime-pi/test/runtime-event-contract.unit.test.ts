@@ -328,7 +328,7 @@ describe("product runtime event and tool contracts", () => {
   });
   it("redacts nested credentials, URLs and cycles while retaining non-secret data", async () => {
     const value: Record<string, unknown> = {
-      role: "user",
+      role: "assistant",
       credential: "test-value",
       content: [
         "https://example.test/a?token=test-value&q=weather",
@@ -355,6 +355,42 @@ describe("product runtime event and tool contracts", () => {
       ],
     });
     expect(value["credential"]).toBe("test-value");
+  });
+  it("keeps no run-log copy of the owner's words or tool results, which the conversation record already holds", async () => {
+    const f = fixture((emit) => {
+      for (const message of [
+        { role: "user", content: "东京明天天气", timestamp: 1 },
+        {
+          role: "toolResult",
+          toolCallId: "call-one",
+          toolName: "weather",
+          content: [{ type: "text", text: "晴" }],
+          isError: false,
+          timestamp: 2,
+        },
+      ]) {
+        emit({ type: "message_start", message });
+        emit({ type: "message_end", message });
+      }
+      finish(emit);
+    });
+    const events = await f.run();
+    expect(
+      f.capture.mock.calls.map(([input]) => (input as { value: { role?: string } }).value.role),
+    ).not.toContain("user");
+    expect(
+      f.capture.mock.calls.map(([input]) => (input as { value: { role?: string } }).value.role),
+    ).not.toContain("toolResult");
+    const messages = events.filter(
+      (event) => event.type === "runtime.message" && event.role !== "assistant",
+    );
+    expect(messages.map((event) => [event.role, event.phase])).toEqual([
+      ["user", "started"],
+      ["user", "ended"],
+      ["toolResult", "started"],
+      ["toolResult", "ended"],
+    ]);
+    expect(messages.every((event) => !("payloadRef" in event))).toBe(true);
   });
   it.each([null, [], "text", 42, { query: "fixture" }])(
     "normalizes tool arguments at the governed port: %j",
