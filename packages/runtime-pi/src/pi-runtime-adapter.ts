@@ -2086,6 +2086,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               dataClassification: this.#visibleOf(request),
               coveredRunIds: projection.coveredRunIds ?? [],
               messages,
+              ...(projection.nativeHistory?.reference
+                ? { base: projection.nativeHistory.reference }
+                : {}),
             }),
           );
           this.#historyWrites.set(request.runId, pending);
