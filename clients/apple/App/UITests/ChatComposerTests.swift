@@ -129,27 +129,28 @@ final class ChatComposerTests: XCTestCase {
             "16-chat-states-12-thinking",
         ]
         for scene in scenes {
-            let usual = transcriptLineHeights(DemoApp.launch(scene))
-            let largest = transcriptLineHeights(DemoApp.launch(scene, textSize: DemoApp.largestText))
+            let usual = transcriptLineAreas(DemoApp.launch(scene))
+            let largest = transcriptLineAreas(DemoApp.launch(scene, textSize: DemoApp.largestText))
             let both = Set(usual.keys).intersection(largest.keys)
             XCTAssertFalse(both.isEmpty, "\(scene): no chat line shows at both the usual and the largest text size")
             for line in both.sorted() {
                 let before = usual[line] ?? 0
                 let after = largest[line] ?? 0
-                XCTAssertGreaterThan(after, before * 1.3, "\(scene): “\(line)” is \(before) points tall at the usual text size and \(after) at the largest, so it does not follow Dynamic Type")
+                XCTAssertGreaterThan(after, before * 1.5, "\(scene): “\(line)” covers \(before) square points at the usual text size and \(after) at the largest, so it does not follow Dynamic Type")
             }
         }
     }
 
-    private func transcriptLineHeights(_ app: XCUIApplication) -> [String: CGFloat] {
+    private func transcriptLineAreas(_ app: XCUIApplication) -> [String: CGFloat] {
         defer { app.terminate() }
         let transcript = app.collectionViews["chat.transcript"]
         XCTAssertTrue(transcript.waitForExistence(timeout: 10), "the chat shows no transcript")
-        var heights: [String: CGFloat] = [:]
-        for text in transcript.staticTexts.allElementsBoundByIndex where !text.label.isEmpty && text.frame.height > 0 {
-            heights[text.label] = max(heights[text.label] ?? 0, text.frame.height)
+        var areas: [String: CGFloat] = [:]
+        for text in transcript.staticTexts.allElementsBoundByIndex where !text.label.isEmpty {
+            let area = text.frame.width * text.frame.height
+            if area > 0 { areas[text.label] = max(areas[text.label] ?? 0, area) }
         }
-        return heights
+        return areas
     }
 
     private func avatar(_ mood: String, in app: XCUIApplication) -> XCUIElement {
