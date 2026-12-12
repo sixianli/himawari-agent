@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  type PayloadRecord,
   RuntimeContinuationService,
   type RuntimeRequest,
   SessionTraceRecorder,
@@ -361,6 +362,41 @@ describe.each(["worker", "direct"] as const)(
           }
         },
       );
+
+      it("keeps the compressed envelope's plaintext size, so a committed Payload still opens", async () => {
+        const resource = await fixture();
+        try {
+          const artifacts = resource.repository.runPayloadArtifactPort(
+            OWNER_ID,
+            AGENT_ID,
+            AUTHORITY,
+          );
+          const text = "東京 tool output ".repeat(400);
+          const payload = await protectedPayload("payload-artifact-compressed", text);
+          const committed = await artifacts.commit({
+            runId: RUN_ID,
+            purpose: "worker_result",
+            operationKey: "compressed-output",
+            payload,
+          });
+          const stored = await resource.repository
+            .payloadStore(OWNER_ID, AGENT_ID)
+            .get(committed.ref);
+          expect(stored?.encryption.plaintextBytes).toBe(new TextEncoder().encode(text).byteLength);
+          expect(stored?.ciphertext.byteLength).toBeLessThan(
+            (stored?.encryption.plaintextBytes ?? 0) / 5,
+          );
+          await expect(
+            protector().unprotect({
+              ownerId: OWNER_ID,
+              agentId: AGENT_ID,
+              payload: stored as PayloadRecord,
+            }),
+          ).resolves.toEqual(new TextEncoder().encode(text));
+        } finally {
+          await resource.repository.close();
+        }
+      });
 
       it("rejects semantic identity conflicts, stale leases, cross-scope refs, and terminal non-Trace writes", async () => {
         const resource = await fixture({ status: "cancelled" });

@@ -8,6 +8,7 @@ import type {
   RunPayloadArtifactPort,
   SandboxExecutionRecord,
 } from "@himawari-agent/application";
+import { payloadPlaintextBytes } from "@himawari-agent/application";
 import {
   type SandboxResourceOutputQuery,
   sandboxResourceOutputPageSchema,
@@ -38,7 +39,7 @@ export function createProductionSandboxOutput(options: {
     const payload = await options.payloads.get(source.ref);
     if (
       !payload ||
-      payload.ciphertext.byteLength > record.plan.resourceCeiling.maxOutputBytes + 131072
+      payloadPlaintextBytes(payload) > record.plan.resourceCeiling.maxOutputBytes + 131072
     )
       throw new Error("SANDBOX_OUTPUT_UNAVAILABLE");
     const bytes = await options.protector.unprotect({
