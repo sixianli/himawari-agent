@@ -86,6 +86,35 @@ class ExpectTest(unittest.TestCase):
                     pem = (seed / config['stateRoot'].lstrip('/') / 'secrets' / (reference['ref'] + '.' + reference['version'])).read_text()
                     self.assertTrue(pem.startswith('-----BEGIN PRIVATE KEY-----'))
 
+    def test_the_magpie_catalog_lists_every_magpie_model_of_the_seed(self):
+        import socket
+        import time
+        import urllib.request
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'config.json'
+            config.write_text(json.dumps({'modelDescriptors': [
+                {'ref': 'deepseek-primary', 'role': 'primary', 'provider': 'magpie', 'model': 'deepseek/deepseek-v4.1-flash', 'contextWindow': 1000000, 'maxTokens': 32768, 'input': ['text'], 'reasoning': True, 'baseUrl': 'http://127.0.0.1:8317/v1'},
+                {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina'},
+            ]}))
+            with socket.socket() as probe:
+                probe.bind(('127.0.0.1', 0))
+                port = probe.getsockname()[1]
+            server = subprocess.Popen([sys.executable, '-I', str(REHEARSAL / 'magpie-catalog.py'), str(config), str(port)])
+            try:
+                for _ in range(50):
+                    try:
+                        request = urllib.request.Request(f'http://127.0.0.1:{port}/v1/models', headers={'authorization': 'Bearer key'})
+                        body = json.loads(urllib.request.urlopen(request, timeout=1).read())
+                        break
+                    except OSError:
+                        time.sleep(0.1)
+                self.assertEqual([entry['id'] for entry in body['data']], ['deepseek/deepseek-v4.1-flash'])
+                self.assertEqual(body['data'][0]['context_window'], 1000000)
+                self.assertEqual(body['data'][0]['max_output_tokens'], 32768)
+            finally:
+                server.terminate()
+                server.wait()
+
     def test_a_replayed_failure_must_stop_at_the_same_step_with_the_same_error(self):
         text = '\n'.join(['DEPLOY_STEP_START S7_SWITCH_START', "KeyError: 'ExecStartPre'", result_line('S7_SWITCH_START', 1)])
         self.assertIsNone(expect.verdict(text, 4, 'S7_SWITCH_START', 'KeyError'))

@@ -171,6 +171,11 @@ case "$mode" in
     seed="$base/seed"
     rm -rf "$seed"
     python3 -I "$here/make-seed.py" "$scripts/scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json" "$scripts/scripts/delivery-mode/instances/andy-production.json" "$seed" "$scripts/scripts/delivery-mode/make-packet.py" || refuse SEED_FAILED "$seed"
+    step magpie-catalog
+    systemctl stop himawari-rehearsal-magpie.service 2>/dev/null || true
+    install -m 0644 "$here/magpie-catalog.py" "$base/magpie-catalog.py"
+    magpie_port="$(python3 -I -c 'import json,sys,urllib.parse; print(next(urllib.parse.urlsplit(d["baseUrl"]).port for d in json.load(open(sys.argv[1]))["modelDescriptors"] if d.get("provider") == "magpie"))' "$seed/etc/himawari/config.json")" || refuse MAGPIE_CATALOG_FAILED "no Magpie model in the seed"
+    systemd-run --unit=himawari-rehearsal-magpie python3 -I "$base/magpie-catalog.py" "$seed/etc/himawari/config.json" "$magpie_port" > /dev/null || refuse MAGPIE_CATALOG_FAILED "systemd-run"
     step first-install
     if command -v setfacl > /dev/null; then setfacl --remove-all --remove-default /opt; fi
     chmod 755 /opt
@@ -214,6 +219,9 @@ case "$mode" in
     SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry"
     code=$?
     after="$(running_release)"
+    for container in $(docker ps --all --quiet 2>/dev/null); do
+      docker inspect --format 'REHEARSAL_COMPUTER {{.Name}} {{.State.Status}} {{range .Mounts}}{{.Source}} {{end}}' "$container" 2>/dev/null
+    done
     echo "REHEARSAL_DEPLOY_RESULT {\"commit\":\"$commit\",\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\"}"
     exit "$code"
     ;;
