@@ -39,6 +39,7 @@ import type {
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
+  ModelRouteAlertPort,
   ModelUsageStorePort,
   OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
@@ -1307,6 +1308,14 @@ export class SqliteDurableAdapters {
       removeExpired: (input) => this.context.write("pendingAuthorizations.removeExpired", input),
     });
   }
+  modelRouteAlerts(): ModelRouteAlertPort {
+    return Object.freeze<ModelRouteAlertPort>({
+      read: (input) => this.context.read("modelRouteAlerts.read", input),
+      alert: (input) => this.context.read("modelRouteAlerts.alert", input),
+      recordAlert: (input) => this.context.write("modelRouteAlerts.recordAlert", input),
+    });
+  }
+
   ownerPreferences(): OwnerPreferencesStorePort {
     return Object.freeze<OwnerPreferencesStorePort>({
       read: (input) => this.context.read("ownerPreferences.read", input),

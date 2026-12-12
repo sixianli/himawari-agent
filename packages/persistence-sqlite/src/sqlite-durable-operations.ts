@@ -108,6 +108,7 @@ import { SqliteMemoryReminderOperations } from "./sqlite-memory-reminder-operati
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
+import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
 import { SqliteLedgerObservationOperations } from "./sqlite-observation-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
@@ -413,6 +414,7 @@ export class SqliteDurableOperations {
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
   private readonly ledgerObservation: SqliteLedgerObservationOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
+  private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly modelUsage: SqliteModelUsageOperations;
   private readonly runObservations: SqliteRunObservationOperations;
   private readonly modelRequestTexts: SqliteModelRequestTextOperations;
@@ -550,6 +552,7 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
+    this.modelRouteAlerts = new SqliteModelRouteAlertOperations(database, fail, assertDiskHeadroom);
     this.modelUsage = new SqliteModelUsageOperations(database, fail, assertDiskHeadroom);
     this.runObservations = new SqliteRunObservationOperations(database, fail, assertDiskHeadroom);
     this.modelRequestTexts = new SqliteModelRequestTextOperations(
@@ -756,6 +759,8 @@ export class SqliteDurableOperations {
       return this.ledgerObservation.execute(operation, payload);
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
+    if (operation.startsWith("modelRouteAlerts."))
+      return this.modelRouteAlerts.execute(operation, payload);
     if (operation.startsWith("modelUsage.")) return this.modelUsage.execute(operation, payload);
     if (operation.startsWith("runObservations."))
       return this.runObservations.execute(operation, payload);

@@ -117,6 +117,7 @@ import { ContextExternalContent } from "./context-external-content.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
+import { ModelRouteMonitor } from "./model-route-monitor.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
@@ -763,6 +764,7 @@ export async function startTenantRuntime(
   let resourceOnlyLoop: ProductionRunDispatchLoop | undefined;
   let resourceRecoveryDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
+  let modelRoute: ModelRouteMonitor | undefined;
   let runStopTimeoutMs = 30_000;
   let runInterruption: Promise<void> | undefined;
   let httpClosing: Promise<void> | undefined;
@@ -896,6 +898,7 @@ export async function startTenantRuntime(
         await runs?.titles?.stop();
         await runs?.memoryEpisodes?.stop();
         await webPush?.stop();
+        modelRoute?.close();
         applePushSender?.close();
         await proactive?.stop();
         await realEval?.stop();
@@ -3499,7 +3502,26 @@ export async function startTenantRuntime(
         textSweepTimer.unref();
         runtimeTimers.add(textSweepTimer);
       }
+      const routeHealth = health;
+      const announceModelRoute = applePush;
+      modelRoute = new ModelRouteMonitor({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        store: activeRepository.modelRouteAlerts(),
+        observe: (dependency) => routeHealth?.observe(dependency),
+        ...(announceModelRoute
+          ? { announce: (announcement) => announceModelRoute.announceModelRoute(announcement) }
+          : {}),
+        now: () => clock.now(),
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model_route.monitor_failed",
+            code: stableErrorCode(error),
+          }),
+      });
+      void modelRoute.refresh();
       runs = createProductionRunComposition({
+        modelRoute,
         memorySnapshotCharacters,
         externalContent,
         ...(configuration.runPolicy?.toolRefusals
@@ -4044,6 +4066,7 @@ export async function startTenantRuntime(
         },
         ...dependencies.httpOptions,
         health,
+        ...(modelRoute ? { modelRoute } : {}),
       });
       http.app.addHook("onRequest", async (request, reply) => {
         const requestPath = request.url.split("?", 1)[0] ?? "";

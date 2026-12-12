@@ -121,6 +121,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
+import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
 import {
@@ -332,6 +333,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onHomeDiagnostic?: (event: Record<string, string>) => void;
   readonly onPerceptionLimitWarning?: (warning: PerceptionLimitWarning) => void;
   readonly health?: RuntimeHealthModel;
+  readonly modelRoute?: Pick<ModelRouteMonitor, "probe">;
   readonly executionEnvironment?: {
     readonly mode: ThreadExecutionEnvironment["mode"];
     readonly unavailableTools: () => Promise<ThreadExecutionEnvironment["unavailableTools"]>;
@@ -1916,12 +1918,12 @@ export async function createProductionHttpComposition(
       disk: () => readServerDisk(configuration.stateRoot),
       host: () => readServerHost(),
       checkDependencies: async () => {
-        health.observe(
-          await probeModelRoute({
-            configuration,
-            resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
-          }),
-        );
+        const probed = await probeModelRoute({
+          configuration,
+          resolveSecret: (ref, version) => secretSources.provider.resolve(ref, version),
+        });
+        if (options.modelRoute) options.modelRoute.probe(probed);
+        else health.observe(probed);
       },
     }),
     appReportControl: new ProductionAppReportControl({

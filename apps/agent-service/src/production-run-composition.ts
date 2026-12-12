@@ -47,6 +47,7 @@ import {
   markRecalledExternalRecords,
 } from "./context-external-content.js";
 import { watchModelCharge } from "./model-charge-watch.js";
+import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
@@ -90,6 +91,7 @@ import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 
 export interface ProductionRunCompositionOptions {
   readonly egress: ModelEgress;
+  readonly modelRoute?: Pick<ModelRouteMonitor, "watch">;
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly generateTitle?: (
@@ -245,7 +247,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
         runId: scope.runId,
         executionLease: scope.executionLease,
         dispatch,
-        invocations: repository.modelInvocationIdentityPort(ownerId, agentId, fence, lease),
+        invocations: options.modelRoute
+          ? options.modelRoute.watch(
+              repository.modelInvocationIdentityPort(ownerId, agentId, fence, lease),
+            )
+          : repository.modelInvocationIdentityPort(ownerId, agentId, fence, lease),
         clock,
         registry: options.modelRegistry,
       }),
