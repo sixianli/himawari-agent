@@ -876,6 +876,15 @@ const perceptionHealthSnapshotSchema = object({
     shownDays: integer(1),
     latestDay: nullable(perceptionDaySchema),
     sleepMissingDays: nullable(integer(1)),
+    uses: array(
+      object({
+        runId: machineString,
+        threadId: machineString,
+        messageId: nullable(machineString),
+        words: nullable(boundedString(32 * 1024)),
+        usedAt: timestamp,
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
@@ -1238,6 +1247,8 @@ const serverStatusSnapshotSchema = object({
         required: booleanValue,
         status: enumeration(SERVER_STATUS_DEPENDENCY),
         reasonCode: nullable(machineString),
+        since: nullable(timestamp),
+        alertedAt: nullable(timestamp),
       }),
     ),
     deployment: nullable(

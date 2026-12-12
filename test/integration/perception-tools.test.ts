@@ -4,8 +4,10 @@ import {
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
+import { type GatewayV2Query, gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { ProductionPerceptionControl } from "../../apps/agent-service/src/production-perception-control.ts";
 import {
   type DeviceActionDefinition,
   type DeviceActionRequest,
@@ -22,6 +24,7 @@ import {
   removeDeviceHarnessDirectories,
 } from "../fixtures/device-api-harness.ts";
 import {
+  healthDay,
   ingest,
   perceptionScope,
   recordId,
@@ -47,7 +50,12 @@ function page(h: Harness, text: string, seconds = 0) {
   };
 }
 
-async function addRun(h: Harness, runId: string, sourceType: "user_message" | "schedule") {
+async function addRun(
+  h: Harness,
+  runId: string,
+  sourceType: "user_message" | "schedule",
+  threadId: string | null = null,
+) {
   const payloads = h.repository.payloadStore(ownerId, agentId);
   if (!(await payloads.get("payload")))
     await payloads.put(
@@ -63,6 +71,13 @@ async function addRun(h: Harness, runId: string, sourceType: "user_message" | "s
     );
   const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
   try {
+    if (threadId !== null)
+      database
+        .prepare(
+          `INSERT OR IGNORE INTO threads (id, owner_id, agent_id, revision, status, created_at, updated_at)
+           VALUES (?, ?, ?, 1, 'open', ?, ?)`,
+        )
+        .run(threadId, ownerId, agentId, h.clock.now(), h.clock.now());
     database
       .prepare(
         `INSERT INTO triggers (
@@ -76,12 +91,13 @@ async function addRun(h: Harness, runId: string, sourceType: "user_message" | "s
         `INSERT INTO runs (
           id, owner_id, agent_id, thread_id, session_id, trigger_id, revision, status,
           created_at, updated_at
-        ) VALUES (?, ?, ?, NULL, ?, ?, 1, 'running', ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, 1, 'running', ?, ?)`,
       )
       .run(
         runId,
         ownerId,
         agentId,
+        threadId,
         h.webAuthentication.sessionId,
         `trigger-${runId}`,
         h.clock.now(),
@@ -96,24 +112,29 @@ function setup(
   h: Harness,
   options: {
     readonly perform?: (request: DeviceActionRequest) => void;
+    readonly state?: "succeeded" | "failed";
+    readonly actions?: readonly DeviceActionDefinition[];
   } = {},
 ) {
   const configuration = { current: PERCEPTION_CONFIGURATION_DEFAULTS };
+  const store = h.repository.perception();
   const real = new ProductionPerceptionTools({
     scope: perceptionScope,
-    store: h.repository.perception(),
+    store,
     devices: (scope) => h.repository.pairedDevices().listDevices(scope),
     readText: h.readText,
     configuration: () => configuration.current,
-    actions: () => ACTIONS,
+    actions: () => options.actions ?? ACTIONS,
     ...(options.perform
       ? {
           perform: async (request) => {
             options.perform?.(request);
-            return { state: "succeeded" as const, evidence: { eventId: "event-1" } };
+            return { state: options.state ?? "succeeded", evidence: { eventId: "event-1" } };
           },
         }
       : {}),
+    recordUse: (use) =>
+      store.recordUse({ ...perceptionScope, ...use, usedAtMs: Date.parse(h.clock.now()) }),
     timeZone: "Asia/Tokyo",
     now: () => h.clock.now(),
   });
@@ -404,5 +425,168 @@ describe("[iOS-5] device_action describes what is possible and refuses what is n
     await expect(
       tools.run(call("run-owner", "device.action", { action: "describe", extra: 1 })),
     ).rejects.toMatchObject({ code: "DEVICE_ACTION_INPUT_INVALID" });
+  });
+});
+
+describe("the health page lists the rounds that read health data", () => {
+  const HEALTH_READ: DeviceActionDefinition = {
+    name: "health.read",
+    reads: true,
+    confirm: false,
+    parameters: { from: "string", to: "string" },
+    readsSense: "body",
+  };
+
+  function addMessage(
+    h: Harness,
+    message: { id: string; threadId: string; runId: string; sequence: number; role: string },
+    internal = 0,
+  ) {
+    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    try {
+      database
+        .prepare(
+          `INSERT INTO thread_messages (
+            id, owner_id, agent_id, thread_id, revision, sequence, role, content_ref,
+            classification, committed_at, run_id, internal
+          ) VALUES (?, ?, ?, ?, 0, ?, ?, 'payload', 'private', ?, ?, ?)`,
+        )
+        .run(
+          message.id,
+          ownerId,
+          agentId,
+          message.threadId,
+          message.sequence,
+          message.role,
+          h.clock.now(),
+          message.runId,
+          internal,
+        );
+    } finally {
+      database.close();
+    }
+  }
+
+  async function healthSnapshot(h: Harness) {
+    const control = new ProductionPerceptionControl({
+      configuration: { ownerId, agentId },
+      perception: h.perception,
+      perceptionConfiguration: () => h.perceptionConfiguration.current,
+      readText: h.readText,
+      clock: { now: () => h.clock.now() },
+    });
+    const query = gatewayV2MessageSchema.parse({
+      schemaVersion: "gateway.v2",
+      kind: "query",
+      type: "perception.health.read",
+      messageId: "message-health",
+      correlationId: "correlation-health",
+      causationId: null,
+      dataClassification: "private",
+      risk: "medium",
+      authorizationRef: null,
+      scope: { ownerId, agentId },
+      authority: { deploymentId: "deployment-device-api", authorityEpoch: 1, fencingToken: 1 },
+      actor: { actorType: "owner", actorId: "owner-subject" },
+      payload: {},
+    }) as GatewayV2Query;
+    const snapshot = gatewayV2MessageSchema.parse(await control.query(query));
+    if (snapshot.type !== "perception.health.snapshot") throw new Error(snapshot.type);
+    return snapshot.payload;
+  }
+
+  it("lists a round once with the owner's words when health records were shown, and not when only other records were", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    await ingest(h, client, [healthDay(h), page(h, "网页正文", 60)]);
+    await addRun(h, "run-health", "user_message", "thread-a");
+    await addRun(h, "run-proactive", "schedule", "thread-a");
+    await addRun(h, "run-page", "user_message", "thread-b");
+    await addRun(h, "run-background", "schedule");
+    addMessage(h, {
+      id: "m-answer",
+      threadId: "thread-a",
+      runId: "run-health",
+      sequence: 2,
+      role: "agent",
+    });
+    addMessage(h, {
+      id: "m-asked",
+      threadId: "thread-a",
+      runId: "run-health",
+      sequence: 1,
+      role: "owner",
+    });
+    addMessage(
+      h,
+      { id: "m-hidden", threadId: "thread-a", runId: "run-proactive", sequence: 3, role: "owner" },
+      1,
+    );
+    addMessage(h, {
+      id: "m-told",
+      threadId: "thread-a",
+      runId: "run-proactive",
+      sequence: 4,
+      role: "agent",
+    });
+    const { read } = setup(h);
+
+    expect((await read("run-health", DAY)).value.records).toHaveLength(2);
+    await read("run-health", { ...DAY, kinds: ["health.day"] });
+    h.clock.advance(1000);
+    await read("run-proactive", { ...DAY, kinds: ["health.day"] });
+    expect((await read("run-page", { ...DAY, kinds: ["web.page"] })).value.records).toHaveLength(1);
+    await read("run-background", DAY);
+
+    const snapshot = await healthSnapshot(h);
+    expect(snapshot.uses).toEqual([
+      {
+        runId: "run-proactive",
+        threadId: "thread-a",
+        messageId: "m-told",
+        words: "hello",
+        usedAt: h.clock.now(),
+      },
+      {
+        runId: "run-health",
+        threadId: "thread-a",
+        messageId: "m-asked",
+        words: "hello",
+        usedAt: new Date(Date.parse(h.clock.now()) - 1000).toISOString(),
+      },
+    ]);
+  });
+
+  it("lists a round when the phone read health for it, and not when the read failed or another action ran", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    try {
+      database
+        .prepare("UPDATE paired_devices SET supported_actions = ? WHERE id = ?")
+        .run(JSON.stringify(["health.read", "calendar.list_events"]), client.deviceId);
+    } finally {
+      database.close();
+    }
+    await addRun(h, "run-read", "user_message", "thread-a");
+    await addRun(h, "run-failed", "user_message", "thread-b");
+    await addRun(h, "run-calendar", "user_message", "thread-c");
+    const actions = [HEALTH_READ, ...ACTIONS];
+    const reading = { action: "health.read", arguments: { from: "2026-11-12", to: "2026-11-12" } };
+    const succeeded = setup(h, { actions, perform: () => undefined });
+    await succeeded.tools.run(succeeded.call("run-read", "device.action", reading));
+    await succeeded.tools.run(
+      succeeded.call("run-calendar", "device.action", {
+        action: "calendar.list_events",
+        arguments: { day: "2026-11-12" },
+      }),
+    );
+    const failed = setup(h, { actions, perform: () => undefined, state: "failed" });
+    await failed.tools.run(failed.call("run-failed", "device.action", reading));
+
+    const overview = await h.perception.healthOverview(perceptionScope);
+    expect(overview.uses.map(({ runId, threadId }) => ({ runId, threadId }))).toEqual([
+      { runId: "run-read", threadId: "thread-a" },
+    ]);
   });
 });

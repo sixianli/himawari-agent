@@ -126,6 +126,7 @@ describe("perception gateway operations", () => {
     await pairAndConfirm(h);
     const overview = await read(h, "perception.health.read", "perception.health.snapshot");
     expect(overview.days).toEqual([]);
+    expect(overview.uses).toEqual([]);
     expect(overview.latestDay).toBeNull();
     expect(overview.sleepMissingDays).toBe(overview.shownDays);
   });

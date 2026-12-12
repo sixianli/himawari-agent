@@ -161,6 +161,8 @@
 "delete.sense.surroundings" = "Surroundings";
 "delete.sense.presence" = "Whether you're nearby";
 "demo.meeting" = "Meeting with Tanaka";
+"demo.healthUsedAsked" = "Check item 2 for me again";
+"demo.healthUsedGone" = "How did I sleep last month";
 "demo.dinner" = "Dinner with family";
 "demo.clipboard" = "Meet at Osaka Station exit 3";
 "demo.heard" = "Send me the plan by next Wednesday";
@@ -178,6 +180,10 @@
 "health.lineSleep" = "slept %@";
 "health.lineSteps" = "%@ steps";
 "health.summaryRow" = "Daily summaries";
+"health.used" = "Where it was used";
+"health.usedQuote" = "“%@”";
+"health.usedNone" = "Not used yet";
+"health.usedNoWords" = "This round left no conversation";
 "health.deleteAll" = "Delete all health records";
 "health.deleteTitle" = "Delete all health records?";
 "health.deleteBody" = "The summaries Himawari kept are deleted. The original data in Apple Health is not affected.";

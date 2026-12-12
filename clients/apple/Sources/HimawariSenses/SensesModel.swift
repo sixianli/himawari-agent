@@ -38,6 +38,7 @@ public final class SensesModel {
     @ObservationIgnored private let switches: SenseSwitches
 
     @ObservationIgnored public var authorizationChanged: (() -> Void)?
+    @ObservationIgnored public var roundOpener: (@MainActor (PerceptionUseView) -> (@MainActor () -> Void)?)?
 
     public init(service: SensesService, store: LocalStore) {
         self.service = service

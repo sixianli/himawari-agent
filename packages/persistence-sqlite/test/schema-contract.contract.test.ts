@@ -75,6 +75,27 @@ describe("SQLite product schema contract", () => {
     expect(tables).not.toContain("inbox_settings");
   });
 
+  it("catalogues where each sense was used as metadata that leaves with its round", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-uses-"));
+    temporaryDirectories.push(directory);
+    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    try {
+      applyMigrations(database, await loadBundledMigrations());
+      const keys = database.prepare("PRAGMA foreign_key_list(perception_uses)").all() as {
+        table: string;
+        on_delete: string;
+      }[];
+      expect(keys.find(({ table }) => table === "runs")?.on_delete).toBe("CASCADE");
+    } finally {
+      database.close();
+    }
+    expect(schemaCatalog.find(({ table }) => table === "perception_uses")).toMatchObject({
+      productPort: "PerceptionStorePort",
+      encryption: "metadata_only",
+      deletion: expect.stringContaining("cascade with the round"),
+    });
+  });
+
   it("[ADR-0322] catalogues the list of what Himawari did as a store of its own that only moves forward", () => {
     const ledger = schemaCatalog.find(({ table }) => table === "action_ledger");
     expect(ledger?.productPort).toBe("ActionLedgerStorePort");

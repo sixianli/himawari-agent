@@ -43,6 +43,8 @@ struct ServerStatusReport: Equatable {
     static let alarmBelowFreeShare = 0.05
     static let warnAboveProcessorPercent = 90.0
 
+    static let stopsChats: Set<String> = ["model-provider"]
+
     static let serviceOrder = [
         "model-provider", "worker", "memory-embedding", "memory-persistence", "sqlite", "schema",
         "payload-keyring", "identity-trust", "recovery", "authority",
@@ -67,7 +69,7 @@ struct ServerStatusReport: Equatable {
             let level = Self.level(dependency)
             return Line(
                 title: M.statusPartName(dependency.name),
-                detail: level == .good || level == .unchecked ? nil : M.statusReason(dependency.reasonCode),
+                detail: level == .good || level == .unchecked ? nil : Self.reason(dependency, now: now),
                 value: M.statusLevelValue(level),
                 level: level)
         }
@@ -109,7 +111,11 @@ struct ServerStatusReport: Equatable {
         if !status.live || !status.ready {
             summary = Summary(level: .bad, title: M.statusOverallValue(status.status), detail: names.isEmpty ? nil : M.statusPartsDown(names))
         } else if !names.isEmpty {
-            summary = Summary(level: .warning, title: M.statusPartsDown(names), detail: M.statusPartsDownDetail)
+            let stopping = broken.contains { Self.stopsChats.contains($0.name) }
+            summary = Summary(
+                level: broken.contains { Self.level($0) == .bad } ? .bad : .warning,
+                title: M.statusPartsDown(names),
+                detail: stopping ? M.statusChatsFailUntilBack : M.statusPartsDownDetail)
         } else if let busy = hardware.first(where: { $0.level == .warning || $0.level == .bad }) {
             summary = Summary(level: busy.level ?? .warning, title: M.statusHardwareTight(busy.title), detail: nil)
         } else {
@@ -124,7 +130,13 @@ struct ServerStatusReport: Equatable {
     static func level(_ dependency: ServerStatus.Dependency) -> ServerStatusLevel {
         if dependency.status == "healthy" { return .good }
         if dependency.reasonCode == "NOT_CHECKED" { return .unchecked }
-        return dependency.required ? .bad : .warning
+        return dependency.required || stopsChats.contains(dependency.name) ? .bad : .warning
+    }
+
+    static func reason(_ dependency: ServerStatus.Dependency, now: Date) -> String? {
+        guard let reason = M.statusReason(dependency.reasonCode) else { return nil }
+        guard let since = dependency.since.flatMap(Timestamp.parse) else { return reason }
+        return M.statusReasonSince(reason, since: M.statusMoment(since, now: now), alerted: dependency.alertedAt != nil)
     }
 
     static func level(free: Int64, total: Int64) -> ServerStatusLevel {

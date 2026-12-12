@@ -6,6 +6,7 @@ import {
   PERCEPTION_PRODUCED_SENSES,
   PERCEPTION_PRODUCED_TYPE_NAMES,
   PERCEPTION_RECORD_TYPE_NAMES,
+  PERCEPTION_RECORD_TYPES,
   type PerceptionConfiguration,
   type PerceptionRecord,
   type PerceptionRecordType,
@@ -147,6 +148,7 @@ export interface DeviceActionDefinition {
   readonly confirm: boolean;
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly usage?: string;
+  readonly readsSense?: PerceptionSense;
 }
 
 export interface DeviceActionRequest {
@@ -173,6 +175,11 @@ export interface ProductionPerceptionToolsOptions {
   readonly perform?: (request: DeviceActionRequest) => Promise<DeviceActionOutcome>;
   readonly timeZone?: string;
   readonly now: () => string;
+  readonly recordUse?: (use: {
+    readonly runId: string;
+    readonly toolCallId: string;
+    readonly senses: readonly PerceptionSense[];
+  }) => Promise<void>;
 }
 
 export class PerceptionToolError extends Error {
@@ -409,6 +416,10 @@ export class ProductionPerceptionTools {
     if (hidden > 0)
       notes.push(renderPrompt(TOOL_RESULT_PERCEPTION_READ_HIDDEN, { hidden: String(hidden) }));
     if (shown.some((record) => record.origin === "other")) await hooks.markExternalContent();
+    await this.#used(
+      invocation,
+      shown.map((record) => PERCEPTION_RECORD_TYPES[record.type].sense),
+    );
     return {
       value: {
         ...(listed.length > 0 ? { notice: PERCEPTION_DATA_NOTICE.text } : {}),
@@ -460,6 +471,15 @@ export class ProductionPerceptionTools {
       }
     }
     return { devices, lastRecordBefore, lookedBackDays: LOOK_BACK_DAYS };
+  }
+
+  async #used(invocation: RuntimeToolInvocation, senses: readonly PerceptionSense[]) {
+    if (senses.length === 0 || !this.#options.recordUse) return;
+    await this.#options.recordUse({
+      runId: invocation.runId,
+      toolCallId: invocation.toolCallId,
+      senses: [...new Set(senses)],
+    });
   }
 
   async #action(invocation: RuntimeToolInvocation): Promise<PerceptionToolResult> {
@@ -562,6 +582,8 @@ export class ProductionPerceptionTools {
       arguments: parameters as Readonly<Record<string, unknown>>,
     };
     const outcome = await this.#options.perform(request);
+    if (outcome.state === "succeeded" && definition.readsSense !== undefined)
+      await this.#used(invocation, [definition.readsSense]);
     return {
       value: {
         done: outcome.state === "succeeded",

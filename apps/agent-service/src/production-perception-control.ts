@@ -12,6 +12,7 @@ import {
   type PerceptionEpisodeOverview,
   type PerceptionRecord,
   type PerceptionScope,
+  type PerceptionUse,
   PORT_ERROR_CODES,
   type ProductConfiguration,
 } from "@himawari-agent/application";
@@ -118,6 +119,18 @@ export class ProductionPerceptionControl {
       text: full === undefined ? null : truncated ? characters.slice(0, limit).join("") : full,
       textTruncated: truncated,
       evidence: pairs(record.evidence),
+    };
+  }
+
+  async #useView(use: PerceptionUse) {
+    const full = use.contentRef === null ? undefined : await this.#options.readText(use.contentRef);
+    const limit = this.#options.perceptionConfiguration().previewCharacters;
+    return {
+      runId: use.runId,
+      threadId: use.threadId,
+      messageId: use.messageId,
+      words: full === undefined ? null : [...full].slice(0, limit).join(""),
+      usedAt: new Date(use.usedAtMs).toISOString(),
     };
   }
 
@@ -275,6 +288,7 @@ export class ProductionPerceptionControl {
             shownDays: overview.shownDays,
             latestDay: overview.latestDay,
             sleepMissingDays: overview.sleepMissingDays,
+            uses: await Promise.all(overview.uses.map((use) => this.#useView(use))),
             generatedAt,
           },
         };

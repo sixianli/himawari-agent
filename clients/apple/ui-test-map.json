@@ -244,6 +244,7 @@
         "next-14-her-developer",
         "next-14-her-no-developer",
         "next-10-her-server-status",
+        "next-10-her-server-status-model-down",
         "next-14-her-developer-failed",
         "next-14-her-developer-ttft"
       ],
@@ -389,6 +390,14 @@
       "tests": [
         "HimawariUITests/SensesPageTests/testTheHealthPageListsOneLinePerDayThatOpensItsSleepAndActivity",
         "HimawariUITests/SensesPageTests/testTheHealthPageWarnsWhenNoSleepWasReadForDaysAndOffersSettings"
+      ]
+    },
+    {
+      "feature": "感知：健康页“用在了哪里”列出读过健康数据的那几轮，点一行关掉设置、主对话滚到那一条",
+      "scenes": ["19-senses-10-health-used"],
+      "checks": "从 Himawari 页进数据和应用、健康，“用在了哪里”一行引用当时问的话、下面小字是时间；对话里还在的那一轮能点，点了设置关掉、主对话滚到那句话；对话里已经没有的那一轮和没留下对话的那一轮照样列出但点不了",
+      "tests": [
+        "HimawariUITests/SensesPageTests/testTheHealthPageListsTheRoundsThatUsedHealthAndOnlyOpensOnesStillInTheConversation"
       ]
     },
     {

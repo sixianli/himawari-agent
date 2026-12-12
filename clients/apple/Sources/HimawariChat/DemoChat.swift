@@ -257,7 +257,7 @@ public enum DemoChatFixtures {
 
     public static func held() -> DemoChatState {
         var state = answered()
-        let until = Date().addingTimeInterval(600)
+        let until = now.addingTimeInterval(8)
         let detail = DoneAction.Detail(zh: "发邮件", en: "Send mail", ja: "メールを送る")
         state.held[osakaThreadId] = ["田中", "山田", "佐藤"].enumerated().map { index, name in
             DoneAction(entryId: "held-\(index)", threadId: osakaThreadId, tool: "mail_send", detail: detail, title: "给\(name)发邀请信", state: .waiting, undo: .withdrawable, basis: .approved, createdAt: Date(), holdUntil: until)
