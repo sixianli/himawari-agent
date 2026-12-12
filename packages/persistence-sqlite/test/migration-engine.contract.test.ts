@@ -113,6 +113,28 @@ describe("immutable SQLite migration engine", () => {
     database.close();
   });
 
+  it("[I-261211-ba0u] digests the pre-migration snapshot a piece at a time, so a database over 2 GiB can still be migrated", async () => {
+    const { databasePath, snapshotPath } = await temporaryDatabase();
+    const database = openQualifiedDatabase(databasePath);
+    try {
+      const migrations = await loadBundledMigrations();
+      applyMigrations(database, migrations.slice(0, 1));
+      database.exec("CREATE TABLE size_filler (id INTEGER PRIMARY KEY, body BLOB NOT NULL)");
+      const insert = database.prepare("INSERT INTO size_filler (body) VALUES (zeroblob(1048576))");
+      database.transaction(() => {
+        for (let index = 0; index < 96; index += 1) insert.run();
+      })();
+      const beforeSnapshot = process.memoryUsage().arrayBuffers;
+      const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
+      expect(process.memoryUsage().arrayBuffers - beforeSnapshot).toBeLessThan(48 * 1024 * 1024);
+      expect(applyMigrations(database, migrations, { snapshot }).currentSequence).toBe(
+        CURRENT_SCHEMA_SEQUENCE,
+      );
+    } finally {
+      database.close();
+    }
+  }, 60_000);
+
   it("upgrades the previous schema by appending only the execution resource migration", async () => {
     const { databasePath, snapshotPath } = await temporaryDatabase();
     const database = openQualifiedDatabase(databasePath);

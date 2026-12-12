@@ -1768,21 +1768,23 @@ export class SqliteDurableOperations {
           eventId: event.id,
         });
       }
-      const prior = this.database
-        .prepare(
-          `SELECT record_json AS recordJson FROM trace_events
-          WHERE run_id = ? ORDER BY sequence`,
-        )
-        .all(event.runId) as JsonRow[];
-      const records = parseRecords<TraceEvent>(prior);
-      const expectedSequence = records.length + 1;
+      const last = this.database
+        .prepare("SELECT max(sequence) AS sequence FROM trace_events WHERE run_id = ?")
+        .get(event.runId) as { sequence: number | null };
+      const expectedSequence = (last.sequence ?? 0) + 1;
       if (event.sequence !== expectedSequence) {
         this.fail("PORT_INVALID_OPERATION", `Trace event ${event.id} has an invalid sequence`, {
           expectedSequence: String(expectedSequence),
           sequence: String(event.sequence),
         });
       }
-      const first = records[0];
+      const [first] = parseRecords<TraceEvent>(
+        this.database
+          .prepare(
+            "SELECT record_json AS recordJson FROM trace_events WHERE run_id = ? AND sequence = 1",
+          )
+          .all(event.runId) as JsonRow[],
+      );
       if (
         first &&
         (first.ownerId !== event.ownerId ||
@@ -1793,7 +1795,12 @@ export class SqliteDurableOperations {
       ) {
         this.fail("PORT_INVALID_OPERATION", `Trace event ${event.id} is outside its Run scope`);
       }
-      if (event.parentEventId !== null && !records.some(({ id }) => id === event.parentEventId)) {
+      if (
+        event.parentEventId !== null &&
+        !this.database
+          .prepare("SELECT 1 FROM trace_events WHERE run_id = ? AND id = ?")
+          .get(event.runId, event.parentEventId)
+      ) {
         this.fail(
           "PORT_INVALID_OPERATION",
           `Trace parent ${event.parentEventId} is outside its Run`,

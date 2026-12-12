@@ -12,6 +12,7 @@ import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, expect, it } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import { announcingHolds } from "../../apps/agent-service/src/production-action-control.js";
 import {
   MAIL_SEND_CAPABILITY_REF,
   type MailSendOutcome,
@@ -140,6 +141,7 @@ async function setup(
     clock,
   });
   let waited = 0;
+  const heldThreads: string[] = [];
   const build = () => {
     const ownerScope = new OwnerScopeAuthorization({
       externalContent,
@@ -151,7 +153,7 @@ async function setup(
       source,
       installedCapabilities: { inspect: async () => undefined },
       registry,
-      ledger: repository.actionLedger(),
+      ledger: announcingHolds(repository.actionLedger(), (threadId) => heldThreads.push(threadId)),
       ...(hold
         ? {
             hold: {
@@ -299,6 +301,7 @@ async function setup(
     entries,
     withdraw,
     clock,
+    heldThreads,
   };
 }
 
@@ -402,6 +405,7 @@ it("[ADR-0322] a letter waits the owner's hold seconds after the yes and then go
   const [entry] = await s.entries();
   expect(entry).toMatchObject({ state: "done", undo: "none" });
   expect(Date.parse(entry?.holdUntil ?? "") - Date.parse(entry?.startedAt ?? "")).toBe(10_000);
+  expect(s.heldThreads).toEqual([entry?.threadId]);
   expect(await s.tools.execute(send)).toEqual(done);
   expect(s.sent).toHaveLength(1);
 });
@@ -472,6 +476,7 @@ it("[ADR-0322] REVERSE: with the hold set to 0 the letter goes out right after t
   expect((await s.tools.execute(send)).outcome).toBe("succeeded");
   expect(slept).toBe(0);
   expect(await s.entries()).toMatchObject([{ state: "done", holdUntil: null }]);
+  expect(s.heldThreads).toEqual([]);
 });
 
 it("[ADR-0322] REVERSE: a restart after the hold window ended does not send again, and the entry says the result is unknown", async () => {

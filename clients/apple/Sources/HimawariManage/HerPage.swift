@@ -37,6 +37,8 @@ public struct HerPage: View {
         case allowances
         case timers
         case timer(String)
+        case doneActions
+        case doneAction(String)
         case about
         case changelog
         case name
@@ -75,6 +77,8 @@ public struct HerPage: View {
             case .allowances: "allowances"
             case .timers: "timers"
             case .timer: "timer"
+            case .doneActions: "done-actions"
+            case .doneAction: "done-action"
             case .about: "about"
             case .changelog: "changelog"
             case .name: "name"
@@ -101,6 +105,7 @@ public struct HerPage: View {
     @State private var memory: MemoryStore
     @State private var quietHours: QuietHoursStore
     @State private var timers: TimersStore
+    @State private var doneActions: DoneActionsStore
     @State private var personal: PersonalStore
     @State private var files: OwnerFilesStore
     @State private var connections: ConnectionsStore
@@ -161,6 +166,7 @@ public struct HerPage: View {
         _memory = State(initialValue: MemoryStore(gateway: gateway))
         _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
         _timers = State(initialValue: TimersStore(gateway: gateway))
+        _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
         _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
@@ -201,11 +207,12 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
+    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _quietHours = State(initialValue: quietHours)
         _timers = State(initialValue: timers ?? TimersStore(timers: nil))
+        _doneActions = State(initialValue: doneActions ?? DoneActionsStore(snapshot: nil))
         let demoGateway = gateway ?? ManageGateway(transport: NoTransport())
         _personal = State(initialValue: personal ?? PersonalStore(gateway: demoGateway, loadModels: { nil }))
         _files = State(initialValue: files ?? OwnerFilesStore(files: nil))
@@ -282,8 +289,15 @@ public struct HerPage: View {
     private func row(_ entry: HerEntry) -> some View {
         if let page = page(entry) {
             NavigationLink(value: page) {
-                HerLinkLabel(title: entry.title, icon: entry.icon)
+                HerLinkLabel(title: entry.title, icon: entry.icon, value: value(entry))
             }
+        }
+    }
+
+    private func value(_ entry: HerEntry) -> String? {
+        switch entry {
+        case .doneActions: doneActions.undoableCount > 0 ? M.doneActionsUndoable(doneActions.undoableCount) : nil
+        default: nil
         }
     }
 
@@ -291,6 +305,7 @@ public struct HerPage: View {
         switch entry {
         case .files: .files
         case .tasks: .tasks
+        case .doneActions: .doneActions
         case .timers: .timers
         case .personalization: .personalization
         case .notifications: .notifications
@@ -311,6 +326,7 @@ public struct HerPage: View {
         case .tasks: tasks != nil
         case .personalization, .noMoreAsking, .yourData, .devices, .about: true
         case .timers: timers.phase != .unsupported
+        case .doneActions: doneActions.phase != .unsupported
         case .notifications: quietHours.hours != nil
         case .voice: listening != nil
         case .dataAndApps: connections.phase == .loaded || agents.phase == .loaded || actions != nil || senses != nil
@@ -364,6 +380,10 @@ public struct HerPage: View {
             TimersPage(store: timers, open: { path.append(.timer($0)) }) { path.removeLast() }
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.removeLast() }
+        case .doneActions:
+            DoneActionsPage(store: doneActions)
+        case .doneAction(let id):
+            DoneActionPage(store: doneActions, entryId: id)
         case .about:
             AboutPage(server: server, status: serverStatus, openChangelog: { path.append(.changelog) }) { path.removeLast() }
         case .changelog:
@@ -431,6 +451,7 @@ public struct HerPage: View {
         async let memoryLoaded: Void = memory.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
+        async let doneActionsLoaded: Void = doneActions.load()
         async let filesLoaded: Void = files.load()
         async let personalLoaded: Void = personal.load()
         async let connectionsLoaded: Void = connections.load()
@@ -438,6 +459,6 @@ public struct HerPage: View {
         async let developerLoaded: Void = developer.load()
         await actions?.refreshPermissions()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 }
