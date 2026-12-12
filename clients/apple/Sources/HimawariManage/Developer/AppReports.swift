@@ -118,7 +118,7 @@ public final class AppReporter {
     private var pending: [AppReportEntry]
     private var scrolls: [AppScrollEntry]
     private var offlineSince: Date?
-    private var flushing = false
+    private var flushing: Task<Void, Never>?
 
     public convenience init(api: DeviceAPI, confirmKey: DeviceKeySigner, store: LocalStore) {
         self.init(
@@ -206,9 +206,20 @@ public final class AppReporter {
     }
 
     public func flush() async {
-        guard !flushing, !pending.isEmpty || !scrolls.isEmpty else { return }
-        flushing = true
-        defer { flushing = false }
+        if let running = flushing {
+            await running.value
+            return
+        }
+        guard !pending.isEmpty || !scrolls.isEmpty else { return }
+        let sending = Task {
+            await send()
+            flushing = nil
+        }
+        flushing = sending
+        await sending.value
+    }
+
+    private func send() async {
         await flushScrolls()
         while let first = pending.first {
             let withStack = first.callStack != nil

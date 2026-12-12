@@ -9,6 +9,7 @@ private actor ReportServer: DeviceTransport {
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
         let body = try JSONDecoder().decode([String: JSONValue].self, from: json)
+        try await Task.sleep(for: .milliseconds(30))
         return await receive(body)
     }
 
@@ -61,13 +62,6 @@ final class AppReporterTests: XCTestCase {
         }
     }
 
-    private func settle(_ reports: AppReporter) async {
-        for _ in 0..<50 {
-            await Task.yield()
-            await reports.flush()
-            if reports.queued.isEmpty { return }
-        }
-    }
 
     func testFirstConnectionAfterAForegroundLaunchReportsHowLongItTookOnce() async throws {
         let server = ReportServer()
@@ -179,12 +173,8 @@ final class AppReporterTests: XCTestCase {
         ])])
     }
 
-    private func settleScrolls(_ reports: AppReporter) async {
-        for _ in 0..<50 {
-            await Task.yield()
-            await reports.flush()
-            if reports.queuedScrolls.isEmpty { return }
-        }
+    private func settle(_ reports: AppReporter) async {
+        await reports.flush()
     }
 
     private func submitted(_ sent: [[String: JSONValue]], _ type: String) -> [[String: JSONValue]] {
@@ -204,7 +194,7 @@ final class AppReporterTests: XCTestCase {
             ScrollHitchSample(screen: "chat", periodStart: start, periodEnd: start.addingTimeInterval(30), scrollMs: 8000, hitchMs: 40),
             ScrollHitchSample(screen: "model", periodStart: start, periodEnd: start.addingTimeInterval(5), scrollMs: 2000, hitchMs: 0),
         ])
-        await settleScrolls(reports)
+        await settle(reports)
 
         let payloads = submitted(await server.sent, "app.scroll.submit")
         XCTAssertEqual(payloads.count, 1)
@@ -248,7 +238,7 @@ final class AppReporterTests: XCTestCase {
 
         reports.measuredScrolling([older, newer])
         reports.measuredScrolling([older])
-        await settleScrolls(reports)
+        await settle(reports)
 
         let payloads = submitted(await server.sent, "app.scroll.submit")
         XCTAssertEqual(payloads.map { $0["appBuild"] }, [.string("800"), .string("812")])
@@ -279,7 +269,7 @@ final class AppReporterTests: XCTestCase {
         let start = Date(timeIntervalSince1970: 1_796_803_200)
         let first = try reporter(server, clock: clock)
         first.scrolled([ScrollHitchSample(screen: "chat", periodStart: start, periodEnd: start, scrollMs: 1000, hitchMs: 100)])
-        await settleScrolls(first)
+        await settle(first)
         XCTAssertEqual(first.queuedScrolls.map(\.entryId), ["scroll-a"])
 
         await server.fail(false)
