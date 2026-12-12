@@ -287,7 +287,8 @@ final class AppReporterTests: XCTestCase {
         XCTAssertEqual(restarted.queuedScrolls.map(\.entryId), ["scroll-a"])
         await restarted.flush()
 
-        XCTAssertEqual(submitted(await server.sent, "app.scroll.submit").count, 1)
+        let sent = await server.sent
+        XCTAssertEqual(submitted(sent, "app.scroll.submit").count, 1)
         XCTAssertEqual(restarted.queuedScrolls, [])
         XCTAssertEqual(try reporter(server, clock: clock).queuedScrolls, [])
     }
