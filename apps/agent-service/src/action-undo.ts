@@ -151,6 +151,23 @@ function memoryNumber(output: unknown): number | undefined {
     : undefined;
 }
 
+export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
+  MEMORY_SAVE_CAPABILITY_REF,
+  MEMORY_UPDATE_CAPABILITY_REF,
+  MEMORY_FORGET_CAPABILITY_REF,
+  REMINDER_SET_CAPABILITY_REF,
+  REMINDER_CANCEL_CAPABILITY_REF,
+  RULE_SET_CAPABILITY_REF,
+  RULE_UNDO_CAPABILITY_REF,
+  `${SUBTHREAD_CAPABILITY_PREFIX}scheduled_task_create`,
+  `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_create`,
+  `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_update`,
+  `${SUBTHREAD_CAPABILITY_PREFIX}condition_task_cancel`,
+  DEVICE_ACTION_CAPABILITY_REF,
+  SETTINGS_CHANGE_CAPABILITY_REF,
+  SETTINGS_UNDO_CAPABILITY_REF,
+]);
+
 export function actionUndoHandlers(options: {
   readonly memory?: {
     undoSave(key: string): Promise<ActionUndoResult>;
