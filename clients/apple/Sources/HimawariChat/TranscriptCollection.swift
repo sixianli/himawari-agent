@@ -432,25 +432,37 @@ public final class TranscriptCost {
 
 @MainActor
 final class TranscriptHeights {
+    struct Fit: Equatable {
+        let width: CGFloat
+        let textSize: UIContentSizeCategory
+        let boldText: UILegibilityWeight
+
+        init(width: CGFloat, traits: UITraitCollection) {
+            self.width = width
+            textSize = traits.preferredContentSizeCategory
+            boldText = traits.legibilityWeight
+        }
+    }
+
     private struct Entry {
         let model: ChatRowModel
-        let width: CGFloat
+        let fit: Fit
         let height: CGFloat
     }
 
     private var entries: [String: Entry] = [:]
 
-    func height(of key: String, model: ChatRowModel, width: CGFloat) -> CGFloat? {
-        guard let entry = entries[key], entry.width == width, entry.model == model else { return nil }
+    func height(of key: String, model: ChatRowModel, fit: Fit) -> CGFloat? {
+        guard let entry = entries[key], entry.fit == fit, entry.model == model else { return nil }
         return entry.height
     }
 
-    func remember(_ height: CGFloat, of key: String, model: ChatRowModel, width: CGFloat) {
+    func remember(_ height: CGFloat, of key: String, model: ChatRowModel, fit: Fit) {
         guard Self.fixedByModel(model) else {
             entries[key] = nil
             return
         }
-        entries[key] = Entry(model: model, width: width, height: height)
+        entries[key] = Entry(model: model, fit: fit, height: height)
     }
 
     func removeAll() {
@@ -484,8 +496,8 @@ final class TranscriptCell: UICollectionViewCell {
     }
 
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
-        let width = layoutAttributes.size.width
-        if !A11yExp.has("nocache"), let heights, let key, let model, let height = heights.height(of: key, model: model, width: width) {
+        let fit = TranscriptHeights.Fit(width: layoutAttributes.size.width, traits: traitCollection)
+        if !A11yExp.has("nocache"), let heights, let key, let model, let height = heights.height(of: key, model: model, fit: fit) {
             A11yExp.log.notice("EXP cached \(key, privacy: .public) h=\(height, privacy: .public) cat=\(self.traitCollection.preferredContentSizeCategory.rawValue, privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
             let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
             attributes.size.height = height
@@ -496,7 +508,7 @@ final class TranscriptCell: UICollectionViewCell {
         TranscriptCost.shared.sized(since: started)
         A11yExp.log.notice("EXP measured \(self.key ?? "-", privacy: .public) h=\(attributes.size.height, privacy: .public) cat=\(self.traitCollection.preferredContentSizeCategory.rawValue, privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
         if let heights, let key, let model {
-            heights.remember(attributes.size.height, of: key, model: model, width: width)
+            heights.remember(attributes.size.height, of: key, model: model, fit: fit)
         }
         return attributes
     }
