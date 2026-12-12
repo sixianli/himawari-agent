@@ -2352,8 +2352,8 @@ describe("subthreads opened by the main conversation", () => {
     const row = productionToolActionRegistry().forCapability(
       "owner.subthread.condition_task_update",
     );
-    if (!row) throw new Error("condition_task_update row expected");
-    const capabilityRef = row.capabilityRef;
+    const capabilityRef = row?.capabilityRef;
+    if (!row || !capabilityRef) throw new Error("condition_task_update row expected");
     expect(subthreadLedgerRow({ capabilityRef, arguments: { task, title: "x" } }, row).undo).toBe(
       "program",
     );
