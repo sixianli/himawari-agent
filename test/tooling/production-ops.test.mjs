@@ -725,6 +725,51 @@ db.exec("INSERT INTO model_usage_observations VALUES ('run:done', 'inv:1')");`,
       expect(child.stdout).not.toContain(leaked);
   });
 
+  it("action-ledger shows the ledger's columns and indexes and counts rows by capability, undo, state and basis, without titles or previews", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE action_ledger (id TEXT PRIMARY KEY, owner_id TEXT, capability_ref TEXT, title TEXT, preview TEXT, undo TEXT, state TEXT, basis TEXT, error_code TEXT, created_at TEXT, hold_until TEXT, undo_of TEXT)");
+db.exec("CREATE UNIQUE INDEX action_ledger_undo_of_index ON action_ledger (owner_id, undo_of) WHERE undo_of IS NOT NULL");
+for (const [id, capability, undo, state, basis, error, hold, undoOf] of [
+  ["a1", "memory.save", "program", "done", "approved", null, null, null],
+  ["a2", "memory.save", "program", "done", "approved", null, null, null],
+  ["u1", "memory.save", "none", "done", "approved", null, null, "a1"],
+  ["m1", "mail.send", "none", "not_done", "approved", "owner_withdrew", "2026-12-12T00:00:10.000Z", null],
+])
+  db.prepare("INSERT INTO action_ledger VALUES (?, 'owner:a', ?, 'dinner with Kei', 'see you at dinner', ?, ?, ?, ?, '2026-12-12T00:00:00.000Z', ?, ?)").run(id, capability, undo, state, basis, error, hold, undoOf);`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("action-ledger", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain('"hold_until","undo_of"]');
+    expect(child.stdout).toContain('OPS_ACTIONS_INDEXES ["action_ledger_undo_of_index"');
+    expect(child.stdout).toContain(
+      '{"capability_ref":"memory.save","undo":"program","state":"done","basis":"approved","error_code":null,"is_undo":0,"held":0,"n":2,',
+    );
+    expect(child.stdout).toContain(
+      '{"capability_ref":"memory.save","undo":"none","state":"done","basis":"approved","error_code":null,"is_undo":1,"held":0,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      '{"capability_ref":"mail.send","undo":"none","state":"not_done","basis":"approved","error_code":"owner_withdrew","is_undo":0,"held":1,"n":1,',
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["dinner", "Kei", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
   it("sandbox-operations counts sandbox records by operation and contract and the copy-save leftovers by kind, without paths", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
