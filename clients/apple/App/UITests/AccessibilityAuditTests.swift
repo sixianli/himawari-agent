@@ -41,9 +41,31 @@ final class AccessibilityAuditTests: XCTestCase {
         try judge(found)
     }
 
-    private func launch(_ scene: String, appearance: String) -> XCUIApplication {
+    func testExperiment() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let variants = environment["HIMAWARI_A11Y_VARIANTS"], !variants.isEmpty else { throw XCTSkip("no experiment") }
+        XCUIDevice.shared.appearance = .light
+        for scene in try Self.scenes() {
+            for variant in variants.split(separator: ",").map(String.init) {
+                for round in 0..<2 {
+                    let app = launch(scene, appearance: "light", extra: ["-HimawariA11yExp", variant])
+                    var issues: [String] = []
+                    print("A11Y_EXP_START \(scene) \(variant) \(round) t=\(Date().timeIntervalSince1970)")
+                    try? app.performAccessibilityAudit(for: [.dynamicType, .textClipped]) { issue in
+                        let finding = AuditFinding(scene: scene, mode: variant, issue: issue)
+                        issues.append("\(finding.key.type) \(finding.element)")
+                        return true
+                    }
+                    print("A11Y_EXP_RESULT \(scene) \(variant) \(round) count=\(issues.count) t=\(Date().timeIntervalSince1970) :: \(issues.joined(separator: " | "))")
+                    app.terminate()
+                }
+            }
+        }
+    }
+
+    private func launch(_ scene: String, appearance: String, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-HimawariDemoScene", scene, "-HimawariDemoAppearance", appearance, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchArguments = ["-HimawariDemoScene", scene, "-HimawariDemoAppearance", appearance, "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + extra
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "\(scene) did not reach the foreground")
         _ = app.windows.firstMatch.waitForExistence(timeout: 10)

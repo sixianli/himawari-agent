@@ -3,6 +3,13 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 import UIKit
+import os
+
+enum A11yExp {
+    static let variant = UserDefaults.standard.string(forKey: "HimawariA11yExp") ?? ""
+    static let log = Logger(subsystem: "himawari.a11yexp", category: "exp")
+    static func has(_ flag: String) -> Bool { variant.split(separator: "+").contains(Substring(flag)) }
+}
 
 struct TranscriptJump: Equatable {
     let rowId: String
@@ -123,6 +130,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.accessibilityIdentifier = "chat.transcript"
         let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
             let started = CACurrentMediaTime()
+            A11yExp.log.notice("EXP configure \(id, privacy: .public) cell=\(UInt(bitPattern: ObjectIdentifier(cell).hashValue), privacy: .public) t=\(started, privacy: .public)")
             cell.heights = self?.heights
             cell.key = id
             cell.model = self?.models[id]
@@ -133,7 +141,13 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             collection.dequeueConfiguredReusableCell(using: registration, for: path, item: id)
         }
         view.sizeChanged = { [weak self] in self?.contentSizeChanged() }
-        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self, UITraitLegibilityWeight.self]) { [weak self] (_: TranscriptCollectionView, _: UITraitCollection) in
+        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self, UITraitLegibilityWeight.self]) { [weak self] (changed: TranscriptCollectionView, _: UITraitCollection) in
+            A11yExp.log.notice("EXP trait \(changed.traitCollection.preferredContentSizeCategory.rawValue, privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
+            if A11yExp.has("syncinvalidate") {
+                self?.heights.removeAll()
+                changed.collectionViewLayout.invalidateLayout()
+            }
+            if A11yExp.has("noredraw") { return }
             self?.restyle()
         }
         sizeWatch = view.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
@@ -164,6 +178,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
         .margins(.all, 0)
         .minSize(height: .zero)
+        A11yExp.log.notice("EXP content \(id, privacy: .public) view=\(UInt(bitPattern: ObjectIdentifier(cell.contentView).hashValue), privacy: .public)")
     }
 
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
@@ -200,7 +215,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let stayPinned = pinned || !landed
         models = newModels
         useAnswerStyle(transcript.models, environment: environment)
-        if lookChanged { restyle() }
+        if lookChanged {
+            A11yExp.log.notice("EXP lookChanged \(String(describing: look.dynamicType), privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
+            if !A11yExp.has("noredraw") { restyle() }
+        }
 
         if newOrder != order {
             let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)
@@ -295,6 +313,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
     private func redrawAll() {
         guard let view, let source, !order.isEmpty else { return }
+        A11yExp.log.notice("EXP redrawAll rows=\(self.order.count, privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
         heights.removeAll()
         var snapshot = source.snapshot()
         snapshot.reconfigureItems(snapshot.itemIdentifiers)
@@ -466,7 +485,8 @@ final class TranscriptCell: UICollectionViewCell {
 
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
         let width = layoutAttributes.size.width
-        if let heights, let key, let model, let height = heights.height(of: key, model: model, width: width) {
+        if !A11yExp.has("nocache"), let heights, let key, let model, let height = heights.height(of: key, model: model, width: width) {
+            A11yExp.log.notice("EXP cached \(key, privacy: .public) h=\(height, privacy: .public) cat=\(self.traitCollection.preferredContentSizeCategory.rawValue, privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
             let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
             attributes.size.height = height
             return attributes
@@ -474,6 +494,7 @@ final class TranscriptCell: UICollectionViewCell {
         let started = CACurrentMediaTime()
         let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
         TranscriptCost.shared.sized(since: started)
+        A11yExp.log.notice("EXP measured \(self.key ?? "-", privacy: .public) h=\(attributes.size.height, privacy: .public) cat=\(self.traitCollection.preferredContentSizeCategory.rawValue, privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
         if let heights, let key, let model {
             heights.remember(attributes.size.height, of: key, model: model, width: width)
         }
