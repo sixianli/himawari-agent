@@ -1164,6 +1164,8 @@ const serverStatusSnapshotSchema = object({
         required: booleanValue,
         status: enumeration(SERVER_STATUS_DEPENDENCY),
         reasonCode: nullable(machineString),
+        since: nullable(timestamp),
+        alertedAt: nullable(timestamp),
       }),
     ),
     deployment: nullable(
