@@ -42,6 +42,7 @@ struct ChatPuck: View {
     let mood: AvatarMood
     let open: (() -> Void)?
     @State private var passing: AvatarMood?
+    @PuckSide private var side: CGFloat
 
     var body: some View {
         Group {
@@ -74,7 +75,7 @@ struct ChatPuck: View {
     }
 
     private var disc: some View {
-        GlassAvatar(side: DesignTokens.Chat.puckSize, mood: shown)
+        GlassAvatar(side: side, mood: shown)
     }
 }
 

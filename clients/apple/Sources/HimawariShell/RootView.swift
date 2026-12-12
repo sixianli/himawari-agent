@@ -344,9 +344,11 @@ struct MainChat: View {
 }
 
 struct MainThreadConnecting: View {
+    @PuckSide private var puckSide: CGFloat
+
     var body: some View {
         VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-            GlassAvatar(side: DesignTokens.Chat.puckSize, mood: .preparing)
+            GlassAvatar(side: puckSide, mood: .preparing)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "Himawari"))
             ConnectionCapsule(text: L.text("main.connecting"))

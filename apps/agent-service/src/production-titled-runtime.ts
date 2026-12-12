@@ -20,6 +20,8 @@ const ADMISSION_BARRIER_EVENTS = new Set([
   "runtime.completed",
   "runtime.suspended",
   "runtime.result_unknown",
+  "runtime.failed",
+  "runtime.cancelled",
 ]);
 
 export function createProductionTitledRuntime(

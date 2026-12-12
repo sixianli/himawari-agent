@@ -14,6 +14,7 @@ public struct ChatView: View {
     private let threadId: String
     @State private var draft = ""
     @FocusState private var inputFocused: Bool
+    @PuckSide private var puckSide: CGFloat
     @Environment(\.transcriptScrollsToTopAfter) private var scrollToTopAfter
     @Environment(\.chatVoice) private var voice
     @Environment(\.chatOpensAttachSheet) private var opensAttachSheet
@@ -117,7 +118,7 @@ public struct ChatView: View {
     private var headerFade: some View {
         GeometryReader { proxy in
             let inset = proxy.safeAreaInsets.top
-            let height = inset + DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize / 2
+            let height = inset + DesignTokens.Chat.puckTop + puckSide / 2
             EdgeFade(.top, height: height, solid: 0)
                 .offset(y: -inset)
         }
@@ -422,11 +423,11 @@ public struct ChatView: View {
                     Spacer()
                 }
                 .padding(.horizontal, DesignTokens.Size.pagePaddingX)
-                .frame(height: DesignTokens.Chat.puckSize)
+                .frame(height: puckSide)
             }
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                 ChatPuck(mood: avatarMood, open: openHerPage)
-                    .background { CircleHalo(inner: DesignTokens.Chat.puckSize / 2, outer: DesignTokens.Chat.puckSize / 2 + DesignTokens.Chat.puckContentGap) }
+                    .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
                 if store.offlineShown {
                     ConnectionCapsule.reconnecting
                         .transition(reduceMotion ? .identity : .opacity)
@@ -448,7 +449,7 @@ public struct ChatView: View {
     }
 
     private var headerHeight: CGFloat {
-        DesignTokens.Chat.puckTop + DesignTokens.Chat.puckSize
+        DesignTokens.Chat.puckTop + puckSide
             + (store.offlineShown ? DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight : 0)
             + (shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
     }

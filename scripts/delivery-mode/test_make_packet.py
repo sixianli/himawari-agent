@@ -2265,6 +2265,55 @@ class MaintenanceProductionTargetsTest(RenderedPacket):
         self.assertEqual(sorted(case['name'].split(' ')[0] for case in report['cases'] if case['name'].startswith('G')), ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8'])
 
 
+class ComputerCheckAlwaysNamesNewReleaseTest(unittest.TestCase):
+    TAG = '[I-261212-drea]'
+
+    def test_every_computer_call_names_the_new_release(self):
+        node = shutil.which('node')
+        if node is None:
+            self.skipTest('node is not installed')
+        with tempfile.TemporaryDirectory(dir='/tmp') as directory:
+            root = Path(directory)
+            runtime = root / 'release' / 'lib' / 'himawari-agent'
+            runner = runtime / 'node_modules/@himawari-agent/agent-service/dist/capability-programs/container-pi-main.js'
+            runner.parent.mkdir(parents=True)
+            runner.write_text('')
+            socket_path = str(root / 'c.sock')
+            config = root / 'config.json'
+            config.write_text(json.dumps({'runPolicy': {'userComputers': {'socketPath': socket_path}}}))
+            requests = []
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            server.bind(socket_path)
+            server.listen(16)
+            server.settimeout(30)
+
+            def serve():
+                while True:
+                    try:
+                        connection, _ = server.accept()
+                    except OSError:
+                        return
+                    with connection:
+                        data = b''
+                        while not data.endswith(b'\n'):
+                            chunk = connection.recv(65536)
+                            if not chunk:
+                                break
+                            data += chunk
+                        requests.append(json.loads(data))
+                        connection.sendall(json.dumps({'ok': True, 'result': {'exitCode': 0, 'stdout': '', 'stderr': ''}}).encode())
+
+            thread = threading.Thread(target=serve, daemon=True)
+            thread.start()
+            try:
+                subprocess.run([node, str(HERE / 'packet-template' / 'acceptance' / 'S6-computer-check.mjs'), str(config), str(runtime)], capture_output=True, text=True, timeout=60)
+            finally:
+                server.close()
+                thread.join(5)
+        self.assertEqual(len(requests), 8, self.TAG)
+        self.assertEqual([request['params'].get('runtime') for request in requests], [str(runtime)] * len(requests), self.TAG)
+
+
 class SystemdShowWithoutStartPreTest(RenderedPacket):
     TAG = '[I-261212-tkzw]'
     OUTPUT = 'ActiveState=inactive\nMainPID=0\nFragmentPath=/etc/systemd/system/himawari-prod.service\nUser=himawari-prod\nGroup=himawari-prod\nUMask=0022\nNoNewPrivileges=yes\nCapabilityBoundingSet=\nAmbientCapabilities=\nExecStart={ path=/opt/himawari/node/bin/node ; argv[]=/opt/himawari/node/bin/node x ; ignore_errors=no }\nEnvironment=PATH=/usr/bin\n'

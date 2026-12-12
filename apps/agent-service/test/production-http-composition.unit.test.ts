@@ -405,6 +405,8 @@ describe("production HTTP composition", () => {
             "sensitive.interceptions.clear",
             "server.status.read",
             "app.report.submit",
+            "app.diagnostic.submit",
+            "app.scroll.submit",
             "capability.list",
             "capability.detail",
             "capability.disable",
@@ -2265,6 +2267,204 @@ describe("production HTTP composition", () => {
               duration_ms: 1200,
               app_version: "2026.1209.3",
               received_at: NOW.toISOString(),
+            },
+          ]);
+        } finally {
+          stored.close();
+        }
+      } finally {
+        await running.composition.close();
+        await running.repository.close();
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
+
+  it(
+    "[APP-SCROLL] keeps the scroll hitches the owner's App measured once per entry",
+    async () => {
+      const { paths, token, withOperator, start, signIn } = await developerFixture();
+      const running = await start(withOperator(undefined), "session-token-app-scroll-01");
+      try {
+        const bootstrap = await running.composition.app.inject({
+          method: "POST",
+          url: "/bootstrap",
+          headers: { host: "agent.example.test" },
+          payload: {
+            token: "bootstrap-token-production-fixture",
+            ownerId: OWNER_ID,
+            assertionToken: token,
+          },
+        });
+        expect(bootstrap.statusCode).toBe(201);
+        const session = await signIn(running, "session-token-app-scroll-01");
+        const { csrfToken } = (
+          await running.composition.app.inject({
+            method: "GET",
+            url: "/api/control-center/v1/config",
+            headers: requestHeaders(token, session.cookie),
+          })
+        ).json() as { readonly csrfToken: string };
+        const report = (idempotencyKey: string, source: string) =>
+          running.composition.app.inject({
+            method: "POST",
+            url: "/api/gateway/v2/commands",
+            headers: {
+              ...requestHeaders(token, session.cookie, csrfToken),
+              "idempotency-key": idempotencyKey,
+            },
+            payload: {
+              schemaVersion: "gateway.v2",
+              scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+              authority: authority(withOperator(undefined)),
+              actor: { actorType: "owner", actorId: OWNER_ID },
+              dataClassification: "private",
+              risk: "low",
+              authorizationRef: session.authenticationRef,
+              correlationId: "correlation-app-scroll",
+              causationId: null,
+              messageId: `message-app-scroll-${randomUUID()}`,
+              type: "app.scroll.submit",
+              kind: "command",
+              idempotencyKey,
+              payload: {
+                platform: "ios",
+                appVersion: "2026.1209.3",
+                appBuild: "812",
+                osVersion: "26.1",
+                entries: [
+                  {
+                    entryId: "scroll-chat-01",
+                    source,
+                    screen: "chat",
+                    periodStart: "2026-12-09T07:59:50.000Z",
+                    periodEnd: "2026-12-09T07:59:54.000Z",
+                    scrollMs: 4000,
+                    hitchMs: 18,
+                    hitchRatioMsPerS: 4.5,
+                  },
+                ],
+              },
+            },
+          });
+        const reported = await report("app-scroll-http-01", "app");
+        expect(reported.statusCode, reported.body).toBe(200);
+        expect((await report("app-scroll-http-02", "app")).statusCode).toBe(200);
+        expect((await report("app-scroll-http-03", "guess")).statusCode).toBe(400);
+        const stored = openQualifiedDatabase(paths.databasePath);
+        try {
+          expect(
+            stored
+              .prepare(
+                "SELECT entry_id, source, screen, hitch_ratio_ms_per_s, app_version, received_at FROM app_scroll_hitches",
+              )
+              .all(),
+          ).toEqual([
+            {
+              entry_id: "scroll-chat-01",
+              source: "app",
+              screen: "chat",
+              hitch_ratio_ms_per_s: 4.5,
+              app_version: "2026.1209.3",
+              received_at: NOW.toISOString(),
+            },
+          ]);
+        } finally {
+          stored.close();
+        }
+      } finally {
+        await running.composition.close();
+        await running.repository.close();
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
+
+  it(
+    "[APP-DIAGNOSTIC] keeps the call stack of a hang the owner's App reported, once",
+    async () => {
+      const { paths, token, withOperator, start, signIn } = await developerFixture();
+      const running = await start(withOperator(undefined), "session-token-app-diagnostic-01");
+      try {
+        const bootstrap = await running.composition.app.inject({
+          method: "POST",
+          url: "/bootstrap",
+          headers: { host: "agent.example.test" },
+          payload: {
+            token: "bootstrap-token-production-fixture",
+            ownerId: OWNER_ID,
+            assertionToken: token,
+          },
+        });
+        expect(bootstrap.statusCode).toBe(201);
+        const session = await signIn(running, "session-token-app-diagnostic-01");
+        const { csrfToken } = (
+          await running.composition.app.inject({
+            method: "GET",
+            url: "/api/control-center/v1/config",
+            headers: requestHeaders(token, session.cookie),
+          })
+        ).json() as { readonly csrfToken: string };
+        const report = (idempotencyKey: string, callStack: string) =>
+          running.composition.app.inject({
+            method: "POST",
+            url: "/api/gateway/v2/commands",
+            headers: {
+              ...requestHeaders(token, session.cookie, csrfToken),
+              "idempotency-key": idempotencyKey,
+            },
+            payload: {
+              schemaVersion: "gateway.v2",
+              scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+              authority: authority(withOperator(undefined)),
+              actor: { actorType: "owner", actorId: OWNER_ID },
+              dataClassification: "private",
+              risk: "low",
+              authorizationRef: session.authenticationRef,
+              correlationId: "correlation-app-diagnostic",
+              causationId: null,
+              messageId: `message-app-diagnostic-${randomUUID()}`,
+              type: "app.diagnostic.submit",
+              kind: "command",
+              idempotencyKey,
+              payload: {
+                platform: "ios",
+                appVersion: "2026.1209.3",
+                appBuild: "812",
+                osVersion: "26.1",
+                entries: [
+                  {
+                    entryId: "hang-1796716800-1796803200-0",
+                    kind: "hang",
+                    occurredAt: "2026-12-09T07:59:50.000Z",
+                    durationMs: 1800,
+                    callStack,
+                  },
+                ],
+              },
+            },
+          });
+        const stack =
+          '{"callStackPerThread":true,"callStacks":[{"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Himawari","offsetIntoBinaryTextSegment":123456,"sampleCount":9}]}]}';
+        const reported = await report("app-diagnostic-http-01", stack);
+        expect(reported.statusCode, reported.body).toBe(200);
+        expect((await report("app-diagnostic-http-02", stack)).statusCode).toBe(200);
+        expect((await report("app-diagnostic-http-03", "")).statusCode).toBe(400);
+        const stored = openQualifiedDatabase(paths.databasePath);
+        try {
+          expect(
+            stored
+              .prepare(
+                "SELECT entry_id, kind, duration_ms, call_stack, app_version FROM app_reports",
+              )
+              .all(),
+          ).toEqual([
+            {
+              entry_id: "hang-1796716800-1796803200-0",
+              kind: "hang",
+              duration_ms: 1800,
+              call_stack: stack,
+              app_version: "2026.1209.3",
             },
           ]);
         } finally {
