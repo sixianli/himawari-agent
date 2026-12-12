@@ -61,6 +61,7 @@ import {
   sqliteLibraryVersion,
 } from "@himawari-agent/persistence-sqlite";
 import {
+  ActionHoldHub,
   APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
   assertProductionSecretSource,
@@ -122,6 +123,7 @@ import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
 import {
+  announcingHolds,
   ownerActionHold,
   ProductionActionControl,
   ProductionActionTryUndo,
@@ -753,6 +755,7 @@ export async function startTenantRuntime(
   let memoryWorker: ProductionMemoryWorker | undefined;
   let piFilePreparationPool: ReturnType<typeof createPiFilePreparationPool> | undefined;
   let http: ProductionHttpComposition | undefined;
+  const actionHoldHub = new ActionHoldHub();
   const deviceActionHub = new DeviceActionHub();
   const deviceNotificationHub = new DeviceNotificationHub();
   const devicePresence = new DevicePresence();
@@ -1961,7 +1964,9 @@ export async function startTenantRuntime(
           },
         },
         registry: toolActions,
-        ledger: repository.actionLedger(),
+        ledger: announcingHolds(repository.actionLedger(), (threadId) =>
+          actionHoldHub.held(threadId),
+        ),
         hold: { seconds: ownerActionHoldSeconds(repository, configuration) },
         clock,
         ids,
@@ -3900,6 +3905,7 @@ export async function startTenantRuntime(
       });
       http = await createProductionHttpComposition({
         actionControl,
+        actionHolds: actionHoldHub,
         actionTryUndo,
         ...(capabilityReactivation ? { capabilityReactivation } : {}),
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),

@@ -152,3 +152,10 @@
 "chat.memory.view" = "View";
 "process.file.writing" = "Writing";
 "process.file.open" = "Opens what is written so far";
+"held.bar" = "Sending %2$d in %1$ds";
+"held.withdraw" = "Take back";
+"held.collapse" = "Hide";
+"held.withdrawAll" = "Take back all, send none";
+"held.withdrawSome" = "Take back %d, send the rest";
+"held.nonePicked" = "Nothing picked";
+"held.failed" = "Couldn't take it back; it may already be sent";

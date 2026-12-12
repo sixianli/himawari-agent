@@ -26,6 +26,14 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
             self.en = en
             self.ja = ja
         }
+
+        public func text(for languages: [String]) -> String {
+            switch languages.first?.prefix(2) {
+            case "ja": ja
+            case "en": en
+            default: zh
+            }
+        }
     }
 
     public let entryId: String
@@ -107,6 +115,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
     }
 
     public var at: Date { settledAt ?? createdAt }
+    public var shownTitle: String { title ?? detail.text(for: Locale.preferredLanguages) }
     public var canUndo: Bool { undo == .available }
     public var canTry: Bool { undo == .attempt }
     public var canWithdraw: Bool { undo == .withdrawable }
@@ -176,4 +185,9 @@ public enum DoneActionList {
     public static func undoableCount(_ entries: [DoneAction]) -> Int {
         entries.filter(\.counts).count
     }
+}
+
+public protocol HeldActionsSource: Sendable {
+    func held(threadId: String) async throws -> [DoneAction]
+    func withdraw(_ entryIds: [String]) async throws
 }

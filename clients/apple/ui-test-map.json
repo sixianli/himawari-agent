@@ -287,6 +287,14 @@
       ]
     },
     {
+      "feature": "对话底部发出前的倒计时和撤回",
+      "scenes": ["next-16-chat-held"],
+      "checks": "三封在等的信在输入框上面显示“N 秒后发出 3 件”；点撤回能挑哪几封，默认全选，撤回一封后剩两封；没有在等的对话不显示（倒计时走完自动消失要连真实服务器，还没测）",
+      "tests": [
+        "HimawariUITests/ChatOptionsTests/testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap"
+      ]
+    },
+    {
       "feature": "做过的事：清单、撤回、试着撤回、发出前等几秒",
       "scenes": [
         "next-16-done-actions",

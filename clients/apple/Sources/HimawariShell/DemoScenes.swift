@@ -34,6 +34,7 @@ enum DemoScene: String, CaseIterable {
     case memoryTidyUps = "next-13-memory-tidy-ups"
     case memoryBatch = "next-13-memory-batch"
     case chatMemoryNotice = "next-13-chat-memory-notice"
+    case chatHeld = "next-16-chat-held"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -213,6 +214,8 @@ struct DemoSceneView: View {
         case .chatMemoryNotice:
             chat(DemoChatFixtures.memoryNoticed())
                 .environment(\.chatOpensMemoryBatch, { _ in })
+        case .chatHeld:
+            chat(DemoChatFixtures.held())
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:

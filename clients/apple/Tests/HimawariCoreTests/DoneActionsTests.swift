@@ -43,4 +43,19 @@ import Testing
         #expect(groups.map(\.day) == [.today, .yesterday])
         #expect(groups[0].entries.map(\.entryId) == ["a-mail", "a-cal", "a-issue"])
     }
+
+    @Test func theStreamSaysWhichThreadHasSomethingWaiting() {
+        let held = DeviceEventDecoder.decode(ServerSentEvent(event: "actions.held", data: #"{"threadId":"t-3"}"#, id: nil))
+        #expect(held == .actionsHeld(threadId: "t-3"))
+        #expect(DeviceEventDecoder.decode(ServerSentEvent(event: "actions.held", data: "{}", id: nil)) == nil)
+    }
+
+    @Test func titlesFallBackToTheDetailInTheOwnersLanguage() throws {
+        let snapshot = try DoneActionsSnapshot.decode(Data(Self.snapshot.utf8))
+        #expect(snapshot.entries[1].title == nil)
+        #expect(snapshot.entries[1].detail.text(for: ["en-US"]) == "Use a connected app")
+        #expect(snapshot.entries[1].detail.text(for: ["ja-JP"]) == "連携したアプリを使う")
+        #expect(snapshot.entries[1].detail.text(for: ["zh-Hans-CN"]) == "用连接的应用做事")
+        #expect(snapshot.entries[0].shownTitle == "在日历加了“和山田吃饭”")
+    }
 }

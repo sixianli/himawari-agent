@@ -332,3 +332,21 @@ export class ProductionActionControl {
     return { resultRef: `${ACTION_HOLD_SETTING_KEY}:${seconds}`, replayed: false };
   }
 }
+
+export function announcingHolds(
+  ledger: ActionLedgerStorePort,
+  held: (threadId: string) => void,
+): ActionLedgerStorePort {
+  const announce = (entry: ActionLedgerEntry | undefined) => {
+    if (entry?.state === "started" && entry.holdUntil !== null) held(entry.threadId);
+    return entry;
+  };
+  return {
+    record: async (input) => announce(await ledger.record(input)) as ActionLedgerEntry,
+    start: async (input) => announce(await ledger.start(input)),
+    withdraw: (input) => ledger.withdraw(input),
+    settle: (input) => ledger.settle(input),
+    get: (input) => ledger.get(input),
+    list: (input) => ledger.list(input),
+  };
+}

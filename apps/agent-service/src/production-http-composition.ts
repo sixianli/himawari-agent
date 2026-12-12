@@ -62,6 +62,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import {
   CloudflareAccessJwtVerifier as AccessJwtVerifier,
+  type ActionHoldHub,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
   assertProductionSecretSource,
@@ -327,6 +328,7 @@ export interface ProductionHttpCompositionOptions {
     readonly hub: DeviceActionHub;
   };
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
+  readonly actionHolds?: ActionHoldHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
   readonly deviceNotifications?: {
@@ -2081,6 +2083,7 @@ export async function createProductionHttpComposition(
             },
           }
         : {}),
+      ...(options.actionHolds ? { holds: options.actionHolds } : {}),
       ...(options.deviceActions
         ? {
             actions: {
