@@ -124,6 +124,11 @@ import type { ContextExternalContent } from "./context-external-content.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
 import {
+  PRODUCTION_ACTION_OPERATIONS,
+  type ProductionActionControl,
+  type ProductionActionTryUndo,
+} from "./production-action-control.js";
+import {
   PRODUCTION_APP_REPORT_OPERATIONS,
   ProductionAppReportControl,
 } from "./production-app-report-control.js";
@@ -321,6 +326,8 @@ export interface ProductionHttpCompositionOptions {
     readonly service: DeviceActionService;
     readonly hub: DeviceActionHub;
   };
+  readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
+  readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
@@ -884,6 +891,7 @@ function routeOptions(
   searchAvailable: boolean,
   capabilityReactivationAvailable: boolean,
   timersAvailable: boolean,
+  actionsAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
   const operatorInstance = configuration.runPolicy?.operator === true;
@@ -934,6 +942,7 @@ function routeOptions(
         ...(mcpConnectionsAvailable ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
         ...PRODUCTION_PERCEPTION_OPERATIONS,
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
+        ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
       deploymentId: configuration.deploymentId,
@@ -1437,6 +1446,10 @@ export async function createProductionHttpComposition(
     approvalAnswers.registerSource(inbox.inbox.sources);
     approvalAnswers.attach(inbox.inbox);
   }
+  if (mainThreadInbox && options.actionTryUndo) {
+    options.actionTryUndo.registerSource(inbox.inbox.sources);
+    options.actionTryUndo.attach(inbox.inbox);
+  }
   const memoryInbox = mainThreadInbox
     ? new ProductionMemoryInbox({
         ownerId,
@@ -1867,6 +1880,7 @@ export async function createProductionHttpComposition(
       deviceConfiguration: () => deviceConfiguration,
       clock: { now: clock },
     }),
+    ...(options.actionControl ? { actionControl: options.actionControl } : {}),
     ...(options.inbox?.mainThread?.subthreads
       ? {
           timerControl: new ProductionTimerControl({
@@ -2023,6 +2037,7 @@ export async function createProductionHttpComposition(
       Boolean(searchControl),
       options.capabilityReactivation !== undefined,
       Boolean(options.inbox?.mainThread?.subthreads),
+      Boolean(options.actionControl),
     ),
     gatewayV2,
     threadSearch,

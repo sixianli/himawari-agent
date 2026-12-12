@@ -33,6 +33,7 @@ const RELEASE_ACCEPTANCE_SCENARIOS = [
   "accept-unrelated-no-memory",
   "accept-model-switch",
   "accept-reminders-page",
+  "accept-actions-page",
   "accept-files-page",
   "accept-slow-memory-search",
   "accept-file-writing-progress",
@@ -501,6 +502,15 @@ productDescribe(
       await scenario("accept-reminders-page", async () => {
         const timers = await device.read<{ timers?: unknown }>("v2", "timers.read");
         expect(Array.isArray(timers.timers)).toBe(true);
+      });
+      await scenario("accept-actions-page", async () => {
+        const actions = await device.read<{ entries?: unknown; holdChoices?: unknown }>(
+          "v2",
+          "actions.read",
+          { threadId: null, before: null },
+        );
+        expect(Array.isArray(actions.entries)).toBe(true);
+        expect(actions.holdChoices).toContain(0);
       });
       await scenario("accept-slow-memory-search", async () => {
         const embeddingsBefore = installation.modelRequests.filter(

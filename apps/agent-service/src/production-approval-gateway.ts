@@ -24,6 +24,10 @@ type ProductAuthorityFence = ThreadCreateInput["authority"];
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { OwnerAllowances } from "./owner-allowances.js";
 import {
+  PRODUCTION_ACTION_OPERATIONS,
+  type ProductionActionControl,
+} from "./production-action-control.js";
+import {
   PRODUCTION_APP_REPORT_OPERATIONS,
   type ProductionAppReportControl,
 } from "./production-app-report-control.js";
@@ -155,6 +159,7 @@ export function createProductionApprovalGateway(options: {
   readonly mcpConnectionsControl?: ProductionMcpConnectionsControl;
   readonly perceptionControl?: Pick<ProductionPerceptionControl, "query" | "execute">;
   readonly timerControl?: Pick<ProductionTimerControl, "query" | "execute">;
+  readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly spokenControl?: Pick<ProductionSpokenDecisions, "query" | "execute">;
   readonly onApprovalResolved?: (approval: ApprovalRequest) => Promise<void>;
   readonly approvalOrigin?: (threadId: string) => Promise<ApprovalDisplayOrigin | null>;
@@ -237,7 +242,10 @@ export function createProductionApprovalGateway(options: {
                                               : query.type.startsWith("timers.") &&
                                                   options.timerControl
                                                 ? options.timerControl.query(query)
-                                                : searchAuthorization.query(query),
+                                                : query.type.startsWith("actions.") &&
+                                                    options.actionControl
+                                                  ? options.actionControl.query(query)
+                                                  : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -378,6 +386,8 @@ export function createProductionApprovalGateway(options: {
           return options.spokenControl.execute(command);
         if (command.type.startsWith("timers.") && options.timerControl)
           return options.timerControl.execute(command);
+        if (command.type.startsWith("actions.") && options.actionControl)
+          return options.actionControl.execute(command);
         if (command.type.startsWith("app.") && options.appReportControl)
           return options.appReportControl.execute(command);
         return searchAuthorization.set(command, options.executionAuthority());
@@ -427,6 +437,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.mcpConnectionsControl ? PRODUCTION_MCP_CONNECTION_OPERATIONS : []),
       ...(options.perceptionControl ? PRODUCTION_PERCEPTION_OPERATIONS : []),
       ...(options.timerControl ? PRODUCTION_TIMER_OPERATIONS : []),
+      ...(options.actionControl ? PRODUCTION_ACTION_OPERATIONS : []),
       ...(options.spokenControl ? PRODUCTION_SPOKEN_DECISION_OPERATIONS : []),
     ],
     reads,

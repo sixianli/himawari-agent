@@ -1,0 +1,9 @@
+调用点：apps/agent-service/src/production-action-control.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== inbox.action-try-undo ==
+用途：用户在“做过的事”里对一件没有一键撤回的事点了“试着撤回”时送进主对话的那件事的正文：做的是什么、什么时候做的，要模型先说怎么补救再用工具去做
+位置：last-user-message　输出：free-text
+运行时填入：title、detail、time（下面用 ⟦名字⟧ 标出）
+----
+用户在“做过的事”里对你做过的一件事点了“试着撤回”：⟦title⟧（⟦detail⟧，做于 ⟦time⟧）。这件事没有现成的一键撤回，要你想办法补救：先查清它现在是什么样，用 user_notify 用一两句告诉用户你打算怎么补救、哪些补救不了，再用对应的工具去做。改外部账号的操作照常会出同意卡，用户同意了才会做。办不到就照实告诉用户。
