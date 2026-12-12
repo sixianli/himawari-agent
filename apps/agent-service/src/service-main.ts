@@ -32,6 +32,7 @@ import {
   type ProductConfiguration,
   prereviewPromptId,
   RemoteExecutionBackend,
+  LegacyRunStorageConversion,
   RuleReviewService,
   RunLogRetentionService,
   type RuntimeRequest,
@@ -299,6 +300,7 @@ export const AGENT_SERVICE_ERROR_CODES = Object.freeze({
 const AUTHORITY_LEASE_DURATION_MS = 30_000;
 const REQUEST_TEXT_SWEEP_INTERVAL_MS = 3_600_000;
 const RUN_LOG_SWEEP_INTERVAL_MS = 86_400_000;
+const FREE_PAGES_PER_RECLAIM = 2_048;
 const MACHINE_SAMPLE_INTERVAL_MS = 60_000;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
@@ -3542,6 +3544,21 @@ export async function startTenantRuntime(
           }),
       });
       void modelRoute.refresh();
+      const converted = await new LegacyRunStorageConversion({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        legacy: activeRepository.legacyRunStorage(),
+        artifacts,
+        payloads,
+        protector: turnProtector,
+        ids,
+      }).convert();
+      if (Object.values(converted).some((count) => count > 0))
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "legacy-run-storage.converted",
+          ...converted,
+        });
       const runLogs = new RunLogRetentionService({
         port: activeRepository.runLogRetention(),
         clock: productionClock(),
@@ -3549,24 +3566,41 @@ export async function startTenantRuntime(
         agentId: configuration.agentId,
         authority: () => activeAuthority.authorityFence(),
       });
+      let legacyPurged = false;
       const sweepRunLogs = () =>
-        void runLogs
-          .sweep()
-          .then((swept) => {
-            if (swept.runs === 0) return;
-            writeServiceDiagnostic(errorOutput, {
-              component: "agent-service",
-              event: "run-log-retention.swept",
-              ...swept,
-            });
-          })
-          .catch((error: unknown) =>
-            writeServiceDiagnostic(errorOutput, {
-              component: "agent-service",
-              event: "run-log-retention.sweep_failed",
-              code: stableErrorCode(error),
-            }),
-          );
+        void (async () => {
+          if (!legacyPurged) {
+            const purged = await runLogs.purgeLegacy();
+            legacyPurged = true;
+            if (purged.artifacts > 0)
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "run-log-retention.legacy_purged",
+                ...purged,
+              });
+          }
+          const swept = await runLogs.sweep();
+          let reclaimedPages = 0;
+          for (;;) {
+            const reclaim = await activeRepository.reclaimFreePages(FREE_PAGES_PER_RECLAIM);
+            reclaimedPages += reclaim.reclaimed;
+            if (reclaim.remaining === 0 || reclaim.reclaimed === 0) break;
+            await new Promise((resolve) => setImmediate(resolve));
+          }
+          if (swept.runs === 0 && reclaimedPages === 0) return;
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "run-log-retention.swept",
+            ...swept,
+            reclaimedPages,
+          });
+        })().catch((error: unknown) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "run-log-retention.sweep_failed",
+            code: stableErrorCode(error),
+          }),
+        );
       sweepRunLogs();
       const runLogSweepTimer = setInterval(sweepRunLogs, RUN_LOG_SWEEP_INTERVAL_MS);
       runLogSweepTimer.unref();

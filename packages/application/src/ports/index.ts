@@ -34,6 +34,7 @@ export * from "./improvement.js";
 export * from "./inbox.js";
 export * from "./intelligence.js";
 export * from "./ledger-observation.js";
+export * from "./legacy-run-storage.js";
 export * from "./mcp-connections.js";
 export * from "./mcp-memory-sync.js";
 export * from "./mcp-oauth.js";

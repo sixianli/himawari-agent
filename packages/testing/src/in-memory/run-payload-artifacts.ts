@@ -3,6 +3,7 @@ import type {
   ConversationHead,
   ConversationList,
   ConversationListItem,
+  DataClassification,
   PayloadStorePort,
   RunPayloadArtifact,
   RunPayloadArtifactCommitInput,
@@ -34,7 +35,14 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
       readonly items: ConversationAppendInput["items"][number][];
     }
   >();
-  private readonly heads = new Map<string, { baseRunId?: RunId; covered: Set<RunId> }>();
+  private readonly heads = new Map<
+    string,
+    {
+      baseRunId?: RunId;
+      covered: Set<RunId>;
+      current?: { segmentId: string; length: number; dataClassification: DataClassification };
+    }
+  >();
 
   constructor(
     ownerId: OwnerId,
@@ -160,6 +168,11 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
       covered: new Set<RunId>(),
     };
     for (const covered of input.coveredRunIds) head.covered.add(covered);
+    head.current = {
+      segmentId: input.segmentId,
+      length: input.length,
+      dataClassification: input.dataClassification,
+    };
     this.heads.set(input.runId, head);
     return Object.freeze({
       runId: input.runId,
@@ -167,6 +180,11 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
       length: input.length,
       dataClassification: input.dataClassification,
     });
+  }
+
+  async conversationHead(runId: RunId): Promise<ConversationHead | undefined> {
+    const current = this.heads.get(runId)?.current;
+    return current ? Object.freeze({ runId, ...current }) : undefined;
   }
 
   async readConversation(head: ConversationHead): Promise<ConversationList> {

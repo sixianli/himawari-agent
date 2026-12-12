@@ -107,6 +107,7 @@ import { SqliteMemoryOperations, type SqliteVectorEngine } from "./sqlite-memory
 import { SqliteMemoryReminderOperations } from "./sqlite-memory-reminder-operations.ts";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
+import { SqliteLegacyRunStorageOperations } from "./sqlite-legacy-run-storage-operations.ts";
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
@@ -445,6 +446,7 @@ export class SqliteDurableOperations {
   private readonly runObservations: SqliteRunObservationOperations;
   private readonly modelRequestTexts: SqliteModelRequestTextOperations;
   private readonly runLogRetention: SqliteRunLogRetentionOperations;
+  private readonly legacyRunStorage: SqliteLegacyRunStorageOperations;
   private readonly realEval: SqliteRealEvalOperations;
   private readonly webPush: SqliteWebPushOperations;
   private readonly pairedDevices: SqlitePairedDeviceOperations;
@@ -592,6 +594,7 @@ export class SqliteDurableOperations {
       fail,
       (ownerId, agentId, authority) => this.assertBackgroundFence(ownerId, agentId, authority),
     );
+    this.legacyRunStorage = new SqliteLegacyRunStorageOperations(database, fail);
     this.realEval = new SqliteRealEvalOperations(database, fail, assertDiskHeadroom);
     this.webPush = new SqliteWebPushOperations(database, fail, assertDiskHeadroom);
     this.pairedDevices = new SqlitePairedDeviceOperations(database, fail, assertDiskHeadroom);
@@ -800,6 +803,8 @@ export class SqliteDurableOperations {
       return this.modelRequestTexts.execute(operation, payload);
     if (operation.startsWith("runLogRetention."))
       return this.runLogRetention.execute(operation, payload);
+    if (operation.startsWith("legacyRunStorage."))
+      return this.legacyRunStorage.execute(operation, payload);
     if (operation.startsWith("realEval.")) return this.realEval.execute(operation, payload);
     if (operation.startsWith("webPush.")) return this.webPush.execute(operation, payload);
     if (operation.startsWith("applePush.")) return this.applePush.execute(operation, payload);

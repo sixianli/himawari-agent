@@ -23,6 +23,7 @@ import type {
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LedgerObservationPort,
+  LegacyRunStoragePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
@@ -387,6 +388,20 @@ export class SqliteDurableAdapters {
           purpose: "runtime_history",
           operationKey: "conversation",
           head,
+          authority: {
+            product: authority.product,
+            leaseId: authority.lease.leaseId,
+            leaseFencingToken: authority.lease.fencingToken,
+          },
+          now: now(),
+        }),
+      conversationHead: (runId) =>
+        this.context.read("runPayloadArtifact.conversationHead", {
+          ownerId,
+          agentId,
+          runId,
+          purpose: "runtime_history",
+          operationKey: "conversation",
           authority: {
             product: authority.product,
             leaseId: authority.lease.leaseId,
@@ -1405,9 +1420,20 @@ export class SqliteDurableAdapters {
     });
   }
 
+  legacyRunStorage(): LegacyRunStoragePort {
+    return Object.freeze<LegacyRunStoragePort>({
+      unrecordedSnapshots: (input) =>
+        this.context.read("legacyRunStorage.unrecordedSnapshots", input),
+      openContinuations: (input) => this.context.read("legacyRunStorage.openContinuations", input),
+      legacyForkPins: (input) => this.context.read("legacyRunStorage.legacyForkPins", input),
+      repointForkPin: (input) => this.context.write("legacyRunStorage.repointForkPin", input),
+    });
+  }
+
   runLogRetention(): RunLogRetentionPort {
     return Object.freeze<RunLogRetentionPort>({
       expire: (input) => this.context.write("runLogRetention.expire", input),
+      purgeLegacy: (input) => this.context.write("runLogRetention.purgeLegacy", input),
     });
   }
 

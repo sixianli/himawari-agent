@@ -1,7 +1,10 @@
 import type {
   ExpireRunLogsInput,
   ExpireRunLogsResult,
+  PurgeLegacyRunArtifactsInput,
+  PurgeLegacyRunArtifactsResult,
   RunLogArtifactRule,
+  RunLogPurgeRule,
 } from "@himawari-agent/application";
 import type { ProductAuthorityFence } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -46,11 +49,30 @@ function validRules(value: unknown): value is readonly RunLogArtifactRule[] {
   );
 }
 
-function ruleFor(
-  rules: readonly RunLogArtifactRule[],
+const PURGE_WHEN = new Set(["always", "run-ended", "conversation-recorded"]);
+const ENDED = new Set(["completed", "failed", "cancelled"]);
+
+function validPurgeRules(value: unknown): value is readonly RunLogPurgeRule[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= MAXIMUM_RULES &&
+    value.every(
+      (rule: RunLogPurgeRule) =>
+        rule !== null &&
+        typeof rule === "object" &&
+        PURPOSES.has(rule.purpose) &&
+        filled(rule.prefix) &&
+        PURGE_WHEN.has(rule.when),
+    )
+  );
+}
+
+function ruleFor<Rule extends { readonly purpose: string; readonly prefix: string }>(
+  rules: readonly Rule[],
   artifact: ArtifactRow,
-): RunLogArtifactRule | undefined {
-  let found: RunLogArtifactRule | undefined;
+): Rule | undefined {
+  let found: Rule | undefined;
   for (const rule of rules) {
     if (rule.purpose !== artifact.purpose || !artifact.operationKey.startsWith(rule.prefix))
       continue;
@@ -85,6 +107,8 @@ export class SqliteRunLogRetentionOperations {
 
   execute(operation: string, payload: unknown): unknown {
     if (operation === "runLogRetention.expire") return this.expire(payload as ExpireRunLogsInput);
+    if (operation === "runLogRetention.purgeLegacy")
+      return this.purgeLegacy(payload as PurgeLegacyRunArtifactsInput);
     return this.fail("PORT_INVALID_OPERATION", `Unknown run log retention operation ${operation}`);
   }
 
@@ -200,26 +224,116 @@ export class SqliteRunLogRetentionOperations {
         "INSERT INTO run_log_expiries (owner_id, agent_id, run_id, expired_at) VALUES (?, ?, ?, ?)",
       )
       .run(...scope, input.expiredAt);
+    const removed = this.removePayloads(input.ownerId, input.agentId, payloadRefs);
+    return {
+      traceEvents,
+      artifacts: removedArtifacts,
+      payloads: removed.payloads,
+      payloadsStillReferenced: removed.payloadsStillReferenced,
+      unregisteredArtifacts,
+    };
+  }
+
+  private purgeLegacy(input: PurgeLegacyRunArtifactsInput): PurgeLegacyRunArtifactsResult {
+    if (
+      !filled(input?.ownerId) ||
+      !filled(input.agentId) ||
+      !(input.afterRunId === null || filled(input.afterRunId)) ||
+      !Number.isSafeInteger(input.runLimit) ||
+      input.runLimit < 1 ||
+      input.runLimit > MAXIMUM_RUNS ||
+      !validPurgeRules(input.rules)
+    )
+      this.fail("PORT_INVALID_OPERATION", "Legacy run artifact purge input is invalid");
+    return this.database.transaction(() => {
+      this.assertFence(input.ownerId, input.agentId, input.authority);
+      const matches = input.rules
+        .map(() => "(a.purpose = ? AND substr(a.operation_key, 1, ?) = ?)")
+        .join(" OR ");
+      const runs = this.database
+        .prepare(
+          `SELECT r.id, r.status,
+            EXISTS (
+              SELECT 1 FROM conversation_heads h
+              WHERE h.owner_id = r.owner_id AND h.agent_id = r.agent_id AND h.run_id = r.id
+            ) AS recorded
+          FROM runs r WHERE r.owner_id = ? AND r.agent_id = ? AND r.id > ?
+            AND EXISTS (
+              SELECT 1 FROM run_payload_artifacts a
+              WHERE a.owner_id = r.owner_id AND a.agent_id = r.agent_id AND a.run_id = r.id
+                AND (${matches})
+            )
+          ORDER BY r.id LIMIT ?`,
+        )
+        .all(
+          input.ownerId,
+          input.agentId,
+          input.afterRunId ?? "",
+          ...input.rules.flatMap((rule) => [rule.purpose, rule.prefix.length, rule.prefix]),
+          input.runLimit,
+        ) as {
+        id: string;
+        status: string;
+        recorded: number;
+      }[];
+      const removeArtifact = this.database.prepare(
+        `DELETE FROM run_payload_artifacts
+        WHERE owner_id = ? AND agent_id = ? AND run_id = ? AND purpose = ? AND operation_key = ?`,
+      );
+      const listArtifacts = this.database.prepare(
+        `SELECT purpose, operation_key AS operationKey, payload_ref AS payloadRef
+        FROM run_payload_artifacts WHERE owner_id = ? AND agent_id = ? AND run_id = ?`,
+      );
+      let artifacts = 0;
+      const payloadRefs = new Set<string>();
+      for (const run of runs) {
+        for (const artifact of listArtifacts.all(
+          input.ownerId,
+          input.agentId,
+          run.id,
+        ) as ArtifactRow[]) {
+          const rule = ruleFor(input.rules, artifact);
+          if (
+            rule === undefined ||
+            (rule.when === "run-ended" && !ENDED.has(run.status)) ||
+            (rule.when === "conversation-recorded" && run.recorded !== 1)
+          )
+            continue;
+          artifacts += removeArtifact.run(
+            input.ownerId,
+            input.agentId,
+            run.id,
+            artifact.purpose,
+            artifact.operationKey,
+          ).changes;
+          payloadRefs.add(artifact.payloadRef);
+        }
+      }
+      const removed = this.removePayloads(input.ownerId, input.agentId, payloadRefs);
+      return {
+        runs: runs.length,
+        artifacts,
+        ...removed,
+        nextRunId: runs.length === input.runLimit ? (runs.at(-1)?.id ?? null) : null,
+      };
+    })();
+  }
+
+  private removePayloads(ownerId: string, agentId: string, refs: ReadonlySet<string>) {
     const removePayload = this.database.prepare(
       `DELETE FROM payloads
       WHERE ref = ? AND owner_id = ? AND agent_id = ? AND storage_kind = 'sqlite_blob'`,
     );
     let payloads = 0;
     let payloadsStillReferenced = 0;
-    for (const ref of payloadRefs) {
+    for (const ref of refs) {
       try {
-        payloads += removePayload.run(ref, input.ownerId, input.agentId).changes;
+        payloads += removePayload.run(ref, ownerId, agentId).changes;
       } catch (error) {
         if (!foreignKeyRefusal(error)) throw error;
         payloadsStillReferenced += 1;
       }
     }
-    return {
-      traceEvents,
-      artifacts: removedArtifacts,
-      payloads,
-      payloadsStillReferenced,
-      unregisteredArtifacts,
-    };
+    return { payloads, payloadsStillReferenced };
   }
 }

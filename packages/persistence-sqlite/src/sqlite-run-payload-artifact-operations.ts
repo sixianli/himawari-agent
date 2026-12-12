@@ -310,6 +310,7 @@ export class SqliteRunPayloadArtifactOperations {
       }
       return this.appendConversation(parsed, append);
     }
+    if (operation === "runPayloadArtifact.conversationHead") return this.conversationHead(parsed);
     if (operation === "runPayloadArtifact.readConversation") {
       let head: ConversationHead;
       try {
@@ -481,6 +482,20 @@ export class SqliteRunPayloadArtifactOperations {
         });
       })
       .immediate();
+  }
+
+  private conversationHead(input: OperationInput): ConversationHead | undefined {
+    this.assertAuthority(input);
+    this.assertRun(input, false);
+    return (
+      (this.database
+        .prepare(
+          `SELECT run_id AS runId, segment_id AS segmentId, length, classification AS dataClassification
+          FROM conversation_heads WHERE owner_id = ? AND agent_id = ? AND run_id = ?`,
+        )
+        .get(input.ownerId, input.agentId, input.runId) as ConversationHead | undefined) ??
+      undefined
+    );
   }
 
   private readConversation(input: OperationInput, head: ConversationHead): ConversationList {

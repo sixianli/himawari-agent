@@ -378,7 +378,7 @@ describe.each(["worker", "direct"] as const)(
           const committed = await artifacts.commit({
             runId: RUN_ID,
             purpose: "worker_result",
-            operationKey: "compressed-output",
+            operationKey: "compressed-output" as RunArtifactKey,
             payload,
           });
           const stored = await resource.repository

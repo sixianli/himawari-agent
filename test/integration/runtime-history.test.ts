@@ -1,4 +1,3 @@
-import type { RunArtifactKey } from "@himawari-agent/application";
 import { RuntimeHistoryService } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId } from "@himawari-agent/domain";
 import {
@@ -240,68 +239,5 @@ describe("protected runtime history", () => {
     expect(f.written.payloads - payloads).toBe(1);
     expect((await f.service.load(after, "private")).messages).toEqual(compacted);
     expect((await f.service.load(before, "private")).messages).toEqual(messages);
-  });
-
-  it("reads a history saved as an old whole snapshot and continues it without rewriting old messages", async () => {
-    const f = fixture();
-    const runId = createRunId("history-legacy");
-    const entries = [];
-    for (const message of messages) {
-      const payload = await f.dependencies.protector.protect({
-        ownerId,
-        agentId,
-        ref: `legacy-message-${entries.length}`,
-        dataClassification: "private",
-        contentType: "application/json",
-        plaintext: new TextEncoder().encode(JSON.stringify(message)),
-        createdAt: "2026-09-11T00:00:00.000Z",
-      });
-      const operationKey = `message:private:${payload.contentDigest}` as RunArtifactKey;
-      await f.adapters.runPayloadArtifacts.commit({
-        runId,
-        purpose: "runtime_history",
-        operationKey,
-        payload,
-      });
-      entries.push({ runId, operationKey, payloadRef: payload.ref, dataClassification: "private" });
-    }
-    const manifest = await f.dependencies.protector.protect({
-      ownerId,
-      agentId,
-      ref: "legacy-snapshot",
-      dataClassification: "private",
-      contentType: "application/json",
-      plaintext: new TextEncoder().encode(
-        JSON.stringify({ version: "pi-history.v1", entries, coveredRunIds: [runId] }),
-      ),
-      createdAt: "2026-09-11T00:00:00.000Z",
-    });
-    await f.adapters.runPayloadArtifacts.commit({
-      runId,
-      purpose: "runtime_history",
-      operationKey: "snapshot:legacy-snapshot" as RunArtifactKey,
-      payload: manifest,
-    });
-    const legacy = {
-      runId,
-      operationKey: "snapshot:legacy-snapshot",
-      payloadRef: manifest.ref,
-      dataClassification: "private" as const,
-    };
-    const loaded = await f.service.load(legacy, "private");
-    expect(loaded.messages).toEqual(messages);
-    const before = f.written.payloads;
-    const next = [...loaded.messages, { role: "user", content: "继续", timestamp: 7 }];
-    const head = await f.service.save({
-      runId: createRunId("history-after-legacy"),
-      dataClassification: "private",
-      messages: next,
-      coveredRunIds: loaded.coveredRunIds,
-      base: legacy,
-    });
-    expect(f.written.payloads - before).toBe(1);
-    expect(
-      (await new RuntimeHistoryService(f.dependencies).load(head, "private")).messages,
-    ).toEqual(next);
   });
 });

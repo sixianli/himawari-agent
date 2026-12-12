@@ -301,6 +301,7 @@ export function runtimeToolFixture(wallTime = 1000) {
       readConversation: async () => {
         throw new Error("RUNTIME_TOOLS_FIXTURE_KEEPS_NO_CONVERSATION");
       },
+      conversationHead: async () => undefined,
     },
     payloads: { get: async (ref) => payloads.get(ref) },
     protector: {

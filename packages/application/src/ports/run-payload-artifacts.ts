@@ -84,4 +84,5 @@ export interface RunPayloadArtifactPort {
   commit(input: RunPayloadArtifactCommitInput): Promise<RunPayloadArtifactCommitResult>;
   appendConversation(input: ConversationAppendInput): Promise<ConversationHead>;
   readConversation(head: ConversationHead): Promise<ConversationList>;
+  conversationHead(runId: RunId): Promise<ConversationHead | undefined>;
 }

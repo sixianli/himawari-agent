@@ -8,6 +8,8 @@ export interface RunArtifactKindEntry {
   readonly retention: RunArtifactRetention;
   readonly reader: string;
   readonly keptWhileUndoable?: true;
+  readonly onlyWhileRunning?: true;
+  readonly legacyRemovable?: "now" | "after-conversation-recorded";
 }
 
 export const RUN_LOG_RETENTION_DAYS = Object.freeze({ normal: 14, problem: 90 });
@@ -33,6 +35,7 @@ export const RUN_ARTIFACT_KINDS = {
     purpose: "trace",
     prefix: "runtime:",
     retention: "legacy",
+    legacyRemovable: "now",
     reader: "旧的逐条副本和整份请求，只有 runLogTool 的旧形状还读；一次性清理时删",
   },
   "runtime-continuation": {
@@ -40,6 +43,7 @@ export const RUN_ARTIFACT_KINDS = {
     prefix: "runtime-continuation:",
     retention: "run_log",
     reader: "等工具时挂起的轮次续跑（runtime-continuation-service）",
+    onlyWhileRunning: true,
   },
   "runtime-tool-intent": {
     purpose: "trace",
@@ -269,6 +273,7 @@ export const RUN_ARTIFACT_KINDS = {
     purpose: "runtime_history",
     prefix: "snapshot:",
     retention: "legacy",
+    legacyRemovable: "after-conversation-recorded",
     reader: "旧的整份历史快照，一次性转换成对话记录后删",
   },
   "final-answer": {

@@ -29,6 +29,30 @@ export interface ExpireRunLogsResult {
   readonly more: boolean;
 }
 
+export interface RunLogPurgeRule {
+  readonly purpose: RunPayloadArtifactPurpose;
+  readonly prefix: string;
+  readonly when: "always" | "run-ended" | "conversation-recorded";
+}
+
+export interface PurgeLegacyRunArtifactsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly authority: ProductAuthorityFence;
+  readonly rules: readonly RunLogPurgeRule[];
+  readonly afterRunId: string | null;
+  readonly runLimit: number;
+}
+
+export interface PurgeLegacyRunArtifactsResult {
+  readonly runs: number;
+  readonly artifacts: number;
+  readonly payloads: number;
+  readonly payloadsStillReferenced: number;
+  readonly nextRunId: string | null;
+}
+
 export interface RunLogRetentionPort {
   expire(input: ExpireRunLogsInput): Promise<ExpireRunLogsResult>;
+  purgeLegacy(input: PurgeLegacyRunArtifactsInput): Promise<PurgeLegacyRunArtifactsResult>;
 }

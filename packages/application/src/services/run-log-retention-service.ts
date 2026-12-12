@@ -6,7 +6,9 @@ import {
 } from "../ports/run-artifact-registry.js";
 import type {
   ExpireRunLogsResult,
+  PurgeLegacyRunArtifactsResult,
   RunLogArtifactRule,
+  RunLogPurgeRule,
   RunLogRetentionPort,
 } from "../ports/run-log-retention.js";
 import type { ClockPort } from "../ports/system.js";
@@ -23,6 +25,22 @@ export function runLogArtifactRules(): readonly RunLogArtifactRule[] {
     expires: entry.retention === "run_log",
     keptWhileUndoable: entry.keptWhileUndoable === true,
   }));
+}
+
+export type LegacyPurgeTotals = Omit<PurgeLegacyRunArtifactsResult, "nextRunId">;
+
+export function legacyPurgeRules(): readonly RunLogPurgeRule[] {
+  return Object.values(RUN_ARTIFACT_KINDS).flatMap((entry: RunArtifactKindEntry) => {
+    const when =
+      entry.legacyRemovable === "now"
+        ? "always"
+        : entry.legacyRemovable === "after-conversation-recorded"
+          ? "conversation-recorded"
+          : entry.onlyWhileRunning
+            ? "run-ended"
+            : undefined;
+    return when ? [{ purpose: entry.purpose, prefix: entry.prefix, when }] : [];
+  });
 }
 
 export class RunLogRetentionService {
@@ -55,6 +73,29 @@ export class RunLogRetentionService {
       this.#running = undefined;
     });
     return this.#running;
+  }
+
+  async purgeLegacy(): Promise<LegacyPurgeTotals> {
+    const rules = legacyPurgeRules();
+    const totals = { runs: 0, artifacts: 0, payloads: 0, payloadsStillReferenced: 0 };
+    let afterRunId: string | null = null;
+    for (;;) {
+      const result: PurgeLegacyRunArtifactsResult = await this.#port.purgeLegacy({
+        ownerId: this.#ownerId,
+        agentId: this.#agentId,
+        authority: this.#authority(),
+        rules,
+        afterRunId,
+        runLimit: RUNS_PER_TRANSACTION,
+      });
+      totals.runs += result.runs;
+      totals.artifacts += result.artifacts;
+      totals.payloads += result.payloads;
+      totals.payloadsStillReferenced += result.payloadsStillReferenced;
+      if (result.nextRunId === null) return totals;
+      afterRunId = result.nextRunId;
+      await this.#pause();
+    }
   }
 
   async #sweep(): Promise<RunLogSweepTotals> {

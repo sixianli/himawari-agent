@@ -1,7 +1,7 @@
 import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "../ports/common.js";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
-import { runArtifactKey, storedRunArtifactKey } from "../ports/run-artifact-registry.js";
+import { runArtifactKey } from "../ports/run-artifact-registry.js";
 import type { ConversationHead, RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type {
   LegacyRuntimeHistoryReference,
@@ -190,9 +190,8 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
     if (!isRuntimeHistoryReference(reference)) throw new Error("RUNTIME_HISTORY_REFERENCE_INVALID");
     if (rank[reference.dataClassification] > rank[classification])
       throw new Error("RUNTIME_HISTORY_CLASSIFICATION_DENIED");
-    const loaded = isConversationHead(reference)
-      ? await this.loadConversation(reference, classification)
-      : await this.loadLegacy(reference, classification);
+    const head = isConversationHead(reference) ? reference : await this.recordedHead(reference);
+    const loaded = await this.loadConversation(head, classification);
     this.remember(referenceKey(reference), {
       entries: loaded.entries,
       covered: loaded.coveredRunIds,
@@ -244,39 +243,10 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
     return { messages, entries, coveredRunIds: list.coveredRunIds };
   }
 
-  private async loadLegacy(ref: LegacyRuntimeHistoryReference, classification: DataClassification) {
-    if (!ref.operationKey.startsWith("snapshot:"))
-      throw new Error("RUNTIME_HISTORY_REFERENCE_INVALID");
-    const manifest = (await this.readArtifact(ref, classification)) as {
-      version?: unknown;
-      entries?: unknown;
-      coveredRunIds?: unknown;
-    };
-    if (
-      !manifest ||
-      manifest.version !== "pi-history.v1" ||
-      !Array.isArray(manifest.entries) ||
-      !manifest.entries.every(isLegacyReference) ||
-      !Array.isArray(manifest.coveredRunIds) ||
-      !manifest.coveredRunIds.every((id) => typeof id === "string" && id.length > 0)
-    )
-      throw new Error("RUNTIME_HISTORY_SNAPSHOT_INVALID");
-    const messages: unknown[] = [];
-    const entries: Entry[] = [];
-    for (const item of manifest.entries as LegacyRuntimeHistoryReference[]) {
-      if (!item.operationKey.startsWith("message:"))
-        throw new Error("RUNTIME_HISTORY_MESSAGE_REFERENCE_INVALID");
-      const message = await this.readArtifact(item, classification);
-      messages.push(message);
-      entries.push({
-        serialized: JSON.stringify(message),
-        dataClassification: item.dataClassification,
-        messageRunId: item.runId,
-        operationKey: item.operationKey,
-        payloadRef: item.payloadRef,
-      });
-    }
-    return { messages, entries, coveredRunIds: manifest.coveredRunIds as RunId[] };
+  private async recordedHead(reference: LegacyRuntimeHistoryReference): Promise<ConversationHead> {
+    const head = await this.dependencies.artifacts.conversationHead(reference.runId);
+    if (!head) throw new Error("RUNTIME_HISTORY_BASE_UNAVAILABLE");
+    return head;
   }
 
   private remember(
@@ -323,28 +293,6 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       operationKey,
       payloadRef: receipt.ref,
     };
-  }
-
-  private async readArtifact(
-    ref: LegacyRuntimeHistoryReference,
-    classification: DataClassification,
-  ): Promise<unknown> {
-    if (rank[ref.dataClassification] > rank[classification])
-      throw new Error("RUNTIME_HISTORY_CLASSIFICATION_DENIED");
-    const artifact = await this.dependencies.artifacts.lookup({
-      runId: ref.runId,
-      purpose: "runtime_history",
-      operationKey: storedRunArtifactKey("runtime_history", ref.operationKey),
-    });
-    if (
-      !artifact ||
-      artifact.ownerId !== this.dependencies.ownerId ||
-      artifact.agentId !== this.dependencies.agentId ||
-      artifact.payloadRef !== ref.payloadRef ||
-      !sameClassification(artifact.dataClassification, ref.dataClassification)
-    )
-      throw new Error("RUNTIME_HISTORY_SCOPE_INVALID");
-    return this.readPayload(ref.payloadRef);
   }
 
   private async readPayload(payloadRef: PayloadRef): Promise<unknown> {
