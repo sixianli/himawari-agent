@@ -43,8 +43,8 @@ jobs:
           clients/apple/scripts/pause-simulator-push-daemon.sh "$udid"
       - name: experiment
         env:
-          TEST_RUNNER_HIMAWARI_AUDIT_ONLY: ${{ vars.A11Y_EXP_SCENES || '16-chat-states-11-preparing,next-2-chat-options,next-5-chat-copied' }}
-          TEST_RUNNER_HIMAWARI_A11Y_VARIANTS: base,nocache,noredraw,nocache+noredraw,syncinvalidate+noredraw
+          TEST_RUNNER_HIMAWARI_AUDIT_ONLY: ${{ vars.A11Y_EXP_SCENES || '16-chat-states-11-preparing,16-chat-states-3-sending,16-chat-states-9-result-unconfirmed,16-chat-states-10-failed,next-2-chat-options,next-5-chat-copied' }}
+          TEST_RUNNER_HIMAWARI_A11Y_VARIANTS: base,noscroll
         run: >-
           xctestrun="$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 1 -name 'Himawari_*.xctestrun' | head -1)";
           xcodebuild test-without-building
@@ -54,4 +54,4 @@ jobs:
           | tee exp.log | grep -E 'A11Y_EXP|error:|\*\* TEST' || true
       - name: app log
         if: ${{ always() }}
-        run: xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" log show --last 80m --style compact --predicate 'subsystem == "himawari.a11yexp"' | grep EXP | tail -4000
+        run: xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" log show --last 80m --style compact --predicate 'subsystem == "himawari.a11yexp"' | grep EXP | tail -40000

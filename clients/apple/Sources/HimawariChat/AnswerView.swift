@@ -202,6 +202,7 @@ final class AnswerView: UIView {
 
     func show(_ layout: AnswerLayout) {
         guard layout !== shown else { return }
+        A11yExp.log.notice("EXP answer scale=\(layout.style.bodyScale, privacy: .public) dark=\(layout.style.dark, privacy: .public) h=\(layout.size.height, privacy: .public)")
         shown = layout
         rebuild(layout)
         invalidateIntrinsicContentSize()
@@ -502,6 +503,12 @@ struct AnswerCanvas: UIViewRepresentable {
         view.copyCode = copyCode
         view.codeMenu = codeMenu
         view.ready = ready
+        if let shown = view.shown {
+            let style = AnswerStyle.make(width: shown.style.width, environment: context.environment, muted: muted)
+            if style != shown.style {
+                _ = view.layout(for: text, streaming: streaming, style: style)
+            }
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: AnswerView, context: Context) -> CGSize? {
