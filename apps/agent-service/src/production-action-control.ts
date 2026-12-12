@@ -180,7 +180,7 @@ export class ProductionActionControl {
         threadId: entry.threadId,
         threadTitle: titles.get(entry.threadId)?.slice(0, TITLE_LIMIT) || null,
         tool: entry.tool,
-        detail: entry.detail.zh,
+        detail: entry.detail,
         title: entry.title,
         preview: entry.preview,
         state: entryState(entry, now),

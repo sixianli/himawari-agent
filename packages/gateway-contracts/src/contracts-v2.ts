@@ -1027,7 +1027,11 @@ const actionEntrySchema = object({
   threadId: machineString,
   threadTitle: nullable(codePointString(200)),
   tool: machineString,
-  detail: codePointString(600),
+  detail: object({
+    zh: codePointString(600),
+    en: codePointString(600),
+    ja: codePointString(600),
+  }),
   title: nullable(codePointString(300)),
   preview: nullable(codePointString(2000, { allowLineBreaks: true })),
   state: enumeration(ACTION_ENTRY_STATES),

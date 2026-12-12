@@ -682,7 +682,7 @@ export const governanceMessages = [
         threadId: "thread-main",
         threadTitle: "搬家的事",
         tool: "memory_save",
-        detail: "记住一件事",
+        detail: { zh: "记住一件事", en: "Remember something", ja: "ひとつ覚える" },
         title: "记住了“12 月搬到东京”",
         preview: null,
         state: "done",

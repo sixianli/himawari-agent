@@ -91,6 +91,49 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(single.label.contains("第"), "a one-version file shows a version number: \(single.label)")
     }
 
+    func testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt() throws {
+        let app = DemoApp.launch("next-16-done-actions")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the done-actions page has no list")
+        let calendar = page.buttons["done-action-action-calendar"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 5), "the calendar event has no row")
+        XCTAssertTrue(calendar.label.contains("可以撤回"), "the calendar row does not say it can be undone: \(calendar.label)")
+        let mail = page.buttons["done-action-action-mail"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(mail, in: app, swipes: 6), "the sent mail has no row")
+        XCTAssertTrue(mail.label.contains("撤不回"), "the sent mail row does not say it can't be undone: \(mail.label)")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["发出前等几秒"], in: app, swipes: 6), "the page has no wait-before-sending row at the bottom")
+        XCTAssertTrue(app.segmentedControls["done-actions-hold"].buttons["10 秒"].isSelected, "the wait does not show the current 10 seconds")
+
+        let undo = DemoApp.launch("next-16-done-action-undo")
+        let button = undo.buttons["done-action-undo"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "an undoable entry has no undo button")
+        button.tap()
+        XCTAssertTrue(undo.staticTexts["已撤回"].waitForExistence(timeout: 5), "tapping undo did not mark the entry undone")
+        XCTAssertFalse(undo.buttons["done-action-undo"].exists, "the undo button stays after undoing")
+    }
+
+    func testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari() throws {
+        let sent = DemoApp.launch("next-16-done-action-sent")
+        XCTAssertTrue(sent.staticTexts["撤不回"].waitForExistence(timeout: 10), "a sent mail does not say it can't be undone")
+        XCTAssertFalse(sent.buttons["done-action-undo"].exists, "a sent mail offers an undo button")
+        XCTAssertFalse(sent.buttons["done-action-try"].exists, "a sent mail offers a try-to-undo button")
+
+        let changed = DemoApp.launch("next-16-done-action-changed")
+        XCTAssertTrue(changed.staticTexts["没撤回：你之后改过它"].waitForExistence(timeout: 10), "a rule changed later does not say why it was not undone")
+        XCTAssertFalse(changed.buttons["done-action-undo"].exists, "a rule changed later offers an undo button")
+
+        let empty = DemoApp.launch("next-16-done-actions-empty")
+        XCTAssertTrue(empty.staticTexts["Himawari 还没替你做过要记下来的事"].waitForExistence(timeout: 10), "an empty list does not say so")
+        XCTAssertFalse(empty.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "done-action-")).firstMatch.exists, "an empty list shows a row")
+
+        let attempt = DemoApp.launch("next-16-done-action-try")
+        let tryButton = attempt.buttons["done-action-try"]
+        XCTAssertTrue(tryButton.waitForExistence(timeout: 10), "an assisted entry has no try-to-undo button")
+        tryButton.tap()
+        XCTAssertTrue(attempt.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "交给 Himawari 了")).firstMatch.waitForExistence(timeout: 5), "trying to undo did not say Himawari will show a card first")
+        XCTAssertFalse(attempt.buttons["done-action-try"].exists, "the try button stays after handing it over")
+    }
+
     func testTheModelPageMarksOnlyTheChosenModelAndMovesTheMarkOnTap() throws {
         let app = DemoApp.launch("next-10-her-model")
         let page = app.collectionViews.firstMatch
