@@ -8,6 +8,7 @@ import {
 } from "../ports/context-projection.js";
 import { isMemoryDates } from "../ports/memory-dates.js";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
+import { type RunArtifactKey, runArtifactKey } from "../ports/run-artifact-registry.js";
 import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import type { RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
@@ -167,7 +168,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     return this.commitTextArtifact(
       input.runId,
       "final_answer",
-      `final-answer:${input.runId}`,
+      runArtifactKey("final-answer", input.runId),
       input.text,
       input.dataClassification,
     );
@@ -194,7 +195,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     return this.commitTextArtifact(
       input.runId,
       "context",
-      `compaction:${input.runId}:${input.firstKeptEntryId}`,
+      runArtifactKey("compaction", `${input.runId}:${input.firstKeptEntryId}`),
       input.summary,
       input.dataClassification,
     );
@@ -628,7 +629,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
   private async commitTextArtifact(
     runId: RunId,
     purpose: "trace" | "context" | "final_answer",
-    operationKey: string,
+    operationKey: RunArtifactKey,
     text: string,
     dataClassification: DataClassification,
   ): Promise<PayloadRef> {

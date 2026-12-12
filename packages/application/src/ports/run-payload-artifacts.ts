@@ -2,6 +2,7 @@ import type { AgentId, OwnerId, ProductAuthorityFence, RunId } from "@himawari-a
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { PayloadRecord } from "./observability.js";
 import type { AuthorityFence } from "./persistence.js";
+import type { RunArtifactKey } from "./run-artifact-registry.js";
 
 export const RUN_PAYLOAD_ARTIFACT_PURPOSES = [
   "trace",
@@ -21,7 +22,7 @@ export interface RunPayloadArtifactAuthority {
 export interface RunPayloadArtifactLookupInput {
   readonly runId: RunId;
   readonly purpose: RunPayloadArtifactPurpose;
-  readonly operationKey: string;
+  readonly operationKey: RunArtifactKey;
 }
 
 export interface RunPayloadArtifact extends RunPayloadArtifactLookupInput {

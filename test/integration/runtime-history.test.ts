@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import { RuntimeHistoryService } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId } from "@himawari-agent/domain";
 import {
@@ -255,7 +256,7 @@ describe("protected runtime history", () => {
         plaintext: new TextEncoder().encode(JSON.stringify(message)),
         createdAt: "2026-09-11T00:00:00.000Z",
       });
-      const operationKey = `message:private:${payload.contentDigest}`;
+      const operationKey = `message:private:${payload.contentDigest}` as RunArtifactKey;
       await f.adapters.runPayloadArtifacts.commit({
         runId,
         purpose: "runtime_history",
@@ -278,7 +279,7 @@ describe("protected runtime history", () => {
     await f.adapters.runPayloadArtifacts.commit({
       runId,
       purpose: "runtime_history",
-      operationKey: "snapshot:legacy-snapshot",
+      operationKey: "snapshot:legacy-snapshot" as RunArtifactKey,
       payload: manifest,
     });
     const legacy = {

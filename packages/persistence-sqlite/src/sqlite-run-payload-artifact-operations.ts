@@ -3,6 +3,7 @@ import type {
   ConversationList,
   ConversationListItem,
   PayloadRecord,
+  RunArtifactKey,
   RunPayloadArtifact,
   RunPayloadArtifactAuthority,
   RunPayloadArtifactCommitResult,
@@ -37,7 +38,7 @@ interface OperationInput {
   readonly agentId: string;
   readonly runId: RunId;
   readonly purpose: RunPayloadArtifactPurpose;
-  readonly operationKey: string;
+  readonly operationKey: RunArtifactKey;
   readonly authority: AuthorityInput;
   readonly now: string;
 }
@@ -56,8 +57,8 @@ export interface SqliteCapabilityInvocationObservationInput {
   readonly payload: PayloadRecord;
 }
 
-export function capabilityInvocationOutputOperationKey(invocationId: string): string {
-  return `capability-output:${invocationId}`;
+export function capabilityInvocationOutputOperationKey(invocationId: string): RunArtifactKey {
+  return `capability-output:${invocationId}` as RunArtifactKey;
 }
 
 const RUN_PAYLOAD_ARTIFACT_PURPOSES: readonly RunPayloadArtifactPurpose[] = [
@@ -252,7 +253,7 @@ function artifactFromRow(row: ArtifactRow): RunPayloadArtifact {
     agentId: row.agentId as RunPayloadArtifact["agentId"],
     runId: row.runId as RunPayloadArtifact["runId"],
     purpose: row.purpose,
-    operationKey: row.operationKey,
+    operationKey: row.operationKey as RunArtifactKey,
     payloadRef: row.payloadRef,
     contentDigest: row.contentDigest,
     contentType: row.contentType,
@@ -344,7 +345,7 @@ export class SqliteRunPayloadArtifactOperations {
       agentId: text(input["agentId"], "agentId"),
       runId: createRunId(text(input["runId"], "runId")),
       purpose: purpose(input["purpose"]),
-      operationKey: text(input["operationKey"], "operationKey"),
+      operationKey: text(input["operationKey"], "operationKey") as RunArtifactKey,
       authority: {
         product: {
           deploymentId: createDeploymentId(

@@ -10,7 +10,11 @@ import type {
   RunPayloadArtifactLookupInput,
   RunPayloadArtifactPort,
 } from "@himawari-agent/application";
-import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
+import {
+  ApplicationPortError,
+  PORT_ERROR_CODES,
+  storedRunArtifactKey,
+} from "@himawari-agent/application";
 import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 import { sameClassification } from "@himawari-agent/domain";
 import { type FailureScheduler, NO_FAILURES } from "../deterministic.js";
@@ -135,7 +139,7 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
           this.key({
             runId: item.messageRunId,
             purpose: "runtime_history",
-            operationKey: item.operationKey,
+            operationKey: storedRunArtifactKey("runtime_history", item.operationKey),
           }),
         )
       )
@@ -179,7 +183,7 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
           this.key({
             runId: item.messageRunId,
             purpose: "runtime_history",
-            operationKey: item.operationKey,
+            operationKey: storedRunArtifactKey("runtime_history", item.operationKey),
           }),
         );
         if (!artifact) continue;

@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -3105,7 +3106,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       .commit({
         runId: setup.runId,
         purpose: "trace",
-        operationKey: "outcome-evidence",
+        operationKey: "outcome-evidence" as RunArtifactKey,
         payload: await setup.protector.protect({
           ownerId,
           agentId,
@@ -3473,7 +3474,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       await artifactPort.commit({
         runId: setup.runId,
         purpose: "trace",
-        operationKey: `runtime:${setup.runId}:${kind}:${ref}`,
+        operationKey: `runtime:${setup.runId}:${kind}:${ref}` as RunArtifactKey,
         payload: await setup.protector.protect({
           ownerId,
           agentId,
@@ -3875,7 +3876,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       await artifactPort.commit({
         runId: setup.runId,
         purpose: "trace",
-        operationKey: `runtime:${setup.runId}:${kind}:${ref}`,
+        operationKey: `runtime:${setup.runId}:${kind}:${ref}` as RunArtifactKey,
         payload: await setup.protector.protect({
           ownerId,
           agentId,
@@ -4254,7 +4255,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       const artifact = await artifacts.lookup({
         runId,
         purpose: "context",
-        operationKey: "run-execution-input:v1",
+        operationKey: "run-execution-input:v1" as RunArtifactKey,
       });
       if (!artifact) throw new Error("D3_FROZEN_INPUT_MISSING");
       const frozen = await decode(artifact.payloadRef);
@@ -4400,7 +4401,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         await f.artifacts.lookup({
           runId: target.runId,
           purpose: "context",
-          operationKey: "run-execution-input:v1",
+          operationKey: "run-execution-input:v1" as RunArtifactKey,
         }),
       ).toMatchObject({ payloadRef: target.inputRef, contentDigest: target.inputDigest });
       expect(

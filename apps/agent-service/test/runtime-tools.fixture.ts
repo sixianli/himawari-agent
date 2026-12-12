@@ -8,7 +8,10 @@ import type {
   RunPayloadArtifact,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
-import { createApplicationServiceIdentityFactory } from "@himawari-agent/application";
+import {
+  createApplicationServiceIdentityFactory,
+  runArtifactKey,
+} from "@himawari-agent/application";
 import type { ExecutionV2Event, ExecutionV2Request } from "@himawari-agent/execution-contracts";
 import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
 import { expect, vi } from "vitest";
@@ -253,7 +256,7 @@ export function runtimeToolFixture(wallTime = 1000) {
               agentId: handle.agentId,
               runId: handle.runId,
               purpose: "worker_result",
-              operationKey: "output",
+              operationKey: runArtifactKey("capability-output", invocationId),
               payloadRef: observed.ref,
               contentDigest: observed.contentDigest,
               contentType: observed.contentType,

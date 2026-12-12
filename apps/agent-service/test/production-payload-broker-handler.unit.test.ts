@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import type {
   CapabilityInvocationAuthority,
   CapabilityInvocationReceiptPort,
@@ -135,7 +136,7 @@ const outputArtifact: RunPayloadArtifactCommitResult = {
     agentId: AGENT_ID,
     runId: RUN_ID,
     purpose: "worker_result",
-    operationKey: `capability-output:${INVOCATION_ID}`,
+    operationKey: `capability-output:${INVOCATION_ID}` as RunArtifactKey,
     payloadRef: outputPayload.ref,
     contentDigest: outputPayload.contentDigest,
     contentType: outputPayload.contentType,

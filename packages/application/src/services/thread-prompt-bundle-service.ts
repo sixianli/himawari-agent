@@ -7,6 +7,7 @@ import { sha256 as sha256Bytes } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { DataClassification } from "../ports/common.js";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
+import { runArtifactKey } from "../ports/run-artifact-registry.js";
 import type { RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import type {
@@ -31,7 +32,7 @@ function storedRuleset(record: ThreadPromptBundleRecord): number {
   return Math.min(stored, EGRESS_RULESET_CURRENT);
 }
 
-export const THREAD_PROMPT_BUNDLE_PIN_KEY = "thread-prompt-bundle-pin:v1";
+export const THREAD_PROMPT_BUNDLE_PIN_KEY = runArtifactKey("thread-prompt-bundle-pin", "v1");
 export const PROMPT_BUNDLE_INVALIDATED_EVENT = "prompt.bundle.invalidated";
 export const PROMPT_BUNDLE_USED_EVENT = "prompt.bundle.used";
 

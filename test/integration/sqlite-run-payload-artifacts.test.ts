@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -262,7 +263,7 @@ describe.each(["worker", "direct"] as const)(
           const first = await artifacts.commit({
             runId: RUN_ID,
             purpose: "worker_result",
-            operationKey: "__proto__",
+            operationKey: "__proto__" as RunArtifactKey,
             payload: firstPayload,
           });
           const retryPayload = await protectedPayload(
@@ -272,7 +273,7 @@ describe.each(["worker", "direct"] as const)(
           const replay = await artifacts.commit({
             runId: RUN_ID,
             purpose: "worker_result",
-            operationKey: "__proto__",
+            operationKey: "__proto__" as RunArtifactKey,
             payload: retryPayload,
           });
 
@@ -282,7 +283,7 @@ describe.each(["worker", "direct"] as const)(
             await artifacts.lookup({
               runId: RUN_ID,
               purpose: "worker_result",
-              operationKey: "__proto__",
+              operationKey: "__proto__" as RunArtifactKey,
             }),
           ).toMatchObject({
             payloadRef: "payload-artifact-first",
@@ -295,7 +296,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "worker_result",
-              operationKey: "__proto__",
+              operationKey: "__proto__" as RunArtifactKey,
               payload: await protectedPayload("payload-artifact-conflict", "different plaintext"),
             }),
           ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
@@ -317,7 +318,7 @@ describe.each(["worker", "direct"] as const)(
             const first = await artifacts.commit({
               runId: RUN_ID,
               purpose: "context",
-              operationKey: "terminal-context",
+              operationKey: "terminal-context" as RunArtifactKey,
               payload: await protectedPayload("payload-terminal-context-first", "same context"),
             });
             const database = openQualifiedDatabase(resource.databasePath);
@@ -335,7 +336,7 @@ describe.each(["worker", "direct"] as const)(
               artifacts.commit({
                 runId: RUN_ID,
                 purpose: "context",
-                operationKey: "terminal-context",
+                operationKey: "terminal-context" as RunArtifactKey,
                 payload: await protectedPayload("payload-terminal-context-retry", "same context"),
               }),
             ).resolves.toMatchObject({ ref: first.ref, replayed: true });
@@ -343,7 +344,7 @@ describe.each(["worker", "direct"] as const)(
               artifacts.commit({
                 runId: RUN_ID,
                 purpose: "context",
-                operationKey: "terminal-context",
+                operationKey: "terminal-context" as RunArtifactKey,
                 payload: await protectedPayload(
                   "payload-terminal-context-conflict",
                   "different context",
@@ -354,7 +355,7 @@ describe.each(["worker", "direct"] as const)(
               artifacts.commit({
                 runId: RUN_ID,
                 purpose: "context",
-                operationKey: "terminal-context-new-key",
+                operationKey: "terminal-context-new-key" as RunArtifactKey,
                 payload: await protectedPayload("payload-terminal-context-new-key", "new context"),
               }),
             ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
@@ -430,7 +431,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "trace",
-              operationKey: "cross-scope",
+              operationKey: "cross-scope" as RunArtifactKey,
               payload: await protectedPayload("payload-cross-scope", "cross-scope"),
             }),
           ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
@@ -438,21 +439,21 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: createRunId("run-missing-artifact"),
               purpose: "trace",
-              operationKey: "missing-run",
+              operationKey: "missing-run" as RunArtifactKey,
               payload: await protectedPayload("payload-missing-run", "missing-run"),
             }),
           ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
           const existing = await artifacts.commit({
             runId: RUN_ID,
             purpose: "trace",
-            operationKey: "terminal-readback",
+            operationKey: "terminal-readback" as RunArtifactKey,
             payload: await protectedPayload("payload-terminal-readback", "readable"),
           });
           await expect(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "trace",
-              operationKey: "terminal-readback",
+              operationKey: "terminal-readback" as RunArtifactKey,
               payload: await protectedPayload("payload-terminal-retry", "readable"),
             }),
           ).resolves.toMatchObject({ ref: existing.ref, replayed: true });
@@ -460,7 +461,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "trace",
-              operationKey: "terminal-readback",
+              operationKey: "terminal-readback" as RunArtifactKey,
               payload: await protectedPayload("payload-terminal-conflict", "not readable"),
             }),
           ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
@@ -468,7 +469,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "context",
-              operationKey: "context-1",
+              operationKey: "context-1" as RunArtifactKey,
               payload: await protectedPayload("payload-terminal-context", "context"),
             }),
           ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
@@ -476,7 +477,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "trace",
-              operationKey: "trace-terminal-1",
+              operationKey: "trace-terminal-1" as RunArtifactKey,
               payload: await protectedPayload("payload-terminal-trace", "trace"),
             }),
           ).resolves.toMatchObject({ replayed: false });
@@ -484,7 +485,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.lookup({
               runId: RUN_ID,
               purpose: "trace",
-              operationKey: "terminal-readback",
+              operationKey: "terminal-readback" as RunArtifactKey,
             }),
           ).resolves.toMatchObject({ payloadRef: existing.ref });
           await resource.repository.authorityLeasePort({ now: () => NOW }).release(LEASE_ID);
@@ -492,7 +493,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "trace",
-              operationKey: "trace-terminal-2",
+              operationKey: "trace-terminal-2" as RunArtifactKey,
               payload: await protectedPayload("payload-stale-lease", "stale"),
             }),
           ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
@@ -520,7 +521,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "context",
-              operationKey: "rollback-1",
+              operationKey: "rollback-1" as RunArtifactKey,
               payload: await protectedPayload("payload-rollback", "rollback"),
             }),
           ).rejects.toThrow("test receipt failure");
@@ -637,13 +638,13 @@ describe.each(["worker", "direct"] as const)(
           await artifacts.commit({
             runId: RUN_ID,
             purpose: "worker_result",
-            operationKey: "one",
+            operationKey: "one" as RunArtifactKey,
             payload: shared,
           });
           await artifacts.commit({
             runId: SECOND_RUN_ID,
             purpose: "worker_result",
-            operationKey: "two",
+            operationKey: "two" as RunArtifactKey,
             payload: shared,
           });
         } finally {
@@ -694,7 +695,7 @@ describe.each(["worker", "direct"] as const)(
         await artifacts.commit({
           runId: RUN_ID,
           purpose: "trace",
-          operationKey: "existing-trace",
+          operationKey: "existing-trace" as RunArtifactKey,
           payload: await protectedPayload("existing-encrypted-trace", "preserved evidence"),
         });
         old.pragma("foreign_keys = OFF");
@@ -835,7 +836,7 @@ describe.each(["worker", "direct"] as const)(
         const commit = {
           runId: RUN_ID,
           purpose: "runtime_history" as const,
-          operationKey: "snapshot:cancelled",
+          operationKey: "snapshot:cancelled" as RunArtifactKey,
           payload: await protectedPayload("cancelled-native-history", "final cancelled record"),
         };
         await expect(
@@ -845,7 +846,7 @@ describe.each(["worker", "direct"] as const)(
         await expect(
           f.repository
             .runPayloadArtifactPort(OWNER_ID, AGENT_ID, invalid)
-            .commit({ ...commit, operationKey: "snapshot:stale" }),
+            .commit({ ...commit, operationKey: "snapshot:stale" as RunArtifactKey }),
         ).rejects.toThrow();
       } finally {
         await f.repository.close();

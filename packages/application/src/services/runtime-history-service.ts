@@ -1,6 +1,7 @@
 import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "../ports/common.js";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
+import { runArtifactKey, storedRunArtifactKey } from "../ports/run-artifact-registry.js";
 import type { ConversationHead, RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type {
   LegacyRuntimeHistoryReference,
@@ -305,7 +306,10 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       plaintext: new TextEncoder().encode(serialized),
       createdAt: this.dependencies.clock.now(),
     });
-    const operationKey = `message:${dataClassification}:${payload.contentDigest}`;
+    const operationKey = runArtifactKey(
+      "conversation-message",
+      `${dataClassification}:${payload.contentDigest}`,
+    );
     const receipt = await this.dependencies.artifacts.commit({
       runId,
       purpose: "runtime_history",
@@ -330,7 +334,7 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
     const artifact = await this.dependencies.artifacts.lookup({
       runId: ref.runId,
       purpose: "runtime_history",
-      operationKey: ref.operationKey,
+      operationKey: storedRunArtifactKey("runtime_history", ref.operationKey),
     });
     if (
       !artifact ||

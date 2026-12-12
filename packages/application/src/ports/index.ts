@@ -67,6 +67,7 @@ export * from "./real-eval.js";
 export * from "./recent-authentication.js";
 export * from "./review-prereview.js";
 export * from "./rule-review.js";
+export * from "./run-artifact-registry.js";
 export * from "./run-checkpoints.js";
 export * from "./run-dispatch.js";
 export * from "./run-execution-source.js";
