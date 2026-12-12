@@ -1,0 +1,94 @@
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+REHEARSAL = HERE / 'rehearsal'
+
+
+def load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, REHEARSAL / filename)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+expect = load('rehearsal_expect', 'expect.py')
+TEMPLATE = HERE / 'packet-template/maintenance/production-shape-config-template.json'
+INSTANCE = HERE / 'instances/andy-production.json'
+
+
+def result_line(stopped_at, code):
+    return 'DEPLOY_RESULT ' + json.dumps({'result': 'failed' if stopped_at else 'passed', 'stoppedAt': stopped_at, 'exit': code, 'log': '/x'})
+
+
+class SeedTest(unittest.TestCase):
+    def test_every_secret_the_config_and_its_deploy_targets_name_gets_a_file(self):
+        with tempfile.TemporaryDirectory() as work:
+            seed = Path(work) / 'seed'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(INSTANCE), str(seed)], check=True, capture_output=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            secrets = seed / config['stateRoot'].lstrip('/') / 'secrets'
+            names = {path.name for path in secrets.iterdir()}
+            wanted = {entry['ref'] + '.' + entry['version'] for entry in config['secretReferences']}
+            targets = json.loads(INSTANCE.read_text())['configTargets']
+            wanted |= {connection['clientSecret']['ref'] + '.' + connection['clientSecret']['version'] for connection in targets['appConnections']}
+            wanted.add(targets['applePush']['secret']['ref'] + '.' + targets['applePush']['secret']['version'])
+            self.assertEqual(names, wanted)
+            self.assertTrue(all(len((secrets / name).read_text()) == 64 for name in names))
+
+    def test_model_descriptors_are_not_mistaken_for_secrets(self):
+        with tempfile.TemporaryDirectory() as work:
+            template = Path(work) / 'config.json'
+            instance = Path(work) / 'instance.json'
+            template.write_text(json.dumps({'stateRoot': '/var/lib/x', 'modelDescriptors': [{'ref': 'model-a', 'version': 'v9', 'secretRef': 'gateway'}], 'secretReferences': [{'ref': 'gateway', 'version': 'v1', 'purpose': 'model-provider', 'scope': 's'}]}))
+            instance.write_text(json.dumps({'configTargets': {}}))
+            seed = Path(work) / 'seed'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(template), str(instance), str(seed)], check=True, capture_output=True)
+            self.assertEqual(sorted(path.name for path in (seed / 'var/lib/x/secrets').iterdir()), ['gateway.v1'])
+
+
+class ExpectTest(unittest.TestCase):
+    def test_a_replayed_failure_must_stop_at_the_same_step_with_the_same_error(self):
+        text = '\n'.join(['DEPLOY_STEP_START S7_SWITCH_START', "KeyError: 'ExecStartPre'", result_line('S7_SWITCH_START', 1)])
+        self.assertIsNone(expect.verdict(text, 4, 'S7_SWITCH_START', 'KeyError'))
+
+    def test_stopping_at_another_step_is_not_the_same_failure(self):
+        text = '\n'.join(['invalid mount config', result_line('S6_COMPUTER_CHECK', 1)])
+        self.assertIn('REHEARSAL_STOPPED_ELSEWHERE', expect.verdict(text, 4, 'S7_SWITCH_START', 'KeyError'))
+
+    def test_the_same_step_without_the_same_error_is_not_the_same_failure(self):
+        text = result_line('S7_SWITCH_START', 1)
+        self.assertIn('REHEARSAL_EVIDENCE_MISSING', expect.verdict(text, 4, 'S7_SWITCH_START', 'KeyError'))
+
+    def test_a_deploy_refused_before_any_step_is_not_a_replayed_failure(self):
+        self.assertIn('REHEARSAL_EXPECTED_STOP_BUT_NO_DEPLOY_RESULT', expect.verdict('CI_DEPLOY_REFUSED PREPARE_FAILED', 3, 'S6_COMPUTER_CHECK', ''))
+
+    def test_the_new_release_must_pass_with_exit_zero(self):
+        self.assertIsNone(expect.verdict(result_line('', 0), 0, 'passed', ''))
+        self.assertIn('REHEARSAL_EXPECTED_PASS', expect.verdict(result_line('S7_SWITCH_START', 1), 4, 'passed', ''))
+
+
+class ReplayListTest(unittest.TestCase):
+    def test_each_replayed_failure_names_a_recorded_incident(self):
+        replay = json.loads((REHEARSAL / 'replay.json').read_text())
+        self.assertRegex(replay['old'], r'^[0-9a-f]{40}$')
+        self.assertTrue(replay['deploys'])
+        for deploy in replay['deploys']:
+            self.assertTrue((REPO / 'docs/incidents' / (deploy['incident'] + '.md')).is_file(), deploy)
+            self.assertRegex(deploy['stoppedAt'], r'^S[0-9]_[A-Z0-9_]+$')
+            self.assertTrue(deploy['evidence'])
+
+    def test_changing_the_rehearsal_reruns_the_replay(self):
+        workflow = (REPO / '.github/workflows/deploy-rehearsal.yml').read_text()
+        self.assertIn('- scripts/delivery-mode/rehearsal/**', workflow)
+        self.assertIn('replay=1', workflow)
+
+
+if __name__ == '__main__':
+    unittest.main()
