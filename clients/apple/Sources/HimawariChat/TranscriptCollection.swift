@@ -127,6 +127,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.accessibilityIdentifier = "chat.transcript"
         let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
             let started = CACurrentMediaTime()
+            if A11yExp.has("stable"), cell.key == id, cell.model == self?.models[id], cell.contentConfiguration != nil {
+                A11yExp.log.notice("EXP keep \(id, privacy: .public)")
+                return
+            }
             A11yExp.log.notice("EXP configure \(id, privacy: .public) cell=\(UInt(bitPattern: ObjectIdentifier(cell).hashValue), privacy: .public) t=\(started, privacy: .public)")
             cell.heights = self?.heights
             cell.key = id
@@ -204,7 +208,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let stayPinned = pinned || !landed
         models = newModels
         useAnswerStyle(transcript.models, environment: environment)
-        if lookChanged { redrawAll() }
+        if lookChanged, !A11yExp.has("stable") { redrawAll() }
 
         if newOrder != order {
             let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)

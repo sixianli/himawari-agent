@@ -470,7 +470,20 @@ public struct ChatView: View {
         let actions = rowActions(jump: { jumpInCollection(to: $0, shown: rows) })
         let models = rows.map { model(of: $0, placed: placed[$0.id] ?? ChatRow.lone, answered: answered) }
         let hidesOlder = window.hidesRows(of: allRows.count)
-        return TranscriptCollection(
+        return Group {
+            if A11yExp.has("plain") {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(models, id: \.row.id) { model in
+                            ChatRowView(model: model, actions: actions)
+                                .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
+                        }
+                    }
+                    .padding(.top, headerHeight + DesignTokens.Chat.puckContentGap)
+                    .padding(.bottom, 110 + aboveComposerHeight)
+                }
+            } else {
+                TranscriptCollection(
             threadId: threadId,
             models: models,
             actions: actions,
@@ -484,7 +497,9 @@ public struct ChatView: View {
             nearTop: { if hidesOlder { olderSteps += 1 } },
             userScrolled: { userHasScrolled = true },
             scrollsToTopAfter: scrollToTopAfter
-        )
+                )
+            }
+        }
         .environment(\.timeRevealWidth, timeRevealWidth)
         .ignoresSafeArea(.container)
         .gesture(TimeRevealGesture(reveal: timeReveal, width: timeRevealWidth, reduceMotion: reduceMotion))
