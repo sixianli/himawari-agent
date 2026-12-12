@@ -18,18 +18,6 @@ export const PAYLOAD_ALGORITHM = "aes-256-gcm-envelope-v1" as const;
 export const COMPRESSED_PAYLOAD_ALGORITHM = "zstd-aes-256-gcm-envelope-v2" as const;
 const READABLE_ALGORITHMS: readonly string[] = [PAYLOAD_ALGORITHM, COMPRESSED_PAYLOAD_ALGORITHM];
 
-export function assertProductionPayloadAlgorithm(
-  algorithm: string,
-): asserts algorithm is typeof PAYLOAD_ALGORITHM {
-  if (algorithm !== PAYLOAD_ALGORITHM) {
-    throw new PayloadIntegrityError(
-      PAYLOAD_INTEGRITY_ERROR_CODES.UNSUPPORTED_ALGORITHM,
-      "Configured Payload algorithm is not permitted in production",
-      { algorithm },
-    );
-  }
-}
-
 export const PAYLOAD_INTEGRITY_ERROR_CODES = Object.freeze({
   UNSUPPORTED_ALGORITHM: "PAYLOAD_UNSUPPORTED_ALGORITHM",
   INVALID_ENVELOPE: "PAYLOAD_INVALID_ENVELOPE",
@@ -67,7 +55,6 @@ export interface EnvelopePayloadProtectorOptions {
   readonly keys: HostSecretMaterialSource;
   readonly activeKey: PayloadProtectorKeyDescriptor;
   readonly randomBytes?: (length: number) => Uint8Array;
-  readonly writeAlgorithm?: typeof PAYLOAD_ALGORITHM | typeof COMPRESSED_PAYLOAD_ALGORITHM;
 }
 
 interface EncryptionResult {
@@ -189,18 +176,16 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
   readonly #keys: HostSecretMaterialSource;
   readonly #activeKey: PayloadProtectorKeyDescriptor;
   readonly #randomBytes: (length: number) => Uint8Array;
-  readonly #writeAlgorithm: typeof PAYLOAD_ALGORITHM | typeof COMPRESSED_PAYLOAD_ALGORITHM;
 
   constructor(options: EnvelopePayloadProtectorOptions) {
     this.#keys = options.keys;
-    this.#writeAlgorithm = options.writeAlgorithm ?? PAYLOAD_ALGORITHM;
     this.#activeKey = Object.freeze({ ...options.activeKey });
     this.#randomBytes = options.randomBytes ?? ((length) => secureRandomBytes(length));
   }
 
   async protect(request: PayloadProtectionRequest): Promise<PayloadRecord> {
     const aad = canonicalPayloadAad({
-      algorithm: this.#writeAlgorithm,
+      algorithm: COMPRESSED_PAYLOAD_ALGORITHM,
       ownerId: request.ownerId,
       agentId: request.agentId,
       ref: request.ref,
@@ -209,11 +194,12 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
     });
     const dek = this.#secureRandom(32);
     const nonce = this.#secureRandom(12);
-    const sealed =
-      this.#writeAlgorithm === COMPRESSED_PAYLOAD_ALGORITHM
-        ? new Uint8Array(zstdCompressSync(request.plaintext))
-        : request.plaintext;
-    const payloadEncryption = encrypt(sealed, dek, nonce, aad);
+    const payloadEncryption = encrypt(
+      new Uint8Array(zstdCompressSync(request.plaintext)),
+      dek,
+      nonce,
+      aad,
+    );
     const wrapped = await this.#wrapDek(dek, request.ref, this.#activeKey);
 
     return Object.freeze({
@@ -222,7 +208,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
       contentType: request.contentType,
       ciphertext: payloadEncryption.ciphertext,
       encryption: Object.freeze({
-        algorithm: this.#writeAlgorithm,
+        algorithm: COMPRESSED_PAYLOAD_ALGORITHM,
         keyRef: this.#activeKey.keyRef,
         kekVersion: this.#activeKey.kekVersion,
         dekVersion: this.#activeKey.dekVersion,

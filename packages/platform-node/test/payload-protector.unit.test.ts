@@ -17,7 +17,6 @@ import {
   PAYLOAD_INTEGRITY_ERROR_CODES,
   RestrictedProviderSecretSource,
   RestrictedSecretFileSource,
-  assertProductionPayloadAlgorithm,
   assertProductionSecretSource,
 } from "../src/index.js";
 
@@ -53,12 +52,8 @@ function deterministicRandom(): (length: number) => Uint8Array {
   };
 }
 
-function protector(
-  randomBytes?: (length: number) => Uint8Array,
-  writeAlgorithm?: typeof PAYLOAD_ALGORITHM | typeof COMPRESSED_PAYLOAD_ALGORITHM,
-): EnvelopePayloadProtector {
+function protector(randomBytes?: (length: number) => Uint8Array): EnvelopePayloadProtector {
   return new EnvelopePayloadProtector({
-    ...(writeAlgorithm ? { writeAlgorithm } : {}),
     keys: new InMemoryDevelopmentSecretSource({
       "payload-kek@v1": KEY_V1,
       "payload-kek@v2": KEY_V2,
@@ -86,38 +81,33 @@ class MemoryMetadataStore implements PayloadStorePort {
 }
 
 describe("EnvelopePayloadProtector", () => {
-  it("forbids the deterministic XOR algorithm in production configuration", () => {
-    expect(() => assertProductionPayloadAlgorithm("test-xor-v1")).toThrowError(
-      expect.objectContaining({ code: PAYLOAD_INTEGRITY_ERROR_CODES.UNSUPPORTED_ALGORITHM }),
-    );
-    expect(() => assertProductionPayloadAlgorithm(PAYLOAD_ALGORITHM)).not.toThrow();
-  });
-
-  it("matches the frozen AES-256-GCM envelope known answer", async () => {
-    const protectedPayload = await protector(deterministicRandom()).protect(request());
-
-    expect(protectedPayload.encryption).toMatchObject({
-      algorithm: PAYLOAD_ALGORITHM,
-      keyRef: "payload-kek",
-      kekVersion: "v1",
-      dekVersion: "dek-v1",
-      nonce: "EBESExQVFhcYGRob",
-      wrapNonce: "ICEiIyQlJicoKSor",
-      authenticationTag: "NiRfeZAYTbHrkKMxHgetVA",
-      wrappedDek: "cpsE08g9vKmy1ehlbbVaVmD4Xi8zNdVZ1E_WqfU34LY",
-      wrapAuthenticationTag: "GoQirhdHT3P5mO5uuh2kfg",
-      aadDigest: "sha256:3dd68cc3d29904e52294856e109ff7321598630bfb57b51ec7c96a3976f4a0a6",
-      ciphertextDigest: "sha256:fcec2d59ee0ef4575367ae6bfb9a8ebeec1a604359d9cf528340fcfd31c0becc",
-    });
-    expect(Buffer.from(protectedPayload.ciphertext).toString("hex")).toBe(
-      "dcdf186fa926c7dbba090d68f55cddd0d33972a0989193a337e87449f5",
-    );
-    expect(protectedPayload.contentDigest).toBe(
-      "sha256:2d56f588dbba88150ab90fa9b03b311e7015c3d1d955088f94c9b059c68d3863",
-    );
+  it("still opens a payload stored in the frozen uncompressed v1 envelope", async () => {
+    const input = request();
+    const stored: PayloadRecord = {
+      ref: input.ref,
+      dataClassification: input.dataClassification,
+      contentType: input.contentType,
+      ciphertext: Buffer.from("dcdf186fa926c7dbba090d68f55cddd0d33972a0989193a337e87449f5", "hex"),
+      encryption: {
+        algorithm: PAYLOAD_ALGORITHM,
+        keyRef: "payload-kek",
+        kekVersion: "v1",
+        dekVersion: "dek-v1",
+        nonce: "EBESExQVFhcYGRob",
+        wrapNonce: "ICEiIyQlJicoKSor",
+        authenticationTag: "NiRfeZAYTbHrkKMxHgetVA",
+        wrappedDek: "cpsE08g9vKmy1ehlbbVaVmD4Xi8zNdVZ1E_WqfU34LY",
+        wrapAuthenticationTag: "GoQirhdHT3P5mO5uuh2kfg",
+        aadDigest: "sha256:3dd68cc3d29904e52294856e109ff7321598630bfb57b51ec7c96a3976f4a0a6",
+        ciphertextDigest: "sha256:fcec2d59ee0ef4575367ae6bfb9a8ebeec1a604359d9cf528340fcfd31c0becc",
+      },
+      storage: { kind: "inline" },
+      contentDigest: "sha256:2d56f588dbba88150ab90fa9b03b311e7015c3d1d955088f94c9b059c68d3863",
+      createdAt: input.createdAt,
+    };
     await expect(
-      protector().unprotect({ ownerId: OWNER_ID, agentId: AGENT_ID, payload: protectedPayload }),
-    ).resolves.toEqual(request().plaintext);
+      protector().unprotect({ ownerId: OWNER_ID, agentId: AGENT_ID, payload: stored }),
+    ).resolves.toEqual(input.plaintext);
   });
 
   it("compresses before encrypting, so repeated text is stored small and still opens", async () => {
@@ -128,9 +118,7 @@ describe("EnvelopePayloadProtector", () => {
       })),
     );
     const input = request(text);
-    const protectedPayload = await protector(undefined, COMPRESSED_PAYLOAD_ALGORITHM).protect(
-      input,
-    );
+    const protectedPayload = await protector(deterministicRandom()).protect(input);
     expect(protectedPayload.encryption.algorithm).toBe(COMPRESSED_PAYLOAD_ALGORITHM);
     expect(protectedPayload.ciphertext.byteLength).toBeLessThan(input.plaintext.byteLength / 5);
     expect(protectedPayload.contentDigest).toBe(

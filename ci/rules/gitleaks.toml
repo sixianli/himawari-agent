@@ -186,3 +186,11 @@ targetRules = ["generic-api-key"]
 paths = ['''(?:^|/)(?:clients/apple/Sources/HimawariCore/VirtualPasskeys\.swift|docs/incidents-and-gates\.md)$''']
 regexTarget = "secret"
 regexes = ['''^P256\.Signing\.PrivateKey$''']
+
+[[allowlists]]
+description = "载荷信封 v1 的固定测试样本：用测试里写死的 0..31 字节密钥算出的包装认证标签，不是真密钥；只限这个测试文件"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(?:^|/)packages/platform-node/test/payload-protector\.unit\.test\.ts$''']
+regexTarget = "secret"
+regexes = ['''^GoQirhdHT3P5mO5uuh2kfg$''']
