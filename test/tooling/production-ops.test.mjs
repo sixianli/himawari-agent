@@ -428,11 +428,11 @@ db.prepare("INSERT INTO sandbox_execution_records VALUES ('run:a', 1, ?, ?, 'job
 db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);
 db.exec("CREATE TABLE model_request_parts (run_id TEXT, invocation_id TEXT, parts TEXT)");
 db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(JSON.stringify([
-  { section: "tools", kind: "tool", name: "bash", weight: 1500, digest: "d1" },
-  { section: "system", kind: "section", name: "本轮能力", weight: 1800, digest: "d2" },
-  { section: "history", kind: "tool_result", name: "web_fetch", weight: 90000, digest: "d3" },
-  { section: "history", kind: "owner", name: "owner-message", weight: 300, digest: "d4" },
-  { section: "material", kind: "memory-snapshot", name: "dinner?", weight: 4000, digest: "d5" },
+  ["tools", "tool", "bash", 1500, "d1"],
+  ["system", "section", "本轮能力", 1800, "d2"],
+  ["history", "tool_result", "web_fetch", 90000, "d3"],
+  ["history", "owner", "owner-message", 300, "d4"],
+  ["material", "memory-snapshot", "dinner?", 4000, "d5"],
 ]));`,
         database,
         JSON.stringify([at(0), at(1500), at(2500), at(4000)]),
@@ -803,6 +803,16 @@ db.prepare("INSERT INTO payloads VALUES ('p1', 'o', 'a', zeroblob(2097152), ?)")
 db.prepare("INSERT INTO payloads VALUES ('p2', 'o', 'a', CAST('secret dinner' AS BLOB), ?)").run(at);
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p1', 'trace', 'runtime:run:1:provider_request:runtime-payload-1')");
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p2', 'context', 'secret dinner')");
+db.prepare("INSERT INTO payloads VALUES ('p3', 'o', 'a', zeroblob(1048576), ?)").run(at);
+db.prepare("INSERT INTO payloads VALUES ('p4', 'o', 'a', zeroblob(1048576), ?)").run(at);
+db.prepare("INSERT INTO payloads VALUES ('p5', 'o', 'a', zeroblob(524288), ?)").run(at);
+db.prepare("INSERT INTO payloads VALUES ('p6', 'o', 'a', zeroblob(3145728), ?)").run(at);
+db.prepare("INSERT INTO payloads VALUES ('p7', 'o', 'a', zeroblob(1024), ?)").run(at);
+db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p3', 'runtime_history', 'message:private:sha256-aa')");
+db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p4', 'runtime_history', 'message:private:sha256-aa')");
+db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p5', 'runtime_history', 'message:private:sha256-bb')");
+db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p7', 'runtime_history', 'snapshot:runtime-history-1')");
+db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p6', 'trace', 'runtime:run:main:7:message:runtime-payload:01J9')");
 db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);`,
         database,
         now,
@@ -816,9 +826,9 @@ db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at)
     });
     expect(child.status, child.stderr).toBe(0);
     expect(child.stdout).toMatch(/OPS_DB_SIZE file=\d+\.\dMB free=\d+\.\dMB page=\d+/);
-    expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 2\.\dMB/);
-    expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=1 2.0MB");
-    expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=1 2.0MB`);
+    expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 7\.\dMB/);
+    expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=2 5.0MB");
+    expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=2 5.0MB`);
     expect(child.stdout).toContain(`OPS_DB_RUNS_DAY ${now.slice(0, 10)}=1`);
     expect(child.stdout).toContain("OPS_DB_TRACE_TYPE all model.message rows=1 0.0MB largest=0KB");
     expect(child.stdout).toContain("OPS_DB_TRACE_TYPE 7d model.message rows=1 0.0MB largest=0KB");
@@ -830,6 +840,15 @@ db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at)
     );
     expect(child.stdout).toContain(
       "OPS_DB_ARTIFACT_KIND all context other rows=1 0.0MB largest=0KB",
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_ARTIFACT_KIND all trace runtime:message rows=1 3.0MB largest=3072KB",
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_CONVERSATION all rows=3 distinct=2 stored=2.5MB unique=1.5MB largest=1024KB",
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_CONVERSATION 7d rows=3 distinct=2 stored=2.5MB unique=1.5MB largest=1024KB",
     );
     expect(child.stdout).toContain("OPS_DB_TRACE_ALSO_ARTIFACT rows=1");
     expect(child.stdout).not.toContain("secret dinner");

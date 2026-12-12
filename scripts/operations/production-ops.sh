@@ -1331,7 +1331,7 @@ else {
   const label = (value) => (/^[\p{L}\p{N} ._:-]{1,60}$/u.test(String(value)) ? String(value) : "other");
   const totals = [];
   for (const call of calls) {
-    const parts = parsed(call.parts) ?? [];
+    const parts = (parsed(call.parts) ?? []).map((row) => (Array.isArray(row) ? { section: row[0], kind: row[1], name: row[2], weight: row[3] } : row));
     let total = 0;
     for (const part of parts) {
       const weight = Number(part.weight) || 0;
@@ -1497,7 +1497,8 @@ for (const [window, filter] of [["all", "1"], ["7d", `t.recorded_at >= ${recent}
 }
 const artifactKind = (key) => {
   const parts = String(key ?? "").split(":");
-  if (parts[0] === "runtime" && parts.length >= 4 && /^[a-z_]+$/.test(parts.at(-2))) return `runtime:${parts.at(-2)}`;
+  const kind = parts.slice(2).findLast((part) => /^[a-z_]+$/.test(part));
+  if (parts[0] === "runtime" && kind) return `runtime:${kind}`;
   return /^[a-z0-9_-]+$/.test(parts[0]) ? parts[0] : "other";
 };
 for (const [window, filter] of [["all", "1"], ["7d", `p.created_at >= ${recent}`]]) {
@@ -1516,6 +1517,15 @@ for (const [window, filter] of [["all", "1"], ["7d", `p.created_at >= ${recent}`
   for (const [name, row] of [...groups].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 40)) {
     console.log(`OPS_DB_ARTIFACT_KIND ${window} ${name} rows=${row.n} ${mb(row.bytes)}MB largest=${(row.largest / 1024).toFixed(0)}KB`);
   }
+}
+for (const [window, filter] of [["all", "1"], ["7d", `p.created_at >= ${recent}`]]) {
+  const history = one(`SELECT count(*) AS n, count(DISTINCT a.operation_key) AS distinct_n, sum(length(p.ciphertext)) AS bytes, max(length(p.ciphertext)) AS largest
+    FROM run_payload_artifacts a JOIN payloads p ON p.owner_id = a.owner_id AND p.agent_id = a.agent_id AND p.ref = a.payload_ref
+    WHERE a.purpose = 'runtime_history' AND a.operation_key LIKE 'message:%' AND ${filter}`);
+  const unique = one(`SELECT sum(bytes) AS bytes FROM (SELECT max(length(p.ciphertext)) AS bytes
+    FROM run_payload_artifacts a JOIN payloads p ON p.owner_id = a.owner_id AND p.agent_id = a.agent_id AND p.ref = a.payload_ref
+    WHERE a.purpose = 'runtime_history' AND a.operation_key LIKE 'message:%' AND ${filter} GROUP BY a.operation_key)`);
+  console.log(`OPS_DB_CONVERSATION ${window} rows=${history.n} distinct=${history.distinct_n} stored=${mb(history.bytes)}MB unique=${mb(unique.bytes)}MB largest=${(Number(history.largest ?? 0) / 1024).toFixed(0)}KB`);
 }
 const shared = one(`SELECT count(*) AS n FROM trace_events t JOIN run_payload_artifacts a ON a.payload_ref = t.payload_ref`);
 console.log(`OPS_DB_TRACE_ALSO_ARTIFACT rows=${shared.n}`);
