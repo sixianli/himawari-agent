@@ -711,8 +711,22 @@ export const governanceMessages = [
     ready: false,
     status: "degraded",
     dependencies: [
-      { name: "sqlite", required: true, status: "healthy", reasonCode: null },
-      { name: "worker", required: true, status: "blocked", reasonCode: "WORKER_STARTING" },
+      {
+        name: "sqlite",
+        required: true,
+        status: "healthy",
+        reasonCode: null,
+        since: null,
+        alertedAt: null,
+      },
+      {
+        name: "worker",
+        required: true,
+        status: "blocked",
+        reasonCode: "WORKER_STARTING",
+        since: "2026-11-26T07:41:00.000Z",
+        alertedAt: null,
+      },
     ],
     deployment: { name: "2026-11-26-fiftyfirst", installedAt: "2026-11-26T07:40:00.000Z" },
     host: {
