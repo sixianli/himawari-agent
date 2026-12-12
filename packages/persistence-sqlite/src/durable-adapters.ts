@@ -39,6 +39,7 @@ import type {
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
+  ModelRouteAlertPort,
   ModelUsageStorePort,
   OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
@@ -1188,12 +1189,14 @@ export class SqliteDurableAdapters {
   memoryChangeBatches(): MemoryChangeBatchStorePort {
     return Object.freeze<MemoryChangeBatchStorePort>({
       position: (input) => this.context.read("memoryChangeBatch.position", input),
+      resumable: (input) => this.context.read("memoryChangeBatch.resumable", input),
       sourceMessagesAfter: (input) =>
         this.context.read("memoryChangeBatch.sourceMessagesAfter", input),
       begin: (input) => this.context.write("memoryChangeBatch.begin", input),
       attachOutput: (input) => this.context.write("memoryChangeBatch.attachOutput", input),
       recordItem: (item) => this.context.write("memoryChangeBatch.recordItem", { item }),
       finish: (input) => this.context.write("memoryChangeBatch.finish", input),
+      split: (input) => this.context.write("memoryChangeBatch.split", input),
       read: (id) => this.context.read("memoryChangeBatch.read", { id }),
       listItems: (batchId) => this.context.read("memoryChangeBatch.listItems", { batchId }),
       list: (input) => this.context.read("memoryChangeBatch.list", input),
@@ -1306,6 +1309,14 @@ export class SqliteDurableAdapters {
       removeExpired: (input) => this.context.write("pendingAuthorizations.removeExpired", input),
     });
   }
+  modelRouteAlerts(): ModelRouteAlertPort {
+    return Object.freeze<ModelRouteAlertPort>({
+      read: (input) => this.context.read("modelRouteAlerts.read", input),
+      alert: (input) => this.context.read("modelRouteAlerts.alert", input),
+      recordAlert: (input) => this.context.write("modelRouteAlerts.recordAlert", input),
+    });
+  }
+
   ownerPreferences(): OwnerPreferencesStorePort {
     return Object.freeze<OwnerPreferencesStorePort>({
       read: (input) => this.context.read("ownerPreferences.read", input),

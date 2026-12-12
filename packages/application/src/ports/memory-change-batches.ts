@@ -25,6 +25,7 @@ export interface MemoryChangeBatch {
   readonly kind: MemoryChangeBatchKind;
   readonly status: MemoryChangeBatchStatus;
   readonly attempts: number;
+  readonly chargedAttempts: number;
   readonly sourceThrough: MemoryChangeBatchPosition | null;
   readonly outputRef: string | null;
   readonly errorCode: string | null;
@@ -33,6 +34,11 @@ export interface MemoryChangeBatch {
   readonly undoneAt: string | null;
   readonly sourceThreadId: string | null;
   readonly sourceRunId: string | null;
+}
+
+export interface MemoryChangeBatchResumable {
+  readonly batch: MemoryChangeBatch;
+  readonly from: MemoryChangeBatchPosition | null;
 }
 
 export interface MemoryChangeBatchItem {
@@ -96,6 +102,9 @@ export interface MemoryChangeBatchStorePort {
   position(
     input: MemoryChangeBatchScope & { readonly kind: MemoryChangeBatchKind },
   ): Promise<MemoryChangeBatchPosition | null>;
+  resumable(
+    input: MemoryChangeBatchScope & { readonly kind: MemoryChangeBatchKind },
+  ): Promise<MemoryChangeBatchResumable | null>;
   sourceMessagesAfter(
     input: MemoryChangeBatchScope & {
       readonly after: MemoryChangeBatchPosition | null;
@@ -117,6 +126,16 @@ export interface MemoryChangeBatchStorePort {
     readonly id: string;
     readonly status: Exclude<MemoryChangeBatchStatus, "running">;
     readonly sourceThrough: MemoryChangeBatchPosition | null;
+    readonly errorCode: string | null;
+    readonly finishedAt: string;
+    readonly charged: boolean;
+  }): Promise<void>;
+  split(input: {
+    readonly id: string;
+    readonly status: Exclude<MemoryChangeBatchStatus, "running">;
+    readonly sourceThrough: MemoryChangeBatchPosition;
+    readonly nextId: string;
+    readonly nextThrough: MemoryChangeBatchPosition;
     readonly errorCode: string | null;
     readonly finishedAt: string;
   }): Promise<void>;
