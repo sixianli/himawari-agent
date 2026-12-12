@@ -293,7 +293,12 @@ async function startHimawari() {
     const dependency = health
       .authenticatedSnapshot(true)
       .dependencies.find(({ name }) => name === "model-provider");
-    return { status: dependency?.status, reasonCode: dependency?.reasonCode };
+    return {
+      status: dependency?.status,
+      reasonCode: dependency?.reasonCode,
+      since: dependency?.since ?? null,
+      alertedAt: dependency?.alertedAt ?? null,
+    };
   };
   const alertRow = () => {
     const database = openQualifiedDatabase(databasePath);
@@ -330,7 +335,12 @@ describe("model status follows real model calls and pushes once on outage and re
     const himawari = await startHimawari();
     try {
       expect(await himawari.chat()).toBe("runtime.completed");
-      expect(himawari.modelStatus()).toEqual({ status: "healthy", reasonCode: null });
+      expect(himawari.modelStatus()).toEqual({
+        status: "healthy",
+        reasonCode: null,
+        since: null,
+        alertedAt: null,
+      });
 
       himawari.gateway.refuseWith = 403;
       clock = later(60_000);
@@ -338,22 +348,33 @@ describe("model status follows real model calls and pushes once on outage and re
       expect(await himawari.chat()).toBe("runtime.failed");
       expect(himawari.modelStatus()).toEqual({
         status: "unavailable",
-        reasonCode: "MODEL_ROUTE_HTTP_403",
+        reasonCode: "MODEL_SERVICE_REFUSED_403",
+        since: outageStartedAt,
+        alertedAt: null,
       });
       expect(himawari.announcements).toEqual([]);
 
       clock = later(MODEL_ROUTE_ALERT_AFTER_MS);
+      const alertedAt = clock;
       await himawari.tick();
       expect(himawari.announcements).toEqual([
         { state: "down", since: outageStartedAt, httpStatus: 403 },
       ]);
+      expect(himawari.modelStatus()).toEqual({
+        status: "unavailable",
+        reasonCode: "MODEL_SERVICE_REFUSED_403",
+        since: outageStartedAt,
+        alertedAt,
+      });
 
       clock = later(3_600_000);
       expect(await himawari.chat()).toBe("runtime.failed");
       await himawari.restart();
       expect(himawari.modelStatus()).toEqual({
         status: "unavailable",
-        reasonCode: "MODEL_ROUTE_HTTP_403",
+        reasonCode: "MODEL_SERVICE_REFUSED_403",
+        since: outageStartedAt,
+        alertedAt,
       });
       expect(himawari.announcements).toHaveLength(1);
 
@@ -361,7 +382,12 @@ describe("model status follows real model calls and pushes once on outage and re
       clock = later(60_000);
       const recoveredAt = clock;
       expect(await himawari.chat()).toBe("runtime.completed");
-      expect(himawari.modelStatus()).toEqual({ status: "healthy", reasonCode: null });
+      expect(himawari.modelStatus()).toEqual({
+        status: "healthy",
+        reasonCode: null,
+        since: null,
+        alertedAt: null,
+      });
       expect(himawari.announcements.slice(1)).toEqual([
         { state: "up", since: outageStartedAt, recoveredAt },
       ]);
@@ -382,10 +408,13 @@ describe("model status follows real model calls and pushes once on outage and re
     const himawari = await startHimawari();
     try {
       himawari.gateway.refuseWith = 429;
+      const refusedAt = clock;
       expect(await himawari.chat()).toBe("runtime.failed");
       expect(himawari.modelStatus()).toEqual({
         status: "unavailable",
-        reasonCode: "MODEL_ROUTE_HTTP_429",
+        reasonCode: "MODEL_SERVICE_REFUSED_429",
+        since: refusedAt,
+        alertedAt: null,
       });
 
       himawari.gateway.refuseWith = 0;
@@ -394,7 +423,12 @@ describe("model status follows real model calls and pushes once on outage and re
       clock = later(MODEL_ROUTE_ALERT_AFTER_MS);
       await himawari.tick();
 
-      expect(himawari.modelStatus()).toEqual({ status: "healthy", reasonCode: null });
+      expect(himawari.modelStatus()).toEqual({
+        status: "healthy",
+        reasonCode: null,
+        since: null,
+        alertedAt: null,
+      });
       expect(himawari.announcements).toEqual([]);
       expect(himawari.alertRow()).toEqual([]);
       expect(himawari.failures).toEqual([]);

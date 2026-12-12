@@ -134,6 +134,7 @@ public struct HerPage: View {
     private let countVault: () async -> HerVaultCount
     private let vault: ((VaultRoute, VaultNav) -> AnyView)?
     private let tasks: (() -> AnyView)?
+    private let messageOpener: DeveloperMessageOpener?
     private let server: String?
 
     public init(
@@ -153,7 +154,8 @@ public struct HerPage: View {
         opensDevices: Bool = false,
         highlightsDevice: String? = nil,
         opensMemoryBatch: String? = nil,
-        tasks: (() -> AnyView)? = nil
+        tasks: (() -> AnyView)? = nil,
+        messageOpener: DeveloperMessageOpener? = nil
     ) {
         _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : [])
         self.highlightsDevice = highlightsDevice
@@ -186,6 +188,7 @@ public struct HerPage: View {
         self.removedThisDevice = removedThisDevice
         self.unsentMessages = unsentMessages
         self.tasks = tasks
+        self.messageOpener = messageOpener
         countVault = {
             do {
                 return .items(try await api.vaultSnapshot().items.count)
@@ -204,7 +207,7 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), path: [Page] = []) {
+    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _quietHours = State(initialValue: quietHours)
@@ -232,6 +235,7 @@ public struct HerPage: View {
         removedThisDevice = {}
         unsentMessages = { 0 }
         tasks = nil
+        self.messageOpener = messageOpener
         let shown = vaultItems
         countVault = { shown }
         server = "https://himawari.example"
@@ -388,9 +392,10 @@ public struct HerPage: View {
             DeveloperPage(
                 store: developer,
                 open: { path.append(.developerScreen($0)) },
-                openStatus: { path.append(.serverStatus) })
+                openStatus: { path.append(.serverStatus) },
+                messageOpener: messageOpener)
         case .developerScreen(let route):
-            DeveloperPage(store: developer, route: route, open: { path.append(.developerScreen($0)) })
+            DeveloperPage(store: developer, route: route, open: { path.append(.developerScreen($0)) }, messageOpener: messageOpener)
         case .serverStatus:
             ServerStatusPage(store: serverStatus) { path.removeLast() }
         case .exportData:

@@ -36,6 +36,7 @@ export const DEVELOPER_SCREENS = [
   "step",
   "money",
   "text",
+  "memory",
 ] as const;
 export type DeveloperScreenName = (typeof DEVELOPER_SCREENS)[number];
 
@@ -124,6 +125,7 @@ export const developerRowSchema = object({
   swatch: nullable(swatch),
   spark: nullable(sparkSchema),
   open: nullable(developerScreenRouteSchema),
+  reveal: nullable(object({ threadId: boundedString(256), messageId: boundedString(256) })),
 });
 
 const pointSchema = object({ t: instant, v: nullable(amount) });

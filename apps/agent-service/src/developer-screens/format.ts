@@ -61,5 +61,6 @@ export function row(input: Partial<DeveloperRow> & { title: string }): Developer
     swatch: input.swatch ?? null,
     spark: input.spark ?? null,
     open: input.open ?? null,
+    reveal: input.reveal ?? null,
   };
 }

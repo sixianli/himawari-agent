@@ -7,6 +7,8 @@ public struct ServerStatus: Decodable, Sendable, Equatable {
         public let required: Bool
         public let status: String
         public let reasonCode: String?
+        public let since: String?
+        public let alertedAt: String?
     }
 
     public struct Deployment: Decodable, Sendable, Equatable {

@@ -21,6 +21,12 @@ public enum TranscriptItem: Identifiable, Equatable {
     }
 }
 
+public struct MessageReveal: Sendable, Equatable {
+    public let threadId: String
+    public let messageId: String
+    let nonce: Int
+}
+
 public enum ChatConnection: Sendable, Equatable {
     case offline
     case connecting
@@ -58,6 +64,8 @@ public final class ChatStore {
     public internal(set) var held: [String: [DoneAction]] = [:]
     public private(set) var withdrawingHeld = false
     public var failedWithdraw = false
+    public private(set) var revealRequest: MessageReveal?
+    public private(set) var pendingReveal: MessageReveal?
 
     @ObservationIgnored private let api: DeviceAPI
     @ObservationIgnored private let outbox: Outbox
@@ -241,6 +249,20 @@ public final class ChatStore {
 
     public func messages(in threadId: String) -> [ThreadMessage] {
         details[threadId]?.messages ?? []
+    }
+
+    public func canReveal(messageId: String, in threadId: String) -> Bool {
+        messages(in: threadId).contains { $0.messageId == messageId }
+    }
+
+    public func reveal(messageId: String, in threadId: String) {
+        let request = MessageReveal(threadId: threadId, messageId: messageId, nonce: (revealRequest?.nonce ?? 0) + 1)
+        revealRequest = request
+        pendingReveal = request
+    }
+
+    public func revealShown(_ request: MessageReveal) {
+        if pendingReveal == request { pendingReveal = nil }
     }
 
     public func queuedMessages(in threadId: String) -> [OutboxItem] {

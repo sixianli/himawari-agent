@@ -41,10 +41,13 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herTransfer = "next-10-her-transfer"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
+    case herServerStatusModelDown = "next-10-her-server-status-model-down"
     case herDeveloper = "next-14-her-developer"
     case herNoDeveloper = "next-14-her-no-developer"
     case herDeveloperFailed = "next-14-her-developer-failed"
     case herDeveloperFirstText = "next-14-her-developer-ttft"
+    case herDeveloperMemory = "next-14-her-developer-memory"
+    case herDeveloperMemoryClean = "next-14-her-developer-memory-clean"
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
@@ -137,6 +140,8 @@ public struct ManageDemoView: View {
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
             her([.developer, .serverStatus])
+        case .herServerStatusModelDown:
+            her([.developer, .serverStatus], modelDown: true)
         case .herDeveloper:
             her([.developer])
         case .herNoDeveloper:
@@ -145,6 +150,10 @@ public struct ManageDemoView: View {
             her([.developer, .developerScreen(DeveloperRoute(screen: "failed"))])
         case .herDeveloperFirstText:
             her([.developer, .developerScreen(DeveloperRoute(screen: "ttft"))])
+        case .herDeveloperMemory:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "memory"))])
+        case .herDeveloperMemoryClean:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "memory"))], skippedMessages: false)
         case .herAppearance:
             her([.personalization, .appearance], personal: true)
         case .herBubbleColor:
@@ -170,7 +179,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = []) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], modelDown: Bool = false, skippedMessages: Bool = true) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -179,10 +188,11 @@ public struct ManageDemoView: View {
             doneActions: doneActions,
             personal: personal ? ManageDemo.personalStore() : nil,
             files: OwnerFilesStore(files: files),
-            gateway: ManageDemo.gateway(developer: developer),
+            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages),
             memoryImport: memoryImport,
             listening: DemoListening(),
             actions: .demo(),
+            messageOpener: { _, _ in {} },
             path: path
         )
     }
@@ -346,8 +356,8 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, skippedMessages: Bool = true) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown, skippedMessages: skippedMessages), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -395,17 +405,41 @@ enum ManageDemo {
     }
 
     static let developerHome = #"""
-    {"payload":{"screen":"home","target":null,"title":"开发者","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"card","rows":[{"title":"App","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"服务器","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常 · 2026.1209.6","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"模型服务","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":null}]},{"kind":"section","title":"要处理 3"},{"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,1,0,0,0,1,0,0],"ticks":[0.3,0.62,0.9]},"open":{"screen":"failed","target":null}},{"title":"对话 10 秒内出字","titleTone":"ink","detail":null,"detailTone":"sub","value":"20%","valueTone":"red","swatch":null,"spark":{"values":[0.25,null,0.1,0.3,0.2,0.15,0.2,0.25],"ticks":[0.3,0.62,0.9]},"open":{"screen":"ttft","target":null}},{"title":"缓存命中率","titleTone":"ink","detail":"本该命中没命中 19 次","detailTone":"red","value":"77%","valueTone":"red","swatch":null,"spark":{"values":[0.7,0.8,0.75,0.82,0.79,0.74,0.77,0.78],"ticks":[0.3,0.62,0.9]},"open":null}]},{"kind":"section","title":"正常"},{"kind":"card","rows":[{"title":"工具出错","titleTone":"ink","detail":null,"detailTone":"sub","value":"3 / 212 次","valueTone":"ink","swatch":null,"spark":null,"open":null},{"title":"你叫停或拒绝","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 / 30 轮","valueTone":"ink","swatch":null,"spark":null,"open":null},{"title":"本月花费","titleTone":"ink","detail":null,"detailTone":"sub","value":"$41.20 / $155","valueTone":"ink","swatch":null,"spark":{"values":[4100000.0,5200000.0,3800000.0,6000000.0,4400000.0,5100000.0,6300000.0,6300000.0],"ticks":[0.3,0.62,0.9]},"open":null}]},{"kind":"section","title":"轮次"},{"kind":"card","rows":[{"title":"所有轮次","titleTone":"ink","detail":null,"detailTone":"sub","value":"46","valueTone":"sub","swatch":null,"spark":null,"open":{"screen":"runs","target":"all"}}]}]}}
+    {"payload":{"screen":"home","target":null,"title":"开发者","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"card","rows":[{"title":"App","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"服务器","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常 · 2026.1209.6","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"模型服务","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":null},{"title":"记忆整理","titleTone":"ink","detail":null,"detailTone":"sub","value":"跳过 1 条消息","valueTone":"red","swatch":null,"spark":null,"open":{"screen":"memory","target":null},"reveal":null}]},{"kind":"section","title":"要处理 3"},{"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":null,"detailTone":"sub","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,1,0,0,0,1,0,0],"ticks":[0.3,0.62,0.9]},"open":{"screen":"failed","target":null}},{"title":"对话 10 秒内出字","titleTone":"ink","detail":null,"detailTone":"sub","value":"20%","valueTone":"red","swatch":null,"spark":{"values":[0.25,null,0.1,0.3,0.2,0.15,0.2,0.25],"ticks":[0.3,0.62,0.9]},"open":{"screen":"ttft","target":null}},{"title":"缓存命中率","titleTone":"ink","detail":"本该命中没命中 19 次","detailTone":"red","value":"77%","valueTone":"red","swatch":null,"spark":{"values":[0.7,0.8,0.75,0.82,0.79,0.74,0.77,0.78],"ticks":[0.3,0.62,0.9]},"open":null}]},{"kind":"section","title":"正常"},{"kind":"card","rows":[{"title":"工具出错","titleTone":"ink","detail":null,"detailTone":"sub","value":"3 / 212 次","valueTone":"ink","swatch":null,"spark":null,"open":null},{"title":"你叫停或拒绝","titleTone":"ink","detail":null,"detailTone":"sub","value":"1 / 30 轮","valueTone":"ink","swatch":null,"spark":null,"open":null},{"title":"本月花费","titleTone":"ink","detail":null,"detailTone":"sub","value":"$41.20 / $155","valueTone":"ink","swatch":null,"spark":{"values":[4100000.0,5200000.0,3800000.0,6000000.0,4400000.0,5100000.0,6300000.0,6300000.0],"ticks":[0.3,0.62,0.9]},"open":null}]},{"kind":"section","title":"轮次"},{"kind":"card","rows":[{"title":"所有轮次","titleTone":"ink","detail":null,"detailTone":"sub","value":"46","valueTone":"sub","swatch":null,"spark":null,"open":{"screen":"runs","target":"all"}}]}]}}
     """#
 
-    static func developerScreen(_ screen: String, target: String?) -> String {
+    static func developerScreen(_ screen: String, target: String?, skippedMessages: Bool = true) -> String {
         switch screen {
+        case "memory": developerMemory(skipped: skippedMessages)
         case "failed": developerFailed
         case "cause": developerCause
         case "runs": developerRuns(target ?? "all")
         case "ttft": developerFirstText
         default: developerHome
         }
+    }
+
+    static func developerMemory(skipped: Bool) -> String {
+        let row = { (title: String, value: String?, detail: String?, red: Bool, reveal: String?) in
+            let detailText = detail.map { #""\#($0)""# } ?? "null"
+            let valueText = value.map { #""\#($0)""# } ?? "null"
+            return #"{"title":"\#(title)","titleTone":"\#(value == nil && reveal == nil ? "sub" : "ink")","detail":\#(detailText),"detailTone":"sub","value":\#(valueText),"valueTone":"\#(red ? "red" : "sub")","compare":null,"swatch":null,"spark":null,"open":null,"reveal":\#(reveal ?? "null")}"#
+        }
+        let runs = skipped
+            ? [
+                row("12-12 03:10", "整理完成 · 214 条", nil, false, nil),
+                row("12-11 22:41", "补整理 12-09 至 12-10", nil, false, nil),
+                row("12-10 19:02", "跳过 1 条消息", nil, true, nil),
+            ]
+            : [
+                row("12-12 03:10", "整理完成 · 214 条", nil, false, nil),
+                row("12-11 22:41", "补整理 12-09 至 12-10", nil, false, nil),
+                row("12-10 19:02", "被拒，没花钱，稍后再试", nil, false, nil),
+            ]
+        let skippedRows = skipped
+            ? [row("12-10 03:12 你发的一条消息", nil, "拆到只剩这一条，花钱试了 3 次都没整理出来，所以没进长期记忆 · msg_7e9f…a1", false, #"{"threadId":"thread-main","messageId":"msg_7e9f0c21a1"}"#)]
+            : [row("没有跳过的消息", nil, nil, false, nil)]
+        return #"{"payload":{"screen":"memory","target":null,"title":"记忆整理","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"section","title":"最近几次"},{"kind":"card","rows":[\#(runs.joined(separator: ","))]},{"kind":"section","title":"跳过的消息"},{"kind":"card","rows":[\#(skippedRows.joined(separator: ","))]},{"kind":"text","label":null,"body":"点一条回到对话里的那句话。模型断线时整理会等着，不会跳过；只有同一条消息花钱试满 3 次还失败才会出现在这里。","style":"body"}]}}"#
     }
 
     private static func demoRow(_ title: String, detail: String?, value: String?, red: Bool, open: String?) -> String {
@@ -446,6 +480,7 @@ enum ManageDemo {
     }
 
     private static let serverStatus = #"{"payload":{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
+    static let serverStatusModelDown = #"{"payload":{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-26T07:27:00.000Z","alertedAt":"2026-11-26T07:32:00.000Z"},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
 
     private static let importPreview = #"{"payload":{"files":[{"name":"MEMORY.md","state":"read","found":4}],"found":4,"items":[{"contentRef":"demo-a","text":"每天早上跑步","from":"MEMORY.md · User Profile","category":"preference","subCategory":null,"topic":null,"flag":null,"selectable":true,"checked":true},{"contentRef":"demo-b","text":"对花生过敏","from":"MEMORY.md · User Profile","category":"health","subCategory":null,"topic":"health","flag":"duplicate","selectable":false,"checked":false},{"contentRef":"demo-c","text":"周五下午和田中开会","from":"MEMORY.md · User Profile","category":"event","subCategory":null,"topic":null,"flag":"similar","selectable":true,"checked":false},{"contentRef":"demo-d","text":"用 pnpm 而不是 npm","from":"MEMORY.md · General Tips","category":"project","subCategory":"Codex","topic":null,"flag":"coding","selectable":true,"checked":false}]}}"#
 
@@ -515,12 +550,16 @@ private actor DemoTransport: DeviceTransport {
     let memoryCount: Int?
     let batches: Bool
     let developer: Bool
+    let modelDown: Bool
+    let skippedMessages: Bool
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, skippedMessages: Bool = true) {
         self.allowances = allowances
         self.memoryCount = memoryCount
         self.batches = batches
         self.developer = developer
+        self.modelDown = modelDown
+        self.skippedMessages = skippedMessages
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -535,6 +574,9 @@ private actor DemoTransport: DeviceTransport {
         if type == "developer.screen.read", !developer {
             return DeviceResponse(status: 501, body: Data(#"{"error":{"code":"PORT_OPERATION_NOT_INSTALLED"}}"#.utf8))
         }
+        if type == "server.status.read", modelDown {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.serverStatusModelDown.utf8))
+        }
         if type == "memory.overview.read", let memoryCount {
             return DeviceResponse(status: 200, body: Data(ManageDemo.manyMemories(memoryCount).utf8))
         }
@@ -544,7 +586,7 @@ private actor DemoTransport: DeviceTransport {
         if type == "developer.screen.read", case .object(let payload)? = body["payload"] {
             let screen = payload["screen"].flatMap { if case .string(let name) = $0 { name } else { nil } } ?? "home"
             let target = payload["target"].flatMap { if case .string(let name) = $0 { name } else { nil } }
-            return DeviceResponse(status: 200, body: Data(ManageDemo.developerScreen(screen, target: target).utf8))
+            return DeviceResponse(status: 200, body: Data(ManageDemo.developerScreen(screen, target: target, skippedMessages: skippedMessages).utf8))
         }
         return DeviceResponse(status: 200, body: Data(ManageDemo.answer(type, allowances: allowances).utf8))
     }

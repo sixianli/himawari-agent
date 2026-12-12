@@ -570,6 +570,15 @@ export const governanceMessages = [
     shownDays: 30,
     latestDay: "2026-11-11",
     sleepMissingDays: null,
+    uses: [
+      {
+        runId: "run-health",
+        threadId: "thread-main",
+        messageId: "message-asked",
+        words: "我最近睡得怎么样",
+        usedAt: "2026-11-12T02:00:00.000Z",
+      },
+    ],
     generatedAt: "2026-11-12T03:06:30.000Z",
   }),
   fixture("query", "perception.usage.read", {}),
@@ -711,8 +720,22 @@ export const governanceMessages = [
     ready: false,
     status: "degraded",
     dependencies: [
-      { name: "sqlite", required: true, status: "healthy", reasonCode: null },
-      { name: "worker", required: true, status: "blocked", reasonCode: "WORKER_STARTING" },
+      {
+        name: "sqlite",
+        required: true,
+        status: "healthy",
+        reasonCode: null,
+        since: null,
+        alertedAt: null,
+      },
+      {
+        name: "worker",
+        required: true,
+        status: "blocked",
+        reasonCode: "WORKER_STARTING",
+        since: "2026-11-26T07:41:00.000Z",
+        alertedAt: null,
+      },
     ],
     deployment: { name: "2026-11-26-fiftyfirst", installedAt: "2026-11-26T07:40:00.000Z" },
     host: {
@@ -754,6 +777,7 @@ export const governanceMessages = [
             swatch: null,
             spark: { values: [0, 1, null, 1], ticks: [0.5] },
             open: { screen: "failed", target: null },
+            reveal: null,
           },
         ],
       },

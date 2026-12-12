@@ -17,7 +17,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { ActionKind } from "../ports/authorization.js";
 import { PAIRED_DEVICE_KINDS, type PairedDeviceKind } from "../ports/paired-devices.js";
-import type { DeviceMirrorKind } from "../ports/perception.js";
+import type { DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
 import { WEB_PUSH_LOCALES } from "../ports/web-push.js";
 
 export const DEVICE_ACTION_LOCALES = WEB_PUSH_LOCALES;
@@ -106,6 +106,7 @@ export interface DeviceActionRegistration {
   readonly reversible: boolean;
   readonly undo?: DeviceActionUndo;
   readonly usage?: string;
+  readonly readsSense?: PerceptionSense;
   readonly title: DeviceActionDetail;
   readonly confirmLabel: DeviceActionDetail;
   readonly declineLabel: DeviceActionDetail;
@@ -549,6 +550,7 @@ export const DEVICE_ACTION_REGISTRATIONS: readonly DeviceActionRegistration[] = 
     snapshotBefore: false,
     reversible: true,
     usage: TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ.text,
+    readsSense: "body",
     title: label("读取健康细节", "Read health details", "ヘルスケアの詳細を読む"),
     confirmLabel: label("读取", "Read", "読み取る"),
     declineLabel: label("不读", "Don't read", "読まない"),

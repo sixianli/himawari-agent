@@ -177,4 +177,29 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(groups.map(\.items.count), [2, 3])
         XCTAssertEqual(groups.map(\.header), [nil, "慢在哪"])
     }
+
+    func testTheMemoryScreenKeepsAWayBackToEachSkippedMessageAndPutsItsNoteUnderTheList() throws {
+        let row = { (title: String, reveal: String) in
+            #"{"title":"\#(title)","titleTone":"ink","detail":null,"detailTone":"sub","value":null,"valueTone":"sub","compare":null,"swatch":null,"spark":null,"open":null,"reveal":\#(reveal)}"#
+        }
+        let json = #"""
+        {"screen":"memory","target":null,"title":"记忆整理","range":{"from":0,"to":86400000},"blocks":[
+         {"kind":"section","title":"最近几次"},
+         {"kind":"card","rows":[\#(row("12-12 03:10", "null"))]},
+         {"kind":"section","title":"跳过的消息"},
+         {"kind":"card","rows":[\#(row("12-10 03:12 你发的一条消息", #"{"threadId":"thread-main","messageId":"msg-3"}"#))]},
+         {"kind":"text","label":null,"body":"点一条回到对话里的那句话。","style":"body"}]}
+        """#
+        let screen = try JSONDecoder().decode(DeveloperScreen.self, from: Data(json.utf8))
+        guard case .card(let recent) = screen.blocks[1], case .card(let skipped) = screen.blocks[3] else {
+            return XCTFail("expected two cards")
+        }
+        XCTAssertNil(recent.first?.reveal)
+        XCTAssertEqual(skipped.first?.reveal, DeveloperReveal(threadId: "thread-main", messageId: "msg-3"))
+        let groups = DeveloperBlocks.groups(screen.blocks)
+        XCTAssertEqual(groups.map(\.header), ["最近几次", "跳过的消息"])
+        XCTAssertEqual(groups.map(\.footer), [nil, "点一条回到对话里的那句话。"])
+        let older = try JSONDecoder().decode(DeveloperRow.self, from: Data(#"{"title":"App","titleTone":"ink","detail":null,"detailTone":"sub","value":null,"valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null}"#.utf8))
+        XCTAssertNil(older.reveal)
+    }
 }
