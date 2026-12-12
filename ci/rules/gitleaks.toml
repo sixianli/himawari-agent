@@ -188,9 +188,10 @@ regexTarget = "secret"
 regexes = ['''^P256\.Signing\.PrivateKey$''']
 
 [[allowlists]]
-description = "载荷信封 v1 的固定测试样本：用测试里写死的 0..31 字节密钥算出的包装认证标签，不是真密钥；只限这个测试文件"
+description = "载荷信封 v1 固定测试样本的包装认证标签（测试里写死的 0..31 字节密钥算出，不是真密钥），ci/security-exceptions.json 已按出处登记；这里只放行提交 67b154b5 把这一行挪进新写法时的那一次出现"
 condition = "AND"
 targetRules = ["generic-api-key"]
+commits = ["67b154b5856f34b6f553fef596076ed597fbe3f1"]
 paths = ['''(?:^|/)packages/platform-node/test/payload-protector\.unit\.test\.ts$''']
 regexTarget = "secret"
 regexes = ['''^GoQirhdHT3P5mO5uuh2kfg$''']

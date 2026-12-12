@@ -16,6 +16,9 @@ const blocks = text
     regexes: [...(block.match(/^regexes = \[(.*)\]$/m)?.[1] ?? "").matchAll(/'''(.*?)'''/g)].map(
       (match) => new RegExp(match[1]),
     ),
+    commits: [
+      ...(block.match(/^commits = \[(.*)\]$/m)?.[1] ?? "").matchAll(/"([a-f0-9]{40})"/g),
+    ].map((match) => match[1]),
   }));
 const realShapedKey = ["sk", "live", "9fK2mQ7xT4vB8nL1cZ6wR3yH5jD0aE"].join("_");
 const VAULT_CIPHERTEXTS = [
@@ -147,10 +150,11 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
     expect(matches(block.regexes, "P256xSigningxPrivateKey")).toBe(false);
   });
 
-  it("载荷信封 v1 固定样本的认证标签只在那个测试文件里按精确值放行", () => {
+  it("载荷信封 v1 固定样本的认证标签只在那个测试文件、那一个提交里按精确值放行", () => {
     const block = scoped[20];
     const tag = ["GoQirhdHT3P5", "mO5uuh2kfg"].join("");
     expect(block.target).toBe('"generic-api-key"');
+    expect(block.commits).toEqual(["67b154b5856f34b6f553fef596076ed597fbe3f1"]);
     expect(matches(block.paths, "packages/platform-node/test/payload-protector.unit.test.ts")).toBe(
       true,
     );
