@@ -128,7 +128,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
             let started = CACurrentMediaTime()
             if A11yExp.has("stable"), cell.key == id, cell.model == self?.models[id], cell.contentConfiguration != nil {
-                A11yExp.log.notice("EXP keep \(id, privacy: .public)")
+                A11yExp.log.notice("EXP keep \(id, privacy: .public) stack=\(Thread.callStackSymbols.prefix(40).joined(separator: " || "), privacy: .public)")
                 return
             }
             A11yExp.log.notice("EXP configure \(id, privacy: .public) cell=\(UInt(bitPattern: ObjectIdentifier(cell).hashValue), privacy: .public) t=\(started, privacy: .public)")
@@ -193,7 +193,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         nearTop = transcript.nearTop
         userScrolled = transcript.userScrolled
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
-        if view.contentInset != insets {
+        if view.contentInset != insets, !(A11yExp.has("fixedinset") && view.contentInset.top > 0) {
             view.contentInset = insets
             view.verticalScrollIndicatorInsets = insets
         }

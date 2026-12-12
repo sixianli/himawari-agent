@@ -43,8 +43,8 @@ jobs:
           clients/apple/scripts/pause-simulator-push-daemon.sh "$udid"
       - name: experiment
         env:
-          TEST_RUNNER_HIMAWARI_AUDIT_ONLY: ${{ vars.A11Y_EXP_SCENES || '16-chat-states-11-preparing,16-chat-states-3-sending,next-2-chat-options' }}
-          TEST_RUNNER_HIMAWARI_A11Y_VARIANTS: base,stable,stable+noscroll,plain
+          TEST_RUNNER_HIMAWARI_AUDIT_ONLY: ${{ vars.A11Y_EXP_SCENES || '16-chat-states-3-sending' }}
+          TEST_RUNNER_HIMAWARI_A11Y_VARIANTS: stable,stable+fixedinset
         run: >-
           xctestrun="$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 1 -name 'Himawari_*.xctestrun' | head -1)";
           xcodebuild test-without-building
