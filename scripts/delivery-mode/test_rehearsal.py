@@ -76,6 +76,10 @@ class ExpectTest(unittest.TestCase):
             names = {path.name for path in (seed / config['stateRoot'].lstrip('/') / 'secrets').iterdir()}
             for reference in config['secretReferences']:
                 self.assertIn(reference['ref'] + '.' + reference['version'], names)
+            for reference in config['secretReferences']:
+                if reference.get('purpose') == 'apple-push':
+                    pem = (seed / config['stateRoot'].lstrip('/') / 'secrets' / (reference['ref'] + '.' + reference['version'])).read_text()
+                    self.assertTrue(pem.startswith('-----BEGIN PRIVATE KEY-----'))
 
     def test_a_replayed_failure_must_stop_at_the_same_step_with_the_same_error(self):
         text = '\n'.join(['DEPLOY_STEP_START S7_SWITCH_START', "KeyError: 'ExecStartPre'", result_line('S7_SWITCH_START', 1)])

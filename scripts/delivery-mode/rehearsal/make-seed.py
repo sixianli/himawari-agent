@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 import secrets
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +16,15 @@ def secret_references(value):
     elif isinstance(value, list):
         for child in value:
             yield from secret_references(child)
+
+
+PEM_PRIVATE_KEY_PURPOSES = {'apple-push'}
+
+
+def secret_material(purpose):
+    if purpose in PEM_PRIVATE_KEY_PURPOSES:
+        return subprocess.run(['openssl', 'genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256'], check=True, capture_output=True, text=True).stdout
+    return secrets.token_hex(32)
 
 
 def with_public_fetch(config, targets):
@@ -61,9 +71,10 @@ def main():
     secret_dir = seed / state_root / 'secrets'
     secret_dir.mkdir(parents=True, exist_ok=True)
     names = sorted({ref + '.' + version for ref, version in [*secret_references(config), *secret_references(targets)]})
+    purposes = {entry['ref'] + '.' + entry['version']: entry.get('purpose') for entry in config.get('secretReferences', []) if isinstance(entry, dict) and 'ref' in entry and 'version' in entry}
     for name in names:
         path = secret_dir / name
-        path.write_text(secrets.token_hex(32))
+        path.write_text(secret_material(purposes.get(name)))
         os.chmod(path, 0o600)
     print('REHEARSAL_SEED config=' + str(config_path) + ' secrets=' + ','.join(names))
 
