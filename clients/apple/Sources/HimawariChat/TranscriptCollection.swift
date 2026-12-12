@@ -385,10 +385,22 @@ public final class TranscriptCost {
     public private(set) var configures = 0
     public private(set) var layoutSeconds: Double = 0
     public private(set) var longestLayoutSeconds: Double = 0
+    public private(set) var mostSizingsOfOneRow = 0
+    private var sizingsByRow: [String: Int]?
 
-    func sized(since started: CFTimeInterval) {
+    func sized(_ key: String?, since started: CFTimeInterval) {
         sizingSeconds += CACurrentMediaTime() - started
         sizings += 1
+        guard let key, var counted = sizingsByRow else { return }
+        let times = counted[key, default: 0] + 1
+        counted[key] = times
+        sizingsByRow = counted
+        mostSizingsOfOneRow = max(mostSizingsOfOneRow, times)
+    }
+
+    public func countSizingsPerRow() {
+        sizingsByRow = [:]
+        mostSizingsOfOneRow = 0
     }
 
     func laidOut(since started: CFTimeInterval) {
@@ -473,7 +485,7 @@ final class TranscriptCell: UICollectionViewCell {
         }
         let started = CACurrentMediaTime()
         let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
-        TranscriptCost.shared.sized(since: started)
+        TranscriptCost.shared.sized(key, since: started)
         if let heights, let key, let model {
             heights.remember(attributes.size.height, of: key, model: model, width: width)
         }

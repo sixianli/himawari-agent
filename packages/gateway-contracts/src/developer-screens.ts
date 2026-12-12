@@ -24,6 +24,9 @@ export const DEVELOPER_SCREENS = [
   "context",
   "tools",
   "app",
+  "appbuild",
+  "hangs",
+  "hang",
   "server",
   "model",
   "evals",
@@ -253,6 +256,10 @@ const blockSchemas = {
     ),
     free: object({ tokens: text, share: text }),
     lines: limited(object({ key: text, value: text }), 6),
+  }),
+  frames: object({
+    kind: literal("frames"),
+    frames: limited(object({ name: text, location: optionalText, own: booleanValue }), 512),
   }),
   picker: object({
     kind: literal("picker"),

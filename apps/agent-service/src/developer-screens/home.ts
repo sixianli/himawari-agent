@@ -3,6 +3,7 @@ import type {
   DeveloperRow,
   DeveloperScreenRoute,
 } from "@himawari-agent/gateway-contracts";
+import { HITCH_TARGET_MS_PER_S, latestHitch, msPerSecond } from "./app.js";
 import {
   avoidableMisses,
   cacheCalls,
@@ -46,7 +47,9 @@ function statusRows(context: ScreenContext): DeveloperRow[] {
   const reports = context.facts.appReports;
   const crashes = reports.filter((report) => report.kind === "crash").length;
   const hangs = reports.filter((report) => report.kind === "hang").length;
+  const hitch = latestHitch(context)?.app ?? null;
   const appProblems = [
+    ...(hitch !== null && hitch >= HITCH_TARGET_MS_PER_S ? [`滚动掉帧 ${msPerSecond(hitch)}`] : []),
     ...(crashes ? [`闪退 ${crashes} 次`] : []),
     ...(hangs ? [`卡死 ${hangs} 次`] : []),
   ];

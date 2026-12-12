@@ -214,12 +214,26 @@ export class SqliteDeveloperMetricsOperations {
       .all(scope) as DeveloperFacts["releases"][number][];
     const appReports = this.database
       .prepare(
-        `SELECT kind, occurred_at AS occurredAt, duration_ms AS durationMs FROM app_reports
+        `SELECT entry_id AS entryId, kind, occurred_at AS occurredAt, duration_ms AS durationMs,
+                app_version AS appVersion, app_build AS appBuild, call_stack AS callStack
+           FROM app_reports
           WHERE owner_id = @ownerId AND agent_id = @agentId
             AND occurred_at >= @since AND occurred_at < @until
-          ORDER BY occurred_at`,
+          ORDER BY occurred_at, entry_id`,
       )
       .all(scope) as DeveloperFacts["appReports"][number][];
+    const appScrolls = this.database
+      .prepare(
+        `SELECT source, screen, period_start AS periodStart, period_end AS periodEnd,
+                scroll_ms AS scrollMs, hitch_ms AS hitchMs,
+                hitch_ratio_ms_per_s AS hitchRatioMsPerS, app_version AS appVersion,
+                app_build AS appBuild
+           FROM app_scroll_hitches
+          WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND period_end >= @since AND period_end < @until
+          ORDER BY period_end, entry_id`,
+      )
+      .all(scope) as DeveloperFacts["appScrolls"][number][];
     const processes = this.database
       .prepare(
         `SELECT started_at AS startedAt, release, last_sample_at AS lastSampleAt,
@@ -245,6 +259,7 @@ export class SqliteDeveloperMetricsOperations {
       spend,
       releases,
       appReports,
+      appScrolls,
       processes,
       recordingStarts: {
         ownerStops: starts.get("owner_stops") ?? null,

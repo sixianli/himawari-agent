@@ -43,13 +43,16 @@ release_record_limit="${HIMAWARI_OPS_RELEASE_RECORD_LIMIT:-4096}"
 eval_record_key="${HIMAWARI_OPS_EVAL_RECORD_KEY:-/etc/himawari-eval-record/key.pem}"
 eval_rounds="${HIMAWARI_OPS_EVAL_ROUNDS:-$state_root/state/evals/rounds.jsonl}"
 eval_record_limit="${HIMAWARI_OPS_EVAL_RECORD_LIMIT:-8388608}"
+app_symbols_dir="${HIMAWARI_OPS_APP_SYMBOLS:-$state_root/state/app-symbols}"
+app_symbols_limit="${HIMAWARI_OPS_APP_SYMBOLS_LIMIT:-67108864}"
+app_symbols_keep="${HIMAWARI_OPS_APP_SYMBOLS_KEEP:-40}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, action-ledger, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record"
+[[ "$action" == diagnose || "$action" == restart || "$action" == allow-sensitive || "$action" == senses || "$action" == heartbeat-install || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, allow-sensitive, senses, heartbeat-install, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, action-ledger, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -541,6 +544,66 @@ JS
   "$runuser_bin" -u "$service_account" -- sh -c 'cat > "$1.new" && mv "$1.new" "$1"' sh "$release_history_dir/main.json" < "$work/main" \
     || refuse RELEASE_RECORD_MAIN_FAILED "could not write $release_history_dir/main.json" 70
   echo "OPS_RELEASE_DEPLOYS lines=$(wc -l < "$release_history_dir/deploys.jsonl" 2> /dev/null || echo unknown)"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == app-symbols ]]; then
+  [[ -x "$node_bin" ]] || refuse APP_SYMBOLS_NODE_MISSING "$node_bin is not executable" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  head -c "$((app_symbols_limit + 1))" > "$work/in"
+  [[ "$(wc -c < "$work/in")" -le "$app_symbols_limit" ]] || refuse APP_SYMBOLS_TOO_LARGE "more than $app_symbols_limit bytes on standard input" 65
+  if ! uuid="$(cd /tmp && "$node_bin" --no-warnings - "$work/in" 2> "$work/error" <<'JS'
+const { readFileSync } = require("node:fs");
+const { gunzipSync } = require("node:zlib");
+const fail = (detail) => {
+  console.error(`APP_SYMBOLS_INVALID ${detail}`);
+  process.exit(65);
+};
+let table;
+try {
+  table = JSON.parse(gunzipSync(readFileSync(process.argv[2]), { maxOutputLength: 1 << 30 }).toString("utf8"));
+} catch {
+  fail("not gzipped JSON");
+}
+if (table === null || typeof table !== "object" || Array.isArray(table)) fail("not an object");
+if (table.schema !== "himawari-app-symbols.v1") fail("schema");
+if (typeof table.uuid !== "string" || !/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/u.test(table.uuid)) fail("uuid");
+if (typeof table.binary !== "string" || table.binary.length < 1 || table.binary.length > 200) fail("binary");
+const strings = (value, field) => {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) fail(field);
+  return value;
+};
+const words = (value, field) => {
+  if (typeof value !== "string") fail(field);
+  const bytes = Buffer.from(value, "base64");
+  if (bytes.length % 4 !== 0) fail(field);
+  return Array.from({ length: bytes.length / 4 }, (_, index) => bytes.readUInt32LE(index * 4));
+};
+const names = strings(table.names, "names");
+const files = strings(table.files, "files");
+const starts = words(table.functions?.start, "functions.start");
+const named = words(table.functions?.name, "functions.name");
+const addresses = words(table.lines?.address, "lines.address");
+const inFile = words(table.lines?.file, "lines.file");
+const numbers = words(table.lines?.line, "lines.line");
+if (named.length !== starts.length || inFile.length !== addresses.length || numbers.length !== addresses.length) fail("lengths");
+if (named.some((index) => index >= names.length)) fail("functions.name");
+if (inFile.some((index) => index >= files.length)) fail("lines.file");
+console.error(`OPS_APP_SYMBOLS binary=${table.binary.replace(/[^A-Za-z0-9._-]/gu, "_")} functions=${starts.length} lines=${addresses.length}`);
+console.log(table.uuid);
+JS
+  )"; then
+    refuse APP_SYMBOLS_INVALID "$(grep -E '^APP_SYMBOLS_' "$work/error" | tail -1 | cut -c1-300)" 65
+  fi
+  grep -E '^OPS_APP_SYMBOLS ' "$work/error" | head -1 | sed "s/\$/ uuid=$uuid/"
+  install -d -o "$service_account" -m 700 "$app_symbols_dir" || refuse APP_SYMBOLS_DIRECTORY_FAILED "could not make $app_symbols_dir for $service_account" 70
+  "$runuser_bin" -u "$service_account" -- sh -c 'cat > "$1.new" && mv "$1.new" "$1"' sh "$app_symbols_dir/$uuid.json.gz" < "$work/in" \
+    || refuse APP_SYMBOLS_WRITE_FAILED "could not write $app_symbols_dir/$uuid.json.gz" 70
+  "$runuser_bin" -u "$service_account" -- sh -c 'ls -1t "$1"/*.json.gz | tail -n +"$(($2 + 1))" | xargs -r rm -f' sh "$app_symbols_dir" "$app_symbols_keep" \
+    || refuse APP_SYMBOLS_PRUNE_FAILED "could not keep only the newest $app_symbols_keep tables" 70
+  echo "OPS_APP_SYMBOLS_KEPT tables=$(ls -1 "$app_symbols_dir" 2> /dev/null | grep -c '\.json\.gz$')"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

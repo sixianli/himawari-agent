@@ -177,4 +177,28 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(groups.map(\.items.count), [2, 3])
         XCTAssertEqual(groups.map(\.header), [nil, "慢在哪"])
     }
+
+    func testTheAppScreenKeepsTheAppleLineUnderItsHeadlineAndShowsEachFrameOnItsOwnLine() throws {
+        let json = #"""
+        {"screen":"hang","target":"h1","title":"这一次卡死","range":{"from":0,"to":86400000},"blocks":[
+         {"kind":"headline","items":[{"value":"7.5 ms/s","valueTone":"red","label":"滚动掉帧 · 2026.1209.1","sub":"目标 < 5 ms/s","subTone":"sub"}]},
+         {"kind":"timeline","title":null,"header":null,"from":0,"to":86400000,"points":[{"t":3600000,"v":4.6},{"t":7200000,"v":7.4},{"t":9000000,"v":null}],
+          "dots":true,"minimum":0,"maximum":10,"target":5,"redBelow":null,"redAbove":5,"format":"count","deploys":[]},
+         {"kind":"section","title":"卡住时主线程在做什么"},
+         {"kind":"frames","frames":[{"name":"libsystem_kernel.dylib","location":null,"own":false},{"name":"BubbleLayout.place(_:)","location":"BubbleLayout.swift:88","own":true}]}]}
+        """#
+        let screen = try JSONDecoder().decode(DeveloperScreen.self, from: Data(json.utf8))
+        guard case .timeline(let timeline) = screen.blocks[1], case .frames(let frames) = screen.blocks[3] else {
+            return XCTFail("expected a timeline and frames")
+        }
+        XCTAssertEqual(timeline.points.map(\.v), [4.6, 7.4, nil])
+        XCTAssertFalse(timeline.isRed(4.6))
+        XCTAssertTrue(timeline.isRed(5))
+        XCTAssertTrue(timeline.isRed(7.4))
+        XCTAssertEqual(frames.map(\.own), [false, true])
+        XCTAssertEqual(frames.last?.location, "BubbleLayout.swift:88")
+        let groups = DeveloperBlocks.groups(screen.blocks)
+        XCTAssertEqual(groups.map(\.items.count), [2, 2])
+        XCTAssertEqual(groups.map(\.header), [nil, "卡住时主线程在做什么"])
+    }
 }

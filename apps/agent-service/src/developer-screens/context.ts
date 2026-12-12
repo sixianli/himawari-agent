@@ -4,6 +4,7 @@ import type {
   DeveloperFacts,
   DeveloperRunFact,
 } from "@himawari-agent/application/developer-metrics";
+import type { FrameResolver } from "./call-stack.js";
 import { localParts } from "./format.js";
 import { commitOfRelease, type ReleaseHistory } from "./release-history.js";
 
@@ -26,6 +27,7 @@ export interface ScreenContext {
   readonly dailyBudgetMicros: number;
   readonly target: string | null;
   readonly questions: ReadonlyMap<string, string>;
+  readonly resolveFrame: FrameResolver;
 }
 
 export interface LocalDay {

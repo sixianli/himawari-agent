@@ -102,6 +102,39 @@ public struct DeveloperPair: Decodable, Sendable, Equatable {
     public let valueTone: DeveloperTone
 }
 
+public struct DeveloperPoint: Decodable, Sendable, Equatable {
+    public let t: Int64
+    public let v: Double?
+}
+
+public struct DeveloperTimeline: Decodable, Sendable, Equatable {
+    public let title: String?
+    public let header: String?
+    public let from: Int64
+    public let to: Int64
+    public let points: [DeveloperPoint]
+    public let dots: Bool
+    public let minimum: Double
+    public let maximum: Double
+    public let target: Double?
+    public let redBelow: Double?
+    public let redAbove: Double?
+    public let format: String
+    public let deploys: [Int64]
+
+    public func isRed(_ value: Double) -> Bool {
+        if let redAbove, value >= redAbove { return true }
+        if let redBelow, value < redBelow { return true }
+        return false
+    }
+}
+
+public struct DeveloperFrame: Decodable, Sendable, Equatable {
+    public let name: String
+    public let location: String?
+    public let own: Bool
+}
+
 public struct DeveloperPickerOption: Decodable, Sendable, Equatable {
     public let label: String
     public let selected: Bool
@@ -117,10 +150,12 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
     case picker([DeveloperPickerOption])
     case scatter(DeveloperScatter)
     case stack([DeveloperStackBar])
+    case timeline(DeveloperTimeline)
+    case frames([DeveloperFrame])
     case unknown(String)
 
     private enum Keys: String, CodingKey {
-        case kind, title, rows, items, pairs, options, bars
+        case kind, title, rows, items, pairs, options, bars, frames
     }
 
     public init(from decoder: Decoder) throws {
@@ -135,6 +170,8 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
         case "picker": self = .picker(try container.decode([DeveloperPickerOption].self, forKey: .options))
         case "scatter": self = .scatter(try DeveloperScatter(from: decoder))
         case "stack": self = .stack(try container.decode([DeveloperStackBar].self, forKey: .bars))
+        case "timeline": self = .timeline(try DeveloperTimeline(from: decoder))
+        case "frames": self = .frames(try container.decode([DeveloperFrame].self, forKey: .frames))
         default: self = .unknown(kind)
         }
     }

@@ -16,6 +16,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -1029,6 +1030,108 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "owner:a", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
+  });
+
+  const symbolTable = (uuid, change = {}) => {
+    const words = (values) => Buffer.from(new Uint32Array(values).buffer).toString("base64");
+    return gzipSync(
+      JSON.stringify({
+        schema: "himawari-app-symbols.v1",
+        uuid,
+        binary: "Himawari",
+        functions: { start: words([16, 32]), name: words([0, 1]) },
+        names: ["main", "BubbleLayout.place(_:)"],
+        files: ["", "BubbleLayout.swift"],
+        lines: { address: words([16, 8]), file: words([0, 1]), line: words([0, 88]) },
+        ...change,
+      }),
+    );
+  };
+
+  it("app-symbols keeps a TestFlight build's symbol table for the server, as the service account, and only the newest ones", () => {
+    const directory = temporary();
+    const symbols = path.join(directory, "state", "app-symbols");
+    mkdirSync(symbols, { recursive: true });
+    const older = "00000000-0000-4000-8000-000000000001";
+    const old = "00000000-0000-4000-8000-000000000002";
+    writeFileSync(path.join(symbols, `${older}.json.gz`), symbolTable(older));
+    writeFileSync(path.join(symbols, `${old}.json.gz`), symbolTable(old));
+    utimesSync(path.join(symbols, `${older}.json.gz`), new Date(1000), new Date(1000));
+    utimesSync(path.join(symbols, `${old}.json.gz`), new Date(2000), new Date(2000));
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const uuid = "1A2B3C4D-0000-4000-8000-00000000ABCD";
+    const table = symbolTable(uuid);
+    const { child } = run(
+      "app-symbols",
+      directory,
+      {
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_APP_SYMBOLS: symbols,
+        HIMAWARI_OPS_APP_SYMBOLS_KEEP: "2",
+        HIMAWARI_OPS_RUNUSER: runuser,
+        HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+      },
+      table,
+    );
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(readFileSync(path.join(symbols, `${uuid}.json.gz`))).toEqual(table);
+    expect(readdirSync(symbols).sort()).toEqual([`${old}.json.gz`, `${uuid}.json.gz`]);
+    expect(child.stdout).toContain(
+      `OPS_APP_SYMBOLS binary=Himawari functions=2 lines=2 uuid=${uuid}`,
+    );
+    expect(child.stdout).toContain("OPS_APP_SYMBOLS_KEPT tables=2");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      `runuser -u ${os.userInfo().username}`,
+    );
+  });
+
+  it.each([
+    ["a table that is not gzipped", () => Buffer.from("{}")],
+    ["another schema", (uuid) => symbolTable(uuid, { schema: "something-else" })],
+    ["a lower-case or made-up build id", () => symbolTable("../../etc/passwd")],
+    [
+      "a function pointing past the names",
+      (uuid) =>
+        symbolTable(uuid, {
+          functions: {
+            start: Buffer.from(new Uint32Array([16]).buffer).toString("base64"),
+            name: Buffer.from(new Uint32Array([5]).buffer).toString("base64"),
+          },
+        }),
+    ],
+    [
+      "lines whose columns have different lengths",
+      (uuid) =>
+        symbolTable(uuid, {
+          lines: {
+            address: Buffer.from(new Uint32Array([16, 8]).buffer).toString("base64"),
+            file: Buffer.from(new Uint32Array([0]).buffer).toString("base64"),
+            line: Buffer.from(new Uint32Array([0, 1]).buffer).toString("base64"),
+          },
+        }),
+    ],
+  ])("app-symbols refuses %s and writes nothing", (_, make) => {
+    const directory = temporary();
+    const symbols = path.join(directory, "state", "app-symbols");
+    const { child } = run(
+      "app-symbols",
+      directory,
+      {
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_APP_SYMBOLS: symbols,
+        HIMAWARI_OPS_RUNUSER: path.join(directory, "no-runuser"),
+      },
+      make("1A2B3C4D-0000-4000-8000-00000000ABCD"),
+    );
+    expect(child.status).toBe(65);
+    expect(child.stderr).toContain("OPS_REFUSED APP_SYMBOLS_INVALID");
+    expect(existsSync(symbols)).toBe(false);
   });
 
   it("release-record keeps the deploy attempt and main's recent merges for the server, as the service account", () => {

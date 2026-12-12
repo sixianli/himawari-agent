@@ -15,6 +15,12 @@ import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
+import { appBuildScreen, appScreen, hangScreen, hangsScreen } from "./developer-screens/app.js";
+import {
+  type FrameResolver,
+  mainThreadFrames,
+  NO_SYMBOLS,
+} from "./developer-screens/call-stack.js";
 import { monthStart, runsIn, type ScreenContext } from "./developer-screens/context.js";
 import { causeScreen, failedScreen } from "./developer-screens/failed.js";
 import { DAY_MS } from "./developer-screens/format.js";
@@ -41,6 +47,7 @@ const SCREENS: Partial<
       title: string;
       build: (context: ScreenContext) => DeveloperBlock[];
       questions?: boolean;
+      stacks?: boolean;
     }
   >
 > = {
@@ -49,6 +56,10 @@ const SCREENS: Partial<
   cause: { title: "失败原因", build: causeScreen, questions: true },
   runs: { title: "所有轮次", build: runsScreen, questions: true },
   ttft: { title: "首字时间", build: ttftScreen, questions: true },
+  app: { title: "App", build: appScreen },
+  appbuild: { title: "这一版 App", build: appBuildScreen, stacks: true },
+  hangs: { title: "卡死", build: hangsScreen, stacks: true },
+  hang: { title: "这一次卡死", build: hangScreen, stacks: true },
 };
 
 export interface ProductionDeveloperControlOptions {
@@ -61,6 +72,7 @@ export interface ProductionDeveloperControlOptions {
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly dailySpendBudgetMicros?: number;
   readonly question?: (ref: string) => Promise<string | null>;
+  readonly symbols?: (uuids: readonly string[]) => Promise<FrameResolver>;
 }
 
 export function firstLine(text: string): string | null {
@@ -132,8 +144,13 @@ export class ProductionDeveloperControl {
       dailyBudgetMicros: this.#options.dailySpendBudgetMicros ?? DEFAULT_DAILY_SPEND_BUDGET_MICROS,
       target,
       questions: new Map(),
+      resolveFrame: NO_SYMBOLS,
     };
-    const context = page.questions ? { ...base, questions: await this.#questions(base) } : base;
+    const [questions, resolveFrame] = await Promise.all([
+      page.questions ? this.#questions(base) : base.questions,
+      page.stacks ? this.#symbols(base) : NO_SYMBOLS,
+    ]);
+    const context = { ...base, questions, resolveFrame };
     const payload: DeveloperScreen = {
       screen,
       target,
@@ -150,7 +167,18 @@ export class ProductionDeveloperControl {
     };
   }
 
-  async #questions(context: ScreenContext): Promise<Map<string, string>> {
+  async #symbols(context: ScreenContext): Promise<FrameResolver> {
+    const read = this.#options.symbols;
+    if (!read) return NO_SYMBOLS;
+    const uuids = context.facts.appReports
+      .filter((report) => report.kind === "hang")
+      .flatMap((report) => mainThreadFrames(report.callStack))
+      .map((frame) => frame.uuid)
+      .filter((uuid): uuid is string => uuid !== null);
+    return uuids.length ? read(uuids).catch(() => NO_SYMBOLS) : NO_SYMBOLS;
+  }
+
+  async #questions(context: ScreenContext): Promise<ReadonlyMap<string, string>> {
     const read = this.#options.question;
     if (!read) return new Map();
     const runs = runsIn(context).filter((run) => run.questionRef !== null);
@@ -163,6 +191,8 @@ export class ProductionDeveloperControl {
     return new Map(lines.filter((line): line is readonly [string, string] => line[1] !== null));
   }
 }
+
+export { appSymbolsReader } from "./developer-screens/app-symbols.js";
 
 export function releaseHistoryReader(directory: string, timeZone: string) {
   return () => readReleaseHistory(directory, timeZone);

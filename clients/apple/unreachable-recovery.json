@@ -44,6 +44,9 @@
     },
     "HimawariWatchUI:offline": {
       "notAPage": "watchOS 已暂停（产品方向），恢复手表开发时必须改成登记恢复测试"
+    },
+    "Sources/HimawariManage/ManageDemo.swift#连不上服务器": {
+      "notAPage": "演示数据里开发者 App 页的一行名字（“连不上服务器 n 次”是 App 报给服务器的次数），不是 App 自己连不上时的状态"
     }
   }
 }

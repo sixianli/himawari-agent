@@ -148,6 +148,13 @@ describe("developer screen contract", () => {
         options: [{ label: "全部 3", selected: true, open: { screen: "runs", target: "all" } }],
       },
       {
+        kind: "frames",
+        frames: [
+          { name: "BubbleLayout.place(_:)", location: "BubbleLayout.swift:88", own: true },
+          { name: "SwiftUICore", location: null, own: false },
+        ],
+      },
+      {
         kind: "budget",
         days: 31,
         actual: [
@@ -179,6 +186,7 @@ describe("developer screen contract", () => {
       "waterfall",
       "context",
       "picker",
+      "frames",
       "budget",
     ]);
   });

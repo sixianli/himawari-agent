@@ -16,6 +16,7 @@ import {
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
+import type { FrameResolver } from "../src/developer-screens/call-stack.js";
 import {
   ProductionDeveloperControl,
   payloadTextReader,
@@ -183,6 +184,7 @@ async function developer(
   seeder: Seeder | null,
   main: object | null = null,
   texts: readonly StoredText[] = [],
+  resolveFrame?: FrameResolver,
 ) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-screens-"));
   directories.push(stateRoot);
@@ -229,6 +231,7 @@ async function developer(
       payloads,
       protector,
     }),
+    ...(resolveFrame ? { symbols: async () => resolveFrame } : {}),
   });
   const read = async (
     screen: DeveloperScreenName,
@@ -304,7 +307,7 @@ describe("[ADR-0327] developer home screen", () => {
         {
           kind: "card",
           rows: [
-            row("App", "闪退 1 次", { valueTone: "red" }),
+            row("App", "闪退 1 次", { valueTone: "red", open: { screen: "app", target: null } }),
             row("服务器", "意外重启 1 次 · 2026.1204.2", { valueTone: "red" }),
             row("模型服务", "出错 25%", { valueTone: "red" }),
           ],
@@ -369,7 +372,7 @@ describe("[ADR-0327] developer home screen", () => {
         {
           kind: "card",
           rows: [
-            row("App", "正常", { valueTone: "sub" }),
+            row("App", "正常", { valueTone: "sub", open: { screen: "app", target: null } }),
             row("服务器", "正常", { valueTone: "sub" }),
             row("模型服务", "正常", { valueTone: "sub" }),
           ],
@@ -856,6 +859,430 @@ describe("[ADR-0327] developer first-text screen", () => {
           ],
         },
         expect.objectContaining({ kind: "scatter", points: [] }),
+      ]);
+    } finally {
+      await close();
+    }
+  });
+});
+
+const HANG_STACK = JSON.stringify({
+  callStackTree: {
+    callStackPerThread: true,
+    callStacks: [
+      {
+        threadAttributed: false,
+        callStackRootFrames: [{ binaryName: "Foundation", binaryUUID: "F", sampleCount: 1 }],
+      },
+      {
+        threadAttributed: true,
+        callStackRootFrames: [
+          {
+            binaryName: "libsystem_kernel.dylib",
+            binaryUUID: "K",
+            offsetIntoBinaryTextSegment: 10,
+            sampleCount: 1,
+            subFrames: [
+              {
+                binaryName: "Himawari",
+                binaryUUID: "APP",
+                offsetIntoBinaryTextSegment: 4096,
+                sampleCount: 1,
+                subFrames: [
+                  { binaryName: "UIKitCore", binaryUUID: "U", offsetIntoBinaryTextSegment: 7 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+});
+
+function appWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
+  const scroll = (
+    id: string,
+    source: "app" | "metrickit",
+    screen: string | null,
+    build: string,
+    version: string,
+    end: string,
+    scrollMs: number | null,
+    hitchMs: number | null,
+    ratio: number,
+  ) =>
+    database
+      .prepare(
+        `INSERT INTO app_scroll_hitches (owner_id, agent_id, entry_id, source, screen, period_start,
+           period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s, platform, app_version, app_build,
+           os_version, received_at)
+         VALUES ('o', 'a', ?, ?, ?, ?, ?, ?, ?, ?, 'ios', ?, ?, '26.1', ?)`,
+      )
+      .run(
+        id,
+        source,
+        screen,
+        end.replace("T12", "T00"),
+        end,
+        scrollMs,
+        hitchMs,
+        ratio,
+        version,
+        build,
+        end,
+      );
+  scroll(
+    "s471",
+    "app",
+    "chat",
+    "471",
+    "2026.1207.1",
+    "2026-12-02T12:00:00.000Z",
+    600000,
+    12900,
+    21.5,
+  );
+  scroll(
+    "s482c",
+    "app",
+    "chat",
+    "482",
+    "2026.1208.2",
+    "2026-12-04T12:00:00.000Z",
+    930000,
+    4000,
+    4.3,
+  );
+  scroll(
+    "s482m",
+    "app",
+    "memory",
+    "482",
+    "2026.1208.2",
+    "2026-12-05T12:00:00.000Z",
+    150000,
+    465,
+    3.1,
+  );
+  scroll(
+    "s490c",
+    "app",
+    "chat",
+    "490",
+    "2026.1209.1",
+    "2026-12-07T12:00:00.000Z",
+    512000,
+    4045,
+    7.9,
+  );
+  scroll(
+    "s490m",
+    "app",
+    "memory",
+    "490",
+    "2026.1209.1",
+    "2026-12-07T12:30:00.000Z",
+    98000,
+    549,
+    5.6,
+  );
+  scroll(
+    "k482",
+    "metrickit",
+    null,
+    "482",
+    "2026.1208.2",
+    "2026-12-06T12:00:00.000Z",
+    null,
+    null,
+    4.6,
+  );
+  scroll(
+    "k490",
+    "metrickit",
+    null,
+    "490",
+    "2026.1209.1",
+    "2026-12-07T12:00:00.000Z",
+    null,
+    null,
+    7.4,
+  );
+  scroll(
+    "old",
+    "metrickit",
+    null,
+    "460",
+    "2026.1129.1",
+    "2026-11-29T12:00:00.000Z",
+    null,
+    null,
+    30,
+  );
+  const report = (
+    id: string,
+    kind: string,
+    at: string,
+    ms: number | null,
+    build: string,
+    version: string,
+    stack: string | null,
+  ) =>
+    database
+      .prepare(
+        `INSERT INTO app_reports (owner_id, agent_id, entry_id, kind, occurred_at, duration_ms,
+           platform, app_version, app_build, os_version, received_at, call_stack)
+         VALUES ('o', 'a', ?, ?, ?, ?, 'ios', ?, ?, '26.1', ?, ?)`,
+      )
+      .run(id, kind, at, ms, version, build, at, stack);
+  report("h1", "hang", "2026-12-07T10:00:00.000Z", 1800, "490", "2026.1209.1", HANG_STACK);
+  report("h2", "hang", "2026-12-06T10:00:00.000Z", 1200, "482", "2026.1208.2", null);
+  report("off-1", "server_unreachable", "2026-12-05T01:00:00.000Z", 0, "482", "2026.1208.2", null);
+  report("off-2", "server_unreachable", "2026-12-06T01:00:00.000Z", 0, "482", "2026.1208.2", null);
+  report(
+    "open-1",
+    "launch_to_usable",
+    "2026-12-06T02:00:00.000Z",
+    1000,
+    "482",
+    "2026.1208.2",
+    null,
+  );
+  report(
+    "open-2",
+    "launch_to_usable",
+    "2026-12-07T02:00:00.000Z",
+    1400,
+    "490",
+    "2026.1209.1",
+    null,
+  );
+}
+
+const APP_SYMBOLS: FrameResolver = (frame) =>
+  frame.uuid === "APP" && frame.offset === 4096
+    ? { name: "BubbleLayout.place(_:)", location: "BubbleLayout.swift:88" }
+    : null;
+
+describe("[ADR-0327] developer app screens", () => {
+  it("shows the newest build's scroll hitches, every build against the one before, and the other app reports", async () => {
+    const { read, close } = await developer(appWeek);
+    try {
+      const app = await read("app");
+      expect(app.title).toBe("App");
+      expect(app.blocks[0]).toEqual({
+        kind: "headline",
+        items: [
+          {
+            value: "7.5 ms/s",
+            valueTone: "red",
+            label: "滚动掉帧 · 2026.1209.1",
+            sub: "目标 < 5 ms/s",
+            subTone: "sub",
+          },
+        ],
+      });
+      expect(app.blocks[1]).toMatchObject({
+        kind: "timeline",
+        points: [
+          { t: Date.parse("2026-12-06T06:00:00.000Z"), v: 4.6 },
+          { t: Date.parse("2026-12-07T06:00:00.000Z"), v: 7.4 },
+        ],
+        dots: true,
+        minimum: 0,
+        maximum: 10,
+        target: 5,
+        redAbove: 5,
+      });
+      expect(app.blocks[2]).toEqual({ kind: "section", title: "按版本" });
+      expect(app.blocks[3]).toEqual({
+        kind: "card",
+        rows: [
+          row("2026.1209.1 (490)", "7.5 ms/s", {
+            detail: "比上一版多 3.4 · 滚动 10 分钟 · 卡死 1 次",
+            detailTone: "red",
+            valueTone: "red",
+            open: { screen: "appbuild", target: "490" },
+          }),
+          row("2026.1208.2 (482)", "4.1 ms/s", {
+            detail: "滚动 18 分钟 · 卡死 1 次",
+            open: { screen: "appbuild", target: "482" },
+          }),
+          row("2026.1207.1 (471)", "21.5 ms/s", {
+            detail: "滚动 10 分钟 · 卡死 0 次",
+            valueTone: "red",
+            open: { screen: "appbuild", target: "471" },
+          }),
+        ],
+      });
+      expect(app.blocks.slice(4)).toEqual([
+        { kind: "section", title: "其他" },
+        {
+          kind: "card",
+          rows: [
+            row("闪退", "0 次"),
+            row("卡死", "2 次", { valueTone: "red", open: { screen: "hangs", target: null } }),
+            row("连不上服务器", "2 次"),
+            row("打开到能用", "1.2 秒"),
+          ],
+        },
+      ]);
+      const home = await read("home");
+      expect(home.blocks[0]).toMatchObject({ kind: "card" });
+      expect(home.blocks[0]?.kind === "card" && home.blocks[0].rows[0]).toEqual(
+        row("App", "滚动掉帧 7.5 ms/s · 卡死 2 次", {
+          valueTone: "red",
+          open: { screen: "app", target: null },
+        }),
+      );
+    } finally {
+      await close();
+    }
+  });
+
+  it("splits one build by page, newest hang first, and names the frame where the main thread stuck", async () => {
+    const { read, close } = await developer(appWeek, null, [], APP_SYMBOLS);
+    try {
+      const build = await read("appbuild", {}, "490");
+      expect(build.title).toBe("这一版 App");
+      expect(build.blocks).toEqual([
+        {
+          kind: "pairs",
+          pairs: [
+            { key: "版本", value: "2026.1209.1 (490)", valueTone: "ink" },
+            { key: "滚动", value: "10 分钟", valueTone: "ink" },
+            { key: "掉帧（App 量）", value: "7.5 ms/s", valueTone: "red" },
+            { key: "掉帧（苹果统计）", value: "7.4 ms/s", valueTone: "red" },
+          ],
+        },
+        { kind: "section", title: "按页面" },
+        {
+          kind: "card",
+          rows: [
+            row("聊天", "7.9 ms/s", { detail: "滚动 9 分钟", valueTone: "red" }),
+            row("记忆", "5.6 ms/s", { detail: "滚动 2 分钟", valueTone: "red" }),
+          ],
+        },
+        { kind: "section", title: "卡死" },
+        {
+          kind: "card",
+          rows: [
+            row("BubbleLayout.place(_:)", "1.8 秒", {
+              detail: "12-07 19:00 · BubbleLayout.swift:88",
+              valueTone: "red",
+              open: { screen: "hang", target: "h1" },
+            }),
+          ],
+        },
+      ]);
+      const hangs = await read("hangs");
+      expect(hangs.blocks).toEqual([
+        { kind: "section", title: "2 次" },
+        {
+          kind: "card",
+          rows: [
+            row("BubbleLayout.place(_:)", "1.8 秒", {
+              detail: "12-07 19:00 · BubbleLayout.swift:88",
+              valueTone: "red",
+              open: { screen: "hang", target: "h1" },
+            }),
+            row("没带调用栈", "1.2 秒", {
+              titleTone: "sub",
+              detail: "12-06 19:00",
+              valueTone: "red",
+              open: { screen: "hang", target: "h2" },
+            }),
+          ],
+        },
+      ]);
+      const hang = await read("hang", {}, "h1");
+      expect(hang.title).toBe("这一次卡死");
+      expect(hang.blocks).toEqual([
+        {
+          kind: "pairs",
+          pairs: [
+            { key: "时间", value: "12-07 19:00:00", valueTone: "ink" },
+            { key: "版本", value: "2026.1209.1 (490)", valueTone: "ink" },
+            { key: "卡了", value: "1.8 秒", valueTone: "red" },
+          ],
+        },
+        { kind: "section", title: "卡住时主线程在做什么" },
+        {
+          kind: "frames",
+          frames: [
+            { name: "libsystem_kernel.dylib", location: null, own: false },
+            { name: "BubbleLayout.place(_:)", location: "BubbleLayout.swift:88", own: true },
+            { name: "UIKitCore", location: null, own: false },
+          ],
+        },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("shows only library names before a build's symbols are on the server, and nothing red when nothing was measured", async () => {
+    const withData = await developer(appWeek);
+    try {
+      const hang = await withData.read("hang", {}, "h1");
+      expect(hang.blocks[2]).toEqual({
+        kind: "frames",
+        frames: [
+          { name: "libsystem_kernel.dylib", location: null, own: false },
+          { name: "Himawari", location: null, own: false },
+          { name: "UIKitCore", location: null, own: false },
+        ],
+      });
+      expect((await withData.read("hang", {}, "h2")).blocks[2]).toEqual({
+        kind: "card",
+        rows: [row("这次没带调用栈", null, { titleTone: "sub" })],
+      });
+      expect((await withData.read("hang", {}, "missing")).blocks).toEqual([
+        { kind: "card", rows: [row("这段时间没有这一次卡死", null, { titleTone: "sub" })] },
+      ]);
+    } finally {
+      await withData.close();
+    }
+    const { read, close } = await developer(null);
+    try {
+      const app = await read("app");
+      expect(app.blocks).toEqual([
+        {
+          kind: "headline",
+          items: [
+            {
+              value: "—",
+              valueTone: "ink",
+              label: "滚动掉帧",
+              sub: "目标 < 5 ms/s",
+              subTone: "sub",
+            },
+          ],
+        },
+        { kind: "section", title: "按版本" },
+        { kind: "card", rows: [row("这段时间没有", null, { titleTone: "sub" })] },
+        { kind: "section", title: "其他" },
+        {
+          kind: "card",
+          rows: [
+            row("闪退", "0 次"),
+            row("卡死", "0 次", { open: { screen: "hangs", target: null } }),
+            row("连不上服务器", "0 次"),
+            row("打开到能用", "—"),
+          ],
+        },
+      ]);
+      const quiet = (await read("home")).blocks[0];
+      expect(quiet?.kind === "card" && quiet.rows[0]).toEqual(
+        row("App", "正常", { valueTone: "sub", open: { screen: "app", target: null } }),
+      );
+      expect((await read("appbuild", {}, "490")).blocks).toEqual([
+        { kind: "card", rows: [row("这段时间没有这一版的数据", null, { titleTone: "sub" })] },
+      ]);
+      expect((await read("hangs")).blocks).toEqual([
+        { kind: "section", title: "0 次" },
+        { kind: "card", rows: [row("这段时间没有", null, { titleTone: "sub" })] },
       ]);
     } finally {
       await close();
