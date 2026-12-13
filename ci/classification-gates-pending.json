@@ -6,11 +6,6 @@
       "reason": "记忆仍按“敏感”分流，第二个 PR 删"
     },
     {
-      "path": "apps/agent-service/src/production-memory-control.ts",
-      "count": 1,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
-    },
-    {
       "path": "packages/application/src/services/automatic-memory-service.ts",
       "count": 4,
       "reason": "记忆仍按“敏感”分流，第二个 PR 删"
@@ -21,64 +16,14 @@
       "reason": "存储层的完整性校验，不决定模型能看什么"
     },
     {
-      "path": "packages/persistence-sqlite/src/data-export/verify.ts",
-      "count": 1,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
-    },
-    {
-      "path": "packages/persistence-sqlite/src/sqlite-capability-invocation-operations.ts",
-      "count": 2,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
-    },
-    {
-      "path": "packages/persistence-sqlite/src/sqlite-checkpoint-operations.ts",
-      "count": 2,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
-    },
-    {
-      "path": "packages/persistence-sqlite/src/sqlite-durable-operations.ts",
-      "count": 1,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
-    },
-    {
       "path": "packages/persistence-sqlite/src/sqlite-external-memory-proposal-operations.ts",
       "count": 2,
       "reason": "记忆仍按“敏感”分流，第二个 PR 删"
     },
     {
-      "path": "packages/persistence-sqlite/src/sqlite-memory-operations.ts",
-      "count": 4,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
-    },
-    {
-      "path": "packages/persistence-sqlite/src/sqlite-model-budget-operations.ts",
-      "count": 3,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
-    },
-    {
-      "path": "packages/persistence-sqlite/src/sqlite-model-invocation-operations.ts",
-      "count": 2,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
-    },
-    {
       "path": "packages/persistence-sqlite/src/sqlite-recovery-point.ts",
       "count": 1,
       "reason": "存储层的完整性校验，不决定模型能看什么"
-    },
-    {
-      "path": "packages/persistence-sqlite/src/sqlite-run-payload-artifact-operations.ts",
-      "count": 2,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
-    },
-    {
-      "path": "packages/persistence-sqlite/src/sqlite-thread-operations.ts",
-      "count": 2,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
-    },
-    {
-      "path": "packages/persistence-sqlite/src/sqlite-thread-prompt-bundle-operations.ts",
-      "count": 2,
-      "reason": "存储层两份记录的等级直接比较，旧值和新值相遇时要改用 sameClassification；改动和新旧混合的测试一起放在 ADR 0331 的下一个 PR"
     },
     {
       "path": "packages/testing/src/beef-restaurant-fixture.ts",

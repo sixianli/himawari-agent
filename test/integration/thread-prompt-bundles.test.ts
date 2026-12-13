@@ -442,6 +442,39 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
     }
   });
 
+  it("[ADR-0331] accepts a frozen prompt stored under an old sensitive label for a private run, and still refuses a secret one", async () => {
+    const resource = await fixture();
+    try {
+      const relabeled = (dataClassification: "sensitive" | "restricted") => {
+        const base = protector();
+        return {
+          protect: (payload: Parameters<EnvelopePayloadProtector["protect"]>[0]) =>
+            base.protect({ ...payload, dataClassification }),
+          unprotect: base.unprotect.bind(base),
+        } as EnvelopePayloadProtector;
+      };
+      const storedAs = (dataClassification: "sensitive" | "restricted") =>
+        new ThreadPromptBundleService({
+          store: resource.repository.threadPromptBundles(),
+          payloads: resource.repository.payloadStore(OWNER_ID, AGENT_ID),
+          artifacts: resource.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY),
+          protector: relabeled(dataClassification),
+          clock: { now: () => NOW },
+          ids: { next: (namespace) => `${namespace}-${dataClassification}` },
+          trace: async () => {},
+        });
+      await expect(storedAs("restricted").resolve(input("first"))).rejects.toThrow(
+        "classification differs",
+      );
+      await expect(storedAs("sensitive").resolve(input("first"))).resolves.toMatchObject({
+        generation: 1,
+      });
+      expect(resource.rows().map(({ classification }) => classification)).toEqual(["private"]);
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
   it("[ADR-0188] keeps the old ruleset when only the data classification drops, because the prompt and tools stay the same", async () => {
     const resource = await fixture();
     try {

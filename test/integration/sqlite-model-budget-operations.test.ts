@@ -282,11 +282,17 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
-    it("[I-94] still refuses a different data classification on a background occurrence account", async () => {
+    it("[I-94] still refuses a secret data classification on a background occurrence account, and reads an old sensitive label as private", async () => {
       const resource = await fixture();
       try {
         const state = resource.repository.backgroundWorkState();
         const created = await state.createOccurrence(occurrence());
+        await expect(
+          state.createOccurrence({ ...occurrence(), dataClassification: "sensitive" }),
+        ).resolves.toMatchObject({ id: created.id });
+        await expect(
+          state.createOccurrence({ ...occurrence(), dataClassification: "restricted" }),
+        ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
         const admitted = await state.reserveAdmission({
           occurrenceId: created.id,
           expectedRevision: created.revision,
@@ -316,7 +322,10 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           workLeaseId: claimed.workLease.id,
           workLeaseHolderId: claimed.workLease.holderId,
         };
-        const reserve = (operationKey: string, dataClassification: "private" | "sensitive") =>
+        const reserve = (
+          operationKey: string,
+          dataClassification: "private" | "sensitive" | "restricted",
+        ) =>
           budget.reserve({
             parent,
             operationKey,
@@ -326,7 +335,8 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             reservedAt: NOW,
           });
         await reserve("classification-private", "private");
-        await expect(reserve("classification-sensitive", "sensitive")).rejects.toMatchObject({
+        await expect(reserve("classification-sensitive", "sensitive")).resolves.toBeDefined();
+        await expect(reserve("classification-restricted", "restricted")).rejects.toMatchObject({
           code: "PORT_CONFLICT",
           message: "Budget account classification is immutable",
         });
@@ -2029,14 +2039,24 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
-    it("allocates one physical identity per logical slot and replays it after reopen", async () => {
+    it("allocates one physical identity per logical slot, replays it for an old sensitive label and after reopen", async () => {
       const fixtureState = await identityFixture();
       try {
         const first = await fixtureState.identity.begin(identityInput(fixtureState.claim));
         expect(first.disposition).toBe("fresh");
         if (first.disposition !== "fresh") throw new Error("Expected a fresh identity");
 
-        const replay = await fixtureState.identity.begin(identityInput(fixtureState.claim));
+        await expect(
+          fixtureState.identity.begin(
+            identityInput(fixtureState.claim, { dataClassification: "restricted" }),
+          ),
+        ).resolves.toMatchObject({
+          disposition: "blocked",
+          reasonCode: "MODEL_INVOCATION_IDENTITY_CONFLICT",
+        });
+        const replay = await fixtureState.identity.begin(
+          identityInput(fixtureState.claim, { dataClassification: "sensitive" }),
+        );
         expect(replay).toMatchObject({
           disposition: "replay",
           identity: {

@@ -25,6 +25,7 @@ import {
   createRunExecutionLeaseId,
   createRunId,
   type ProductAuthorityFence,
+  sameClassification,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
@@ -455,7 +456,7 @@ export class SqliteModelBudgetOperations {
     if (existing) {
       if (
         existing.modelRef !== input.modelRef ||
-        existing.dataClassification !== input.dataClassification ||
+        !sameClassification(existing.dataClassification, input.dataClassification) ||
         existing.estimatedCostMicros !== input.estimatedCostMicros
       ) {
         return this.fail(
@@ -479,7 +480,10 @@ export class SqliteModelBudgetOperations {
     }
     if (
       input.parent.kind === "memory-projection" &&
-      this.projectionJob(scope, input.parent.jobId).dataClassification !== input.dataClassification
+      !sameClassification(
+        this.projectionJob(scope, input.parent.jobId).dataClassification,
+        input.dataClassification,
+      )
     )
       this.fail("PORT_NOT_AUTHORITATIVE", "Memory projection classification mismatch");
     if (!existingAccount && input.parent.kind === "occurrence") {
@@ -1489,7 +1493,7 @@ export class SqliteModelBudgetOperations {
     account: AccountRow,
     dataClassification: ModelClassification,
   ): void {
-    if (account.dataClassification !== dataClassification) {
+    if (!sameClassification(account.dataClassification, dataClassification)) {
       this.fail("PORT_CONFLICT", "Budget account classification is immutable");
     }
   }
