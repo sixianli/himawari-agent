@@ -65,13 +65,8 @@ final class AccessibilityAuditTests: XCTestCase {
             brightness = Self.brightness(of: app)
             var found: [AuditFinding] = []
             do {
-                var pixelReports = 0
                 try app.performAccessibilityAudit(for: mode.types) { issue in
                     found.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
-                    if issue.auditType == .contrast, let element = issue.element, pixelReports < Self.maxPixelReports {
-                        pixelReports += 1
-                        Self.reportPixels(scene: scene, mode: mode.name, element: element, app: app)
-                    }
                     return true
                 }
                 let standardHeights = mode.name == "light" && found.contains(where: { $0.key.type == "dynamicType" && $0.identity == nil }) ? Self.heights(in: app) : nil
@@ -91,51 +86,6 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static let auditAttempts = 2
-    private static let maxPixelReports = 8
-
-    private static func reportPixels(scene: String, mode: String, element: XCUIElement, app: XCUIApplication) {
-        let window = app.windows.firstMatch
-        let box = element.frame
-        guard let full = window.screenshot().image.cgImage, window.frame.width > 0 else { return }
-        let scale = CGFloat(full.width) / window.frame.width
-        let wanted = CGRect(x: box.minX * scale, y: box.minY * scale, width: box.width * scale, height: box.height * scale).integral
-        let rect = wanted.intersection(CGRect(x: 0, y: 0, width: full.width, height: full.height))
-        guard !rect.isNull, !rect.isEmpty, let crop = full.cropping(to: rect) else { return }
-        let width = crop.width
-        let height = crop.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        guard let context = CGContext(
-            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return }
-        context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
-        var counts: [UInt32: Int] = [:]
-        for index in stride(from: 0, to: pixels.count, by: 4) {
-            let key = (UInt32(pixels[index] >> 3) << 16) | (UInt32(pixels[index + 1] >> 3) << 8) | UInt32(pixels[index + 2] >> 3)
-            counts[key, default: 0] += 1
-        }
-        let top = counts.sorted { $0.value > $1.value }.prefix(4).map { entry -> (hex: String, share: Int, luminance: Double) in
-            let red = Double((entry.key >> 16) & 31) * 8 + 4
-            let green = Double((entry.key >> 8) & 31) * 8 + 4
-            let blue = Double(entry.key & 31) * 8 + 4
-            func channel(_ value: Double) -> Double {
-                let unit = value / 255
-                return unit <= 0.03928 ? unit / 12.92 : pow((unit + 0.055) / 1.055, 2.4)
-            }
-            let luminance = 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
-            return (String(format: "#%02X%02X%02X", Int(red), Int(green), Int(blue)), entry.value * 100 / (width * height), luminance)
-        }
-        var ratio = 0.0
-        if let first = top.first, let farthest = top.dropFirst().max(by: { abs($0.luminance - first.luminance) < abs($1.luminance - first.luminance) }) {
-            let lighter = max(first.luminance, farthest.luminance)
-            let darker = min(first.luminance, farthest.luminance)
-            ratio = (lighter + 0.05) / (darker + 0.05)
-        }
-        let name = [element.identifier, element.label].first { !$0.isEmpty } ?? "(unnamed)"
-        let picture = UIImage(cgImage: crop).pngData()?.base64EncodedString() ?? ""
-        let colors = top.map { "\($0.hex):\($0.share)%" }.joined(separator: ",")
-        print("A11Y_AUDIT_PIXELS \(scene)|\(mode) \(name) frame=(\(Int(box.minX)),\(Int(box.minY)),\(Int(box.width)),\(Int(box.height))) colors=\(colors) topRatio=\(String(format: "%.2f", ratio)) png=\(picture)")
-    }
     private static let maxScrollPasses = 6
 
     private static func reverifiedAfterScrolling(
