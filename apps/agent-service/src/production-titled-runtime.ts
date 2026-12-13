@@ -52,6 +52,7 @@ export function createProductionTitledRuntime(
           await options.beforeCompleted(request).catch(() => undefined);
         if (ADMISSION_BARRIER_EVENTS.has(event.type)) {
           await uploadsRecorded;
+          await options.uploads?.start(request);
           await titleAdmission;
           await memoryAdmission;
         }

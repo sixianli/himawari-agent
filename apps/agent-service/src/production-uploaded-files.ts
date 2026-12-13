@@ -14,6 +14,9 @@ const ATTACHMENT_TAG =
 const EXTRACTED_TEXT_KINDS = new Set(["pdf", "word", "excel", "powerpoint"]);
 const MESSAGE_PAGE = 200;
 
+type ThreadMessage = Awaited<ReturnType<ThreadRepositoryPort["listMessages"]>>[number];
+type ThreadId = NonNullable<RuntimeRequest["threadId"]>;
+
 export interface UploadedFile {
   readonly name: string;
   readonly ref: string;
@@ -52,7 +55,10 @@ export function uploadedArtifact(file: UploadedFile): {
 }
 
 export interface ProductionUploadedFilesOptions {
-  readonly threads: Pick<ThreadRepositoryPort, "listMessages">;
+  readonly threads: Pick<
+    ThreadRepositoryPort,
+    "listMessages" | "readFoldedOwnerMessages" | "readCommittedMessagesByIds"
+  >;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
   readonly store: ThreadArtifactStorePort;
@@ -82,6 +88,25 @@ export class ProductionUploadedFiles {
   async #record(request: RuntimeRequest): Promise<void> {
     const { ownerId, agentId, threadId, runId } = request;
     if (!threadId) return;
+    const own = await this.#ownMessage(request, threadId);
+    const folded = await this.#options.threads.readFoldedOwnerMessages({ ownerId, agentId, runId });
+    const later = folded.length
+      ? await this.#options.threads.readCommittedMessagesByIds({
+          ownerId,
+          agentId,
+          threadId,
+          messageIds: folded.map(({ messageId }) => messageId),
+        })
+      : [];
+    for (const message of own ? [own, ...later] : later)
+      await this.#register(request, threadId, message);
+  }
+
+  async #ownMessage(
+    request: RuntimeRequest,
+    threadId: ThreadId,
+  ): Promise<ThreadMessage | undefined> {
+    const { ownerId, agentId, runId } = request;
     let after = 0;
     for (;;) {
       const messages = await this.#options.threads.listMessages(
@@ -94,37 +119,44 @@ export class ProductionUploadedFiles {
       const message = messages.find(
         (item) => item.role === "owner" && item.runId === runId && item.status === "committed",
       );
-      if (message) {
-        const payload = await this.#options.payloads.get(message.contentRef);
-        if (!payload || payload.contentType !== "text/plain") return;
-        const text = new TextDecoder().decode(
-          await this.#options.protector.unprotect({ ownerId, agentId, payload }),
-        );
-        for (const file of uploadedFiles(text)) {
-          const artifact = uploadedArtifact(file);
-          await this.#options.store.register({
-            ownerId,
-            agentId,
-            artifact: {
-              id: this.#options.ids.next("thread-artifact"),
-              threadId,
-              runId,
-              toolCallId: `upload:${file.ref}`,
-              source: "upload",
-              ...artifact,
-              sizeBytes: file.bytes,
-              sha256: null,
-              copyRef: file.ref,
-              overlapped: false,
-              createdAt: message.committedAt,
-            },
-          });
-        }
-        return;
-      }
+      if (message) return message;
       const last = messages.at(-1);
-      if (!last || messages.length < MESSAGE_PAGE) return;
+      if (!last || messages.length < MESSAGE_PAGE) return undefined;
       after = last.sequence;
+    }
+  }
+
+  async #register(
+    request: RuntimeRequest,
+    threadId: ThreadId,
+    message: ThreadMessage,
+  ): Promise<void> {
+    const { ownerId, agentId } = request;
+    if (message.role !== "owner" || message.status !== "committed" || !message.runId) return;
+    const payload = await this.#options.payloads.get(message.contentRef);
+    if (!payload || payload.contentType !== "text/plain") return;
+    const text = new TextDecoder().decode(
+      await this.#options.protector.unprotect({ ownerId, agentId, payload }),
+    );
+    for (const file of uploadedFiles(text)) {
+      const artifact = uploadedArtifact(file);
+      await this.#options.store.register({
+        ownerId,
+        agentId,
+        artifact: {
+          id: this.#options.ids.next("thread-artifact"),
+          threadId,
+          runId: message.runId,
+          toolCallId: `upload:${file.ref}`,
+          source: "upload",
+          ...artifact,
+          sizeBytes: file.bytes,
+          sha256: null,
+          copyRef: file.ref,
+          overlapped: false,
+          createdAt: message.committedAt,
+        },
+      });
     }
   }
 }
