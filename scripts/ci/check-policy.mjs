@@ -83,7 +83,7 @@ const coverageArmChecks = ["policy", "static", "security"];
 const coverageJobIds = ["policy", "static", "build", "browser", "coverage", "security", "required"];
 const mainProjects = ["unit", "contracts", "integration", "e2e", "pi-compat", "tooling"];
 export const chromiumInstall =
-  ".ci-output/tools/bin/node node_modules/playwright/cli.js install --only-shell chromium";
+  ".ci-output/tools/bin/node node_modules/playwright/cli.js install chromium";
 const chromiumChecks = ["tests", "tooling"];
 
 export function timeoutMinutesFor(checkId) {

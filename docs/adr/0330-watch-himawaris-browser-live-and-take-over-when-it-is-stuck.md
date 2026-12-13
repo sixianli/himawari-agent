@@ -6,11 +6,10 @@ approved_version: "cfe485951d6e"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrMBoBLwi8rQcL65hnwSiMiK"
 approved_at: "2026-12-13T11:49:34Z"
 approved_choice: "同意,A 免费自己加载"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 date: "2026-12-13"
-covers: "apps/agent-service/src/production-browser-tools.ts, packages/platform-node/src/device-browser-live.ts, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Sources/HimawariChat/BrowserLiveModel.swift, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/src/user-computer/client.ts, packages/gateway-contracts/src/process-step.ts, packages/prompt-catalog/src/tools.ts, packages/platform-node/src/device-api-routes.ts, clients/apple/Sources/HimawariManage/Vault/BrowserSitesSection.swift, clients/apple/Sources/HimawariManage/Vault/BrowserSignInSheet.swift"
+covers: "apps/agent-service/src/production-browser-tools.ts, packages/platform-node/src/device-browser-live.ts, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Sources/HimawariChat/BrowserLiveModel.swift, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/src/user-computer/client.ts, packages/gateway-contracts/src/process-step.ts, packages/prompt-catalog/src/tools.ts, packages/platform-node/src/device-api-routes.ts, clients/apple/Sources/HimawariManage/Vault/BrowserSitesSection.swift, clients/apple/Sources/HimawariManage/Vault/BrowserSignInSheet.swift, clients/chrome-extension/worker.js, clients/chrome-extension/page-guard.js, packages/platform-node/src/device-browser-chrome.ts, apps/agent-service/src/production-mac-chrome.ts, clients/apple/Sources/HimawariMacUI/MacChromeExtension.swift, clients/apple/Sources/HimawariCore/ChromeExtension.swift"
 verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 ---
 
@@ -95,7 +94,7 @@ verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 
 ## 实现说明
 
-这一节记第 1 到 5、8 到 10 条落到代码里的做法，不改上面的决定。
+这一节记第 1 到 5、8 到 11 条落到代码里的做法，不改上面的决定。
 
 - **浏览器电脑（第 9 条）。** 电脑管理程序（`packages/runtime-sandbox/src/user-computer/manager.ts`）给每人多起一台只跑浏览器的电脑，名字是跑命令那台加 `-browser`；owner 和公开浏览器都在里面，跑命令的电脑里没有浏览器资料目录。browser 工具的调用只发到浏览器电脑。
 - **画面通道（第 1、8 条）。** App 连 `GET /api/device/v1/threads/{线程}/browser/live`，参数只有 `browser`、`maxWidth`、`maxHeight`、`quality`，尺寸由 App 按屏幕现算（64 到 4096），清晰度 1 到 100。连接要设备签名，Host 必须是对外地址，线程必须是本人能看到的。服务器经电脑管理的长连接 `live` 接到电脑里浏览器程序（`packages/runtime-sandbox/computer-image/himawari-browser.mjs`）的画面推送；App 每收一帧回一个确认，浏览器才送下一帧，网络慢就自然变慢。还没打开过页面时直接告诉 App“没有页面”。画面不落盘。
@@ -105,7 +104,8 @@ verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 - **浏览器里登录着的网站（第 5 条）。** 网页的 cookie（网站存在浏览器里的小段数据，登录凭据就在其中）分不出哪条是登录、哪条只是统计，全部列出来会混进大量没登录过的网站。所以浏览器程序在你接手后交还时记下当前页的网站、在保险箱填好登录时记下那个网站（存在浏览器电脑的 `$HOME/.himawari/browser/signed-in.json`），列表只显示其中现在还留着有效 cookie 的，过期的自动去掉。“退出登录”清掉这个网站所在域名下的全部 cookie 和站点存储。两个动作都只对你自己的浏览器，设备接口是 `GET browser/sites` 和 `POST browser/sites/sign-out`。
 - **App 里的登录表单（第 10 条）。** 模型请你接手时可以带上用户名、密码两个输入框的编号（只限你自己的浏览器，不收验证码框），服务器先确认页面是 https，卡片上才出现“输入账号密码”。你在手机上填好，经 `POST browser/sign-in` 直接走保险箱填表那条路填进页面并提交；模型只知道填了哪几格，看不到值，记录里也没有。一次有效，填失败可以再填。等卡片时这一轮会挂起，你同意后同一个工具调用会再跑一次，所以填好的状态按线程记在服务器内存里，同一调用再跑时接着用；卡片有了结果就删，过了接手等待时间也作废。勾“存进保险箱”才另存一条登录项。
 - **对话里的小画面（第 3 条）。** 正在用浏览器的那一行（包括等你接手时）右边有一个小画面，它自己开一条低清晰度的画面连接，点开是全屏画面。
-- **测试。** 浏览器程序和通道：`test/integration/browser-live.test.ts`；请你接手：`test/integration/browser-hand-over.test.ts`（含到期没接手）；接真 Chromium 的端到端后端：`test/integration/ios-e2e-backend.test.ts`；iPhone 界面：`clients/apple/App/UITests/EndToEndTests.swift` 的接手正向和“先不登录”反向；登录表单和登录着的网站：`test/integration/browser-app-sign-in.test.ts`（真 Chromium、公开演示站）和同一个界面测试文件里的手机填登录、密码页退出登录。
+- **Mac 上的 Chrome（第 11 条）。** 扩展在 `clients/chrome-extension/`，读页面、找元素的脚本和云端浏览器共用 `packages/runtime-sandbox/computer-image/browser-page-scripts.mjs`。装法按 Andy 选的 A：Mac App 把扩展文件放进 `~/Library/Application Support/himawari-mac/chrome-extension/`，你在 Chrome 的扩展页打开开发者模式、加载这个文件夹；扩展编号由清单里的公钥固定（`bjebjooiodoppljijdjilbfkmmpfamap`），App 和测试都从清单现算。Mac App 每次启动时，文件夹在就按 App 里带的版本更新，Chrome 重开后生效。扩展连服务器不保存任何钥匙：它经 Chrome 的本机程序通道（native messaging）叫起 Mac App 本身（Chrome 给的参数是扩展来源，App 只认这个编号），App 用这台 Mac 的设备签名向 `POST browser/chrome/token` 要一张 60 秒、只能用一次的票，只有 Mac 设备能要；扩展拿票连 `GET browser/chrome/socket`（WebSocket，票放在子协议里），连上后报扩展和 Chrome 版本。服务器同一时刻只认一条连接，后来的顶掉先前的。打开页面（`open`）时扩展连着，你自己的浏览器这一轮就走 Mac 的 Chrome，之后每一步都发给扩展；中途断了就报“Mac 上的 Chrome 断开了”，不悄悄换到云端。公开浏览器照旧在云端。扩展只在自己那组标签页里动，主页面跳到没同意过的网站会被拦下；你点它的页面、按 Esc、关掉或把标签页拖出那组，扩展立刻停，下一步告诉模型“你叫停了”，标签页留给你；这一轮结束时正常办完就关掉标签页，没办完就把标签页交还给你。Mac 上不用保险箱填表和接手卡，要登录时告诉你在 Chrome 里自己登。手机看你自己浏览器的画面时，如果在用 Mac 的 Chrome，画面直接说“在你 Mac 的 Chrome 里”。设置里的状态读 `GET browser/chrome`，“已装”还要本机程序被扩展叫起过一次。
+- **测试。** Mac 上的 Chrome：`test/integration/browser-mac-chrome.test.ts`（完整版 Chromium 装真扩展、真本机程序通道，登录演示站、每步截图、办完关标签页、点页面就停、关掉 Chrome 回云端，以及只给 Mac 发票、票不能重用）；`clients/apple/Tests/HimawariCoreTests/ChromeExtensionTests.swift`。CI 为此装完整版 Chromium（精简版不能装扩展）。浏览器程序和通道：`test/integration/browser-live.test.ts`；请你接手：`test/integration/browser-hand-over.test.ts`（含到期没接手）；接真 Chromium 的端到端后端：`test/integration/ios-e2e-backend.test.ts`；iPhone 界面：`clients/apple/App/UITests/EndToEndTests.swift` 的接手正向和“先不登录”反向；登录表单和登录着的网站：`test/integration/browser-app-sign-in.test.ts`（真 Chromium、公开演示站）和同一个界面测试文件里的手机填登录、密码页退出登录。
 
 <a id="options"></a>
 

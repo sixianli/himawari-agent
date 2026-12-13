@@ -15,10 +15,12 @@ import {
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import {
   BROWSER_CAPABILITY_REF,
+  BrowserToolError,
   browserHandOverOutcome,
   browserToolDescriptors,
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
+import { MacChromeBridge } from "../../apps/agent-service/src/production-mac-chrome.ts";
 import { ProductionThreadArtifacts } from "../../apps/agent-service/src/production-thread-artifacts.ts";
 import {
   browserHandOverRow,
@@ -39,12 +41,12 @@ import {
   ownerId,
 } from "../fixtures/device-api-harness.ts";
 import {
+  APP_SIGN_IN_SITE,
   APPROVAL_TOOL,
   BROWSE_PAGE_JPEG,
   BROWSE_TOOL,
   FILE_BODY,
   FILE_TOOL,
-  APP_SIGN_IN_SITE,
   HAND_OVER_PAGE,
   TOOL_NAME,
   VAULT_REQUEST,
@@ -66,6 +68,8 @@ export const E2E_HAND_OVER_WAIT_MS = 180_000;
 export interface E2eBrowser {
   readonly computer: ComputerOnThisMachine;
   readonly tools: ProductionBrowserTools;
+  readonly macChrome: MacChromeBridge;
+  readonly pageProxy: string;
   readonly live: ReturnType<typeof liveOnThisMachine>;
   readonly close: () => Promise<void>;
 }
@@ -106,9 +110,11 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     HTTPS_PROXY: proxy,
     ...chromiumEnv(),
   }));
+  const macChrome = new MacChromeBridge({ ownerId, agentId, now: () => clock.now() });
   const tools = new ProductionBrowserTools({
     ownerId,
     computer,
+    macChrome,
     maxOutputBytes: 8 * 1024 * 1024,
     maxTextChars: 20_000,
     responseReserveMs: 5_000,
@@ -120,6 +126,8 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
   return {
     computer,
     tools,
+    macChrome,
+    pageProxy: proxy,
     live,
     close: async () => {
       await computer
@@ -246,6 +254,26 @@ export function e2eTools(input: {
     if (permission.decision !== "ALLOW") return runtimeToolAuthorizationResult(permission);
     return succeeded("邮件已经发出。");
   };
+  const saveImage = (
+    invocation: RuntimeToolInvocation,
+    image: { readonly mimeType: string; readonly data: string },
+  ) =>
+    saveToolDisplayImage(
+      {
+        ownerId,
+        agentId,
+        protector: h.protector,
+        artifacts: h.repository.runPayloadArtifactPort(ownerId, agentId, {
+          product: authority,
+          lease: authorityLease,
+        }),
+        ids,
+        clock,
+      },
+      invocation,
+      image,
+      invocation.dataClassification,
+    );
   const browse = async (
     invocation: RuntimeToolInvocation,
     signal?: AbortSignal,
@@ -277,9 +305,22 @@ export function e2eTools(input: {
         },
         markExternalContent: async () => undefined,
       });
-      return succeeded(JSON.stringify(outcome.value));
+      const shown = outcome.displayImages?.[0];
+      const displayImageRef = shown ? await saveImage(invocation, shown) : null;
+      return {
+        ...succeeded(JSON.stringify(outcome.value)),
+        ...(displayImageRef ? { displayImageRef } : {}),
+      };
     } catch (error) {
       if (error instanceof GateStopped) return error.result;
+      if (error instanceof BrowserToolError)
+        return {
+          outcome: "failed",
+          resultRef: null,
+          errorCode: error.code,
+          externalActionId: null,
+          modelContent: JSON.stringify({ errorCode: error.code, note: error.note }),
+        };
       throw error;
     }
   };
@@ -344,22 +385,10 @@ export function e2eTools(input: {
         if (invocation.capabilityRef === BROWSER_CAPABILITY_REF)
           return browse(invocation, options?.signal);
         if (invocation.capabilityRef === BROWSE_CAPABILITY) {
-          const displayImageRef = await saveToolDisplayImage(
-            {
-              ownerId,
-              agentId,
-              protector: h.protector,
-              artifacts: h.repository.runPayloadArtifactPort(ownerId, agentId, {
-                product: authority,
-                lease: authorityLease,
-              }),
-              ids,
-              clock,
-            },
-            invocation,
-            { mimeType: "image/jpeg", data: BROWSE_PAGE_JPEG },
-            invocation.dataClassification,
-          );
+          const displayImageRef = await saveImage(invocation, {
+            mimeType: "image/jpeg",
+            data: BROWSE_PAGE_JPEG,
+          });
           return { ...succeeded("网页打开了。"), ...(displayImageRef ? { displayImageRef } : {}) };
         }
         if (String(invocation.arguments["query"] ?? "").startsWith(VAULT_REQUEST))
