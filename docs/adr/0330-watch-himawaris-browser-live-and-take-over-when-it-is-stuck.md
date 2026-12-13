@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "7198a52bf1ac"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr7mSgtiEkC7H5eujiBpDaCh"
-approved_at: "2026-12-13T03:21:43Z"
-approved_choice: "同意全部"
+approved_version: "cfe485951d6e"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrMBoBLwi8rQcL65hnwSiMiK"
+approved_at: "2026-12-13T11:49:34Z"
+approved_choice: "同意,A 免费自己加载"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
@@ -76,7 +76,7 @@ verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 
 9. **浏览器和跑命令的电脑分开。** owner 浏览器搬进每人一台、只装浏览器的独立 gVisor 容器，和跑 `bash` 的电脑不共享文件、不共享网络命名空间；模型只能经 browser 工具的几个动作碰它，任何命令都读不到它的 cookie 和资料目录，也连不到它的控制口。现有 owner 浏览器的登录状态整体搬过去一次。公开浏览器同样搬出去。
 10. **App 里的登录表单。** 保险箱里没有这个网站时，“需要你来一下”卡片上除了“我来”，还有“输入账号密码”：iPhone 上弹系统的安全输入框（支持系统密码自动填充），输完直接由服务器填进页面，走和保险箱填表同一条路（不经模型、不进日志）；默认不存，勾“存进保险箱”才存。人机验证仍要接手。
-11. **Mac 上用你自己的浏览器。** Mac App 带一个浏览器扩展（你用 Safari 就是 Safari 扩展、用 Chrome 就是 Chrome 扩展，装哪个看你 Mac 上实际在用哪个，不写死），Himawari 在你已经登录的浏览器里开一组自己的标签页办事，你已经登录的网站不用再登录；你点它的页面或按 Esc 立刻停；读页面前去掉密码框；每个新网站照样要你同意（ADR 0285 第 7 条）。Mac 不在线或睡着时，用云端浏览器加接手。用哪条由 Himawari 按 Mac 现在在不在线判断，在线状态从设备现读。
+11. **Mac 上用你自己的浏览器。** 只做 Chrome，不做 Safari（Andy 2026-12-13 定）：Mac App 带一个 Chrome 扩展，Himawari 在你已经登录的 Chrome 里开一组自己的标签页办事，你已经登录的网站不用再登录；你点它的页面或按 Esc 立刻停；读页面前去掉密码框；每个新网站照样要你同意（ADR 0285 第 7 条）。Mac 不在线、睡着或 Chrome 没开着时，用云端浏览器加接手。用哪条由 Himawari 按 Mac 上的扩展现在连没连着判断，从设备现读。
 
 原型：<https://claude.ai/artifact/RLKS8s2Bb4ShxLE1iSg33k>（① 主流程可点，② 步骤页，③ 登录着的网站，④ 反向：没接手、只查公开网页，⑤ App 里的登录表单，⑥ Mac 上用你自己的浏览器）。
 
