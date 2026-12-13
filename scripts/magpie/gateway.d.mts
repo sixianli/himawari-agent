@@ -1,7 +1,6 @@
 export interface GatewayInstall {
   readonly binary: string;
   readonly binarySha256: string;
-  readonly pluginDir: string;
   readonly cacheDir: string;
   readonly version: string;
 }
@@ -23,7 +22,5 @@ export function magpie(
 export function startGateway(options: {
   readonly install: GatewayInstall;
   readonly root: string;
-  readonly models: readonly string[];
-  readonly providers: readonly unknown[];
 }): Promise<LiveGateway>;
 export function stopAllGateways(): void;

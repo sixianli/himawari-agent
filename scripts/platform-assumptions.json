@@ -96,6 +96,8 @@
     "scripts/delivery-mode/check-template-neutral.py": 1,
     "scripts/install/first-install.sh": 1,
     "scripts/install/prepare-host-tools.sh": 1,
+    "scripts/magpie/gateway-lock.json": 4,
+    "scripts/magpie/gateway.mjs": 3,
     "scripts/operations/backup/install-backup.sh": 2,
     "scripts/operations/backup/pins.json": 1
   },
