@@ -38,6 +38,7 @@ struct DoneActionsPage: View {
                 hold
             }
         }
+        .transaction { $0.animation = nil }
         .refreshable { await store.load() }
         .task { await store.load() }
         .alert(M.doneActionChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
