@@ -52,6 +52,8 @@ import {
   TOOL_NAME,
   TOOL_REQUEST,
   type ToolOutcome,
+  VAULT_ACTIVITY,
+  VAULT_REQUEST,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
 import { e2eTools } from "./tools.ts";
@@ -227,7 +229,7 @@ async function fauxModel(): Promise<{
     priority: 1,
     disclosure: "local_only",
     capabilities: ["text", "tool_calling"],
-    allowedDataClassifications: ["private"],
+    allowedDataClassifications: ["private", "sensitive"],
     secretRequirement: null,
     pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     estimatedCostMicros: 1,
@@ -251,6 +253,11 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
     return {
       name: TOOL_NAME,
       input: { query: owner, activity: TOOL_ACTIVITY, activityIcon: "world-search" },
+    };
+  if (owner.startsWith(VAULT_REQUEST))
+    return {
+      name: TOOL_NAME,
+      input: { query: owner, activity: VAULT_ACTIVITY, activityIcon: "credit-card" },
     };
   if (owner.startsWith(APPROVAL_REQUEST))
     return {

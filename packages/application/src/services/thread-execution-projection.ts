@@ -31,6 +31,7 @@ import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-jo
 import type { ThreadRepositoryPort } from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
+import { classificationRank, isModelVisible } from "./model-visibility.js";
 import {
   CONVERSATION_RECALL_USED_EVENT,
   splitRecallCitations,
@@ -343,7 +344,7 @@ export class ThreadExecutionProjection {
         ) {
           records.push({ ...base, phase: "updated" });
         } else if (event.eventType === "runtime.message" && envelope["role"] === "assistant") {
-          const message = object(await this.readPayload(event, envelope["payloadRef"]));
+          const message = object(await this.readRunPayload(event, envelope["payloadRef"]));
           records.push({
             ...base,
             itemId: executionMessageItemId(runId, message["timestamp"]),
@@ -491,7 +492,7 @@ export class ThreadExecutionProjection {
           event.eventType === "runtime.tool_intent" ||
           event.eventType === "runtime.tool_result"
         ) {
-          const tool = object(await this.readPayload(event, envelope["payloadRef"]));
+          const tool = object(await this.readRunPayload(event, envelope["payloadRef"]));
           const ended = event.eventType === "runtime.tool_result";
           const judged = toolResultOutcome(tool);
           const productError = judged.errorCode;
@@ -895,13 +896,35 @@ export class ThreadExecutionProjection {
     return text(lines.join("\n"));
   }
 
-  private async readPayload(event: TraceEvent, ref: unknown): Promise<unknown> {
+  private readPayload(event: TraceEvent, ref: unknown): Promise<unknown> {
+    return this.readJson(
+      event,
+      ref,
+      (classification) => classification === event.dataClassification,
+    );
+  }
+
+  private readRunPayload(event: TraceEvent, ref: unknown): Promise<unknown> {
+    return this.readJson(
+      event,
+      ref,
+      (classification) =>
+        isModelVisible(classification) &&
+        classificationRank(classification) >= classificationRank(event.dataClassification),
+    );
+  }
+
+  private async readJson(
+    event: TraceEvent,
+    ref: unknown,
+    admits: (classification: DataClassification) => boolean,
+  ): Promise<unknown> {
     if (typeof ref !== "string") throw new Error("DISPLAY_PAYLOAD_UNAVAILABLE");
     const payload = await this.dependencies.payloads(event.ownerId, event.agentId).get(ref);
     if (
       !payload ||
       payload.contentType !== "application/json" ||
-      payload.dataClassification !== event.dataClassification
+      !admits(payload.dataClassification)
     )
       throw new Error("DISPLAY_PAYLOAD_UNAVAILABLE");
     const bytes = await this.dependencies.protector.unprotect({
