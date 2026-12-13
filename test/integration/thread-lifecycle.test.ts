@@ -300,7 +300,7 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
           threadId: created.thread.id,
           messageId: committed.message.id,
           sequence: 2,
-          dataClassification: "public",
+          dataClassification: "restricted",
           tokenRefs: ["search-token:downgrade"],
           projectionVersion: "projection-v1",
         }),
