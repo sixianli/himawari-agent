@@ -1,9 +1,13 @@
 name: Deploy rehearsal
 on:
   pull_request:
-    paths:
-      - scripts/delivery-mode/rehearsal/**
-      - .github/workflows/deploy-rehearsal.yml
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+  schedule:
+    - cron: "40 19 * * *"
   workflow_dispatch:
     inputs:
       old:
@@ -23,8 +27,38 @@ defaults:
   run:
     shell: bash
 jobs:
+  scope:
+    name: deploy-rehearsal/scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      replay: ${{ steps.scope.outputs.replay }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 按路径表决定这次要不要演练、要不要先重放真实失败
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          INPUT_REPLAY: ${{ inputs.replay }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            node scripts/ci/deploy-rehearsal-scope.mjs "$BASE_SHA" HEAD
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "replay=${INPUT_REPLAY:-0}" >> "$GITHUB_OUTPUT"
+          fi
   rehearse:
     name: deploy-rehearsal/old-to-new
+    needs: scope
+    if: ${{ needs.scope.outputs.run == 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 300
     env:
@@ -41,16 +75,15 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           INPUT_OLD: ${{ inputs.old }}
-          INPUT_REPLAY: ${{ inputs.replay }}
+          REPLAY: ${{ needs.scope.outputs.replay }}
         run: |
           new="$(git rev-parse HEAD)"
           if [ "$EVENT_NAME" = pull_request ]; then
             old="$(git merge-base "$BASE_SHA" "$new")"
-            replay=1
           else
             old="${INPUT_OLD:-$(git rev-parse HEAD^1)}"
-            replay="${INPUT_REPLAY:-0}"
           fi
+          replay="$REPLAY"
           if [ "$replay" = 1 ]; then
             old="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["old"])' scripts/delivery-mode/rehearsal/replay.json)"
           fi
