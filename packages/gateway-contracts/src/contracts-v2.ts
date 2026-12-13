@@ -3501,7 +3501,17 @@ const approvalDisplaySchema = object({
       subthread: nullable(approvalDisplayText(21)),
     }),
   ),
-  handOver: nullable(object({ browser: enumeration(["owner", "public"]) })),
+  handOver: nullable(
+    object({
+      browser: enumeration(["owner", "public"]),
+      signIn: nullable(
+        object({
+          host: boundedString(253),
+          fields: array(enumeration(["username", "password"])),
+        }),
+      ),
+    }),
+  ),
 });
 
 export const approvalSnapshotSchema = object({

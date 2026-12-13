@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -43,6 +44,7 @@ import {
   BROWSE_TOOL,
   FILE_BODY,
   FILE_TOOL,
+  APP_SIGN_IN_SITE,
   HAND_OVER_PAGE,
   TOOL_NAME,
   VAULT_REQUEST,
@@ -63,15 +65,34 @@ export const E2E_HAND_OVER_WAIT_MS = 180_000;
 
 export interface E2eBrowser {
   readonly computer: ComputerOnThisMachine;
+  readonly tools: ProductionBrowserTools;
   readonly live: ReturnType<typeof liveOnThisMachine>;
   readonly close: () => Promise<void>;
 }
 
-export async function startE2eBrowser(): Promise<E2eBrowser> {
+export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
   const pages: Server = createServer((_request, response) => {
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "set-cookie": "session=e2e; Max-Age=3600; Path=/",
+    });
     response.end(HAND_OVER_PAGE);
+  });
+  const signInHost = new URL(APP_SIGN_IN_SITE).host;
+  pages.on("connect", (request, client, head) => {
+    if (request.url !== `${signInHost}:443`) {
+      client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      return;
+    }
+    const upstream = connect(443, signInHost, () => {
+      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      upstream.write(head);
+      upstream.pipe(client);
+      client.pipe(upstream);
+    });
+    upstream.on("error", () => client.destroy());
+    client.on("error", () => upstream.destroy());
   });
   await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
   const address = pages.address();
@@ -85,8 +106,20 @@ export async function startE2eBrowser(): Promise<E2eBrowser> {
     HTTPS_PROXY: proxy,
     ...chromiumEnv(),
   }));
+  const tools = new ProductionBrowserTools({
+    ownerId,
+    computer,
+    maxOutputBytes: 8 * 1024 * 1024,
+    maxTextChars: 20_000,
+    responseReserveMs: 5_000,
+    stepImageQuality: 50,
+    handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
+    acceptsImages: () => false,
+    now: () => Date.parse(clock.now()),
+  });
   return {
     computer,
+    tools,
     live,
     close: async () => {
       await computer
@@ -120,17 +153,7 @@ export function e2eTools(input: {
   if (!approvalRow?.capabilityRef) throw new Error("IOS_E2E_APPROVAL_TOOL_NOT_REGISTERED");
   const browserRow = registry.forCapability(BROWSER_CAPABILITY_REF);
   if (!browserRow) throw new Error("IOS_E2E_BROWSER_TOOL_NOT_REGISTERED");
-  const browserTools = new ProductionBrowserTools({
-    ownerId,
-    computer: input.browser.computer,
-    maxOutputBytes: 8 * 1024 * 1024,
-    maxTextChars: 20_000,
-    responseReserveMs: 5_000,
-    stepImageQuality: 50,
-    handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
-    acceptsImages: () => false,
-    now: () => Date.parse(clock.now()),
-  });
+  const browserTools = input.browser.tools;
   const approvalCapability = approvalRow.capabilityRef;
   const ownerScope = new OwnerScopeAuthorization({
     configuration: { ownerId, agentId },

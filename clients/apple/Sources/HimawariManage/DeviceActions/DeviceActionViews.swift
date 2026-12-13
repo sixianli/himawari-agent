@@ -54,6 +54,7 @@ struct ApprovalCard: View {
 struct HandOverCard: View {
     let approval: PendingApproval
     let busy: Bool
+    var signIn: (() -> Void)? = nil
     let takeOver: () -> Void
     let decline: () -> Void
 
@@ -69,13 +70,20 @@ struct HandOverCard: View {
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack(spacing: 10) {
-                Button(L.text("handOver.takeOver"), action: takeOver)
-                    .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pill))
-                    .accessibilityIdentifier("handOver.takeOver")
-                Button(L.text("handOver.decline"), action: decline)
-                    .buttonStyle(CapsuleButtonStyle(.secondary, height: DesignTokens.Size.pill))
-                    .accessibilityIdentifier("handOver.decline")
+            VStack(spacing: 10) {
+                if let signIn {
+                    Button(L.text("handOver.signIn"), action: signIn)
+                        .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pill))
+                        .accessibilityIdentifier("handOver.signIn")
+                }
+                HStack(spacing: 10) {
+                    Button(L.text("handOver.takeOver"), action: takeOver)
+                        .buttonStyle(CapsuleButtonStyle(signIn == nil ? .primary : .secondary, height: DesignTokens.Size.pill))
+                        .accessibilityIdentifier("handOver.takeOver")
+                    Button(L.text("handOver.decline"), action: decline)
+                        .buttonStyle(CapsuleButtonStyle(.secondary, height: DesignTokens.Size.pill))
+                        .accessibilityIdentifier("handOver.decline")
+                }
             }
             .disabled(busy)
         }
@@ -207,6 +215,7 @@ public struct InlineApprovalCard: View {
     let runId: String
     let openList: () -> Void
     @State private var detail: PendingApproval?
+    @State private var signingIn: PendingApproval?
     @Environment(\.openBrowserLive) private var openBrowserLive
 
     public init(model: DeviceActionsModel, runId: String, openList: @escaping () -> Void) {
@@ -218,7 +227,7 @@ public struct InlineApprovalCard: View {
     public var body: some View {
         Group {
             if let approval = model.pending.first(where: { $0.intent.runId == runId }), let handOver = approval.display?.handOver, let openBrowserLive {
-                HandOverCard(approval: approval, busy: model.busy.contains(approval.id)) {
+                HandOverCard(approval: approval, busy: model.busy.contains(approval.id), signIn: signInAction(approval)) {
                     openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: runId, browser: handOver.browser, takeOver: true))
                 } decline: {
                     Task { await model.respond(approval, approved: false) }
@@ -247,6 +256,22 @@ public struct InlineApprovalCard: View {
         .sheet(item: $detail) { approval in
             ApprovalDetailView(model: model, approval: approval, openThread: nil) { detail = nil }
         }
+        #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
+        .sheet(item: $signingIn) { approval in
+            if let signIn = approval.display?.handOver?.signIn {
+                BrowserSignInSheet(model: model, approval: approval, signIn: signIn) { signingIn = nil }
+            }
+        }
+        #endif
+    }
+
+    private func signInAction(_ approval: PendingApproval) -> (() -> Void)? {
+        #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
+        guard approval.display?.handOver?.signIn != nil else { return nil }
+        return { signingIn = approval }
+        #else
+        return nil
+        #endif
     }
 }
 

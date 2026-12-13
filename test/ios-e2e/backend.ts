@@ -44,6 +44,9 @@ import {
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
+  APP_SIGN_IN_REASON,
+  APP_SIGN_IN_REQUEST,
+  APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
   APPROVAL_TOOL,
   BROWSE_ACTIVITY,
@@ -63,7 +66,10 @@ import {
   LONG_ANSWER_LINES,
   LONG_REQUEST,
   NOT_SENT,
+  OWNER_HAND_OVER_REQUEST,
   SENT,
+  SIGNED_IN_FROM_APP,
+  SIGNED_IN_HOST,
   TOOL_ACTIVITY,
   TOOL_NAME,
   TOOL_REQUEST,
@@ -219,7 +225,7 @@ async function fauxModel(): Promise<{
     const owner = lastOwnerText(context).trim();
     const tool = toolOutcomeSinceOwner(context);
     const results = toolResultsSinceOwner(context);
-    const steps = handOverCalls(owner);
+    const steps = handOverCalls(owner, results);
     const step = steps[results.length];
     if (steps.length > 0 && step && !results.some((result) => result.isError))
       return ai.fauxAssistantMessage(
@@ -326,18 +332,58 @@ function contentText(content: unknown): string {
     .join("");
 }
 
-function handOverCalls(owner: string): { name: string; input: Record<string, string> }[] {
-  if (!owner.startsWith(HAND_OVER_REQUEST)) return [];
+function handOverCalls(
+  owner: string,
+  results: readonly { content?: unknown }[],
+): { name: string; input: Record<string, unknown> }[] {
+  if (owner.startsWith(HAND_OVER_REQUEST) || owner.startsWith(OWNER_HAND_OVER_REQUEST)) {
+    const browser = owner.startsWith(OWNER_HAND_OVER_REQUEST) ? "owner" : "public";
+    return [
+      { name: BROWSER_TOOL, input: { action: "open", browser, url: HAND_OVER_PAGE_URL } },
+      { name: BROWSER_TOOL, input: { action: "hand_over", browser, reason: HAND_OVER_REASON } },
+    ];
+  }
+  if (!owner.startsWith(APP_SIGN_IN_REQUEST)) return [];
+  const open = {
+    name: BROWSER_TOOL,
+    input: { action: "open", browser: "owner", url: `${APP_SIGN_IN_SITE}/login` },
+  };
+  const page = loginPage(contentText(results[0]?.content));
+  if (!page) return [open];
+  appSignInLogin = page.login;
   return [
+    open,
     {
       name: BROWSER_TOOL,
-      input: { action: "open", browser: "public", url: HAND_OVER_PAGE_URL },
-    },
-    {
-      name: BROWSER_TOOL,
-      input: { action: "hand_over", browser: "public", reason: HAND_OVER_REASON },
+      input: {
+        action: "hand_over",
+        browser: "owner",
+        reason: APP_SIGN_IN_REASON,
+        fields: { username: page.username, password: page.password },
+      },
     },
   ];
+}
+
+let appSignInLogin: { username: string; password: string } | null = null;
+
+function loginPage(result: string) {
+  let text = "";
+  try {
+    text = String((JSON.parse(result) as { text?: unknown }).text ?? "");
+  } catch {
+    return null;
+  }
+  const [username, password] = [...text.matchAll(/\[(e\d+) textbox "[^"]*"/gu)].map(
+    (match) => match[1] as string,
+  );
+  const published = /Enter (\S+) for the username and (\S+) for the password/u.exec(text);
+  if (!username || !password || !published) return null;
+  return {
+    username,
+    password,
+    login: { username: published[1] as string, password: published[2] as string },
+  };
 }
 
 function toolOutcomeSinceOwner(context: unknown): ToolOutcome {
@@ -581,13 +627,14 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const origin = `https://localhost:${frontPort}`;
   const clock = new LiveClock();
   const live = new ExecutionLiveFeed();
-  const browser = await startE2eBrowser();
+  const browser = await startE2eBrowser(clock);
   let stoppable: ReturnType<typeof createProductionRunComposition> | undefined;
   const h = await harness({
     origin,
     clock,
     live,
     browserComputers: browser.live,
+    browserTools: browser.tools,
     mainThread: true,
     chatAttachments: { images: true },
     chatFiles: ({ repository, protector, admission, stateRoot, now }) =>
@@ -758,7 +805,15 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           handOverRequest: HAND_OVER_REQUEST,
           handedBack: HANDED_BACK,
           handOverDeclined: HAND_OVER_DECLINED,
+          ownerHandOverRequest: OWNER_HAND_OVER_REQUEST,
+          signedInHost: SIGNED_IN_HOST,
+          appSignInRequest: APP_SIGN_IN_REQUEST,
+          signedInFromApp: SIGNED_IN_FROM_APP,
         });
+      if (route === "GET /app-sign-in")
+        return appSignInLogin
+          ? reply(200, appSignInLogin)
+          : reply(404, { error: "login_page_not_opened" });
       if (request.method === "POST" && url.pathname === "/seed") {
         const count = Number(url.searchParams.get("count"));
         const answers = url.searchParams.get("answers") === "sensitive" ? "sensitive" : "private";
