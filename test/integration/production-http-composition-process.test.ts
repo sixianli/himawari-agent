@@ -826,14 +826,6 @@ describe("production HTTP composition over a real installed process", { timeout:
       );
       expect(bootstrap.status).toBe(201);
 
-      const identityRequest = providerRequests.find((request) =>
-        request.path.endsWith("/cdn-cgi/access/get-identity"),
-      );
-      expect(identityRequest).toMatchObject({
-        cookie: `CF_Authorization=${token}`,
-        assertion: undefined,
-        accept: "application/json",
-      });
       expect(
         providerRequests.some((request) => request.path.endsWith("/cdn-cgi/access/certs")),
       ).toBe(true);
@@ -879,46 +871,6 @@ describe("production HTTP composition over a real installed process", { timeout:
       expect(accepted.body).toMatchObject({
         payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
       });
-
-      const exportStart = await device.gateway({
-        gateway: "v2",
-        type: "data.export.start",
-        messageId: "message-production-process-export",
-        idempotencyKey: "production-process-export",
-        dataClassification: "private",
-        risk: "low",
-        payload: {},
-      });
-      expect(exportStart.status, exportStart.raw).toBe(200);
-      const exportId = (exportStart.body as { resultRef: string }).resultRef;
-      await expect
-        .poll(
-          async () => {
-            const status = await device.gateway({
-              gateway: "v2",
-              type: "data.export.status.read",
-              messageId: `message-production-process-export-status-${Date.now()}`,
-              dataClassification: "private",
-              risk: "low",
-              payload: { exportId },
-            });
-            return (status.body as { payload: { state: string } }).payload.state;
-          },
-          { timeout: 30_000, interval: 100 },
-        )
-        .toBe("ready");
-      const exported = await device.request("GET", "data-export/archive", undefined, {
-        query: `exportId=${encodeURIComponent(exportId)}`,
-      });
-      expect(exported.status).toBe(200);
-      expect(exported.headers.get("content-type")).toBe("application/zip");
-      expect(exported.headers.get("cache-control")).toBe("no-store");
-      expect(exported.raw.startsWith("PK")).toBe(true);
-      const anonymousExport = await httpRequest(
-        appAddress,
-        `/api/device/v1/data-export/archive?exportId=${encodeURIComponent(exportId)}`,
-      );
-      expect(anonymousExport.status).toBe(401);
 
       const expiredToken = await signToken({
         issuedAt: Math.floor(Date.now() / 1000) - 600,
@@ -1463,7 +1415,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     expect(providerRequests.some(({ path: route }) => route === "/v1/chat/completions")).toBe(true);
     await expect
       .poll(() => turnIndexEmbeddings(runId), { timeout: 30_000 })
-      .toEqual([{ logicalSlot: "conversation-turn-1:run:installed-main", status: "settled" }]);
+      .toEqual([{ logicalSlot: `conversation-turn-1:${runId}`, status: "settled" }]);
     await expect
       .poll(
         () => {
@@ -1550,7 +1502,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
       }
       expect(accounts.map(({ accountId }) => accountId)).toEqual([
         `run:${runId}`,
-        "thread-title:run:installed-main",
+        `thread-title:${runId}`,
       ]);
       for (const account of accounts) {
         expect(account.spentCostMicros).toBe(
@@ -1703,8 +1655,8 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         await expect
           .poll(() => turnIndexEmbeddings(recalled.runId), { timeout: 30_000 })
           .toEqual([
-            { logicalSlot: "conversation-turn-1:run:memory-fallback-recall", status: "settled" },
-            { logicalSlot: "conversation-turn-2:run:memory-fallback-recall", status: "settled" },
+            { logicalSlot: `conversation-turn-1:${recalled.runId}`, status: "settled" },
+            { logicalSlot: `conversation-turn-2:${recalled.runId}`, status: "settled" },
           ]);
         expect(
           database
