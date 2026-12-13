@@ -359,7 +359,7 @@ async function runChat(input: {
 }
 
 describe("[RULE-memory-visible] what is stored as memory reaches the model", () => {
-  it("brings a sensitive memory into a private chat, admits the call as sensitive and masks the password", async () => {
+  it("brings an old sensitive memory into a private chat, admits the call as private and masks the password", async () => {
     const runId = createRunId("run-visible-sensitive");
     const run = await formedRun(runId, [
       { id: "memory-health", text: HEALTH, classification: "sensitive" },
@@ -371,7 +371,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
       "memory-password",
     ]);
     const projected = await run.projection.resolveProjection(run.request);
-    expect(projected.contentClassification).toBe("sensitive");
+    expect(projected.contentClassification).toBe("private");
     expect(projected.contextBlocks.map(({ content }) => content)).toEqual(
       expect.arrayContaining([HEALTH, PASSWORD]),
     );
@@ -381,8 +381,9 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
       runId,
     });
     expect(chat.events.at(-1)?.type).toBe("runtime.completed");
-    expect(chat.admitted).toEqual(["sensitive"]);
-    expect(chat.saved.every((classification) => classification === "sensitive")).toBe(true);
+    expect(chat.admitted).toEqual(["private"]);
+    expect(chat.saved.length).toBeGreaterThan(0);
+    expect(chat.saved.every((saved) => saved === "private")).toBe(true);
     const body = chat.bodies.join("\n");
     expect(body).toContain(HEALTH);
     expect(body).not.toContain("Sunflower-8841");
@@ -420,7 +421,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     expect(chat.bodies.join("\n")).toContain(`${HEALTH}（记于 2026-11-09）`);
   });
 
-  it("REVERSE: a model whose list stops at private refuses the call instead of sending the sensitive memory", async () => {
+  it("[I-129] answers a chat that holds an old sensitive memory with a model allowed only private", async () => {
     const runId = createRunId("run-visible-refused");
     const run = await formedRun(runId, [
       { id: "memory-health", text: HEALTH, classification: "sensitive" },
@@ -431,9 +432,9 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
       projection: { resolveProjection: async () => projected },
       runId,
     });
-    expect(chat.events.at(-1)?.type).not.toBe("runtime.completed");
-    expect(chat.admitted).toEqual(["sensitive"]);
-    expect(chat.bodies).toEqual([]);
+    expect(chat.events.at(-1)?.type).toBe("runtime.completed");
+    expect(chat.admitted).toEqual(["private"]);
+    expect(chat.bodies.join("\n")).toContain(HEALTH);
   });
 
   it("REVERSE: a chat with only private memories is admitted as private, not raised", async () => {
@@ -453,7 +454,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     expect(chat.answers).toEqual(["private"]);
   });
 
-  it("reads a sensitive attachment into the model's view and raises the call, instead of showing it as unreadable", async () => {
+  it("reads an old sensitive attachment into the model's view as private, instead of showing it as unreadable", async () => {
     const adapters = world();
     const store = async (
       ref: string,
@@ -487,11 +488,11 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     const runId = createRunId("run-visible-attachment");
     const run = await formedRun(runId, [], adapters);
     const projected = await run.projection.resolveProjection(run.request);
-    expect(projected.contentClassification).toBe("sensitive");
+    expect(projected.contentClassification).toBe("private");
     expect(JSON.stringify(projected)).toContain("体检报告：主人对青霉素过敏");
   });
 
-  it("raises the next model call to sensitive once recall returns a sensitive memory, and saves the history at that level", async () => {
+  it("keeps the next model call and the saved history private when recall returns an old sensitive memory", async () => {
     const runId = createRunId("run-visible-recall");
     const run = await formedRun(runId, []);
     const projected = await run.projection.resolveProjection(run.request);
@@ -507,9 +508,9 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
           : { text: "你对青霉素过敏，不能吃阿莫西林。" },
     });
     expect(chat.events.at(-1)?.type).toBe("runtime.completed");
-    expect(chat.admitted).toEqual(["private", "sensitive"]);
-    expect(chat.saved.at(-1)).toBe("sensitive");
-    expect(chat.answers).toEqual(["sensitive"]);
+    expect(chat.admitted).toEqual(["private", "private"]);
+    expect(chat.saved.at(-1)).toBe("private");
+    expect(chat.answers).toEqual(["private"]);
     expect(chat.bodies[1]).toContain(HEALTH);
   });
 
@@ -540,7 +541,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     expect(next.formed.envelope.runtimeHistory?.reference).toEqual(reference);
     const projected = await next.projection.resolveProjection(next.request);
     expect(JSON.stringify(projected.nativeHistory?.messages)).toContain(HEALTH);
-    expect(projected.contentClassification).toBe("sensitive");
+    expect(projected.contentClassification).toBe("private");
   });
 
   it("leaves out the saved runtime history when a failed turn is retried from the thread messages", async () => {

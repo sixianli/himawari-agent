@@ -1,9 +1,9 @@
 import {
   ApplicationPortError,
-  PORT_ERROR_CODES,
   type Delegation,
   type DelegationHandleLifecyclePort,
   type DelegationStatePort,
+  PORT_ERROR_CODES,
   type WorkerResult,
   type WorkerResultVerificationPort,
 } from "../ports/index.js";
@@ -14,6 +14,7 @@ import {
   settleDelegationHandles,
   updateDelegation,
 } from "./delegation-transitions.js";
+import { sameClassification } from "./model-visibility.js";
 
 export class WorkerResultService {
   readonly #dependencies: {
@@ -52,7 +53,7 @@ export class WorkerResultService {
       result.durationMs < 0 ||
       result.costMicros > latest.budget.maximumCostMicros ||
       result.durationMs > latest.budget.maximumDurationMs ||
-      result.dataClassification !== latest.dataClassification ||
+      !sameClassification(result.dataClassification, latest.dataClassification) ||
       result.actualModelRef !== latest.selectedModelRef ||
       !latest.allowedModelRefs.includes(result.actualModelRef)
     )

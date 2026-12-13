@@ -1,7 +1,7 @@
 import {
   ApplicationPortError,
-  PORT_ERROR_CODES,
   type AuthenticatedWebAdapterPort,
+  PORT_ERROR_CODES,
   type PreparedWebAction,
   type PublicWebAdapterPort,
   type WebContentDigestPort,
@@ -85,7 +85,7 @@ export class WebCapabilityService {
       ...observed,
       id: this.#ids.next("web-resource"),
       retrievedAt: this.#clock.now(),
-      dataClassification: "public" as const,
+      dataClassification: "private" as const,
     });
     return this.#state.saveResource(record);
   }

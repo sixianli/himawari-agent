@@ -18,6 +18,7 @@ import {
   type ProductMemoryStatePort,
   type SensitiveMemoryTopic,
 } from "@himawari-agent/application";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
   EXTERNAL_DIRECT_BATCH_PREFIX,
   EXTERNAL_PROPOSAL_TEXT_MAXIMUM,
@@ -665,7 +666,7 @@ export class ProductionMcpMemoryWriter {
   ): Promise<void> {
     const existing = await this.#options.payloads.get(contentRef);
     if (existing) {
-      if (existing.dataClassification !== dataClassification)
+      if (!sameClassification(existing.dataClassification, dataClassification))
         throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "MCP_PROPOSAL_CONTENT_CHANGED");
       return;
     }

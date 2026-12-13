@@ -64,7 +64,8 @@ verified_at: "fb9fc1ff59b037ff47b9124ad41851bb212ecb0f"
 
 ## 上线顺序
 
-1. 第 1 个 PR：读取时把旧值折算成 private（一个函数），删掉“往上抬”，新写入只用两个值；门槛脚本加两个等级互比的规则。这一步上线后主对话新回答回到 private。
+1. 第 1 个 PR（PR 1245）：读取时把旧值折算成 private（`packages/domain/src/data-classification.ts` 的 `storedClassification`、`sameClassification`），删掉“往上抬”，新写入只用两个值，应用层的等级互比改用 `sameClassification`；门槛脚本加两个等级互比的规则。这一步上线后主对话新回答回到 private。存储层（`packages/persistence-sqlite`）的等级互比和 `production-memory-control.ts` 暂时登记在 `ci/classification-gates-pending.json`，因为 CI 的核心改动检查要把每个改过的核心文件逐个退回再跑测试，一起改要跑 3 小时，超过 60 分钟上限。
+1. 第 1 个 PR 之二：存储层的等级互比改用 `sameClassification`，每个文件带一条新旧等级混合的测试。
 2. 第 2 个 PR：删掉记忆、外部接入、MCP 写入里按“敏感”分流的代码（pending 清单里的 3 个文件）和排名表；类型收窄成两个值，删掉模型配置里的 `allowedDataClassifications` 并改生产配置。
 3. 第 3 个 PR：门槛改成拦下任何 `"public"`、`"sensitive"` 等级写法，删掉 pending 清单；App 里写死的 `"private"` 默认值不变（本来就是两值之一）。
 

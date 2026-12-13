@@ -5,6 +5,7 @@ import type {
   ExecutionWorkerEvent,
   ExecutionWorkerService,
 } from "@himawari-agent/application";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
   type DelegatedCapabilityHandleV2,
   EXECUTION_SCHEMA_VERSION,
@@ -417,7 +418,7 @@ export class ProductionExecutionWorker implements ExecutionTransportPort {
       handle.agentId !== request.scope.agentId ||
       handle.runId !== request.scope.runId ||
       handle.authorizationRef !== request.authorizationRef ||
-      handle.maxDataClassification !== request.dataClassification
+      !sameClassification(handle.maxDataClassification, request.dataClassification)
     ) {
       throw new ProductionExecutionWorkerError(PRODUCTION_WORKER_ERROR_CODES.DELEGATION_INVALID);
     }

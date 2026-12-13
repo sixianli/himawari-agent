@@ -1988,7 +1988,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         context: { ...context(record, facts), releaseReceipt: record.releaseReceipt ?? null },
         payload:
           scenario === "wrong-classification"
-            ? { ...payload, dataClassification: "public" as const }
+            ? { ...payload, dataClassification: "restricted" as const }
             : payload,
         source:
           scenario === "wrong-digest"

@@ -329,15 +329,15 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       ).toEqual([
         [1, 2, "private"],
         [3, 6, "private"],
-        [7, 7, "sensitive"],
+        [7, 7, "private"],
       ]);
       expect((await resource.search("带伞"))[0]?.turn.firstSequence).toBe(3);
       expect(
         (await resource.search("血压", { allowedClassifications: ["private"] })).map(
-          ({ turn }) => turn.dataClassification,
+          ({ turn }) => turn.firstSequence,
         ),
-      ).not.toContain("sensitive");
-      expect((await resource.search("血压"))[0]?.turn.dataClassification).toBe("sensitive");
+      ).toContain(7);
+      expect((await resource.search("血压"))[0]?.turn.dataClassification).toBe("private");
     } finally {
       await resource.repository.close();
     }
@@ -923,7 +923,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       expect(
         (later.output["lines"] as { sequence: number }[]).map(({ sequence }) => sequence),
       ).toEqual([3, 4, 6, 7]);
-      expect(later.contentClassification).toBe("sensitive");
+      expect(later.contentClassification).toBe("private");
       const earlier = await call("conversation.open", {
         conversationId: TALK,
         sequence: 2,

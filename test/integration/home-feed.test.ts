@@ -960,7 +960,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
         .prepare("UPDATE memory_records SET classification = 'sensitive' WHERE id = ?")
         .run("memory-rule-immigration"),
     );
-    expect((await f.control.rulesNeedingReview())[0]?.dataClassification).toBe("sensitive");
+    expect((await f.control.rulesNeedingReview())[0]?.dataClassification).toBe("private");
     f.sql((handle) =>
       handle
         .prepare("UPDATE memory_records SET classification = 'private' WHERE id = ?")

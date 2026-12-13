@@ -1,3 +1,4 @@
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import type {
   ExecutionAdmissionPeerBinding,
   ResourceCeiling,
@@ -277,7 +278,7 @@ function sameBinding(
     left.bindingDigest === right.bindingDigest &&
     sameScope(left.scope, right.scope) &&
     samePeer(left.authority, right.authority) &&
-    left.dataClassification === right.dataClassification &&
+    sameClassification(left.dataClassification, right.dataClassification) &&
     sameCeiling(left.resourceCeiling, right.resourceCeiling) &&
     left.deadlineAt === right.deadlineAt &&
     sameStrings(left.capabilityHandleRefs, right.capabilityHandleRefs) &&

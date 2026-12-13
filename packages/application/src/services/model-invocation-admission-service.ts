@@ -11,8 +11,8 @@ import {
   type ModelInvocationIdentity,
   type ModelInvocationIdentityPort,
   type ModelInvocationPermit,
-  type ModelInvocationRejection,
   type ModelInvocationPricing,
+  type ModelInvocationRejection,
   type ModelInvocationSource,
   type ModelInvocationUsage,
   PORT_ERROR_CODES,
@@ -20,7 +20,7 @@ import {
   type RunExecutionLease,
   type RunExecutionLeaseClaim,
 } from "../ports/index.js";
-import { isModelVisible } from "./model-visibility.js";
+import { isModelVisible, sameClassification } from "./model-visibility.js";
 
 const CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
 const SOURCES = ["model-port", "agent-stream", "embedding"] as const;
@@ -415,7 +415,7 @@ export class ModelInvocationAdmissionService implements ModelInvocationAdmission
       identity.provider !== descriptor.descriptor.provider ||
       identity.model !== descriptor.descriptor.model ||
       identity.modelVersion !== descriptor.descriptor.version ||
-      identity.dataClassification !== input.dataClassification ||
+      !sameClassification(identity.dataClassification, input.dataClassification) ||
       identity.logicalSlot !== input.logicalSlot ||
       identity.source !== input.source ||
       identity.ordinal !== input.ordinal ||

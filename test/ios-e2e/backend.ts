@@ -413,7 +413,12 @@ function seedText(index: number): string {
   return `${label} 好的`;
 }
 
-async function seedMainThread(h: Harness, stateRoot: string, count: number): Promise<number> {
+async function seedMainThread(
+  h: Harness,
+  stateRoot: string,
+  count: number,
+  answerClassification: "private" | "sensitive" = "private",
+): Promise<number> {
   const threads = h.repository.threadRepository();
   if (!(await threads.readMain(ownerId, agentId))) {
     const ensured = await h.app.inject({
@@ -446,24 +451,52 @@ async function seedMainThread(h: Harness, stateRoot: string, count: number): Pro
       `INSERT INTO thread_messages (
         id, owner_id, agent_id, thread_id, revision, sequence, role,
         content_ref, classification, committed_at, message_status
-      ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, 'private', ?, 'committed')`,
+      ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'committed')`,
     );
-    const rows: { sequence: number; ref: string }[] = [];
+    const payloads = h.repository.payloadStore(ownerId, agentId);
+    const rows: {
+      sequence: number;
+      role: "owner" | "agent";
+      ref: string;
+      classification: string;
+    }[] = [];
     for (let offset = 1; offset <= count; offset += 1) {
       const sequence = last.last + offset;
-      const ref = await protectPayload(h, `seed:${main}:${sequence}`, seedText(sequence));
-      rows.push({ sequence, ref });
+      const role = sequence % 2 === 1 ? "owner" : "agent";
+      const classification = role === "agent" ? answerClassification : "private";
+      const key = `seed:${main}:${sequence}`;
+      if (classification === "private") {
+        rows.push({
+          sequence,
+          role,
+          classification,
+          ref: await protectPayload(h, key, seedText(sequence)),
+        });
+        continue;
+      }
+      const payload = await h.protector.protect({
+        ownerId,
+        agentId,
+        ref: key,
+        dataClassification: classification,
+        contentType: "text/plain",
+        plaintext: new TextEncoder().encode(seedText(sequence)),
+        createdAt: h.clock.now(),
+      });
+      await payloads.put(payload);
+      rows.push({ sequence, role, classification, ref: payload.ref });
     }
     database.transaction(() => {
-      for (const { sequence, ref } of rows) {
+      for (const { sequence, role, ref, classification } of rows) {
         insert.run(
           `seed-${main}-${sequence}`,
           ownerId,
           agentId,
           main,
           sequence,
-          sequence % 2 === 1 ? "owner" : "agent",
+          role,
           ref,
+          classification,
           new Date(Date.now() - (last.last + count - sequence) * 1000).toISOString(),
         );
       }
@@ -644,10 +677,11 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           fileRequest: FILE_REQUEST,
           fileBody: FILE_BODY,
         });
-      if (route.startsWith("POST /seed?count=")) {
-        const count = Number(route.split("=")[1]);
+      if (request.method === "POST" && url.pathname === "/seed") {
+        const count = Number(url.searchParams.get("count"));
+        const answers = url.searchParams.get("answers") === "sensitive" ? "sensitive" : "private";
         return reply(200, {
-          messages: await seedMainThread(h, h.stateRoot, count),
+          messages: await seedMainThread(h, h.stateRoot, count, answers),
         });
       }
       if (route === "GET /server") return reply(200, { origin });
