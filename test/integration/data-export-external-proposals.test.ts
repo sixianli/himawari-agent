@@ -658,6 +658,26 @@ describe("[P1-6][P5-3] proposals from other agents travel with the data export",
     expect(new Set(keys).size).toBe(3);
   });
 
+  it("[ADR-0331] imports a proposal whose text was exported under an old sensitive label while the proposal says private", async () => {
+    const source = await seeded();
+    const { files } = await exportOf(source);
+    const relabeled = editLine(files, "proposal-pending", (line) => ({
+      ...line,
+      content: { ...(line["content"] as object), classification: "sensitive" },
+    }));
+    const target = await side("proposals-old-label");
+    const report = await importInto(target, relabeled, PASSPHRASE);
+    expect(report.imported.externalProposals).toBeGreaterThan(0);
+    expect(
+      target.database
+        .prepare(
+          "SELECT classification FROM external_memory_proposals WHERE id = 'proposal-pending'",
+        )
+        .pluck()
+        .get(),
+    ).toBe("private");
+  });
+
   it.each([
     [
       "a pending proposal with a decision time",
@@ -671,15 +691,6 @@ describe("[P1-6][P5-3] proposals from other agents travel with the data export",
         editLine(files, "proposal-pending", (line) => ({
           ...line,
           receivedAt: "2026-11-12T00:00:00Z",
-        })),
-      DATA_EXPORT_ERROR_CODES.LINE_INVALID,
-    ],
-    [
-      "a text whose classification differs from its proposal",
-      (files: PortableFiles) =>
-        editLine(files, "proposal-pending", (line) => ({
-          ...line,
-          content: { ...(line["content"] as object), classification: "sensitive" },
         })),
       DATA_EXPORT_ERROR_CODES.LINE_INVALID,
     ],

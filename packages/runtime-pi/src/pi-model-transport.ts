@@ -412,7 +412,7 @@ export class PiModelTransport {
                 ? {
                     onPayload: (payload: unknown) => ({
                       ...(payload as Record<string, unknown>),
-                      thinking: { type: "disabled" },
+                      reasoning_effort: "none",
                     }),
                   }
                 : {}),

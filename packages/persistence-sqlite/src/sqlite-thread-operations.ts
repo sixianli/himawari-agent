@@ -43,6 +43,7 @@ import type {
   ThreadId,
   TurnId,
 } from "@himawari-agent/domain";
+import { sameClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -2342,7 +2343,7 @@ export class SqliteThreadOperations {
       | { dataClassification: ProductThreadMessage["dataClassification"] }
       | undefined;
     if (!message) this.fail("PORT_INVALID_OPERATION", "Search projection message is outside scope");
-    if (message.dataClassification !== input.dataClassification) {
+    if (!sameClassification(message.dataClassification, input.dataClassification)) {
       this.fail("PORT_INVALID_OPERATION", "Search projection cannot change message classification");
     }
     const transaction = this.database.transaction(() => {
@@ -2393,7 +2394,10 @@ export class SqliteThreadOperations {
       .get(thread.titleRef, input.ownerId, input.agentId) as
       | { dataClassification: ProductThreadMessage["dataClassification"] }
       | undefined;
-    if (!titlePayload || titlePayload.dataClassification !== input.dataClassification) {
+    if (
+      !titlePayload ||
+      !sameClassification(titlePayload.dataClassification, input.dataClassification)
+    ) {
       this.fail("PORT_INVALID_OPERATION", "Title projection cannot change Payload classification");
     }
     const transaction = this.database.transaction(() => {
