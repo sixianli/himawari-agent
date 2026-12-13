@@ -290,7 +290,7 @@ describe.each(["worker", "direct"] as const)(
     }
 
     describe("Task 19 durable Thread checkpoints and distillation", () => {
-      it("supports every governed trigger without changing Thread lifecycle and deduplicates identity", async () => {
+      it("supports every governed trigger without changing Thread lifecycle and deduplicates identity, reading an old sensitive summary label as private", async () => {
         const { stateRoot, sourceText } = await seed();
         const clock = new MutableClock();
         const repository = await SqliteProductStateRepository.open({
@@ -328,6 +328,15 @@ describe.each(["worker", "direct"] as const)(
         const duplicateFromIdle = await service.request(requestInput("controlled_idle", 1));
         const idle = await service.request(requestInput("controlled_idle", 2));
         const preCompaction = await service.request(requestInput("pre_compaction", 3));
+        const oldLabel = (watermark: number) => ({
+          ...requestInput("pre_compaction", watermark),
+          preparedSummary: {
+            ref: `payload-pi-compaction-summary-${watermark}`,
+            dataClassification: "sensitive" as const,
+          },
+        });
+        expect(await service.request(oldLabel(3))).toEqual(preCompaction);
+        expect((await service.request(oldLabel(5))).jobId).toMatch(/^checkpoint:/);
         const threshold = await service.request(requestInput("source_threshold", 4));
         const longPolicy = `policy/${"version-".repeat(32)}`;
         const longIdentity = await service.request({

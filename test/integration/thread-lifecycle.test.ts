@@ -300,7 +300,7 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
           threadId: created.thread.id,
           messageId: committed.message.id,
           sequence: 2,
-          dataClassification: "public",
+          dataClassification: "restricted",
           tokenRefs: ["search-token:downgrade"],
           projectionVersion: "projection-v1",
         }),
@@ -315,6 +315,16 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
           limit: 10,
         }),
       ).resolves.toEqual([expect.objectContaining({ id: created.thread.id })]);
+      await threadRepository.projectSearch({
+        ownerId,
+        agentId,
+        threadId: created.thread.id,
+        messageId: committed.message.id,
+        sequence: 2,
+        dataClassification: "sensitive",
+        tokenRefs: ["search-token:himawari", "search-token:thread"],
+        projectionVersion: "projection-v1",
+      });
 
       clock.advance(1000);
       const renamed = await command.rename({
@@ -333,6 +343,15 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         threadId: created.thread.id,
         titleRevision: renamed.thread.titleRevision,
         dataClassification: "private",
+        tokenRefs: ["search-token:owner-title"],
+        projectionVersion: "projection-v1",
+      });
+      await threadRepository.projectTitleSearch({
+        ownerId,
+        agentId,
+        threadId: created.thread.id,
+        titleRevision: renamed.thread.titleRevision,
+        dataClassification: "public",
         tokenRefs: ["search-token:owner-title"],
         projectionVersion: "projection-v1",
       });

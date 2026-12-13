@@ -63,7 +63,7 @@ import type {
   ProductAuthorityFence,
   SessionId,
 } from "@himawari-agent/domain";
-import { createDeploymentId } from "@himawari-agent/domain";
+import { createDeploymentId, sameClassification } from "@himawari-agent/domain";
 import type {
   EventSubscription,
   GetRunSnapshotQuery,
@@ -4261,7 +4261,7 @@ export class SqliteDurableOperations {
         duplicate.ownerId !== occurrence.ownerId ||
         duplicate.agentId !== occurrence.agentId ||
         duplicate.category !== occurrence.category ||
-        duplicate.dataClassification !== occurrence.dataClassification ||
+        !sameClassification(duplicate.dataClassification, occurrence.dataClassification) ||
         duplicate.estimatedCostMicros !== occurrence.estimatedCostMicros ||
         duplicate.foreground !== occurrence.foreground ||
         duplicate.parallelSafe !== occurrence.parallelSafe
