@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -518,7 +519,8 @@ it.each([{ coding: false, scenario: "resume" }])(
           const artifact = await f.artifacts().lookup({
             runId,
             purpose: "trace",
-            operationKey: `runtime-tool-diagnostic:${hash([runId, coding ? childId : f.call.toolCallId])}`,
+            operationKey:
+              `runtime-tool-diagnostic:${hash([runId, coding ? childId : f.call.toolCallId])}` as RunArtifactKey,
           });
           const payload = artifact
             ? await f.repository.payloadStore(OWNER_ID, AGENT_ID).get(artifact.payloadRef)

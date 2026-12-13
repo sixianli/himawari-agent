@@ -257,7 +257,7 @@ describe("tool-batch persisted-state integrity", () => {
       });
     },
   );
-  it("still restores a v3 checkpoint saved before the conversation record existed", () => {
+  it("[ADR-0329] refuses a v3 checkpoint once the one-time conversion has run", () => {
     const f = state();
     const manager = SessionManager.inMemory("/workspace");
     manager.appendMessage(f.messages[0] as never);
@@ -270,16 +270,10 @@ describe("tool-batch persisted-state integrity", () => {
       waitingToolCallId: "waiting",
       completedStreamOrdinal: 2,
     } as unknown as PiToolBatchContinuation;
-    const resumed = piToolBatchSessionManager(legacy, undefined, "/workspace");
-    expect(resumed.sessionManager.buildSessionContext().messages).toMatchObject([
-      { role: "user", content: "Read both" },
-    ]);
-    expect(resumed.batch.completedResults.map((result) => result.toolCallId)).toEqual(["first"]);
-    expect(inspectPiToolBatch(legacy)).toEqual({
-      completedStreamOrdinal: 2,
-      completedToolCallIds: ["first"],
-      waitingToolCallId: "waiting",
-    });
+    expect(() => piToolBatchSessionManager(legacy, undefined, "/workspace")).toThrow(
+      "PI_CONTINUATION_VERSION_INVALID",
+    );
+    expect(inspectPiToolBatch(legacy)).toBeUndefined();
   });
   it("does not consume a result when a caller supplies a mismatched tool name", () => {
     const f = state();

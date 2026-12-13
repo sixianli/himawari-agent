@@ -14,6 +14,7 @@ import {
   type RunExecutionPolicy,
   type RunExecutionSource,
   type RunPayloadArtifactPort,
+  runArtifactKey,
   type WebProviderId,
   webProviderChain,
 } from "@himawari-agent/application";
@@ -151,9 +152,12 @@ export function createProductionRunPolicy(options: {
     const identity = {
       runId: source.runId,
       purpose: "context" as const,
-      operationKey: `run-system-instruction:v7:${createHash("sha256")
-        .update(JSON.stringify([who, capabilities]))
-        .digest("hex")}`,
+      operationKey: runArtifactKey(
+        "run-system-instruction",
+        `v7:${createHash("sha256")
+          .update(JSON.stringify([who, capabilities]))
+          .digest("hex")}`,
+      ),
     };
     let instruction = await options.artifacts.lookup(identity);
     if (!instruction) {
@@ -171,9 +175,10 @@ export function createProductionRunPolicy(options: {
     const environmentIdentity = {
       runId: source.runId,
       purpose: "context" as const,
-      operationKey: `run-runtime-environment:v1:${createHash("sha256")
-        .update(environment)
-        .digest("hex")}`,
+      operationKey: runArtifactKey(
+        "run-runtime-environment",
+        `v1:${createHash("sha256").update(environment).digest("hex")}`,
+      ),
     };
     let environmentArtifact = await options.artifacts.lookup(environmentIdentity);
     if (!environmentArtifact) {

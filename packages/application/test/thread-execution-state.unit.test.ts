@@ -4,6 +4,7 @@ import {
   threadExecutionStateSchema,
 } from "@himawari-agent/gateway-contracts";
 import { describe, expect, it, vi } from "vitest";
+import { toolResultOutcome } from "../src/ports/run-observations.js";
 import type { ThreadRunSummaryRecord } from "../src/ports/threads.js";
 import { ThreadExecutionProjection } from "../src/services/thread-execution-projection.js";
 import { projectThreadExecutionState } from "../src/services/thread-execution-state.js";
@@ -625,23 +626,23 @@ describe("execution state history read boundary", () => {
   });
   it("projects a safe product failure reason to the tool row without exposing raw diagnostics", async () => {
     const payloadValues = new Map([
-      ["outer", { payloadRef: "tool-result" }],
       [
-        "tool-result",
+        "outer",
         {
           toolCallId: "deadline-call",
           toolName: "write",
-          arguments: {},
-          isError: true,
-          result: {
-            details: {
-              dispatchState: "not_sent",
-              productOutcome: "failed",
-              errorCode: "WORKER_DEADLINE_EXCEEDED",
-              protectedDiagnostic: "/private/host/token",
+          outcome: toolResultOutcome({
+            isError: true,
+            result: {
+              details: {
+                dispatchState: "not_sent",
+                productOutcome: "failed",
+                errorCode: "WORKER_DEADLINE_EXCEEDED",
+                protectedDiagnostic: "/private/host/token",
+              },
+              content: [],
             },
-            content: [],
-          },
+          }),
         },
       ],
     ]);
@@ -694,11 +695,29 @@ describe("execution state history read boundary", () => {
     ]);
     expect(JSON.stringify(state)).not.toContain("/private/host/token");
   });
-  async function toolResultState(tool: unknown) {
-    const payloadValues = new Map<string, unknown>([
-      ["outer", { payloadRef: "tool-result" }],
-      ["tool-result", tool],
+  async function toolResultState(tool: {
+    readonly toolCallId: string;
+    readonly toolName: string;
+    readonly [field: string]: unknown;
+  }) {
+    return toolEnvelopeState({
+      toolCallId: tool.toolCallId,
+      toolName: tool.toolName,
+      outcome: toolResultOutcome(tool),
+    });
+  }
+  it("[ADR-0329] shows a tool result written in the removed old shape as unknown, not as no tool", async () => {
+    const state = await toolEnvelopeState({ payloadRef: "runtime:tool_result:old" });
+    expect(state.operations).toEqual([
+      expect.objectContaining({
+        displayPhase: "unresolved",
+        reasonCode: "TOOL_RESULT_UNCONFIRMED",
+      }),
     ]);
+    expect(state.effectSummary).toEqual([expect.objectContaining({ outcome: "unknown" })]);
+  });
+  async function toolEnvelopeState(envelope: unknown) {
+    const payloadValues = new Map<string, unknown>([["outer", envelope]]);
     const projection = new ThreadExecutionProjection({
       threads: {
         read: async () => ({ status: "active" }),
