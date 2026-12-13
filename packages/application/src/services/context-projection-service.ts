@@ -149,30 +149,8 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     return this.#history.load(...input);
   }
 
-  async capture(input: {
-    readonly runId: RunId;
-    readonly kind: "message" | "tool_intent" | "tool_result";
-    readonly value: unknown;
-    readonly dataClassification: DataClassification;
-  }): Promise<PayloadRef> {
-    const ref = this.#dependencies.ids.next("runtime-payload");
-    const plaintext = new TextEncoder().encode(JSON.stringify(input.value) ?? "null");
-    const payload = await this.#dependencies.protector.protect({
-      ownerId: this.#dependencies.ownerId,
-      agentId: this.#dependencies.agentId,
-      ref,
-      dataClassification: input.dataClassification,
-      contentType: "application/json",
-      plaintext,
-      createdAt: this.#dependencies.clock.now(),
-    });
-    const receipt = await this.#dependencies.artifacts.commit({
-      runId: input.runId,
-      purpose: "trace",
-      operationKey: `runtime:${input.runId}:${input.kind}:${ref}`,
-      payload,
-    });
-    return receipt.ref;
+  async historyMessageRef(head: Parameters<RuntimeHistoryService["messageRef"]>[0]) {
+    return this.#history.messageRef(head);
   }
 
   async captureFinalAnswer(input: {

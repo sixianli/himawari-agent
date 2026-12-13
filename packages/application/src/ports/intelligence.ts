@@ -3,6 +3,7 @@ import type { CorrelationId, DataClassification, JsonObject, PayloadRef } from "
 import type { ProductContextBlockKind } from "./context-projection.js";
 import type { MemoryDates } from "./memory-dates.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
+import type { ToolResultOutcome } from "./run-observations.js";
 
 export type { ProductContextEnvelopeV1 } from "./context-projection.js";
 
@@ -230,14 +231,11 @@ export type RuntimeEvent =
       readonly phase: "started" | "updated" | "ended";
       readonly role: string;
       readonly sequence: number;
-      readonly payloadRef: PayloadRef;
-      readonly occurredAt: string;
-    }
-  | {
-      readonly type: "runtime.model_output";
-      readonly runId: RunId;
-      readonly sequence: number;
-      readonly payloadRef: PayloadRef;
+      readonly progress?: RuntimeMessageProgress;
+      readonly payloadRef?: PayloadRef;
+      readonly servedModel?: string;
+      readonly toolCallId?: string;
+      readonly toolEndedAt?: string;
       readonly occurredAt: string;
     }
   | {
@@ -260,10 +258,21 @@ export type RuntimeEvent =
       readonly occurredAt: string;
     }
   | {
-      readonly type: "runtime.tool_intent" | "runtime.tool_result";
+      readonly type: "runtime.tool_intent";
       readonly runId: RunId;
       readonly capabilityRef: string;
-      readonly payloadRef: PayloadRef;
+      readonly toolCallId: string;
+      readonly toolName: string;
+      readonly payloadRef?: PayloadRef;
+      readonly occurredAt: string;
+    }
+  | {
+      readonly type: "runtime.tool_result";
+      readonly runId: RunId;
+      readonly capabilityRef: string;
+      readonly toolCallId: string;
+      readonly toolName: string;
+      readonly outcome: ToolResultOutcome;
       readonly occurredAt: string;
     }
   | {
@@ -286,12 +295,24 @@ export interface AgentRuntimePort {
   cancel(runId: RunId, reason: RuntimeCancelReason): Promise<void>;
 }
 
-export interface RuntimeProjectionCapture {
-  readonly runId: RunId;
-  readonly kind: "message" | "tool_intent" | "tool_result";
-  readonly value: unknown;
-  readonly dataClassification: DataClassification;
-  readonly sensitiveLiterals?: readonly string[];
+export interface RuntimeMessageProgress {
+  readonly timestamp: unknown;
+  readonly model: string;
+  readonly content: readonly (
+    | { readonly type: "text" | "thinking" }
+    | {
+        readonly type: "toolCall";
+        readonly id: string;
+        readonly name: string;
+        readonly arguments: Readonly<Record<string, string>>;
+        readonly streaming: { readonly characters: number; readonly bytes: number };
+      }
+  )[];
+  readonly thinkingBoundary?: {
+    readonly phase: "started" | "ended";
+    readonly contentIndex: number;
+  };
+  readonly outputBoundary?: { readonly kind: "text" | "toolCall"; readonly contentIndex: number };
 }
 
 export interface RuntimeCompactionProposal {
@@ -400,8 +421,10 @@ export interface RuntimeProjectionPort {
     reference: import("./runtime-history.js").RuntimeHistoryReference,
     classification: DataClassification,
   ): Promise<import("./runtime-history.js").RuntimeHistoryState>;
+  historyMessageRef?(
+    head: import("./run-payload-artifacts.js").ConversationHead,
+  ): Promise<PayloadRef>;
   resolveProjection(input: RuntimeProjectionRequest): Promise<RuntimeProjection>;
-  capture(input: RuntimeProjectionCapture): Promise<PayloadRef>;
   captureFinalAnswer(input: {
     readonly runId: RunId;
     readonly text: string;
