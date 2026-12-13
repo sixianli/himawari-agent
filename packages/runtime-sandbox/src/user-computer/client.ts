@@ -12,6 +12,7 @@ import {
 } from "./types.ts";
 
 export {
+  BROWSER_PROGRAM,
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
@@ -19,6 +20,7 @@ export {
   type UserComputerErrorCode,
   type UserComputerExecInput,
   type UserComputerExecResult,
+  type UserComputerKind,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputers,

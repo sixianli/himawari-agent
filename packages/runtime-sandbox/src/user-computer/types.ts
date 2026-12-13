@@ -10,8 +10,13 @@ export interface UserComputerExecInput {
   readonly deadlineAt: string;
   readonly maxOutputBytes: number;
   readonly runtime?: string;
+  readonly computer?: UserComputerKind;
   readonly signal?: AbortSignal;
 }
+
+export const USER_COMPUTER_KINDS = ["main", "browser"] as const;
+
+export type UserComputerKind = (typeof USER_COMPUTER_KINDS)[number];
 
 export interface UserComputerExecResult {
   readonly exitCode: number;
@@ -75,3 +80,6 @@ export class UserComputerError extends Error {
 export const COMPUTER_HOME = "/home/himawari";
 export const COMPUTER_WORKSPACE = PI_COMPUTER_WORKSPACE;
 export const COMPUTER_RUNTIME = "/opt/himawari";
+export const BROWSER_PROGRAM = "himawari-browser";
+export const BROWSER_DATA_DIRECTORY = ".himawari/browser";
+export const BROWSER_PROFILE_DIRECTORY = "profile";

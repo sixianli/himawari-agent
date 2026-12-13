@@ -114,7 +114,7 @@ function run(action, directory, extra = {}, input = "") {
   return { child, privateKey };
 }
 
-function fakeComputers(directory, { leak = false } = {}) {
+function fakeComputers(directory, { leak = false, browserDataInMain = false } = {}) {
   const socketPath = path.join(directory, "computers.sock");
   const files = new Map();
   const seen = [];
@@ -127,10 +127,12 @@ function fakeComputers(directory, { leak = false } = {}) {
       truncated: false,
     },
   });
-  const handle = ({ ownerId, argv, stdin, allowedDomains, runtime }) => {
-    seen.push({ ownerId, argv, allowedDomains, runtime });
+  const handle = ({ ownerId, argv, stdin, allowedDomains, runtime, computer }) => {
+    seen.push({ ownerId, argv, allowedDomains, runtime, computer });
     const script = argv[2] ?? "";
-    if (argv[0] === "himawari-browser") {
+    if (computer === "browser" && argv[0] !== "himawari-browser")
+      return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: "browser" } };
+    if (argv[0] === "himawari-browser" && computer === "browser") {
       const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
       const host = new URL(request.url).host;
       const permitted = allowedDomains.includes(`${host}:443`);
@@ -154,6 +156,8 @@ function fakeComputers(directory, { leak = false } = {}) {
       return reply({ stdout: "[    0.000000] Starting gVisor...\n4.4.0\n" });
     if (argv[0] === "cat")
       return reply({ stdout: files.get(ownerId) ?? "", exitCode: files.has(ownerId) ? 0 : 1 });
+    if (argv[0] === "sh" && script.includes(".himawari/browser"))
+      return reply({ exitCode: browserDataInMain ? 1 : 0 });
     if (argv[0] === "sh" && script.includes("test ! -e")) {
       const visible = leak ? [...files.values()].includes(argv[4]) : files.has(ownerId);
       return reply({ exitCode: visible ? 1 : 0 });
@@ -2007,12 +2011,24 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       }),
     );
     const computersConfig = path.join(directory, "computers.json");
+    const stateDirectory = path.join(directory, "computers-state");
+    const mainHome = path.join(stateDirectory, "computers", "abc123", "home");
+    const browserHome = path.join(stateDirectory, "computers", "abc123-browser", "home");
+    mkdirSync(mainHome, { recursive: true });
+    mkdirSync(path.join(browserHome, ".himawari", "browser", "profile", "Default"), {
+      recursive: true,
+    });
+    writeFileSync(
+      path.join(browserHome, ".himawari", "browser", "profile", "Default", "Cookies"),
+      "cookie-secret",
+    );
     writeFileSync(
       computersConfig,
       JSON.stringify({
         schemaVersion: "user-computers.v1",
         runtime: "runsc",
         image: { reference: null, digest: `sha256:${"a".repeat(64)}` },
+        stateDirectory,
         disk: { kind: "loop", bytes: 10737418240 },
         idle: { stopAfterMs: 900000 },
       }),
@@ -2037,6 +2053,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).toContain('"maxTextChars":20000');
     expect(child.stdout).toContain(`"digest":"sha256:${"a".repeat(64)}"`);
+    expect(child.stdout).toContain(
+      'OPS_COMPUTERS_BROWSER_DATA abc123 {"mounted":false,"browserData":false,"profile":false}',
+    );
+    expect(child.stdout).toContain(
+      'OPS_COMPUTERS_BROWSER_DATA abc123-browser {"mounted":false,"browserData":true,"profile":true}',
+    );
+    expect(child.stdout).not.toContain("cookie-secret");
     expect(child.stdout).not.toContain("deployment-secret");
     expect(child.stdout).not.toContain("OPS_SEALED_BEGIN");
     expect(child.stdout).toContain("OPS_DONE");
@@ -2480,6 +2503,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         "proxy_allows_listed_site",
         "browser_opens_allowed_site",
         "browser_refuses_other_site",
+        "commands_cannot_see_browser_data",
+        "browser_computer_runs_only_the_browser",
       ])
         expect(child.stdout).toContain(`OPS_PROBE ${name} PASS`);
       expect(child.stdout).toContain("OPS_PROBE_RESULT failed=0");
@@ -2491,6 +2516,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         new Set(["ops-probe-a", "ops-probe-b"]),
       );
       expect(
+        seen.filter((call) => call.argv[0] === "himawari-browser").map((call) => call.computer),
+      ).toEqual(["browser", "browser"]);
+      expect(
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
           .filter((call) => !call.argv.join(" ").includes("http=%{http_code}"))
@@ -2500,6 +2528,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       server.close();
     }
   });
+
+  it("fails the probe when the browser's sign-ins show up in the computer that runs commands", async () => {
+    const directory = temporary();
+    const { socketPath, server } = await fakeComputers(directory, { browserDataInMain: true });
+    try {
+      const child = await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+      });
+      expect(child.status).toBe(1);
+      expect(child.stdout).toContain("OPS_PROBE commands_cannot_see_browser_data FAIL");
+      expect(child.stdout).toContain("OPS_PROBE_RESULT failed=1");
+    } finally {
+      server.close();
+    }
+  }, 30000);
 
   it("fails the probe when one user's file shows up for the other", async () => {
     const directory = temporary();

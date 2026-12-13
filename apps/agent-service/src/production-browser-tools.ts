@@ -31,10 +31,9 @@ import {
   TOOL_RESULT_BROWSER_VAULT_DECLINED,
   TOOL_RESULT_BROWSER_VAULT_REFUSED,
 } from "@himawari-agent/prompt-catalog";
-import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
+import { BROWSER_PROGRAM, UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 
 export const BROWSER_CAPABILITY_REF = "browser.use";
-export const BROWSER_PROGRAM = "himawari-browser";
 export const BROWSER_SITE_TARGET = "browser-site";
 
 const MODEL_ACTIONS = [
@@ -83,6 +82,7 @@ export interface BrowserComputerExecInput {
   readonly allowedDomains: readonly string[];
   readonly deadlineAt: string;
   readonly maxOutputBytes: number;
+  readonly computer: "browser";
 }
 
 export interface BrowserComputerExecResult {
@@ -716,6 +716,7 @@ export class ProductionBrowserTools {
         allowedDomains,
         deadlineAt,
         maxOutputBytes: this.#options.maxOutputBytes,
+        computer: "browser",
       });
     } catch (error) {
       const code =

@@ -673,6 +673,26 @@ const policy = main.runPolicy ?? {};
 console.log(`OPS_COMPUTERS_RUN_POLICY ${JSON.stringify(main.error ? { error: main.error } : { capabilityDeployment: Boolean(main.capabilityDeployment), coding: Boolean(policy.coding), userComputers: policy.userComputers ?? null, browser: policy.browser ?? null })}`);
 const computers = read(process.argv[3]);
 console.log(`OPS_COMPUTERS_CONFIG ${JSON.stringify(computers.error ? { error: computers.error } : { schemaVersion: computers.schemaVersion ?? null, image: computers.image ?? null, runtime: computers.runtime ?? null, disk: computers.disk ?? null, idle: computers.idle ?? null })}`);
+if (typeof computers.stateDirectory === "string") {
+  const { existsSync, readdirSync, statSync } = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(computers.stateDirectory, "computers");
+  let keys = [];
+  try {
+    keys = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  } catch (error) {
+    console.log(`OPS_COMPUTERS_BROWSER_DATA unavailable ${error.code ?? error.message}`);
+  }
+  for (const key of keys) {
+    const home = path.join(root, key, "home");
+    let mounted = null;
+    try {
+      mounted = statSync(home).dev !== statSync(path.dirname(home)).dev;
+    } catch {}
+    const data = path.join(home, ".himawari", "browser");
+    console.log(`OPS_COMPUTERS_BROWSER_DATA ${key} ${JSON.stringify({ mounted, browserData: existsSync(data), profile: existsSync(path.join(data, "profile")) })}`);
+  }
+}
 JS
     ) 2>&1 | cut -c1-4000
   else
@@ -721,7 +741,7 @@ const call = (request) =>
     });
     socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
   });
-const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime } = {}) => {
+const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime, computer } = {}) => {
   const started = Date.now();
   const reply = await call({
     method: "exec",
@@ -731,6 +751,7 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime } = {})
       ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin).toString("base64") }),
       allowedDomains,
       ...(runtime ? { runtime } : {}),
+      ...(computer ? { computer } : {}),
       deadlineAt: new Date(Date.now() + deadlineMs).toISOString(),
       maxOutputBytes: 1048576,
     },
@@ -748,6 +769,7 @@ const browser = (allowedHosts, url) =>
   exec(owners.a, ["himawari-browser"], {
     stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, maxTextChars: 2000 }),
     allowedDomains: allowedHosts.flatMap((host) => [`${host}:443`, `${host}:80`]),
+    computer: "browser",
   }).then((result) => {
     if (result.error) return { ...result, response: null };
     try {
@@ -779,6 +801,10 @@ const main = async () => {
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
+  const apart = await exec(owners.a, ["sh", "-c", 'test ! -e "$HOME/.himawari/browser" && ! ls /home/himawari/.himawari/browser 2>/dev/null']);
+  verdict("commands_cannot_see_browser_data", apart.exitCode === 0, { exitCode: apart.exitCode, error: apart.error });
+  const shellInBrowser = await exec(owners.a, ["sh", "-c", "ls -a /home/himawari"], { computer: "browser" });
+  verdict("browser_computer_runs_only_the_browser", shellInBrowser.error === "COMPUTER_REQUEST_INVALID", { exitCode: shellInBrowser.exitCode, error: shellInBrowser.error });
   const timings = [];
   for (const [label, argv] of [["true", ["true"]], ["true", ["true"]], ["true", ["true"]], ["node", ["node", "-e", "0"]], ["node", ["node", "-e", "0"]]]) {
     const timed = await exec(owners.a, argv);
