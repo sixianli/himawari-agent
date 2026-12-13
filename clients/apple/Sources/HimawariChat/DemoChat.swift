@@ -279,6 +279,21 @@ public enum DemoChatFixtures {
         )
     }
 
+    static let longAnswerLines = 40
+
+    public static func longAnswer() -> DemoChatState {
+        let start = todayAt(14, 52)
+        let lines = (1...longAnswerLines).map { "- 第\($0)站：到站后先确认下一班车的站台" }.joined(separator: "\n")
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(21)),
+            ],
+            runs: [],
+            texts: ["text:m1": "把一路上要换的车都列出来", "text:m2": "一路上要换的车：\n\n" + lines]
+        )
+    }
+
     public static func memoryNoticed() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))

@@ -19,13 +19,14 @@ struct BubbleBackground: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         switch side {
         case .her:
-            content
+            let bubble = content
                 .padding(.horizontal, paddingX)
                 .padding(.vertical, paddingY)
                 .background(Color.hmBubble, in: shape)
+            bubble
                 .contentShape(shape)
                 .menuPreviewShape(shape)
-                .messageMenu(menu)
+                .answerMenu(menu, bubble: bubble)
                 .recordsPressPoint()
         case .owner:
             content
@@ -44,6 +45,19 @@ extension View {
     func recordsPressPoint() -> some View {
         #if os(iOS)
         gesture(PressPointGesture())
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder
+    fileprivate func answerMenu(_ menu: MessageMenuActions?, bubble: some View) -> some View {
+        #if os(iOS)
+        if let menu {
+            modifier(AnswerMenu(actions: menu, bubble: AnyView(bubble)))
+        } else {
+            self
+        }
         #else
         self
         #endif

@@ -63,6 +63,8 @@ public struct ChatView: View {
     @State private var transcriptJump: TranscriptJump?
     @State private var safari: SafariLink?
     @State private var viewing: FileViewerSession?
+    @State private var lifted: LiftedAnswer?
+    @State private var room: CGSize = .zero
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
@@ -95,6 +97,9 @@ public struct ChatView: View {
             transcript
                 .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
                 .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
+                #if os(iOS)
+                .environment(\.liftAnswer, { lifted = $0 })
+                #endif
             if showsEmptyFlower {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
@@ -108,7 +113,17 @@ public struct ChatView: View {
             E2ETimingProbe()
                 .allowsHitTesting(false)
             #endif
+            #if os(iOS)
+            if let lifted {
+                AnswerLiftLayer(lifted: lifted, room: room) { self.lifted = nil }
+                    .id(lifted.id)
+                    .transition(.opacity)
+            }
+            #endif
         }
+        #if os(iOS)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        #endif
         #if os(iOS)
         .simultaneousGesture(TapGesture().onEnded { selecting = nil }, including: selecting == nil ? .subviews : .all)
         #endif
