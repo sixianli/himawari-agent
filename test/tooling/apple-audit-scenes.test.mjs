@@ -11,6 +11,9 @@ import {
   scenesOfChangedBaseline,
   MAX_PR_SCENES,
   fixedSample,
+  fixedSampleShortfall,
+  FIXED_SAMPLE_WANTED,
+  LEFT_OUT_OF_FIXED_SAMPLE,
   FIXED_FANOUT_SAMPLE,
 } from "../../scripts/ci/apple-audit-scenes.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
@@ -129,5 +132,23 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
       "struct:A",
       "extension:B",
     ]);
+  });
+
+  it("固定样本少于要求个数时，每个被拿掉的场景都要写明对应的事故编号，CI 报出缺哪几个，样本不能悄悄缩水（I-121）", () => {
+    const all = auditSceneNames(read(DEMO_SCENES));
+    const have = fixedSample(all).length;
+    const left = Object.keys(LEFT_OUT_OF_FIXED_SAMPLE);
+    expect(have + left.length).toBeGreaterThanOrEqual(FIXED_SAMPLE_WANTED);
+    for (const scene of left) {
+      expect(all).toContain(scene);
+      expect(FIXED_FANOUT_SAMPLE).not.toContain(scene);
+      expect(LEFT_OUT_OF_FIXED_SAMPLE[scene]).toMatch(/^I-/u);
+    }
+    const report = fixedSampleShortfall(all);
+    if (have < FIXED_SAMPLE_WANTED) {
+      expect(report).toContain(`have=${have} want=${FIXED_SAMPLE_WANTED}`);
+      for (const scene of left) expect(report).toContain(`${scene}(I-121)`);
+    } else expect(report).toBe("");
+    expect(fixedSampleShortfall(all.filter((scene) => scene !== "04-chat"))).toContain("have=");
   });
 });
