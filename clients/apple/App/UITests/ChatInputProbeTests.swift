@@ -179,6 +179,33 @@ final class ChatInputProbeTests: XCTestCase {
         _ = item
     }
 
+    func testProbe16TapTheBarAroundTheText() {
+        let app = DemoApp.launch("04-chat")
+        let field = input(app)
+        let frame = field.frame
+        print("PROBE input-frame=\(frame) window=\(app.windows.firstMatch.frame)")
+        let spots: [(String, CGVector)] = [
+            ("center", CGVector(dx: frame.midX, dy: frame.midY)),
+            ("above-text", CGVector(dx: frame.midX, dy: frame.minY - 5)),
+            ("below-text", CGVector(dx: frame.midX, dy: frame.maxY + 5)),
+            ("left-of-text", CGVector(dx: frame.minX - 6, dy: frame.midY)),
+            ("right-end-of-text", CGVector(dx: frame.maxX - 4, dy: frame.midY)),
+        ]
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        for (name, spot) in spots {
+            origin.withOffset(spot).tap()
+            let ok = DemoApp.waitUntil(timeout: 3) {
+                app.keyboards.firstMatch.exists && ((field.value(forKey: "hasKeyboardFocus") as? Bool) ?? false)
+            }
+            print("PROBE bar-tap \(name) at=\(spot) keyboard=\(ok ? "ok" : "FAILED")")
+            attachScreenshot("probe16-\(name)", app: app)
+            if ok {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+                _ = DemoApp.waitUntil(timeout: 3) { !app.keyboards.firstMatch.exists }
+            }
+        }
+    }
+
     @discardableResult
     private func typable(_ app: XCUIApplication, _ step: String) -> Bool {
         let field = input(app)
