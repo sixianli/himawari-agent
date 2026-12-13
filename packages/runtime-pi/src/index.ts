@@ -1,3 +1,4 @@
+export { compactionTriggerTokens } from "./compaction-prefix.js";
 export {
   admissionCostForConfiguredPiModel,
   ConfiguredPiModelBindingPort,
@@ -16,21 +17,23 @@ export {
   type GovernedPiCodingToolsOptions,
 } from "./governed-coding-tools.js";
 export { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
+export { executeGovernedPiRead } from "./governed-read-executor.js";
+export { historyKeptSince } from "./history-kept-since.js";
 export {
   executeHostReadOnlyTool,
   type HostReadOnlyToolInput,
   type HostReadOnlyToolName,
   type HostReadOnlyToolResult,
 } from "./host-read-only-executor.js";
-export { executeGovernedPiRead } from "./governed-read-executor.js";
+export { type LegacyPiRunHistory, qualifyLegacyPiHistory } from "./legacy-pi-history.js";
 export {
   fitPiResultOutput,
   PI_RESULT_OUTPUT_ENVELOPE_RESERVE,
   type PiResultOutputFitter,
   truncationMetadata,
 } from "./model-output-budget.js";
-export { type LegacyPiRunHistory, qualifyLegacyPiHistory } from "./legacy-pi-history.js";
 export { getPiModelPresentation } from "./model-presentation.js";
+export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
 export {
   type PiModelPayloadBoundary,
   PiModelTransport,
@@ -49,13 +52,9 @@ export {
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
-export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";
-
-export { preparePiFileMutation } from "./prepare-file-mutation.js";
-export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
-
 export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
-export { historyKeptSince } from "./history-kept-since.js";
+export { preparePiFileMutation } from "./prepare-file-mutation.js";
+export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";
 export {
   loadPiSkillDirectory,
   type PiSkillDirectory,

@@ -280,11 +280,11 @@ export function runtimeEnvironmentNotice(input: {
   return lines.join("\n");
 }
 
-export function configuredWorkspaceRoot(
+export function configuredWorkspaceGrant(
   configuration: ProductConfiguration,
   repository: Pick<SqliteProductStateRepository, "readScopedState">,
   clock: ClockPort,
-): () => Promise<string | null> {
+): () => Promise<HostDirectoryGrant | null> {
   return async () => {
     const route = configuration.runPolicy?.coding;
     if (!route) return null;
@@ -303,6 +303,15 @@ export function configuredWorkspaceRoot(
       typeof grant.displayPath !== "string"
     )
       return null;
-    return grant.displayPath;
+    return grant;
   };
+}
+
+export function configuredWorkspaceRoot(
+  configuration: ProductConfiguration,
+  repository: Pick<SqliteProductStateRepository, "readScopedState">,
+  clock: ClockPort,
+): () => Promise<string | null> {
+  const grant = configuredWorkspaceGrant(configuration, repository, clock);
+  return async () => (await grant())?.displayPath ?? null;
 }
