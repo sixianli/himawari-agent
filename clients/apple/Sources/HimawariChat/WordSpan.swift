@@ -21,6 +21,6 @@ enum WordSpan {
     private static func locale(for text: NSString) -> CFLocale {
         let sample = CFRange(location: 0, length: min(text.length, 2_000))
         guard let language = CFStringTokenizerCopyBestStringLanguage(text as CFString, sample) else { return CFLocaleCopyCurrent() }
-        return CFLocaleCreate(kCFAllocatorDefault, language) ?? CFLocaleCopyCurrent()
+        return NSLocale(localeIdentifier: language as String) as CFLocale
     }
 }
