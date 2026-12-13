@@ -59,6 +59,7 @@ const startupFailureEvents = new Function(`${source.slice(failureStart, failureE
 assert.deepEqual(startupFailureEvents([
   { component: "agent-service", event: "memory.embedding_catch_up_failed", code: "EMBEDDING_LOCAL_UNAVAILABLE", retryInMs: "30000" },
   { component: "agent-service", event: "memory.embedding_catch_up_failed", code: "EMBEDDING_LOCAL_UNAVAILABLE" },
+  { component: "agent-service", event: "magpie-models.discovery_failed", code: "unknown" },
   { component: "agent-service", event: "service.ready" },
 ]), [], "RETRYABLE_STARTUP_DIAGNOSTICS_MUST_NOT_FAIL_THE_SWITCH");
 assert.deepEqual(startupFailureEvents([
