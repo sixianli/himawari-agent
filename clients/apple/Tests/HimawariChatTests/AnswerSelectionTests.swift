@@ -33,6 +33,21 @@ struct AnswerSelectionTests {
         #expect(offset.map { NSLocationInRange($0, target) } == true)
     }
 
+    @Test func pressingAnyCharacterOfAChineseOrEnglishWordPicksTheWholeWord() {
+        let words = ["菠萝", "桃子", "香蕉", "出门", "receipt"]
+        let text = "这周的水果：\n\n" + words.map { "- \($0)" }.joined(separator: "\n")
+        let layout = AnswerLayoutEngine.make(text, streaming: false, style: style)
+        let string = AnswerSelection.make(layout).string.string as NSString
+        for word in words {
+            let range = string.range(of: word)
+            #expect(range.location != NSNotFound)
+            for offset in range.location..<NSMaxRange(range) {
+                let span = WordSpan.around(offset, in: string)
+                #expect(span.map { string.substring(with: $0) } == word, "pressing character \(offset - range.location) of \(word)")
+            }
+        }
+    }
+
     @Test func aListItemBelowAHeadingAndAParagraphPointsAtItsOwnWord() {
         let items = (1...12).map { "- 第\($0)步：把时间核对一遍" }.joined(separator: "\n")
         let text = "## 安排\n\n先说结论，下面一条条列出来。\n\n\(items)"
