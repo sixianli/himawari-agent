@@ -25,6 +25,9 @@ struct EndToEndBackend: Sendable {
         let fileBody: String
         let browseRequest: String
         let browseActivity: String
+        let handOverRequest: String
+        let handedBack: String
+        let handOverDeclined: String
     }
 
     struct Approval: Decodable, Sendable {

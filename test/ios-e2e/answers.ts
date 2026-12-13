@@ -20,6 +20,20 @@ export const BROWSE_ACTIVITY = "在看网页";
 export const BROWSE_PAGE_JPEG =
   "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAGAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwB9FFFeseef/9k=";
 
+export const HAND_OVER_REQUEST = "请帮我登录这个网页";
+export const BROWSER_TOOL = "browser";
+export const HAND_OVER_PAGE_URL = "http://hand-over-e2e.invalid/";
+export const HAND_OVER_REASON = "登录要先过一个人机验证，这一步要你本人来。";
+export const HAND_OVER_PAGE = `<!doctype html><html><head><title>slider</title><style>
+body { margin: 0 }
+#button { position: fixed; top: 0; left: 0; width: 100%; height: 100%; font-size: 48px }
+</style></head><body>
+<button id="button" onclick="document.title = 'verified'; this.textContent = 'verified'">verify</button>
+</body></html>`;
+export const HANDED_BACK = "你交还了，我接着办。页面标题：";
+export const HAND_OVER_DECLINED = "好，这次先不登录。";
+export const HAND_OVER_NOT_TAKEN = "你没有接手，这件事先停在登录页。";
+
 const DEFAULT_BODY = [
   "我先把要点说清楚。",
   "第一，这一句是逐字送出来的。",
@@ -29,8 +43,17 @@ const DEFAULT_BODY = [
 
 export type ToolOutcome = "none" | "succeeded" | "failed";
 
-export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none"): string {
+export function handOverAnswer(result: string): string {
+  if (result.includes('"handed_back"'))
+    return `${HANDED_BACK}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。`;
+  if (result.includes('"declined"')) return HAND_OVER_DECLINED;
+  return HAND_OVER_NOT_TAKEN;
+}
+
+export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result = ""): string {
   const text = ownerText.trim();
+  if (text.startsWith(HAND_OVER_REQUEST))
+    return `${ANSWER_OPENING}“${text}”。${handOverAnswer(result)}${ANSWER_ENDING}`;
   if (text.startsWith(LONG_REQUEST)) {
     const lines = Array.from({ length: 40 }, (_, index) => `- 第 ${index + 1} 行`);
     return [`${ANSWER_OPENING}“${text}”。`, "", ...lines, "", `${ANSWER_ENDING}（${text}）`].join(

@@ -30,6 +30,8 @@ public struct ChatView: View {
     @State private var shownWhy: ShownWhy?
     @Environment(\.chatOwnerAwaited) private var ownerAwaited
     @Environment(\.chatApprovalCard) private var approvalCard
+    @Environment(\.chatBrowserHandBack) private var browserHandBack
+    @State private var liveOpening: BrowserLiveOpening?
     @State private var stopping = false
     @State private var attachments: [ChatAttachment] = []
     @State private var attachOpen = false
@@ -341,6 +343,9 @@ public struct ChatView: View {
             .fullScreenCover(item: $safari) { link in
                 SafariView(url: link.url).ignoresSafeArea()
             }
+            .fullScreenCover(item: $liveOpening) { opening in
+                BrowserLiveView(opening: opening, connect: store.browserLiveConnect, handBack: browserHandBack)
+            }
             .fileViewer($viewing)
             .environment(\.openURL, OpenURLAction { url in
                 guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }
@@ -348,6 +353,12 @@ public struct ChatView: View {
                 return .handled
             })
             #endif
+            #if os(macOS)
+            .sheet(item: $liveOpening) { opening in
+                BrowserLiveView(opening: opening, connect: store.browserLiveConnect, handBack: browserHandBack)
+            }
+            #endif
+            .environment(\.openBrowserLive, { opening in liveOpening = opening })
     }
 
     private func copyToPasteboard(_ text: String) {
@@ -756,6 +767,11 @@ public struct ChatView: View {
             openFile: { openFile($0, in: $1) },
             openApprovals: openHerPage,
             approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
+            browserPreview: { [store, threadId] runId, browser in
+                AnyView(BrowserLivePreview(opening: BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false), connect: store.browserLiveConnect) {
+                    liveOpening = BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false)
+                })
+            },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
             streamingBubble: { [store, threadId] width in AnyView(StreamingBubble(store: store, threadId: threadId, maxWidth: width)) },
             endSelect: { selecting = nil }
@@ -960,6 +976,7 @@ struct ChatRowActions {
     let openFile: (_ file: MessageFile, _ group: [MessageFile]) -> Void
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
+    let browserPreview: ((String, BrowserProfile) -> AnyView)?
     let openSteps: (String) -> Void
     let streamingBubble: (CGFloat) -> AnyView
     let endSelect: () -> Void
@@ -1033,11 +1050,31 @@ struct ChatRowView: View, @MainActor Equatable {
         }
     }
 
+    private func liveBrowser(_ line: ProcessLine) -> BrowserProfile? {
+        switch line {
+        case let .working(current, _): current.phase == .started ? current.browser : nil
+        case let .waiting(step): step.browser
+        default: nil
+        }
+    }
+
+    @ViewBuilder
+    private func withPreview(runId: String, line: ProcessLine, @ViewBuilder _ row: () -> some View) -> some View {
+        if let browser = liveBrowser(line), let preview = actions.browserPreview {
+            HStack(spacing: DesignTokens.ProcessRow.gap) {
+                row()
+                preview(runId, browser)
+            }
+        } else {
+            row()
+        }
+    }
+
     @ViewBuilder
     private func processRow(runId: String, line: ProcessLine, failed: Bool, since: Date?) -> some View {
         if case .waiting = line, let card = actions.approvalCard {
             VStack(alignment: .leading, spacing: 12) {
-                ProcessRowView(line: line, failed: failed)
+                withPreview(runId: runId, line: line) { ProcessRowView(line: line, failed: failed) }
                 card(runId)
             }
             .task(id: runId) { await actions.showExecution(runId) }
@@ -1052,8 +1089,10 @@ struct ChatRowView: View, @MainActor Equatable {
             .tint(Color.hmSun)
             .task(id: runId) { await actions.showExecution(runId) }
         } else {
-            ProcessRowView(line: line, failed: failed, since: since, openSteps: { actions.openSteps(runId) })
-                .task(id: runId) { await actions.showExecution(runId) }
+            withPreview(runId: runId, line: line) {
+                ProcessRowView(line: line, failed: failed, since: since, openSteps: { actions.openSteps(runId) })
+            }
+            .task(id: runId) { await actions.showExecution(runId) }
         }
     }
 

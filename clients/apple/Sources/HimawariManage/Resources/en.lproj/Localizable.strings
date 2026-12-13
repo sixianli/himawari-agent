@@ -60,3 +60,6 @@
 "allowance.notSaved" = "This one is approved, but how long it lasts wasn't saved, so Himawari will ask again next time";
 "abilities.systemAccess" = "System access";
 "abilities.allowedBySystem" = "Allowed in Settings";
+"handOver.caption" = "Himawari needs you for a moment";
+"handOver.takeOver" = "I'll do it";
+"handOver.decline" = "Skip sign-in";

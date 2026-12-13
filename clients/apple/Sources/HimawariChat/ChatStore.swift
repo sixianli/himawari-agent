@@ -454,6 +454,11 @@ public final class ChatStore {
         }
     }
 
+    public var browserLiveConnect: BrowserLiveConnect {
+        let api = api
+        return { threadId, browser, size in try await api.browserLive(threadId: threadId, browser: browser, size: size) }
+    }
+
     public func stepImage(threadId: String, runId: String, sequence: Int) async -> StepImage {
         let key = "\(runId)#\(sequence)"
         if let cached = stepImages[key] { return .shown(cached) }

@@ -27,11 +27,16 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public var subthread: String? = nil
     }
 
+    public struct HandOver: Codable, Sendable, Equatable {
+        public let browser: BrowserProfile
+    }
+
     public struct Display: Codable, Sendable, Equatable {
         public let displayTitle: String?
         public let bodyPreview: String?
         public let askedBecause: AskedBecause
         public let origin: Origin?
+        public var handOver: HandOver? = nil
     }
 
     public struct Intent: Codable, Sendable, Equatable {
