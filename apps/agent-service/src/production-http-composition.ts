@@ -55,6 +55,7 @@ import {
   ThreadQueryService,
   type VaultService,
 } from "@himawari-agent/application";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
 import {
   SqliteGovernedDeletionAdapter,
@@ -672,7 +673,7 @@ export class ProductionHttpPayloadAdmission implements HttpGatewayPayloadAdmissi
     if (existing) {
       if (
         existing.contentDigest !== contentDigest ||
-        existing.dataClassification !== input.dataClassification ||
+        !sameClassification(existing.dataClassification, input.dataClassification) ||
         existing.contentType !== input.contentType
       ) {
         throw new ApplicationPortError(
@@ -701,7 +702,7 @@ export class ProductionHttpPayloadAdmission implements HttpGatewayPayloadAdmissi
       if (
         !concurrent ||
         concurrent.contentDigest !== contentDigest ||
-        concurrent.dataClassification !== input.dataClassification ||
+        !sameClassification(concurrent.dataClassification, input.dataClassification) ||
         concurrent.contentType !== input.contentType
       ) {
         throw new ApplicationPortError(

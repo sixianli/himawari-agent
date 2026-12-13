@@ -22,7 +22,11 @@ import type {
   RuntimeProjectionRequest,
 } from "../runtime-port.js";
 import { ATTACHMENT_TAG, expandAttachmentTags, IMAGE_CONTENT_TYPE } from "./attachment-tags.js";
-import { highestClassification, modelVisibleCeiling } from "./model-visibility.js";
+import {
+  highestClassification,
+  modelVisibleCeiling,
+  sameClassification,
+} from "./model-visibility.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
 
 const CLASSIFICATION_RANK = Object.freeze({ public: 0, private: 1, sensitive: 2, restricted: 3 });
@@ -145,30 +149,8 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     return this.#history.load(...input);
   }
 
-  async capture(input: {
-    readonly runId: RunId;
-    readonly kind: "message" | "tool_intent" | "tool_result";
-    readonly value: unknown;
-    readonly dataClassification: DataClassification;
-  }): Promise<PayloadRef> {
-    const ref = this.#dependencies.ids.next("runtime-payload");
-    const plaintext = new TextEncoder().encode(JSON.stringify(input.value) ?? "null");
-    const payload = await this.#dependencies.protector.protect({
-      ownerId: this.#dependencies.ownerId,
-      agentId: this.#dependencies.agentId,
-      ref,
-      dataClassification: input.dataClassification,
-      contentType: "application/json",
-      plaintext,
-      createdAt: this.#dependencies.clock.now(),
-    });
-    const receipt = await this.#dependencies.artifacts.commit({
-      runId: input.runId,
-      purpose: "trace",
-      operationKey: `runtime:${input.runId}:${input.kind}:${ref}`,
-      payload,
-    });
-    return receipt.ref;
+  async historyMessageRef(head: Parameters<RuntimeHistoryService["messageRef"]>[0]) {
+    return this.#history.messageRef(head);
   }
 
   async captureFinalAnswer(input: {
@@ -249,7 +231,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       payload.ref !== artifact.payloadRef ||
       payload.contentDigest !== artifact.contentDigest ||
       payload.contentType !== artifact.contentType ||
-      payload.dataClassification !== artifact.dataClassification
+      !sameClassification(payload.dataClassification, artifact.dataClassification)
     ) {
       throw new ApplicationPortError(
         PORT_ERROR_CODES.NOT_FOUND,
@@ -354,7 +336,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         message.status !== "committed" ||
         message.role !== item.role ||
         message.contentRef !== item.contentRef ||
-        message.dataClassification !== item.dataClassification ||
+        !sameClassification(message.dataClassification, item.dataClassification) ||
         message.committedAt !== item.occurredAt ||
         (item.runState !== undefined && item.runState.runId !== message.runId)
       ) {
@@ -612,7 +594,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     }
     if (
       expectedClassification !== undefined &&
-      payload.dataClassification !== expectedClassification
+      !sameClassification(payload.dataClassification, expectedClassification)
     ) {
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,

@@ -122,9 +122,12 @@ jobs:
           count="$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["deploys"]))' scripts/delivery-mode/rehearsal/replay.json)"
           failed=0
           for index in $(seq 0 $((count - 1))); do
-            read -r commit stopped evidence < <(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))["deploys"][int(sys.argv[2])]; print(d["commit"], d["stoppedAt"], d["evidence"])' scripts/delivery-mode/rehearsal/replay.json "$index")
+            read -r commit stopped storm evidence < <(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1]))["deploys"][int(sys.argv[2])]; print(d["commit"], d["stoppedAt"], int(d.get("backupStorm", False)), d["evidence"])' scripts/delivery-mode/rehearsal/replay.json "$index")
             log="$REHEARSAL_LOGS/replay-$index-$commit.log"
-            sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$commit" "$GITHUB_WORKSPACE" > "$log" 2>&1
+            if [ "$storm" = 1 ]; then
+              sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh backup-storm > "$log" 2>&1
+            fi
+            sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$commit" "$GITHUB_WORKSPACE" >> "$log" 2>&1
             code=$?
             tail -n 40 "$log"
             if python3 -I scripts/delivery-mode/rehearsal/expect.py "$log" "$code" "$stopped" "$evidence"; then
@@ -135,6 +138,8 @@ jobs:
             fi
           done
           exit "$failed"
+      - name: 让每小时的定时备份改成每 2 秒一次，上线和退回改库期间一次都不许启动（I-261213-2367）
+        run: sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh backup-storm
       - name: 用这次的上线包从旧版本切到新版本
         env:
           NEW: ${{ steps.plan.outputs.new }}

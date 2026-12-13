@@ -454,20 +454,22 @@ describe("subthreads opened by the main conversation", () => {
         arguments?: Record<string, unknown>;
         isError?: boolean;
         result?: unknown;
+        outcome?: { outcome: string; productOutcome: string; errorCode: string; execution: null };
       },
     ) => {
       traced += 1;
       const toolRef = `tool-trace:${traced}`;
-      await payloads.put(
-        await protector.protect({
-          ...scope,
-          ref: toolRef,
-          contentType: "application/json",
-          dataClassification: "private",
-          plaintext: new TextEncoder().encode(JSON.stringify(tool)),
-          createdAt: now(),
-        }),
-      );
+      if (!tool.outcome)
+        await payloads.put(
+          await protector.protect({
+            ...scope,
+            ref: toolRef,
+            contentType: "application/json",
+            dataClassification: "private",
+            plaintext: new TextEncoder().encode(JSON.stringify(tool)),
+            createdAt: now(),
+          }),
+        );
       const stored = await repository
         .runLifecycle(OWNER_ID, AGENT_ID, authority)
         .readRun(createRunId(runId));
@@ -484,7 +486,16 @@ describe("subthreads opened by the main conversation", () => {
         actorId: "subthreads-test",
         dataClassification: "private",
         eventType: type,
-        payload: { type, runId, capabilityRef: `capability:${tool.toolName}`, payloadRef: toolRef },
+        payload: tool.outcome
+          ? {
+              type,
+              runId,
+              capabilityRef: `capability:${tool.toolName}`,
+              toolCallId: tool.toolCallId,
+              toolName: tool.toolName,
+              outcome: tool.outcome,
+            }
+          : { type, runId, capabilityRef: `capability:${tool.toolName}`, payloadRef: toolRef },
       });
     };
     const createApproval = (id: string, runId: string) => {
@@ -1787,7 +1798,7 @@ describe("subthreads opened by the main conversation", () => {
     });
   });
 
-  it("REVERSE: leaves out of the status board what the run may not show its model", async () => {
+  it("shows the status board in full to a public run, since only passwords and keys are kept from the model", async () => {
     const f = await fixture();
     const main = await f.mainThread.ensure();
     const flight = await f.open("flight", "帮我订机票", "大阪出差");
@@ -1802,9 +1813,8 @@ describe("subthreads opened by the main conversation", () => {
       kind: "progress",
       text: "公开信息：查到三个航班",
     });
-    const tasks = f.query<{ classification: string }>("SELECT classification FROM thread_tasks");
     const board = (await f.subthreads.statusBoard(main, "public")) ?? "";
-    if (tasks[0]?.classification !== "public") expect(board).not.toContain("TK1234567");
+    expect(board).toContain("TK1234567");
     expect(board).toContain("task 1 [pending]");
     await f.settle(delivered);
   });
@@ -3232,8 +3242,12 @@ describe("subthreads opened by the main conversation", () => {
     await f.traceTool(childRun.runId, "runtime.tool_result", {
       toolCallId: "deeper",
       toolName: "subthread_open",
-      isError: true,
-      result: { error: "TOO_DEEP" },
+      outcome: {
+        outcome: "failed",
+        productOutcome: "failed",
+        errorCode: "TOO_DEEP",
+        execution: null,
+      },
     });
     const handle = openQualifiedDatabase(f.file);
     try {

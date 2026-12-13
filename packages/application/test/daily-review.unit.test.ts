@@ -832,7 +832,7 @@ describe("[P4-8] decisions the prereview cannot see", () => {
       });
     expect(
       (await read("sensitive")).map(({ group, dataClassification }) => [group, dataClassification]),
-    ).toEqual([["memory_kept", "sensitive"]]);
+    ).toEqual([["memory_kept", "private"]]);
     expect(await read()).toEqual([]);
   });
 });

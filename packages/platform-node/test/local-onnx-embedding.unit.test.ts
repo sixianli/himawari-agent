@@ -319,6 +319,66 @@ describe("local ONNX embedding runtime", () => {
     expect(runtime.pending).toBe(0);
   });
 
+  it("[I-261213-lj31] requests that arrive while the model is loading wait for it; one whose caller gives up leaves the queue", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const ran: string[] = [];
+    const runtime = runtimeFor(await installFixture(), {
+      load: async () => {
+        await gate;
+        return {
+          tokenize: (text) => [...text].map((character) => character.codePointAt(0) ?? 0),
+          run: async (ids) => {
+            ran.push(String.fromCodePoint(...ids));
+            return new Float32Array(1024).fill(1);
+          },
+          close: async () => {},
+        };
+      },
+    });
+    const starting = runtime.start();
+    expect(runtime.state).toBe("loading");
+    expect(() => runtime.assertAccepting("interactive")).not.toThrow();
+    const url = "http://local-onnx.invalid/v1/embeddings";
+    const waiting = runtime.fetch(url, request("waiting"));
+    const controller = new AbortController();
+    const abandoned = runtime.fetch(url, { ...request("abandoned"), signal: controller.signal });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(runtime.pending).toBe(2);
+    controller.abort(new Error("caller gave up"));
+    await expect(abandoned).rejects.toThrow("caller gave up");
+    expect(runtime.pending).toBe(1);
+    expect(ran).toEqual([]);
+    release();
+    await starting;
+    expect((await waiting).status).toBe(200);
+    expect(ran).toEqual(["waiting"]);
+    await runtime.close();
+  });
+
+  it("[I-261213-lj31] REVERSE: a load that fails rejects the waiting requests at once, and a runtime never started refuses", async () => {
+    let fail: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    const runtime = runtimeFor(await installFixture(), {
+      load: async () => {
+        await gate;
+        throw new Error("EMBEDDING_LOCAL_LOAD_FAILED");
+      },
+    });
+    expect(() => runtime.assertAccepting("interactive")).toThrow("EMBEDDING_LOCAL_NOT_READY");
+    const starting = runtime.start();
+    const waiting = runtime.fetch("http://local-onnx.invalid/v1/embeddings", request("waiting"));
+    fail();
+    await starting;
+    expect(runtime.state).toBe("failed");
+    await expect(waiting).rejects.toThrow("EMBEDDING_LOCAL_NOT_READY");
+    expect(runtime.pending).toBe(0);
+  });
+
   it("[P3-1] closing waits for the inference in flight, and a caller who gave up during it gets no vector", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {

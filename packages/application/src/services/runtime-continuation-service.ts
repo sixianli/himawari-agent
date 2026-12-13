@@ -7,6 +7,7 @@ import type {
   RuntimeContinuationPort,
   RuntimeRequest,
 } from "../ports/index.js";
+import { sameClassification } from "./model-visibility.js";
 
 interface RuntimeContinuationDependencies {
   readonly artifacts: RunPayloadArtifactPort;
@@ -76,7 +77,7 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
     if (
       !payload ||
       payload.contentType !== "application/json" ||
-      payload.dataClassification !== request.dataClassification
+      !sameClassification(payload.dataClassification, request.dataClassification)
     )
       throw new Error("RUNTIME_CONTINUATION_PAYLOAD_INVALID");
     const bytes = await this.dependencies.protector.unprotect({

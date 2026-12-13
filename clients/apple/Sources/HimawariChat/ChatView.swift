@@ -63,6 +63,8 @@ public struct ChatView: View {
     @State private var transcriptJump: TranscriptJump?
     @State private var safari: SafariLink?
     @State private var viewing: FileViewerSession?
+    @State private var lifted: LiftedAnswer?
+    @State private var room: CGSize = .zero
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
@@ -95,6 +97,9 @@ public struct ChatView: View {
             transcript
                 .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
                 .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
+                #if os(iOS)
+                .environment(\.liftAnswer, { lifted = $0 })
+                #endif
             if showsEmptyFlower {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
@@ -108,7 +113,17 @@ public struct ChatView: View {
             E2ETimingProbe()
                 .allowsHitTesting(false)
             #endif
+            #if os(iOS)
+            if let lifted {
+                AnswerLiftLayer(lifted: lifted, room: room) { self.lifted = nil }
+                    .id(lifted.id)
+                    .transition(.opacity)
+            }
+            #endif
         }
+        #if os(iOS)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        #endif
         #if os(iOS)
         .simultaneousGesture(TapGesture().onEnded { selecting = nil }, including: selecting == nil ? .subviews : .all)
         #endif
@@ -824,6 +839,7 @@ public struct ChatView: View {
         if clearDraft { replyingTo = nil }
         let text = MessageReply.compose(replyingTo: replyTo, text: text)
         if clearDraft { draft = "" }
+        latestJumps += 1
         if carried.isEmpty {
             Task { await store.send(text, in: threadId, messageId: messageId) }
             return
@@ -973,6 +989,7 @@ struct ChatRowView: View, @MainActor Equatable {
                     processRow(runId: runId, line: line, failed: failed, since: since)
                     Button(L.text("process.retry")) { actions.resend(runId) }
                         .buttonStyle(.bordered)
+                        .tint(Color.hmText)
                         .accessibilityIdentifier("process.retry")
                 }
             } else {
@@ -1160,7 +1177,7 @@ struct HerBubble: View {
     private var content: some View {
         #if os(iOS)
         if selecting {
-            SelectableTextView(attributed: SelectableText.attributed(SelectableMessage(id: "", text: text, fromAgent: true)), end: endSelect)
+            AnswerSelectionView(text: text, muted: failed, width: AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize), end: endSelect)
                 .bubble(.her)
         } else {
             answer
@@ -1172,8 +1189,9 @@ struct HerBubble: View {
 
     private var answer: some View {
         #if os(iOS)
-        AnswerBody(text: text, streaming: streaming, muted: failed, width: AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize), copyCode: copyCode, codeMenu: codeMenu)
-            .bubble(.her, menu: menu)
+        let width = AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize)
+        return AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu)
+            .bubble(.her, menu: menu, lifted: AnyView(AnswerBody(text: text, muted: failed, width: width)))
         #else
         AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode, codeMenu: codeMenu)
             .bubble(.her, menu: menu)
@@ -1247,7 +1265,7 @@ extension OwnerBubble {
     fileprivate func ownerText(_ shown: String) -> some View {
         #if os(iOS)
         if selecting {
-            SelectableTextView(attributed: SelectableText.attributed(SelectableMessage(id: "", text: shown, fromAgent: false), color: .hmOnBubbleOwner), end: endSelect)
+            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner), end: endSelect)
         } else {
             Text(shown).hmType(DesignTokens.TypeScale.bubble)
         }

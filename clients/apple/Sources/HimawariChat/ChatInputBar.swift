@@ -27,6 +27,9 @@ struct ChatInputBar: View {
     var toggleDictation: () -> Void = {}
     let send: () -> Void
 
+    @ScaledMetric(relativeTo: .body) private var buttonSize = DesignTokens.Size.composerButton
+    @ScaledMetric(relativeTo: .body) private var iconSize = DesignTokens.IconSize.glassButton
+
     private static let inset = (DesignTokens.Size.composerHeight - DesignTokens.Size.composerButton) / 2
 
     private var hasContent: Bool {
@@ -72,6 +75,12 @@ struct ChatInputBar: View {
         .padding(.horizontal, Self.inset)
         .padding(.vertical, Self.inset)
         .frame(minHeight: DesignTokens.Size.composerHeight)
+        .background {
+            Color.clear
+                .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.composer, style: .continuous))
+                .onTapGesture { focused.wrappedValue = true }
+                .accessibilityHidden(true)
+        }
         .animation(.easeInOut(duration: 0.15), value: hasContent)
         .animation(.easeInOut(duration: 0.15), value: sending)
         .animation(.easeInOut(duration: 0.15), value: stop == nil)
@@ -86,11 +95,11 @@ struct ChatInputBar: View {
                     ProgressView()
                         .tint(Color.hmOnText)
                 } else {
-                    Icon(.arrowUp, size: DesignTokens.IconSize.glassButton)
+                    Icon(.arrowUp, size: iconSize)
                         .foregroundStyle(Color.hmOnText)
                 }
             }
-            .frame(width: DesignTokens.Size.composerButton, height: DesignTokens.Size.composerButton)
+            .frame(width: buttonSize, height: buttonSize)
             .background(Color.hmText, in: Circle())
         }
         .buttonStyle(.pressable)
@@ -109,14 +118,14 @@ struct ChatInputBar: View {
             .submitLabel(.send)
             .onSubmit(send)
             .padding(.horizontal, DesignTokens.Size.composerPadding)
-            .frame(minHeight: DesignTokens.Size.composerButton)
+            .frame(minHeight: buttonSize)
     }
 
     private func circle(_ icon: IconName, label: String, fill: Color, foreground: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Icon(icon, size: DesignTokens.IconSize.glassButton)
+            Icon(icon, size: iconSize)
                 .foregroundStyle(foreground)
-                .frame(width: DesignTokens.Size.composerButton, height: DesignTokens.Size.composerButton)
+                .frame(width: buttonSize, height: buttonSize)
                 .background(fill, in: Circle())
         }
         .buttonStyle(.pressable)

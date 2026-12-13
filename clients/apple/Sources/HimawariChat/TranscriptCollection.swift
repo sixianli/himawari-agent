@@ -89,7 +89,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var wasFar = false
     private var sizeWatch: NSKeyValueObservation?
     private var nearTopHeight: CGFloat?
-    private var userMoving = false
+    private var userTouched = false
     private var settling = false
     private var topScrollScheduled = false
     private var threadId: String?
@@ -146,6 +146,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private func configure(_ cell: UICollectionViewCell, id: String) {
         guard let model = models[id], let actions, let timeReveal else { return }
         let environment = environment
+        let liftRoom = liftRoom
         cell.backgroundConfiguration = .clear()
         cell.contentConfiguration = UIHostingConfiguration {
             ChatRowView(model: model, actions: actions)
@@ -161,9 +162,16 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 .environment(\.chatAttachmentImage, environment.chatAttachmentImage)
                 .environment(\.chatFilePreview, environment.chatFilePreview)
                 .environment(\.fileViewerMarkdown, environment.fileViewerMarkdown)
+                .environment(\.liftAnswer, environment.liftAnswer)
+                .environment(\.liftRoom, liftRoom)
         }
         .margins(.all, 0)
         .minSize(height: .zero)
+    }
+
+    private var liftRoom: CGFloat {
+        guard let view, let window = view.window else { return 0 }
+        return window.bounds.height - window.safeAreaInsets.top - window.safeAreaInsets.bottom
     }
 
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
@@ -233,8 +241,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         if let keepFromBottom {
             view.layoutIfNeeded()
             view.contentOffset.y = view.contentSize.height - keepFromBottom
-        } else if stayPinned, !settling {
-            scrollToLatest(animated: false)
+        } else if stayPinned, !settling, !userMoving {
+            followLatest()
         }
         finishUpdate(transcript)
     }
@@ -325,15 +333,54 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         if !order.isEmpty, view.bounds.height > 0 { landed = true }
     }
 
-    private func contentSizeChanged() {
-        guard let view, !userMoving, !settling else { return }
-        if pinned || !landed { scrollToLatest(animated: false) }
+    private var userMoving: Bool {
+        guard userTouched else { return false }
+        if let view, view.isTracking || view.isDragging || view.isDecelerating { return true }
+        userStopped()
+        return false
     }
 
+    private func userStopped() {
+        userTouched = false
+        ScrollHitchMeter.shared.ended(Self.screen)
+        AnswerPainter.moving = false
+        guard let view else { return }
+        pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+    }
+
+    private func contentSizeChanged() {
+        guard view != nil, !userMoving, !settling else { return }
+        if !landed {
+            scrollToLatest(animated: false)
+        } else if pinned {
+            followLatest()
+        }
+    }
+
+    private func followLatest() {
+        guard let view, !order.isEmpty else { return }
+        guard landed, !reduceMotion else {
+            scrollToLatest(animated: false)
+            return
+        }
+        view.layoutIfNeeded()
+        let target = latestOffset(in: view)
+        guard abs(view.contentOffset.y - target) > 0.5 else { return }
+        UIView.animate(withDuration: Self.followSeconds, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
+            view.contentOffset.y = target
+        }
+    }
+
+    static let followSeconds: TimeInterval = 0.25
+
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        if let shown = scrollView.layer.presentation()?.bounds.origin, scrollView.layer.animationKeys()?.isEmpty == false {
+            scrollView.layer.removeAllAnimations()
+            scrollView.contentOffset = shown
+        }
         ScrollHitchMeter.shared.began(Self.screen)
         AnswerPainter.moving = true
-        userMoving = true
+        userTouched = true
         userHasScrolled = true
         userScrolled()
     }
@@ -341,7 +388,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard let view else { return }
         let gap = latestOffset(in: view) - view.contentOffset.y
-        if userMoving { pinned = gap <= 1 }
+        if userTouched, view.isTracking || view.isDragging || view.isDecelerating { pinned = gap <= 1 }
         let far = gap > view.bounds.height
         if far != wasFar {
             wasFar = far
@@ -355,19 +402,11 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        ScrollHitchMeter.shared.ended(Self.screen)
-        AnswerPainter.moving = false
-        userMoving = false
-        guard let view else { return }
-        pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+        userStopped()
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate { ScrollHitchMeter.shared.ended(Self.screen) }
-        guard let view, !decelerate else { return }
-        AnswerPainter.moving = false
-        userMoving = false
-        pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+        if !decelerate { userStopped() }
     }
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {

@@ -7,6 +7,7 @@ import {
   type PayloadProtectorPort,
   type PayloadStorePort,
 } from "@himawari-agent/application";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
   type ConversationTurnService,
   conversationRecallText,
@@ -138,7 +139,7 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
     if (
       !payload ||
       !payload.contentType.startsWith("text/") ||
-      payload.dataClassification !== request.dataClassification
+      !sameClassification(payload.dataClassification, request.dataClassification)
     )
       return undefined;
     return new TextDecoder("utf-8", { fatal: true }).decode(

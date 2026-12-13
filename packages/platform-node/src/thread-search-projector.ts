@@ -1,14 +1,14 @@
 import {
   ApplicationPortError,
-  PORT_ERROR_CODES,
   type GatewayAuthenticationContext,
+  PORT_ERROR_CODES,
   type ThreadRepositoryPort,
   type ThreadSearchProjectionSource,
   type ThreadSearchProjectionSourcePort,
 } from "@himawari-agent/application";
-import { createAgentId, createOwnerId } from "@himawari-agent/domain";
-import type { HttpGatewayPayloadReadPort } from "./http-gateway-server.js";
+import { createAgentId, createOwnerId, sameClassification } from "@himawari-agent/domain";
 import type { ScopedThreadSearchTokenizer } from "./browser-thread-search.js";
+import type { HttpGatewayPayloadReadPort } from "./http-gateway-server.js";
 
 interface ProjectorOptions {
   sources: ThreadSearchProjectionSourcePort;
@@ -71,7 +71,7 @@ export class ThreadSearchProjector {
             ...input,
             payloadRef: source.payloadRef,
           });
-          if (payload.dataClassification !== source.dataClassification)
+          if (!sameClassification(payload.dataClassification, source.dataClassification))
             throw new Error("THREAD_SEARCH_SOURCE_CLASSIFICATION_INVALID");
           text = payload.content;
         } catch (error) {

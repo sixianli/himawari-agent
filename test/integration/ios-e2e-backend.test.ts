@@ -389,6 +389,10 @@ describe("iPhone end-to-end backend", () => {
 
   it("shows the steps of rounds that sensitive content was brought into", async () => {
     const device = await signIn();
+    const seeded = await call(`${backend.controlOrigin}/seed?count=2&answers=sensitive`, {
+      method: "POST",
+    });
+    expect(seeded.status, seeded.text).toBe(200);
     const finishedRun = async (messageId: string, text: string) => {
       const thread = await mainThread(device);
       const message = signed(device, "POST", "/api/device/v1/messages", {
@@ -436,7 +440,7 @@ describe("iPhone end-to-end backend", () => {
     };
 
     const vault = await finishedRun("device-message-e2e-vault", `${VAULT_REQUEST} 哔哩哔哩`);
-    expect(vault.answer?.dataClassification).toBe("sensitive");
+    expect(vault.answer?.dataClassification).toBe("private");
     const vaultSteps = await steps(vault.threadId, vault.runId);
     expect(
       vaultSteps.some((record) => record.kind === "tool" && record.activity === VAULT_ACTIVITY),
@@ -454,7 +458,7 @@ describe("iPhone end-to-end backend", () => {
     ).toBe(true);
 
     const after = await finishedRun("device-message-e2e-after-vault", `${TOOL_REQUEST} 邮件`);
-    expect(after.answer?.dataClassification).toBe("sensitive");
+    expect(after.answer?.dataClassification).toBe("private");
     const afterSteps = await steps(after.threadId, after.runId);
     expect(
       afterSteps.some((record) => record.kind === "tool" && record.activity === TOOL_ACTIVITY),

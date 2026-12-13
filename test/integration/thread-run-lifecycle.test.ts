@@ -3303,7 +3303,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     await storeText("payload-memory-color", "主人最喜欢的颜色是\n蓝色", "private");
     await storeText("payload-memory-city", "主人住在 PRIVATE_DELETED_CITY", "private");
     await storeText("payload-memory-tea", "主人喜欢喝乌龙茶", "private");
-    await storeText("payload-memory-health", "PRIVATE_SENSITIVE_HEALTH", "sensitive");
+    await storeText("payload-memory-health", "OLD_SENSITIVE_HEALTH", "sensitive");
     await storeText(
       "payload-owner-profile",
       "主人档案（由已确认的长期记忆整理）：\n- 主人最喜欢的颜色是 蓝色",
@@ -3416,7 +3416,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       kind: "status",
       phase: "completed",
       text: "3",
-      output: "- 主人最喜欢的颜色是 蓝色",
+      output: "- 主人最喜欢的颜色是 蓝色\n- OLD_SENSITIVE_HEALTH",
     });
     expect(records.some((record) => record.name === "conversation.recall")).toBe(false);
     expect(reads).toEqual([["memory-tea"], ["memory-color", "memory-city", "memory-health"]]);
@@ -3640,7 +3640,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     );
     expect(pendingCall).toMatchObject({ phase: "updated" });
     expect(pendingCall?.input).toContain("Tokyo");
-    expect(pendingCall?.input).toContain("PRIVATE_CREDENTIAL");
+    expect(pendingCall?.input).toContain("[REDACTED]");
+    expect(pendingCall?.input).not.toContain("PRIVATE_CREDENTIAL");
     const intentRef = await capture("new-call-intent", {
       toolCallId: "new-call",
       toolName: "web_search",
@@ -4242,9 +4243,13 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         throw new Error("D3_PROTECTED_INTENT_OR_UNKNOWN_MISSING");
       expect(intent.sequence).toBeLessThan(unknown.sequence);
       const envelope = await decode(intent.payloadRef);
-      expect(await decode(envelope.payloadRef)).toMatchObject({
+      expect(envelope).toMatchObject({
         toolCallId: `d3-call-${index}`,
         toolName: "uncertain_tool",
+      });
+      expect(await decode(envelope.payloadRef)).toMatchObject({
+        role: "assistant",
+        content: [{ type: "toolCall", id: `d3-call-${index}`, name: "uncertain_tool" }],
       });
       const artifact = await artifacts.lookup({
         runId,

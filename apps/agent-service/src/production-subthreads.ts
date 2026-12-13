@@ -38,6 +38,7 @@ import {
   inboxSettingDefinition,
   modelToolActivity,
   PORT_ERROR_CODES,
+  runLogTool,
   subthreadLayer,
   threadCommandFingerprint,
 } from "@himawari-agent/application";
@@ -1185,11 +1186,11 @@ export class ProductionSubthreads {
         after = event.sequence;
         if (event.eventType !== "runtime.tool_intent") continue;
         const envelope = await this.#tracePayload(event, event.payloadRef);
-        const tool = await this.#tracePayload(event, envelope["payloadRef"]);
-        step = modelToolActivity(
-          tool["arguments"],
-          typeof tool["toolName"] === "string" ? tool["toolName"] : "",
-        );
+        const tool = await runLogTool(envelope, (ref) => this.#tracePayload(event, ref), {
+          ended: false,
+          arguments: true,
+        });
+        step = modelToolActivity(tool?.arguments, tool?.toolName ?? "");
       }
       if (events.length < STOP_TRACE_PAGE) break;
     }
@@ -1758,17 +1759,19 @@ export class ProductionSubthreads {
         if (event.eventType !== "runtime.tool_intent" && event.eventType !== "runtime.tool_result")
           continue;
         const envelope = await this.#tracePayload(event, event.payloadRef);
-        const tool = await this.#tracePayload(event, envelope["payloadRef"]);
-        const name = tool["toolName"];
-        if (typeof name !== "string") continue;
+        const tool = await runLogTool(envelope, (ref) => this.#tracePayload(event, ref), {
+          ended: event.eventType === "runtime.tool_result",
+          arguments: false,
+        });
+        if (!tool) continue;
         found.push({
           runId,
           sequence: event.sequence,
           occurredAt: event.occurredAt,
           kind: event.eventType === "runtime.tool_intent" ? "intent" : "result",
-          toolName: name,
-          isError: tool["isError"] === true,
-          result: tool["result"] ?? null,
+          toolName: tool.toolName,
+          failed: tool.outcome !== null && tool.outcome.outcome !== "succeeded",
+          errorCode: tool.outcome?.errorCode ?? "",
         });
       }
       if (events.length < STOP_TRACE_PAGE) break;
@@ -1796,10 +1799,13 @@ export class ProductionSubthreads {
           )
             continue;
           const envelope = await this.#tracePayload(event, event.payloadRef);
-          const tool = await this.#tracePayload(event, envelope["payloadRef"]);
-          const callId = tool["toolCallId"];
-          const name = tool["toolName"];
-          if (typeof callId !== "string" || typeof name !== "string") continue;
+          const tool = await runLogTool(envelope, (ref) => this.#tracePayload(event, ref), {
+            ended: event.eventType === "runtime.tool_result",
+            arguments: event.eventType === "runtime.tool_intent",
+          });
+          if (!tool) continue;
+          const callId = tool.toolCallId;
+          const name = tool.toolName;
           const capabilityRef = envelope["capabilityRef"];
           const row =
             this.#options.toolActions?.forTool(name) ??
@@ -1811,7 +1817,7 @@ export class ProductionSubthreads {
           if (event.eventType === "runtime.tool_intent") {
             let detail: string | null = null;
             try {
-              detail = row ? row.detail(jsonObject(tool["arguments"]) as never, "zh") : null;
+              detail = row ? row.detail(jsonObject(tool.arguments) as never, "zh") : null;
             } catch {
               detail = null;
             }
@@ -1821,7 +1827,10 @@ export class ProductionSubthreads {
             });
           } else {
             const call = calls.get(callId) ?? { tool: name, detail: null };
-            calls.set(callId, { ...call, ended: tool["isError"] === true });
+            calls.set(callId, {
+              ...call,
+              ended: tool.outcome !== null && tool.outcome.outcome !== "succeeded",
+            });
           }
         }
         const last = events.at(-1);

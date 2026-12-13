@@ -328,16 +328,11 @@ describe("Task 9 Memory and context formation", () => {
           { id: "message-high-older", sourceRef: "thread:context:message:high-older" },
           { id: "message-high-newer", sourceRef: "thread:context:message:high-newer" },
         ],
-        excluded: expect.arrayContaining([
-          expect.objectContaining({
-            id: "message-low",
-            reasonCode: "history_selection_limit_reached",
-          }),
-          expect.objectContaining({
-            id: "message-restricted",
-            reasonCode: "classification_exceeds_context",
-          }),
-        ]),
+        candidateCount: 4,
+        excludedByReason: {
+          history_selection_limit_reached: 1,
+          classification_exceeds_context: 1,
+        },
       },
     });
   });
@@ -453,8 +448,17 @@ describe("Task 9 Memory and context formation", () => {
     });
     await expect(adapters.payloadProtector.revealForTest(finalPayload)).resolves.toMatchObject({
       trigger: { sourceType: "user_message" },
-      injectedContentRefs: formed.injectedContentRefs,
+      selectedMemories: [
+        { id: "memory-beef", contentRef: "payload-memory-beef" },
+        { id: "memory-dinner", contentRef: "payload-memory-dinner" },
+      ],
     });
+    const formedPayload = await adapters.payloadProtector.revealForTest(finalPayload);
+    expect(formedPayload).not.toHaveProperty("injectedContentRefs");
+    expect(formedPayload).not.toHaveProperty("capabilities");
+    expect(formedPayload).not.toHaveProperty("policies");
+    expect(formedPayload).not.toHaveProperty("threadHistory.candidates");
+    expect(formedPayload).not.toHaveProperty("threadHistory.excluded");
   });
 
   it("[自动原话] brings the recalled old conversations after the memories, records which ones in the trace, and answers without them when recall fails", async () => {
@@ -530,8 +534,11 @@ describe("Task 9 Memory and context formation", () => {
     const final = await adapters.payload.get(events.at(-1)?.payloadRef ?? "missing");
     if (!final) throw new Error("Expected the context.formed payload");
     await expect(adapters.payloadProtector.revealForTest(final)).resolves.toMatchObject({
-      conversationRecall: { payloadRef: recalled.payloadRef, turns: recalled.turns },
+      conversationRecall: { payloadRef: recalled.payloadRef },
     });
+    await expect(adapters.payloadProtector.revealForTest(final)).resolves.not.toHaveProperty(
+      "conversationRecall.turns",
+    );
 
     const failed = await new ContextFormationService({
       ...dependencies,

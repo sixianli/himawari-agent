@@ -105,7 +105,7 @@ it("[RULE-memory-visible] marks corrected memories as history, shows sensitive m
     expect.objectContaining({ text: "主人用 Pixel 9", current: true }),
     expect.objectContaining({ text: "主人对青霉素过敏", current: true }),
   ]);
-  expect(contentClassification).toBe("sensitive");
+  expect(contentClassification).toBe("private");
   expect(f.search).toHaveBeenCalledWith(
     expect.objectContaining({ scope: expect.objectContaining({ includeHistory: true }) }),
   );
@@ -273,7 +273,7 @@ it("[PA-2][RULE-memory-visible] REVERSE: a restricted tentative memory is never 
     "事实",
     "敏感猜测",
   ]);
-  expect(shown.contentClassification).toBe("sensitive");
+  expect(shown.contentClassification).toBe("private");
 });
 
 it("[RULE-memory-visible] reports the run's own classification when only private memories are shown", async () => {

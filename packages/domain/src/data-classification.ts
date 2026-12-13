@@ -1,0 +1,28 @@
+const STORED = Object.freeze({
+  public: "private",
+  private: "private",
+  sensitive: "private",
+  restricted: "restricted",
+} as const);
+
+type KnownClassification = keyof typeof STORED;
+
+export type StoredClassification = (typeof STORED)[KnownClassification];
+
+function known(value: string): value is KnownClassification {
+  return Object.hasOwn(STORED, value);
+}
+
+export function storedClassification(value: string): StoredClassification {
+  if (!known(value)) throw new TypeError("DATA_CLASSIFICATION_UNKNOWN");
+  return STORED[value];
+}
+
+export function sameClassification(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  if (left === null || left === undefined || right === null || right === undefined)
+    return left === right;
+  return known(left) && known(right) && STORED[left] === STORED[right];
+}

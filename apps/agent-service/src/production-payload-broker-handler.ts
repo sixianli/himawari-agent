@@ -1,4 +1,3 @@
-import type { CommandSilenceWatch } from "./command-silence-watch.js";
 import type {
   CapabilityInvocationAuthority,
   CapabilityInvocationReceiptPort,
@@ -21,6 +20,7 @@ import type {
   SandboxExecutionVerification,
   SandboxJobJournalPort,
 } from "@himawari-agent/application";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import type {
   SandboxOutputChunk,
   SandboxResourceOutputPage,
@@ -45,6 +45,7 @@ import type {
   PayloadBrokerOutputReceipt,
   PayloadBrokerTrustedHandler,
 } from "@himawari-agent/platform-node";
+import type { CommandSilenceWatch } from "./command-silence-watch.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -186,7 +187,7 @@ function sameAuthority(
 
 function samePayloadIdentity(payload: PayloadRecord, classification: string, contentType: string) {
   return (
-    payload.dataClassification === classification &&
+    sameClassification(payload.dataClassification, classification) &&
     payload.contentType === contentType &&
     payload.ciphertext instanceof Uint8Array
   );

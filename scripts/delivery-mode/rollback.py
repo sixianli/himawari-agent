@@ -54,7 +54,7 @@ def remote(plan, mode):
     output = child.stdout.decode()
     sys.stdout.write(output)
     if child.returncode != 0:
-        fail('REMOTE_' + mode.upper() + '_FAILED')
+        fail('REMOTE_' + mode.upper().replace('-', '_') + '_FAILED')
     line = next(line for line in output.splitlines() if line.startswith('ROLLBACK_REMOTE_RESULT '))
     return json.loads(line.split(' ', 1)[1])
 
@@ -75,24 +75,40 @@ def main():
     if consistency.exists() and subprocess.run(['/usr/bin/python3', '-I', str(consistency), str(packet)], stdout=subprocess.DEVNULL, check=False).returncode != 0:
         fail('PACKET_INCONSISTENT')
     plan = rollback_plan(packet)
+    paused = []
     try:
-        route = recover(packet, plan)
+        route = recover(packet, plan, paused)
     except SystemExit as stopped:
         keep_old_release_running(plan, stopped)
+    finally:
+        resume_backups(plan, paused)
     print('ROLLBACK_PASSED route=' + route + ' release=' + plan['oldPrefix'])
     return 0
 
 
-def recover(packet, plan):
-    prepared = remote(plan, 'prepare')
+def recover(packet, plan, paused, run_remote=None):
+    paused.extend((run_remote or remote)(plan, 'pause-backups')['pausedBackupTimers'])
+    print('ROLLBACK_BACKUPS_HELD paused=' + (','.join(paused) or 'none') + ': no backup runs while the rollback changes the database', flush=True)
+    prepared = (run_remote or remote)(plan, 'prepare')
     if prepared['route'] == 'restore':
         step(packet, 'S2_INSPECT')
         if prepared['sidecars']:
             step(packet, 'S9_SIDECAR_TIDY')
         step(packet, plan['restoreAction'])
         step(packet, plan['controlAction'])
-    remote(plan, 'start')
+    (run_remote or remote)(plan, 'start')
     return prepared['route']
+
+
+def resume_backups(plan, paused, run_remote=None):
+    if not paused:
+        return
+    try:
+        (run_remote or remote)({**plan, 'pausedBackupTimers': paused}, 'resume-backups')
+    except SystemExit:
+        print('ROLLBACK_BACKUP_TIMERS_NOT_RESUMED: start ' + ' '.join(paused) + ' by hand; the backup check pushes an alert after its age limit', file=sys.stderr, flush=True)
+        return
+    print('ROLLBACK_BACKUP_TIMERS_RESUMED ' + ' '.join(paused), flush=True)
 
 
 def keep_old_release_running(plan, stopped, run_remote=None):

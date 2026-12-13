@@ -49,8 +49,8 @@ export type {
   RuntimeCompactionProposal,
   RuntimeContinuationPort,
   RuntimeEvent,
+  RuntimeMessageProgress,
   RuntimeProjection,
-  RuntimeProjectionCapture,
   RuntimeProjectionCompaction,
   RuntimeProjectionContent,
   RuntimeProjectionContext,
@@ -80,15 +80,15 @@ export type {
   ModelInvocationIdentityBeginInput,
   ModelInvocationIdentityBeginResult,
   ModelInvocationIdentityPort,
+  ModelInvocationIdentityRejectedInput,
   ModelInvocationIdentitySettlementInput,
   ModelInvocationIdentityStartedInput,
   ModelInvocationIdentityStatus,
-  ModelInvocationIdentityRejectedInput,
   ModelInvocationIdentityTransitionInput,
   ModelInvocationIdentityUnknownInput,
   ModelInvocationPermit,
-  ModelInvocationRejection,
   ModelInvocationPricing,
+  ModelInvocationRejection,
   ModelInvocationSource,
   ModelInvocationUnknownReason,
   ModelInvocationUsage,
@@ -111,6 +111,7 @@ export type {
   PayloadUnprotectionRequest,
 } from "./ports/observability.js";
 export type { ConversationHead } from "./ports/run-payload-artifacts.js";
+export { toolResultOutcome } from "./ports/run-observations.js";
 export type {
   RuntimeHistoryPort,
   RuntimeHistoryReference,
@@ -143,4 +144,6 @@ export {
   isModelVisible,
   modelVisibleCeiling,
   modelVisibleClassifications,
+  sameClassification,
+  storedClassification,
 } from "./services/model-visibility.js";

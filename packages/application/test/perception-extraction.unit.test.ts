@@ -117,7 +117,7 @@ describe("perception extraction prompt", () => {
     const { chunks: built, placeholders } = chunks([secret, sensitive]);
     expect(built[0]?.prompt).not.toContain("Qz7mWx42Lp");
     expect(placeholders.size).toBeGreaterThan(0);
-    expect(built[0]?.dataClassification).toBe("sensitive");
+    expect(built[0]?.dataClassification).toBe("private");
     const [chunk] = built;
     if (!chunk) throw new Error("chunk missing");
     expect(quotedSource(chunk, "Qz7mWx42Lp", ["perception:a"])).toBeNull();

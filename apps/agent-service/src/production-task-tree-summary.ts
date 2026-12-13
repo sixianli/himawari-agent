@@ -18,8 +18,8 @@ export interface TaskTreeToolEvent {
   readonly occurredAt: string;
   readonly kind: "intent" | "result";
   readonly toolName: string;
-  readonly isError: boolean;
-  readonly result: unknown;
+  readonly failed: boolean;
+  readonly errorCode: string;
 }
 
 export interface TaskTreeSpend {
@@ -141,8 +141,8 @@ export async function summarizeTaskTree(
       if (
         event.kind === "result" &&
         event.toolName === OPEN_TOOL &&
-        event.isError &&
-        JSON.stringify(event.result ?? null).includes(TOO_DEEP)
+        event.failed &&
+        event.errorCode === TOO_DEEP
       )
         tooDeepRefusals += 1;
   const intents = mainEvents.filter((event) => event.kind === "intent");

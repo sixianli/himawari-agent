@@ -36,6 +36,7 @@ struct MemoryBatchPage: View {
                 EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
             }
         }
+        .contentMargins(.top, DesignTokens.Allowance.footInset, for: .scrollContent)
         .task { if store.overview == nil { await store.load() } }
         .confirmationDialog(M.undoBatch, isPresented: $confirming, titleVisibility: .visible) {
             Button(M.undoBatch, role: .destructive) { undo() }

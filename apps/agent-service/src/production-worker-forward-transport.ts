@@ -1,4 +1,5 @@
 import type { ExecutionTransportPort } from "@himawari-agent/application";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import type {
   ExecutionV2Event,
   ExecutionV2Request,
@@ -79,7 +80,7 @@ function matchesMessage(
         binding.parentMessageId === message.causationId &&
         binding.parentCorrelationId === message.correlationId &&
         sameScope(binding.scope, message.scope) &&
-        binding.dataClassification === message.dataClassification &&
+        sameClassification(binding.dataClassification, message.dataClassification) &&
         sameStrings(binding.capabilityHandleRefs, [message.payload.handle.ref]) &&
         sameStrings(binding.delegatedContextRefs, message.payload.handle.delegatedContextRefs) &&
         Date.parse(binding.deadlineAt) <= Date.parse(message.payload.handle.expiresAt)
@@ -89,7 +90,7 @@ function matchesMessage(
       binding.parentMessageId === message.messageId &&
       binding.parentCorrelationId === message.correlationId &&
       sameScope(binding.scope, message.scope) &&
-      binding.dataClassification === message.dataClassification &&
+      sameClassification(binding.dataClassification, message.dataClassification) &&
       sameCeiling(binding.resourceCeiling, message.payload.resourceCeiling) &&
       binding.deadlineAt === message.payload.deadlineAt &&
       sameStrings(binding.capabilityHandleRefs, [message.payload.capabilityHandleRef]) &&
