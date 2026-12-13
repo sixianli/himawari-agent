@@ -363,7 +363,7 @@ export class LocalOnnxEmbeddingRuntime {
   }
 
   assertAccepting(priority: EmbeddingPriority): void {
-    if (this.#state !== "ready") throw failure("EMBEDDING_LOCAL_NOT_READY");
+    if (!this.#accepting()) throw failure("EMBEDDING_LOCAL_NOT_READY");
     if (this.#saturated(priority)) throw failure("EMBEDDING_LOCAL_QUEUE_FULL");
   }
 
@@ -395,7 +395,7 @@ export class LocalOnnxEmbeddingRuntime {
       headerValue(init.headers, EMBEDDING_PRIORITY_HEADER) === "interactive"
         ? "interactive"
         : "background";
-    if (this.#state !== "ready") return errorResponse(503, "local_model_not_ready");
+    if (!this.#accepting()) return errorResponse(503, "local_model_not_ready");
     if (this.#saturated(priority)) return errorResponse(503, "local_queue_full");
     const { vector, tokens } = await this.#enqueue(
       body["input"],
@@ -413,14 +413,22 @@ export class LocalOnnxEmbeddingRuntime {
 
   async close(): Promise<void> {
     this.#setState("closed", null);
-    for (const item of this.#pending.splice(0)) {
-      item.signal?.removeEventListener("abort", item.onAbort);
-      item.reject(failure("EMBEDDING_LOCAL_CLOSED"));
-    }
+    this.#rejectPending("EMBEDDING_LOCAL_CLOSED");
     await this.#drained;
     const model = this.#model;
     this.#model = undefined;
     await model?.close();
+  }
+
+  #accepting(): boolean {
+    return this.#state === "loading" || this.#state === "ready";
+  }
+
+  #rejectPending(code: string): void {
+    for (const item of this.#pending.splice(0)) {
+      item.signal?.removeEventListener("abort", item.onAbort);
+      item.reject(failure(code));
+    }
   }
 
   #saturated(priority: EmbeddingPriority): boolean {
@@ -458,6 +466,7 @@ export class LocalOnnxEmbeddingRuntime {
       }
       this.#model = model;
       this.#setState("ready", null);
+      void this.#drain();
     } catch (error) {
       if (this.#state === "closed") return;
       const code =
@@ -468,6 +477,7 @@ export class LocalOnnxEmbeddingRuntime {
         "failed",
         /^[A-Z][A-Z0-9_]{0,127}$/u.test(code) ? code : "EMBEDDING_LOCAL_LOAD_FAILED",
       );
+      this.#rejectPending("EMBEDDING_LOCAL_NOT_READY");
     }
   }
 
@@ -495,7 +505,7 @@ export class LocalOnnxEmbeddingRuntime {
       if (priority === "interactive" && firstBackground >= 0)
         this.#pending.splice(firstBackground, 0, item);
       else this.#pending.push(item);
-      void this.#drain();
+      if (this.#state === "ready") void this.#drain();
     });
   }
 
