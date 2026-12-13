@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   ContextProjectionService,
   type RuntimeProjectionRequest,
@@ -240,7 +241,7 @@ async function createContext(
   await fixture.adapters.runPayloadArtifacts.commit({
     runId: RUN_ID,
     purpose: "context",
-    operationKey: `context:${RUN_ID}`,
+    operationKey: `context:${RUN_ID}` as RunArtifactKey,
     payload: contextPayload,
   });
   return contextRef;

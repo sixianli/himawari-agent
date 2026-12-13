@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { SandboxExecutionRecord } from "@himawari-agent/application";
@@ -112,7 +113,11 @@ async function fixture(text = "first\u0000second\nlast") {
     ) => {
       const artifact = await outputOptions()
         .artifacts()
-        .lookup({ runId: createRunId(record.plan.identity.runId), purpose: "trace", operationKey });
+        .lookup({
+          runId: createRunId(record.plan.identity.runId),
+          purpose: "trace",
+          operationKey: operationKey as RunArtifactKey,
+        });
       if (!artifact) throw new Error("missing fixture artifact");
       let replacement: typeof payload | undefined;
       if (corruption === "offset" || corruption === "length") {

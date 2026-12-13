@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
@@ -1229,7 +1230,7 @@ it.each([true, false])(
       const saved = await f.options.artifacts.commit({
         runId: invocation.runId,
         purpose: "trace",
-        operationKey: piFileRecoveryOperationKey(input.invocationId),
+        operationKey: piFileRecoveryOperationKey(input.invocationId) as RunArtifactKey,
         payload: { ...original, ref: "recovered:tools" },
       });
       const result = {

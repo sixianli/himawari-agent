@@ -8,7 +8,11 @@ import type {
   RunPayloadArtifactPort,
   SandboxExecutionRecord,
 } from "@himawari-agent/application";
-import { payloadPlaintextBytes } from "@himawari-agent/application";
+import {
+  payloadPlaintextBytes,
+  runArtifactKey,
+  storedRunArtifactKey,
+} from "@himawari-agent/application";
 import {
   type SandboxResourceOutputQuery,
   sandboxResourceOutputPageSchema,
@@ -66,9 +70,11 @@ export function createProductionSandboxOutput(options: {
     if (query.cursor !== null) {
       if (!/^sandbox-output-cursor:[a-f0-9]{64}$/.test(query.cursor))
         throw new Error("SANDBOX_OUTPUT_CURSOR_INVALID");
-      const artifact = await options
-        .artifacts()
-        .lookup({ runId, purpose: "trace", operationKey: query.cursor });
+      const artifact = await options.artifacts().lookup({
+        runId,
+        purpose: "trace",
+        operationKey: storedRunArtifactKey("trace", query.cursor),
+      });
       const saved = artifact && (await options.payloads.get(artifact.payloadRef));
       if (
         !saved ||
@@ -102,7 +108,7 @@ export function createProductionSandboxOutput(options: {
     const end = offset + page.byteLength === bytes.byteLength;
     const nextCursor = end
       ? null
-      : `sandbox-output-cursor:${key([binding, offset + page.byteLength])}`;
+      : runArtifactKey("sandbox-output-cursor", key([binding, offset + page.byteLength]));
     if (nextCursor) {
       const cursorPayload = await options.protector.protect({
         ownerId: options.ownerId,
@@ -129,7 +135,7 @@ export function createProductionSandboxOutput(options: {
     const saved = await options.artifacts().commit({
       runId,
       purpose: "trace",
-      operationKey: `sandbox-output-page:${key([binding, offset, query.limit])}`,
+      operationKey: runArtifactKey("sandbox-output-page", key([binding, offset, query.limit])),
       payload: pagePayload,
     });
     return sandboxResourceOutputPageSchema.parse({
