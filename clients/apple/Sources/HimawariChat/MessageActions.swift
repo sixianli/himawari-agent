@@ -163,21 +163,39 @@ struct SafariLink: Identifiable {
     var id: String { url.absoluteString }
 }
 
+struct PressedAnswer {
+    let layout: AnswerLayout
+    let point: CGPoint
+    let scrolled: [Int: CGFloat]
+}
+
 @MainActor
 enum PressedPoint {
     private static var last: CGPoint?
+    private static var answer: PressedAnswer?
 
-    static func record(_ point: CGPoint) { last = point }
+    static func record(_ touch: UITouch) {
+        last = touch.location(in: nil)
+        var current = touch.view
+        while let view = current, !(view is AnswerView) { current = view.superview }
+        answer = (current as? AnswerView)?.pressed(at: touch)
+    }
 
     static func take() -> CGPoint? {
         defer { last = nil }
         return last
     }
+
+    static func takeAnswer(for text: String) -> PressedAnswer? {
+        defer { answer = nil }
+        guard let answer, answer.layout.text == text else { return nil }
+        return answer
+    }
 }
 
 final class PressPointRecognizer: UIGestureRecognizer {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        if let touch = touches.first { PressedPoint.record(touch.location(in: nil)) }
+        if let touch = touches.first { PressedPoint.record(touch) }
         state = .failed
     }
 }
@@ -205,12 +223,62 @@ struct PressPointGesture: UIGestureRecognizerRepresentable {
 
 enum WordAtPoint {
     @MainActor
+    static func range(in view: UITextView, at offset: Int) -> UITextRange? {
+        guard let position = view.position(from: view.beginningOfDocument, offset: offset) else { return nil }
+        return word(in: view, around: position)
+    }
+
+    @MainActor
     static func range(in view: UITextView, at point: CGPoint) -> UITextRange? {
         guard view.bounds.contains(point), let position = view.closestPosition(to: point) else { return nil }
+        return word(in: view, around: position)
+    }
+
+    @MainActor
+    private static func word(in view: UITextView, around position: UITextPosition) -> UITextRange? {
         let tokenizer = view.tokenizer
         if let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: .storage(.forward)) { return word }
         if let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: .storage(.backward)) { return word }
         return view.characterRange(byExtending: position, in: .right)
+    }
+}
+
+enum SelectionStart {
+    @MainActor
+    static func textView(_ attributed: NSAttributedString, coordinator: SelectableTextView.Coordinator) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.isScrollEnabled = false
+        view.backgroundColor = .clear
+        view.dataDetectorTypes = []
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.linkTextAttributes = [.foregroundColor: UIColor(Color.hmLink), .underlineStyle: NSUnderlineStyle.single.rawValue]
+        view.attributedText = attributed
+        view.delegate = coordinator
+        view.accessibilityIdentifier = "chat.selectInPlace"
+        let menu = UIEditMenuInteraction(delegate: nil)
+        view.addInteraction(menu)
+        coordinator.menu = menu
+        return view
+    }
+
+    @MainActor
+    static func begin(_ view: UITextView, coordinator: SelectableTextView.Coordinator, word: @escaping @MainActor (UITextView) -> UITextRange?) {
+        DispatchQueue.main.async {
+            view.layoutIfNeeded()
+            view.becomeFirstResponder()
+            if let range = word(view) {
+                view.selectedTextRange = range
+            } else {
+                view.selectedRange = NSRange(location: 0, length: view.attributedText.length)
+            }
+            coordinator.started = true
+            let rect = view.selectedTextRange.map { view.firstRect(for: $0) } ?? .null
+            let point = rect.isNull || rect.isInfinite ? CGPoint(x: view.bounds.midX, y: view.bounds.minY) : CGPoint(x: rect.midX, y: rect.minY)
+            coordinator.menu?.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+        }
     }
 }
 
@@ -221,34 +289,11 @@ struct SelectableTextView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(end: end) }
 
     func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
-        view.isEditable = false
-        view.isSelectable = true
-        view.isScrollEnabled = false
-        view.backgroundColor = .clear
+        let view = SelectionStart.textView(attributed, coordinator: context.coordinator)
         view.adjustsFontForContentSizeCategory = true
-        view.dataDetectorTypes = []
-        view.textContainerInset = .zero
-        view.textContainer.lineFragmentPadding = 0
-        view.linkTextAttributes = [.foregroundColor: UIColor(Color.hmLink), .underlineStyle: NSUnderlineStyle.single.rawValue]
-        view.attributedText = attributed
-        view.delegate = context.coordinator
-        view.accessibilityIdentifier = "chat.selectInPlace"
-        let menu = UIEditMenuInteraction(delegate: nil)
-        view.addInteraction(menu)
-        context.coordinator.menu = menu
         let pressed = PressedPoint.take()
-        DispatchQueue.main.async {
-            view.becomeFirstResponder()
-            if let pressed, let word = WordAtPoint.range(in: view, at: view.convert(pressed, from: nil)) {
-                view.selectedTextRange = word
-            } else {
-                view.selectedRange = NSRange(location: 0, length: attributed.length)
-            }
-            context.coordinator.started = true
-            let rect = view.selectedTextRange.map { view.firstRect(for: $0) } ?? .null
-            let point = rect.isNull || rect.isInfinite ? CGPoint(x: view.bounds.midX, y: view.bounds.minY) : CGPoint(x: rect.midX, y: rect.minY)
-            menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+        SelectionStart.begin(view, coordinator: context.coordinator) { view in
+            pressed.flatMap { WordAtPoint.range(in: view, at: view.convert($0, from: nil)) }
         }
         return view
     }
@@ -281,87 +326,76 @@ struct SelectableTextView: UIViewRepresentable {
     }
 }
 
+struct AnswerSelectionView: UIViewRepresentable {
+    let text: String
+    let muted: Bool
+    let width: CGFloat
+    let end: () -> Void
+
+    func makeCoordinator() -> SelectableTextView.Coordinator { SelectableTextView.Coordinator(end: end) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let style = AnswerStyle.make(width: width, environment: context.environment, muted: muted)
+        let layout = AnswerLayouts.shared.layout(text, streaming: false, style: style)
+        let selection = AnswerSelection.make(layout)
+        let view = SelectionStart.textView(Self.shown(selection.string), coordinator: context.coordinator)
+        view.textContainer.widthTracksTextView = false
+        view.textContainer.size = CGSize(width: layout.style.width, height: .greatestFiniteMagnitude)
+        let pressed = PressedPoint.takeAnswer(for: text)
+        _ = PressedPoint.take()
+        SelectionStart.begin(view, coordinator: context.coordinator) { view in
+            guard let pressed else { return nil }
+            let drawn = pressed.layout === layout ? selection : AnswerSelection.make(pressed.layout)
+            guard let offset = drawn.offset(at: pressed.point, scrolled: pressed.scrolled) else { return nil }
+            return WordAtPoint.range(in: view, at: offset)
+        }
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.end = end
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let style = AnswerStyle.make(width: width, environment: context.environment, muted: muted)
+        let layout = AnswerLayouts.shared.layout(text, streaming: false, style: style)
+        let fitted = uiView.sizeThatFits(CGSize(width: layout.style.width, height: .greatestFiniteMagnitude))
+        return CGSize(width: layout.size.width, height: ceil(max(fitted.height, layout.size.height)))
+    }
+
+    static func shown(_ string: NSAttributedString) -> NSAttributedString {
+        let shown = NSMutableAttributedString(attributedString: string)
+        let key = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
+        string.enumerateAttribute(key, in: NSRange(location: 0, length: string.length)) { value, range, _ in
+            guard let value else { return }
+            shown.addAttribute(.foregroundColor, value: UIColor(cgColor: value as! CGColor), range: range)
+        }
+        return shown
+    }
+}
+
 enum SelectableText {
     @MainActor
-    static func attributed(_ message: SelectableMessage, color: Color = .hmText) -> NSAttributedString {
-        let result = NSMutableAttributedString()
-        let size = message.fromAgent ? DesignTokens.TypeScale.answer.size : DesignTokens.TypeScale.bubble.size
-        let body = scaled(message.fromAgent ? AnswerFont.make(size: size, semibold: false) as UIFont : UIFont.systemFont(ofSize: size))
-        let bold = scaled(message.fromAgent ? AnswerFont.make(size: size, semibold: true) as UIFont : UIFont.systemFont(ofSize: size, weight: .semibold))
+    static func owner(_ raw: String, color: Color) -> NSAttributedString {
+        let size = DesignTokens.TypeScale.bubble.size
+        let body = scaled(UIFont.systemFont(ofSize: size))
+        let bold = scaled(UIFont.systemFont(ofSize: size, weight: .semibold))
         let mono = scaled(UIFont.monospacedSystemFont(ofSize: DesignTokens.TypeScale.secondary.size, weight: .regular))
         let text = UIColor(color)
-        let muted = UIColor(Color.hmMuted)
-        func paragraph(_ spacing: CGFloat) -> NSParagraphStyle {
-            let style = NSMutableParagraphStyle()
-            style.paragraphSpacing = spacing
-            return style
-        }
-        func inline(_ source: String, color: UIColor = text) -> NSAttributedString {
-            let parsed = AnswerText.inline(source)
-            let out = NSMutableAttributedString()
-            for run in parsed.runs {
-                let piece = String(parsed[run.range].characters)
-                var font = body
-                let intent = run.inlinePresentationIntent ?? []
-                if intent.contains(.stronglyEmphasized) { font = bold }
-                if intent.contains(.code) { font = mono }
-                if intent.contains(.emphasized), let italic = font.fontDescriptor.withSymbolicTraits(.traitItalic) {
-                    font = UIFont(descriptor: italic, size: font.pointSize)
-                }
-                var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-                if message.fromAgent { attributes[NSAttributedString.Key(kCTLanguageAttributeName as String)] = AnswerFont.fullWidthPunctuationTypesetting }
-                if let link = run.link { attributes[.link] = link }
-                out.append(NSAttributedString(string: piece, attributes: attributes))
+        let parsed = AnswerText.inline(MessageCopy.text(raw, fromAgent: false))
+        let result = NSMutableAttributedString()
+        for run in parsed.runs {
+            let piece = String(parsed[run.range].characters)
+            var font = body
+            let intent = run.inlinePresentationIntent ?? []
+            if intent.contains(.stronglyEmphasized) { font = bold }
+            if intent.contains(.code) { font = mono }
+            if intent.contains(.emphasized), let italic = font.fontDescriptor.withSymbolicTraits(.traitItalic) {
+                font = UIFont(descriptor: italic, size: font.pointSize)
             }
-            return out
-        }
-        let gap = DesignTokens.Chat.answerBlockGap
-        func add(_ piece: NSAttributedString) {
-            if result.length > 0 { result.append(NSAttributedString(string: "\n")) }
-            let block = NSMutableAttributedString(attributedString: piece)
-            block.addAttribute(.paragraphStyle, value: paragraph(gap), range: NSRange(location: 0, length: block.length))
-            result.append(block)
-        }
-        guard message.fromAgent else {
-            add(inline(MessageCopy.text(message.text, fromAgent: false)))
-            return result
-        }
-        for block in AnswerMarkdown.blocks(message.text) {
-            switch block {
-            case let .paragraph(source):
-                add(inline(source))
-            case let .heading(_, source):
-                let heading = NSMutableAttributedString(attributedString: inline(source))
-                heading.addAttribute(.font, value: bold, range: NSRange(location: 0, length: heading.length))
-                add(heading)
-            case let .bullets(items):
-                for item in items {
-                    let line = NSMutableAttributedString(string: "•\t", attributes: [.font: body, .foregroundColor: text])
-                    line.append(inline(item))
-                    add(line)
-                }
-            case let .numbered(start, items):
-                for (offset, item) in items.enumerated() {
-                    let line = NSMutableAttributedString(string: "\(start + offset).\t", attributes: [.font: body, .foregroundColor: text])
-                    line.append(inline(item))
-                    add(line)
-                }
-            case let .quote(source):
-                add(inline(source, color: muted))
-            case let .code(_, source):
-                add(NSAttributedString(string: source, attributes: [.font: mono, .foregroundColor: text]))
-            case let .table(header, rows):
-                for row in [header] + rows {
-                    let line = NSMutableAttributedString()
-                    for (index, cell) in row.enumerated() {
-                        if index > 0 { line.append(NSAttributedString(string: "\t", attributes: [.font: body])) }
-                        line.append(inline(cell))
-                    }
-                    add(line)
-                }
-            case .rule:
-                add(NSAttributedString(string: "———", attributes: [.font: body, .foregroundColor: muted]))
-            }
+            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: text]
+            if let link = run.link { attributes[.link] = link }
+            result.append(NSAttributedString(string: piece, attributes: attributes))
         }
         return result
     }
