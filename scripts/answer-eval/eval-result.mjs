@@ -1,6 +1,6 @@
 import { questionSha256 } from "../evals/suites.mjs";
 
-export const CASES_FILE = "test/fixtures/jarvis-test/cases.json";
+export const CASES_FILE = "test/fixtures/answer-eval/cases.json";
 
 export function casesOfScenarios(dataset, scenarios) {
   const unknown = scenarios.filter(

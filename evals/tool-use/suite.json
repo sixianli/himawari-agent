@@ -9,7 +9,7 @@
     "test/fixtures/tool-use/judge-calibration.json",
     "test/integration/tool-use/grade.ts",
     "test/integration/tool-use/judge.ts",
-    "test/integration/jarvis-test/gateway-judges.ts"
+    "test/integration/answer-eval/gateway-judges.ts"
   ],
   "questions": [
     {

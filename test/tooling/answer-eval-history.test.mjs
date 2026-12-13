@@ -11,7 +11,7 @@ import {
   renderTrend,
   summarize,
   validateRecord,
-} from "../../scripts/jarvis-test/history.mjs";
+} from "../../scripts/answer-eval/history.mjs";
 
 const roots = [];
 afterEach(() => {
@@ -55,7 +55,7 @@ function record({
   };
 }
 
-describe("Jarvis Test score history", () => {
+describe("Answer eval score history", () => {
   it("summarizes and renders the proactive next-step scenario, and rejects a scenario it does not know", () => {
     const base = record();
     const proactive = {
@@ -94,7 +94,7 @@ describe("Jarvis Test score history", () => {
   });
 
   it("appends one line per run and reads it back", async () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), "himawari-jarvis-history-"));
+    const root = mkdtempSync(path.join(os.tmpdir(), "himawari-answer-eval-history-"));
     roots.push(root);
     const file = path.join(root, "history.jsonl");
     expect(await readHistory(file)).toEqual([]);
@@ -141,10 +141,10 @@ describe("Jarvis Test score history", () => {
   });
 
   it("prints every committed round from the npm script", () => {
-    const output = execFileSync(process.execPath, ["scripts/jarvis-test/trend.mjs"], {
+    const output = execFileSync(process.execPath, ["scripts/answer-eval/trend.mjs"], {
       encoding: "utf8",
     });
-    const rounds = readFileSync("evals/jarvis-test/history.jsonl", "utf8")
+    const rounds = readFileSync("evals/answer-graders/history.jsonl", "utf8")
       .split("\n")
       .filter((line) => line.trim().length > 0)
       .map((line) => JSON.parse(line));
@@ -156,28 +156,28 @@ describe("Jarvis Test score history", () => {
     const environment = { PATH: process.env.PATH ?? "" };
     const result = spawnSync(
       process.execPath,
-      ["scripts/jarvis-test/live.mjs", "--confirm-cost=1"],
+      ["scripts/answer-eval/live.mjs", "--confirm-cost=1"],
       { encoding: "utf8", env: environment },
     );
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain("JARVIS_LIVE_KEY_REQUIRED");
-    const unknown = spawnSync(process.execPath, ["scripts/jarvis-test/live.mjs", "--trails=1"], {
+    expect(result.stderr).toContain("ANSWER_EVAL_LIVE_KEY_REQUIRED");
+    const unknown = spawnSync(process.execPath, ["scripts/answer-eval/live.mjs", "--trails=1"], {
       encoding: "utf8",
       env: environment,
     });
     expect(unknown.status).toBe(2);
-    expect(unknown.stderr).toContain("JARVIS_LIVE_UNKNOWN_OPTION");
+    expect(unknown.stderr).toContain("ANSWER_EVAL_LIVE_UNKNOWN_OPTION");
   });
 
   it("refuses a live round until a spending cap is confirmed", () => {
     const environment = { PATH: process.env.PATH ?? "", AI_GATEWAY_API_KEY: "unused" };
     for (const options of [[], ["--confirm-cost=0"], ["--confirm-cost=abc"], ["--trials=1"]]) {
-      const result = spawnSync(process.execPath, ["scripts/jarvis-test/live.mjs", ...options], {
+      const result = spawnSync(process.execPath, ["scripts/answer-eval/live.mjs", ...options], {
         encoding: "utf8",
         env: environment,
       });
       expect(result.status).toBe(2);
-      expect(result.stderr).toContain("JARVIS_LIVE_COST_APPROVAL_REQUIRED");
+      expect(result.stderr).toContain("ANSWER_EVAL_LIVE_COST_APPROVAL_REQUIRED");
       expect(result.stderr).toContain("美元");
     }
   });
@@ -199,12 +199,12 @@ describe("Jarvis Test score history", () => {
       const result = await new Promise((resolve) => {
         const child = spawn(
           process.execPath,
-          ["scripts/jarvis-test/live.mjs", "--confirm-cost=1"],
+          ["scripts/answer-eval/live.mjs", "--confirm-cost=1"],
           {
             env: {
               PATH: process.env.PATH ?? "",
               AI_GATEWAY_API_KEY: "unused",
-              HIMAWARI_JARVIS_PREFLIGHT_URL: `http://127.0.0.1:${port}/v1`,
+              HIMAWARI_ANSWER_EVAL_PREFLIGHT_URL: `http://127.0.0.1:${port}/v1`,
             },
           },
         );
@@ -215,7 +215,7 @@ describe("Jarvis Test score history", () => {
         child.on("close", (status) => resolve({ status, stderr }));
       });
       expect(result.status).toBe(2);
-      expect(result.stderr).toContain("JARVIS_LIVE_GATEWAY_REFUSED");
+      expect(result.stderr).toContain("ANSWER_EVAL_LIVE_GATEWAY_REFUSED");
       expect(result.stderr).toContain("HTTP 402");
       expect(result.stderr).toContain("User budget exceeded");
     } finally {

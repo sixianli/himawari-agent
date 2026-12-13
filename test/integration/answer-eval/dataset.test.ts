@@ -9,7 +9,7 @@ function ageInDays(iso: string): number {
   return (Date.parse(dataset.today) - Date.parse(iso)) / DAY_MS;
 }
 
-describe("Jarvis Test dataset", () => {
+describe("Answer eval dataset", () => {
   it("holds six uniquely named cases for each of the first three scenarios", () => {
     const ids = dataset.cases.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);

@@ -77,7 +77,7 @@ TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 
 | `clients/apple` | iPhone App（SwiftUI），见[它的说明](clients/apple/README.md) |
 | `scripts/delivery-mode` | 生成上线包、上线和回滚脚本 |
 | `test` | 集成、端到端和工具脚本测试 |
-| `evals` | 评测集：记忆检索、记忆抽取、Jarvis Test 等 |
+| `evals` | 评测集：记忆检索、记忆抽取、单轮回答题等 |
 
 包之间允许的依赖方向由 `npm run check:boundaries` 检查。
 
