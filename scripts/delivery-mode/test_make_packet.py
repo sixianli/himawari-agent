@@ -124,7 +124,7 @@ def startup_phases(packet):
     startup_phases.ready = None
     source = (packet / 'systemd' / 'S7-switch-start-readback.py').read_text()
     tree = ast.parse(source)
-    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('startup_phases', 'both_services_ready') or isinstance(node, ast.Assign) and [target.id for target in node.targets if isinstance(target, ast.Name)] == ['startup_phase_baseline_ms']]
+    nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('startup_phases', 'both_services_ready', 'journal_message') or isinstance(node, ast.Assign) and [target.id for target in node.targets if isinstance(target, ast.Name)] == ['startup_phase_baseline_ms']]
     namespace = {'json': json}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), 'S7-switch-start-readback.py', 'exec'), namespace)
     startup_phases.ready = namespace['both_services_ready']
@@ -2208,6 +2208,27 @@ class StartupFailureEventTest(unittest.TestCase):
 
     def test_an_unlisted_failure_event_fails_the_switch_even_when_it_says_it_will_retry(self):
         self.assertEqual(self.failure_events()([{'component': 'agent-service', 'event': 'future.sync_failed', 'retryInMs': '1000'}]), ['future.sync_failed'])
+
+    def test_a_failed_magpie_model_list_does_not_fail_the_switch(self):
+        messages = [{'component': 'agent-service', 'event': 'magpie-models.discovery_failed', 'code': 'unknown'}, {'component': 'agent-service', 'event': 'service.ready'}]
+        self.assertEqual(self.failure_events()(messages), [])
+
+    def journal_message(self):
+        nodes = template_definitions(self.RELATIVE, {'journal_message'})
+        return execute_definitions(self.RELATIVE, nodes, {'json': json})['journal_message']
+
+    def test_a_journal_line_journald_stored_as_bytes_is_skipped_instead_of_crashing_the_switch(self):
+        onnx_warning = list('2026-12-12 19:45:55.506 [W:onnxruntime:onnxruntime-node, device_discovery.cc:146 GetPciBusId] Skipping pci_bus_id\x1b[m'.encode())
+        journal_message = self.journal_message()
+        self.assertIsNone(journal_message({'MESSAGE': onnx_warning}))
+        self.assertIsNone(journal_message({'MESSAGE': 'plain text'}))
+        self.assertIsNone(journal_message({}))
+        self.assertEqual(journal_message({'MESSAGE': '{"event":"service.ready"}'}), {'event': 'service.ready'})
+
+    def test_the_switch_loop_reads_journal_lines_through_journal_message(self):
+        source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
+        self.assertIn('message = journal_message(json.loads(line))', source)
+        self.assertNotIn("json.loads(entry['MESSAGE'])", source)
 
     def test_the_switch_loop_uses_the_shared_matcher(self):
         source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
