@@ -69,7 +69,6 @@ describe("code comments", () => {
     const root = repository({
       "src/a.ts": "// live\nexport {};\n",
       "scripts/delivery-mode/packet-template/b.mjs": "// pinned\n",
-      "test/qualification/evidence/c.py": "# record\n",
     });
     expect(commentsIn(root).map(({ file, line }) => `${file}:${line}`)).toEqual(["src/a.ts:1"]);
   });
