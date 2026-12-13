@@ -232,7 +232,6 @@ async function startHimawari() {
         prompt: { id: "prompt", content: "在吗？", occurredAt: clock },
         contextBlocks: [],
       }),
-      capture: async () => "captured",
       captureFinalAnswer: async () => "final-answer",
       proposeCompaction: async () => "compaction",
     },

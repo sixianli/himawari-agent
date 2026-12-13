@@ -234,7 +234,6 @@ async function turnWithOneRetry(first: FirstReply) {
           prompt: { id: "prompt", content: "模型好了吗？", occurredAt: NOW },
           contextBlocks: [],
         }),
-        capture: async () => "captured",
         captureFinalAnswer: async () => "final-answer",
         proposeCompaction: async () => "compaction",
       },
