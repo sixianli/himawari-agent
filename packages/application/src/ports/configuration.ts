@@ -473,6 +473,13 @@ export interface BrowserConfiguration {
   readonly maxTextChars: number;
   readonly responseReserveMs: number;
   readonly stepImageQuality: number;
+  readonly handOver: BrowserHandOverConfiguration;
+}
+
+export interface BrowserHandOverConfiguration {
+  readonly waitSeconds: number;
+  readonly controlSeconds: number;
+  readonly warnSeconds: number;
 }
 
 export interface RunPolicyConfiguration {

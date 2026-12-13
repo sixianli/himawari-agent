@@ -96,6 +96,7 @@ beforeAll(async () => {
     maxTextChars: 20_000,
     responseReserveMs: 5_000,
     stepImageQuality: 50,
+    handOverWaitMs: 60_000,
     acceptsImages: () => false,
     now: () => Date.now(),
     vault: { scope, service },
@@ -139,6 +140,9 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
 
 const hooks = {
   authorizeSites: async () => undefined,
+  handOver: async (): Promise<never> => {
+    throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
+  },
   markExternalContent: async () => undefined,
 };
 

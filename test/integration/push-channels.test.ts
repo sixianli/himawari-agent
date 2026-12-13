@@ -357,7 +357,7 @@ describe("[IOS-4] push channels", () => {
         updatedAt: START,
       });
     };
-    const approval = (id: string, presenceRequired: boolean) =>
+    const approval = (id: string, presenceRequired: boolean, handOver = false) =>
       approvals.push({
         id,
         ...scope,
@@ -368,6 +368,17 @@ describe("[IOS-4] push channels", () => {
         finalRisk: "high",
         semanticSnapshotHash: `hash-${id}`,
         recentAuthenticationRequired: presenceRequired,
+        ...(handOver
+          ? {
+              display: {
+                displayTitle: "需要你来一下",
+                bodyPreview: "哔哩哔哩登录要先拖滑块验证",
+                askedBecause: { kind: "no_rule_allows" },
+                origin: null,
+                handOver: { browser: "owner" },
+              },
+            }
+          : {}),
       } as unknown as ApprovalRequest);
     return {
       apns,
@@ -780,6 +791,34 @@ describe("[IOS-4] push channels", () => {
         .filter(({ ownerPresence }) => ownerPresence === 1)
         .map(({ action, approvalId, snapshotHash }) => [action, approvalId, snapshotHash]),
     ).toEqual([["approve", "present", "hash-present"]]);
+  });
+
+  it("[ADR-0330] puts no lock-screen buttons on a request to take over the browser, so tapping it opens the app where the browser is", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.approval("hand-over", false, true);
+    context.approval("plain", false);
+    await context.push.tick();
+    const alerts = context.apns.ofType("alert");
+    expect(alerts).toHaveLength(2);
+    const handOver = alerts.find(
+      (alert) => alert.headers["apns-collapse-id"] === webPushTopic("approval:hand-over"),
+    );
+    const plain = alerts.find((alert) => alert !== handOver);
+    expect(handOver?.json["aps"]).toMatchObject({
+      category: "himawari.plain",
+      alert: { title: "需要你来一下", body: "哔哩哔哩登录要先拖滑块验证" },
+    });
+    expect((handOver?.json["himawari"] as { actions: unknown[] }).actions).toEqual([]);
+    expect((plain?.json["himawari"] as { actions: unknown[] }).actions).toHaveLength(2);
+    const stored = context.sql((database) =>
+      database
+        .prepare("SELECT approval_request_id AS approvalId FROM notification_action_tokens")
+        .all(),
+    ) as { approvalId: string }[];
+    expect(stored.map(({ approvalId }) => approvalId)).toEqual(["plain", "plain"]);
   });
 
   it("[IOS-4] falls back to web push when no iPhone can take the alert, and never targets a watch or a revoked phone", async () => {

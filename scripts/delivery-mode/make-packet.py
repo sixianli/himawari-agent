@@ -436,7 +436,8 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality'}
+BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'handOver'}
+BROWSER_HAND_OVER_KEYS = {'waitSeconds', 'controlSeconds', 'warnSeconds'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
 
 
@@ -534,7 +535,10 @@ def run_policy_target(target, app_connections=None, apple_push=None, operator=No
     if not isinstance(target, dict) or set(target) != {'browser'}:
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     browser = target['browser']
-    if not isinstance(browser, dict) or set(browser) != BROWSER_TARGET_KEYS or any(type(browser[key]) is not int or browser[key] < 0 for key in browser):
+    if not isinstance(browser, dict) or set(browser) != BROWSER_TARGET_KEYS or any(type(browser[key]) is not int or browser[key] < 0 for key in browser if key != 'handOver'):
+        refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
+    hand_over = browser['handOver']
+    if not isinstance(hand_over, dict) or set(hand_over) != BROWSER_HAND_OVER_KEYS or any(type(hand_over[key]) is not int for key in hand_over) or not (hand_over['waitSeconds'] > 0 and 0 <= hand_over['warnSeconds'] < hand_over['controlSeconds']):
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     socket_path = json.loads(COMPUTERS_SETTINGS.read_text())['paths']['socket']
     if not isinstance(socket_path, str) or not socket_path.startswith('/'):

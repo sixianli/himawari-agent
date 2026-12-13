@@ -32,10 +32,20 @@ body { margin: 0 }
 <button id="button" onclick="document.title = 'clicked'">press</button>
 </body></html>`;
 
+const WATCH = {
+  profile: "owner",
+  maxWidth: 640,
+  maxHeight: 480,
+  quality: 50,
+  controlLimitMs: 600_000,
+  controlWarnMs: 0,
+};
+
 type LiveMessage = {
   readonly type: string;
   readonly mode?: string;
   readonly reason?: string;
+  readonly secondsLeft?: number;
   readonly data?: string;
   readonly mimeType?: string;
   readonly width?: number;
@@ -167,7 +177,7 @@ describe("watching and taking over the browser", () => {
   it(
     "reports there is nothing to watch before the browser has opened a page",
     async () => {
-      const live = new Live({ profile: "owner", maxWidth: 640, maxHeight: 480, quality: 50 });
+      const live = new Live(WATCH);
       const ended = await live.next((message) => message.type === "end");
       expect(ended.reason).toBe("BROWSER_NO_PAGE");
       await live.close();
@@ -183,7 +193,7 @@ describe("watching and taking over the browser", () => {
         page?: { title?: string };
       };
       expect(opened).toMatchObject({ ok: true, page: { title: "start" } });
-      const live = new Live({ profile: "owner", maxWidth: 640, maxHeight: 480, quality: 50 });
+      const live = new Live(WATCH);
       expect(await live.next((message) => message.type === "ready")).toMatchObject({
         mode: "view",
       });
@@ -236,7 +246,7 @@ describe("watching and taking over the browser", () => {
   it(
     "hands control back when the owner's screen goes away without saying so",
     async () => {
-      const live = new Live({ profile: "owner", maxWidth: 640, maxHeight: 480, quality: 50 });
+      const live = new Live(WATCH);
       await live.next((message) => message.type === "ready");
       live.send({ type: "control", mode: "takeover" });
       await live.next((message) => message.type === "control");
@@ -253,9 +263,104 @@ describe("watching and taking over the browser", () => {
   );
 
   it(
+    "warns the owner before the takeover time runs out, then hands the browser back by itself",
+    async () => {
+      const live = new Live({ ...WATCH, controlLimitMs: 3_000, controlWarnMs: 1_000 });
+      await live.next((message) => message.type === "ready");
+      live.send({ type: "control", mode: "takeover" });
+      expect(await live.next((message) => message.type === "control")).toMatchObject({
+        mode: "takeover",
+        secondsLeft: 3,
+      });
+      expect(await act({ action: "status" })).toMatchObject({
+        ok: false,
+        error: { code: "BROWSER_USER_IN_CONTROL" },
+      });
+      expect(await live.next((message) => message.type === "notice")).toMatchObject({
+        reason: "control_ending",
+        secondsLeft: 1,
+      });
+      expect(await live.next((message) => message.type === "control")).toMatchObject({
+        mode: "view",
+        reason: "time_limit",
+      });
+      expect(await act({ action: "status" })).toMatchObject({ ok: true });
+      live.send({ type: "tap", x: 0.5, y: 0.5 });
+      expect(await live.next((message) => message.type === "refused")).toMatchObject({
+        reason: "BROWSER_NOT_IN_CONTROL",
+      });
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "does not leave the browser in the owner's hands when the screen that took over goes away while a small preview keeps watching",
+    async () => {
+      const preview = new Live(WATCH);
+      await preview.next((message) => message.type === "ready");
+      const full = new Live(WATCH);
+      await full.next((message) => message.type === "ready");
+      full.send({ type: "control", mode: "takeover" });
+      await full.next((message) => message.type === "control");
+      expect(await act({ action: "status" })).toMatchObject({
+        ok: false,
+        error: { code: "BROWSER_USER_IN_CONTROL" },
+      });
+      await full.close();
+      expect(await act({ action: "status" })).toMatchObject({ ok: true });
+
+      const other = new Live(WATCH);
+      await other.next((message) => message.type === "ready");
+      other.send({ type: "control", mode: "takeover" });
+      await other.next((message) => message.type === "control");
+      preview.send({ type: "control", mode: "takeover" });
+      expect(await other.next((message) => message.type === "control")).toMatchObject({
+        mode: "view",
+        reason: "taken_elsewhere",
+      });
+      await other.close();
+      expect(await act({ action: "status" })).toMatchObject({
+        ok: false,
+        error: { code: "BROWSER_USER_IN_CONTROL" },
+      });
+      await preview.close();
+      expect(await act({ action: "status" })).toMatchObject({ ok: true });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "waits for the owner to hand the browser back and says how long they had it, without counting it twice",
+    async () => {
+      const live = new Live(WATCH);
+      await live.next((message) => message.type === "ready");
+      live.send({ type: "control", mode: "takeover" });
+      await live.next((message) => message.type === "control");
+      expect(await act({ action: "hand_back", timeoutMs: 500 })).toMatchObject({
+        ok: true,
+        inControl: true,
+      });
+      const waiting = act({ action: "hand_back" });
+      await new Promise((resolve) => setTimeout(resolve, 1_600));
+      live.send({ type: "control", mode: "view" });
+      const back = (await waiting) as { operatedSeconds?: number; page?: { url?: string } };
+      expect(back).toMatchObject({ ok: true, inControl: false, page: { url: PAGE_URL } });
+      expect(back.operatedSeconds).toBeGreaterThanOrEqual(2);
+      expect(await act({ action: "hand_back" })).toMatchObject({
+        ok: true,
+        inControl: false,
+        operatedSeconds: 0,
+      });
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
     "refuses messages it does not understand without touching the page",
     async () => {
-      const live = new Live({ profile: "owner", maxWidth: 640, maxHeight: 480, quality: 50 });
+      const live = new Live(WATCH);
       await live.next((message) => message.type === "ready");
       live.send({ type: "control", mode: "takeover" });
       await live.next((message) => message.type === "control");

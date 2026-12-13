@@ -16,6 +16,7 @@ const ACTIONS = new Set([
   "back",
   "screenshot",
   "status",
+  "hand_back",
   "vault_check",
   "vault_fill",
 ]);
@@ -43,6 +44,7 @@ const LIVE_KEYS = new Set([
   "ArrowRight",
 ]);
 const LIVE_MESSAGE_LIMIT = 64 * 1024;
+const LIVE_CONTROL_RANGE_MS = [1000, 3_600_000];
 const BLOCKED_ERRORS = [
   "net::ERR_TUNNEL_CONNECTION_FAILED",
   "net::ERR_PROXY_CONNECTION_FAILED",
@@ -197,6 +199,14 @@ export function validateLiveRequest(live) {
   if (profile === "public" && !PUBLIC_SESSION_PATTERN.test(String(live.session)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "session");
   validateLiveFrame(live);
+  if (!wholeIn(live.controlLimitMs, LIVE_CONTROL_RANGE_MS))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "controlLimitMs");
+  if (
+    !Number.isSafeInteger(live.controlWarnMs) ||
+    live.controlWarnMs < 0 ||
+    live.controlWarnMs >= live.controlLimitMs
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "controlWarnMs");
   return live;
 }
 
@@ -430,7 +440,10 @@ class BrowserSession {
   #page = null;
   #blocked = new Set();
   #deniedNavigation = null;
-  #userInControl = false;
+  #controller = null;
+  #controlStartedAt = 0;
+  #controlledMs = 0;
+  #released = [];
   #busy = Promise.resolve();
   #watchers = new Set();
 
@@ -514,16 +527,49 @@ class BrowserSession {
 
   unwatch(watcher) {
     this.#watchers.delete(watcher);
-    if (this.#watchers.size === 0) this.#userInControl = false;
+    this.giveBack(watcher);
   }
 
-  async takeOver() {
-    this.#userInControl = true;
+  async takeOver(watcher) {
+    const previous = this.#controller;
+    if (previous === null) this.#controlStartedAt = Date.now();
+    this.#controller = watcher;
+    if (previous !== null && previous !== watcher) previous.yieldControl("taken_elsewhere");
     await this.#busy;
   }
 
-  giveBack() {
-    this.#userInControl = false;
+  giveBack(watcher) {
+    if (this.#controller === null || this.#controller !== watcher) return;
+    this.#controlledMs += Date.now() - this.#controlStartedAt;
+    this.#controller = null;
+    const released = this.#released;
+    this.#released = [];
+    for (const resolve of released) resolve();
+  }
+
+  async #handBack(request) {
+    if (this.#controller !== null) {
+      let timer;
+      await Promise.race([
+        new Promise((resolve) => this.#released.push(resolve)),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, request.timeoutMs);
+        }),
+      ]);
+      clearTimeout(timer);
+    }
+    const inControl = this.#controller !== null;
+    const running = inControl ? Date.now() - this.#controlStartedAt : 0;
+    const operatedSeconds = Math.round((this.#controlledMs + running) / 1000);
+    if (inControl) return { ok: true, inControl, operatedSeconds };
+    this.#controlledMs = 0;
+    const page = this.#page && !this.#page.isClosed() ? this.#page : null;
+    return {
+      ok: true,
+      inControl,
+      operatedSeconds,
+      ...(page ? { page: { url: page.url(), title: await page.title().catch(() => "") } } : {}),
+    };
   }
 
   async discard() {
@@ -543,7 +589,9 @@ class BrowserSession {
   }
 
   async run(request, proxy) {
-    if (this.#userInControl) throw new BrowserError("BROWSER_USER_IN_CONTROL");
+    if (request.action === "hand_back") return this.#handBack(validateRequest(request));
+    if (this.#controller !== null) throw new BrowserError("BROWSER_USER_IN_CONTROL");
+    this.#controlledMs = 0;
     const acting = this.#run(request, proxy);
     this.#busy = acting.catch(() => undefined);
     return acting;
@@ -814,11 +862,14 @@ class LiveView {
   #ended = false;
   #buffer = "";
   #inbox = Promise.resolve();
+  #control;
+  #controlTimers = [];
 
   constructor(session, socket, frame) {
     this.#session = session;
     this.#socket = socket;
     this.#frame = { maxWidth: frame.maxWidth, maxHeight: frame.maxHeight, quality: frame.quality };
+    this.#control = { limitMs: frame.controlLimitMs, warnMs: frame.controlWarnMs };
     socket.on("data", (chunk) => this.feed(chunk));
     socket.on("close", () => this.end("closed"));
   }
@@ -850,9 +901,45 @@ class LiveView {
     this.#attach(page).catch(() => this.end("page_lost"));
   }
 
+  yieldControl(reason) {
+    this.#clearControlTimers();
+    if (this.#mode === "view") return;
+    this.#mode = "view";
+    this.#send({ type: "control", mode: "view", reason });
+  }
+
+  #clearControlTimers() {
+    for (const timer of this.#controlTimers) clearTimeout(timer);
+    this.#controlTimers = [];
+  }
+
+  #startControlTimers() {
+    this.#clearControlTimers();
+    const { limitMs, warnMs } = this.#control;
+    if (warnMs > 0)
+      this.#controlTimers.push(
+        setTimeout(
+          () =>
+            this.#send({
+              type: "notice",
+              reason: "control_ending",
+              secondsLeft: Math.round(warnMs / 1000),
+            }),
+          limitMs - warnMs,
+        ),
+      );
+    this.#controlTimers.push(
+      setTimeout(() => {
+        this.#session.giveBack(this);
+        this.yieldControl("time_limit");
+      }, limitMs),
+    );
+  }
+
   end(reason) {
     if (this.#ended) return;
     this.#ended = true;
+    this.#clearControlTimers();
     this.#session.unwatch(this);
     const cdp = this.#cdp;
     this.#cdp = null;
@@ -930,10 +1017,21 @@ class LiveView {
       return;
     }
     if (message.type === "control") {
-      if (message.mode === "takeover") await this.#session.takeOver();
-      else this.#session.giveBack();
+      if (message.mode === "takeover") {
+        await this.#session.takeOver(this);
+        this.#startControlTimers();
+      } else {
+        this.#clearControlTimers();
+        this.#session.giveBack(this);
+      }
       this.#mode = message.mode;
-      this.#send({ type: "control", mode: this.#mode });
+      this.#send({
+        type: "control",
+        mode: this.#mode,
+        ...(message.mode === "takeover"
+          ? { secondsLeft: Math.round(this.#control.limitMs / 1000) }
+          : {}),
+      });
       return;
     }
     if (this.#mode !== "takeover") {
@@ -1008,6 +1106,8 @@ class BrowserSessions {
     if ((request.profile ?? "owner") === "owner") return this.#owner.run(request, proxy);
     let entry = this.#public.get(request.session);
     if (!entry && request.action === "status") return { ok: true };
+    if (!entry && request.action === "hand_back")
+      return { ok: true, inControl: false, operatedSeconds: 0 };
     if (!entry) {
       entry = {
         session: new BrowserSession(path.join(this.#files.publicRoot, request.session), true),

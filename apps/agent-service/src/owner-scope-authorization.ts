@@ -11,8 +11,10 @@ import {
   type ActionLedgerEntry,
   type ActionLedgerStorePort,
   ActionPolicyService,
+  APPROVAL_HAND_OVER_TARGET,
   type ApprovalAskedBecause,
   type ApprovalDisplayInput,
+  type ApprovalHandOver,
   type ApprovalRequest,
   type AuditLedgerPort,
   type AuthorityFence,
@@ -65,6 +67,7 @@ export interface OwnerScopeDecisionContext {
   readonly parameterFingerprint: string;
   readonly externalSources: readonly string[];
   readonly display?: () => Promise<ApprovalDisplayInput>;
+  readonly handOver?: boolean;
 }
 
 export interface OwnerScopeCoveredStep {
@@ -79,6 +82,22 @@ export interface OwnerScopeIntentExtras {
   readonly step?: string;
   readonly covers?: readonly OwnerScopeCoveredStep[];
   readonly coveredBy?: string;
+  readonly handOver?: OwnerScopeHandOver;
+}
+
+export interface OwnerScopeHandOver {
+  readonly browser: ApprovalHandOver["browser"];
+  readonly waitMs: number;
+}
+
+function handOverDisplay(
+  build: (() => Promise<ApprovalDisplayInput>) | undefined,
+  handOver: OwnerScopeHandOver,
+): () => Promise<ApprovalDisplayInput> {
+  return async () => ({
+    ...((await build?.()) ?? { displayTitle: null, bodyPreview: null, origin: null }),
+    handOver: { browser: handOver.browser },
+  });
 }
 
 function intentIdFor(invocation: RuntimeToolInvocation, step: string | undefined): string {
@@ -267,7 +286,12 @@ export class OwnerScopeAuthorization {
     )
       return denied("run_source_unavailable");
     const now = clock.now();
-    const expiresAt = new Date(Date.parse(now) + this.#options.intentLifetimeMs).toISOString();
+    const handOver = extras.handOver;
+    if (handOver && (!Number.isSafeInteger(handOver.waitMs) || handOver.waitMs < 1))
+      return denied("hand_over_wait_invalid");
+    const expiresAt = new Date(
+      Date.parse(now) + (handOver?.waitMs ?? this.#options.intentLifetimeMs),
+    ).toISOString();
     const inputDigest = digest(invocation.arguments);
     const id = intentIdFor(invocation, extras.step);
     const externalSources = await this.#externalSources(invocation, source);
@@ -295,6 +319,7 @@ export class OwnerScopeAuthorization {
           { type: "tool", ref: row.tool },
           { type: "input-digest", ref: inputDigest },
           ...(extras.targets ?? []),
+          ...(handOver ? [{ type: APPROVAL_HAND_OVER_TARGET, ref: handOver.browser }] : []),
         ],
         dataClassification: invocation.dataClassification,
         sideEffect: row.sideEffect,
@@ -322,6 +347,7 @@ export class OwnerScopeAuthorization {
     };
     let proposed = build(factCodes);
     if (
+      !handOver &&
       this.#options.ownerIntent &&
       (await this.#options.ownerIntent.confirm({
         intent: proposed,
@@ -351,7 +377,8 @@ export class OwnerScopeAuthorization {
       tool: row.tool,
       parameterFingerprint: parameterFingerprint(invocation.arguments),
       externalSources,
-      ...(extras.display ? { display: extras.display } : {}),
+      ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
+      ...(!handOver && extras.display ? { display: extras.display } : {}),
     });
     if (extras.covers !== undefined) {
       if (permission.decision === "ALLOW")
@@ -613,6 +640,7 @@ export class OwnerScopeAuthorization {
     const { clock } = this.#options;
     const id = intent.id;
     signal?.throwIfAborted();
+    if (context?.handOver) return this.#askOwner(intent, context, signal);
     const rule = decideActionRules(
       this.#judge,
       actionGateFacts(intent, sourceType),
@@ -703,6 +731,28 @@ export class OwnerScopeAuthorization {
               ? { basis: "approved", ref: permission.basis.ref }
               : { basis: "policy", ref: permission.basis.ref };
     return { permission, basis };
+  }
+
+  async #askOwner(
+    intent: GovernedActionIntent,
+    context: OwnerScopeDecisionContext,
+    signal?: AbortSignal,
+  ): Promise<{ readonly permission: PermissionDecision; readonly basis: DecisionBasis | null }> {
+    const permission = await this.#policy.evaluate(intent, {
+      uiAvailable: true,
+      approvalExpiresAt: intent.expiresAt,
+      ...(context.display ? { display: context.display } : {}),
+      ...(signal ? { signal } : {}),
+    });
+    if (permission.decision !== "ALLOW") return { permission, basis: null };
+    await this.#policy.commitDispatch(permission, intent.id);
+    return {
+      permission,
+      basis:
+        permission.basis.type === "grant"
+          ? { basis: "approved", ref: permission.basis.ref }
+          : { basis: "policy", ref: permission.basis.ref },
+    };
   }
 
   async #standingAuthorization(

@@ -2064,6 +2064,10 @@ export async function createProductionHttpComposition(
               agentId,
               threads: execution,
               computers: new UserComputerClient(configuration.runPolicy.userComputers.socketPath),
+              control: {
+                limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
+                warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
+              },
             }),
           }
         : {}),

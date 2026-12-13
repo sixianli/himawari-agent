@@ -22,14 +22,19 @@ import {
   TOOL_BROWSER_KEY,
   TOOL_BROWSER_PROFILE,
   TOOL_BROWSER_PURPOSE,
+  TOOL_BROWSER_REASON,
   TOOL_BROWSER_REF,
   TOOL_BROWSER_SUBMIT,
   TOOL_BROWSER_TEXT,
   TOOL_BROWSER_URL,
+  TOOL_RESULT_BROWSER_HAND_OVER_DECLINED,
+  TOOL_RESULT_BROWSER_HAND_OVER_NOT_TAKEN,
+  TOOL_RESULT_BROWSER_HANDED_BACK,
   TOOL_RESULT_BROWSER_NO_PAGE,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
+  TOOL_RESULT_BROWSER_USER_IN_CONTROL,
   TOOL_RESULT_BROWSER_VAULT_DECLINED,
   TOOL_RESULT_BROWSER_VAULT_REFUSED,
 } from "@himawari-agent/prompt-catalog";
@@ -52,6 +57,7 @@ const MODEL_ACTIONS = [
   "screenshot",
   "sign_in",
   "ask_code",
+  "hand_over",
 ] as const;
 type ModelAction = (typeof MODEL_ACTIONS)[number];
 const OFFLINE_ACTIONS: readonly ModelAction[] = ["read", "screenshot"];
@@ -68,7 +74,9 @@ const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freez
   screenshot: ["action", "browser"],
   sign_in: ["action", "browser", "item", "fields", "submit", "purpose"],
   ask_code: ["action", "browser", "ref", "submit", "purpose"],
+  hand_over: ["action", "browser", "reason"],
 });
+const HAND_OVER_REASON_CHARACTERS = 300;
 const VAULT_ACTIONS: readonly ModelAction[] = ["sign_in", "ask_code"];
 const VAULT_FIELD_NAMES = ["username", "password", "code"] as const;
 type VaultFieldName = (typeof VAULT_FIELD_NAMES)[number];
@@ -102,11 +110,26 @@ export interface BrowserComputer {
   exec(input: BrowserComputerExecInput): Promise<BrowserComputerExecResult>;
 }
 
+export type BrowserHandOverOutcome = "taken" | "declined" | "not_taken";
+
+export function browserHandOverOutcome(
+  refusal: string | undefined,
+): BrowserHandOverOutcome | undefined {
+  if (refusal === undefined) return "taken";
+  if (refusal === "approval_denied") return "declined";
+  if (refusal === "approval_expired" || refusal === "intent_expired") return "not_taken";
+  return undefined;
+}
+
 export interface BrowserToolHooks {
   readonly authorizeSites: (
     sites: readonly string[],
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<void>;
+  readonly handOver: (
+    handOver: { readonly browser: BrowserProfile; readonly waitMs: number },
+    display: () => Promise<ApprovalDisplayInput>,
+  ) => Promise<BrowserHandOverOutcome>;
   readonly markExternalContent: () => Promise<void>;
 }
 
@@ -128,6 +151,7 @@ export interface ProductionBrowserToolsOptions {
   readonly maxTextChars: number;
   readonly responseReserveMs: number;
   readonly stepImageQuality: number;
+  readonly handOverWaitMs: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
@@ -191,6 +215,7 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
             description: TOOL_BROWSER_FIELDS.text,
           },
           purpose: { type: "string", description: TOOL_BROWSER_PURPOSE.text },
+          reason: { type: "string", description: TOOL_BROWSER_REASON.text },
         },
         required: ["action"],
         additionalProperties: false,
@@ -245,7 +270,14 @@ const BODIES: Readonly<Record<ModelAction, Readonly<Record<BrowserLocale, string
     screenshot: { "zh-CN": "截图", en: "Screenshot", ja: "スクリーンショット" },
     sign_in: { "zh-CN": "用保险箱登录", en: "Sign in from the vault", ja: "金庫でログイン" },
     ask_code: { "zh-CN": "填验证码", en: "Enter a code", ja: "コードを入力" },
+    hand_over: { "zh-CN": "请你接手", en: "Take over", ja: "代わって操作" },
   });
+
+const HAND_OVER_TITLES: Readonly<Record<BrowserLocale, string>> = Object.freeze({
+  "zh-CN": "需要你来一下",
+  en: "Himawari needs you for a moment",
+  ja: "少し代わってほしい",
+});
 
 interface ProgramResponse {
   readonly ok: boolean;
@@ -258,6 +290,8 @@ interface ProgramResponse {
   readonly origin?: string;
   readonly pageVersion?: string;
   readonly filled?: readonly string[];
+  readonly inControl?: boolean;
+  readonly operatedSeconds?: number;
   readonly error?: { readonly code: string; readonly detail?: string };
 }
 
@@ -329,6 +363,7 @@ export function deviceBrowserLive(input: {
     threadVisible(input: { ownerId: string; agentId: string; threadId: string }): Promise<boolean>;
   };
   readonly computers: Pick<UserComputerClient, "live">;
+  readonly control: { readonly limitMs: number; readonly warnMs: number };
 }) {
   return async (request: {
     readonly authentication: { readonly ownerId: string };
@@ -354,6 +389,8 @@ export function deviceBrowserLive(input: {
       maxWidth: request.maxWidth,
       maxHeight: request.maxHeight,
       quality: request.quality,
+      controlLimitMs: input.control.limitMs,
+      controlWarnMs: input.control.warnMs,
     });
   };
 }
@@ -377,7 +414,9 @@ export class ProductionBrowserTools {
       options.responseReserveMs < 0 ||
       !Number.isSafeInteger(options.stepImageQuality) ||
       options.stepImageQuality < 1 ||
-      options.stepImageQuality > 100
+      options.stepImageQuality > 100 ||
+      !Number.isSafeInteger(options.handOverWaitMs) ||
+      options.handOverWaitMs < 1
     )
       throw new Error("BROWSER_TOOL_LIMITS_INVALID");
     this.#options = options;
@@ -414,6 +453,7 @@ export class ProductionBrowserTools {
       const current = this.#sites.get(siteKey) ?? (await this.#currentSite(target, deadline));
       sites = current ? [current] : [];
     }
+    if (action === "hand_over") return this.#handOver(invocation, target, sites, hooks);
     const readOnly = target.profile === "public" && PUBLIC_READ_ACTIONS.includes(action);
     const linkOnly = target.profile === "public" && action === "click";
     if (sites.length > 0 && !readOnly && !linkOnly)
@@ -477,6 +517,58 @@ export class ProductionBrowserTools {
       value,
       images: [{ mimeType: response.screenshot.mimeType, data: response.screenshot.data }],
       ...shown,
+    };
+  }
+
+  async #handOver(
+    invocation: RuntimeToolInvocation,
+    target: BrowserTarget,
+    sites: readonly string[],
+    hooks: BrowserToolHooks,
+  ): Promise<BrowserToolResult> {
+    const reason = invocation.arguments["reason"];
+    if (
+      typeof reason !== "string" ||
+      reason.trim().length === 0 ||
+      reason.length > HAND_OVER_REASON_CHARACTERS
+    )
+      throw invalid("reason");
+    if (sites.length === 0)
+      throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
+    const outcome = await hooks.handOver(
+      { browser: target.profile, waitMs: this.#options.handOverWaitMs },
+      async () => {
+        const locale = (await this.#options.readLocale?.()) ?? "zh-CN";
+        return { displayTitle: HAND_OVER_TITLES[locale], bodyPreview: reason.trim(), origin: null };
+      },
+    );
+    if (outcome === "declined")
+      return { value: { outcome, note: TOOL_RESULT_BROWSER_HAND_OVER_DECLINED.text } };
+    if (outcome === "not_taken")
+      return { value: { outcome, note: TOOL_RESULT_BROWSER_HAND_OVER_NOT_TAKEN.text } };
+    const deadline = invocation.executionDeadlineAt as string;
+    const response = await this.#exec(
+      { action: "hand_back", ...targetFields(target), ...this.#limits(deadline) },
+      [],
+      deadline,
+    );
+    if (response.inControl)
+      throw new BrowserToolError(
+        "BROWSER_USER_IN_CONTROL",
+        TOOL_RESULT_BROWSER_USER_IN_CONTROL.text,
+      );
+    if (response.page)
+      this.#sites.set(
+        `${target.profile}:${target.session ?? ""}`,
+        siteOf(response.page.url)?.host ?? null,
+      );
+    return {
+      value: {
+        outcome: "handed_back",
+        operatedSeconds: response.operatedSeconds ?? 0,
+        page: response.page,
+        note: TOOL_RESULT_BROWSER_HANDED_BACK.text,
+      },
     };
   }
 
@@ -790,6 +882,8 @@ export class ProductionBrowserTools {
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail);
     if (code === "BROWSER_NO_PAGE")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_NO_PAGE.text);
+    if (code === "BROWSER_USER_IN_CONTROL")
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_USER_IN_CONTROL.text);
     throw new BrowserToolError(code, TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail);
   }
 }
@@ -808,6 +902,7 @@ export function createConfiguredBrowserTools(
     maxTextChars: browser.maxTextChars,
     responseReserveMs: browser.responseReserveMs,
     stepImageQuality: browser.stepImageQuality,
+    handOverWaitMs: browser.handOver.waitSeconds * 1000,
     ...options,
   });
 }

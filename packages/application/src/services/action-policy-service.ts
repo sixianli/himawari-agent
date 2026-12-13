@@ -586,6 +586,7 @@ export class ActionPolicyService {
       bodyPreview: input.bodyPreview,
       origin: input.origin,
       askedBecause: Object.freeze(askedBecause ?? { kind: "no_rule_allows" as const }),
+      ...(input.handOver ? { handOver: Object.freeze({ browser: input.handOver.browser }) } : {}),
     });
   }
 

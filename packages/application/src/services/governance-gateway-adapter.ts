@@ -1,3 +1,10 @@
+import type { AgentId, OwnerId } from "@himawari-agent/domain";
+import {
+  type GatewayV2Command,
+  type GatewayV2Query,
+  type GatewayV2Snapshot,
+  gatewayV2MessageSchema,
+} from "@himawari-agent/gateway-contracts";
 import type {
   ApprovalDisplayOrigin,
   ApprovalRequest,
@@ -20,21 +27,14 @@ import type {
   GatewayV2ReadModelPort,
   GatewayV2StreamItem,
 } from "../ports/gateway.js";
-import type { RecentAuthenticationGuardPort } from "../ports/recent-authentication.js";
 import type {
   GovernanceDependencyReadPort,
   GovernanceMutationReceipt,
   GovernanceMutationReceiptStorePort,
 } from "../ports/governance.js";
 import type { AuditLedgerPort } from "../ports/observability.js";
+import type { RecentAuthenticationGuardPort } from "../ports/recent-authentication.js";
 import type { ClockPort } from "../ports/system.js";
-import type { AgentId, OwnerId } from "@himawari-agent/domain";
-import {
-  gatewayV2MessageSchema,
-  type GatewayV2Command,
-  type GatewayV2Query,
-  type GatewayV2Snapshot,
-} from "@himawari-agent/gateway-contracts";
 import { approvalBodyPreview } from "./approval-display.js";
 import type { ApprovalService } from "./approval-service.js";
 import type { CapabilityLifecycleService } from "./capability-lifecycle-service.js";
@@ -414,6 +414,9 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     task: origin.task ?? null,
                     subthread: origin.subthread ?? null,
                   }
+                : null,
+              handOver: approval.display.handOver
+                ? { browser: approval.display.handOver.browser }
                 : null,
             }
           : null,

@@ -891,6 +891,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
 ] satisfies ToolActionRow[]);
 
+export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
+  return {
+    ...row,
+    reversible: true,
+    sideEffect: "none",
+    undo: "none",
+    detail: detail(
+      {
+        zh: "请你接手浏览器",
+        en: "Ask you to take over the browser",
+        ja: "ブラウザの操作を代わってもらう",
+      },
+      "reason",
+    ),
+  };
+}
+
 export function productionToolActionRegistry(
   extra: readonly ToolActionRow[] = [],
 ): ToolActionRegistry {

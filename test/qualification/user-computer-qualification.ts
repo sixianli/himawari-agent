@@ -438,6 +438,8 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
       maxWidth: 640,
       maxHeight: 480,
       quality: 50,
+      controlLimitMs: 600_000,
+      controlWarnMs: 0,
     });
     const messages: Record<string, unknown>[] = [];
     channel.onMessage((message) => messages.push({ ...message }));
@@ -773,6 +775,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         authorizeSites: async (sites) => {
           authorized.push([...sites]);
         },
+        handOver: async () => "taken",
         markExternalContent: async () => {},
       },
     );
@@ -807,6 +810,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       maxTextChars: 20_000,
       responseReserveMs: 5_000,
       stepImageQuality: 50,
+      handOverWaitMs: 60_000,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),
     });
@@ -863,6 +867,8 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       maxWidth: 640,
       maxHeight: 480,
       quality: 50,
+      controlLimitMs: 600_000,
+      controlWarnMs: 0,
     });
     const inbox: Record<string, unknown>[] = [];
     let closed = false;

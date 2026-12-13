@@ -1444,7 +1444,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
   const input = record(value, field);
   rejectUnknown(
     input,
-    ["maxOutputBytes", "maxTextChars", "responseReserveMs", "stepImageQuality"],
+    ["maxOutputBytes", "maxTextChars", "responseReserveMs", "stepImageQuality", "handOver"],
     field,
   );
   return Object.freeze({
@@ -1452,6 +1452,21 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
     maxTextChars: integer(input["maxTextChars"], `${field}.maxTextChars`, 100, 1_000_000),
     responseReserveMs: integer(input["responseReserveMs"], `${field}.responseReserveMs`, 0, 60_000),
     stepImageQuality: integer(input["stepImageQuality"], `${field}.stepImageQuality`, 1, 100),
+    handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
+  });
+}
+
+function parseBrowserHandOver(
+  value: unknown,
+  field: string,
+): NonNullable<RunPolicyConfiguration["browser"]>["handOver"] {
+  const input = record(value, field);
+  rejectUnknown(input, ["waitSeconds", "controlSeconds", "warnSeconds"], field);
+  const controlSeconds = integer(input["controlSeconds"], `${field}.controlSeconds`, 1, 3600);
+  return Object.freeze({
+    waitSeconds: integer(input["waitSeconds"], `${field}.waitSeconds`, 1, 86_400),
+    controlSeconds,
+    warnSeconds: integer(input["warnSeconds"], `${field}.warnSeconds`, 0, controlSeconds - 1),
   });
 }
 

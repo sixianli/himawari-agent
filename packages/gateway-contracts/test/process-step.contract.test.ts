@@ -14,6 +14,15 @@ describe("[ICON-3] step text when the model gave none", () => {
     ["open_subthread", "zh-CN", {}, "派出子任务"],
     ["web_fetch", "zh-CN", { url: "https://www.nhk.or.jp/news/x" }, "打开 nhk.or.jp"],
     ["web_fetch", "zh-CN", { url: "not a url" }, "打开网页"],
+    [
+      "browser",
+      "zh-CN",
+      { action: "open", url: "https://www.bilibili.com/" },
+      "用浏览器打开 bilibili.com",
+    ],
+    ["browser", "zh-CN", { action: "hand_over", reason: "要拖滑块验证" }, "请你接手：要拖滑块验证"],
+    ["browser", "en", { action: "hand_over" }, "Asking you to take over"],
+    ["browser", "zh-CN", { action: "constructor" }, "用浏览器"],
   ])("names %s in %s", (tool, locale, input, text) => {
     expect(processStep(tool, locale, input)?.text).toBe(text);
   });
