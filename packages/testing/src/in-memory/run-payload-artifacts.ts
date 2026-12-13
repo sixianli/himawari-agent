@@ -1,4 +1,8 @@
 import type {
+  ConversationAppendInput,
+  ConversationHead,
+  ConversationList,
+  ConversationListItem,
   PayloadStorePort,
   RunPayloadArtifact,
   RunPayloadArtifactCommitInput,
@@ -7,7 +11,7 @@ import type {
   RunPayloadArtifactPort,
 } from "@himawari-agent/application";
 import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
-import type { AgentId, OwnerId } from "@himawari-agent/domain";
+import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 import { type FailureScheduler, NO_FAILURES } from "../deterministic.js";
 import { frozenCopy } from "./helpers.js";
 
@@ -17,6 +21,15 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
   private readonly payloads: PayloadStorePort;
   private readonly failures: FailureScheduler;
   private readonly records = new Map<string, RunPayloadArtifact>();
+  private readonly segments = new Map<
+    string,
+    {
+      readonly runId: RunId;
+      readonly parent?: { readonly segmentId: string; readonly length: number };
+      readonly items: ConversationAppendInput["items"][number][];
+    }
+  >();
+  private readonly heads = new Map<string, { baseRunId?: RunId; covered: Set<RunId> }>();
 
   constructor(
     ownerId: OwnerId,
@@ -86,6 +99,120 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
     });
     this.records.set(identity, artifact);
     return { ref: artifact.payloadRef, replayed: false, artifact };
+  }
+
+  async appendConversation(input: ConversationAppendInput): Promise<ConversationHead> {
+    this.failures.checkpoint("runPayloadArtifact.appendConversation");
+    let segment = this.segments.get(input.segmentId);
+    if (segment && segment.runId !== input.runId)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.CONFLICT,
+        "Conversation segment belongs to another Run",
+      );
+    if (!segment) {
+      if (input.parent && !this.segments.has(input.parent.segmentId))
+        throw new ApplicationPortError(
+          PORT_ERROR_CODES.INVALID_OPERATION,
+          "Conversation parent segment is missing",
+        );
+      segment = {
+        runId: input.runId,
+        ...(input.parent ? { parent: input.parent } : {}),
+        items: [],
+      };
+      this.segments.set(input.segmentId, segment);
+    }
+    let last = segment.items.at(-1)?.position ?? segment.parent?.length ?? 0;
+    for (const item of input.items) {
+      if (item.position !== last + 1)
+        throw new ApplicationPortError(
+          PORT_ERROR_CODES.INVALID_OPERATION,
+          "Conversation items must follow the last position",
+        );
+      if (
+        !this.records.has(
+          this.key({
+            runId: item.messageRunId,
+            purpose: "runtime_history",
+            operationKey: item.operationKey,
+          }),
+        )
+      )
+        throw new ApplicationPortError(
+          PORT_ERROR_CODES.INVALID_OPERATION,
+          "Conversation item names a missing message",
+        );
+      segment.items.push({ ...item });
+      last = item.position;
+    }
+    if (input.length !== last)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "Conversation length does not match its items",
+      );
+    const head = this.heads.get(input.runId) ?? {
+      ...(input.baseRunId ? { baseRunId: input.baseRunId } : {}),
+      covered: new Set<RunId>(),
+    };
+    for (const covered of input.coveredRunIds) head.covered.add(covered);
+    this.heads.set(input.runId, head);
+    return Object.freeze({
+      runId: input.runId,
+      segmentId: input.segmentId,
+      length: input.length,
+      dataClassification: input.dataClassification,
+    });
+  }
+
+  async readConversation(head: ConversationHead): Promise<ConversationList> {
+    const items: ConversationListItem[] = [];
+    let segmentId: string | undefined = head.segmentId;
+    let upto = head.length;
+    while (segmentId) {
+      const segment = this.segments.get(segmentId);
+      if (!segment) break;
+      const floor = segment.parent?.length ?? 0;
+      for (const item of segment.items) {
+        if (item.position <= floor || item.position > upto) continue;
+        const artifact = this.records.get(
+          this.key({
+            runId: item.messageRunId,
+            purpose: "runtime_history",
+            operationKey: item.operationKey,
+          }),
+        );
+        if (!artifact) continue;
+        items.push(
+          Object.freeze({
+            ...item,
+            payloadRef: artifact.payloadRef,
+            dataClassification: artifact.dataClassification,
+          }),
+        );
+      }
+      upto = floor;
+      segmentId = segment.parent?.segmentId;
+    }
+    items.sort((left, right) => left.position - right.position);
+    if (items.length !== head.length || items.some((item, index) => item.position !== index + 1))
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "Conversation record is incomplete",
+      );
+    const covered = new Set<RunId>();
+    const seen = new Set<RunId>();
+    let runId: RunId | undefined = head.runId;
+    while (runId && !seen.has(runId)) {
+      seen.add(runId);
+      const entry = this.heads.get(runId);
+      if (!entry) break;
+      for (const id of entry.covered) covered.add(id);
+      runId = entry.baseRunId;
+    }
+    return Object.freeze({
+      items: Object.freeze(items),
+      coveredRunIds: Object.freeze([...covered].sort()),
+    });
   }
 
   private key(input: RunPayloadArtifactLookupInput): string {

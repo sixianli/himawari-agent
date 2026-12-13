@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   type PayloadRecord,
   RuntimeContinuationService,
+  RuntimeHistoryService,
   type RuntimeRequest,
   SessionTraceRecorder,
 } from "@himawari-agent/application";
@@ -744,6 +745,87 @@ describe.each(["worker", "direct"] as const)(
         old.close();
         current.close();
         await f.repository.close();
+      }
+    });
+
+    it("keeps the conversation as one append-only record across turns and after compaction", async () => {
+      const f = await fixture();
+      try {
+        const dependencies = {
+          ownerId: OWNER_ID,
+          agentId: AGENT_ID,
+          clock: { now: () => NOW },
+          ids: createReferenceAdapterSet().ids,
+          artifacts: f.repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, AUTHORITY),
+          payloads: f.repository.payloadStore(OWNER_ID, AGENT_ID),
+          protector: protector(),
+        };
+        const history = new RuntimeHistoryService(dependencies);
+        const first = [
+          { role: "user", content: "东京明天天气？", timestamp: 1 },
+          { role: "assistant", content: [{ type: "text", text: "晴。" }], timestamp: 2 },
+        ];
+        let head = await history.save({
+          runId: RUN_ID,
+          dataClassification: "private",
+          messages: first.slice(0, 1),
+        });
+        head = await history.save({
+          runId: RUN_ID,
+          dataClassification: "private",
+          messages: first,
+        });
+        const restarted = new RuntimeHistoryService(dependencies);
+        const loaded = await restarted.load(head, "private");
+        expect(loaded.messages).toEqual(first);
+        const second = [...first, { role: "user", content: "后天呢？", timestamp: 3 }];
+        const next = await restarted.save({
+          runId: SECOND_RUN_ID,
+          dataClassification: "private",
+          messages: second,
+          coveredRunIds: loaded.coveredRunIds,
+          ...(loaded.reference ? { base: loaded.reference } : {}),
+        });
+        const compacted = [
+          { role: "compactionSummary", summary: "问了东京天气。", timestamp: 4 },
+          second[2],
+        ];
+        const after = await restarted.save({
+          runId: SECOND_RUN_ID,
+          dataClassification: "private",
+          messages: compacted,
+        });
+        const reader = new RuntimeHistoryService(dependencies);
+        expect((await reader.load(next, "private")).messages).toEqual(second);
+        expect((await reader.load(after, "private")).messages).toEqual(compacted);
+        expect([...(await reader.load(next, "private")).coveredRunIds].sort()).toEqual(
+          [RUN_ID, SECOND_RUN_ID].sort(),
+        );
+        await f.repository.close();
+        const database = openQualifiedDatabase(f.databasePath);
+        try {
+          expect(database.prepare("SELECT count(*) AS n FROM conversation_items").get()).toEqual({
+            n: 2 + 1 + 2,
+          });
+          expect(
+            database
+              .prepare(
+                "SELECT count(*) AS n FROM run_payload_artifacts WHERE operation_key LIKE 'snapshot:%'",
+              )
+              .get(),
+          ).toEqual({ n: 0 });
+          expect(
+            database
+              .prepare(
+                "SELECT count(*) AS n FROM run_payload_artifacts WHERE purpose = 'runtime_history'",
+              )
+              .get(),
+          ).toEqual({ n: 4 });
+        } finally {
+          database.close();
+        }
+      } finally {
+        await f.repository.close().catch(() => undefined);
       }
     });
 

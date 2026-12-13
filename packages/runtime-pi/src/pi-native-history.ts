@@ -26,7 +26,10 @@ function content(value: unknown, allowed: readonly string[], text = false): bool
       ))
   );
 }
-export function nativeHistoryMessages(values: readonly unknown[]): RestorableMessage[] {
+export function nativeHistoryMessages(
+  values: readonly unknown[],
+  options: { readonly keepContextBlocks?: boolean } = {},
+): RestorableMessage[] {
   const native: NativeMessage[] = [];
   for (const item of values) {
     if (
@@ -61,7 +64,12 @@ export function nativeHistoryMessages(values: readonly unknown[]): RestorableMes
         typeof item["summary"] === "string" &&
         typeof item["fromId"] === "string");
     if (!valid) throw new Error("PI_HISTORY_MESSAGE_INVALID");
-    if (role === "custom" && item["customType"] === "himawari.context.block") continue;
+    if (
+      !options.keepContextBlocks &&
+      role === "custom" &&
+      item["customType"] === "himawari.context.block"
+    )
+      continue;
     native.push(structuredClone(item) as unknown as NativeMessage);
   }
   return native.flatMap<RestorableMessage>((message) =>

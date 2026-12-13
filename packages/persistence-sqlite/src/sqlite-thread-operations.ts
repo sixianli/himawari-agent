@@ -2075,7 +2075,26 @@ export class SqliteThreadOperations {
       WHERE artifact.owner_id = ? AND artifact.agent_id = ? AND artifact.run_id = ?
         AND artifact.purpose = 'runtime_history' AND artifact.history_sequence > 0
       ORDER BY artifact.history_sequence DESC LIMIT 1`);
+    const readHead = this.database.prepare(`SELECT head.run_id AS runId,
+      head.segment_id AS segmentId, head.length, head.classification AS dataClassification,
+      runs.status
+      FROM conversation_heads head JOIN runs ON runs.id = head.run_id
+        AND runs.owner_id = head.owner_id AND runs.agent_id = head.agent_id
+      WHERE head.owner_id = ? AND head.agent_id = ? AND head.run_id = ?`);
     for (const candidate of historyRuns) {
+      const head = readHead.get(ownerId, agentId, candidate.runId) as
+        | {
+            runId: RunId;
+            segmentId: string;
+            length: number;
+            dataClassification: "public" | "private" | "sensitive" | "restricted";
+            status: ProductContextRunState["status"];
+          }
+        | undefined;
+      if (head) {
+        const { status, ...reference } = head;
+        return { reference, runState: { runId: head.runId, status } };
+      }
       const saved = readNative.get(ownerId, agentId, candidate.runId) as
         | (NonNullable<ThreadContextSnapshot["runtimeHistory"]>["reference"] & {
             status: ProductContextRunState["status"];

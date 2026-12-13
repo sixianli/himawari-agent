@@ -268,6 +268,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
     const snapshot = await setup.repository
       .threadRepository()
       .readContextSnapshot(query(setup.threadId, second.message.runId));
+    expect(latest).toMatchObject({ runId: first.message.runId, segmentId: expect.any(String) });
+    expect(latest).not.toHaveProperty("payloadRef");
     expect(snapshot?.runtimeHistory?.reference).toEqual(latest);
     expect((await history.load(older, "private")).messages).toHaveLength(1);
     expect(JSON.stringify(await history.load(latest, "private"))).not.toContain("FUTURE");

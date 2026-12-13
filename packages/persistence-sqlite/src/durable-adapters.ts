@@ -364,6 +364,35 @@ export class SqliteDurableAdapters {
           },
           now: now(),
         }),
+      appendConversation: (input) =>
+        this.context.write("runPayloadArtifact.appendConversation", {
+          ownerId,
+          agentId,
+          purpose: "runtime_history",
+          operationKey: "conversation",
+          ...input,
+          authority: {
+            product: authority.product,
+            leaseId: authority.lease.leaseId,
+            leaseFencingToken: authority.lease.fencingToken,
+          },
+          now: now(),
+        }),
+      readConversation: (head) =>
+        this.context.read("runPayloadArtifact.readConversation", {
+          ownerId,
+          agentId,
+          runId: head.runId,
+          purpose: "runtime_history",
+          operationKey: "conversation",
+          head,
+          authority: {
+            product: authority.product,
+            leaseId: authority.lease.leaseId,
+            leaseFencingToken: authority.lease.fencingToken,
+          },
+          now: now(),
+        }),
     });
   }
 
