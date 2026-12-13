@@ -1,6 +1,7 @@
 #if os(iOS)
 import HimawariCore
 import HimawariDesign
+import os
 import SwiftUI
 import UIKit
 
@@ -77,7 +78,14 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var actions: ChatRowActions?
     private var environment = EnvironmentValues()
     private var timeReveal: TimeReveal?
-    private var pinned = true
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "transcript")
+    private var pinned = true {
+        didSet {
+            guard pinned != oldValue, let view else { return }
+            let gap = Int(latestOffset(in: view) - view.contentOffset.y)
+            Self.logger.info("pinned=\(self.pinned) gap=\(gap) touched=\(self.userTouched) tracking=\(view.isTracking) decelerating=\(view.isDecelerating) settling=\(self.settling) rows=\(self.order.count)")
+        }
+    }
     private var landed = false
     private var userHasScrolled = false
     private var lastJump: TranscriptJump?
@@ -90,7 +98,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var sizeWatch: NSKeyValueObservation?
     private var nearTopHeight: CGFloat?
     private var userTouched = false
-    private var settling = false
+    private var settling = false {
+        didSet {
+            guard settling != oldValue, let view else { return }
+            Self.logger.info("settling=\(self.settling) gap=\(Int(self.latestOffset(in: view) - view.contentOffset.y)) pinned=\(self.pinned)")
+        }
+    }
     private var topScrollScheduled = false
     private var threadId: String?
     private var look: Look?
