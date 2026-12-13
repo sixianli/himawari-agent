@@ -25,8 +25,7 @@ import type {
 import { capabilityLifecycleHasActiveAuthority } from "../ports/capabilities.js";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
-
-const CLASSIFICATION_RANK = Object.freeze({ public: 0, private: 1, sensitive: 2, restricted: 3 });
+import { classificationRank } from "./model-visibility.js";
 
 export type ExecutionWorkerEvent =
   | WorkProgressEvent
@@ -200,8 +199,8 @@ export class ExecutionWorkerService {
         handle.ownerId !== input.scope.ownerId ||
         handle.agentId !== input.scope.agentId ||
         handle.runId !== input.scope.runId ||
-        CLASSIFICATION_RANK[input.dataClassification] >
-          CLASSIFICATION_RANK[handle.maxDataClassification] ||
+        classificationRank(input.dataClassification) >
+          classificationRank(handle.maxDataClassification) ||
         governed.handleVersion !== "capability-handle.v2" ||
         governed.authorityFence !== input.authorityFence ||
         governed.workerEndedAt !== null ||
@@ -315,8 +314,8 @@ export class ExecutionWorkerService {
       request.payload.secretRefs.every((secret) =>
         handle.secretRefs.some((allowed) => sameSecret(allowed, secret)),
       ) &&
-      CLASSIFICATION_RANK[request.dataClassification] <=
-        CLASSIFICATION_RANK[handle.maxDataClassification];
+      classificationRank(request.dataClassification) <=
+        classificationRank(handle.maxDataClassification);
     if (!valid) {
       throw new ApplicationPortError(
         PORT_ERROR_CODES.NOT_AUTHORITATIVE,

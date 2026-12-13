@@ -16,7 +16,6 @@ import {
   PORT_ERROR_CODES,
   type ProductConfiguration,
   type ProductMemoryStatePort,
-  type SensitiveMemoryTopic,
 } from "@himawari-agent/application";
 import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
@@ -40,7 +39,6 @@ export const EXTERNAL_PROPOSAL_SUBJECT_MAXIMUM = 128;
 export const EXTERNAL_PROPOSAL_KEY_MAXIMUM = 200;
 export const EXTERNAL_PROPOSAL_ID_MAXIMUM = 40;
 
-const CLASSIFICATION_RANK: readonly string[] = ["public", "private", "sensitive", "restricted"];
 export const EXTERNAL_PROPOSAL_REJECTED_TEXT_DAYS = 30;
 export const EXTERNAL_PROPOSAL_CATEGORIES = [
   "identity",
@@ -87,10 +85,6 @@ export { normalizeProposalText, proposalTextDigest };
 
 export function proposalHasMachineSecret(text: string): boolean {
   return scanMachineSecrets(text).length > 0;
-}
-
-function sensitiveTopicFor(category: ExternalProposalCategory): SensitiveMemoryTopic {
-  return category === "health" || category === "finance" ? category : "other";
 }
 
 export function externalProposalBatchId(idempotencyKey: string): string {
@@ -296,15 +290,7 @@ export class ProductionMcpMemoryWriter {
       const digests = await this.#digests(digestCache);
       const linked = digests.get(proposalTextDigest(text));
       const existing = linked ? await this.#options.state.read(linked as MemoryId) : undefined;
-      const same =
-        linked &&
-        existing?.status === "active" &&
-        CLASSIFICATION_RANK.indexOf(existing.dataClassification) >=
-          CLASSIFICATION_RANK.indexOf(
-            proposal.dataClassification === "sensitive" ? "sensitive" : "private",
-          )
-          ? linked
-          : undefined;
+      const same = linked && existing?.status === "active" ? linked : undefined;
       if (same) {
         await this.#commit(proposal, same, input.direct ? { ...input, batchId: null } : input);
         return same;
@@ -325,8 +311,7 @@ export class ProductionMcpMemoryWriter {
           input.batchId === null ? "" : `:${input.batchId}`
         }`;
         const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
-        const dataClassification =
-          proposal.dataClassification === "sensitive" ? "sensitive" : "private";
+        const dataClassification = "private";
         await this.#storeText(contentRef, text, dataClassification);
         const replacedId = (await this.#options.replaced?.(proposal.id)) ?? null;
         const replaced = replacedId
@@ -357,9 +342,6 @@ export class ProductionMcpMemoryWriter {
                 validTo: null,
                 supersededBy: null,
                 evidenceVerified: false,
-                ...(dataClassification === "sensitive"
-                  ? { sensitiveTopic: sensitiveTopicFor(proposal.category) }
-                  : {}),
               },
             },
           },
@@ -659,11 +641,7 @@ export class ProductionMcpMemoryWriter {
     };
   }
 
-  async #storeText(
-    contentRef: string,
-    text: string,
-    dataClassification: "private" | "sensitive",
-  ): Promise<void> {
+  async #storeText(contentRef: string, text: string, dataClassification: "private"): Promise<void> {
     const existing = await this.#options.payloads.get(contentRef);
     if (existing) {
       if (!sameClassification(existing.dataClassification, dataClassification))
