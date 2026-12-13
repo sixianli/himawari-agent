@@ -229,4 +229,13 @@ describe("browser tool in the owner's own computer", () => {
     expect(text).toContain("只是查资料、读网页文字时先用 web_fetch");
     expect(text).toContain("web_fetch 读不到");
   });
+
+  it("tells the model the browser runs in the user's cloud computer, where sites the user signed in to on the phone or Mac are not signed in (ADR 0330)", () => {
+    const descriptor = browserToolDescriptors().find(({ name }) => name === "browser");
+    const text = descriptor && "description" in descriptor ? descriptor.description : "";
+    expect(text).toContain("不是用户的 iPhone 或 Mac");
+    expect(text).toContain("这里都没有登录");
+    expect(text).not.toContain("用户自己的电脑");
+    expect(JSON.stringify(descriptor)).toContain("owner 是云端电脑里专给用户用的浏览器");
+  });
 });

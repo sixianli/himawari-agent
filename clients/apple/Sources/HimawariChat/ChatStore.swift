@@ -33,13 +33,13 @@ public enum ChatConnection: Sendable, Equatable {
     case online
 }
 
-@MainActor
 public enum StepImage: Sendable, Equatable {
     case shown(Data)
     case gone
     case unreadable
 }
 
+@MainActor
 @Observable
 public final class ChatStore {
     public internal(set) var threads: [ThreadSummary] = []
