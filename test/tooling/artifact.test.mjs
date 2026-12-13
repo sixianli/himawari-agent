@@ -582,7 +582,6 @@ describe("same-artifact verification", () => {
       "packages/domain",
       "packages/execution-contracts",
       "packages/gateway-contracts",
-      "packages/integration-github",
       "packages/memory-engine",
       "packages/persistence-sqlite",
       "packages/platform-node",

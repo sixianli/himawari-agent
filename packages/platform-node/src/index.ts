@@ -53,7 +53,6 @@ export * from "./thread-search-projector.js";
 export * from "./trusted-model-provider.js";
 export * from "./typesafe-jev-transport.js";
 export * from "./vault-crypto.js";
-export * from "./web-host-boundary.js";
 export * from "./web-provider-chain.js";
 export * from "./web-provider-failure.js";
 export * from "./web-push-sender.js";
