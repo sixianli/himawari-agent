@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SKIPPED_PREFIXES = [".agents/reviews/"];
 
 export function findConflictMarkers(text) {
   const found = [];
@@ -26,9 +25,7 @@ export function trackedTextFiles() {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
-  return listed
-    .split("\0")
-    .filter((path) => path !== "" && !SKIPPED_PREFIXES.some((prefix) => path.startsWith(prefix)));
+  return listed.split("\0").filter((path) => path !== "");
 }
 
 export function scan(paths, read = (path) => readFileSync(join(root, path))) {

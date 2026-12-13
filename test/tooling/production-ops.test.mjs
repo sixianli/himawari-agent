@@ -1606,7 +1606,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     }
   });
 
-  it("backs up the config, lets every model, embedding included, see sensitive content, then restarts", () => {
+  it("backs up the config, drops the data classification list every model still carries, then restarts", () => {
     const directory = temporary();
     const config = path.join(directory, "config.json");
     const original = {
@@ -1617,11 +1617,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           role: "primary",
           allowedDataClassifications: ["public", "private"],
         },
-        {
-          ref: "search",
-          role: "primary",
-          allowedDataClassifications: ["public"],
-        },
+        { ref: "search", role: "primary" },
         {
           ref: "local-embedding",
           role: "embedding",
@@ -1630,7 +1626,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       ],
     };
     writeFileSync(config, JSON.stringify(original));
-    const { child } = run("allow-sensitive", directory, {
+    const { child } = run("drop-classifications", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_CONFIG: config,
       HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
@@ -1638,14 +1634,15 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toContain(
-      "OPS_CONFIG_CHANGED allow sensitive for: magpie-primary local-embedding",
+      "OPS_CONFIG_CHANGED dropped data classifications for: magpie-primary local-embedding",
     );
     const written = JSON.parse(readFileSync(config, "utf8"));
-    expect(written.modelDescriptors.map((entry) => entry.allowedDataClassifications)).toEqual([
-      ["public", "private", "sensitive"],
-      ["public"],
-      ["public", "private", "sensitive"],
+    expect(written.modelDescriptors).toEqual([
+      { ref: "magpie-primary", role: "primary" },
+      { ref: "search", role: "primary" },
+      { ref: "local-embedding", role: "embedding" },
     ]);
+    expect(written.ownerId).toBe("owner:one");
     const backup = child.stdout.match(/OPS_CONFIG_BACKUP (\S+)/)?.[1];
     expect(JSON.parse(readFileSync(backup, "utf8"))).toEqual(original);
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
@@ -1653,12 +1650,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).toContain("OPS_RESTARTED");
 
-    const again = run("allow-sensitive", directory, {
+    const again = run("drop-classifications", directory, {
       HIMAWARI_OPS_NODE: process.execPath,
       HIMAWARI_OPS_CONFIG: config,
     }).child;
     expect(again.status).toBe(0);
     expect(again.stdout).toContain("OPS_CONFIG_UNCHANGED");
+    expect(again.stdout).not.toContain("OPS_CONFIG_BACKUP");
     expect(again.stdout).not.toContain("OPS_RESTARTED");
   });
 

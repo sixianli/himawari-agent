@@ -159,3 +159,28 @@ it("dreams after the rest of the memory chain, and not while memory is paused", 
   await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));
   expect(order).toEqual(["episodes", "dream"]);
 });
+
+it("records uploaded files again before the Run ends, so files in messages folded in mid-run are listed", async () => {
+  const recorded: string[] = [];
+  const runtime = createProductionTitledRuntime({
+    runtime: {
+      cancel: vi.fn(async () => undefined),
+      async *run() {
+        yield events[0] as RuntimeEvent;
+        recorded.push("folded");
+        yield events[1] as RuntimeEvent;
+      },
+    },
+    uploads: {
+      start: vi.fn(async () => {
+        recorded.push("recorded");
+      }),
+    },
+    memoryPaused: async () => false,
+  });
+
+  const seen = await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));
+
+  expect(seen).toEqual(["runtime.message", "runtime.completed"]);
+  expect(recorded).toEqual(["recorded", "folded", "recorded"]);
+});

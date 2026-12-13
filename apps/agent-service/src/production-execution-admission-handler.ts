@@ -2,7 +2,11 @@ import type {
   WorkerDelegationAdmissionResult,
   WorkerDelegationAdmissionService,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
+import {
+  classificationRank,
+  isDataClassification,
+  sameClassification,
+} from "@himawari-agent/application/runtime-port";
 import {
   type ExecutionAdmissionPeerBinding,
   type ExecutionAdmissionWorkExecuteRequest,
@@ -78,13 +82,6 @@ export class ProductionExecutionAdmissionHandlerError extends Error {
     this.code = code;
   }
 }
-
-const CLASSIFICATION_RANK: Readonly<Record<DataClassification, number>> = Object.freeze({
-  public: 0,
-  private: 1,
-  sensitive: 2,
-  restricted: 3,
-});
 
 function sameStrings(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
@@ -233,7 +230,7 @@ function validParentBinding(binding: ProductionExecutionAdmissionParentBinding):
     scope.authorityEpoch === authority.authorityEpoch &&
     scope.fencingToken === authority.fencingToken &&
     Object.values(binding.resourceCeiling).every(validPositiveInteger) &&
-    Object.keys(CLASSIFICATION_RANK).includes(binding.dataClassification) &&
+    isDataClassification(binding.dataClassification) &&
     Number.isFinite(Date.parse(binding.deadlineAt)) &&
     binding.capabilityHandleRefs.every((value) => typeof value === "string" && value.length > 0) &&
     binding.delegatedContextRefs.every((value) => typeof value === "string" && value.length > 0)
@@ -502,8 +499,8 @@ export class ProductionExecutionAdmissionHandler implements ExecutionAdmissionTr
       execute.correlationId !== parent.parentCorrelationId ||
       request.causationId !== execute.messageId ||
       execute.dataClassification === undefined ||
-      CLASSIFICATION_RANK[execute.dataClassification] >
-        CLASSIFICATION_RANK[parent.dataClassification] ||
+      classificationRank(execute.dataClassification) >
+        classificationRank(parent.dataClassification) ||
       !ceilingWithin(execute.payload.resourceCeiling, parent.resourceCeiling) ||
       !parent.capabilityHandleRefs.includes(execute.payload.capabilityHandleRef) ||
       !containsAll(parent.delegatedContextRefs, execute.payload.delegatedContextRefs) ||

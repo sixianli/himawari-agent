@@ -2,8 +2,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { REVIEW_NOT_COVERED_EXIT } from "../model-review/exit-codes.mjs";
+import { pathToFileURL } from "node:url";
 
 export const queueLabel = "merge-queue";
 export const failedLabel = "merge-queue-failed";
@@ -36,10 +35,8 @@ export const requiredContexts = [
     decidedBy: "deploy-rehearsal/scope",
   },
 ];
-export const reviewTimeoutMs = 5 * 60_000;
 export const undecidedLimit = 3;
 const workflowFile = "ci.yml";
-const scriptRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const shaPattern = /^[a-f0-9]{40}$/u;
 const botIdentity = {
   GIT_AUTHOR_NAME: "himawari-merge-queue",
@@ -56,7 +53,7 @@ const isSha = (value) => typeof value === "string" && shaPattern.test(value);
 const isPositive = (value) => Number.isSafeInteger(value) && value > 0;
 
 export function emptyState() {
-  return { version: 1, stopped: null, candidate: null, groups: [], undecided: 0, reviewBroken: 0 };
+  return { version: 1, stopped: null, candidate: null, groups: [], undecided: 0 };
 }
 
 export function validateState(value) {
@@ -74,10 +71,6 @@ export function validateState(value) {
     "MQ_STATE_GROUPS",
   );
   assert(Number.isSafeInteger(value.undecided) && value.undecided >= 0, "MQ_STATE_UNDECIDED");
-  assert(
-    Number.isSafeInteger(value.reviewBroken) && value.reviewBroken >= 0,
-    "MQ_STATE_REVIEW_BROKEN",
-  );
   const candidate = value.candidate;
   if (candidate !== null) {
     assert(
@@ -182,16 +175,6 @@ export function createRepo({ cwd, remote = "origin", env = process.env }) {
     pushBranch: (sha, branch) => run(["push", "--quiet", remote, `${sha}:refs/heads/${branch}`]),
     deleteBranch: (branch) =>
       run(["push", "--quiet", remote, `:refs/heads/${branch}`], { allowFail: true }),
-    withWorktree(commit, action) {
-      const dir = mkdtempSync(path.join(tmpdir(), "mq-review-"));
-      try {
-        run(["worktree", "add", "--quiet", "--detach", dir, commit]);
-        return action(dir);
-      } finally {
-        run(["worktree", "remove", "--force", dir], { allowFail: true });
-        rmSync(dir, { recursive: true, force: true });
-      }
-    },
     loadState() {
       const fetched = run(
         ["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${stateBranch}:refs/mq/state`],
@@ -450,38 +433,6 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
   };
 }
 
-export const reviewPaused = () => ({ ok: true, broken: false, output: "REVIEW_PAUSED" });
-
-export function reviewChecker({
-  repo,
-  script = path.join(scriptRoot, "scripts/model-review/opencode-review.mjs"),
-  timeout = reviewTimeoutMs,
-}) {
-  return (number, head, main) =>
-    repo.withWorktree(head, (dir) => {
-      const result = spawnSync(
-        process.execPath,
-        [
-          script,
-          "--assert-reviewed",
-          "--pr",
-          String(number),
-          "--repo",
-          dir,
-          "--main-ref",
-          repo.mergeBase(main, head),
-        ],
-        { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout },
-      );
-      const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
-      return {
-        ok: result.status === 0,
-        broken: result.status !== 0 && result.status !== REVIEW_NOT_COVERED_EXIT,
-        output,
-      };
-    });
-}
-
 function livePrProblem(pr, repository, head) {
   if (pr.state !== "open") return "closed";
   if (pr.base?.ref !== "main" || pr.base?.repo?.full_name !== repository) return "base";
@@ -524,7 +475,6 @@ export function describeRefusal({ status, message }, evidence) {
 export async function processQueue({
   github,
   repo,
-  checkReview,
   runTag,
   resume = false,
   now = () => Date.now(),
@@ -691,23 +641,6 @@ export async function processQueue({
       }
       return { skip: true };
     }
-    const review = checkReview(number, head, main);
-    if (review.broken) {
-      const first = (review.output.split("\n")[0] ?? "").slice(0, 200);
-      log(`MQ_REVIEW_CHECK_BROKEN #${number} ${first}`);
-      const reviewBroken = state.reviewBroken + 1;
-      state = { ...state, reviewBroken };
-      if (reviewBroken >= undecidedLimit)
-        stop(
-          `复核检查连续 ${reviewBroken} 轮没有正常退出（最近一次 #${number}：${first}），像是复核脚本或机器出了问题`,
-        );
-      return { halt: true };
-    }
-    state = { ...state, reviewBroken: 0 };
-    if (!review.ok)
-      return {
-        eject: `合并前的模型复核没有覆盖最新提交：\n\n\`\`\`\n${review.output.slice(0, 1500)}\n\`\`\``,
-      };
     return { ready: { number, head }, solo: touchesGateFiles(changed).length > 0 };
   };
 
@@ -817,7 +750,7 @@ export async function processQueue({
 
   if (state.stopped && resume) {
     log(`MQ_RESUMED ${state.stopped.reason}`);
-    state = { ...state, stopped: null, undecided: 0, reviewBroken: 0 };
+    state = { ...state, stopped: null, undecided: 0 };
   }
   if (state.stopped) {
     log(`MQ_STOPPED ${state.stopped.reason}`);
@@ -856,7 +789,6 @@ export async function main({ env = process.env, cwd = process.cwd() } = {}) {
   const state = await processQueue({
     github,
     repo,
-    checkReview: reviewPaused,
     runTag: `${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`,
     resume: env.GITHUB_EVENT_NAME === "workflow_dispatch" && env.MQ_RESUME === "true",
     log: (line) => {
