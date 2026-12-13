@@ -572,6 +572,8 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const approval = await pendingFor(waiting.run.runId);
     await device.approve(approval, "denied");
     const done = await runOf(text, (status) => status === "completed" || status === "failed");
+    expect(done.run.status).toBe("completed");
+    expect(answerOf(done).text).toContain(NOT_SENT);
     expect(answerOf(done).text).not.toContain(SENT);
     expect(await approvalStatus(approval.approvalRequestId)).toBe("denied");
   }, 120_000);

@@ -1,7 +1,11 @@
 import { storedClassification } from "@himawari-agent/domain";
 import type { DataClassification } from "../ports/common.js";
 
-export { sameClassification, storedClassification } from "@himawari-agent/domain";
+export {
+  isDataClassification,
+  sameClassification,
+  storedClassification,
+} from "@himawari-agent/domain";
 
 const MODEL_VISIBLE: readonly DataClassification[] = Object.freeze([
   "public",

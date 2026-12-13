@@ -21,6 +21,7 @@ import type {
 } from "../ports/thread-prompt-bundles.js";
 import { canonicalAuthorizationSnapshot } from "./action-intent-snapshot.js";
 import type { RecordTraceInput } from "./session-trace-recorder.js";
+import { classificationRank } from "./model-visibility.js";
 
 export const LEGACY_REDACTION_RULESET = 1;
 export const MINIMUM_THREAD_RULESET = EGRESS_RULESET_FIRST_KEEPS_IDENTIFIERS;
@@ -34,13 +35,6 @@ function storedRuleset(record: ThreadPromptBundleRecord): number {
 export const THREAD_PROMPT_BUNDLE_PIN_KEY = "thread-prompt-bundle-pin:v1";
 export const PROMPT_BUNDLE_INVALIDATED_EVENT = "prompt.bundle.invalidated";
 export const PROMPT_BUNDLE_USED_EVENT = "prompt.bundle.used";
-
-const CLASSIFICATION_RANK: Readonly<Record<DataClassification, number>> = {
-  public: 0,
-  private: 1,
-  sensitive: 2,
-  restricted: 3,
-};
 
 const MAXIMUM_CREATE_ATTEMPTS = 3;
 
@@ -90,7 +84,7 @@ export function promptBundleChange(
 ): ThreadPromptBundleOrigin | undefined {
   if (record.supersededAt !== null) return "rebuild_requested";
   if (storedRuleset(record) < MINIMUM_THREAD_RULESET) return "rebuild_requested";
-  if (CLASSIFICATION_RANK[classification] < CLASSIFICATION_RANK[record.dataClassification])
+  if (classificationRank(classification) < classificationRank(record.dataClassification))
     return "classification_lower";
   if (!sameNames(record.identity.toolNames, identity.toolNames)) return "tool_set_changed";
   if (record.identity.modelRef !== identity.modelRef) return "model_changed";

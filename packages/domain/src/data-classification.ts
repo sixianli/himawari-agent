@@ -13,6 +13,10 @@ function known(value: string): value is KnownClassification {
   return Object.hasOwn(STORED, value);
 }
 
+export function isDataClassification(value: unknown): value is KnownClassification {
+  return typeof value === "string" && known(value);
+}
+
 export function storedClassification(value: string): StoredClassification {
   if (!known(value)) throw new TypeError("DATA_CLASSIFICATION_UNKNOWN");
   return STORED[value];

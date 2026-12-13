@@ -23,7 +23,11 @@ import type {
   ProductMemoryStatePort,
 } from "../ports/index.js";
 import { memoryDateNote, memoryDatesOf, memoryLocalDate } from "../ports/memory-dates.js";
-import { highestClassification, modelVisibleCeiling } from "./model-visibility.js";
+import {
+  classificationRank,
+  highestClassification,
+  modelVisibleCeiling,
+} from "./model-visibility.js";
 
 export const OWNER_PROFILE_CHARACTER_BUDGET = 2000;
 export const OWNER_AGENDA_CHARACTER_BUDGET = 2400;
@@ -32,12 +36,6 @@ const MEMORY_NUMBER_BATCH = 10_000;
 const AGENDA_HORIZON_MS = 7 * 24 * 3_600_000;
 const AGENDA_REMINDER_LIMIT = 100;
 const PROFILE_MINIMUM_IMPORTANCE = 600;
-const CLASSIFICATION_RANK: Record<DataClassification, number> = {
-  public: 0,
-  private: 1,
-  sensitive: 2,
-  restricted: 3,
-};
 const SNAPSHOT_SECTIONS: readonly (readonly [MemoryCategory, string])[] = [
   ["identity", "身份"],
   ["preference", "偏好"],
@@ -216,8 +214,8 @@ export class OwnerProfileService implements OwnerProfilePort {
     readonly now: string;
   }) {
     const ceiling = Math.min(
-      CLASSIFICATION_RANK[input.maxClassification],
-      CLASSIFICATION_RANK[modelVisibleCeiling()],
+      classificationRank(input.maxClassification),
+      classificationRank(modelVisibleCeiling()),
     );
     const choices = new Map(
       (
@@ -231,7 +229,7 @@ export class OwnerProfileService implements OwnerProfilePort {
     const declined = new Set([...choices].flatMap(([memoryId, on]) => (on ? [] : [memoryId])));
     const active = (await this.#options.state.listActive(input.ownerId, input.agentId)).filter(
       (memory) =>
-        memory.status === "active" && CLASSIFICATION_RANK[memory.dataClassification] <= ceiling,
+        memory.status === "active" && classificationRank(memory.dataClassification) <= ceiling,
     );
     const valid = active.filter((memory) => currentlyValid(memory, input.now));
     const listed = active.filter(
@@ -421,7 +419,7 @@ export class OwnerProfileService implements OwnerProfilePort {
     const agenda = await this.#agenda(input, eligible, declined);
     const blocks: OwnerProfileBlock[] = [];
     const name =
-      CLASSIFICATION_RANK[input.maxClassification] >= CLASSIFICATION_RANK.private
+      classificationRank(input.maxClassification) >= classificationRank("private")
         ? (await this.#options.ownerName?.(input))?.replace(/\s+/gu, " ").trim()
         : undefined;
     if (rules.length > 0 || name)
@@ -518,7 +516,7 @@ export class OwnerProfileService implements OwnerProfilePort {
       });
     }
     const allowed = (["public", "private", "sensitive", "restricted"] as const).filter(
-      (classification) => CLASSIFICATION_RANK[classification] <= ceiling,
+      (classification) => classificationRank(classification) <= ceiling,
     );
     const span = await this.#options.conversations?.span({
       ownerId: input.ownerId,
