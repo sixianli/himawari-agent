@@ -262,6 +262,96 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(row.label.contains("·"), "a six-second round shows a clock or a size: \(row.label)")
     }
 
+    func testSendingWhileReadingHistoryBringsTheMessageIntoViewAndTheInputStaysStill() {
+        let app = DemoApp.launch("next-17-chat-live")
+        let field = input(in: app)
+        let jump = app.buttons["chat.jumpLatest"].firstMatch
+        for _ in 0..<6 where !jump.exists {
+            app.swipeDown()
+        }
+        XCTAssertTrue(jump.waitForExistence(timeout: 5), "scrolling up the chat did not leave the latest message")
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the input did not bring up the keyboard")
+        let said = "回程订几点"
+        field.typeText(said)
+        let send = sendButton(in: app)
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
+        let before = field.frame
+        send.tap()
+        var tops: [CGFloat] = []
+        var shownAt: Int?
+        for sample in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.1)
+            let shot = LiveChatShot(app)
+            tops.append(shot.input.minY)
+            if shownAt == nil, let bubble = shot.lowest(saying: said), bubble.minY >= shot.window.minY, bubble.maxY <= shot.input.minY + 1 {
+                shownAt = sample
+            }
+        }
+        attachScreenshot("sent-from-history", app: app)
+        let moved = tops.map { abs($0 - before.minY) }.max() ?? 0
+        XCTAssertLessThanOrEqual(moved, 2, "the input moved \(moved) points after sending: \(tops)")
+        XCTAssertNotNil(shownAt, "the message sent while reading history was not brought into view above the input within 2 seconds")
+    }
+
+    func testTappingAnywhereOnTheInputBarBringsUpTheKeyboard() {
+        let app = DemoApp.launch("04-chat")
+        let field = input(in: app)
+        let frame = field.frame
+        let spots: [(String, CGVector)] = [
+            ("above the text", CGVector(dx: frame.midX, dy: frame.minY - 5)),
+            ("below the text", CGVector(dx: frame.midX, dy: frame.maxY + 5)),
+            ("left of the text", CGVector(dx: frame.minX - 6, dy: frame.midY)),
+            ("on the text", CGVector(dx: frame.midX, dy: frame.midY)),
+        ]
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        var missed: [String] = []
+        for (name, spot) in spots {
+            origin.withOffset(spot).tap()
+            let up = DemoApp.waitUntil(timeout: 3) {
+                app.keyboards.firstMatch.exists && ((field.value(forKey: "hasKeyboardFocus") as? Bool) ?? false)
+            }
+            if !up {
+                missed.append("\(name) at \(spot)")
+                attachScreenshot("input-bar-missed", app: app)
+                continue
+            }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 3) { !app.keyboards.firstMatch.exists }, "tapping the chat above the bar did not put the keyboard away")
+        }
+        XCTAssertTrue(missed.isEmpty, "tapping the input bar here did nothing: \(missed)")
+    }
+
+    func testTheChatFollowsTheAnswerLineByLineWhileItIsWritten() {
+        let app = DemoApp.launch("next-17-chat-live")
+        let field = input(in: app)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the input did not bring up the keyboard")
+        field.typeText("帮我排一下")
+        let send = sendButton(in: app)
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
+        send.tap()
+        var checked = 0
+        var hidden: [String] = []
+        var last = 0
+        var movedAt = Date()
+        while Date().timeIntervalSince(movedAt) < 8, last < LiveChatShot.lines {
+            Thread.sleep(forTimeInterval: 0.4)
+            let shot = LiveChatShot(app)
+            guard let (line, frame) = shot.latestLine() else { continue }
+            if line > last { movedAt = Date() }
+            last = line
+            checked += 1
+            if frame.minY >= shot.input.minY - 4 || frame.maxY <= shot.window.minY {
+                hidden.append("第\(line)步 at \(frame) input \(shot.input.minY)")
+            }
+        }
+        attachScreenshot("followed-the-answer", app: app)
+        XCTAssertEqual(last, LiveChatShot.lines, "the newest line on screen stopped moving for 8 seconds before the answer finished, last line seen was \(last)")
+        XCTAssertGreaterThan(checked, 5, "too few looks at the answer while it was written")
+        XCTAssertTrue(hidden.isEmpty, "the newest line of the answer was behind the input while it was being written: \(hidden)")
+    }
+
     func testTypingWhileItWorksKeepsStopBesideSend() {
         let app = DemoApp.launch("16-chat-states-8-writing-file")
         let field = input(in: app)
@@ -384,3 +474,42 @@ enum InkSample {
         return total == 0 ? .nan : Double(ink) / Double(total)
     }
 }
+
+@MainActor
+struct LiveChatShot {
+    static let lines = 24
+    let window: CGRect
+    let input: CGRect
+    private let texts: [(label: String, frame: CGRect)]
+
+    init(_ app: XCUIApplication) {
+        let root = try? app.snapshot()
+        window = root?.frame ?? app.frame
+        var found: [(String, CGRect)] = []
+        var field = CGRect.null
+        func walk(_ node: XCUIElementSnapshot) {
+            if node.identifier == "chat.input" { field = node.frame }
+            if !node.label.isEmpty { found.append((node.label, node.frame)) }
+            node.children.forEach(walk)
+        }
+        if let root { walk(root) }
+        texts = found
+        input = field
+    }
+
+    func lowest(saying text: String) -> CGRect? {
+        texts.filter { $0.label == text }.map(\.frame).max { $0.minY < $1.minY }
+    }
+
+    func latestLine() -> (Int, CGRect)? {
+        var best: (Int, CGRect)?
+        for (label, frame) in texts {
+            guard let range = label.range(of: #"第(\d+)步"#, options: .regularExpression) else { continue }
+            let digits = label[range].dropFirst().dropLast()
+            guard let line = Int(digits) else { continue }
+            if line > (best?.0 ?? 0) { best = (line, frame) }
+        }
+        return best
+    }
+}
+

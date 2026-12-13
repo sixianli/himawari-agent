@@ -10,6 +10,7 @@ enum BubbleSide {
 struct BubbleBackground: ViewModifier {
     let side: BubbleSide
     let menu: MessageMenuActions?
+    var lifted: AnyView?
 
     @ScaledMetric(relativeTo: .body) private var paddingX = DesignTokens.Chat.bubblePaddingX
     @ScaledMetric(relativeTo: .body) private var paddingY = DesignTokens.Chat.bubblePaddingY
@@ -25,7 +26,12 @@ struct BubbleBackground: ViewModifier {
                 .background(Color.hmBubble, in: shape)
                 .contentShape(shape)
                 .menuPreviewShape(shape)
-                .messageMenu(menu)
+                .answerMenu(menu, lifted: lifted.map { lifted in
+                    AnyView(lifted
+                        .padding(.horizontal, paddingX)
+                        .padding(.vertical, paddingY)
+                        .background(Color.hmBubble, in: shape))
+                })
                 .recordsPressPoint()
         case .owner:
             content
@@ -50,6 +56,19 @@ extension View {
     }
 
     @ViewBuilder
+    fileprivate func answerMenu(_ menu: MessageMenuActions?, lifted: AnyView?) -> some View {
+        #if os(iOS)
+        if let menu, let lifted {
+            modifier(AnswerMenu(actions: menu, bubble: lifted))
+        } else {
+            messageMenu(menu)
+        }
+        #else
+        messageMenu(menu)
+        #endif
+    }
+
+    @ViewBuilder
     fileprivate func menuPreviewShape(_ shape: some Shape) -> some View {
         #if os(iOS)
         contentShape(.contextMenuPreview, shape)
@@ -60,8 +79,8 @@ extension View {
 }
 
 extension View {
-    func bubble(_ side: BubbleSide, menu: MessageMenuActions? = nil) -> some View {
-        modifier(BubbleBackground(side: side, menu: menu))
+    func bubble(_ side: BubbleSide, menu: MessageMenuActions? = nil, lifted: AnyView? = nil) -> some View {
+        modifier(BubbleBackground(side: side, menu: menu, lifted: lifted))
     }
 }
 

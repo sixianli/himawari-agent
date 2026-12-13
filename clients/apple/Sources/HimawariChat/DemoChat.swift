@@ -265,6 +265,35 @@ public enum DemoChatFixtures {
         return state
     }
 
+    static let fruits = ["苹果", "香蕉", "橘子", "葡萄", "西瓜", "草莓", "樱桃", "芒果", "菠萝", "柠檬", "石榴", "桃子"]
+
+    public static func fruitList() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
+            ],
+            runs: [],
+            texts: ["text:m1": "这周买哪些水果", "text:m2": "这周的水果：\n\n" + fruits.map { "- \($0)" }.joined(separator: "\n")]
+        )
+    }
+
+    static let longTripLines = 40
+
+    public static func longTrip() -> DemoChatState {
+        let start = todayAt(14, 52)
+        let lines = (1...longTripLines).map { "- 第\($0)站：到站后先确认下一班车的站台" }.joined(separator: "\n")
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(21)),
+            ],
+            runs: [],
+            texts: ["text:m1": "把一路上要换的车都列出来", "text:m2": "一路上要换的车：\n\n" + lines]
+        )
+    }
+
     public static func memoryNoticed() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
@@ -698,6 +727,42 @@ public extension DemoChatFixtures {
 
 #if DEBUG
 public extension DemoChatFixtures {
+    static let liveLines = 24
+    static let liveAnswer = (1...liveLines).map { "- 第\($0)步：把这一步的时间再核对一遍" }.joined(separator: "\n")
+    static let liveSteps = 72
+    static let liveInterval: Duration = .milliseconds(120)
+
+    @MainActor
+    static func liveTurn(_ store: ChatStore, said: String) async {
+        guard let detail = store.details[osakaThreadId] else { return }
+        let last = detail.messages.last?.sequence ?? 0
+        let turn = last + 1
+        let runId = "run:live-\(turn)"
+        let owner: ThreadMessage = decode(message("live-q\(turn)", turn, role: "owner", at: Date()))
+        let run: ThreadRunSummary = decode(["runId": runId, "revision": 1, "status": "running"] as [String: Any])
+        store.texts["text:live-q\(turn)"] = said
+        store.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: detail.messages + [owner], runs: detail.runs + [run], nextSequence: nil)
+        try? await Task.sleep(for: .milliseconds(600))
+        let piece = Array(liveAnswer)
+        let size = max(1, piece.count / liveSteps)
+        var from = 0
+        var reply = StreamingReply(runId: runId)
+        while from < piece.count {
+            let to = min(piece.count, from + size)
+            let chunk: ExecutionText = decode(["threadId": osakaThreadId, "runId": runId, "itemId": "answer", "offset": String(piece[0..<from]).utf16.count, "text": String(piece[from..<to])] as [String: Any])
+            reply.apply(chunk)
+            store.streaming[osakaThreadId] = reply
+            from = to
+            try? await Task.sleep(for: liveInterval)
+        }
+        guard let current = store.details[osakaThreadId] else { return }
+        let agent: ThreadMessage = decode(message("live-a\(turn)", turn + 1, role: "agent", runId: runId, at: Date()))
+        let done: ThreadRunSummary = decode(["runId": runId, "revision": 2, "status": "completed"] as [String: Any])
+        store.texts["text:live-a\(turn)"] = liveAnswer
+        store.details[osakaThreadId] = ThreadDetail(thread: current.thread, messages: current.messages + [agent], runs: current.runs.filter { $0.runId != runId } + [done], nextSequence: nil)
+        store.streaming[osakaThreadId] = nil
+    }
+
     @MainActor
     static func sendStep(_ store: ChatStore, step: Int, streamingSteps: Int) {
         guard let detail = store.details[osakaThreadId] else { return }

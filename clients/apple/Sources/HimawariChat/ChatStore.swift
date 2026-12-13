@@ -78,6 +78,9 @@ public final class ChatStore {
     @ObservationIgnored private var flushing = false
     @ObservationIgnored private var flushAgain = false
     @ObservationIgnored var frozen = false
+    #if DEBUG
+    @ObservationIgnored public var demoSend: (@MainActor (String) async -> Void)?
+    #endif
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryFailures = 0
     @ObservationIgnored private var createdRevisions: [String: Int] = [:]
@@ -533,9 +536,14 @@ public final class ChatStore {
     }
 
     public func send(_ text: String, in threadId: String, spoken: Bool = false, messageId: String = OutgoingMessage.newId()) async {
-        guard !frozen else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        guard !frozen else {
+            #if DEBUG
+            await demoSend?(trimmed)
+            #endif
+            return
+        }
         let revision = details[threadId]?.thread.revision ?? threads.first(where: { $0.threadId == threadId })?.revision ?? createdRevisions[threadId] ?? 1
         let message = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: trimmed, createdAt: Date(), spoken: spoken)
         sending[messageId] = message

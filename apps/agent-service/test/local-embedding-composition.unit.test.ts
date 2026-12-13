@@ -289,7 +289,78 @@ describe("local ONNX memory embedding", () => {
     expect(failures).toEqual([expect.objectContaining({ message: "PROVIDER_DOWN" })]);
   });
 
-  it("[P3-1] falls back to keyword search while the local model is still loading", async () => {
+  async function restartedOnSameIndex(loaded: () => Promise<void>) {
+    const artifactSha256 = await installFixture();
+    const config = configuration(localEmbedding(artifactSha256), 0.01);
+    const index = inMemoryMemoryIndex();
+    const before = await createProductionMemoryCompositionFromConfiguration({
+      egress: testModelEgress(),
+      configuration: config,
+      secretSource,
+      index,
+      onVectorFailure: (error) => {
+        throw error;
+      },
+    });
+    before.bindEmbeddingBoundary((_request, send) => send(), 1000);
+    await before.localRuntime?.start();
+    await before.projection.upsert({
+      memory: memory(config, "memory-card"),
+      content: "主人的网银密码：Qz7mWx42Lp",
+    });
+    await before.close();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const failures: unknown[] = [];
+    const after = await createProductionMemoryCompositionFromConfiguration({
+      egress: testModelEgress(),
+      configuration: config,
+      secretSource,
+      index,
+      onVectorFailure: (error) => failures.push(error),
+      localLoader: async (input) => {
+        await gate;
+        await loaded();
+        return loadOnnxRuntimeModel(input);
+      },
+    });
+    after.bindEmbeddingBoundary((_request, send) => send(), 1000);
+    const starting = after.localRuntime?.start();
+    expect(after.localRuntime?.state).toBe("loading");
+    const searching = after.projection.search({
+      ownerId: config.ownerId,
+      agentId: config.agentId,
+      query: "晚饭推荐",
+      limit: 3,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release();
+    const hits = await searching;
+    await starting;
+    return { after, hits, failures };
+  }
+
+  it("[I-261213-lj31] a search that arrives right after a restart, while the local model is loading, waits for it and finds by vector", async () => {
+    const { after, hits, failures } = await restartedOnSameIndex(async () => {});
+    expect(after.localRuntime?.state).toBe("ready");
+    expect(hits.map(({ productMemoryId }) => productMemoryId)).toEqual(["memory-card"]);
+    expect(failures).toEqual([]);
+    await after.close();
+  });
+
+  it("[I-261213-lj31] REVERSE: when that load fails, the waiting search falls back to keyword search at once", async () => {
+    const { after, hits, failures } = await restartedOnSameIndex(async () => {
+      throw new Error("EMBEDDING_ARTIFACT_DIGEST_MISMATCH");
+    });
+    expect(after.localRuntime?.state).toBe("failed");
+    expect(hits).toEqual([]);
+    expect(failures).toEqual([expect.objectContaining({ message: "EMBEDDING_LOCAL_NOT_READY" })]);
+    await after.close();
+  });
+
+  it("[P3-1] falls back to keyword search when the local model was never started", async () => {
     const artifactSha256 = await installFixture();
     const config = configuration(localEmbedding(artifactSha256));
     const failures: unknown[] = [];

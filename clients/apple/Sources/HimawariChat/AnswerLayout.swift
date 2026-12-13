@@ -77,8 +77,10 @@ final class AnswerTextBox: @unchecked Sendable {
     let spoken: String
     let header: Bool
     let widest: CGFloat
+    let string: NSAttributedString
+    let lineHeight: CGFloat
 
-    init(frame: CGRect, lines: [AnswerLine], marks: [CGRect], links: [AnswerLink], dot: CGRect?, spoken: String, header: Bool, widest: CGFloat) {
+    init(frame: CGRect, lines: [AnswerLine], marks: [CGRect], links: [AnswerLink], dot: CGRect?, spoken: String, header: Bool, widest: CGFloat, string: NSAttributedString, lineHeight: CGFloat) {
         self.frame = frame
         self.lines = lines
         self.marks = marks
@@ -87,10 +89,12 @@ final class AnswerTextBox: @unchecked Sendable {
         self.spoken = spoken
         self.header = header
         self.widest = widest
+        self.string = string
+        self.lineHeight = lineHeight
     }
 
     func moved(to origin: CGPoint) -> AnswerTextBox {
-        AnswerTextBox(frame: CGRect(origin: origin, size: frame.size), lines: lines, marks: marks, links: links, dot: dot, spoken: spoken, header: header, widest: widest)
+        AnswerTextBox(frame: CGRect(origin: origin, size: frame.size), lines: lines, marks: marks, links: links, dot: dot, spoken: spoken, header: header, widest: widest, string: string, lineHeight: lineHeight)
     }
 }
 
@@ -311,7 +315,7 @@ enum AnswerLayoutEngine {
             let mark = textBox(marker, at: CGPoint(x: chat.listIndent, y: y), width: unbounded, font: fonts.body, bold: fonts.bold, fonts: fonts, color: color, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style, spoken: "")
             let x = chat.listIndent + mark.widest + chat.listMarkerGap
             let body = textBox(source, at: CGPoint(x: x, y: y), width: max(width - x, 1), font: fonts.body, bold: fonts.bold, fonts: fonts, color: color, palette: palette, line: fonts.bodyLine, header: false, dot: false, style: style, spokenPrefix: marker + " ")
-            pieces.append(.text(AnswerTextBox(frame: CGRect(x: mark.frame.minX, y: y, width: mark.widest, height: mark.frame.height), lines: mark.lines, marks: [], links: [], dot: nil, spoken: "", header: false, widest: mark.widest)))
+            pieces.append(.text(AnswerTextBox(frame: CGRect(x: mark.frame.minX, y: y, width: mark.widest, height: mark.frame.height), lines: mark.lines, marks: [], links: [], dot: nil, spoken: "", header: false, widest: mark.widest, string: mark.string, lineHeight: mark.lineHeight)))
             pieces.append(.text(body))
             y += max(mark.frame.height, body.frame.height)
         }
@@ -347,7 +351,7 @@ enum AnswerLayoutEngine {
             }
             widest = max(widest, dotRect?.maxX ?? 0)
         }
-        return AnswerTextBox(frame: CGRect(x: origin.x, y: origin.y, width: min(width, max(widest, 0)), height: height), lines: set.lines, marks: marks, links: links, dot: dotRect, spoken: spoken ?? (spokenPrefix + parts.string.string.replacingOccurrences(of: thinSpace, with: "")), header: header, widest: widest)
+        return AnswerTextBox(frame: CGRect(x: origin.x, y: origin.y, width: min(width, max(widest, 0)), height: height), lines: set.lines, marks: marks, links: links, dot: dotRect, spoken: spoken ?? (spokenPrefix + parts.string.string.replacingOccurrences(of: thinSpace, with: "")), header: header, widest: widest, string: parts.string, lineHeight: set.lineHeight)
     }
 
     private static func inline(_ source: String, font: CTFont, bold: CTFont, fonts: AnswerFonts, color: CGColor, link: CGColor, tracking: CGFloat) -> Inline {
@@ -392,8 +396,8 @@ enum AnswerLayoutEngine {
         return NSAttributedString(string: text, attributes: attributes)
     }
 
-    static func typeset(_ string: NSAttributedString, width: CGFloat, lineHeight: CGFloat, font: CTFont) -> (lines: [AnswerLine], height: CGFloat, widest: CGFloat) {
-        guard string.length > 0 else { return ([], 0, 0) }
+    static func typeset(_ string: NSAttributedString, width: CGFloat, lineHeight: CGFloat, font: CTFont) -> (lines: [AnswerLine], height: CGFloat, widest: CGFloat, lineHeight: CGFloat) {
+        guard string.length > 0 else { return ([], 0, 0, max(lineHeight, CTFontGetAscent(font) + CTFontGetDescent(font))) }
         let ascent = CTFontGetAscent(font)
         let descent = CTFontGetDescent(font)
         let typesetter = CTTypesetterCreateWithAttributedString(string)
@@ -414,7 +418,7 @@ enum AnswerLayoutEngine {
             y += height
             start += count
         }
-        return (lines, y, widest)
+        return (lines, y, widest, max(lineHeight, ascent + descent))
     }
 
     static func rects(for range: NSRange, in lines: [AnswerLine], ascent: CGFloat, descent: CGFloat) -> [CGRect] {
@@ -435,12 +439,12 @@ enum AnswerLayoutEngine {
         let label = language.flatMap { name -> AnswerTextBox? in
             let string = attributed(name, font: fonts.caption, color: palette.muted, tracking: 0)
             let set = typeset(string, width: unbounded, lineHeight: fonts.captionLine, font: fonts.caption)
-            return AnswerTextBox(frame: CGRect(x: pad, y: (header - set.height) / 2, width: set.widest, height: set.height), lines: set.lines, marks: [], links: [], dot: nil, spoken: name, header: false, widest: set.widest)
+            return AnswerTextBox(frame: CGRect(x: pad, y: (header - set.height) / 2, width: set.widest, height: set.height), lines: set.lines, marks: [], links: [], dot: nil, spoken: name, header: false, widest: set.widest, string: string, lineHeight: set.lineHeight)
         }
         let string = NSMutableAttributedString(attributedString: attributed(source, font: fonts.code, color: palette.text, tracking: 0))
         colorize(string, source: source, language: language, dark: style.dark)
         let set = typeset(string, width: unbounded, lineHeight: fonts.smallLine, font: fonts.code)
-        let code = AnswerTextBox(frame: CGRect(x: pad, y: header, width: set.widest, height: set.height), lines: set.lines, marks: [], links: [], dot: nil, spoken: source, header: false, widest: set.widest)
+        let code = AnswerTextBox(frame: CGRect(x: pad, y: header, width: set.widest, height: set.height), lines: set.lines, marks: [], links: [], dot: nil, spoken: source, header: false, widest: set.widest, string: string, lineHeight: set.lineHeight)
         let contentWidth = max(width, pixel(set.widest + pad * 2, style.displayScale))
         return AnswerCodeBox(frame: CGRect(x: 0, y: top, width: width, height: header + set.height + pad), header: header, language: label, code: code, contentWidth: contentWidth, source: source)
     }
@@ -471,7 +475,7 @@ enum AnswerLayoutEngine {
                 let font = index == 0 ? fonts.smallBold : fonts.small
                 let parts = inline(source, font: font, bold: fonts.smallBold, fonts: fonts, color: color, link: palette.link, tracking: 0)
                 let set = typeset(parts.string, width: unbounded, lineHeight: fonts.smallLine, font: font)
-                return AnswerTextBox(frame: CGRect(x: 0, y: 0, width: set.widest, height: max(set.height, fonts.smallLine)), lines: set.lines, marks: [], links: [], dot: nil, spoken: parts.string.string.replacingOccurrences(of: thinSpace, with: ""), header: index == 0, widest: set.widest)
+                return AnswerTextBox(frame: CGRect(x: 0, y: 0, width: set.widest, height: max(set.height, fonts.smallLine)), lines: set.lines, marks: [], links: [], dot: nil, spoken: parts.string.string.replacingOccurrences(of: thinSpace, with: ""), header: index == 0, widest: set.widest, string: parts.string, lineHeight: set.lineHeight)
             }
         }
         var columnWidths = (0..<columns).map { column in (laid.map { $0[column].widest }.max() ?? 0) + padX * 2 }

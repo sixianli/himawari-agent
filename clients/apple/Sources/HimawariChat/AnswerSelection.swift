@@ -1,0 +1,178 @@
+import CoreText
+import Foundation
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+struct AnswerSelection: @unchecked Sendable {
+    enum Part: Hashable {
+        case text(Int)
+        case code(Int)
+        case cell(Int, Int)
+    }
+
+    private struct Placed {
+        let start: Int
+        let map: [Int]
+    }
+
+    private struct Target {
+        let part: Part
+        let box: AnswerTextBox
+        let frame: CGRect
+    }
+
+    let string: NSAttributedString
+    private let placed: [Part: Placed]
+    private let targets: [Target]
+
+    static func make(_ layout: AnswerLayout) -> AnswerSelection {
+        var builder = Builder()
+        for (index, piece) in layout.pieces.enumerated() {
+            switch piece {
+            case let .text(box):
+                builder.add(box, part: .text(index), frame: box.frame)
+            case let .code(code):
+                let frame = code.code.frame.offsetBy(dx: code.frame.minX, dy: code.frame.minY)
+                builder.add(code.code, part: .code(index), frame: frame, ownParagraph: true)
+            case let .table(table):
+                for (cell, box) in table.cells.enumerated() {
+                    builder.add(box, part: .cell(index, cell), frame: box.frame.offsetBy(dx: table.frame.minX, dy: table.frame.minY), table: table.frame.minY)
+                }
+            case .bar, .rule, .dot:
+                continue
+            }
+        }
+        return builder.finish()
+    }
+
+    func offset(of part: Part, at local: Int) -> Int? {
+        guard let found = placed[part] else { return nil }
+        return found.start + found.map[min(max(local, 0), found.map.count - 1)]
+    }
+
+    func offset(at point: CGPoint, scrolled: [Int: CGFloat] = [:]) -> Int? {
+        func shown(_ target: Target) -> CGRect {
+            switch target.part {
+            case .text: target.frame
+            case let .code(index), let .cell(index, _): target.frame.offsetBy(dx: -(scrolled[index] ?? 0), dy: 0)
+            }
+        }
+        guard let target = targets.first(where: { shown($0).contains(point) })
+            ?? targets.min(by: { Self.distance(point, shown($0)) < Self.distance(point, shown($1)) })
+        else { return nil }
+        let frame = shown(target)
+        let box = target.box
+        guard !box.lines.isEmpty else { return offset(of: target.part, at: 0) }
+        let local = CGPoint(x: point.x - frame.minX, y: point.y - frame.minY)
+        let row = min(max(Int(local.y / max(box.lineHeight, 1)), 0), box.lines.count - 1)
+        let line = box.lines[row]
+        let x = local.x - line.origin.x
+        var index = CTLineGetStringIndexForPosition(line.line, CGPoint(x: x, y: 0))
+        if index == kCFNotFound { index = line.range.location }
+        if index > line.range.location, CTLineGetOffsetForStringIndex(line.line, index, nil) > x { index -= 1 }
+        index = min(max(index, line.range.location), max(line.range.location, line.range.location + line.range.length - 1))
+        return offset(of: target.part, at: index)
+    }
+
+    private static func distance(_ point: CGPoint, _ rect: CGRect) -> CGFloat {
+        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+        return dx * dx + dy * dy
+    }
+
+    private struct Paragraph {
+        var start: Int
+        var spacing: CGFloat
+        var lineHeight: CGFloat
+        var first: CGFloat
+        var rest: CGFloat
+        var tabs: [CGFloat]
+        var raise: CGFloat
+    }
+
+    private struct Builder {
+        static let thinSpace = UInt16(0x2009)
+        let result = NSMutableAttributedString()
+        var placed: [Part: Placed] = [:]
+        var targets: [Target] = []
+        var paragraphs: [Paragraph] = []
+        var previous: CGRect?
+        var paragraphBottom: CGFloat = 0
+        var table: CGFloat?
+
+        mutating func add(_ box: AnswerTextBox, part: Part, frame: CGRect, ownParagraph: Bool = false, table: CGFloat? = nil) {
+            let sameRow = !ownParagraph && previous.map { abs(frame.minY - $0.minY) < 0.5 && frame.minX >= $0.maxX - 0.5 && (table == nil || table == self.table) } ?? false
+            if result.length > 0 {
+                result.append(NSAttributedString(string: sameRow ? "\t" : "\n", attributes: Self.joinAttributes(from: box.string)))
+            }
+            let raise = Self.raise(box)
+            if sameRow, var last = paragraphs.popLast() {
+                last.rest = frame.minX
+                last.tabs.append(frame.minX)
+                last.lineHeight = max(last.lineHeight, box.lineHeight)
+                paragraphs.append(last)
+            } else {
+                paragraphs.append(Paragraph(start: result.length, spacing: max(0, frame.minY - paragraphBottom), lineHeight: box.lineHeight, first: frame.minX, rest: frame.minX, tabs: [], raise: raise))
+            }
+            let (shown, map) = Self.stripped(box.string)
+            placed[part] = Placed(start: result.length, map: map)
+            targets.append(Target(part: part, box: box, frame: frame))
+            result.append(shown)
+            previous = frame
+            self.table = table
+            paragraphBottom = max(sameRow ? paragraphBottom : 0, frame.maxY)
+        }
+
+        func finish() -> AnswerSelection {
+            for (index, paragraph) in paragraphs.enumerated() {
+                let end = index + 1 < paragraphs.count ? paragraphs[index + 1].start : result.length
+                guard end > paragraph.start else { continue }
+                let style = NSMutableParagraphStyle()
+                style.minimumLineHeight = paragraph.lineHeight
+                style.maximumLineHeight = paragraph.lineHeight
+                style.paragraphSpacingBefore = index == 0 ? 0 : paragraph.spacing
+                style.firstLineHeadIndent = paragraph.first
+                style.headIndent = paragraph.rest
+                style.tabStops = paragraph.tabs.map { NSTextTab(textAlignment: .natural, location: $0) }
+                style.lineBreakMode = .byWordWrapping
+                let range = NSRange(location: paragraph.start, length: end - paragraph.start)
+                result.addAttribute(.paragraphStyle, value: style, range: range)
+                result.addAttribute(.baselineOffset, value: paragraph.raise, range: range)
+            }
+            return AnswerSelection(string: result, placed: placed, targets: targets)
+        }
+
+        static func raise(_ box: AnswerTextBox) -> CGFloat {
+            guard let first = box.lines.first else { return 0 }
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            CTLineGetTypographicBounds(first.line, &ascent, &descent, nil)
+            return max(0, (box.lineHeight - ascent - descent) / 2)
+        }
+
+        static func joinAttributes(from string: NSAttributedString) -> [NSAttributedString.Key: Any] {
+            guard string.length > 0 else { return [:] }
+            return string.attributes(at: 0, effectiveRange: nil)
+        }
+
+        static func stripped(_ string: NSAttributedString) -> (NSAttributedString, [Int]) {
+            let units = Array(string.string.utf16)
+            guard units.contains(thinSpace) else { return (string, Array(0...units.count)) }
+            let shown = NSMutableAttributedString(attributedString: string)
+            var map: [Int] = []
+            var kept = 0
+            for unit in units {
+                map.append(kept)
+                if unit != thinSpace { kept += 1 }
+            }
+            map.append(kept)
+            for (index, unit) in units.enumerated().reversed() where unit == thinSpace {
+                shown.deleteCharacters(in: NSRange(location: index, length: 1))
+            }
+            return (shown, map)
+        }
+    }
+}

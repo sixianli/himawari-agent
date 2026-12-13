@@ -16,7 +16,7 @@
       ]
     },
     {
-      "feature": "聊天输入框：打字出现发送钮、长按空输入框能粘贴、长按消息出菜单再收起、没连上时提示",
+      "feature": "聊天输入框：点输入栏任何地方都弹键盘、打字出现发送钮、长按空输入框能粘贴、长按消息出菜单再收起、没连上时提示",
       "scenes": [
         "04-chat",
         "16-chat-states-4-offline",
@@ -24,8 +24,9 @@
         "16-chat-states-9-result-unconfirmed",
         "16-chat-states-10-failed"
       ],
-      "checks": "打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；顶上的形象跟着状态变：安静时空闲、查东西时在办事、没连上时睡觉；要深色打开的演示场景真的画成深色、浅色的是浅色；字号调到最大时顶上的形象跟着变大、但最多大到默认的一倍半，聊天记录里每一行字占的面积都比默认字号大一半以上（单行短字变宽、长字换行变高）；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
+      "checks": "点输入栏里文字的上方、下方、左边和文字本身，每次都弹出键盘、输入框拿到焦点；打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；顶上的形象跟着状态变：安静时空闲、查东西时在办事、没连上时睡觉；要深色打开的演示场景真的画成深色、浅色的是浅色；字号调到最大时顶上的形象跟着变大、但最多大到默认的一倍半，聊天记录里每一行字占的面积都比默认字号大一半以上（单行短字变宽、长字换行变高）；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
       "tests": [
+        "HimawariUITests/ChatComposerTests/testTappingAnywhereOnTheInputBarBringsUpTheKeyboard",
         "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton",
         "HimawariUITests/ChatComposerTests/testTheAvatarAtTheTopShowsWhatHimawariIsDoing",
         "HimawariUITests/ChatComposerTests/testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat",
@@ -474,6 +475,31 @@
       "feature": "动效：闪光、弹层",
       "scenes": ["motion-shimmer", "motion-sheet"],
       "uncovered": "只是动画，没有可操作的东西"
+    },
+    {
+      "feature": "聊天跟到最新：发送后新消息上屏、回答一行行写出时屏幕跟着往上走",
+      "scenes": ["next-17-chat-live"],
+      "checks": "往上翻看历史时发一条，2 秒内这条出现在输入框上方，发送前后输入框不动；Himawari 一行行写回答时，每次看最新写出的那一行都在输入框上方、没被输入框挡住，直到写完",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testSendingWhileReadingHistoryBringsTheMessageIntoViewAndTheInputStaysStill",
+        "HimawariUITests/ChatComposerTests/testTheChatFollowsTheAnswerLineByLineWhileItIsWritten"
+      ]
+    },
+    {
+      "feature": "长按回答里的一个词选字：选中的就是手指下的那个词",
+      "scenes": ["next-17-chat-fruits"],
+      "checks": "一列水果，长按第 9 行“菠萝”、最后一行“桃子”、第 2 行“香蕉”再点“选择”，拷贝后粘进输入框的正好是那个词",
+      "tests": [
+        "HimawariUITests/ChatMessageMenuTests/testLongPressingAWordAndChoosingSelectSelectsExactlyThatWord"
+      ]
+    },
+    {
+      "feature": "长按很长的回答：气泡只缩一点，比屏幕高的部分在浮起层里上下滑着看，菜单在下方；放得下的短回答仍用系统长按菜单",
+      "scenes": ["next-17-chat-long-answer"],
+      "checks": "40 行的回答长按第 20 行，浮起后这一行的字高至少是原来的 0.9 倍，往上滑能看到第 40 行完整地在菜单上方，点空白处放下；短回答长按出系统菜单、不出浮起层",
+      "tests": [
+        "HimawariUITests/ChatMessageMenuTests/testLongPressingAVeryLongAnswerLiftsItBarelySmallerAndItScrollsToTheEnd"
+      ]
     }
   ]
 }

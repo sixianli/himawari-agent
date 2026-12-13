@@ -74,6 +74,72 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertLessThan(copied.count, whole.count / 2, "select text still selects the whole answer instead of the word under the finger, it copied \(copied)")
     }
 
+    func testLongPressingAWordAndChoosingSelectSelectsExactlyThatWord() {
+        for word in ["菠萝", "桃子", "香蕉"] {
+            let app = DemoApp.launch("next-17-chat-fruits")
+            let line = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", word)).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 10), "the line \(word) is not on screen")
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.isHittable }, "the line \(word) cannot be touched")
+            let item = app.buttons[SourceText.zh(module, "chat.menu.select")].firstMatch
+            let middle = line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            XCTAssertTrue(DemoApp.longPress(at: middle, for: 1.5, until: item), "long-pressing \(word) did not offer select text")
+            item.tap()
+            let inPlace = app.textViews["chat.selectInPlace"].firstMatch
+            XCTAssertTrue(inPlace.waitForExistence(timeout: 5), "choosing select text did not make the answer selectable where it is")
+            let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["拷贝", "复制", "Copy"])).firstMatch
+            XCTAssertTrue(copy.waitForExistence(timeout: 5), "selecting text did not show the edit menu")
+            attachScreenshot("selected-\(word)", app: app)
+            copy.tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !inPlace.exists }, "tapping elsewhere did not end selecting")
+            let field = app.descendants(matching: .any)["chat.input"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "the chat has no input")
+            let empty = (field.value as? String) ?? ""
+            let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["粘贴", "Paste"])).firstMatch
+            XCTAssertTrue(DemoApp.longPress(field, for: 1.2, until: paste), "after copying the selection, long-pressing the chat input did not offer Paste")
+            paste.tap()
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { ((field.value as? String) ?? "") != empty }, "pasting after copying the selection put nothing into the chat input")
+            XCTAssertEqual((field.value as? String) ?? "", word, "long-pressing \(word) and choosing select text selected something else")
+            app.terminate()
+        }
+    }
+
+    func testLongPressingAVeryLongAnswerLiftsItBarelySmallerAndItScrollsToTheEnd() {
+        let app = DemoApp.launch("next-17-chat-long-answer")
+        let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第20站")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "line 20 of the long answer is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.isHittable }, "line 20 of the long answer cannot be touched")
+        let before = line.frame
+        let copy = app.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
+        XCTAssertTrue(DemoApp.longPress(line, for: 1.5, until: copy), "long-pressing the long answer did not open its menu")
+        let lift = app.descendants(matching: .any)["chat.lift.bubble"].firstMatch
+        XCTAssertTrue(lift.waitForExistence(timeout: 5), "a long answer was not lifted into its own scrollable layer")
+        attachScreenshot("long-answer-lifted", app: app)
+        let lifted = lift.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第20站")).firstMatch
+        XCTAssertTrue(lifted.waitForExistence(timeout: 5), "the lifted answer does not show line 20")
+        XCTAssertGreaterThanOrEqual(lifted.frame.height, before.height * 0.9, "the lifted answer was shrunk to fit: line 20 went from \(before.height) to \(lifted.frame.height) points tall")
+        let last = lift.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第40站")).firstMatch
+        let scroll = app.descendants(matching: .any)["chat.lift.scroll"].firstMatch
+        let reached = DemoApp.waitUntil(timeout: 1) { last.exists && last.frame.maxY <= copy.frame.minY && last.frame.minY >= 0 }
+            || (0..<8).contains { _ in
+                scroll.swipeUp()
+                return DemoApp.waitUntil(timeout: 1) { last.exists && last.frame.maxY <= copy.frame.minY && last.frame.minY >= 0 }
+            }
+        attachScreenshot("long-answer-scrolled", app: app)
+        XCTAssertTrue(reached, "scrolling the lifted answer never showed its last line above the menu")
+        let beside = CGPoint(x: (app.frame.minX + lift.frame.minX) / 2, y: app.frame.midY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: beside.x, dy: beside.y)).tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !lift.exists && !copy.exists }, "tapping beside the lifted answer at \(beside) did not put it down")
+        app.terminate()
+
+        let short = DemoApp.launch("04-chat")
+        let answer = short.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 10), "the short answer is not on screen")
+        let shortCopy = short.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
+        XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: shortCopy), "long-pressing a short answer did not open its menu")
+        XCTAssertFalse(short.descendants(matching: .any)["chat.lift.bubble"].firstMatch.exists, "a short answer that fits on screen was lifted into the scrolling layer instead of the system menu")
+    }
+
     func testALongAnswerIsOneBubbleWithNoSeamAndLongPressingItsTableOpensTheAnswersMenu() {
         let app = DemoApp.launch("next-2-chat-format")
         let list = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "太赶")).firstMatch
