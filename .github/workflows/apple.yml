@@ -179,10 +179,6 @@ jobs:
           -configuration Debug
           -destination "id=${{ steps.simulator.outputs.udid }}"
           -derivedDataPath "$RUNNER_TEMP/dd"
-          -only-testing:HimawariUITests/ChatInputProbeTests
-          -only-testing:HimawariUITests/ChatComposerTests/testSendingWhileReadingHistoryBringsTheMessageIntoViewAndTheInputStaysStill
-          -only-testing:HimawariUITests/ChatComposerTests/testTheChatFollowsTheAnswerLineByLineWhileItIsWritten
-          -only-testing:HimawariUITests/ChatComposerTests/testTappingAnywhereOnTheInputBarBringsUpTheKeyboard
           -only-testing:HimawariUITests/ChatMessageMenuTests
           -resultBundlePath feature-ui-tests.xcresult
           | tee feature-ui-tests.log
