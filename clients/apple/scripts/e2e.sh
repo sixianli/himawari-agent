@@ -61,6 +61,10 @@ fi
 
 cleanup() {
   touch "$stop"
+  if [ -n "${stall_watch_pid:-}" ]; then
+    kill "$stall_watch_pid" 2>/dev/null || true
+    pkill -f "log stream .*main thread stuck" 2>/dev/null || true
+  fi
   if [ -n "${backend_pid:-}" ]; then
     for _ in $(seq 1 20); do kill -0 "$backend_pid" 2>/dev/null || break; sleep 0.5; done
     kill "$backend_pid" 2>/dev/null || true
@@ -88,6 +92,21 @@ bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$derived/Build/
 xcrun simctl privacy "$udid" grant motion "$bundle"
 echo "IOS_E2E_MOTION_GRANTED $bundle"
 echo "IOS_E2E_BACKEND $control"
+
+(
+  taken=0
+  xcrun simctl spawn "$udid" log stream --style compact \
+    --predicate 'subsystem BEGINSWITH "win.siyi.himawari" AND category == "main-thread-stall" AND eventMessage BEGINSWITH "main thread stuck"' 2>/dev/null |
+    while IFS= read -r line; do
+      pid="$(sed -n 's/.*Himawari\[\([0-9]*\):.*/\1/p' <<<"$line")"
+      [ -n "$pid" ] && [ "$taken" -lt 5 ] || continue
+      taken=$((taken + 1))
+      echo "$line" >>"$work/stall-samples.log"
+      sample "$pid" 5 -mayDie -file "$work/stall-$pid-$taken.log" >/dev/null 2>&1 \
+        || echo "IOS_E2E_STALL_SAMPLE_FAILED pid=$pid" >>"$work/stall-samples.log"
+    done
+) &
+stall_watch_pid=$!
 
 set +e
 TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
@@ -128,6 +147,9 @@ grep -E 'IOS_E2E_(CONTROL|STREAM_OPEN) ' "$log" | tail -60 || true
 echo "IOS_E2E_LIVE_TEXT_EVENTS $(grep -c 'IOS_E2E_LIVE_TEXT ' "$log" || true)"
 echo "IOS_E2E_APP_STALLS"
 grep 'main-thread-stall' "$work/app-own.log" || true
+stalled=0
+node "$here/main-thread-stalls.mjs" "$work/app.log" || stalled=$?
+ls "$work"/stall-*.log 2>/dev/null | sed 's/^/IOS_E2E_STALL_SAMPLE /' || true
 echo "IOS_E2E_APP_LOG"
 tail -60 "$work/app-own.log" || true
 if grep -q "skipped" "$work/test.log" && ! grep -q "passed" "$work/test.log"; then
@@ -135,4 +157,5 @@ if grep -q "skipped" "$work/test.log" && ! grep -q "passed" "$work/test.log"; th
   exit 1
 fi
 [ "$status" -ne 0 ] && exit "$status"
+[ "$stalled" -ne 0 ] && exit "$stalled"
 exit "$trust"

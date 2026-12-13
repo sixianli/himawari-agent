@@ -13,6 +13,7 @@ public enum PushBridge {
 public final class HimawariAppDelegate: NSObject, UIApplicationDelegate {
     public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         AppLaunchClock.processLaunched(inForeground: application.applicationState != .background)
+        MainThreadWatch.start()
         NotificationRouter.shared.install()
         #if os(iOS)
         HealthWake.install()
