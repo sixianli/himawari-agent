@@ -311,7 +311,15 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         { release: "2026-12-04-c222222222222", startedAt: "2026-12-04T00:00:00.000Z" },
       ]);
       expect(facts.appReports).toEqual([
-        { kind: "crash", occurredAt: "2026-12-02T00:00:00.000Z", durationMs: null },
+        {
+          entryId: "crash-in",
+          kind: "crash",
+          occurredAt: "2026-12-02T00:00:00.000Z",
+          durationMs: null,
+          appVersion: "1.0",
+          appBuild: "1",
+          callStack: null,
+        },
       ]);
       expect(facts.processes.map((process) => process.startedAt)).toEqual([
         "2026-11-29T00:00:00.000Z",
@@ -575,6 +583,45 @@ describe("scroll hitches the owner's App reported", () => {
         database.close();
       }
       expect(schemaCatalog.map((entry) => entry.table)).toContain("app_scroll_hitches");
+      const window = {
+        ownerId: "o",
+        agentId: "a",
+        since: "2026-12-12T00:00:00.000Z",
+        until: "2026-12-13T00:00:00.000Z",
+        spendSince: "2026-12-01T00:00:00.000Z",
+      };
+      expect((await metrics.readFacts(window)).appScrolls).toEqual([
+        {
+          source: "metrickit",
+          screen: null,
+          periodStart: "2026-12-11T00:00:00.000Z",
+          periodEnd: "2026-12-12T00:00:00.000Z",
+          scrollMs: null,
+          hitchMs: null,
+          hitchRatioMsPerS: 6.2,
+          appVersion: "2026.1212.1",
+          appBuild: "490",
+        },
+        {
+          source: "app",
+          screen: "chat",
+          periodStart: "2026-12-12T08:00:00.000Z",
+          periodEnd: "2026-12-12T08:00:04.000Z",
+          scrollMs: 4000,
+          hitchMs: 18,
+          hitchRatioMsPerS: 4.5,
+          appVersion: "2026.1212.1",
+          appBuild: "490",
+        },
+      ]);
+      expect(
+        (await metrics.readFacts({ ...window, since: "2026-12-12T00:00:01.000Z" })).appScrolls.map(
+          (scroll) => scroll.source,
+        ),
+      ).toEqual(["app"]);
+      expect(
+        (await metrics.readFacts({ ...window, ownerId: "o2", agentId: "a2" })).appScrolls,
+      ).toEqual([]);
     } finally {
       await repository.close();
     }

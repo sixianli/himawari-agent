@@ -150,6 +150,17 @@ jobs:
             echo "VIRTUAL_PASSKEYS_CHECK_BLIND the Debug build contains the virtual authenticator but the release check returned $status" >&2
             exit 1
           fi
+      - name: 用这次编好的 App 生成一份函数名和行号表，抽样地址和苹果的 dwarfdump 逐个对照，TestFlight 出包送服务器的表靠同一个脚本
+        if: ${{ env.CLIENT == 'true' }}
+        run: |
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
+          binary="$app/Himawari.debug.dylib"
+          [ -f "$binary" ] || binary="$app/Himawari"
+          archive="$RUNNER_TEMP/app-symbols-check/Himawari.xcarchive"
+          mkdir -p "$archive/dSYMs"
+          xcrun dsymutil "$binary" -o "$archive/dSYMs/Himawari.app.dSYM"
+          python3 -I clients/apple/scripts/app-symbols.py "$archive" "$RUNNER_TEMP/app-symbols-check/out"
+          python3 -I clients/apple/scripts/app-symbols.py check "$archive" "$RUNNER_TEMP/app-symbols-check/out"
       - name: 等模拟器开机完成
         run: |
           xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
@@ -206,17 +217,18 @@ jobs:
             ${{ runner.temp }}/busy-samples
           retention-days: 7
           if-no-files-found: ignore
-      - name: 滚长对话、在长对话上开记忆页和模型列表，掉帧比同机简单列表多太多、静止时主线程太忙就失败（事故 I-261205-4ysa）
+      - name: 滚长对话、在长对话上开记忆页和模型列表，出现数得清的卡顿病根（滚动时主线程现场排字、一行排两遍、记忆页滚动时底下聊天页跟着重排）、掉帧远超同代码噪声、静止时主线程太忙就失败（事故 I-261205-4ysa）
         if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SCROLL == 'true' }}
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
-          --loads baseline,realistic,sheet-memory-still,sheet-models-still,idle-realistic-still,idle-background
+          --loads baseline,realistic,sheet-memory,sheet-memory-still,sheet-models-still,idle-realistic-still,idle-background
           --runs 3
           --max-worst-ms 2000
           --baseline baseline
           --max-over-baseline realistic=600,sheet-memory-still=100,sheet-models-still=150
           --max-main-cpu idle-realistic-still=30,idle-background=120
+          --max-count realistic.answerLayoutsBuiltWhileShowing=0,realistic.mostSizingsOfOneRow=1,sheet-memory.cellConfigures=0,sheet-memory.cellSizings=0
           --out "$RUNNER_TEMP/scroll-gate"
       - name: 保存滚动测速结果
         if: ${{ failure() && env.CLIENT == 'true' }}
