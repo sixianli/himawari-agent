@@ -15,7 +15,6 @@ const SMALLEST_SEED = 0.8;
 const SEED_GROWTH = 1.33;
 const IPHONE_SCALE = 0.8;
 const MAC_SCALE = 0.64;
-const WATCH_SCALE = 0.88;
 const MAC_SIZES = [16, 32, 128, 256, 512];
 
 const appleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -218,17 +217,6 @@ export function appIconCatalog() {
       ),
       info: { author: "xcode", version: 1 },
     },
-    "WatchAppIcon.appiconset/Contents.json": {
-      images: [
-        {
-          filename: "watch.png",
-          idiom: "universal",
-          platform: "watchos",
-          size: "1024x1024",
-        },
-      ],
-      info: { author: "xcode", version: 1 },
-    },
   };
 }
 
@@ -265,12 +253,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           path.join(icons, `mac-${size * factor}.png`),
           true,
         );
-    await shoot(
-      page,
-      appIconSvg({ scale: WATCH_SCALE }),
-      1024,
-      path.join(catalog, "WatchAppIcon.appiconset/watch.png"),
-    );
     for (const dark of [false, true])
       for (const factor of [2, 3])
         await shoot(

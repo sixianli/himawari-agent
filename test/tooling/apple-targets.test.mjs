@@ -192,15 +192,6 @@ describe("真实仓库的范围", () => {
     expect(impact.mac(file)).toBe(true);
     expect(impact.scroll(file)).toBe(true);
   });
-  it("手表界面和手表 App 不占 Mac 编译，也不跑滚动测速", () => {
-    for (const file of [
-      "clients/apple/Sources/HimawariWatchUI/New.swift",
-      "clients/apple/App/Watch/New.swift",
-    ]) {
-      expect(impact.mac(file)).toBe(false);
-      expect(impact.scroll(file)).toBe(false);
-    }
-  });
   it("Mac 界面只占 Mac 编译；iPhone App 只占滚动测速", () => {
     const mac = "clients/apple/Sources/HimawariMacUI/New.swift";
     expect([impact.mac(mac), impact.scroll(mac)]).toEqual([true, false]);
