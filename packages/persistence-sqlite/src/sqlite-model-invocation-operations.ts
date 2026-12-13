@@ -5,11 +5,11 @@ import type {
   ModelInvocationIdentity,
   ModelInvocationIdentityBeginInput,
   ModelInvocationIdentityBeginResult,
+  ModelInvocationIdentityRejectedInput,
   ModelInvocationIdentitySettlementInput,
   ModelInvocationIdentityStartedInput,
   ModelInvocationIdentityStatus,
   ModelInvocationIdentityTransitionInput,
-  ModelInvocationIdentityRejectedInput,
   ModelInvocationIdentityUnknownInput,
   ModelInvocationPricing,
   ModelInvocationRecordedUnknownReason,
@@ -24,6 +24,7 @@ import {
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
+  sameClassification,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type {
@@ -388,7 +389,7 @@ function sameFrozenSemantics(row: IdentityRow, input: ParsedBeginInput): boolean
     row.provider === input.provider &&
     row.model === input.model &&
     row.modelVersion === input.modelVersion &&
-    row.dataClassification === input.dataClassification &&
+    sameClassification(row.dataClassification, input.dataClassification) &&
     row.source === input.source &&
     row.ordinal === input.ordinal &&
     samePricing(row, input.pricing) &&
@@ -514,7 +515,7 @@ export class SqliteModelInvocationOperations {
       allocation.allocation.status !== "reserved" ||
       allocation.allocation.operationKey !== operationKey ||
       allocation.allocation.modelRef !== input.modelRef ||
-      allocation.allocation.dataClassification !== input.dataClassification ||
+      !sameClassification(allocation.allocation.dataClassification, input.dataClassification) ||
       allocation.allocation.estimatedCostMicros !== input.estimatedCostMicros
     ) {
       return this.fail(

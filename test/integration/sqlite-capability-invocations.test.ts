@@ -1454,7 +1454,7 @@ describe("SQLite capability invocation authority", () => {
     }
   });
 
-  it("rejects output observations outside the frozen classification, media, or byte ceiling", async () => {
+  it("rejects output observations outside the frozen classification, media, or byte ceiling, and reads an old public label as private", async () => {
     const resource = await openRepository();
     let database: ReturnType<typeof openQualifiedDatabase> | undefined;
     try {
@@ -1473,7 +1473,7 @@ describe("SQLite capability invocation authority", () => {
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           input: outputObservation({
-            payload: { ...outputPayload(), dataClassification: "public" },
+            payload: { ...outputPayload(), dataClassification: "restricted" },
           }),
         }),
       ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
@@ -1507,6 +1507,15 @@ describe("SQLite capability invocation authority", () => {
           .pluck()
           .get(),
       ).toBe(0);
+      await expect(
+        callOperation(opened.operations, "capabilityInvocationResult.observeOutput", {
+          ownerId: OWNER_ID,
+          agentId: AGENT_ID,
+          input: outputObservation({
+            payload: { ...outputPayload(), dataClassification: "public" },
+          }),
+        }),
+      ).resolves.toBeDefined();
     } finally {
       database?.close();
       await resource.repository.close();

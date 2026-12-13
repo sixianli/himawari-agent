@@ -25,8 +25,8 @@ import {
   PAIRED_DEVICE_SCHEMA,
   PERCEPTION_FILE_KEYS,
   PERCEPTION_FILE_SCHEMAS,
-  type PerceptionFileKey,
   PERSON_SCHEMA,
+  type PerceptionFileKey,
   RULE_SCHEMA,
 } from "./schemas.js";
 import {
@@ -142,8 +142,6 @@ export function externalProposalProblem(proposal: ParsedExternalProposal): strin
     proposal.status !== "rejected"
   )
     return `${where}：只有已保存或已拒绝的能属于一批`;
-  if (proposal.content !== null && proposal.content.classification !== proposal.classification)
-    return `${where}：正文的分级和提议的分级不一致`;
   if ((proposal.textSha256 === null) !== (proposal.content?.withheld === true))
     return `${where}：只有正文被扣留时摘要才不在明文里`;
   if (new Set(proposal.unkeyedClients).size !== proposal.unkeyedClients.length)

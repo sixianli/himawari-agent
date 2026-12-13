@@ -159,12 +159,16 @@ describe.each(["worker", "direct"] as const)(
       return { databasePath, repository, stateRoot };
     }
 
-    async function protectedPayload(ref: string, value: string) {
+    async function protectedPayload(
+      ref: string,
+      value: string,
+      dataClassification: "private" | "sensitive" | "restricted" = "private",
+    ) {
       return protector().protect({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         ref,
-        dataClassification: "private",
+        dataClassification,
         contentType: "text/plain",
         plaintext: new TextEncoder().encode(value),
         createdAt: NOW,
@@ -279,6 +283,42 @@ describe.each(["worker", "direct"] as const)(
 
           expect(first).toMatchObject({ ref: "payload-artifact-first", replayed: false });
           expect(replay).toMatchObject({ ref: "payload-artifact-first", replayed: true });
+          await expect(
+            artifacts.commit({
+              runId: RUN_ID,
+              purpose: "worker_result",
+              operationKey: "__proto__",
+              payload: await protectedPayload(
+                "payload-artifact-old-label-retry",
+                "same plaintext",
+                "sensitive",
+              ),
+            }),
+          ).resolves.toMatchObject({ ref: "payload-artifact-first", replayed: true });
+          await expect(
+            artifacts.commit({
+              runId: RUN_ID,
+              purpose: "worker_result",
+              operationKey: "__proto__",
+              payload: await protectedPayload(
+                "payload-artifact-secret-retry",
+                "same plaintext",
+                "restricted",
+              ),
+            }),
+          ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
+          await expect(
+            artifacts.commit({
+              runId: RUN_ID,
+              purpose: "worker_result",
+              operationKey: "shared-old-label",
+              payload: await protectedPayload(
+                "payload-artifact-first",
+                "same plaintext",
+                "sensitive",
+              ),
+            }),
+          ).resolves.toMatchObject({ ref: "payload-artifact-first", replayed: false });
           expect(
             await artifacts.lookup({
               runId: RUN_ID,
