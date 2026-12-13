@@ -46,7 +46,7 @@ struct NamePage: View {
                 if saving {
                     ProgressView()
                 } else {
-                    Button(M.done, action: save)
+                    Button(M.done, action: save).hmDoneButton(M.done)
                 }
             }
         }
@@ -133,7 +133,7 @@ struct ModelPage: View {
                 if saving {
                     ProgressView()
                 } else {
-                    Button(M.done, action: save)
+                    Button(M.done, action: save).hmDoneButton(M.done)
                 }
             }
         }

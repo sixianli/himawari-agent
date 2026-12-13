@@ -46,7 +46,7 @@ struct VaultCodeSheet: View {
                     Button(M.vaultCodeDecline, action: decline).disabled(busy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(M.vaultCodeSend, action: send).disabled(code == nil || busy)
+                    Button(M.vaultCodeSend, action: send).disabled(code == nil || busy).hmDoneButton(M.vaultCodeSend)
                 }
             }
         }
