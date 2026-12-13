@@ -87,12 +87,12 @@
   {
     "key": "16-chat-states-11-preparing|light|dynamicType",
     "count": 3,
-    "why": "UICollectionView 里的聊天文字，根因未明（重开 App 量得到文字放大，Apple 的实时检查仍报不支持），交专门线程查；Andy 2026-12-12 同意先登记，查清后由那个线程删掉"
+    "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛"
   },
   {
     "key": "16-chat-states-3-sending|light|dynamicType",
     "count": 6,
-    "why": "UICollectionView 里的聊天文字，根因未明（重开 App 量得到文字放大，Apple 的实时检查仍报不支持），交专门线程查；Andy 2026-12-12 同意先登记，查清后由那个线程删掉"
+    "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛"
   },
   {
     "key": "16-chat-states-6-steps|dark|contrast",
@@ -102,7 +102,7 @@
   {
     "key": "16-chat-states-9-result-unconfirmed|light|dynamicType",
     "count": 4,
-    "why": "UICollectionView 里的聊天文字，根因未明（重开 App 量得到文字放大，Apple 的实时检查仍报不支持），交专门线程查；Andy 2026-12-12 同意先登记，查清后由那个线程删掉"
+    "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛"
   },
   {
     "key": "17-today-more-1-approvals|dark|contrast",
@@ -497,7 +497,7 @@
   {
     "key": "next-2-chat-options|light|dynamicType",
     "count": 6,
-    "why": "PR 1042 把 iPhone 聊天记录换成 UICollectionView、PR 1051 把长回答拆成多个格子后多出来的“(no element)”项，审计拿不到对应元素；推测是系统列表提前备好的屏幕外格子里的文字也被数进来，同类项 main 上的 LazyVStack 版就有。下一步气泡排版改造时用界面测试核实聊天文字跟随系统字号并清掉"
+    "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛"
   },
   {
     "key": "next-3-her-allowances|dark|contrast",
@@ -608,11 +608,6 @@
     "key": "next-5-chat-copied|light|sufficientElementDescription",
     "count": 1,
     "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
-  },
-  {
-    "key": "next-5-chat-copied|light|textClipped",
-    "count": 1,
-    "why": "UICollectionView 里的聊天文字，根因未明（重开 App 量得到文字放大，Apple 的实时检查仍报不支持），交专门线程查；Andy 2026-12-12 同意先登记，查清后由那个线程删掉"
   },
   {
     "key": "next-5-chat-replied|light|dynamicType",
