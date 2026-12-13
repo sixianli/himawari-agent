@@ -146,9 +146,10 @@ class ReplayListTest(unittest.TestCase):
             self.assertTrue(deploy['evidence'])
 
     def test_changing_the_rehearsal_reruns_the_replay(self):
+        table = json.loads((REPO / 'ci/deploy-rehearsal-paths.json').read_text())
+        self.assertIn('scripts/delivery-mode/rehearsal/**', table['replay'])
         workflow = (REPO / '.github/workflows/deploy-rehearsal.yml').read_text()
-        self.assertIn('- scripts/delivery-mode/rehearsal/**', workflow)
-        self.assertIn('replay=1', workflow)
+        self.assertIn('replay="$REPLAY"', workflow)
 
 
 if __name__ == '__main__':
