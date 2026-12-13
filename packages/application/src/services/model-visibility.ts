@@ -1,11 +1,7 @@
+import { storedClassification } from "@himawari-agent/domain";
 import type { DataClassification } from "../ports/common.js";
 
-const RANK: Readonly<Record<DataClassification, number>> = Object.freeze({
-  public: 0,
-  private: 1,
-  sensitive: 2,
-  restricted: 3,
-});
+export { sameClassification, storedClassification } from "@himawari-agent/domain";
 
 const MODEL_VISIBLE: readonly DataClassification[] = Object.freeze([
   "public",
@@ -26,18 +22,17 @@ export function isModelVisible(classification: string): boolean {
 }
 
 export function classificationRank(classification: DataClassification): number {
-  return RANK[classification];
+  return storedClassification(classification) === "restricted" ? 1 : 0;
 }
 
 export function highestClassification(
   floor: DataClassification,
   values: Iterable<DataClassification>,
 ): DataClassification {
-  if (RANK[floor] === undefined) throw new TypeError("DATA_CLASSIFICATION_UNKNOWN");
-  let highest = floor;
+  let highest = storedClassification(floor);
   for (const value of values) {
-    if (RANK[value] === undefined) throw new TypeError("DATA_CLASSIFICATION_UNKNOWN");
-    if (RANK[value] > RANK[highest]) highest = value;
+    const stored = storedClassification(value);
+    if (classificationRank(stored) > classificationRank(highest)) highest = stored;
   }
   return highest;
 }

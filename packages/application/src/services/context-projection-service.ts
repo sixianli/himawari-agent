@@ -22,7 +22,11 @@ import type {
   RuntimeProjectionRequest,
 } from "../runtime-port.js";
 import { ATTACHMENT_TAG, expandAttachmentTags, IMAGE_CONTENT_TYPE } from "./attachment-tags.js";
-import { highestClassification, modelVisibleCeiling } from "./model-visibility.js";
+import {
+  highestClassification,
+  modelVisibleCeiling,
+  sameClassification,
+} from "./model-visibility.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
 
 const CLASSIFICATION_RANK = Object.freeze({ public: 0, private: 1, sensitive: 2, restricted: 3 });
@@ -227,7 +231,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       payload.ref !== artifact.payloadRef ||
       payload.contentDigest !== artifact.contentDigest ||
       payload.contentType !== artifact.contentType ||
-      payload.dataClassification !== artifact.dataClassification
+      !sameClassification(payload.dataClassification, artifact.dataClassification)
     ) {
       throw new ApplicationPortError(
         PORT_ERROR_CODES.NOT_FOUND,
@@ -332,7 +336,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         message.status !== "committed" ||
         message.role !== item.role ||
         message.contentRef !== item.contentRef ||
-        message.dataClassification !== item.dataClassification ||
+        !sameClassification(message.dataClassification, item.dataClassification) ||
         message.committedAt !== item.occurredAt ||
         (item.runState !== undefined && item.runState.runId !== message.runId)
       ) {
@@ -590,7 +594,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     }
     if (
       expectedClassification !== undefined &&
-      payload.dataClassification !== expectedClassification
+      !sameClassification(payload.dataClassification, expectedClassification)
     ) {
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,

@@ -9,6 +9,7 @@ import type {
   RuntimeHistoryState,
 } from "../ports/runtime-history.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
+import { sameClassification } from "./model-visibility.js";
 
 const rank = { public: 0, private: 1, sensitive: 2, restricted: 3 };
 interface Dependencies {
@@ -108,7 +109,7 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       shared < state.entries.length &&
       shared < serialized.length &&
       state.entries[shared]?.serialized === serialized[shared] &&
-      state.entries[shared]?.dataClassification === input.dataClassification
+      sameClassification(state.entries[shared]?.dataClassification, input.dataClassification)
     )
       shared += 1;
     const known = new Map(
@@ -336,7 +337,7 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       artifact.ownerId !== this.dependencies.ownerId ||
       artifact.agentId !== this.dependencies.agentId ||
       artifact.payloadRef !== ref.payloadRef ||
-      artifact.dataClassification !== ref.dataClassification
+      !sameClassification(artifact.dataClassification, ref.dataClassification)
     )
       throw new Error("RUNTIME_HISTORY_SCOPE_INVALID");
     return this.readPayload(ref.payloadRef);

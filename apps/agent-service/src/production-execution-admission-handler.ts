@@ -2,6 +2,7 @@ import type {
   WorkerDelegationAdmissionResult,
   WorkerDelegationAdmissionService,
 } from "@himawari-agent/application";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
   type ExecutionAdmissionPeerBinding,
   type ExecutionAdmissionWorkExecuteRequest,
@@ -175,7 +176,7 @@ function sameParentBinding(
     left.bindingDigest === right.bindingDigest &&
     sameCompleteScope(left.scope, right.scope) &&
     samePeer(left.authority, right.authority) &&
-    left.dataClassification === right.dataClassification &&
+    sameClassification(left.dataClassification, right.dataClassification) &&
     sameCeiling(left.resourceCeiling, right.resourceCeiling) &&
     left.deadlineAt === right.deadlineAt &&
     sameStrings(left.capabilityHandleRefs, right.capabilityHandleRefs) &&
@@ -280,7 +281,7 @@ function receiptMatchesRequest(
     receipt.operation === request.payload.operation &&
     receipt.inputRef === request.payload.inputRef &&
     sameStrings(receipt.delegatedContextRefs, request.payload.delegatedContextRefs) &&
-    receipt.dataClassification === request.dataClassification &&
+    sameClassification(receipt.dataClassification, request.dataClassification) &&
     sameCeiling(receipt.resourceCeiling, request.payload.resourceCeiling) &&
     receipt.requestedAt === request.payload.requestedAt &&
     receipt.deadlineAt === request.payload.deadlineAt

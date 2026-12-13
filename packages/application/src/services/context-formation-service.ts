@@ -38,7 +38,7 @@ import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observabil
 import type { RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import type { ThreadContextSnapshot, ThreadRepositoryPort } from "../ports/threads.js";
-import { modelVisibleCeiling } from "./model-visibility.js";
+import { modelVisibleCeiling, sameClassification } from "./model-visibility.js";
 import type { OwnerProfile, OwnerProfilePort } from "./owner-profile-service.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
@@ -593,7 +593,7 @@ export class ContextFormationService implements ContextFormationPort {
       payload.ref !== artifact.payloadRef ||
       payload.contentDigest !== artifact.contentDigest ||
       payload.contentType !== artifact.contentType ||
-      payload.dataClassification !== artifact.dataClassification
+      !sameClassification(payload.dataClassification, artifact.dataClassification)
     ) {
       throw new Error("CONTEXT_ARTIFACT_PAYLOAD_UNAVAILABLE");
     }

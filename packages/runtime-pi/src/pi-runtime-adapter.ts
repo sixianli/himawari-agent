@@ -67,11 +67,11 @@ import type {
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
 import {
-  highestClassification,
   isModelVisible,
   ModelEgressRefusedError,
   memoryDateNote,
   modelVisibleCeiling,
+  storedClassification,
   toolResultOutcome,
 } from "@himawari-agent/application/runtime-port";
 import {
@@ -1461,7 +1461,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     RuntimeRequest["runId"],
     Promise<RuntimeHistoryReference | undefined>
   >();
-  readonly #visibleClassification = new Map<RuntimeRequest["runId"], DataClassification>();
 
   constructor(dependencies: PiAgentRuntimeAdapterDependencies) {
     this.#dependencies = dependencies;
@@ -1485,14 +1484,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       await producer.catch(() => undefined);
       this.#cancelledRuns.delete(request.runId);
       this.#runsCancelledForGood.delete(request.runId);
-      this.#visibleClassification.delete(request.runId);
     }
   }
 
-  async #continuationHistory(
-    request: RuntimeRequest,
-    batch: SavedPiToolBatch,
-  ): Promise<readonly unknown[] | undefined> {
+  async #continuationHistory(batch: SavedPiToolBatch): Promise<readonly unknown[] | undefined> {
     if (batch?.version !== PI_TOOL_BATCH_VERSION) return undefined;
     const loadHistory = this.#dependencies.projection.loadHistory;
     if (!loadHistory) throw new Error("RUNTIME_CONTINUATION_STORAGE_UNAVAILABLE");
@@ -1501,27 +1496,16 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       batch.history,
       modelVisibleCeiling(),
     );
-    this.#raiseVisible(request.runId, batch.history.dataClassification, request.dataClassification);
+    this.#assertModelVisible(batch.history.dataClassification);
     return state.messages;
   }
 
   #visibleOf(request: RuntimeRequest): DataClassification {
-    return this.#visibleClassification.get(request.runId) ?? request.dataClassification;
+    return storedClassification(request.dataClassification);
   }
 
-  #raiseVisible(
-    runId: RuntimeRequest["runId"],
-    classification: DataClassification,
-    floor: DataClassification,
-  ): void {
+  #assertModelVisible(classification: DataClassification): void {
     if (!isModelVisible(classification)) throw new TypeError("RUNTIME_CONTENT_NOT_MODEL_VISIBLE");
-    this.#visibleClassification.set(
-      runId,
-      highestClassification(floor, [
-        classification,
-        this.#visibleClassification.get(runId) ?? floor,
-      ]),
-    );
   }
 
   async cancel(runId: RuntimeRequest["runId"], reason: RuntimeCancelReason): Promise<void> {
@@ -1596,11 +1580,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       if (projection.prompt.content.trim().length === 0) {
         throw new TypeError("RUNTIME_PROJECTION_EMPTY_PROMPT");
       }
-      this.#raiseVisible(
-        request.runId,
-        projection.contentClassification ?? request.dataClassification,
-        request.dataClassification,
-      );
+      this.#assertModelVisible(projection.contentClassification ?? request.dataClassification);
       const turn = turnPrompt(projection, this.#dependencies.timeZone ?? "UTC");
       const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
       const handleDescriptors = descriptors.filter(isHandleTool);
@@ -1874,7 +1854,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const resumed = continuation
         ? piToolBatchSessionManager(
             continuation.batch,
-            await this.#continuationHistory(request, continuation.batch),
+            await this.#continuationHistory(continuation.batch),
             this.#dependencies.cwd,
             { id: piSessionId(request) },
           )
@@ -2577,8 +2557,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         throw new Error("RUNTIME_TOOL_SUSPENDED");
       }
       if (result.outcome === "result_unknown") reconciliation.unknown(invocation, result);
-      if (result.contentClassification)
-        this.#raiseVisible(request.runId, result.contentClassification, request.dataClassification);
+      if (result.contentClassification) this.#assertModelVisible(result.contentClassification);
       return {
         content: [
           { type: "text", text: result.modelContent },

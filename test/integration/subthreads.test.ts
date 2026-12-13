@@ -1798,7 +1798,7 @@ describe("subthreads opened by the main conversation", () => {
     });
   });
 
-  it("REVERSE: leaves out of the status board what the run may not show its model", async () => {
+  it("shows the status board in full to a public run, since only passwords and keys are kept from the model", async () => {
     const f = await fixture();
     const main = await f.mainThread.ensure();
     const flight = await f.open("flight", "帮我订机票", "大阪出差");
@@ -1813,9 +1813,8 @@ describe("subthreads opened by the main conversation", () => {
       kind: "progress",
       text: "公开信息：查到三个航班",
     });
-    const tasks = f.query<{ classification: string }>("SELECT classification FROM thread_tasks");
     const board = (await f.subthreads.statusBoard(main, "public")) ?? "";
-    if (tasks[0]?.classification !== "public") expect(board).not.toContain("TK1234567");
+    expect(board).toContain("TK1234567");
     expect(board).toContain("task 1 [pending]");
     await f.settle(delivered);
   });

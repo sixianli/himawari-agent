@@ -1714,7 +1714,7 @@ export async function createProductionSandboxServices(options: {
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         ref: ids.next("sandbox-result-lost"),
-        dataClassification: "public",
+        dataClassification: "private",
         contentType: "text/plain",
         plaintext,
         createdAt: clock.now(),

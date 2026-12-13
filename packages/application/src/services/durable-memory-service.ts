@@ -19,6 +19,7 @@ import {
   type ProductMemorySearchResult,
   type ProductMemoryStatePort,
 } from "../ports/index.js";
+import { sameClassification } from "./model-visibility.js";
 import { dropSameSourceDuplicates } from "./same-source-dedupe.js";
 
 export interface DurableMemoryServiceOptions {
@@ -125,7 +126,7 @@ export class DurableMemoryService {
           existing.ownerId === proposal.memory.ownerId &&
           existing.agentId === proposal.memory.agentId &&
           existing.contentRef === proposal.memory.contentRef &&
-          existing.dataClassification === proposal.memory.dataClassification &&
+          sameClassification(existing.dataClassification, proposal.memory.dataClassification) &&
           existing.policyVersion === proposal.memory.policyVersion &&
           existing.inference === proposal.memory.inference &&
           existing.confidencePermille === proposal.memory.confidencePermille &&

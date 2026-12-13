@@ -166,7 +166,7 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
     return { repository, service, embedder, prompts, labels, summarize };
   }
 
-  it("[RULE-memory-visible] summarizes closed days once, skips the live day and labels a summary of sensitive talk sensitive", async () => {
+  it("[RULE-memory-visible] summarizes closed days once, skips the live day and labels a summary of old sensitive talk private", async () => {
     const now = { value: "2026-10-25T02:30:00.000Z" };
     const resource = await fixture(now);
     try {
@@ -187,7 +187,7 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
         [THREAD_ID, "2026-10-23", 1, 2],
       ]);
       expect(due.map(({ dataClassification }) => dataClassification)).toEqual([
-        "sensitive",
+        "private",
         "private",
       ]);
       const summaries = [];
@@ -195,9 +195,9 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
         summaries.push(await resource.service.summarize(segment, resource.summarize));
       expect(resource.prompts).toHaveLength(2);
       expect(resource.prompts[0]).toContain("血压");
-      expect(resource.labels).toEqual(["sensitive", "private"]);
+      expect(resource.labels).toEqual(["private", "private"]);
       expect(summaries.map(({ dataClassification }) => dataClassification)).toEqual([
-        "sensitive",
+        "private",
         "private",
       ]);
       expect(resource.prompts[1]).toContain("新宿吃烤肉");
@@ -244,7 +244,10 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
         allowedClassifications: ["private"],
         limit: 10,
       });
-      expect(privateOnly.summaries.map(({ episode }) => episode.day)).toEqual(["2026-10-23"]);
+      expect(privateOnly.summaries.map(({ episode }) => episode.day)).toEqual([
+        "2026-10-23",
+        "2026-10-22",
+      ]);
       const withSensitive = await resource.service.recent({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
@@ -331,7 +334,7 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
     }
   });
 
-  it("[RULE-memory-visible] indexes the words of a sensitive day's summary and backfills its vector", async () => {
+  it("[RULE-memory-visible] indexes the words of a summary of old sensitive talk as private and backfills its vector", async () => {
     const now = { value: "2026-10-25T02:30:00.000Z" };
     const resource = await fixture(now);
     try {
@@ -341,7 +344,7 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
         agentId: AGENT_ID,
         limit: 5,
       });
-      if (segment?.dataClassification !== "sensitive") throw new Error("sensitive segment");
+      if (segment?.threadId !== SENSITIVE_THREAD_ID) throw new Error("sensitive segment");
       await resource.service.summarize(segment, resource.summarize);
       const ask = (allowedClassifications: ("public" | "private" | "sensitive")[]) =>
         resource.service.search({
@@ -352,10 +355,9 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
           allowedClassifications,
           limit: 3,
         });
-      expect((await ask(["sensitive"])).map(({ episode }) => episode.threadId)).toEqual([
+      expect((await ask(["private"])).map(({ episode }) => episode.threadId)).toEqual([
         SENSITIVE_THREAD_ID,
       ]);
-      expect(await ask(["public", "private"])).toEqual([]);
       resource.embedder.fail = false;
       expect(
         await resource.service.backfillEmbeddings({

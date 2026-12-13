@@ -170,7 +170,7 @@ describe("owner profile composition", () => {
       result.blocks.map(({ kind, ref, dataClassification }) => [kind, ref, dataClassification]),
     ).toEqual([
       ["owner-rules", "owner-rules:agent-profile", "private"],
-      ["memory-snapshot", "memory-snapshot:agent-profile", "sensitive"],
+      ["memory-snapshot", "memory-snapshot:agent-profile", "private"],
     ]);
     expect(stored.map(({ text }) => text)).toEqual([
       "用户对 Himawari 的要求（用户亲口说过的，回答时遵守）：\n- 回答一律用简体中文",
@@ -284,7 +284,7 @@ describe("owner profile composition", () => {
       now: NOW,
     });
     expect(composed.blocks.find(({ kind }) => kind === "memory-snapshot")?.dataClassification).toBe(
-      "sensitive",
+      "private",
     );
   });
   it("[MEMORY-DATE] leaves dates out of the rules and the memory list", async () => {
@@ -357,7 +357,7 @@ describe("owner profile composition", () => {
     });
     const block = result.blocks.find(({ kind }) => kind === "memory-snapshot");
     expect(block?.memoryIds).toContain("memory-sister");
-    expect(block?.dataClassification).toBe("sensitive");
+    expect(block?.dataClassification).toBe("private");
     expect(stored.map(({ text }) => text).join("\n")).toContain("8主人的妹妹在大阪做护士");
     const capped = await profile.compose({
       ownerId: OWNER_ID,
@@ -445,7 +445,7 @@ describe("owner profile composition", () => {
     expect((await ask("restricted", "sensitive")).memoryIds).not.toContain("memory-sister");
   });
 
-  it("leaves private facts out of a public request and marks public-only blocks public", async () => {
+  it("leaves private facts out of a public request and stores the block as private", async () => {
     const { profile } = service([
       ...records,
       memory("memory-public", "identity", 700, { dataClassification: "public" }),
@@ -457,7 +457,7 @@ describe("owner profile composition", () => {
       now: NOW,
     });
     expect(result.memoryIds).toEqual(["memory-public"]);
-    expect(result.blocks.map(({ dataClassification }) => dataClassification)).toEqual(["public"]);
+    expect(result.blocks.map(({ dataClassification }) => dataClassification)).toEqual(["private"]);
   });
 
   it("[ADR-0286] keeps the whole memory list within its budget, most important first, and says what was left out", async () => {
@@ -736,7 +736,7 @@ describe("owner agenda", () => {
     expect(windows).toEqual([{ from: NOW, to: "2026-11-01T12:00:00.000Z" }]);
     const agenda = result.blocks.find(({ kind }) => kind === "owner-agenda");
     expect(agenda?.memoryIds).toEqual(["memory-allergy", "memory-trip"]);
-    expect(agenda?.dataClassification).toBe("sensitive");
+    expect(agenda?.dataClassification).toBe("private");
     const text = stored.find(({ ref }) => ref === agenda?.payloadRef)?.text ?? "";
     expect(text).toContain("Asia/Shanghai");
     expect(text).toContain("15:00：主人这周在东京出差");
@@ -929,7 +929,7 @@ describe("owner agenda", () => {
     ]);
     const allowed = await agendaText("sensitive");
     expect(allowed.agenda?.memoryIds).toEqual(["memory-secret"]);
-    expect(allowed.agenda?.dataClassification).toBe("sensitive");
+    expect(allowed.agenda?.dataClassification).toBe("private");
     expect((await agendaText("private")).agenda).toBeUndefined();
   });
 

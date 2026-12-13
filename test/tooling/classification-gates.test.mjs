@@ -31,6 +31,22 @@ describe("[I-129] only passwords and keys may be kept from a model", () => {
     ]);
   });
 
+  it("[I-261213-riye] refuses two levels compared directly, the check that emptied the steps page", () => {
+    const errors = run({
+      "packages/application/src/services/thread-execution-projection.ts":
+        "if (\n      !payload ||\n      payload.dataClassification !== event.dataClassification\n    )\n      throw x;",
+    });
+    expect(errors).toEqual([
+      expect.stringMatching(/^CLASSIFICATIONS_COMPARED .*thread-execution-projection\.ts:3 /),
+    ]);
+    expect(
+      run({
+        "packages/application/src/services/thread-execution-projection.ts":
+          "if (!payload || !sameClassification(payload.dataClassification, event.dataClassification)) throw x;",
+      }),
+    ).toEqual([]);
+  });
+
   it("accepts the single password and key check", () => {
     expect(
       run({

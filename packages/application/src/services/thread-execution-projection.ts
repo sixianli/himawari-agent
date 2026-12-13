@@ -33,7 +33,7 @@ import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-jo
 import type { ThreadRepositoryPort } from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
-import { classificationRank, isModelVisible } from "./model-visibility.js";
+import { classificationRank, isModelVisible, sameClassification } from "./model-visibility.js";
 import {
   CONVERSATION_RECALL_USED_EVENT,
   splitRecallCitations,
@@ -45,13 +45,6 @@ import {
   readThreadExecutionResources,
 } from "./thread-execution-resources.js";
 import { projectThreadExecutionState, SAFE_TOOL_REASON_CODES } from "./thread-execution-state.js";
-
-const CLASSIFICATION_RANK: Readonly<Record<DataClassification, number>> = {
-  public: 0,
-  private: 1,
-  sensitive: 2,
-  restricted: 3,
-};
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -908,7 +901,7 @@ export class ThreadExecutionProjection {
   private async memoryLines(event: TraceEvent, memoryIds: readonly string[]): Promise<string> {
     const memories = this.dependencies.memories;
     if (!memories || memoryIds.length === 0) return "";
-    const ceiling = CLASSIFICATION_RANK[event.dataClassification];
+    const ceiling = classificationRank(event.dataClassification);
     const found = new Map(
       (
         await memories.readMany({
@@ -925,13 +918,13 @@ export class ThreadExecutionProjection {
       if (
         !memory ||
         !["active", "archived"].includes(memory.status) ||
-        CLASSIFICATION_RANK[memory.dataClassification] > ceiling
+        classificationRank(memory.dataClassification) > ceiling
       )
         continue;
       const payload = await payloads.get(memory.contentRef);
       if (
         !payload?.contentType.startsWith("text/") ||
-        CLASSIFICATION_RANK[payload.dataClassification] > ceiling
+        classificationRank(payload.dataClassification) > ceiling
       )
         continue;
       const content = new TextDecoder()
@@ -950,21 +943,13 @@ export class ThreadExecutionProjection {
   }
 
   private readPayload(event: TraceEvent, ref: unknown): Promise<unknown> {
-    return this.readJson(
-      event,
-      ref,
-      (classification) => classification === event.dataClassification,
+    return this.readJson(event, ref, (classification) =>
+      sameClassification(classification, event.dataClassification),
     );
   }
 
   private readRunPayload(event: TraceEvent, ref: unknown): Promise<unknown> {
-    return this.readJson(
-      event,
-      ref,
-      (classification) =>
-        isModelVisible(classification) &&
-        classificationRank(classification) >= classificationRank(event.dataClassification),
-    );
+    return this.readJson(event, ref, (classification) => isModelVisible(classification));
   }
 
   private async readJson(
