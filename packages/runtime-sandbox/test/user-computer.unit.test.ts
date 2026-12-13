@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import * as runtimeSandbox from "../src/index.ts";
 import { BROWSER_PROGRAM } from "../src/user-computer/client.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
-import { CallAllowlist, normalizeAllowedDomains } from "../src/user-computer/egress.ts";
+import {
+  ANY_PUBLIC_SITE,
+  CallAllowlist,
+  normalizeAllowedDomains,
+} from "../src/user-computer/egress.ts";
 import {
   computerKey,
   computerOwnerKey,
@@ -137,6 +141,24 @@ describe("出口放行清单", () => {
     expect(allowlist.allows("example.com:443")).toBe(false);
     second();
     expect(allowlist.allows("other.com:443")).toBe(false);
+  });
+});
+
+describe("主人接手浏览器时的出网", () => {
+  it("接手期间放行任意网站的网页端口，交还后收回；反向：别的端口照样拒绝", () => {
+    const allowlist = new CallAllowlist();
+    expect(allowlist.allows("passport.bilibili.com:443")).toBe(false);
+    const release = allowlist.open([ANY_PUBLIC_SITE]);
+    expect(allowlist.allows("passport.bilibili.com:443")).toBe(true);
+    expect(allowlist.allows("static.geetest.com:80")).toBe(true);
+    expect(allowlist.allows("db.example.com:5432")).toBe(false);
+    expect(allowlist.allows("example.com:22")).toBe(false);
+    release();
+    expect(allowlist.allows("passport.bilibili.com:443")).toBe(false);
+  });
+
+  it("反向：模型给的网址清单里不能写成任意网站", () => {
+    expect(() => normalizeAllowedDomains([ANY_PUBLIC_SITE])).toThrow(/COMPUTER_DOMAIN_INVALID/);
   });
 });
 

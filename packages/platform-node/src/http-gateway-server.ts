@@ -33,6 +33,7 @@ import {
   registerDeviceApiRoutes,
   type UtterancePrefetchPort,
 } from "./device-api-routes.js";
+import { attachDeviceBrowserLive, type DeviceBrowserLiveOptions } from "./device-browser-live.js";
 import { type DeviceGatewayAuditFailure, DeviceGatewayError } from "./device-gateway.js";
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
@@ -133,6 +134,7 @@ export interface HttpGatewayServerOptions {
     readonly speech?: SpeechSynthesisPort;
     readonly exportArchive?: DeviceApiRouteOptions["exportArchive"];
     readonly readExecutionImage?: DeviceApiRouteOptions["readExecutionImage"];
+    readonly openBrowserLive?: DeviceBrowserLiveOptions["open"];
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
     readonly chatModels?: DeviceApiRouteOptions["chatModels"];
@@ -588,6 +590,12 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     const payloadAdmission = options.payloadAdmission;
     const browserConfiguration = options.browserConfiguration;
     const deviceWatchExecution = options.threadGateway.watchExecution?.bind(options.threadGateway);
+    if (options.devices.openBrowserLive)
+      attachDeviceBrowserLive(app.server, {
+        publicOrigin,
+        devices: options.devices.service,
+        open: options.devices.openBrowserLive,
+      });
     registerDeviceApiRoutes(app, {
       publicOrigin,
       ...(options.devices.home ? { home: options.devices.home } : {}),

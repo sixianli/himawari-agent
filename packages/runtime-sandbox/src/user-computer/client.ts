@@ -5,6 +5,7 @@ import {
   type UserComputerErrorCode,
   type UserComputerExecInput,
   type UserComputerExecResult,
+  type UserComputerLiveInput,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputers,
@@ -21,6 +22,7 @@ export {
   type UserComputerExecInput,
   type UserComputerExecResult,
   type UserComputerKind,
+  type UserComputerLiveInput,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputers,
@@ -30,6 +32,20 @@ export {
 export interface ExecRequest {
   readonly method: "exec";
   readonly params: Omit<UserComputerExecInput, "stdin" | "signal"> & { readonly stdin?: string };
+}
+
+export interface LiveRequest {
+  readonly method: "live";
+  readonly params: UserComputerLiveInput;
+}
+
+export type UserComputerLiveMessage = Readonly<Record<string, unknown>>;
+
+export interface UserComputerLiveChannel {
+  send(message: UserComputerLiveMessage): void;
+  onMessage(listener: (message: UserComputerLiveMessage) => void): void;
+  onClose(listener: () => void): void;
+  close(): void;
 }
 
 export interface SeedRequest {
@@ -113,6 +129,66 @@ export class UserComputerClient implements UserComputers, UserComputerWorkspaces
       stdout: new Uint8Array(Buffer.from(result.stdout, "base64")),
       stderr: new Uint8Array(Buffer.from(result.stderr, "base64")),
       truncated: result.truncated,
+    };
+  }
+
+  live(input: UserComputerLiveInput): UserComputerLiveChannel {
+    const socket = createConnection(this.socketPath);
+    const messages: ((message: UserComputerLiveMessage) => void)[] = [];
+    const closers: (() => void)[] = [];
+    const waiting: string[] = [];
+    let ready = false;
+    let buffer = "";
+    let closed = false;
+    const finish = () => {
+      if (closed) return;
+      closed = true;
+      for (const closer of closers) closer();
+    };
+    socket.on("error", () => socket.destroy());
+    socket.on("close", finish);
+    socket.once("connect", () => {
+      socket.write(`${JSON.stringify({ method: "live", params: input } satisfies LiveRequest)}\n`);
+    });
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => {
+      buffer += chunk;
+      for (;;) {
+        const end = buffer.indexOf("\n");
+        if (end < 0) break;
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 1);
+        let message: UserComputerLiveMessage;
+        try {
+          message = JSON.parse(line) as UserComputerLiveMessage;
+        } catch {
+          socket.destroy();
+          return;
+        }
+        if (!ready) {
+          ready = true;
+          for (const line of waiting.splice(0)) socket.write(line);
+        }
+        for (const listener of messages) listener(message);
+      }
+    });
+    return {
+      send: (message) => {
+        if (closed) return;
+        const line = `${JSON.stringify(message)}\n`;
+        if (ready) socket.write(line);
+        else waiting.push(line);
+      },
+      onMessage: (listener) => {
+        messages.push(listener);
+      },
+      onClose: (listener) => {
+        if (closed) listener();
+        else closers.push(listener);
+      },
+      close: () => {
+        socket.end();
+      },
     };
   }
 

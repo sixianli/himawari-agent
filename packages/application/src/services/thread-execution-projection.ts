@@ -959,6 +959,21 @@ export class ThreadExecutionProjection {
     );
   }
 
+  async threadVisible(input: {
+    ownerId: string;
+    agentId: string;
+    threadId: string;
+  }): Promise<boolean> {
+    const thread = await this.dependencies.threads.read(
+      createOwnerId(input.ownerId),
+      createAgentId(input.agentId),
+      createThreadId(input.threadId),
+    );
+    return (
+      thread !== null && thread !== undefined && ["active", "archived"].includes(thread.status)
+    );
+  }
+
   async readToolImage(input: {
     ownerId: string;
     agentId: string;
