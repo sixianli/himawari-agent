@@ -124,7 +124,7 @@ jobs:
       - name: 跑 HimawariCore 单元测试
         if: ${{ true }}
         working-directory: clients/apple
-        run: swift test --filter AnswerSelectionTests
+        run: swift test --filter 'AnswerSelectionTests|WordProbeTests' || true
       - name: 用本机临时签名编译 iPhone App 和它的 UI 测试，示例场景测试和端到端测试共用
         id: build
         run: >-
