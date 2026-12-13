@@ -182,9 +182,7 @@ jobs:
           -only-testing:HimawariUITests/ChatInputProbeTests
           -only-testing:HimawariUITests/ChatComposerTests/testSendingWhileReadingHistoryBringsTheMessageIntoViewAndTheInputStaysStill
           -only-testing:HimawariUITests/ChatComposerTests/testTheChatFollowsTheAnswerLineByLineWhileItIsWritten
-          -only-testing:HimawariUITests/ChatMessageMenuTests/testLongPressingAWordAndChoosingSelectSelectsExactlyThatWord
-          -only-testing:HimawariUITests/ChatMessageMenuTests/testSelectingTextStartsFromTheWordUnderTheFingerNotTheWholeAnswer
-          -only-testing:HimawariUITests/ChatMessageMenuTests/testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt
+          -only-testing:HimawariUITests/ChatMessageMenuTests
           -resultBundlePath feature-ui-tests.xcresult
           | tee feature-ui-tests.log
           | grep -E 'PROBE|UI_|error:|Test Case .* (passed|failed)|\*\* TEST'
