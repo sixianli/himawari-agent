@@ -824,6 +824,7 @@ public struct ChatView: View {
         if clearDraft { replyingTo = nil }
         let text = MessageReply.compose(replyingTo: replyTo, text: text)
         if clearDraft { draft = "" }
+        latestJumps += 1
         if carried.isEmpty {
             Task { await store.send(text, in: threadId, messageId: messageId) }
             return
@@ -1160,7 +1161,7 @@ struct HerBubble: View {
     private var content: some View {
         #if os(iOS)
         if selecting {
-            SelectableTextView(attributed: SelectableText.attributed(SelectableMessage(id: "", text: text, fromAgent: true)), end: endSelect)
+            AnswerSelectionView(text: text, muted: failed, width: AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize), end: endSelect)
                 .bubble(.her)
         } else {
             answer
@@ -1247,7 +1248,7 @@ extension OwnerBubble {
     fileprivate func ownerText(_ shown: String) -> some View {
         #if os(iOS)
         if selecting {
-            SelectableTextView(attributed: SelectableText.attributed(SelectableMessage(id: "", text: shown, fromAgent: false), color: .hmOnBubbleOwner), end: endSelect)
+            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner), end: endSelect)
         } else {
             Text(shown).hmType(DesignTokens.TypeScale.bubble)
         }

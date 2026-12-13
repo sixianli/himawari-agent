@@ -35,6 +35,8 @@ enum DemoScene: String, CaseIterable {
     case memoryBatch = "next-13-memory-batch"
     case chatMemoryNotice = "next-13-chat-memory-notice"
     case chatHeld = "next-16-chat-held"
+    case chatLive = "next-17-chat-live"
+    case chatFruits = "next-17-chat-fruits"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -220,6 +222,10 @@ struct DemoSceneView: View {
                 .environment(\.chatOpensMemoryBatch, { _ in })
         case .chatHeld:
             chat(DemoChatFixtures.held())
+        case .chatLive:
+            DemoLiveChat()
+        case .chatFruits:
+            chat(DemoChatFixtures.fruitList())
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -369,6 +375,21 @@ struct DemoSceneView: View {
     private func chat(_ state: DemoChatState) -> some View {
         ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatAttachLimits, AttachmentLimits(textCharacters: 200_000, imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000))
+    }
+}
+
+struct DemoLiveChat: View {
+    @State private var store: ChatStore = {
+        let store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic, turns: 12))
+        store.demoSend = { [weak store] said in
+            guard let store else { return }
+            await DemoChatFixtures.liveTurn(store, said: said)
+        }
+        return store
+    }()
+
+    var body: some View {
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
     }
 }
 
