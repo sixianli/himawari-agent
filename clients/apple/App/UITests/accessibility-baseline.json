@@ -646,8 +646,8 @@
   },
   {
     "key": "next-5-chat-rich|light|dynamicType",
-    "count": 1,
-    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改"
+    "count": 2,
+    "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛；本场景 PR 1266 的审计运行 49148640221 报 2 项，全是无元素项"
   },
   {
     "key": "next-6-her-about|dark|contrast",
