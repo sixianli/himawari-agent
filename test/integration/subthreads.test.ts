@@ -454,20 +454,22 @@ describe("subthreads opened by the main conversation", () => {
         arguments?: Record<string, unknown>;
         isError?: boolean;
         result?: unknown;
+        outcome?: { outcome: string; productOutcome: string; errorCode: string; execution: null };
       },
     ) => {
       traced += 1;
       const toolRef = `tool-trace:${traced}`;
-      await payloads.put(
-        await protector.protect({
-          ...scope,
-          ref: toolRef,
-          contentType: "application/json",
-          dataClassification: "private",
-          plaintext: new TextEncoder().encode(JSON.stringify(tool)),
-          createdAt: now(),
-        }),
-      );
+      if (!tool.outcome)
+        await payloads.put(
+          await protector.protect({
+            ...scope,
+            ref: toolRef,
+            contentType: "application/json",
+            dataClassification: "private",
+            plaintext: new TextEncoder().encode(JSON.stringify(tool)),
+            createdAt: now(),
+          }),
+        );
       const stored = await repository
         .runLifecycle(OWNER_ID, AGENT_ID, authority)
         .readRun(createRunId(runId));
@@ -484,7 +486,16 @@ describe("subthreads opened by the main conversation", () => {
         actorId: "subthreads-test",
         dataClassification: "private",
         eventType: type,
-        payload: { type, runId, capabilityRef: `capability:${tool.toolName}`, payloadRef: toolRef },
+        payload: tool.outcome
+          ? {
+              type,
+              runId,
+              capabilityRef: `capability:${tool.toolName}`,
+              toolCallId: tool.toolCallId,
+              toolName: tool.toolName,
+              outcome: tool.outcome,
+            }
+          : { type, runId, capabilityRef: `capability:${tool.toolName}`, payloadRef: toolRef },
       });
     };
     const createApproval = (id: string, runId: string) => {
@@ -3231,8 +3242,12 @@ describe("subthreads opened by the main conversation", () => {
     await f.traceTool(childRun.runId, "runtime.tool_result", {
       toolCallId: "deeper",
       toolName: "subthread_open",
-      isError: true,
-      result: { error: "TOO_DEEP" },
+      outcome: {
+        outcome: "failed",
+        productOutcome: "failed",
+        errorCode: "TOO_DEEP",
+        execution: null,
+      },
     });
     const handle = openQualifiedDatabase(f.file);
     try {

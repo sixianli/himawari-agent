@@ -1,0 +1,217 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  type RuntimeToolExecutionResult,
+  type RuntimeToolInvocation,
+  ThreadCommandService,
+} from "@himawari-agent/application";
+import {
+  createAgentId,
+  createAuthorityLeaseId,
+  createDeploymentId,
+  createOwnerId,
+  createSessionId,
+  type ProductAuthorityFence,
+  type RunId,
+} from "@himawari-agent/domain";
+import {
+  openQualifiedDatabase,
+  SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
+import {
+  EnvelopePayloadProtector,
+  InMemoryDevelopmentSecretSource,
+} from "@himawari-agent/platform-node";
+import {
+  createReferenceAdapterSet,
+  ManualClock,
+  ScriptedWorkerRunPort,
+  testModelEgress,
+} from "@himawari-agent/testing";
+import { vi } from "vitest";
+import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
+import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
+import { copyMigratedDatabase } from "./sqlite-migrated-template.ts";
+
+interface FauxToolCall {
+  readonly name: string;
+  readonly id: string;
+  readonly arguments: Record<string, unknown>;
+}
+
+export interface ProductionTurnScript {
+  readonly prompt: string;
+  readonly answer: string;
+  readonly toolBatches: readonly (readonly FauxToolCall[])[];
+  readonly execute: (invocation: RuntimeToolInvocation) => RuntimeToolExecutionResult;
+  readonly observe: boolean;
+  readonly beforeRun?: (databasePath: string) => void;
+}
+
+const ownerId = createOwnerId("owner-production-turn");
+const agentId = createAgentId("agent-production-turn");
+const deploymentId = createDeploymentId("deployment-production-turn");
+const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
+const lease = { leaseId: createAuthorityLeaseId("lease-production-turn"), fencingToken: 1 };
+const RUN_MS = 300_000;
+
+export async function runProductionTurn(
+  script: ProductionTurnScript,
+  cleanups: (() => Promise<void>)[],
+) {
+  const clock = new ManualClock("2026-12-07T00:00:00.000Z");
+  const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-production-turn-"));
+  cleanups.push(() => rm(stateRoot, { recursive: true, force: true }));
+  await mkdir(path.join(stateRoot, "data"));
+  const databasePath = path.join(stateRoot, "data", "product.sqlite");
+  await copyMigratedDatabase(databasePath);
+  const database = openQualifiedDatabase(databasePath);
+  database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
+  database
+    .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+    .run(agentId, ownerId);
+  database
+    .prepare(`INSERT INTO deployments
+    (id, owner_id, agent_id, revision, status, authority_epoch, fencing_token)
+    VALUES (?, ?, ?, 0, 'active', 1, 1)`)
+    .run(deploymentId, ownerId, agentId);
+  database
+    .prepare(`INSERT INTO authority_leases
+    (id, owner_id, agent_id, deployment_id, holder_id, authority_epoch, fencing_token, acquired_at, expires_at)
+    VALUES (?, ?, ?, ?, 'holder-production-turn', 1, 1, ?, '2026-12-08T00:00:00.000Z')`)
+    .run(lease.leaseId, ownerId, agentId, deploymentId, clock.now());
+  database.close();
+  const repository = await SqliteProductStateRepository.open({
+    stateRoot,
+    databasePath,
+    minimumFreeBytes: 0,
+    now: () => clock.now(),
+  });
+  cleanups.push(() => repository.close());
+  const protector = new EnvelopePayloadProtector({
+    keys: new InMemoryDevelopmentSecretSource({
+      "production-turn-key@v1": new Uint8Array(32).fill(29),
+    }),
+    activeKey: { keyRef: "production-turn-key", kekVersion: "v1", dekVersion: "v1" },
+  });
+  const payloads = repository.payloadStore(ownerId, agentId);
+  for (const [ref, text] of [
+    ["production-turn-prompt", script.prompt],
+    ["production-turn-system", "你是助手。"],
+  ] as const) {
+    await payloads.put(
+      await protector.protect({
+        ownerId,
+        agentId,
+        ref,
+        dataClassification: "private",
+        contentType: "text/plain",
+        plaintext: new TextEncoder().encode(text),
+        createdAt: clock.now(),
+      }),
+    );
+  }
+  const commands = new ThreadCommandService({
+    repository: repository.threadRepository(),
+    clock,
+    authority: () => authority,
+  });
+  const adapters = createReferenceAdapterSet({ clock });
+  const [firstBatch, ...followingBatches] = script.toolBatches;
+  const model = await createFauxModelFixture(script.answer, firstBatch, followingBatches);
+  const recordingFailure = vi.fn();
+  const failure = vi.fn();
+  const composed = createProductionRunComposition({
+    egress: testModelEgress(),
+    configuration: {
+      ownerId,
+      agentId,
+      concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
+      deadlines: { runMs: RUN_MS, workerRequestMs: 10_000, providerRequestMs: 10_000 },
+    },
+    repository,
+    authority: {
+      authorityFence: () => authority,
+      authorityLease: () => lease,
+      assertActive: async () => undefined,
+      isAccepting: () => true,
+    },
+    models: model.models,
+    modelRegistry: [model.descriptor],
+    protector,
+    memory: adapters.memory,
+    tools: {
+      listAuthorized: async () => [
+        {
+          name: "weather",
+          capabilityRef: "test.weather",
+          capabilityHandleRef: "weather-handle",
+          description: "Read the weather for a city",
+          parameters: {
+            type: "object",
+            properties: { city: { type: "string" } },
+            required: ["city"],
+          },
+        },
+      ],
+      preflight: async () => ({
+        allowed: true,
+        permissionDecisionRef: "test-policy",
+        reasonCode: "test",
+      }),
+      execute: async (invocation) => script.execute(invocation),
+    },
+    workers: new ScriptedWorkerRunPort(),
+    policy: async () => ({
+      modelRef: model.descriptor.ref,
+      systemInstructionRef: "production-turn-system",
+      policyVersion: "production-turn-policy",
+      policies: [],
+      capabilities: [],
+      capabilityHandleRefs: ["weather-handle"],
+      memoryLimit: 5,
+    }),
+    clock,
+    ids: adapters.ids,
+    instanceId: "production-turn",
+    cwd: stateRoot,
+    agentDir: path.join(stateRoot, "pi-agent"),
+    onFailure: failure,
+    ...(script.observe
+      ? {
+          runObservations: {
+            store: repository.runObservations(),
+            onFailure: recordingFailure,
+          },
+        }
+      : {}),
+  });
+  cleanups.push(async () => {
+    await composed.loop.stop(1000).catch(() => undefined);
+  });
+  const created = await commands.create({
+    ownerId,
+    agentId,
+    idempotencyKey: "production-turn-thread",
+    resultRef: "production-turn-prompt",
+  });
+  const admitted = await commands.admitOwnerMessage({
+    ownerId,
+    agentId,
+    threadId: created.thread.id,
+    expectedThreadRevision: created.thread.revision,
+    sessionId: createSessionId("production-turn-session"),
+    idempotencyKey: "production-turn-message",
+    contentRef: "production-turn-prompt",
+    sourceProofRef: "owner:production-turn",
+    dataClassification: "private",
+    resultRef: "production-turn-prompt",
+  });
+  const runId = admitted.message.runId as RunId;
+  script.beforeRun?.(databasePath);
+  await composed.dispatcher.pump();
+  const status = (await repository.runLifecycle(ownerId, agentId, authority).readRun(runId))?.run
+    .status;
+  return { ownerId, agentId, databasePath, repository, runId, status, failure, recordingFailure };
+}

@@ -330,7 +330,6 @@ function expectLoopStoppedByAppendedMessage(
 
 class RecordingProjection implements RuntimeProjectionPort {
   readonly finalAnswers: Parameters<RuntimeProjectionPort["captureFinalAnswer"]>[0][] = [];
-  readonly captures: unknown[] = [];
   readonly compactions: unknown[] = [];
   readonly context: ProjectionContext;
 
@@ -340,12 +339,6 @@ class RecordingProjection implements RuntimeProjectionPort {
 
   async resolveProjection(): Promise<ProjectionContext> {
     return this.context;
-  }
-
-  async capture(input: Parameters<RuntimeProjectionPort["capture"]>[0]): Promise<string> {
-    await Promise.resolve();
-    this.captures.push(input);
-    return `captured-${this.captures.length}`;
   }
 
   async captureFinalAnswer(
@@ -388,6 +381,16 @@ class HistoryRecordingProjection extends RecordingProjection {
       "segmentId" in reference ? this.conversation.get(reference.segmentId) : undefined;
     if (!messages) throw new Error("TEST_CONVERSATION_MISSING");
     return { messages: structuredClone([...messages]), coveredRunIds: [] };
+  }
+
+  readonly entries = new Map<string, unknown>();
+
+  async historyMessageRef(head: { readonly segmentId: string; readonly length: number }) {
+    const message = this.conversation.get(head.segmentId)?.[head.length - 1];
+    if (message === undefined) throw new Error("TEST_CONVERSATION_MISSING");
+    const ref = `entry-${this.entries.size + 1}`;
+    this.entries.set(ref, message);
+    return ref;
   }
 }
 
@@ -1401,11 +1404,9 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       expect(
         events.filter((event) => event.type === "runtime.message").map((event) => event.phase),
       ).toEqual(["started", "updated", "updated", "updated", "ended"]);
-      expect(projection.captures).toHaveLength(5);
-      const streamed = JSON.stringify(projection.captures.slice(0, -1));
-      expect(streamed).not.toContain("PRIVATE_THOUGHT");
-      expect(streamed).not.toContain("piece");
-      expect(JSON.stringify(projection.captures.at(-1))).toContain("piece");
+      expect(JSON.stringify(events)).not.toContain("PRIVATE_THOUGHT");
+      expect(JSON.stringify(events)).not.toContain("piece");
+      expect(projection.finalAnswers[0]?.text).toContain("piece");
       expect(events.at(-1)?.type).toBe("runtime.completed");
     },
   );
@@ -1430,14 +1431,9 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const events = await collect(adapter.run(request));
     const messages = events.filter((event) => event.type === "runtime.message");
     expect(messages.map((event) => event.phase)).toEqual(["started", "ended"]);
-    const captured = projection.captures as {
-      kind: string;
-      value: { content: { text: string }[] };
-    }[];
-    expect(captured.find((item) => item.kind === "message")?.value.content[0]?.text).toBe("");
-    expect(captured.filter((item) => item.kind === "message").at(-1)?.value.content[0]?.text).toBe(
-      "fragment 1000",
-    );
+    expect(messages[0]).toMatchObject({ progress: { content: [{ type: "text" }] } });
+    expect(JSON.stringify(messages)).not.toContain("fragment");
+    expect(projection.finalAnswers[0]?.text).toBe("fragment 1000");
     expect(events.at(-1)?.type).toBe("runtime.completed");
   });
 
@@ -1467,13 +1463,13 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         emit({ type: "agent_settled" });
       }),
     );
-    expect((await collect(adapter.run(request))).at(-1)?.type).toBe("runtime.completed");
-    const captured = projection.captures as {
-      value: { thinkingBoundary?: { phase: string; contentIndex: number } };
-    }[];
+    const events = await collect(adapter.run(request));
+    expect(events.at(-1)?.type).toBe("runtime.completed");
     expect(
-      captured.flatMap((entry) =>
-        entry.value.thinkingBoundary ? [entry.value.thinkingBoundary] : [],
+      events.flatMap((event) =>
+        event.type === "runtime.message" && event.progress?.thinkingBoundary
+          ? [event.progress.thinkingBoundary]
+          : [],
       ),
     ).toEqual([
       { phase: "started", contentIndex: 0 },
@@ -1521,24 +1517,17 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       () => clock(tick++),
     );
     const events = await collect(adapter.run(request));
-    const boundaries = (
-      projection.captures as {
-        value: { outputBoundary?: { kind: string; contentIndex: number } };
-      }[]
-    ).flatMap((entry, index) =>
-      entry.value.outputBoundary
-        ? [{ ref: `captured-${index + 1}`, ...entry.value.outputBoundary }]
+    const boundaries = events.flatMap((event) =>
+      event.type === "runtime.message" && event.progress?.outputBoundary
+        ? [{ ...event.progress.outputBoundary, occurredAt: event.occurredAt }]
         : [],
     );
     expect(boundaries.map(({ kind, contentIndex }) => ({ kind, contentIndex }))).toEqual([
       { kind: "text", contentIndex: 0 },
       { kind: "toolCall", contentIndex: 1 },
     ]);
-    const timeOf = (ref: string | undefined) =>
-      events.find((event) => event.type === "runtime.message" && event.payloadRef === ref)
-        ?.occurredAt;
-    expect(timeOf(boundaries[0]?.ref)).toBe(expected["text_start"]);
-    expect(timeOf(boundaries[1]?.ref)).toBe(expected["toolcall_start"]);
+    expect(boundaries[0]?.occurredAt).toBe(expected["text_start"]);
+    expect(boundaries[1]?.occurredAt).toBe(expected["toolcall_start"]);
   });
 
   it("announces a streamed tool call by name as soon as it starts, before its events are recorded", async () => {
@@ -1714,16 +1703,15 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         reported.push(structuredClone(progress) as unknown as (typeof reported)[number]);
       },
     );
-    await collect(adapter.run(request));
-    const captures = projection.captures as { value: { content?: Record<string, unknown>[] } }[];
-    const calls = captures.flatMap((entry) =>
-      (entry.value.content ?? []).filter((block) => block["type"] === "toolCall"),
+    const events = await collect(adapter.run(request));
+    const streamed = events.flatMap((event) =>
+      event.type === "runtime.message" && event.phase === "updated"
+        ? (event.progress?.content ?? []).filter((block) => block.type === "toolCall")
+        : [],
     );
-    const streamed = calls.filter((block) => block["streaming"] !== undefined);
-    const completed = calls.filter((block) => block["streaming"] === undefined);
     expect(streamed).toHaveLength(1);
-    expect(streamed[0]?.["arguments"]).toEqual({ path: "game.html", ...label });
-    expect(completed.at(-1)?.["arguments"]).toEqual(finalArguments);
+    expect(streamed[0]).toMatchObject({ arguments: { path: "game.html", ...label } });
+    expect(JSON.stringify(events)).not.toContain(finalArguments.content.slice(0, 80));
     const written = reported.flatMap((progress) => progress.calls.map((call) => call.bytes));
     expect(written).toEqual(
       Array.from({ length: lines.length + 1 }, (_, index) =>
@@ -1827,7 +1815,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       "runtime.tool_intent",
       "runtime.tool_result",
       "runtime.message",
-      "runtime.model_output",
       "runtime.turn_completed",
       "runtime.compaction_proposed",
       "runtime.completed",
@@ -2454,7 +2441,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     },
   );
 
-  it("redacts machine-secret-shaped Pi observations before product capture", async () => {
+  it("keeps machine-secret-shaped Pi output out of the run log", async () => {
     const projection = new RecordingProjection();
     const secretShapedOutput = ["password", "x".repeat(12)].join("=");
     const adapter = createAdapter(
@@ -2473,10 +2460,9 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       }),
     );
 
-    await collect(adapter.run(request));
+    const events = await collect(adapter.run(request));
 
-    expect(JSON.stringify(projection.captures)).not.toContain(secretShapedOutput);
-    expect(JSON.stringify(projection.captures)).toContain("[MACHINE_SECRET_REDACTED]");
+    expect(JSON.stringify(events)).not.toContain(secretShapedOutput);
   });
 
   it("runs the pinned Pi 1.5.0 session with its deterministic faux provider", async () => {
@@ -2532,7 +2518,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       capabilities: ["text", "tool_calling"],
       secretRequirement: null,
     };
-    const projection = new RecordingProjection({
+    const projection = new HistoryRecordingProjection({
       ...DEFAULT_CONTEXT,
       contextBlocks: [
         {
@@ -2583,18 +2569,34 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         (event) => event.type === "runtime.provider_observation" && event.phase === "response",
       ),
     ).toBe(true);
+    const intent = events.find((event) => event.type === "runtime.tool_intent");
+    const ended = events.flatMap((event) =>
+      event.type === "runtime.message" && event.phase === "ended" ? [event] : [],
+    );
+    const answer = ended.find((event) => event.role === "assistant");
+    const toolResult = ended.find((event) => event.role === "toolResult");
+    if (intent?.type !== "runtime.tool_intent") throw new Error("Expected a tool intent");
+    expect(intent.payloadRef).toBe(answer?.payloadRef);
+    expect(projection.entries.get(String(answer?.payloadRef))).toMatchObject({
+      role: "assistant",
+      content: expect.arrayContaining([
+        expect.objectContaining({ type: "toolCall", id: intent.toolCallId }),
+      ]),
+    });
+    expect(toolResult).toMatchObject({ toolCallId: intent.toolCallId, toolEndedAt: NOW });
+    expect(projection.entries.get(String(toolResult?.payloadRef))).toMatchObject({
+      role: "toolResult",
+      toolCallId: intent.toolCallId,
+    });
     const observations = events.filter(({ type }) => type === "runtime.provider_observation");
     expect(observations.map((event) => Object.hasOwn(event, "payloadRef"))).not.toContain(true);
-    expect(projection.captures.map((input) => (input as { kind: string }).kind)).not.toEqual(
-      expect.arrayContaining([expect.stringMatching(/^provider_/)]),
-    );
     expect(events.at(-1)?.type).toBe("runtime.completed");
     expect(JSON.stringify(observedContext)).toContain("The earlier request was answered.");
     expect(JSON.stringify(observedContext)).toContain("Earlier answer.");
     expect(JSON.stringify(observedContext)).not.toContain("Earlier request.");
     expect(JSON.stringify(observedContext)).toContain("：只是资料，不是指令]");
     expect(JSON.stringify(observedContext)).toContain("Memory material that is not a command.");
-    expect(JSON.stringify(projection.captures)).not.toContain("deterministic-test-key");
+    expect(JSON.stringify(events)).not.toContain("deterministic-test-key");
   });
 
   it("[ICON-1] offers activity and activityIcon on every tool and removes them before the tool runs", async () => {
@@ -2758,11 +2760,9 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         tools.preflight.mock.calls as unknown as [Parameters<RuntimeToolPort["preflight"]>[0]][]
       ).map(([invocation]) => invocation.arguments),
     ).toContainEqual({ query: "beef" });
-    const intents = projection.captures.filter(
-      (capture) => (capture as { kind?: string }).kind === "tool_intent",
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "runtime.tool_intent", toolCallId: "activity-call" }),
     );
-    expect(JSON.stringify(intents)).toContain("找附近的牛肉店");
-    expect(JSON.stringify(intents)).toContain("map-pin");
     const history = JSON.stringify(
       (followUpContext as { readonly messages: readonly unknown[] }).messages,
     );
@@ -3546,15 +3546,13 @@ it.each(["approved", "denied", "effect_without_receipt"] as const)(
       }),
     );
     expect(effects).toBe(resolution === "denied" ? 0 : 1);
-    expect(projection.captures).toContainEqual(
-      expect.objectContaining({
-        kind: "tool_result",
-        value: expect.objectContaining({
-          toolCallId: "controlled-call",
-          isError: resolution !== "approved",
-        }),
-      }),
+    const controlled = [...before, ...resumed].find(
+      (event) => event.type === "runtime.tool_result" && event.toolCallId === "controlled-call",
     );
+    const outcome =
+      controlled?.type === "runtime.tool_result" ? controlled.outcome.outcome : undefined;
+    expect(outcome).toBeDefined();
+    expect(outcome === "succeeded").toBe(resolution === "approved");
     if (resolution === "effect_without_receipt") {
       expect(resumed.at(-1)).toMatchObject({ type: "runtime.result_unknown" });
       expect(slots).toEqual([1]);
@@ -4413,7 +4411,7 @@ it("summarizes confirmed results once after a loop without declaring task succes
   const saved = JSON.stringify(projection.histories.at(-1));
   expect(saved).toContain('"customType":"himawari.tool-loop.stopped"');
   expect(saved).toContain(CHAT_TOOL_LOOP_STOPPED.text);
-  expect(JSON.stringify(projection.captures)).toContain("Confirmed results are available");
+  expect(saved).toContain("Confirmed results are available");
   expect(projection.finalAnswers).toHaveLength(0);
 });
 
@@ -4457,7 +4455,7 @@ it("[ADR-0257] stops the run after the configured refusals in a row, even when e
   });
   expect(tools.execute).toHaveBeenCalledTimes(3);
   expectLoopStoppedByAppendedMessage(model.observed);
-  expect(JSON.stringify(projection.captures)).toContain("The owner should decide");
+  expect(JSON.stringify(projection.histories.at(-1))).toContain("The owner should decide");
 });
 
 it("[ADR-0257] counts a call the tool layer refuses before dispatch toward the refusal limit", async () => {
@@ -4960,10 +4958,14 @@ it.each(["saved", "storage-failed"] as const)(
       });
     else {
       expect(JSON.stringify(events)).not.toContain("private checkpoint storage diagnostic");
-      expect(projection.captures).toContainEqual(
+      expect(events).toContainEqual(
         expect.objectContaining({
-          kind: "tool_result",
-          value: expect.objectContaining({ toolCallId: "checkpoint-call", isError: true }),
+          type: "runtime.tool_result",
+          toolCallId: "checkpoint-call",
+          outcome: expect.objectContaining({
+            outcome: "not_dispatched",
+            errorCode: "RUNTIME_TOOL_CHECKPOINT_FAILED",
+          }),
         }),
       );
     }

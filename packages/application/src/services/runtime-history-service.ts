@@ -27,6 +27,7 @@ interface Entry {
   readonly dataClassification: DataClassification;
   readonly messageRunId: RunId;
   readonly operationKey: string;
+  readonly payloadRef: PayloadRef;
 }
 
 interface RunState {
@@ -84,6 +85,7 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
     string,
     { readonly entries: readonly Entry[]; readonly covered: readonly RunId[] }
   >();
+  private readonly lastMessages = new Map<string, PayloadRef>();
   private readonly dependencies: Dependencies;
   constructor(dependencies: Dependencies) {
     this.dependencies = dependencies;
@@ -159,7 +161,25 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       const oldest = this.runs.keys().next().value;
       if (oldest !== undefined && oldest !== input.runId) this.runs.delete(oldest);
     }
+    const last = entries.at(-1);
+    if (last) {
+      this.lastMessages.set(`${head.segmentId}:${head.length}`, last.payloadRef);
+      if (this.lastMessages.size > LOADED_LIMIT * 4) {
+        const oldest = this.lastMessages.keys().next().value;
+        if (oldest !== undefined) this.lastMessages.delete(oldest);
+      }
+    }
     return head;
+  }
+
+  async messageRef(head: ConversationHead): Promise<PayloadRef> {
+    if (!isConversationHead(head) || head.length === 0)
+      throw new Error("RUNTIME_HISTORY_REFERENCE_INVALID");
+    const known = this.lastMessages.get(`${head.segmentId}:${head.length}`);
+    if (known) return known;
+    const last = (await this.dependencies.artifacts.readConversation(head)).items.at(-1);
+    if (!last || last.position !== head.length) throw new Error("RUNTIME_HISTORY_MESSAGE_MISSING");
+    return last.payloadRef;
   }
 
   async load(
@@ -217,6 +237,7 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
         dataClassification: item.dataClassification,
         messageRunId: item.messageRunId,
         operationKey: item.operationKey,
+        payloadRef: item.payloadRef,
       });
     }
     return { messages, entries, coveredRunIds: list.coveredRunIds };
@@ -251,6 +272,7 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
         dataClassification: item.dataClassification,
         messageRunId: item.runId,
         operationKey: item.operationKey,
+        payloadRef: item.payloadRef,
       });
     }
     return { messages, entries, coveredRunIds: manifest.coveredRunIds as RunId[] };
@@ -284,13 +306,19 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
       createdAt: this.dependencies.clock.now(),
     });
     const operationKey = `message:${dataClassification}:${payload.contentDigest}`;
-    await this.dependencies.artifacts.commit({
+    const receipt = await this.dependencies.artifacts.commit({
       runId,
       purpose: "runtime_history",
       operationKey,
       payload,
     });
-    return { serialized, dataClassification, messageRunId: runId, operationKey };
+    return {
+      serialized,
+      dataClassification,
+      messageRunId: runId,
+      operationKey,
+      payloadRef: receipt.ref,
+    };
   }
 
   private async readArtifact(

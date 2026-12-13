@@ -158,7 +158,6 @@ function fixture(chosenModel = model) {
         prompt: { id: "prompt", content: "Answer", occurredAt: now },
         contextBlocks: [],
       }),
-      capture: async () => "protected-message",
       captureFinalAnswer: async () => "protected-answer",
       proposeCompaction: async () => "compaction",
     },
