@@ -66,13 +66,13 @@ import type {
   RuntimeToolInvocation,
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
-import { toolResultOutcome } from "@himawari-agent/application/run-observations";
 import {
   highestClassification,
   isModelVisible,
   ModelEgressRefusedError,
   memoryDateNote,
   modelVisibleCeiling,
+  toolResultOutcome,
 } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_TOOL_GUIDELINES_HEADER,

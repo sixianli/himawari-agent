@@ -111,6 +111,7 @@ export type {
   PayloadUnprotectionRequest,
 } from "./ports/observability.js";
 export type { ConversationHead } from "./ports/run-payload-artifacts.js";
+export { toolResultOutcome } from "./ports/run-observations.js";
 export type {
   RuntimeHistoryPort,
   RuntimeHistoryReference,
