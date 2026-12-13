@@ -301,6 +301,24 @@ final class AnswerView: UIView {
         set {}
     }
 
+    func pressed(at touch: UITouch) -> PressedAnswer? {
+        guard let shown else { return nil }
+        var scrolled: [Int: CGFloat] = [:]
+        var blockIndex = 0
+        for (index, piece) in shown.pieces.enumerated() {
+            switch piece {
+            case .code, .table:
+                if blockIndex < blocks.count, let scroller = blocks[blockIndex].subviews.first(where: { $0 is UIScrollView }) as? UIScrollView {
+                    scrolled[index] = scroller.contentOffset.x
+                }
+                blockIndex += 1
+            default:
+                continue
+            }
+        }
+        return PressedAnswer(layout: shown, point: touch.location(in: self), scrolled: scrolled)
+    }
+
     private func link(at point: CGPoint) -> URL? {
         guard let shown else { return nil }
         for piece in shown.pieces {

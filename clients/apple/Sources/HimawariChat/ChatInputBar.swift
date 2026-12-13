@@ -75,6 +75,12 @@ struct ChatInputBar: View {
         .padding(.horizontal, Self.inset)
         .padding(.vertical, Self.inset)
         .frame(minHeight: DesignTokens.Size.composerHeight)
+        .background {
+            Color.clear
+                .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.composer, style: .continuous))
+                .onTapGesture { focused.wrappedValue = true }
+                .accessibilityHidden(true)
+        }
         .animation(.easeInOut(duration: 0.15), value: hasContent)
         .animation(.easeInOut(duration: 0.15), value: sending)
         .animation(.easeInOut(duration: 0.15), value: stop == nil)
