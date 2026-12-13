@@ -13,7 +13,14 @@ import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scop
 import { ProductionThreadArtifacts } from "../../apps/agent-service/src/production-thread-artifacts.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { agentId, authorityLease, type Harness, ownerId } from "../fixtures/device-api-harness.ts";
-import { APPROVAL_TOOL, FILE_BODY, FILE_TOOL, TOOL_NAME, WRITE_FILE_ACTIVITY } from "./answers.ts";
+import {
+  APPROVAL_TOOL,
+  FILE_BODY,
+  FILE_TOOL,
+  TOOL_NAME,
+  VAULT_REQUEST,
+  WRITE_FILE_ACTIVITY,
+} from "./answers.ts";
 
 const HANDLE = "ios-e2e-handle";
 const LOOKUP_CAPABILITY = "ios-e2e-lookup";
@@ -176,6 +183,8 @@ export function e2eTools(input: {
         if (invocation.capabilityRef === approvalCapability)
           return send(invocation, options?.signal);
         if (invocation.capabilityRef === FILE_CAPABILITY) return writeFileTool(invocation);
+        if (String(invocation.arguments["query"] ?? "").startsWith(VAULT_REQUEST))
+          return { ...succeeded("保险箱里有这个账号。"), contentClassification: "sensitive" };
         return succeeded("查到了。");
       },
     },
