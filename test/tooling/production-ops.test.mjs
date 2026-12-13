@@ -1360,6 +1360,70 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(existsSync(history)).toBe(false);
   });
 
+  it("counts day summaries, how far each thread is behind and summary failures by day and code, without message text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE threads (id TEXT, status TEXT, origin TEXT)");
+db.exec("CREATE TABLE thread_messages (thread_id TEXT, sequence INTEGER, internal INTEGER, committed_at TEXT, content_ref TEXT)");
+db.exec("CREATE TABLE memory_episodes (thread_id TEXT, day TEXT, source TEXT, last_sequence INTEGER, created_at TEXT, content_ref TEXT)");
+db.prepare("INSERT INTO threads VALUES (?, 'open', 'owner')").run("thread:main");
+const message = db.prepare("INSERT INTO thread_messages VALUES ('thread:main', ?, ?, ?, 'payload:message-text-should-not-print')");
+message.run(1, 0, "2026-12-11T01:00:00.000Z");
+message.run(2, 0, "2026-12-11T02:00:00.000Z");
+message.run(3, 1, "2026-12-12T01:00:00.000Z");
+message.run(4, 0, "2026-12-12T02:00:00.000Z");
+message.run(5, 0, "2026-12-13T02:00:00.000Z");
+db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'day_summary', 2, '2026-12-11T03:00:00.000Z', 'payload:summary-text-should-not-print')").run();`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const journal = path.join(directory, "journal");
+    writeFileSync(
+      journal,
+      `#!/bin/bash\necho '{"timestamp":"2026-12-12T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:50:00.000Z","component":"agent-service","event":"memory-episode.failed","code":"MEMORY_EPISODE_SUMMARY_EMPTY"}'\n`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_JOURNALCTL: journal,
+    });
+    expect(child.status).toBe(0);
+    const line = (name) =>
+      JSON.parse(
+        child.stdout
+          .split("\n")
+          .find((text) => text.startsWith(`${name} `))
+          .slice(name.length + 1),
+      );
+    expect(line("OPS_MEMORY_EPISODE_LAG")).toEqual([
+      {
+        thread: "thread:main",
+        summarized_through: 2,
+        last_summary_at: "2026-12-11T03:00:00.000Z",
+        last_sequence: 5,
+        unsummarized_messages: 2,
+        oldest_unsummarized_at: "2026-12-12T02:00:00.000Z",
+      },
+    ]);
+    expect(line("OPS_MEMORY_EPISODES_BY_DAY")).toEqual([
+      { day: "2026-12-11", source: "day_summary", n: 1, last_created: "2026-12-11T03:00:00.000Z" },
+    ]);
+    expect(child.stdout).toContain(
+      'OPS_MEMORY_EPISODE_FAILURES since="30 days ago" 2026-12-12/AI_GATEWAY_OUTPUT_TRUNCATED=1 2026-12-13/AI_GATEWAY_OUTPUT_TRUNCATED=2 2026-12-13/MEMORY_EPISODE_SUMMARY_EMPTY=1',
+    );
+    expect(child.stdout).not.toContain("should-not-print");
+  });
+
   it("lists the latest dream batches and what each item did to which memory, without memory text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
