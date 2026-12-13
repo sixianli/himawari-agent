@@ -1188,8 +1188,9 @@ struct HerBubble: View {
 
     private var answer: some View {
         #if os(iOS)
-        AnswerBody(text: text, streaming: streaming, muted: failed, width: AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize), copyCode: copyCode, codeMenu: codeMenu)
-            .bubble(.her, menu: menu)
+        let width = AnswerStyle.contentWidth(herWidth: maxWidth, dynamicType: dynamicTypeSize)
+        return AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu)
+            .bubble(.her, menu: menu, lifted: AnyView(AnswerBody(text: text, muted: failed, width: width)))
         #else
         AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode, codeMenu: codeMenu)
             .bubble(.her, menu: menu)
