@@ -6,13 +6,17 @@ import {
   type SandboxExecutionScope,
   sandboxExecutionPlanCandidateSchema,
   sandboxExecutionPlanCandidateV2Schema,
-  sandboxExecutionPlanV2Schema,
   sandboxExecutionPlanSchema,
+  sandboxExecutionPlanV2Schema,
   sandboxExecutionScopeSchema,
 } from "@himawari-agent/execution-contracts";
 import type { AuthorizationStorePort } from "../ports/authorization.js";
 import type { HostFileStatePort } from "../ports/host-files.js";
-import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
+import {
+  type PayloadProtectorPort,
+  type PayloadStorePort,
+  payloadPlaintextBytes,
+} from "../ports/observability.js";
 import { resolveSandboxNetworkAuthorization } from "./sandbox-network-authorization.js";
 
 export interface SandboxScopeServiceOptions {
@@ -53,7 +57,7 @@ export async function readSandboxScopeSnapshot(
       payload.ref !== plan.binding.scopeRef ||
       payload.contentType !== "application/json" ||
       payload.dataClassification === "public" ||
-      payload.ciphertext.byteLength > 131072
+      payloadPlaintextBytes(payload) > 131072
     )
       throw new Error("invalid payload");
     const bytes = await options.protector.unprotect({

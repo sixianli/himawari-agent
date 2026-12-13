@@ -149,7 +149,12 @@ class FakeGithub {
   }
   async requiredStates(sha) {
     const others = this.others.get(sha) ?? { apple: "missing", evaluation: "missing" };
-    const states = [this.checks.get(sha) ?? "missing", others.apple, others.evaluation];
+    const states = [
+      this.checks.get(sha) ?? "missing",
+      others.apple,
+      others.evaluation,
+      others.rehearsal ?? "success",
+    ];
     return requiredContexts.map((entry, index) => ({
       name: entry.name,
       state: states[index],
@@ -1106,7 +1111,12 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
         ],
         statuses: [{ context: "eval-integrity", state: "success" }],
       }),
-    ).toEqual({ "ci/required": "success", "apple/iphone": "success", "eval-integrity": "success" });
+    ).toEqual({
+      "ci/required": "success",
+      "apple/iphone": "success",
+      "eval-integrity": "success",
+      "deploy-rehearsal/old-to-new": "success",
+    });
     expect(
       await states({
         runs: [
@@ -1117,7 +1127,12 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
         ],
         statuses: [{ context: "eval-integrity", state: "pending" }],
       }),
-    ).toEqual({ "ci/required": "success", "apple/iphone": "pending", "eval-integrity": "pending" });
+    ).toEqual({
+      "ci/required": "success",
+      "apple/iphone": "pending",
+      "eval-integrity": "pending",
+      "deploy-rehearsal/old-to-new": "success",
+    });
     expect(
       await states({
         runs: [
@@ -1126,12 +1141,41 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
         ],
         statuses: [{ context: "eval-integrity", state: "failure" }],
       }),
-    ).toEqual({ "ci/required": "failure", "apple/iphone": "failure", "eval-integrity": "failure" });
+    ).toEqual({
+      "ci/required": "failure",
+      "apple/iphone": "failure",
+      "eval-integrity": "failure",
+      "deploy-rehearsal/old-to-new": "success",
+    });
     expect(await states({ runs: [], statuses: [] })).toEqual({
       "ci/required": "missing",
       "apple/iphone": "missing",
       "eval-integrity": "missing",
+      "deploy-rehearsal/old-to-new": "success",
     });
+    const rehearsal = async (runs) =>
+      (await states({ runs, statuses: [] }))["deploy-rehearsal/old-to-new"];
+    expect(await rehearsal([run(3, "deploy-rehearsal/scope", "in_progress", null)])).toBe(
+      "pending",
+    );
+    expect(
+      await rehearsal([
+        run(3, "deploy-rehearsal/scope", "completed", "success"),
+        run(4, "deploy-rehearsal/old-to-new", "completed", "skipped"),
+      ]),
+    ).toBe("success");
+    expect(
+      await rehearsal([
+        run(3, "deploy-rehearsal/scope", "completed", "success"),
+        run(4, "deploy-rehearsal/old-to-new", "in_progress", null),
+      ]),
+    ).toBe("pending");
+    expect(
+      await rehearsal([
+        run(3, "deploy-rehearsal/scope", "completed", "success"),
+        run(4, "deploy-rehearsal/old-to-new", "completed", "failure"),
+      ]),
+    ).toBe("failure");
   });
 
   it("队列等的必需检查和 GitHub 规则集里设为必需的是同一份名单", () => {

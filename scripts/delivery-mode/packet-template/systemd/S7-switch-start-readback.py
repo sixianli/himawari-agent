@@ -43,7 +43,16 @@ def directory(filename, uid, mode=None):
 startup_phase_baseline_ms = __PKT_STARTUP_PHASE_BASELINE_MS__
 
 STARTUP_FAILURE_TERMS = ('failed', 'failure', 'error', 'timeout', 'lost', 'quarantined', 'child_exit', 'child_error', 'retryable')
-STARTUP_NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed'})
+STARTUP_NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'})
+
+def journal_message(entry):
+    text = entry.get('MESSAGE')
+    if not isinstance(text, str):
+        return None
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return None
 
 def startup_failure_events(messages):
     return [value.get('event', '') for value in messages if isinstance(value, dict) and value.get('event') not in STARTUP_NON_FATAL_EVENTS and any(term in str(value.get('event', '')).lower() for term in STARTUP_FAILURE_TERMS)]
@@ -57,10 +66,10 @@ def startup_phases(journal, invocation, baseline):
         entry = json.loads(line)
         if entry.get('_SYSTEMD_INVOCATION_ID') != invocation:
             continue
+        message = journal_message(entry)
         try:
-            message = json.loads(entry['MESSAGE'])
             at = int(entry['__REALTIME_TIMESTAMP']) / 1000
-        except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError):
             continue
         if isinstance(message, dict):
             timed.append((at, message))
@@ -287,11 +296,9 @@ try:
         journal = subprocess.check_output(['/usr/bin/journalctl', '_SYSTEMD_INVOCATION_ID=' + invocation, '--output=json', '--no-pager'], timeout=15)
         messages = []
         for line in journal.decode().splitlines():
-            entry = json.loads(line)
-            try:
-                messages.append(json.loads(entry['MESSAGE']))
-            except (json.JSONDecodeError, KeyError):
-                pass
+            message = journal_message(json.loads(line))
+            if message is not None:
+                messages.append(message)
         failure_events = startup_failure_events(messages)
         if failure_events:
             raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_STARTUP_FAILURE_EVENT')

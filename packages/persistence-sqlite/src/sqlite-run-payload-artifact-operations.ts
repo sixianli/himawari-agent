@@ -1,4 +1,7 @@
 import type {
+  ConversationHead,
+  ConversationList,
+  ConversationListItem,
   PayloadRecord,
   RunPayloadArtifact,
   RunPayloadArtifactAuthority,
@@ -122,6 +125,69 @@ function classification(value: unknown): RunPayloadArtifact["dataClassification"
   return value;
 }
 
+interface ConversationAppend {
+  readonly segmentId: string;
+  readonly parent?: { readonly segmentId: string; readonly length: number };
+  readonly items: readonly { position: number; messageRunId: RunId; operationKey: string }[];
+  readonly length: number;
+  readonly dataClassification: RunPayloadArtifact["dataClassification"];
+  readonly baseRunId?: RunId;
+  readonly coveredRunIds: readonly RunId[];
+}
+
+function count(value: unknown, label: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError(`${label} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
+function conversationAppend(input: Record<string, unknown>): ConversationAppend {
+  const rawItems = input["items"];
+  const rawCovered = input["coveredRunIds"];
+  if (!Array.isArray(rawItems) || !Array.isArray(rawCovered))
+    throw new TypeError("conversation items and coveredRunIds must be lists");
+  const parent =
+    input["parent"] === undefined ? undefined : record(input["parent"], "conversation parent");
+  return {
+    segmentId: text(input["segmentId"], "segmentId"),
+    ...(parent
+      ? {
+          parent: {
+            segmentId: text(parent["segmentId"], "parent.segmentId"),
+            length: safeInteger(parent["length"], "parent.length"),
+          },
+        }
+      : {}),
+    items: rawItems.map((raw, index) => {
+      const item = record(raw, `items[${index}]`);
+      const operationKey = text(item["operationKey"], `items[${index}].operationKey`);
+      if (!operationKey.startsWith("message:"))
+        throw new TypeError("conversation items must name message artifacts");
+      return {
+        position: safeInteger(item["position"], `items[${index}].position`),
+        messageRunId: createRunId(text(item["messageRunId"], `items[${index}].messageRunId`)),
+        operationKey,
+      };
+    }),
+    length: count(input["length"], "length"),
+    dataClassification: classification(input["dataClassification"]),
+    ...(input["baseRunId"] === undefined
+      ? {}
+      : { baseRunId: createRunId(text(input["baseRunId"], "baseRunId")) }),
+    coveredRunIds: rawCovered.map((id, index) => createRunId(text(id, `coveredRunIds[${index}]`))),
+  };
+}
+
+function conversationHead(input: Record<string, unknown>): ConversationHead {
+  return {
+    runId: createRunId(text(input["runId"], "head.runId")),
+    segmentId: text(input["segmentId"], "head.segmentId"),
+    length: count(input["length"], "head.length"),
+    dataClassification: classification(input["dataClassification"]),
+  };
+}
+
 export function parseRunPayloadArtifactPayload(value: unknown): PayloadRecord {
   const input = record(value, "payload");
   const storage = input["storage"];
@@ -170,6 +236,9 @@ export function parseRunPayloadArtifactPayload(value: unknown): PayloadRecord {
       ...(typeof encryption["ciphertextDigest"] === "string"
         ? { ciphertextDigest: encryption["ciphertextDigest"] }
         : {}),
+      ...(typeof encryption["plaintextBytes"] === "number"
+        ? { plaintextBytes: encryption["plaintextBytes"] }
+        : {}),
     },
     contentDigest: text(input["contentDigest"], "payload.contentDigest"),
     createdAt: dateText(input["createdAt"], "payload.createdAt"),
@@ -210,7 +279,12 @@ export class SqliteRunPayloadArtifactOperations {
   execute(
     operation: string,
     value: unknown,
-  ): RunPayloadArtifact | RunPayloadArtifactCommitResult | undefined {
+  ):
+    | RunPayloadArtifact
+    | RunPayloadArtifactCommitResult
+    | ConversationHead
+    | ConversationList
+    | undefined {
     let input: Record<string, unknown>;
     let parsed: OperationInput;
     try {
@@ -223,6 +297,30 @@ export class SqliteRunPayloadArtifactOperations {
       );
     }
     if (operation === "runPayloadArtifact.lookup") return this.lookup(parsed);
+    if (operation === "runPayloadArtifact.appendConversation") {
+      let append: ConversationAppend;
+      try {
+        append = conversationAppend(input);
+      } catch (error) {
+        return this.fail(
+          "PORT_INVALID_OPERATION",
+          error instanceof Error ? error.message : "Invalid conversation append",
+        );
+      }
+      return this.appendConversation(parsed, append);
+    }
+    if (operation === "runPayloadArtifact.readConversation") {
+      let head: ConversationHead;
+      try {
+        head = conversationHead(record(input["head"], "head"));
+      } catch (error) {
+        return this.fail(
+          "PORT_INVALID_OPERATION",
+          error instanceof Error ? error.message : "Invalid conversation read",
+        );
+      }
+      return this.readConversation(parsed, head);
+    }
     if (operation === "runPayloadArtifact.commit") {
       let protectedPayload: PayloadRecord;
       try {
@@ -266,6 +364,177 @@ export class SqliteRunPayloadArtifactOperations {
       },
       now: dateText(input["now"], "now"),
     };
+  }
+
+  private appendConversation(input: OperationInput, append: ConversationAppend): ConversationHead {
+    this.assertDiskHeadroom();
+    return this.database
+      .transaction(() => {
+        this.assertAuthority(input);
+        this.assertRun(input, false);
+        const segment = this.database
+          .prepare(
+            `SELECT run_id AS runId, parent_length AS parentLength,
+              (SELECT max(position) FROM conversation_items WHERE segment_id = s.id) AS last
+            FROM conversation_segments s WHERE id = ? AND owner_id = ? AND agent_id = ?`,
+          )
+          .get(append.segmentId, input.ownerId, input.agentId) as
+          | { runId: string; parentLength: number; last: number | null }
+          | undefined;
+        let last: number;
+        if (segment) {
+          if (segment.runId !== input.runId)
+            this.fail("PORT_CONFLICT", "Conversation segment belongs to another Run", {
+              runId: input.runId,
+            });
+          last = segment.last ?? segment.parentLength;
+        } else {
+          if (append.parent) {
+            const parent = this.database
+              .prepare(
+                `SELECT 1 FROM conversation_segments WHERE id = ? AND owner_id = ? AND agent_id = ?`,
+              )
+              .get(append.parent.segmentId, input.ownerId, input.agentId);
+            if (!parent)
+              this.fail("PORT_INVALID_OPERATION", "Conversation parent segment is missing", {
+                runId: input.runId,
+              });
+          }
+          this.database
+            .prepare(
+              `INSERT INTO conversation_segments (
+                id, owner_id, agent_id, run_id, parent_segment_id, parent_length, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .run(
+              append.segmentId,
+              input.ownerId,
+              input.agentId,
+              input.runId,
+              append.parent?.segmentId ?? null,
+              append.parent?.length ?? 0,
+              input.now,
+            );
+          last = append.parent?.length ?? 0;
+        }
+        const insert = this.database.prepare(
+          `INSERT INTO conversation_items (
+            segment_id, position, owner_id, agent_id, message_run_id, operation_key
+          ) VALUES (?, ?, ?, ?, ?, ?)`,
+        );
+        for (const item of append.items) {
+          if (item.position !== last + 1)
+            this.fail(
+              "PORT_INVALID_OPERATION",
+              "Conversation items must follow the last position",
+              {
+                runId: input.runId,
+                expectedPosition: String(last + 1),
+                position: String(item.position),
+              },
+            );
+          insert.run(
+            append.segmentId,
+            item.position,
+            input.ownerId,
+            input.agentId,
+            item.messageRunId,
+            item.operationKey,
+          );
+          last = item.position;
+        }
+        if (append.length !== last)
+          this.fail("PORT_INVALID_OPERATION", "Conversation length does not match its items", {
+            runId: input.runId,
+          });
+        this.database
+          .prepare(
+            `INSERT INTO conversation_heads (
+              owner_id, agent_id, run_id, segment_id, length, classification, base_run_id, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (owner_id, agent_id, run_id) DO UPDATE SET
+              segment_id = excluded.segment_id, length = excluded.length,
+              classification = excluded.classification, updated_at = excluded.updated_at`,
+          )
+          .run(
+            input.ownerId,
+            input.agentId,
+            input.runId,
+            append.segmentId,
+            append.length,
+            append.dataClassification,
+            append.baseRunId ?? null,
+            input.now,
+          );
+        const cover = this.database.prepare(
+          `INSERT OR IGNORE INTO conversation_covered_runs (owner_id, agent_id, run_id, covered_run_id)
+          VALUES (?, ?, ?, ?)`,
+        );
+        for (const covered of append.coveredRunIds)
+          cover.run(input.ownerId, input.agentId, input.runId, covered);
+        return Object.freeze({
+          runId: input.runId,
+          segmentId: append.segmentId,
+          length: append.length,
+          dataClassification: append.dataClassification,
+        });
+      })
+      .immediate();
+  }
+
+  private readConversation(input: OperationInput, head: ConversationHead): ConversationList {
+    this.assertAuthority(input);
+    this.assertRun(input, false);
+    const items = this.database
+      .prepare(
+        `WITH RECURSIVE chain(id, parent, parent_length, upto) AS (
+          SELECT id, parent_segment_id, parent_length, ? FROM conversation_segments
+          WHERE id = ? AND owner_id = ? AND agent_id = ?
+          UNION ALL
+          SELECT s.id, s.parent_segment_id, s.parent_length, c.parent_length
+          FROM conversation_segments s JOIN chain c ON s.id = c.parent
+        )
+        SELECT i.position, i.message_run_id AS messageRunId, i.operation_key AS operationKey,
+          a.payload_ref AS payloadRef, a.classification AS dataClassification
+        FROM chain c
+        JOIN conversation_items i ON i.segment_id = c.id
+          AND i.position > c.parent_length AND i.position <= c.upto
+        JOIN run_payload_artifacts a ON a.owner_id = i.owner_id AND a.agent_id = i.agent_id
+          AND a.run_id = i.message_run_id AND a.purpose = i.purpose AND a.operation_key = i.operation_key
+        ORDER BY i.position`,
+      )
+      .all(head.length, head.segmentId, input.ownerId, input.agentId) as ConversationListItem[];
+    if (items.length !== head.length || items.some((item, index) => item.position !== index + 1))
+      this.fail("PORT_INVALID_OPERATION", "Conversation record is incomplete", {
+        runId: input.runId,
+        length: String(head.length),
+        found: String(items.length),
+      });
+    const covered = this.database
+      .prepare(
+        `WITH RECURSIVE heads(run_id) AS (
+          SELECT run_id FROM conversation_heads WHERE owner_id = ? AND agent_id = ? AND run_id = ?
+          UNION
+          SELECT h.base_run_id FROM conversation_heads h JOIN heads x ON h.run_id = x.run_id
+          WHERE h.owner_id = ? AND h.agent_id = ? AND h.base_run_id IS NOT NULL
+        )
+        SELECT DISTINCT covered_run_id AS runId FROM conversation_covered_runs
+        WHERE owner_id = ? AND agent_id = ? AND run_id IN (SELECT run_id FROM heads)
+        ORDER BY covered_run_id`,
+      )
+      .all(
+        input.ownerId,
+        input.agentId,
+        head.runId,
+        input.ownerId,
+        input.agentId,
+        input.ownerId,
+        input.agentId,
+      ) as { runId: string }[];
+    return Object.freeze({
+      items: Object.freeze(items.map((item) => Object.freeze({ ...item }))),
+      coveredRunIds: Object.freeze(covered.map(({ runId }) => createRunId(runId))),
+    });
   }
 
   private lookup(input: OperationInput): RunPayloadArtifact | undefined {

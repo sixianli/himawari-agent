@@ -44,7 +44,43 @@ export interface RunPayloadArtifactCommitResult {
   readonly artifact: RunPayloadArtifact;
 }
 
+export interface ConversationItem {
+  readonly position: number;
+  readonly messageRunId: RunId;
+  readonly operationKey: string;
+}
+
+export interface ConversationAppendInput {
+  readonly runId: RunId;
+  readonly segmentId: string;
+  readonly parent?: { readonly segmentId: string; readonly length: number };
+  readonly items: readonly ConversationItem[];
+  readonly length: number;
+  readonly dataClassification: DataClassification;
+  readonly baseRunId?: RunId;
+  readonly coveredRunIds: readonly RunId[];
+}
+
+export interface ConversationListItem extends ConversationItem {
+  readonly payloadRef: PayloadRef;
+  readonly dataClassification: DataClassification;
+}
+
+export interface ConversationList {
+  readonly items: readonly ConversationListItem[];
+  readonly coveredRunIds: readonly RunId[];
+}
+
+export interface ConversationHead {
+  readonly runId: RunId;
+  readonly segmentId: string;
+  readonly length: number;
+  readonly dataClassification: DataClassification;
+}
+
 export interface RunPayloadArtifactPort {
   lookup(input: RunPayloadArtifactLookupInput): Promise<RunPayloadArtifact | undefined>;
   commit(input: RunPayloadArtifactCommitInput): Promise<RunPayloadArtifactCommitResult>;
+  appendConversation(input: ConversationAppendInput): Promise<ConversationHead>;
+  readConversation(head: ConversationHead): Promise<ConversationList>;
 }

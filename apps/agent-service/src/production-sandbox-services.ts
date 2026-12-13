@@ -11,6 +11,7 @@ import {
   type IdGeneratorPort,
   type PayloadProtectorPort,
   type ProductConfiguration,
+  payloadPlaintextBytes,
   type RuntimeRequest,
   type RuntimeToolInvocation,
   resolveSandboxActionGrant,
@@ -226,7 +227,7 @@ export async function createProductionSandboxServices(options: {
     if (
       !payload ||
       payload.contentType !== "application/json" ||
-      payload.ciphertext.byteLength > 131072
+      payloadPlaintextBytes(payload) > 131072
     )
       throw new Error("SANDBOX_CONTEXT_UNAVAILABLE");
     const bytes = await protector.unprotect({
@@ -1454,7 +1455,7 @@ export async function createProductionSandboxServices(options: {
           throw new Error("SANDBOX_OUTPUT_BINDING_CHANGED");
       }
       const payload = await payloads.get(facts.result.output.ref);
-      if (!payload || payload.ciphertext.byteLength > plan.resourceCeiling.maxOutputBytes + 131072)
+      if (!payload || payloadPlaintextBytes(payload) > plan.resourceCeiling.maxOutputBytes + 131072)
         throw new Error("SANDBOX_OUTPUT_UNAVAILABLE");
       const bytes = await protector.unprotect({
         ownerId: configuration.ownerId,
@@ -2079,7 +2080,7 @@ export async function createProductionSandboxServices(options: {
     readOutput: async (call, record, ref) => {
       await resolveTask(call, record.facts.environment.resourceRef ?? "");
       const payload = await payloads.get(ref);
-      if (!payload || payload.ciphertext.byteLength > 65536)
+      if (!payload || payloadPlaintextBytes(payload) > 65536)
         throw new Error("MANAGED_TASK_OUTPUT_UNAVAILABLE");
       const bytes = await protector.unprotect({
         ownerId: configuration.ownerId,

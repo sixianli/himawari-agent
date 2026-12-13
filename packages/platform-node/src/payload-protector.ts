@@ -18,18 +18,6 @@ export const PAYLOAD_ALGORITHM = "aes-256-gcm-envelope-v1" as const;
 export const COMPRESSED_PAYLOAD_ALGORITHM = "zstd-aes-256-gcm-envelope-v2" as const;
 const READABLE_ALGORITHMS: readonly string[] = [PAYLOAD_ALGORITHM, COMPRESSED_PAYLOAD_ALGORITHM];
 
-export function assertProductionPayloadAlgorithm(
-  algorithm: string,
-): asserts algorithm is typeof PAYLOAD_ALGORITHM {
-  if (algorithm !== PAYLOAD_ALGORITHM) {
-    throw new PayloadIntegrityError(
-      PAYLOAD_INTEGRITY_ERROR_CODES.UNSUPPORTED_ALGORITHM,
-      "Configured Payload algorithm is not permitted in production",
-      { algorithm },
-    );
-  }
-}
-
 export const PAYLOAD_INTEGRITY_ERROR_CODES = Object.freeze({
   UNSUPPORTED_ALGORITHM: "PAYLOAD_UNSUPPORTED_ALGORITHM",
   INVALID_ENVELOPE: "PAYLOAD_INVALID_ENVELOPE",
@@ -67,7 +55,6 @@ export interface EnvelopePayloadProtectorOptions {
   readonly keys: HostSecretMaterialSource;
   readonly activeKey: PayloadProtectorKeyDescriptor;
   readonly randomBytes?: (length: number) => Uint8Array;
-  readonly writeAlgorithm?: typeof PAYLOAD_ALGORITHM | typeof COMPRESSED_PAYLOAD_ALGORITHM;
 }
 
 interface EncryptionResult {
@@ -159,7 +146,44 @@ function decrypt(
   }
 }
 
-function requireMetadata(payload: PayloadRecord): Required<PayloadRecord["encryption"]> {
+type ReadableMetadata = Required<Omit<PayloadRecord["encryption"], "plaintextBytes">> &
+  Pick<PayloadRecord["encryption"], "plaintextBytes">;
+
+function decompress(
+  opened: Uint8Array,
+  plaintextBytes: number | undefined,
+  payloadRef: string,
+): Uint8Array {
+  if (plaintextBytes === undefined || !Number.isSafeInteger(plaintextBytes) || plaintextBytes < 0) {
+    throw new PayloadIntegrityError(
+      PAYLOAD_INTEGRITY_ERROR_CODES.INVALID_ENVELOPE,
+      "Compressed payload envelope does not state its plaintext size",
+      { payloadRef },
+    );
+  }
+  let plaintext: Uint8Array;
+  try {
+    plaintext = new Uint8Array(
+      zstdDecompressSync(opened, { maxOutputLength: Math.max(plaintextBytes, 1) }),
+    );
+  } catch {
+    throw new PayloadIntegrityError(
+      PAYLOAD_INTEGRITY_ERROR_CODES.DIGEST_MISMATCH,
+      "Payload plaintext is larger than its envelope states",
+      { payloadRef },
+    );
+  }
+  if (plaintext.byteLength !== plaintextBytes) {
+    throw new PayloadIntegrityError(
+      PAYLOAD_INTEGRITY_ERROR_CODES.DIGEST_MISMATCH,
+      "Payload plaintext size does not match its envelope",
+      { payloadRef },
+    );
+  }
+  return plaintext;
+}
+
+function requireMetadata(payload: PayloadRecord): ReadableMetadata {
   const metadata = payload.encryption;
   if (
     !READABLE_ALGORITHMS.includes(metadata.algorithm) ||
@@ -182,25 +206,23 @@ function requireMetadata(payload: PayloadRecord): Required<PayloadRecord["encryp
       { payloadRef: payload.ref, algorithm: metadata.algorithm },
     );
   }
-  return metadata as Required<PayloadRecord["encryption"]>;
+  return metadata as ReadableMetadata;
 }
 
 export class EnvelopePayloadProtector implements PayloadProtectorPort {
   readonly #keys: HostSecretMaterialSource;
   readonly #activeKey: PayloadProtectorKeyDescriptor;
   readonly #randomBytes: (length: number) => Uint8Array;
-  readonly #writeAlgorithm: typeof PAYLOAD_ALGORITHM | typeof COMPRESSED_PAYLOAD_ALGORITHM;
 
   constructor(options: EnvelopePayloadProtectorOptions) {
     this.#keys = options.keys;
-    this.#writeAlgorithm = options.writeAlgorithm ?? PAYLOAD_ALGORITHM;
     this.#activeKey = Object.freeze({ ...options.activeKey });
     this.#randomBytes = options.randomBytes ?? ((length) => secureRandomBytes(length));
   }
 
   async protect(request: PayloadProtectionRequest): Promise<PayloadRecord> {
     const aad = canonicalPayloadAad({
-      algorithm: this.#writeAlgorithm,
+      algorithm: COMPRESSED_PAYLOAD_ALGORITHM,
       ownerId: request.ownerId,
       agentId: request.agentId,
       ref: request.ref,
@@ -209,11 +231,12 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
     });
     const dek = this.#secureRandom(32);
     const nonce = this.#secureRandom(12);
-    const sealed =
-      this.#writeAlgorithm === COMPRESSED_PAYLOAD_ALGORITHM
-        ? new Uint8Array(zstdCompressSync(request.plaintext))
-        : request.plaintext;
-    const payloadEncryption = encrypt(sealed, dek, nonce, aad);
+    const payloadEncryption = encrypt(
+      new Uint8Array(zstdCompressSync(request.plaintext)),
+      dek,
+      nonce,
+      aad,
+    );
     const wrapped = await this.#wrapDek(dek, request.ref, this.#activeKey);
 
     return Object.freeze({
@@ -222,7 +245,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
       contentType: request.contentType,
       ciphertext: payloadEncryption.ciphertext,
       encryption: Object.freeze({
-        algorithm: this.#writeAlgorithm,
+        algorithm: COMPRESSED_PAYLOAD_ALGORITHM,
         keyRef: this.#activeKey.keyRef,
         kekVersion: this.#activeKey.kekVersion,
         dekVersion: this.#activeKey.dekVersion,
@@ -233,6 +256,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
         wrapAuthenticationTag: encode(wrapped.authenticationTag),
         aadDigest: sha256(aad),
         ciphertextDigest: sha256(payloadEncryption.ciphertext),
+        plaintextBytes: request.plaintext.byteLength,
       }),
       storage: Object.freeze({ kind: "inline" as const }),
       contentDigest: sha256(request.plaintext),
@@ -275,7 +299,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
     );
     const plaintext =
       metadata.algorithm === COMPRESSED_PAYLOAD_ALGORITHM
-        ? new Uint8Array(zstdDecompressSync(opened))
+        ? decompress(opened, metadata.plaintextBytes, request.payload.ref)
         : opened;
     if (sha256(plaintext) !== request.payload.contentDigest) {
       throw new PayloadIntegrityError(
@@ -347,10 +371,7 @@ export class EnvelopePayloadProtector implements PayloadProtectorPort {
     return Object.freeze({ ...encrypt(dek, kek, nonce, aad), nonce });
   }
 
-  async #unwrapDek(
-    payloadRef: string,
-    metadata: Required<PayloadRecord["encryption"]>,
-  ): Promise<Uint8Array> {
+  async #unwrapDek(payloadRef: string, metadata: ReadableMetadata): Promise<Uint8Array> {
     const kek = await this.#resolveKek(metadata.keyRef, metadata.kekVersion);
     return decrypt(
       decode(metadata.wrappedDek),

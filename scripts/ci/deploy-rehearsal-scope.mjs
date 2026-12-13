@@ -1,0 +1,60 @@
+import { execFileSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+export const pathTableFile = "ci/deploy-rehearsal-paths.json";
+
+export function globPattern(glob) {
+  let source = "";
+  for (let index = 0; index < glob.length; index += 1) {
+    const character = glob[index];
+    if (character === "*" && glob[index + 1] === "*") {
+      source += ".*";
+      index += 1;
+    } else if (character === "*") source += "[^/]*";
+    else source += character.replace(/[.+?^${}()|[\]\\]/gu, "\\$&");
+  }
+  return new RegExp(`^${source}$`, "u");
+}
+
+export function readPathTable(root = repositoryRoot) {
+  const table = JSON.parse(readFileSync(path.join(root, pathTableFile), "utf8"));
+  for (const key of ["rehearse", "replay"])
+    if (!Array.isArray(table[key]) || table[key].length === 0)
+      throw new Error(`REHEARSAL_PATH_TABLE_INVALID ${key}`);
+  return table;
+}
+
+export const matchesAny = (file, globs) => globs.some((glob) => globPattern(glob).test(file));
+
+export function rehearsalScope(files, table) {
+  const replay = files.some((file) => matchesAny(file, table.replay));
+  const run = replay || files.some((file) => matchesAny(file, table.rehearse));
+  return { run, replay };
+}
+
+export function changedFiles(base, head, root = repositoryRoot) {
+  return String(
+    execFileSync("git", ["diff", "--name-only", "-z", `${base}...${head}`], { cwd: root }),
+  )
+    .split("\0")
+    .filter(Boolean);
+}
+
+export function main(argv = process.argv.slice(2), env = process.env) {
+  const [base, head] = argv;
+  if (!base || !head) throw new Error("REHEARSAL_SCOPE_USAGE base head");
+  const files = changedFiles(base, head);
+  const table = readPathTable();
+  const scope = rehearsalScope(files, table);
+  const hits = files.filter((file) => matchesAny(file, [...table.rehearse, ...table.replay]));
+  const lines = [`run=${scope.run}`, `replay=${scope.replay ? 1 : 0}`];
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${lines.join("\n")}\n`);
+  process.stdout.write(`${lines.join(" ")} hits=${hits.length}\n`);
+  for (const file of hits) process.stdout.write(`REHEARSAL_PATH_HIT ${file}\n`);
+  return scope;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();

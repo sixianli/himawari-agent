@@ -396,6 +396,10 @@ export interface RuntimeProjectionPort {
   captureHistory?(
     input: Parameters<import("./runtime-history.js").RuntimeHistoryPort["save"]>[0],
   ): Promise<import("./runtime-history.js").RuntimeHistoryReference>;
+  loadHistory?(
+    reference: import("./runtime-history.js").RuntimeHistoryReference,
+    classification: DataClassification,
+  ): Promise<import("./runtime-history.js").RuntimeHistoryState>;
   resolveProjection(input: RuntimeProjectionRequest): Promise<RuntimeProjection>;
   capture(input: RuntimeProjectionCapture): Promise<PayloadRef>;
   captureFinalAnswer(input: {

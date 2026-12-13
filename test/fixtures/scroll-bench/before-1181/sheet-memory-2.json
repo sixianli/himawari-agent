@@ -1,0 +1,44 @@
+{
+  "all": {
+    "frames": 539,
+    "hitches": 123,
+    "hitchMs": 5982,
+    "hitchRatioMsPerS": 396.19999999999999,
+    "p95FrameMs": 105.5,
+    "seconds": 15.1,
+    "worstFrameMs": 300.39999999999998
+  },
+  "contentHeight": 12668,
+  "cpu": {
+    "cellConfigureMsPerS": 0,
+    "cellConfigures": 0,
+    "cellLayoutMsPerS": 0,
+    "cellLongestLayoutMs": 0,
+    "cellSizingMsPerS": 0,
+    "cellSizings": 0,
+    "mainCpuMsPerS": 362.69999999999999,
+    "processCpuMsPerS": 406.10000000000002,
+    "wallSeconds": 15.111000000000001
+  },
+  "down": {
+    "frames": 349,
+    "hitches": 80,
+    "hitchMs": 4133,
+    "hitchRatioMsPerS": 412.30000000000001,
+    "p95FrameMs": 105.5,
+    "seconds": 10.023999999999999,
+    "worstFrameMs": 300.39999999999998
+  },
+  "load": "sheet-memory",
+  "reachedBottom": true,
+  "reachedTop": true,
+  "up": {
+    "frames": 190,
+    "hitches": 43,
+    "hitchMs": 1849,
+    "hitchRatioMsPerS": 364.30000000000001,
+    "p95FrameMs": 102.2,
+    "seconds": 5.0759999999999996,
+    "worstFrameMs": 162
+  }
+}

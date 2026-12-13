@@ -1,0 +1,37 @@
+{
+  "rehearse": [
+    "scripts/delivery-mode/**",
+    "scripts/install/**",
+    "scripts/operations/**",
+    "scripts/embedding-models/**",
+    "scripts/install-node-runtime.mjs",
+    "scripts/package-node-runtime.mjs",
+    "scripts/generate-artifact-manifest.mjs",
+    "scripts/ci/artifact-archive.py",
+    "scripts/ci/artifact-files.mjs",
+    "scripts/ci/build.mjs",
+    "scripts/ci/contracts.mjs",
+    "scripts/ci/install-dependencies.mjs",
+    "scripts/ci/install-tools.mjs",
+    "scripts/ci/local.mjs",
+    "scripts/ci/source-inputs.mjs",
+    "scripts/ci/verify-artifact.mjs",
+    "ci/toolchain-lock.json",
+    "package.json",
+    "package-lock.json",
+    "apps/admin-cli/src/**",
+    "apps/agent-service/src/service-main.ts",
+    "apps/execution-worker/src/service-main.ts",
+    "packages/platform-node/src/**",
+    "packages/persistence-sqlite/src/migration-engine.ts",
+    "packages/runtime-sandbox/src/user-computer/**",
+    "packages/runtime-sandbox/scripts/**",
+    ".github/workflows/deploy-production.yml"
+  ],
+  "replay": [
+    "scripts/delivery-mode/rehearsal/**",
+    ".github/workflows/deploy-rehearsal.yml",
+    "scripts/ci/deploy-rehearsal-scope.mjs",
+    "ci/deploy-rehearsal-paths.json"
+  ]
+}

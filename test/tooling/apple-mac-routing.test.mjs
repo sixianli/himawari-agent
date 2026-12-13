@@ -131,6 +131,7 @@ describe("合并由 GitHub 同时卡 ci/required 和 apple/iphone，ci/required 
   const ruleset = read("scripts/delivery-mode/github-ruleset.sh");
   const requiredJob = Object.values(ci.jobs).find((job) => job.name === "ci/required");
   const evalIntegrity = parse(read(".github/workflows/eval-integrity.yml"));
+  const rehearsal = parse(read(".github/workflows/deploy-rehearsal.yml"));
   it("两种交付模式的规则集都要求这两个检查，名字和工作流里的作业名一致", () => {
     for (const mode of ["fast", "full"]) {
       const block = ruleset.slice(
@@ -142,6 +143,7 @@ describe("合并由 GitHub 同时卡 ci/required 和 apple/iphone，ci/required 
         requiredJob.name,
         workflow.jobs.iphone.name,
         evalIntegrity.jobs.check.name,
+        rehearsal.jobs.rehearse.name,
       ]);
     }
   });
