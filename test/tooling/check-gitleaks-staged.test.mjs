@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -12,6 +12,7 @@ const typeName = ["P256", "Signing", "PrivateKey"].join(".");
 const lineFrom37958ca1 = `        let ${"key"}: ${typeName}\n`;
 const reviewedTag = ["GoQirhdHT3P5", "mO5uuh2kfg"].join("");
 const lineFrom67b154b5 = `        wrapAuthenticationTag: "${reviewedTag}",\n`;
+const unreviewedValue = ["Zq8vR3nT6w", "Lx1Kp4sYb9", "Hd2FmQ7cJ0eW"].join("");
 const reviewedPath = "packages/platform-node/test/payload-protector.unit.test.ts";
 const reviewedException = JSON.parse(
   readFileSync(join(repositoryRoot, "ci/security-exceptions.json"), "utf8"),
@@ -90,7 +91,7 @@ describe("提交前用 gitleaks 扫暂存的改动（I-261129-3f7j）", () => {
     expect(moved.output).toContain("packages/platform-node/test/other.unit.test.ts");
     expect(moved.output).not.toContain(reviewedTag);
     git("rm", "--cached", "--quiet", "packages/platform-node/test/other.unit.test.ts");
-    const fresh = randomBytes(16).toString("base64url").slice(0, 22);
+    const fresh = unreviewedValue;
     stage(reviewedPath, `        wrapAuthenticationTag: "${fresh}",\n`);
     const changed = stagedScan({ executable, root });
     expect(changed.status).toBe("failed");
@@ -99,7 +100,7 @@ describe("提交前用 gitleaks 扫暂存的改动（I-261129-3f7j）", () => {
   });
 
   it("只在这次暂存里新加的例外不算数，要先提交进历史", () => {
-    const fresh = randomBytes(16).toString("base64url").slice(0, 22);
+    const fresh = unreviewedValue;
     const digest = createHash("sha256").update(fresh).digest("hex");
     stage(
       "ci/security-exceptions.json",
@@ -114,7 +115,7 @@ describe("提交前用 gitleaks 扫暂存的改动（I-261129-3f7j）", () => {
   });
 
   it("合并别的分支时，那个分支已提交的例外也算数", () => {
-    const fresh = randomBytes(16).toString("base64url").slice(0, 22);
+    const fresh = unreviewedValue;
     const digest = createHash("sha256").update(fresh).digest("hex");
     const commit = (...args) =>
       git("-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args);
@@ -130,6 +131,10 @@ describe("提交前用 gitleaks 扫暂存的改动（I-261129-3f7j）", () => {
     git("add", "ci/security-exceptions.json");
     commit("commit", "--quiet", "--no-verify", "-m", "exception");
     git("checkout", "--quiet", "-");
+    stage("src/merged.ts", `const config = { apiKey: "${fresh}" };\n`);
+    expect(stagedScan({ executable, root }).status).toBe("failed");
+    git("rm", "--cached", "--quiet", "src/merged.ts");
+    rmSync(join(root, "src/merged.ts"));
     commit("merge", "--quiet", "--no-commit", "--no-ff", "upstream");
     stage("src/merged.ts", `const config = { apiKey: "${fresh}" };\n`);
     expect(stagedScan({ executable, root }).status).toBe("passed");
