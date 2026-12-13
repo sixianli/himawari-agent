@@ -19,7 +19,7 @@ import {
 } from "../../scripts/model-review/gateway.mjs";
 
 const UPSTREAM_PROVIDER = "claude-upstream";
-const UPSTREAM_MODEL = "claude-haiku-5-5";
+const UPSTREAM_MODEL = "thinking-upstream-model";
 const OUTPUT_CEILING = 1024;
 const servers: Server[] = [];
 const roots: string[] = [];
@@ -69,7 +69,7 @@ async function claudeThatThinksUnlessTurnedOff(): Promise<{
       sse("message_start", {
         type: "message_start",
         message: {
-          id: "msg_haiku",
+          id: "msg_upstream",
           type: "message",
           role: "assistant",
           model: UPSTREAM_MODEL,
@@ -167,13 +167,13 @@ it(
     await gateway.serve();
 
     const descriptor: ConfiguredPiModelDescriptor = {
-      ref: "magpie-claude-haiku",
+      ref: "magpie-anthropic-upstream",
       routingClass: "primary",
       priority: 1,
       provider: "magpie",
       model: `${UPSTREAM_PROVIDER}/${UPSTREAM_MODEL}`,
       version: "magpie-pinned",
-      name: "Claude Haiku behind Magpie",
+      name: "Anthropic-format upstream behind Magpie",
       api: "openai-completions",
       baseUrl: gateway.baseURL,
       reasoning: true,
