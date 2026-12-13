@@ -44,17 +44,12 @@ struct SettingsGroup<Rows: View>: View {
     let label: String?
     @ViewBuilder let rows: Rows
 
-    @ViewBuilder
     var body: some View {
-        if let label {
-            Section {
-                rows
-            } header: {
+        Section {
+            rows
+        } header: {
+            if let label {
                 Text(label).foregroundStyle(Color.hmMuted)
-            }
-        } else {
-            Section {
-                rows
             }
         }
     }
