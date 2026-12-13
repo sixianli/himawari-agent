@@ -134,7 +134,7 @@ final class AccessibilityAuditTests: XCTestCase {
         let name = [element.identifier, element.label].first { !$0.isEmpty } ?? "(unnamed)"
         let picture = UIImage(cgImage: crop).pngData()?.base64EncodedString() ?? ""
         let colors = top.map { "\($0.hex):\($0.share)%" }.joined(separator: ",")
-        print("A11Y_PIXELS \(scene)|\(mode) \(name) frame=(\(Int(box.minX)),\(Int(box.minY)),\(Int(box.width)),\(Int(box.height))) colors=\(colors) topRatio=\(String(format: "%.2f", ratio)) png=\(picture)")
+        print("A11Y_AUDIT_PIXELS \(scene)|\(mode) \(name) frame=(\(Int(box.minX)),\(Int(box.minY)),\(Int(box.width)),\(Int(box.height))) colors=\(colors) topRatio=\(String(format: "%.2f", ratio)) png=\(picture)")
     }
     private static let maxScrollPasses = 6
 
