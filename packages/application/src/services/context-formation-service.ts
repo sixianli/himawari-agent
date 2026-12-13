@@ -397,7 +397,9 @@ export class ContextFormationService implements ContextFormationPort {
     }
 
     const injectedContentRefs = Object.freeze([
-      ...(snapshot?.runtimeHistory ? [snapshot.runtimeHistory.reference.payloadRef] : []),
+      ...(snapshot?.runtimeHistory && "payloadRef" in snapshot.runtimeHistory.reference
+        ? [snapshot.runtimeHistory.reference.payloadRef]
+        : []),
       ...(allowedSummary ? [allowedSummary.contentRef] : []),
       ...selectedHistory.map(({ payloadRef }) => payloadRef),
       request.trigger.payloadRef,

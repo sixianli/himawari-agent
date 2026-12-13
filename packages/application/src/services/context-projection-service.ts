@@ -141,6 +141,10 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     return this.#history.save(input);
   }
 
+  async loadHistory(...input: Parameters<RuntimeHistoryService["load"]>) {
+    return this.#history.load(...input);
+  }
+
   async capture(input: {
     readonly runId: RunId;
     readonly kind: "message" | "tool_intent" | "tool_result";

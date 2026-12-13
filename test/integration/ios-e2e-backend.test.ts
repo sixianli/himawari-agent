@@ -22,6 +22,8 @@ import {
   SENT,
   TOOL_ACTIVITY,
   TOOL_REQUEST,
+  VAULT_ACTIVITY,
+  VAULT_REQUEST,
 } from "../ios-e2e/answers.ts";
 import { arrivalTime, type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
 
@@ -355,6 +357,86 @@ describe("iPhone end-to-end backend", () => {
           record.kind === "tool" &&
           record.activity === TOOL_ACTIVITY &&
           record.activityIcon === "world-search",
+      ),
+    ).toBe(true);
+  }, 120_000);
+
+  it("shows the steps of rounds that sensitive content was brought into", async () => {
+    const device = await signIn();
+    const finishedRun = async (messageId: string, text: string) => {
+      const thread = await mainThread(device);
+      const message = signed(device, "POST", "/api/device/v1/messages", {
+        messageId,
+        threadId: thread.threadId,
+        expectedRevision: thread.revision,
+        text,
+      });
+      const sent = await call(message.url, message.init);
+      expect(sent.status, sent.text).toBe(200);
+      for (let attempt = 0; attempt < 600; attempt += 1) {
+        const detail = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}?after=0`);
+        const reply = JSON.parse((await call(detail.url, detail.init)).text) as {
+          payload: {
+            messages: { role: string; runId: string | null; dataClassification: string }[];
+            runs: { runId: string; status: string }[];
+          };
+        };
+        const owner = reply.payload.messages.findLast((entry) => entry.role === "owner");
+        const run = reply.payload.runs.find((entry) => entry.runId === owner?.runId);
+        const answer = reply.payload.messages.findLast(
+          (entry) => entry.role === "agent" && entry.runId === run?.runId,
+        );
+        if (run?.status === "completed")
+          return { threadId: thread.threadId, runId: run.runId, answer };
+        await delay(100);
+      }
+      throw new Error("IOS_E2E_SENSITIVE_RUN_NOT_FINISHED");
+    };
+    const steps = async (threadId: string, runId: string) => {
+      const execution = signed(
+        device,
+        "GET",
+        `/api/device/v1/threads/${threadId}/runs/${runId}/execution?after=0`,
+      );
+      const reply = await call(execution.url, execution.init);
+      expect(reply.status, reply.text).toBe(200);
+      return (
+        JSON.parse(reply.text) as {
+          payload: {
+            records: { kind: string; phase: string; activity: string; output: string }[];
+          };
+        }
+      ).payload.records;
+    };
+
+    const vault = await finishedRun("device-message-e2e-vault", `${VAULT_REQUEST} 哔哩哔哩`);
+    expect(vault.answer?.dataClassification).toBe("sensitive");
+    const vaultSteps = await steps(vault.threadId, vault.runId);
+    expect(
+      vaultSteps.some((record) => record.kind === "tool" && record.activity === VAULT_ACTIVITY),
+    ).toBe(true);
+    expect(
+      vaultSteps.some(
+        (record) =>
+          record.kind === "tool" &&
+          record.phase === "completed" &&
+          record.output === "保险箱里有这个账号。",
+      ),
+    ).toBe(true);
+    expect(
+      vaultSteps.some((record) => record.kind === "message" && record.phase === "completed"),
+    ).toBe(true);
+
+    const after = await finishedRun("device-message-e2e-after-vault", `${TOOL_REQUEST} 邮件`);
+    expect(after.answer?.dataClassification).toBe("sensitive");
+    const afterSteps = await steps(after.threadId, after.runId);
+    expect(
+      afterSteps.some((record) => record.kind === "tool" && record.activity === TOOL_ACTIVITY),
+    ).toBe(true);
+    expect(
+      afterSteps.some(
+        (record) =>
+          record.kind === "tool" && record.phase === "completed" && record.output === "查到了。",
       ),
     ).toBe(true);
   }, 120_000);

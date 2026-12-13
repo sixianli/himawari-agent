@@ -1,0 +1,39 @@
+/tmp/Himawari.app.dSYM/Contents/Resources/DWARF/Himawari:	file format Mach-O arm64
+
+.debug_line contents:
+debug_line[0x00000000]
+Line table prologue:
+    total_length: 0x00000100
+          format: DWARF32
+         version: 5
+include_directories[  0] = "/Users/runner/work/himawari"
+file_names[  0]:
+           name: "BubbleLayout.swift"
+      dir_index: 0
+file_names[  1]:
+           name: "/Users/runner/work/himawari/Sources/ChatView.swift"
+      dir_index: 0
+
+Address            Line   Column File   ISA Discriminator OpIndex Flags
+------------------ ------ ------ ------ --- ------------- ------- -------------
+0x0000000100004000     80      0      0   0             0       0  is_stmt
+0x0000000100004010     88     12      0   0             0       0  is_stmt
+0x0000000100004018     88     20      0   0             0       0
+0x0000000100004040     90      0      0   0             0       0  is_stmt
+0x0000000100004200    462      7      1   0             0       0  is_stmt
+0x0000000100004280    462      7      1   0             0       0  is_stmt end_sequence
+
+debug_line[0x00000100]
+Line table prologue:
+         version: 4
+include_directories[  1] = "/Users/runner/work/himawari/Sources"
+file_names[  1]:
+           name: "Main.swift"
+      dir_index: 1
+   mod_time: 0x00000000
+     length: 0x00000000
+
+Address            Line   Column File   ISA Discriminator Flags
+------------------ ------ ------ ------ --- ------------- -------------
+0x0000000100003f00      5      0      1   0             0  is_stmt
+0x0000000100003f20      5      0      1   0             0  is_stmt end_sequence

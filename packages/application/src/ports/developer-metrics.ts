@@ -144,9 +144,25 @@ export interface DeveloperSpendFact {
 }
 
 export interface DeveloperAppReportFact {
+  readonly entryId: string;
   readonly kind: string;
   readonly occurredAt: string;
   readonly durationMs: number | null;
+  readonly appVersion: string;
+  readonly appBuild: string;
+  readonly callStack: string | null;
+}
+
+export interface DeveloperAppScrollFact {
+  readonly source: (typeof APP_SCROLL_SOURCES)[number];
+  readonly screen: string | null;
+  readonly periodStart: string;
+  readonly periodEnd: string;
+  readonly scrollMs: number | null;
+  readonly hitchMs: number | null;
+  readonly hitchRatioMsPerS: number;
+  readonly appVersion: string;
+  readonly appBuild: string;
 }
 
 export interface DeveloperToolFact {
@@ -195,6 +211,7 @@ export interface DeveloperFacts {
   readonly spend: readonly DeveloperSpendFact[];
   readonly releases: readonly { readonly release: string; readonly startedAt: string }[];
   readonly appReports: readonly DeveloperAppReportFact[];
+  readonly appScrolls: readonly DeveloperAppScrollFact[];
   readonly processes: readonly DeveloperProcessFact[];
   readonly memoryRuns: readonly DeveloperMemoryRunFact[];
   readonly skippedMessages: readonly DeveloperSkippedMessageFact[];

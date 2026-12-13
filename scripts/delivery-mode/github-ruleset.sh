@@ -17,7 +17,8 @@ case "${1:-}" in
         "required_status_checks": [
           {"context": "ci/required", "integration_id": 15368},
           {"context": "apple/iphone", "integration_id": 15368},
-          {"context": "eval-integrity", "integration_id": 15368}
+          {"context": "eval-integrity", "integration_id": 15368},
+          {"context": "deploy-rehearsal/old-to-new", "integration_id": 15368}
         ]
       }}
     ]'
@@ -42,7 +43,8 @@ case "${1:-}" in
         "required_status_checks": [
           {"context": "ci/required", "integration_id": 15368},
           {"context": "apple/iphone", "integration_id": 15368},
-          {"context": "eval-integrity", "integration_id": 15368}
+          {"context": "eval-integrity", "integration_id": 15368},
+          {"context": "deploy-rehearsal/old-to-new", "integration_id": 15368}
         ]
       }}
     ]'

@@ -365,15 +365,29 @@ class RecordingProjection implements RuntimeProjectionPort {
 
 class HistoryRecordingProjection extends RecordingProjection {
   readonly histories: unknown[] = [];
+  readonly conversation = new Map<string, readonly unknown[]>();
 
-  async captureHistory(input: { runId: string; messages: readonly unknown[] }) {
+  async captureHistory(input: {
+    runId: RuntimeRequest["runId"];
+    messages: readonly unknown[];
+    dataClassification: RuntimeRequest["dataClassification"];
+  }) {
     this.histories.push(structuredClone(input.messages));
+    const segmentId = `segment:${input.runId}:${input.messages.length}`;
+    this.conversation.set(segmentId, structuredClone([...input.messages]));
     return {
-      runId: input.runId as RuntimeRequest["runId"],
-      operationKey: `history:${this.histories.length}`,
-      payloadRef: `history:${this.histories.length}`,
-      dataClassification: "private" as const,
+      runId: input.runId,
+      segmentId,
+      length: input.messages.length,
+      dataClassification: input.dataClassification,
     };
+  }
+
+  async loadHistory(reference: Parameters<NonNullable<RuntimeProjectionPort["loadHistory"]>>[0]) {
+    const messages =
+      "segmentId" in reference ? this.conversation.get(reference.segmentId) : undefined;
+    if (!messages) throw new Error("TEST_CONVERSATION_MISSING");
+    return { messages: structuredClone([...messages]), coveredRunIds: [] };
   }
 }
 
@@ -3418,7 +3432,7 @@ it.each(["approved", "denied", "effect_without_receipt"] as const)(
       id: "controlled-call",
       arguments: { recipient: "test-only" },
     });
-    const projection = new RecordingProjection();
+    const projection = new HistoryRecordingProjection();
     let decision: "pending" | typeof resolution = "pending";
     let effects = 0;
     const snapshots = new Map<string, string>();
@@ -4127,7 +4141,10 @@ it("[TG-1] times the waits before a tool runs: history write, event backlog and 
   const measured: string[] = [];
   const adapter = new PiAgentRuntimeAdapter({
     egress: testModelEgress(),
-    projection: new RecordingProjection({ ...DEFAULT_CONTEXT, history: [] }),
+    projection: new HistoryRecordingProjection({
+      ...DEFAULT_CONTEXT,
+      history: [],
+    }),
     tools,
     models: model.models,
     cwd: process.cwd(),
@@ -4156,7 +4173,7 @@ it("restores already disclosed batch results across consecutive approvals withou
     { name: "controlled_action", id: "waiting-action", arguments: { value: "second" } },
     { name: "controlled_action", id: "third-action", arguments: { value: "third" } },
   ]);
-  const projection = new RecordingProjection();
+  const projection = new HistoryRecordingProjection();
   const snapshots = new Map<string, string>();
   const calls: string[] = [];
   let approvals = 0;
@@ -4241,15 +4258,12 @@ it("restores already disclosed batch results across consecutive approvals withou
   expect(snapshots.size).toBe(2);
   expect(JSON.parse(snapshots.get(suspended.continuationRef) ?? "null")).toMatchObject({
     batch: {
+      version: "pi-tool-batch.v4",
       waitingToolCallId: "waiting-action",
-      completedResults: [
-        {
-          toolCallId: "completed-before-wait",
-          content: [{ type: "text", text: "first confirmed result" }],
-        },
-      ],
+      completedToolCallIds: ["completed-before-wait"],
     },
   });
+  expect(snapshots.get(suspended.continuationRef)).not.toContain("first confirmed result");
   approvals = 1;
   const secondWait = await collect(
     create().run({ ...input, continuationRef: suspended.continuationRef }),
@@ -4329,7 +4343,7 @@ it.each([
     const snapshots = new Map<string, string>();
     const adapter = new PiAgentRuntimeAdapter({
       egress: testModelEgress(),
-      projection: new RecordingProjection(),
+      projection: new HistoryRecordingProjection(),
       tools,
       models: model.models,
       cwd: process.cwd(),
@@ -4619,7 +4633,7 @@ it("preserves loop detection across approval without counting local result repla
     arguments: { query: "same request" },
   }));
   const model = await createFauxModelFixture("Partial results after approval", calls);
-  const projection = new RecordingProjection();
+  const projection = new HistoryRecordingProjection();
   const tools = new RecordingRuntimeTools();
   let approved = false;
   tools.execute.mockImplementation(async (call) => {
@@ -4876,7 +4890,7 @@ it.each(["saved", "storage-failed"] as const)(
       id: "checkpoint-call",
       arguments: { value: "test" },
     });
-    const projection = new RecordingProjection();
+    const projection = new HistoryRecordingProjection();
     let effects = 0;
     const snapshots: unknown[] = [];
     const save = vi.fn(async (_request: RuntimeRequest, value: unknown) => {
@@ -4939,9 +4953,9 @@ it.each(["saved", "storage-failed"] as const)(
     if (mode === "saved")
       expect(snapshots[0]).toMatchObject({
         batch: {
-          version: "pi-tool-batch.v3",
+          version: "pi-tool-batch.v4",
           waitingToolCallId: "checkpoint-call",
-          completedResults: [],
+          completedToolCallIds: [],
         },
       });
     else {
@@ -4964,7 +4978,7 @@ it.each(["known", "rejected", "missing-reader", "wrong-call"] as const)(
       id: "late-result-call",
       arguments: { value: "original" },
     });
-    const projection = new RecordingProjection();
+    const projection = new HistoryRecordingProjection();
     const snapshots = new Map<string, unknown>();
     const slots: number[] = [];
     const preflight = vi.fn(async () => ({

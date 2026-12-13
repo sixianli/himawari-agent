@@ -29,6 +29,12 @@ export const requiredContexts = [
   { name: requiredJobName, kind: "check", passOnSkipped: false },
   { name: "apple/iphone", kind: "check", passOnSkipped: true },
   { name: "eval-integrity", kind: "status", passOnSkipped: false },
+  {
+    name: "deploy-rehearsal/old-to-new",
+    kind: "check",
+    passOnSkipped: true,
+    decidedBy: "deploy-rehearsal/scope",
+  },
 ];
 export const reviewTimeoutMs = 5 * 60_000;
 export const undecidedLimit = 3;
@@ -298,7 +304,7 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       const data = await get(`/commits/${sha}/check-runs?per_page=100`);
       const combined = await get(`/commits/${sha}/status?per_page=100`);
       const runs = (data.check_runs ?? []).filter((run) => run.head_sha === sha);
-      return requiredContexts.map(({ name, kind, passOnSkipped }) => {
+      return requiredContexts.map(({ name, kind, passOnSkipped, decidedBy }) => {
         if (kind === "status") {
           const status = (combined.statuses ?? []).find((entry) => entry.context === name);
           if (!status) return { name, state: "missing" };
@@ -310,7 +316,9 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
           };
         }
         const named = runs.filter((run) => run.name === name);
-        if (named.length === 0) return { name, state: "missing" };
+        if (named.length === 0 && decidedBy && !runs.some((run) => run.name === decidedBy))
+          return { name, state: "success", note: `no ${decidedBy} run on this commit` };
+        if (named.length === 0) return { name, state: decidedBy ? "pending" : "missing" };
         const latest = named.reduce((a, b) => (b.id > a.id ? b : a));
         if (latest.status !== "completed") return { name, state: "pending", url: latest.html_url };
         const passed =
