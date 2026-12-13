@@ -143,88 +143,92 @@ function egress(): ModelEgress {
   });
 }
 
-it("[I-35] a title with thinking turned off comes back from a thinking Claude model behind the pinned Magpie", async () => {
-  const upstream = await claudeThatThinksUnlessTurnedOff();
-  const root = mkdtempSync(join(tmpdir(), "magpie-thinking-off-"));
-  roots.push(root);
-  const install = installGateway();
-  const gateway = await startGateway({ install, root, models: [], providers: [] });
-  magpie(
-    install.binary,
-    [
-      "provider",
-      "add",
-      UPSTREAM_PROVIDER,
-      `anthropic=${upstream.url}`,
-      "key=upstream-placeholder",
-      `models=${UPSTREAM_MODEL}`,
-    ],
-    gateway.env,
-  );
-  await gateway.serve();
+it(
+  "[I-35] a title with thinking turned off comes back from a thinking Claude model behind the pinned Magpie",
+  { timeout: 180_000 },
+  async () => {
+    const upstream = await claudeThatThinksUnlessTurnedOff();
+    const root = mkdtempSync(join(tmpdir(), "magpie-thinking-off-"));
+    roots.push(root);
+    const install = installGateway();
+    const gateway = await startGateway({ install, root, models: [], providers: [] });
+    magpie(
+      install.binary,
+      [
+        "provider",
+        "add",
+        UPSTREAM_PROVIDER,
+        `anthropic=${upstream.url}`,
+        "key=upstream-placeholder",
+        `models=${UPSTREAM_MODEL}`,
+      ],
+      gateway.env,
+    );
+    await gateway.serve();
 
-  const descriptor: ConfiguredPiModelDescriptor = {
-    ref: "magpie-claude-haiku",
-    routingClass: "primary",
-    priority: 1,
-    provider: "magpie",
-    model: `${UPSTREAM_PROVIDER}/${UPSTREAM_MODEL}`,
-    version: "magpie-pinned",
-    name: "Claude Haiku behind Magpie",
-    api: "openai-completions",
-    baseUrl: gateway.baseURL,
-    reasoning: true,
-    input: ["text"],
-    cost: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.1 },
-    contextWindow: 1_000_000,
-    maxTokens: 32768,
-    capabilities: ["text"],
-    disclosure: "external_remote",
-    secretRequirement: {
-      secretRef: "magpie-gateway-key",
-      secretVersion: "v1",
-      purpose: "model-provider-auth",
-    },
-  };
-  const writes: string[] = [];
-  const transport = new PiModelTransport({
-    egress: egress(),
-    models: new ConfiguredPiModelBindingPort({
-      descriptors: [descriptor],
-      secretSource: { productionSuitable: true, resolve: async () => "magpie" },
-    }),
-    payloads: {
-      readText: async () => "给这段对话起个标题：今天日本有什么新闻",
-      writeText: async (input) => {
-        writes.push(input.content);
-        return `payload-${input.sequence}`;
+    const descriptor: ConfiguredPiModelDescriptor = {
+      ref: "magpie-claude-haiku",
+      routingClass: "primary",
+      priority: 1,
+      provider: "magpie",
+      model: `${UPSTREAM_PROVIDER}/${UPSTREAM_MODEL}`,
+      version: "magpie-pinned",
+      name: "Claude Haiku behind Magpie",
+      api: "openai-completions",
+      baseUrl: gateway.baseURL,
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.1 },
+      contextWindow: 1_000_000,
+      maxTokens: 32768,
+      capabilities: ["text"],
+      disclosure: "external_remote",
+      secretRequirement: {
+        secretRef: "magpie-gateway-key",
+        secretVersion: "v1",
+        purpose: "model-provider-auth",
       },
-    },
-    clock: { now: () => "2026-12-13T05:48:48.000Z" },
-    maxOutputTokens: OUTPUT_CEILING,
-    disableThinking: true,
-  });
+    };
+    const writes: string[] = [];
+    const transport = new PiModelTransport({
+      egress: egress(),
+      models: new ConfiguredPiModelBindingPort({
+        descriptors: [descriptor],
+        secretSource: { productionSuitable: true, resolve: async () => "magpie" },
+      }),
+      payloads: {
+        readText: async () => "给这段对话起个标题：今天日本有什么新闻",
+        writeText: async (input) => {
+          writes.push(input.content);
+          return `payload-${input.sequence}`;
+        },
+      },
+      clock: { now: () => "2026-12-13T05:48:48.000Z" },
+      maxOutputTokens: OUTPUT_CEILING,
+      disableThinking: true,
+    });
 
-  const events: ModelInvocationEvent[] = [];
-  for await (const event of transport.invoke({
-    descriptor,
-    request: {
-      invocationId: "memory-episode-0:magpie-thinking-off",
-      runId: "run-magpie-thinking-off" as never,
-      modelRef: descriptor.ref,
-      inputRef: "payload-input",
-      dataClassification: "private",
-      allowedDisclosureRef: "disclosure-magpie",
-      secretHandleRefs: ["handle-magpie"],
-      correlationId: "correlation-magpie",
-    },
-    secretValues: ["magpie"],
-  })) {
-    events.push(event);
-  }
+    const events: ModelInvocationEvent[] = [];
+    for await (const event of transport.invoke({
+      descriptor,
+      request: {
+        invocationId: "memory-episode-0:magpie-thinking-off",
+        runId: "run-magpie-thinking-off" as never,
+        modelRef: descriptor.ref,
+        inputRef: "payload-input",
+        dataClassification: "private",
+        allowedDisclosureRef: "disclosure-magpie",
+        secretHandleRefs: ["handle-magpie"],
+        correlationId: "correlation-magpie",
+      },
+      secretValues: ["magpie"],
+    })) {
+      events.push(event);
+    }
 
-  expect(events.at(-1)).toMatchObject({ type: "model.completed" });
-  expect(writes.join("")).toBe("日本今日头条");
-  expect(upstream.bodies).toHaveLength(1);
-  expect(upstream.bodies[0]?.thinking).toEqual({ type: "disabled" });
-}, 180_000);
+    expect(events.at(-1)).toMatchObject({ type: "model.completed" });
+    expect(writes.join("")).toBe("日本今日头条");
+    expect(upstream.bodies).toHaveLength(1);
+    expect(upstream.bodies[0]?.thinking).toEqual({ type: "disabled" });
+  },
+);
