@@ -122,9 +122,9 @@ jobs:
           clients/apple/scripts/block-trust-store-updates.sh
           xcrun simctl boot "$udid"
       - name: 跑 HimawariCore 单元测试
-        if: ${{ false }}
+        if: ${{ true }}
         working-directory: clients/apple
-        run: swift test
+        run: swift test --filter AnswerSelectionTests
       - name: 用本机临时签名编译 iPhone App 和它的 UI 测试，示例场景测试和端到端测试共用
         id: build
         run: >-
@@ -169,6 +169,11 @@ jobs:
           -destination "id=${{ steps.simulator.outputs.udid }}"
           -derivedDataPath "$RUNNER_TEMP/dd"
           -only-testing:HimawariUITests/ChatInputProbeTests
+          -only-testing:HimawariUITests/ChatComposerTests/testSendingWhileReadingHistoryBringsTheMessageIntoViewAndTheInputStaysStill
+          -only-testing:HimawariUITests/ChatComposerTests/testTheChatFollowsTheAnswerLineByLineWhileItIsWritten
+          -only-testing:HimawariUITests/ChatMessageMenuTests/testLongPressingAWordAndChoosingSelectSelectsExactlyThatWord
+          -only-testing:HimawariUITests/ChatMessageMenuTests/testSelectingTextStartsFromTheWordUnderTheFingerNotTheWholeAnswer
+          -only-testing:HimawariUITests/ChatMessageMenuTests/testSelectingTextSelectsItRightInTheBubbleAndTappingElsewhereEndsIt
           -resultBundlePath feature-ui-tests.xcresult
           | tee feature-ui-tests.log
           | grep -E 'PROBE|UI_|error:|Test Case .* (passed|failed)|\*\* TEST'
