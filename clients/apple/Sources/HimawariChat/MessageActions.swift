@@ -236,10 +236,14 @@ enum WordAtPoint {
 
     @MainActor
     private static func word(in view: UITextView, around position: UITextPosition) -> UITextRange? {
-        let tokenizer = view.tokenizer
-        if let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: .storage(.forward)) { return word }
-        if let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: .storage(.backward)) { return word }
-        return view.characterRange(byExtending: position, in: .right)
+        let offset = view.offset(from: view.beginningOfDocument, to: position)
+        let text = view.attributedText.string as NSString
+        let span = WordSpan.around(offset, in: text) ?? WordSpan.around(offset - 1, in: text)
+        guard let span,
+              let start = view.position(from: view.beginningOfDocument, offset: span.location),
+              let end = view.position(from: start, offset: span.length)
+        else { return view.characterRange(byExtending: position, in: .right) }
+        return view.textRange(from: start, to: end)
     }
 }
 
