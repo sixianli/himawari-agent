@@ -107,8 +107,33 @@ if [[ "${HIMAWARI_DEPLOY_FORCE:-0}" != 1 ]]; then
   fi
 fi
 
-previous_packet="$(find "$output_root" -mindepth 1 -maxdepth 1 -type d -name '*-change-packet-*' 2>/dev/null | sort | tail -1)"
+previous_packet="$(find "$output_root" -mindepth 1 -maxdepth 1 -type d -name '*-change-packet-*' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)"
 echo "CI_DEPLOY_LAST_FAILURE_REPORT ${previous_packet:-none}"
+
+rollback_unfinished() {
+  local last_deploy
+  last_deploy="$(find "$1/run-logs" -maxdepth 1 -type f -name 'deploy-*.log' 2>/dev/null | sort | tail -1)"
+  [[ -n "$last_deploy" ]] || return 1
+  grep -q '^DEPLOY_RESULT {"result":"recovery-failed"' "$last_deploy" || return 1
+  ! grep -qs '^ROLLBACK_PASSED ' "$1"/run-logs/rollback-*.log
+}
+
+paused_backup_timers=""
+resume_backup_timers() {
+  [[ -n "$paused_backup_timers" ]] || return 0
+  if remote "/usr/bin/systemctl start $paused_backup_timers"; then
+    echo "CI_DEPLOY_BACKUP_TIMERS_RESUMED $paused_backup_timers"
+  else
+    echo "CI_DEPLOY_BACKUP_TIMERS_NOT_RESUMED: start $paused_backup_timers on $host by hand; the backup check pushes an alert after its age limit" >&2
+  fi
+  paused_backup_timers=""
+}
+prepare_log=""
+on_exit() {
+  resume_backup_timers
+  [[ -z "$prepare_log" ]] || rm -f "$prepare_log"
+}
+trap on_exit EXIT
 remote "/usr/bin/python3 -I - ${previous_packet:+'$previous_packet'}" < "$here/last-failure-report.py" || echo "CI_DEPLOY_LAST_FAILURE_REPORT_UNAVAILABLE" >&2
 
 writeback_background="${HIMAWARI_DEPLOY_DIRTY_BACKGROUND_BYTES:-4194304}"
@@ -123,10 +148,19 @@ remote "printf 'vm.dirty_background_bytes = %s\\nvm.dirty_bytes = %s\\n' '$write
 
 if remote "test -f /etc/himawari-backup/settings.json"; then
   remote "bash '$repo/scripts/operations/backup/install-backup.sh' refresh" || refuse BACKUP_REFRESH_FAILED "could not update /usr/local/sbin/himawari-backup and its timers on $host" 6
+  remote "/usr/bin/systemctl stop himawari-backup.timer himawari-backup-drill.timer" || refuse BACKUP_TIMERS_NOT_PAUSED "could not stop the hourly backup and the restore drill timers on $host, so one could open the database in the middle of the deploy" 6
+  paused_backup_timers="himawari-backup.timer himawari-backup-drill.timer"
+  echo "CI_DEPLOY_BACKUP_TIMERS_PAUSED $paused_backup_timers"
   echo "CI_DEPLOY_BACKUP_START"
   remote "/usr/bin/systemd-run --quiet --wait --collect --pipe -p Nice=19 -p CPUWeight=20 /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy --wait-seconds $backup_wait_seconds" || refuse BACKUP_FAILED "the backup before deploying failed, so nothing was deployed; see journalctl -t himawari-backup or run himawari-backup run --reason pre-deploy on $host" 6
 else
   echo "CI_DEPLOY_BACKUP_NOT_INSTALLED: no /etc/himawari-backup/settings.json on $host; install it with scripts/operations/backup/install-backup.sh" >&2
+fi
+
+if [[ -n "$previous_packet" ]] && rollback_unfinished "$previous_packet" && [[ "$(remote "/usr/bin/systemctl is-active '$unit_name'" 2>/dev/null)" != active ]]; then
+  echo "CI_DEPLOY_FINISH_ROLLBACK $previous_packet"
+  bash "$here/rollback.sh" "$previous_packet" || refuse ROLLBACK_NOT_FINISHED "the last deploy's rollback had not finished and $unit_name is not running; running the rollback again failed too, see $previous_packet/run-logs on $host" 4
+  echo "CI_DEPLOY_ROLLBACK_FINISHED $previous_packet"
 fi
 
 if remote "test -f /etc/himawari-heartbeat/healthcheck-url"; then
@@ -158,7 +192,6 @@ fi
 
 echo "CI_DEPLOY_PREPARE $commit"
 prepare_log="$(mktemp)"
-trap 'rm -f "$prepare_log"' EXIT
 /usr/bin/python3 -I "$here/make-packet.py" prepare --instance "$instance_name" --host "$host" --commit "$commit" --since "$since" --output-root "$output_root" 2>&1 | tee "$prepare_log"
 [[ "${PIPESTATUS[0]}" -eq 0 ]] || refuse PREPARE_FAILED "make-packet.py prepare did not produce a packet" 3
 packet="$(sed -n 's/^PACKET_READY //p' "$prepare_log" | tail -1 | /usr/bin/python3 -I -c 'import json,sys; print(json.loads(sys.stdin.read())["packet"])')"

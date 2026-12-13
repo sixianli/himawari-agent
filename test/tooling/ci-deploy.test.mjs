@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -93,6 +94,7 @@ function workspace() {
       "  *install-backup.sh*refresh) exit 0 ;;",
       '  *"systemctl set-property"*) exit "$FAKE_WRITEBACK_EXIT" ;;',
       '  *"himawari-backup run"*) exit "$FAKE_BACKUP_EXIT" ;;',
+      '  *"systemctl is-active"*) [ -z "$FAKE_SERVICE_STATE" ] || { echo "$FAKE_SERVICE_STATE"; exit 0; } ;;',
       '  "test -f /etc/himawari-heartbeat/healthcheck-url") exit "$FAKE_HEARTBEAT_INSTALLED" ;;',
       '  *install-heartbeat.sh*) exit "$FAKE_HEARTBEAT_EXIT" ;;',
       `  "/usr/bin/python3 -I -") cat > ${repo}-host-system.py; exit "$FAKE_HOST_SYSTEM_EXIT" ;;`,
@@ -103,6 +105,35 @@ function workspace() {
   );
   chmodSync(fakeSsh, 0o755);
   return { repo, first, fakeSsh };
+}
+
+function failedPacket(repo, name, { rollbackPassed = false, result = "recovery-failed" } = {}) {
+  const packet = path.join(repo, ".ci-output/production", name);
+  mkdirSync(path.join(packet, "run-logs"), { recursive: true });
+  writeFileSync(
+    path.join(packet, "run-logs/deploy-20261213T031702Z.log"),
+    `DEPLOY_STOPPED_AT S7_CONFIG_APPLY exit=1\nDEPLOY_RESULT {"result":"${result}","stoppedAt":"S7_CONFIG_APPLY","exit":1,"log":"x"}\n`,
+  );
+  writeFileSync(
+    path.join(packet, "run-logs/rollback-20261213T032215Z.log"),
+    "ROLLBACK_STOPPED STEP_FAILED:S2_INSPECT exit=1\n",
+  );
+  if (rollbackPassed)
+    writeFileSync(
+      path.join(packet, "run-logs/rollback-20261213T041000Z.log"),
+      "ROLLBACK_PASSED route=restore release=/opt/himawari/releases/old\n",
+    );
+  return packet;
+}
+
+function recordingRollback(repo, exit = 0) {
+  const seen = `${repo}-rollback.log`;
+  directories.push(seen);
+  writeFileSync(
+    path.join(repo, "scripts/delivery-mode/rollback.sh"),
+    `echo "$@" >> ${JSON.stringify(seen)}\nexit ${exit}\n`,
+  );
+  return seen;
 }
 
 function run(repo, environment) {
@@ -735,5 +766,137 @@ describe("ci-deploy.sh", () => {
     });
     expect(child.stderr).toContain("RUNNING_COMMIT_UNKNOWN");
     expect(first).not.toBe(second);
+  });
+});
+
+describe("ci-deploy.sh 上线期间不让备份碰库、把没做完的退回做完（I-261213-2367）", () => {
+  it("12:22 那次：上线前停掉每小时备份和恢复演练的定时器，先停再拍上线前备份，结束（哪怕失败）再恢复", () => {
+    const { repo, fakeSsh } = workspace();
+    writeFileSync(
+      path.join(repo, "scripts/delivery-mode/make-packet.py"),
+      "import sys\nsys.exit(3)\n",
+    );
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: second,
+      FAKE_BACKUP_INSTALLED: "0",
+    });
+    expect(child.status).toBe(3);
+    const log = readFileSync(`${repo}-remote.log`, "utf8");
+    const refresh = log.indexOf("install-backup.sh' refresh");
+    const pause = log.indexOf(
+      "/usr/bin/systemctl stop himawari-backup.timer himawari-backup-drill.timer",
+    );
+    const backup = log.indexOf(
+      "python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy",
+    );
+    const resume = log.indexOf(
+      "/usr/bin/systemctl start himawari-backup.timer himawari-backup-drill.timer",
+    );
+    expect(refresh, log).toBeGreaterThan(-1);
+    expect(pause, log).toBeGreaterThan(refresh);
+    expect(backup).toBeGreaterThan(pause);
+    expect(resume).toBeGreaterThan(backup);
+    expect(child.stdout).toContain(
+      "CI_DEPLOY_BACKUP_TIMERS_RESUMED himawari-backup.timer himawari-backup-drill.timer",
+    );
+  });
+
+  it("定时器停不下来就不上线", () => {
+    const { repo, fakeSsh } = workspace();
+    const wrapped = `${repo}-pause-fails.sh`;
+    directories.push(wrapped);
+    writeFileSync(
+      wrapped,
+      `#!/bin/bash\nfor command; do :; done\ncase "$command" in *"systemctl stop himawari-backup.timer"*) exit 1 ;; esac\nexec ${fakeSsh} "$@"\n`,
+    );
+    chmodSync(wrapped, 0o755);
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: wrapped,
+      HIMAWARI_DEPLOY_COMMIT: second,
+      FAKE_BACKUP_INSTALLED: "0",
+    });
+    expect(child.status).toBe(6);
+    expect(child.stderr).toContain("BACKUP_TIMERS_NOT_PAUSED");
+    expect(readFileSync(`${repo}-remote.log`, "utf8")).not.toContain(
+      "python3 -I /usr/local/sbin/himawari-backup run --reason pre-deploy",
+    );
+  });
+
+  it("上一次上线的退回没做完、服务也没起来：先把退回做完，再清理和出包", () => {
+    const { repo, fakeSsh } = workspace();
+    const seen = recordingRollback(repo);
+    const packet = failedPacket(repo, "2026-12-13-c2df0e781f895-change-packet-01");
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: second,
+      FAKE_SERVICE_STATE: "activating",
+    });
+    expect(readFileSync(seen, "utf8")).toBe(`${packet}\n`);
+    const finish = child.stdout.indexOf(`CI_DEPLOY_FINISH_ROLLBACK ${packet}`);
+    expect(finish).toBeGreaterThan(-1);
+    expect(child.stdout).toContain(`CI_DEPLOY_ROLLBACK_FINISHED ${packet}`);
+    expect(finish).toBeLessThan(child.stdout.indexOf("CI_DEPLOY_PREPARE"));
+  });
+
+  it("再跑一次退回也失败，就停下不出包，说明生产还没起来", () => {
+    const { repo, fakeSsh } = workspace();
+    recordingRollback(repo, 1);
+    failedPacket(repo, "2026-12-13-c2df0e781f895-change-packet-01");
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: second,
+      FAKE_SERVICE_STATE: "activating",
+    });
+    expect(child.status).toBe(4);
+    expect(child.stderr).toContain("ROLLBACK_NOT_FINISHED");
+    expect(child.stdout).not.toContain("CI_DEPLOY_PREPARE");
+  });
+
+  it("REVERSE: 退回已经做完、服务在跑、或上次上线没走到退回失败，都不再退回", () => {
+    for (const [options, state] of [
+      [{ rollbackPassed: true }, "activating"],
+      [{}, "active"],
+      [{ result: "rolled-back" }, "activating"],
+    ]) {
+      const { repo, fakeSsh } = workspace();
+      const seen = recordingRollback(repo);
+      failedPacket(repo, "2026-12-13-c2df0e781f895-change-packet-01", options);
+      const second = commitFile(repo, "src/app.ts", "changed");
+      const child = run(repo, {
+        HIMAWARI_PACKET_HOST: "198.51.100.9",
+        HIMAWARI_PACKET_SSH: fakeSsh,
+        HIMAWARI_DEPLOY_COMMIT: second,
+        FAKE_SERVICE_STATE: state,
+      });
+      expect(existsSync(seen)).toBe(false);
+      expect(child.stdout).not.toContain("CI_DEPLOY_FINISH_ROLLBACK");
+      expect(child.stdout).toContain("CI_DEPLOY_PREPARE");
+    }
+  });
+
+  it("上一次上线认最后修改的那个包，不按名字排序（c2df… 比 cfb9… 新，名字却排在前面）", () => {
+    const { repo, fakeSsh } = workspace();
+    const older = failedPacket(repo, "2026-12-13-cfb9fc1ff59b0-change-packet-01", {
+      result: "deployed",
+    });
+    const newer = failedPacket(repo, "2026-12-13-c2df0e781f895-change-packet-01");
+    const past = new Date("2026-12-13T02:05:30Z");
+    utimesSync(older, past, past);
+    const second = commitFile(repo, "src/app.ts", "changed");
+    const child = run(repo, {
+      HIMAWARI_PACKET_HOST: "198.51.100.9",
+      HIMAWARI_PACKET_SSH: fakeSsh,
+      HIMAWARI_DEPLOY_COMMIT: second,
+    });
+    expect(child.stdout).toContain(`CI_DEPLOY_LAST_FAILURE_REPORT ${newer}`);
   });
 });
