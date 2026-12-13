@@ -292,6 +292,12 @@ export function runtimeToolFixture(wallTime = 1000) {
         payloads.set(input.payload.ref, input.payload);
         return { ref: input.payload.ref, artifact, replayed: false };
       },
+      appendConversation: async () => {
+        throw new Error("RUNTIME_TOOLS_FIXTURE_KEEPS_NO_CONVERSATION");
+      },
+      readConversation: async () => {
+        throw new Error("RUNTIME_TOOLS_FIXTURE_KEEPS_NO_CONVERSATION");
+      },
     },
     payloads: { get: async (ref) => payloads.get(ref) },
     protector: {

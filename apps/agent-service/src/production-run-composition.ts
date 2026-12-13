@@ -366,6 +366,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       resolveProjection: "pi.resolve_projection",
       capture: "pi.capture",
       captureHistory: "pi.history_write",
+      loadHistory: "pi.history_read",
       captureFinalAnswer: "pi.final_answer",
     },
   );
