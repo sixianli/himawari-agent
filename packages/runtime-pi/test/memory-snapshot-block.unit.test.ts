@@ -259,7 +259,7 @@ describe("[ADR-0286] the memory list is sent once per conversation and later tur
       contentClassification: "sensitive",
     });
     expect(split.changes?.content).toContain("12主人住在东京");
-    expect(split.changes?.dataClassification).toBe("sensitive");
+    expect(split.changes?.dataClassification).toBe("private");
   });
 
   it("REVERSE: keeps the list's own class for a change note when the conversation holds nothing higher", () => {

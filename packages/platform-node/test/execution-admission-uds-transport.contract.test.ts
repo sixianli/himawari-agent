@@ -658,7 +658,7 @@ describe("execution-admission.v1 authenticated UDS transport", () => {
       };
       const changedExecute = executionV2MessageSchema.parse({
         ...projection.execute,
-        ...(field === "dataClassification" ? { dataClassification: "private" } : {}),
+        ...(field === "dataClassification" ? { dataClassification: "restricted" } : {}),
         payload: changedExecutePayload,
       });
       if (changedExecute.kind !== "request" || changedExecute.type !== "work.execute") {

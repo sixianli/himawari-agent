@@ -20,6 +20,7 @@ import {
   type ProductConfiguration,
   type ProductMemoryRecord,
 } from "@himawari-agent/application";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
   type EmbeddingBoundary,
   type EmbeddingRequest,
@@ -466,7 +467,7 @@ export function createProductionRunMemory(options: {
       )
         throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "MEMORY_SCOPE_MISMATCH");
       const payload = await options.payloads.get(request.queryRef);
-      if (!payload || payload.dataClassification !== request.dataClassification)
+      if (!payload || !sameClassification(payload.dataClassification, request.dataClassification))
         throw new ApplicationPortError(
           PORT_ERROR_CODES.NOT_AUTHORITATIVE,
           "MEMORY_QUERY_CLASSIFICATION_MISMATCH",

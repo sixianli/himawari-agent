@@ -7,6 +7,7 @@ import {
   type ThreadPromptBundleRecord,
   type ThreadPromptBundleScope,
 } from "@himawari-agent/application/thread-prompt-bundles";
+import { sameClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import { parseRunPayloadArtifactPayload } from "./sqlite-run-payload-artifact-operations.ts";
@@ -171,8 +172,8 @@ export class SqliteThreadPromptBundleOperations {
     const systemPrompt = parseRunPayloadArtifactPayload(input.systemPrompt);
     const tools = parseRunPayloadArtifactPayload(input.tools);
     if (
-      systemPrompt.dataClassification !== input.dataClassification ||
-      tools.dataClassification !== input.dataClassification
+      !sameClassification(systemPrompt.dataClassification, input.dataClassification) ||
+      !sameClassification(tools.dataClassification, input.dataClassification)
     )
       return this.fail("PORT_INVALID_OPERATION", "Thread prompt bundle classification differs");
     this.assertDiskHeadroom();

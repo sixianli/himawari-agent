@@ -22,6 +22,11 @@ export const GATE_PATTERNS = Object.freeze([
     ),
   },
   {
+    code: "CLASSIFICATIONS_COMPARED",
+    pattern: /[cC]lassification\b\s*[!=]==\s*[\w?.]*[cC]lassification\b/g,
+    hint: "compare two levels with sameClassification from @himawari-agent/domain, which reads old public and sensitive values as private (ADR 0331)",
+  },
+  {
     code: "CLASSIFICATION_ALLOW_LIST",
     pattern: /\[\s*"public"\s*,\s*"private"\s*\]/g,
   },
@@ -45,9 +50,9 @@ function sourceFiles(relative, files) {
 
 export function findGates(text) {
   const found = [];
-  for (const { code, pattern } of GATE_PATTERNS)
+  for (const { code, pattern, hint } of GATE_PATTERNS)
     for (const match of text.matchAll(pattern))
-      found.push({ code, line: text.slice(0, match.index).split("\n").length });
+      found.push({ code, hint, line: text.slice(0, match.index).split("\n").length });
   return found;
 }
 
@@ -67,7 +72,7 @@ export function checkClassificationGates({
     if (!entry)
       for (const gate of gates)
         errors.push(
-          `${gate.code} ${file}:${gate.line} only passwords and keys may be kept from a model; remove the classification check (Andy 2026-11-28)`,
+          `${gate.code} ${file}:${gate.line} ${gate.hint ?? "only passwords and keys may be kept from a model; remove the classification check (Andy 2026-11-28)"}`,
         );
     else if (gates.length > entry.count)
       errors.push(

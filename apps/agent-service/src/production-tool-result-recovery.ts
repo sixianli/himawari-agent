@@ -58,7 +58,7 @@ export function createProductionToolResultRecovery(options: {
       ownerId,
       agentId,
       ref: options.ids.next("sandbox-tool-result-unrecoverable"),
-      dataClassification: "public",
+      dataClassification: "private",
       contentType: "text/plain",
       plaintext: Buffer.from(SANDBOX_TOOL_RESULT_UNRECOVERABLE),
       createdAt: clock.now(),

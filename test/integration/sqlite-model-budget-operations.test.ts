@@ -316,7 +316,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           workLeaseId: claimed.workLease.id,
           workLeaseHolderId: claimed.workLease.holderId,
         };
-        const reserve = (operationKey: string, dataClassification: "private" | "sensitive") =>
+        const reserve = (operationKey: string, dataClassification: "private" | "restricted") =>
           budget.reserve({
             parent,
             operationKey,
@@ -326,7 +326,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             reservedAt: NOW,
           });
         await reserve("classification-private", "private");
-        await expect(reserve("classification-sensitive", "sensitive")).rejects.toMatchObject({
+        await expect(reserve("classification-restricted", "restricted")).rejects.toMatchObject({
           code: "PORT_CONFLICT",
           message: "Budget account classification is immutable",
         });

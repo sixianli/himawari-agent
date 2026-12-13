@@ -198,7 +198,7 @@ describe("ProductionWorkerForwardTransport", () => {
         ...parentBinding,
         scope: { ...parentBinding.scope, runId: "run:wrong" },
       },
-      { ...parentBinding, dataClassification: "sensitive" },
+      { ...parentBinding, dataClassification: "restricted" },
       { ...parentBinding, capabilityHandleRefs: [] },
       {
         ...parentBinding,
@@ -240,7 +240,7 @@ describe("ProductionWorkerForwardTransport", () => {
         ...parentBinding,
         scope: { ...parentBinding.scope, workerRunId: "worker-run:wrong" },
       },
-      { ...parentBinding, dataClassification: "sensitive" },
+      { ...parentBinding, dataClassification: "restricted" },
       {
         ...parentBinding,
         resourceCeiling: { ...parentBinding.resourceCeiling, maxOutputBytes: 2_097_152 },

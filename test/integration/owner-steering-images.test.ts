@@ -30,7 +30,7 @@ function createFixture() {
     ref: string,
     contentType: string,
     text: string,
-    dataClassification: "private" | "sensitive" = "private",
+    dataClassification: "private" | "sensitive" | "restricted" = "private",
     ownerId = OWNER_ID,
   ) => {
     await adapters.payload.put(
@@ -52,7 +52,7 @@ type Extra = [
   string,
   string,
   string,
-  ("private" | "sensitive")?,
+  ("private" | "sensitive" | "restricted")?,
   ReturnType<typeof createOwnerId>?,
 ];
 
@@ -120,13 +120,21 @@ describe("owner follow-up sent while a run is in progress", () => {
     expect(notes[0]?.modelContent).toContain("[附件无法读取]");
   });
 
-  it("does not show the model an attachment classified above the message that carries it", async () => {
+  it("does not show the model an attachment that holds a password or key", async () => {
+    const notes = await steerWith(
+      '看看\n\n<file name="密钥.txt" ref="payload-restricted" bytes="6" kind="text"/>',
+      [["payload-restricted", "text/x-himawari-attachment", "密钥内容", "restricted"]],
+    );
+    expect(notes[0]?.modelContent).not.toContain("密钥内容");
+    expect(notes[0]?.modelContent).toContain("[附件无法读取]");
+  });
+
+  it("shows the model an old attachment stored as sensitive like any other", async () => {
     const notes = await steerWith(
       '看看\n\n<file name="病历.txt" ref="payload-sensitive" bytes="6" kind="text"/>',
-      [["payload-sensitive", "text/x-himawari-attachment", "敏感内容", "sensitive"]],
+      [["payload-sensitive", "text/x-himawari-attachment", "病历内容", "sensitive"]],
     );
-    expect(notes[0]?.modelContent).not.toContain("敏感内容");
-    expect(notes[0]?.modelContent).toContain("[附件无法读取]");
+    expect(notes[0]?.modelContent).toContain('<file name="病历.txt">\n病历内容\n</file>');
   });
 
   it("still delivers the message when an attachment cannot be decrypted", async () => {

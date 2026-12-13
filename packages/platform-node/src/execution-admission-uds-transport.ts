@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { sameClassification } from "@himawari-agent/domain";
 import {
   EXECUTION_ADMISSION_V1_SCHEMA_VERSION,
   type ExecutionAdmissionHandshakeAccepted,
@@ -21,7 +22,6 @@ import {
   AuthenticatedUdsServer,
   AuthenticatedUdsTransportError,
 } from "./authenticated-uds-transport.js";
-
 import { UdsHandshakeSession } from "./uds-handshake-session.js";
 
 const HANDSHAKE_PATH = "/admission/v1/handshake";
@@ -256,7 +256,7 @@ function sameExecuteSemantics(left: WorkExecuteRequest, right: WorkExecuteReques
     left.messageId === right.messageId &&
     left.correlationId === right.correlationId &&
     left.causationId === right.causationId &&
-    left.dataClassification === right.dataClassification &&
+    sameClassification(left.dataClassification, right.dataClassification) &&
     left.risk === right.risk &&
     left.authorizationRef === right.authorizationRef &&
     sameScope(left.scope, right.scope) &&
@@ -303,7 +303,7 @@ function sameDelegateProjection(
     delegate.type === "work.delegate" &&
     delegate.correlationId === execute.correlationId &&
     delegate.causationId === execute.messageId &&
-    delegate.dataClassification === projectedExecute.dataClassification &&
+    sameClassification(delegate.dataClassification, projectedExecute.dataClassification) &&
     delegate.risk === projectedExecute.risk &&
     delegate.authorizationRef === projectedExecute.authorizationRef &&
     sameScope(delegate.scope, projectedExecute.scope) &&
@@ -320,7 +320,7 @@ function sameDelegateProjection(
     sameStringArray(handle.inputRefs, [projectedExecute.payload.inputRef]) &&
     sameStringArray(handle.delegatedContextRefs, projectedExecute.payload.delegatedContextRefs) &&
     sameSecretReferences(handle.secretRefs, projectedExecute.payload.secretRefs) &&
-    handle.maxDataClassification === projectedExecute.dataClassification &&
+    sameClassification(handle.maxDataClassification, projectedExecute.dataClassification) &&
     handle.operation === projectedExecute.payload.operation &&
     handle.authorityFence === projectedExecute.scope.fencingToken &&
     (handle.authorizationType === "policy" || handle.authorizationType === "grant")
