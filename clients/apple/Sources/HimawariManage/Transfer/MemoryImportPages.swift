@@ -76,11 +76,12 @@ struct MemoryImportPreviewPage: View {
                         Task { failed = !(await store.commit(reason: M.confirmImport(store.chosen.count))) }
                     }
                     .disabled(store.chosen.isEmpty)
+                    .hmDoneButton(M.importCommit(store.chosen.count))
                 }
             }
             if isDone {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(M.done, action: finish)
+                    Button(M.done, action: finish).hmDoneButton(M.done)
                 }
             }
         }

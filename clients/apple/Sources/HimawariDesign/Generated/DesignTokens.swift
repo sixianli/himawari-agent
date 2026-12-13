@@ -9,6 +9,7 @@ public enum DesignTokens {
         public static let chartPrep = PaletteToken(light: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1), dark: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1))
         public static let chartTool = PaletteToken(light: RGBA(red: 201 / 255, green: 162 / 255, blue: 39 / 255, alpha: 1), dark: RGBA(red: 212 / 255, green: 176 / 255, blue: 60 / 255, alpha: 1))
         public static let danger = PaletteToken(light: RGBA(red: 167 / 255, green: 60 / 255, blue: 48 / 255, alpha: 1), dark: RGBA(red: 239 / 255, green: 160 / 255, blue: 149 / 255, alpha: 1))
+        public static let doneFill = PaletteToken(light: RGBA(red: 122 / 255, green: 75 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 242 / 255, green: 187 / 255, blue: 79 / 255, alpha: 1))
         public static let fill = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.06), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.08))
         public static let fill2 = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.15))
         public static let glass = PaletteToken(light: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.74), dark: RGBA(red: 56 / 255, green: 56 / 255, blue: 56 / 255, alpha: 0.74))
