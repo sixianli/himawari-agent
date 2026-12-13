@@ -135,6 +135,13 @@ class ExpectTest(unittest.TestCase):
         self.assertIn('REHEARSAL_EXPECTED_PASS', expect.verdict(result_line('S7_SWITCH_START', 1), 4, 'passed', ''))
 
 
+    def test_I261213_2367_a_backup_during_the_deploy_fails_it_wherever_it_stopped(self):
+        text = '\n'.join([result_line('', 0), 'REHEARSAL_BACKUP_DURING_DEPLOY count=9 window=03:21:12-03:22:15'])
+        self.assertIsNone(expect.verdict(text, 86, 'any', 'REHEARSAL_BACKUP_DURING_DEPLOY'))
+        self.assertIn('REHEARSAL_EXPECTED_FAILURE', expect.verdict(result_line('', 0), 0, 'any', 'REHEARSAL_BACKUP_DURING_DEPLOY'))
+        self.assertIn('REHEARSAL_EVIDENCE_MISSING', expect.verdict(result_line('S7_CONFIG_APPLY', 1), 4, 'any', 'REHEARSAL_BACKUP_DURING_DEPLOY'))
+
+
 class ReplayListTest(unittest.TestCase):
     def test_each_replayed_failure_names_a_recorded_incident(self):
         replay = json.loads((REHEARSAL / 'replay.json').read_text())
@@ -142,8 +149,17 @@ class ReplayListTest(unittest.TestCase):
         self.assertTrue(replay['deploys'])
         for deploy in replay['deploys']:
             self.assertTrue((REPO / 'docs/incidents' / (deploy['incident'] + '.md')).is_file(), deploy)
-            self.assertRegex(deploy['stoppedAt'], r'^S[0-9]_[A-Z0-9_]+$')
+            if deploy.get('backupStorm'):
+                self.assertEqual((deploy['stoppedAt'], deploy['evidence']), ('any', 'REHEARSAL_BACKUP_DURING_DEPLOY'))
+            else:
+                self.assertRegex(deploy['stoppedAt'], r'^S[0-9]_[A-Z0-9_]+$')
             self.assertTrue(deploy['evidence'])
+
+    def test_I261213_2367_the_deploy_that_took_production_down_is_replayed_with_backups_firing(self):
+        replay = json.loads((REHEARSAL / 'replay.json').read_text())
+        stormy = [deploy for deploy in replay['deploys'] if deploy.get('backupStorm')]
+        self.assertEqual([(deploy['commit'], deploy['incident']) for deploy in stormy], [('2df0e781f', 'I-261213-2367')])
+        self.assertIs(replay['deploys'][-1], stormy[-1])
 
     def test_changing_the_rehearsal_reruns_the_replay(self):
         table = json.loads((REPO / 'ci/deploy-rehearsal-paths.json').read_text())
