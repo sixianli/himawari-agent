@@ -52,7 +52,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == drop-classifications || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, drop-classifications, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, action-ledger, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, action-ledger, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -104,7 +104,7 @@ console.log(`OPS_MODEL_INVOCATIONS ${JSON.stringify(all("SELECT model_ref, data_
 let descriptors;
 try {
   descriptors = (JSON.parse(readFileSync(process.argv[3], "utf8")).modelDescriptors ?? []).map(
-    ({ ref, role, provider, model, routingClass, allowedDataClassifications }) => ({ ref, role, provider, model, routingClass, allowedDataClassifications }),
+    ({ ref, role, provider, model, routingClass }) => ({ ref, role, provider, model, routingClass }),
   );
 } catch (error) {
   descriptors = `ERROR ${error.message}`;
@@ -296,50 +296,12 @@ restart_service() {
   service_line "$unit"
 }
 
-drop_classifications() {
-  [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
-  [[ -f "$config" ]] || refuse CONFIG_MISSING "$config" 70
-  local backup="$config.before-drop-classifications-$(date -u +%Y%m%dT%H%M%SZ)" next="$config.drop-classifications-next"
-  local changed
-  changed="$("$node_bin" --no-warnings - "$config" "$next" <<'JS'
-const { readFileSync, writeFileSync } = require("node:fs");
-const [source, target] = process.argv.slice(2);
-const configuration = JSON.parse(readFileSync(source, "utf8"));
-const changed = [];
-for (const descriptor of configuration.modelDescriptors ?? []) {
-  if (!Object.hasOwn(descriptor, "allowedDataClassifications")) continue;
-  delete descriptor.allowedDataClassifications;
-  changed.push(descriptor.ref);
-}
-if (changed.length > 0) writeFileSync(target, `${JSON.stringify(configuration, null, 2)}\n`);
-process.stdout.write(changed.join(" "));
-JS
-  )" || refuse CONFIG_UNREADABLE "$config" 70
-  if [[ -z "$changed" ]]; then
-    echo "OPS_CONFIG_UNCHANGED no model lists data classifications"
-    return 1
-  fi
-  cp -p "$config" "$backup" || refuse BACKUP_FAILED "$backup" 70
-  echo "OPS_CONFIG_BACKUP $backup"
-  chown --reference="$config" "$next" && chmod --reference="$config" "$next" && mv -f "$next" "$config" || refuse CONFIG_WRITE_FAILED "$config" 70
-  echo "OPS_CONFIG_CHANGED dropped data classifications for: $changed"
-}
-
 if [[ "$action" == restart ]]; then
   take_lock
   echo "OPS_BEFORE_RESTART"
   summary
   sealed
   restart_service
-  exit 0
-fi
-
-if [[ "$action" == drop-classifications ]]; then
-  take_lock
-  if drop_classifications; then
-    restart_service
-    summary
-  fi
   exit 0
 fi
 

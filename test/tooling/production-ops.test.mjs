@@ -353,7 +353,6 @@ db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run
             role: "primary",
             provider: "magpie",
             model: "kimi",
-            allowedDataClassifications: ["public", "private"],
             secretRef: "magpie-token-value-should-not-print",
           },
         ],
@@ -374,7 +373,7 @@ db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain('OPS_OWNER_MODEL [{"model_ref":"kimi-chat"');
     expect(child.stdout).toContain('"model_ref":"kimi-chat","data_classification":"private"');
     expect(child.stdout).toContain(
-      'OPS_MODEL_DESCRIPTORS [{"ref":"kimi-chat","role":"primary","provider":"magpie","model":"kimi","allowedDataClassifications":["public","private"]}]',
+      'OPS_MODEL_DESCRIPTORS [{"ref":"kimi-chat","role":"primary","provider":"magpie","model":"kimi"}]',
     );
     expect(child.stdout).not.toContain("magpie-token-value-should-not-print");
     expect(child.stdout).toContain(
@@ -1604,60 +1603,6 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     } finally {
       holder.kill("SIGKILL");
     }
-  });
-
-  it("backs up the config, drops the data classification list every model still carries, then restarts", () => {
-    const directory = temporary();
-    const config = path.join(directory, "config.json");
-    const original = {
-      ownerId: "owner:one",
-      modelDescriptors: [
-        {
-          ref: "magpie-primary",
-          role: "primary",
-          allowedDataClassifications: ["public", "private"],
-        },
-        { ref: "search", role: "primary" },
-        {
-          ref: "local-embedding",
-          role: "embedding",
-          allowedDataClassifications: ["public", "private"],
-        },
-      ],
-    };
-    writeFileSync(config, JSON.stringify(original));
-    const { child } = run("drop-classifications", directory, {
-      HIMAWARI_OPS_NODE: process.execPath,
-      HIMAWARI_OPS_CONFIG: config,
-      HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
-    });
-    expect(child.stderr).toBe("");
-    expect(child.status).toBe(0);
-    expect(child.stdout).toContain(
-      "OPS_CONFIG_CHANGED dropped data classifications for: magpie-primary local-embedding",
-    );
-    const written = JSON.parse(readFileSync(config, "utf8"));
-    expect(written.modelDescriptors).toEqual([
-      { ref: "magpie-primary", role: "primary" },
-      { ref: "search", role: "primary" },
-      { ref: "local-embedding", role: "embedding" },
-    ]);
-    expect(written.ownerId).toBe("owner:one");
-    const backup = child.stdout.match(/OPS_CONFIG_BACKUP (\S+)/)?.[1];
-    expect(JSON.parse(readFileSync(backup, "utf8"))).toEqual(original);
-    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
-      "systemctl restart himawari-prod.service",
-    );
-    expect(child.stdout).toContain("OPS_RESTARTED");
-
-    const again = run("drop-classifications", directory, {
-      HIMAWARI_OPS_NODE: process.execPath,
-      HIMAWARI_OPS_CONFIG: config,
-    }).child;
-    expect(again.status).toBe(0);
-    expect(again.stdout).toContain("OPS_CONFIG_UNCHANGED");
-    expect(again.stdout).not.toContain("OPS_CONFIG_BACKUP");
-    expect(again.stdout).not.toContain("OPS_RESTARTED");
   });
 
   it("installs the heartbeat from main with the ping address read from standard input and never prints it", () => {
