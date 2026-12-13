@@ -236,7 +236,7 @@ class FallbackTest(unittest.TestCase):
 
     def test_I261128_every_rollback_failure_ends_with_the_fallback_and_still_reports_failure(self):
         source = (HERE / 'rollback.py').read_text()
-        self.assertIn("    try:\n        route = recover(packet, plan)\n    except SystemExit as stopped:\n        keep_old_release_running(plan, stopped)", source)
+        self.assertIn("    try:\n        route = recover(packet, plan, paused)\n    except SystemExit as stopped:\n        keep_old_release_running(plan, stopped)\n    finally:\n        resume_backups(plan, paused)", source)
         asked = []
         with self.assertRaises(SystemExit) as raised:
             orchestrator.keep_old_release_running(self.plan, SystemExit('ROLLBACK_STOPPED STEP_FAILED:S9_RAW_CONTROL51 exit=1'), lambda plan, mode: asked.append(mode) or {'started': True})
@@ -250,6 +250,62 @@ class FallbackTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as raised:
             orchestrator.keep_old_release_running(self.plan, SystemExit('ROLLBACK_STOPPED STEP_FAILED:S9_RAW_CONTROL51 exit=1'), refuse)
         self.assertEqual(str(raised.exception.code), 'ROLLBACK_STOPPED STEP_FAILED:S9_RAW_CONTROL51 exit=1 and ROLLBACK_STOPPED REMOTE_FALLBACK_FAILED')
+
+
+class BackupHoldTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.states = {}
+        self.saved = remote.service, remote.subprocess.run
+        remote.service = self.state
+        remote.subprocess.run = lambda command, **_: self.calls.append(command[1:])
+
+    def tearDown(self):
+        remote.service, remote.subprocess.run = self.saved
+
+    def state(self, unit):
+        states = self.states.get(unit, ['inactive'])
+        return {'ActiveState': states.pop(0) if len(states) > 1 else states[0]}
+
+    def test_I261213_2367_the_hourly_backup_and_drill_timers_are_stopped_and_a_running_backup_is_waited_out(self):
+        self.states = {'himawari-backup.timer': ['active'], 'himawari-backup-drill.timer': ['active'], 'himawari-backup.service': ['activating', 'activating', 'inactive']}
+        clock = iter(range(100))
+        result = remote.pause_backups({}, wait_seconds=60, now=lambda: next(clock), sleep=lambda seconds: None)
+        self.assertEqual(result, {'pausedBackupTimers': ['himawari-backup.timer', 'himawari-backup-drill.timer']})
+        self.assertEqual(self.calls, [['stop', 'himawari-backup.timer', 'himawari-backup-drill.timer']])
+
+    def test_timers_already_stopped_by_the_deploy_are_left_for_the_deploy_to_start(self):
+        result = remote.pause_backups({}, wait_seconds=60, now=lambda: 0, sleep=lambda seconds: None)
+        self.assertEqual((result, self.calls), ({'pausedBackupTimers': []}, []))
+
+    def test_a_backup_that_never_finishes_stops_the_rollback_before_it_touches_anything_and_the_timers_come_back(self):
+        self.states = {'himawari-backup.timer': ['active'], 'himawari-backup-drill.service': ['activating']}
+        clock = iter(range(0, 1000, 30))
+        with self.assertRaisesRegex(RuntimeError, 'ROLLBACK_BACKUP_STILL_RUNNING'):
+            remote.pause_backups({}, wait_seconds=60, now=lambda: next(clock), sleep=lambda seconds: None)
+        self.assertEqual(self.calls, [['stop', 'himawari-backup.timer'], ['start', 'himawari-backup.timer']])
+
+    def test_only_the_timers_this_rollback_stopped_are_started_again(self):
+        result = remote.resume_backups({'pausedBackupTimers': ['himawari-backup.timer', 'himawari-prod.service']})
+        self.assertEqual((result, self.calls), ({'resumedBackupTimers': ['himawari-backup.timer']}, [['start', 'himawari-backup.timer']]))
+
+    def test_I261213_2367_backups_are_held_before_the_rollback_stops_the_service_or_restores_the_database(self):
+        asked = []
+        answers = {'pause-backups': {'pausedBackupTimers': ['himawari-backup.timer']}, 'prepare': {'route': 'start-only'}, 'start': {}}
+        paused = []
+        route = orchestrator.recover(Path('/nonexistent'), {}, paused, lambda plan, mode: asked.append(mode) or answers[mode])
+        self.assertEqual((route, asked, paused), ('start-only', ['pause-backups', 'prepare', 'start'], ['himawari-backup.timer']))
+
+    def test_timers_that_cannot_be_started_again_do_not_hide_how_the_rollback_ended(self):
+        asked = []
+
+        def refuse(plan, mode):
+            asked.append((mode, plan['pausedBackupTimers']))
+            raise SystemExit('ROLLBACK_STOPPED REMOTE_RESUME_BACKUPS_FAILED')
+
+        orchestrator.resume_backups({}, ['himawari-backup.timer'], refuse)
+        orchestrator.resume_backups({}, [], refuse)
+        self.assertEqual(asked, [('resume-backups', ['himawari-backup.timer'])])
 
 
 class LeaseWaitTest(unittest.TestCase):

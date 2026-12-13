@@ -5,12 +5,15 @@ umask 022
 usage() {
   cat >&2 <<'TEXT'
 usage: rehearse.sh host <old commit> <checkout>
+       rehearse.sh backup-storm
        rehearse.sh deploy <commit> <checkout>
        rehearse.sh rollback
        rehearse.sh status
-Run as root on a throwaway arm64 machine. host installs <old commit> the way a new production machine is set up;
-deploy sends <commit> through the same forced command GitHub uses for production; rollback restores the release
-that ran before the last deploy.
+Run as root on a throwaway arm64 machine. host installs <old commit> the way a new production machine is set up,
+off-site backup included, with a local directory standing in for the object storage bucket; backup-storm makes
+the hourly backup timer fire every few seconds; deploy sends <commit> through the same forced command GitHub uses
+for production; rollback restores the release that ran before the last deploy. deploy and rollback fail when a
+timer-started backup ran while they were changing the database.
 TEXT
   exit 64
 }
@@ -22,6 +25,9 @@ entry_library=/usr/local/lib/himawari-deploy
 deploy_base=/var/lib/himawari-deploy
 unit_path=/etc/systemd/system/himawari-prod.service
 release_pattern='/opt/himawari/releases/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}'
+backup_store="$base/object-store"
+backup_storm=/etc/systemd/system/himawari-backup.timer.d/rehearsal-every-few-seconds.conf
+backup_units=(-u himawari-backup.service -u himawari-backup-drill.service)
 
 refuse() {
   echo "REHEARSAL_REFUSED $1: $2" >&2
@@ -94,6 +100,59 @@ create_owner_account() {
   echo "REHEARSAL_OWNER_ACCOUNT created release=$release"
   systemctl start himawari-prod.service
   wait_ready || refuse OWNER_ACCOUNT_FAILED "the old release did not become ready after the owner account was created"
+}
+
+install_backup() {
+  local installer="$1/scripts/operations/backup/install-backup.sh" metadata="$base/instance-metadata.json"
+  [[ -f "$installer" ]] || { echo "REHEARSAL_BACKUP_NOT_IN_OLD_RELEASE: $installer"; return 0; }
+  printf '%s\n' '{"canonicalRegionName":"ap-tokyo-1","compartmentId":"ocid1.compartment.oc1..rehearsal"}' > "$metadata"
+  BACKUP_METADATA_URL="file://$metadata" bash "$installer" install --namespace rehearsal --bucket rehearsal || refuse BACKUP_INSTALL_FAILED "$installer"
+  install -d -m 0700 "$backup_store"
+  printf '[himawari-oci]\ntype = alias\nremote = %s\n' "$backup_store" > /etc/himawari-backup/rclone.conf
+  chmod 0600 /etc/himawari-backup/rclone.conf
+  /usr/bin/python3 -I /usr/local/sbin/himawari-backup run --reason manual || refuse BACKUP_FIRST_RUN_FAILED "the old release's backup did not run on this host"
+  echo "REHEARSAL_BACKUP_INSTALLED store=$backup_store"
+}
+
+backup_starts() {
+  journalctl --no-pager -o short-iso "${backup_units[@]}" --since "@$1" --until "@$2" 2>/dev/null | grep -E ' Starting himawari-backup(-drill)?\.service' || true
+}
+
+require_storm_alive() {
+  [[ -f "$backup_storm" ]] || return 0
+  local now
+  sleep 6
+  now="$(date +%s)"
+  [[ -n "$(backup_starts "$((now - 6))" "$now")" ]] || refuse BACKUP_STORM_DEAD "the hourly backup timer did not fire in the last 6 seconds, so this run could not show whether backups stay away from the database"
+  echo "REHEARSAL_BACKUP_STORM_ALIVE"
+}
+
+mark_window() {
+  local marks="$1" from_pattern="$2" until_pattern="$3" line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    printf '%s\n' "$line"
+    if [[ ! -s "$marks/from" && "$line" =~ $from_pattern ]]; then date +%s > "$marks/from"; fi
+    if [[ -s "$marks/from" && ! -s "$marks/until" && "$line" =~ $until_pattern ]]; then date +%s > "$marks/until"; fi
+  done
+}
+
+backups_during() {
+  local marks="$1" what="$2" from until starts
+  if [[ ! -s "$marks/from" ]]; then
+    echo "REHEARSAL_BACKUP_WINDOW_NONE $what: the database was not touched"
+    return 0
+  fi
+  from="$(cat "$marks/from")"
+  until="$(cat "$marks/until" 2>/dev/null || true)"
+  [[ -n "$until" ]] || until="$(date +%s)"
+  sleep 1
+  starts="$(backup_starts "$from" "$until")"
+  if [[ -n "$starts" ]]; then
+    echo "REHEARSAL_BACKUP_DURING_$what count=$(grep -c . <<< "$starts") window=$(date -u -d "@$from" +%H:%M:%S)-$(date -u -d "@$until" +%H:%M:%S): a timer-started backup opened the database while it was being changed (I-261213-2367)"
+    printf '%s\n' "$starts" | head -n 5
+    return 1
+  fi
+  echo "REHEARSAL_NO_BACKUP_DURING_$what window=$(date -u -d "@$from" +%H:%M:%S)-$(date -u -d "@$until" +%H:%M:%S)"
 }
 
 [[ "$(id -u)" -eq 0 ]] || refuse NEEDS_ROOT "run as root" 77
@@ -193,6 +252,8 @@ case "$mode" in
     grant_existing_workspace "$checkout"
     step host-tools
     bash "$scripts/scripts/install/prepare-host-tools.sh" "$old" || refuse HOST_TOOLS_FAILED "$old"
+    step backup
+    install_backup "$scripts"
     step embedding
     state_root="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["stateRoot"])' /etc/himawari/config.json)"
     install_embedding_artifact "$checkout" "$old" "$state_root"
@@ -216,8 +277,12 @@ case "$mode" in
     step "deploy $commit"
     publish "$checkout" "$commit"
     before="$(running_release)"
-    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry"
-    code=$?
+    require_storm_alive
+    marks="$(mktemp -d)"
+    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 | mark_window "$marks" '^DEPLOY_STEP_START S2_STOP ' '^DEPLOY_RESULT '
+    code="${PIPESTATUS[0]}"
+    backups_during "$marks" DEPLOY || { [[ "$code" -ne 0 ]] || code=86; }
+    rm -rf "$marks"
     after="$(running_release)"
     for container in $(docker ps --all --quiet 2>/dev/null); do
       docker inspect --format 'REHEARSAL_COMPUTER {{.Name}} {{.State.Status}} {{range .Mounts}}{{.Source}} {{end}}' "$container" 2>/dev/null
@@ -232,8 +297,12 @@ case "$mode" in
     [[ -d "$packet" ]] || refuse PACKET_MISSING "no packet under $deploy_base/production deployed the running release $running"
     step "rollback $packet"
     before="$(running_release)"
-    PATH="$entry_library/shim:/usr/sbin:/usr/bin:/sbin:/bin" bash "$deploy_base/checkout/scripts/delivery-mode/rollback.sh" "$packet"
-    code=$?
+    require_storm_alive
+    marks="$(mktemp -d)"
+    PATH="$entry_library/shim:/usr/sbin:/usr/bin:/sbin:/bin" bash "$deploy_base/checkout/scripts/delivery-mode/rollback.sh" "$packet" 2>&1 | mark_window "$marks" '^ROLLBACK_(BACKUPS_HELD|REMOTE_RESULT) ' '^ROLLBACK_(BACKUP_TIMERS_RESUMED|PASSED|FALLBACK_START)'
+    code="${PIPESTATUS[0]}"
+    backups_during "$marks" ROLLBACK || { [[ "$code" -ne 0 ]] || code=86; }
+    rm -rf "$marks"
     after="$(running_release)"
     port="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["http"]["listenPort"])' /etc/himawari/config.json)"
     ready=no
@@ -246,6 +315,18 @@ case "$mode" in
     done
     echo "REHEARSAL_ROLLBACK_RESULT {\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\",\"ready\":\"$ready\"}"
     [[ "$code" -eq 0 && "$ready" == yes ]]
+    ;;
+  backup-storm)
+    [[ "$#" -eq 0 ]] || usage
+    if [[ ! -f /etc/himawari-backup/settings.json ]]; then
+      echo "REHEARSAL_BACKUP_STORM_SKIPPED: no off-site backup is installed on this host"
+      exit 0
+    fi
+    install -d -m 0755 "$(dirname "$backup_storm")"
+    printf '[Timer]\nOnCalendar=\nPersistent=false\nRandomizedDelaySec=0\nAccuracySec=1s\nOnActiveSec=1s\nOnUnitInactiveSec=2s\n' > "$backup_storm"
+    systemctl daemon-reload
+    systemctl restart himawari-backup.timer
+    echo "REHEARSAL_BACKUP_STORM the hourly backup now starts 2 seconds after the last one ended"
     ;;
   status)
     systemctl status --no-pager himawari-prod.service himawari-computers.service || true
