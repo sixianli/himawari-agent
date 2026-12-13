@@ -287,6 +287,23 @@ export const FIXED_FANOUT_SAMPLE = [
   "11-sign-in",
 ];
 
+export const FIXED_SAMPLE_WANTED = 20;
+
+export const LEFT_OUT_OF_FIXED_SAMPLE = {
+  "16-chat-states-10-failed": "I-121",
+  "next-14-her-bubble-color": "I-121",
+  "next-16-done-actions": "I-121",
+};
+
+export function fixedSampleShortfall(all) {
+  const have = fixedSample(all).length;
+  if (have >= FIXED_SAMPLE_WANTED) return "";
+  const missing = Object.entries(LEFT_OUT_OF_FIXED_SAMPLE)
+    .map(([scene, incident]) => `${scene}(${incident})`)
+    .join(",");
+  return `FIXED_SAMPLE_SHORT have=${have} want=${FIXED_SAMPLE_WANTED} missing=${missing}`;
+}
+
 export function fixedSample(all) {
   const present = new Set(all);
   return FIXED_FANOUT_SAMPLE.filter((scene) => present.has(scene));
@@ -377,4 +394,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   console.log(`scenes=${scenes.join(",")}`);
   console.log(`count=${scenes.length}`);
   console.log(`reason=${reason}`);
+  const root = process.cwd();
+  const shortfall = fixedSampleShortfall(
+    auditSceneNames(readFileSync(path.join(root, DEMO_SCENES), "utf8")),
+  );
+  if (shortfall) console.error(`::warning::${shortfall}`);
 }
