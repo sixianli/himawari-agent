@@ -43,6 +43,10 @@ import {
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
+  type ThreadGatewayCommand,
+  threadGatewayMessageSchema,
+} from "@himawari-agent/gateway-contracts";
+import {
   type Embedder,
   prefetchingEmbedder,
   QUERY_PREFETCH_LIMIT_DEFAULTS,
@@ -140,6 +144,7 @@ export interface Harness {
   readonly repository: SqliteProductStateRepository;
   readonly clock: ManualClock;
   readonly webHeaders: () => Promise<Record<string, string>>;
+  readonly threadGateway: AgentThreadGatewayService;
   readonly configuration: { current: DeviceConfiguration };
   readonly ownerActive: { current: boolean };
   readonly webAuthentication: GatewayAuthenticationContext;
@@ -582,7 +587,6 @@ export async function harness(
         };
       },
     },
-    csrf,
     threadGateway,
     gatewayV2,
     ...(options.files ? { files: options.files({ repository, protector }) } : {}),
@@ -765,6 +769,7 @@ export async function harness(
         await protector.unprotect({ ownerId, agentId, payload }),
       );
     },
+    threadGateway,
     webHeaders: async () => ({
       host: new URL(publicOrigin).host,
       origin: publicOrigin,
@@ -791,6 +796,29 @@ export interface PairedClient {
   readonly keys: DeviceTestKeyPair;
   readonly confirmKeys: DeviceTestKeyPair;
   readonly revision: number;
+}
+
+export async function manageDevices(
+  h: Harness,
+  client: PairedClient,
+  action: "list" | "rename" | "revoke",
+  body: Record<string, unknown> = {},
+) {
+  const response = await send(
+    h,
+    action === "list"
+      ? signedRequest(h, client, { method: "GET", path: "/api/device/v1/devices" })
+      : signedRequest(h, client, {
+          method: "POST",
+          path: `/api/device/v1/devices/${action}`,
+          body: JSON.stringify(body),
+        }),
+  );
+  return { status: response.statusCode, body: response.json() as Record<string, unknown> };
+}
+
+export function revokeDevice(h: Harness, client: PairedClient, expectedRevision: unknown) {
+  return manageDevices(h, client, "revoke", { deviceId: client.deviceId, expectedRevision });
 }
 
 export async function issueSetupCode(h: Harness, minutes = 15): Promise<string> {
@@ -951,11 +979,9 @@ export async function threadCommand(
   payload: (resultRef: string) => Record<string, unknown>,
 ) {
   const resultRef = await protectPayload(h, idempotencyKey, `thread-action:${type}`);
-  const response = await h.app.inject({
-    method: "POST",
-    url: "/api/gateway/thread/v3/commands",
-    headers: { ...(await h.webHeaders()), "idempotency-key": idempotencyKey },
-    payload: JSON.stringify({
+  await h.threadGateway.request(
+    h.webAuthentication,
+    threadGatewayMessageSchema.parse({
       schemaVersion: "gateway.thread.v3",
       kind: "command",
       type,
@@ -967,9 +993,8 @@ export async function threadCommand(
       actor: { actorType: "owner", actorId: ownerId },
       idempotencyKey,
       payload: payload(resultRef),
-    }),
-  });
-  expect(response.statusCode, response.body).toBe(200);
+    }) as ThreadGatewayCommand,
+  );
 }
 
 export async function createThread(h: Harness, threadId: string) {

@@ -54,7 +54,7 @@ describe("files list gateway messages", () => {
         files: [
           {
             ...file,
-            contentPath: `/api/files/v1/content/${encodeURIComponent(":".repeat(128))}`,
+            contentPath: `/api/device/v1/files/content/${encodeURIComponent(":".repeat(128))}`,
           },
         ],
       }),

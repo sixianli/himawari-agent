@@ -29,15 +29,16 @@ import {
   type Harness,
   harness,
   issueSetupCode,
+  manageDevices,
   ownerId,
   type PairedClient,
   pairAndConfirm,
   removeDeviceHarnessDirectories,
+  revokeDevice,
   send,
   signedRequest,
   signInRequest,
   threadCommand,
-  web,
 } from "../fixtures/device-api-harness.ts";
 
 afterEach(removeDeviceHarnessDirectories);
@@ -86,7 +87,7 @@ describe("[P1-1] signed device API", () => {
     });
     expect((config.json() as { limits: unknown[] }).limits).toHaveLength(10);
 
-    const listed = await web(h, "list");
+    const listed = await manageDevices(h, client, "list");
     expect(listed.body["devices"]).toMatchObject([{ id: client.deviceId, status: "active" }]);
     const stored = await h.repository.pairedDevices().readDevice(client.deviceId);
     const internalSession = stored?.webSessionId
@@ -173,10 +174,7 @@ describe("[P1-1] signed device API", () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
     const device = await h.repository.pairedDevices().readDevice(client.deviceId);
-    const revoked = await web(h, "revoke", {
-      deviceId: client.deviceId,
-      expectedRevision: client.revision,
-    });
+    const revoked = await revokeDevice(h, client, client.revision);
     expect(revoked.status).toBe(200);
     expect(revoked.body["device"]).toMatchObject({ status: "revoked" });
     const after = await send(
@@ -504,7 +502,10 @@ describe("[P1-1] device messages and event stream", () => {
       stream.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
       stream.on("end", () => resolve());
     });
-    await web(h, "revoke", { deviceId: client.deviceId, expectedRevision: client.revision });
+    await manageDevices(h, client, "revoke", {
+      deviceId: client.deviceId,
+      expectedRevision: client.revision,
+    });
     await expect
       .poll(() => chunks.join(""), { timeout: 15_000 })
       .toContain("IDENTITY_SESSION_INVALID");
@@ -975,10 +976,7 @@ describe("[P1-1] device client routes", () => {
       .poll(() => chunks.join(""), { timeout: 3000 })
       .toContain("event: thread.execution_records");
     expect(chunks.join("")).toContain(`"threadId":"${threadId}"`);
-    const revoked = await web(h, "revoke", {
-      deviceId: client.deviceId,
-      expectedRevision: client.revision,
-    });
+    const revoked = await revokeDevice(h, client, client.revision);
     expect({ status: revoked.status, body: revoked.body }).toMatchObject({
       status: 200,
       body: { device: { status: "revoked" } },
@@ -1108,7 +1106,10 @@ describe("[P1-1] device client routes", () => {
         error: { code: "DEVICE_SIGNATURE_CLOCK_SKEW", serverTime: h.clock.now() },
       });
     }
-    await web(h, "revoke", { deviceId: client.deviceId, expectedRevision: client.revision });
+    await manageDevices(h, client, "revoke", {
+      deviceId: client.deviceId,
+      expectedRevision: client.revision,
+    });
     for (const path of paths) {
       const response = await send(h, signedRequest(h, client, { method: "GET", path }));
       expect(response.statusCode).toBe(403);
@@ -1154,19 +1155,23 @@ describe("[P1-1] device client routes", () => {
     await h.repository.close();
   });
 
-  it("rejects unknown fields on the owner's device management routes", async () => {
+  it("rejects unknown fields on the device management routes", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
     const device = { id: client.deviceId, revision: client.revision };
-    expect((await web(h, "list", { extra: 1 })).status).toBe(400);
-    for (const action of ["revoke"])
+    for (const action of ["revoke"] as const)
       expect(
-        (await web(h, action, { deviceId: device.id, expectedRevision: device.revision, x: 1 }))
-          .status,
+        (
+          await manageDevices(h, client, action, {
+            deviceId: device.id,
+            expectedRevision: device.revision,
+            x: 1,
+          })
+        ).status,
       ).toBe(400);
     expect(
       (
-        await web(h, "rename", {
+        await manageDevices(h, client, "rename", {
           deviceId: device.id,
           expectedRevision: device.revision,
           name: "New",
@@ -1176,7 +1181,7 @@ describe("[P1-1] device client routes", () => {
     ).toBe(400);
     expect(
       (
-        await web(h, "rename", {
+        await manageDevices(h, client, "rename", {
           deviceId: device.id,
           expectedRevision: device.revision,
           name: "New",
@@ -1186,7 +1191,7 @@ describe("[P1-1] device client routes", () => {
     await h.repository.close();
   });
 
-  it("marks the paired device removed when its signed-in browser entry is revoked from the account page", async () => {
+  it("removes the paired device when its signed-in browser entry is revoked", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
     const sessions = h.repository.sessionDeviceState();
@@ -1197,8 +1202,11 @@ describe("[P1-1] device client routes", () => {
     expect(browser).toBeDefined();
     const other = await pairAndConfirm(h);
     await sessions.revokeDevice(browser?.id as never, browser?.revision ?? -1, h.clock.now());
-    const listed = (await web(h, "list")).body["devices"] as { id: string; status: string }[];
-    expect(listed.find((device) => device.id === client.deviceId)?.status).toBe("revoked");
+    const listed = (await manageDevices(h, other, "list")).body["devices"] as {
+      id: string;
+      status: string;
+    }[];
+    expect(listed.map((device) => device.id)).not.toContain(client.deviceId);
     expect(listed.find((device) => device.id === other.deviceId)?.status).toBe("active");
     const refused = await send(
       h,
@@ -1225,14 +1233,14 @@ describe("[P1-1] device client routes", () => {
       "   ",
       "x".repeat(65),
     ]) {
-      const renamed = await web(h, "rename", {
+      const renamed = await manageDevices(h, client, "rename", {
         deviceId: client.deviceId,
         expectedRevision: client.revision,
         name,
       });
       expect(renamed.status, name).toBe(400);
     }
-    const trimmed = await web(h, "rename", {
+    const trimmed = await manageDevices(h, client, "rename", {
       deviceId: client.deviceId,
       expectedRevision: client.revision,
       name: "  Desk Mac  ",
@@ -1244,7 +1252,7 @@ describe("[P1-1] device client routes", () => {
   it("renames the confirmed device and its signed-in browser entry together", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
-    const renamed = await web(h, "rename", {
+    const renamed = await manageDevices(h, client, "rename", {
       deviceId: client.deviceId,
       expectedRevision: client.revision,
       name: "客厅 Mac",

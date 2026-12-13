@@ -1725,11 +1725,11 @@ it("[ADR-0285] a yes from now on stops asking for the same action, but no longer
     expect(await s.tools.execute(first)).toMatchObject({ outcome: "awaiting_approval" });
     const [pending] = await s.approvals();
     await approve(s, pending);
-    await s.allowances.set({
-      approvalRequestId: pending?.id ?? "",
-      allowFor: "always",
-      days: null,
-    });
+    const given = await s.allowances.execute({
+      type: "approval.allowance.set",
+      payload: { approvalRequestId: pending?.id ?? "", allowFor: "always", days: null },
+    } as Parameters<typeof s.allowances.execute>[0]);
+    expect(given).toMatchObject({ replayed: false });
     expect(await s.allowances.list()).toEqual([
       expect.objectContaining({ allowFor: "always", threadId: null, threadTitle: null }),
     ]);

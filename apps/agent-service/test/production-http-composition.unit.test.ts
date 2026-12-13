@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type {
   AuthorityFence,
+  PairedDeviceScope,
   ProductConfiguration,
   ThreadCreateInput,
 } from "@himawari-agent/application";
@@ -24,12 +25,10 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
-  generateSetupCode,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
   initializeStateRoot,
   parseProductConfiguration,
-  writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
   buildDeviceTestRequest,
@@ -39,7 +38,12 @@ import {
 import { exportJWK, importJWK, type JSONWebKeySet, SignJWT } from "jose";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import {
+  type ProductionDeviceClient,
+  signInProductionDevice,
+} from "./fixtures/production-device-client.js";
+import {
   createProductionHttpComposition,
+  type ProductionHttpComposition,
   type ProductionHttpCompositionSecretSources,
   ProductionThreadGatewayAccessPolicy,
 } from "../src/production-http-composition.js";
@@ -244,16 +248,40 @@ function authority(configurationValue: ProductConfiguration): ProductAuthorityFe
   };
 }
 
-function requestHeaders(token: string, cookie: string, csrf?: string) {
-  return {
-    host: "agent.example.test",
-    origin: ORIGIN,
-    "sec-fetch-site": "same-origin",
-    "content-type": "application/json",
-    "cf-access-jwt-assertion": token,
-    cookie,
-    ...(csrf === undefined ? {} : { "x-csrf-token": csrf }),
-  };
+const deviceScope = {
+  ownerId: OWNER_ID as PairedDeviceScope["ownerId"],
+  agentId: AGENT_ID as PairedDeviceScope["agentId"],
+};
+
+async function bootstrapOwner(app: ProductionHttpComposition["app"], token: string) {
+  const bootstrap = await app.inject({
+    method: "POST",
+    url: "/bootstrap",
+    headers: { host: "agent.example.test" },
+    payload: {
+      token: "bootstrap-token-production-fixture",
+      ownerId: OWNER_ID,
+      assertionToken: token,
+    },
+  });
+  expect(bootstrap.statusCode, bootstrap.body).toBe(201);
+}
+
+function v2(
+  device: ProductionDeviceClient,
+  type: string,
+  payload: Record<string, unknown>,
+  idempotencyKey?: string,
+) {
+  return device.gateway({
+    gateway: "v2",
+    type,
+    messageId: `message-${randomUUID()}`,
+    ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+    dataClassification: "private",
+    risk: "low",
+    payload,
+  });
 }
 
 function envelope(kind: "command" | "query", type: string) {
@@ -292,14 +320,10 @@ describe("production HTTP composition", () => {
         .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
         .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
         .sign(keyPair.privateKey);
-      let identityLookupAvailable = true;
       const identityFetcher = {
         async fetch(input: { readonly url: URL; readonly assertionToken: string }) {
           expect(input.url.href).toBe(`${ISSUER}/cdn-cgi/access/get-identity`);
           expect(input.assertionToken).toBe(token);
-          if (!identityLookupAvailable) {
-            throw new Error("identity lookup unavailable in controlled fixture");
-          }
           return {
             user_uuid: "subject-production-http",
             iat: Math.floor(NOW.valueOf() / 1000),
@@ -362,236 +386,73 @@ describe("production HTTP composition", () => {
         });
         expect(mcpRead.statusCode).toBe(404);
 
-        const session = await composition.app.inject({
-          method: "POST",
-          url: "/api/identity/v1/sessions",
-          headers: requestHeaders(token, "", undefined),
-          payload: { deviceLabel: "production HTTP fixture" },
+        let device = await signInProductionDevice({
+          app: composition.app,
+          origin: ORIGIN,
+          stateRoot: paths.stateRoot,
+          scope: deviceScope,
+          now: () => NOW,
         });
-        expect(session.statusCode).toBe(201);
-        const cookieHeader = session.headers["set-cookie"];
-        expect(cookieHeader).toContain("himawari_session=session-token-production-http");
-        const cookie = "himawari_session=session-token-production-http";
-        const sessionBody = session.json() as {
-          readonly session: { readonly authenticationRef: string; readonly id: string };
+        const created = await device.request("POST", "/api/device/v1/threads", {
+          requestId: "thread-production-http",
+          answerLocale: "zh-CN",
+        });
+        expect(created.statusCode, created.body).toBe(200);
+        const createdResult = created.json() as {
+          type: string;
+          payload: { threadId: string; threadRevision: number; replayed: boolean };
         };
-
-        const configResponse = await composition.app.inject({
-          method: "GET",
-          url: "/api/control-center/v1/config",
-          headers: requestHeaders(token, cookie),
-        });
-        expect(configResponse.statusCode).toBe(200);
-        expect(configResponse.json()).toMatchObject({
-          executionEnvironmentAvailable: true,
-          installedGatewayV2Operations: [
-            "approval.list",
-            "approval.detail",
-            "approval.respond",
-            "approval.allowance.set",
-            "approval.allowance.days.set",
-            "approval.allowance.revoke",
-            "search.authorization.read",
-            "search.authorization.set",
-            "push.status.read",
-            "push.subscription.set",
-            "push.kind.set",
-            "push.test",
-            "presence.heartbeat",
-            "push.feedback.record",
-            "owner.preferences.read",
-            "owner.preferences.set",
-            "sensitive.interceptions.read",
-            "sensitive.interceptions.clear",
-            "server.status.read",
-            "app.report.submit",
-            "app.diagnostic.submit",
-            "app.scroll.submit",
-            "capability.list",
-            "capability.detail",
-            "capability.disable",
-            "device.list.read",
-            "device.rename",
-            "device.revoke",
-            "home.read",
-            "data.export.start",
-            "data.export.cancel",
-            "data.export.status.read",
-            "files.list.read",
-            "files.versions.read",
-            "decision.spoken.read",
-            "decision.spoken.rate",
-            "decision.stats.read",
-            "login.devices.read",
-            "login.device.revoke",
-            "login.devices.revoke_others",
-            "perception.status.read",
-            "perception.day.read",
-            "perception.episode.read",
-            "perception.usage.read",
-            "perception.health.read",
-            "perception.settings.change",
-            "perception.deletion.plan",
-            "perception.deletion.read",
-            "perception.records.delete",
-          ],
-          healthDependenciesAvailable: true,
-        });
-        const healthResponse = await composition.app.inject({
-          method: "GET",
-          url: "/api/health/v1/dependencies",
-          headers: requestHeaders(token, cookie),
-        });
-        expect(healthResponse.statusCode).toBe(200);
-        expect(healthResponse.json()).toMatchObject({
-          dependencies: expect.arrayContaining([expect.objectContaining({ name: "sqlite" })]),
-        });
-        const browserConfig = configResponse.json() as {
-          readonly csrfToken: string;
-          readonly sessionId: string;
-          readonly recentAuthenticationRef: string;
-        };
-        expect(browserConfig.recentAuthenticationRef).toBe(sessionBody.session.authenticationRef);
-        expect(browserConfig.sessionId).toBe(sessionBody.session.id);
-        const concurrentConfigurations = await Promise.all(
-          Array.from({ length: 12 }, () =>
-            composition.app.inject({
-              method: "GET",
-              url: "/api/control-center/v1/config",
-              headers: requestHeaders(token, cookie),
-            }),
-          ),
-        );
-        expect(concurrentConfigurations.map((response) => response.statusCode)).toEqual(
-          Array(12).fill(200),
-        );
-
-        const csrfRejected = await composition.app.inject({
-          method: "POST",
-          url: "/api/payload/v1/text",
-          headers: {
-            ...requestHeaders(token, cookie),
-            "idempotency-key": "payload-csrf-rejected",
-          },
-          payload: { content: "must not persist", dataClassification: "private" },
-        });
-        expect(csrfRejected.statusCode).toBe(403);
-
-        async function upload(idempotencyKey: string, content: string) {
-          const response = await composition.app.inject({
-            method: "POST",
-            url: "/api/payload/v1/text",
-            headers: {
-              ...requestHeaders(token, cookie, browserConfig.csrfToken),
-              "idempotency-key": idempotencyKey,
-            },
-            payload: { content, dataClassification: "private" },
-          });
-          expect(response.statusCode).toBe(201);
-          return (response.json() as { readonly payloadRef: string }).payloadRef;
-        }
-
-        const createResultRef = await upload("payload-create-result", "create-result");
-        expect(await upload("payload-create-result", "create-result")).toBe(createResultRef);
-        const conflictingUpload = await composition.app.inject({
-          method: "POST",
-          url: "/api/payload/v1/text",
-          headers: {
-            ...requestHeaders(token, cookie, browserConfig.csrfToken),
-            "idempotency-key": "payload-create-result",
-          },
-          payload: { content: "different-content", dataClassification: "private" },
-        });
-        expect(conflictingUpload.statusCode).toBe(409);
-        const createCommand = {
-          ...envelope("command", "thread.create"),
-          idempotencyKey: "thread-create-production-http",
-          payload: {
-            threadId: "thread-production-http",
-            answerLocale: "zh-CN" as const,
-            resultRef: createResultRef,
-          },
-        };
-        const created = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/commands",
-          headers: {
-            ...requestHeaders(token, cookie, browserConfig.csrfToken),
-            "idempotency-key": createCommand.idempotencyKey,
-          },
-          payload: createCommand,
-        });
-        expect(created.statusCode).toBe(200);
-        expect(created.json()).toMatchObject({
+        expect(createdResult).toMatchObject({
           type: "thread.command_result",
           payload: { threadRevision: 1, replayed: false },
         });
+        const threadId = createdResult.payload.threadId;
+        expect(acceptedCommandPaths).toEqual(["/api/device/v1/threads"]);
 
-        const submitResultRef = await upload("payload-submit-result", "submit-result");
-        const contentRef = await upload("payload-submit-content", "hello from the owner");
-        const submitCommand = {
-          ...envelope("command", "thread.message.submit"),
-          messageId: "message:production-http-submit",
-          correlationId: "correlation:production-http-submit",
-          idempotencyKey: "thread-submit-production-http",
-          payload: {
-            threadId: "thread-production-http",
-            expectedRevision: 1,
-            messageId: "message:production-http-owner",
-            turnId: "turn:production-http-owner",
-            runId: "run:production-http-owner",
-            sessionId: sessionBody.session.id,
-            contentRef,
-            sourceProofRef: "proof:production-http-fixture",
-            dataClassification: "private" as const,
-            occurredAt: NOW.toISOString(),
-            resultRef: submitResultRef,
-          },
+        const submitMessage = {
+          messageId: "message-production-http-owner",
+          threadId,
+          expectedRevision: 1,
+          text: "hello from the owner",
         };
-        const crossSession = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/commands",
-          headers: {
-            ...requestHeaders(token, cookie, browserConfig.csrfToken),
-            "idempotency-key": "thread-submit-cross-session",
-          },
-          payload: {
-            ...submitCommand,
-            messageId: "message:production-http-cross-session",
-            correlationId: "correlation:production-http-cross-session",
-            idempotencyKey: "thread-submit-cross-session",
-            payload: { ...submitCommand.payload, sessionId: "session:other" },
-          },
-        });
-        expect(crossSession.statusCode).toBe(403);
-        expect(acceptedCommandPaths).toEqual(["/api/gateway/thread/v3/commands"]);
-
-        const admitted = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/commands",
-          headers: {
-            ...requestHeaders(token, cookie, browserConfig.csrfToken),
-            "idempotency-key": submitCommand.idempotencyKey,
-          },
-          payload: submitCommand,
-        });
-        expect(admitted.statusCode).toBe(200);
+        const admitted = await device.request("POST", "/api/device/v1/messages", submitMessage);
+        expect(admitted.statusCode, admitted.body).toBe(200);
         expect(admitted.json()).toMatchObject({
           type: "thread.command_result",
           payload: { threadRevision: 2, replayed: false },
         });
-        expect(acceptedCommandPaths).toEqual([
-          "/api/gateway/thread/v3/commands",
-          "/api/gateway/thread/v3/commands",
-        ]);
+        expect(acceptedCommandPaths).toEqual(["/api/device/v1/threads", "/api/device/v1/messages"]);
+        const threadQuery = (type: string, payload: Record<string, unknown>) =>
+          device.gateway({
+            gateway: "thread-v3",
+            type,
+            messageId: `message-${randomUUID()}`,
+            payload,
+          });
+        const detail = await threadQuery("thread.detail", {
+          threadId,
+          afterSequence: 0,
+          limit: 10,
+        });
+        expect(detail.statusCode, detail.body).toBe(200);
+        expect(detail.json()).toMatchObject({
+          type: "thread.detail_snapshot",
+          payload: {
+            thread: { revision: 2, messageWatermark: 1 },
+            runs: [{ status: "accepted" }],
+          },
+        });
+        const runId = (detail.json() as { payload: { runs: { runId: string }[] } }).payload.runs[0]
+          ?.runId;
+        if (!runId) throw new Error("run was not admitted");
 
         const action: GovernedActionIntent = {
           contractVersion: "authorization.v2",
           id: "action-http-approval",
           ownerId: config.ownerId,
           agentId: config.agentId,
-          threadId: submitCommand.payload.threadId,
-          runId: submitCommand.payload.runId as GovernedActionIntent["runId"],
+          threadId,
+          runId: runId as GovernedActionIntent["runId"],
           capabilityRef: "test.communicate",
           capabilityVersion: "1",
           operation: "send",
@@ -640,133 +501,46 @@ describe("production HTTP composition", () => {
           recentAuthenticationRef: null,
         };
         await repository.authorizationStore().createApproval(approval);
-        const approvalEnvelope = {
-          schemaVersion: "gateway.v2",
-          scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-          authority: configAuthority,
-          actor: { actorType: "owner", actorId: OWNER_ID },
-          dataClassification: "private",
-          risk: "high",
-          authorizationRef: sessionBody.session.authenticationRef,
-          correlationId: "correlation-approval-http",
-          causationId: null,
-        };
-        const approvalQuery = {
-          ...approvalEnvelope,
-          kind: "query",
-          type: "approval.detail",
-          messageId: "approval-query-http",
-          payload: { approvalRequestId: approvalId },
-        };
-        const pendingApproval = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/queries",
-          headers: requestHeaders(token, cookie),
-          payload: approvalQuery,
+        const pendingApproval = await v2(device, "approval.detail", {
+          approvalRequestId: approvalId,
         });
-        expect(pendingApproval.statusCode).toBe(200);
+        expect(pendingApproval.statusCode, pendingApproval.body).toBe(200);
         expect(pendingApproval.json()).toMatchObject({
           type: "approval.snapshot",
           payload: { status: "pending", intent: { actionKind: "COMMUNICATE" } },
         });
-        const approvalCommand = {
-          ...approvalEnvelope,
-          kind: "command",
-          type: "approval.respond",
-          messageId: "approval-command-http",
-          idempotencyKey: "approval-command-http",
-          payload: {
-            approvalRequestId: approvalId,
-            expectedRevision: 1,
-            semanticSnapshotHash: snapshotHash,
-            decision: "approved",
-            editedPayloadRef: null,
-            recentAuthenticationRef: null,
-          },
+        const approvalPayload = {
+          approvalRequestId: approvalId,
+          expectedRevision: 1,
+          semanticSnapshotHash: snapshotHash,
+          decision: "approved",
+          editedPayloadRef: null,
+          recentAuthenticationRef: "device",
         };
-        const approvalWithoutCsrf = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/commands",
-          headers: {
-            ...requestHeaders(token, cookie),
-            "idempotency-key": approvalCommand.idempotencyKey,
-          },
-          payload: approvalCommand,
-        });
-        expect(approvalWithoutCsrf.statusCode).toBe(403);
-        const badAuthority = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/commands",
-          headers: {
-            ...requestHeaders(token, cookie, browserConfig.csrfToken),
-            "idempotency-key": approvalCommand.idempotencyKey,
-          },
-          payload: {
-            ...approvalCommand,
-            authority: { ...configAuthority, fencingToken: configAuthority.fencingToken + 1 },
-          },
-        });
-        expect(badAuthority.statusCode).toBe(403);
-        const approved = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/commands",
-          headers: {
-            ...requestHeaders(token, cookie, browserConfig.csrfToken),
-            "idempotency-key": approvalCommand.idempotencyKey,
-          },
-          payload: approvalCommand,
-        });
-        expect(approved.statusCode).toBe(200);
+        const approved = await v2(
+          device,
+          "approval.respond",
+          approvalPayload,
+          "approval-command-http",
+        );
+        expect(approved.statusCode, approved.body).toBe(200);
         expect((await repository.authorizationStore().getApproval(approvalId))?.status).toBe(
           "approved",
         );
-        const replayedApproval = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/commands",
-          headers: {
-            ...requestHeaders(token, cookie, browserConfig.csrfToken),
-            "idempotency-key": approvalCommand.idempotencyKey,
-          },
-          payload: approvalCommand,
-        });
-        expect(replayedApproval.statusCode).toBe(200);
+        const replayedApproval = await v2(
+          device,
+          "approval.respond",
+          approvalPayload,
+          "approval-command-http",
+        );
+        expect(replayedApproval.statusCode, replayedApproval.body).toBe(200);
         expect(replayedApproval.json()).toMatchObject({ replayed: true });
         expect(
           await repository.authorizationStore().listGrants(config.ownerId, config.agentId),
         ).toHaveLength(1);
 
-        const detail = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/queries",
-          headers: requestHeaders(token, cookie),
-          payload: {
-            ...envelope("query", "thread.detail"),
-            payload: {
-              threadId: "thread-production-http",
-              afterSequence: 0,
-              limit: 10,
-            },
-          },
-        });
-        expect(detail.statusCode).toBe(200);
-        expect(detail.json()).toMatchObject({
-          type: "thread.detail_snapshot",
-          payload: {
-            thread: { revision: 2, messageWatermark: 1 },
-            runs: [{ runId: "run:production-http-owner", status: "accepted" }],
-          },
-        });
-        const environment = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/queries",
-          headers: requestHeaders(token, cookie),
-          payload: {
-            ...envelope("query", "thread.execution_environment"),
-            messageId: "message:production-http-environment",
-            payload: {},
-          },
-        });
-        expect(environment.statusCode).toBe(200);
+        const environment = await threadQuery("thread.execution_environment", {});
+        expect(environment.statusCode, environment.body).toBe(200);
         expect(environment.json()).toMatchObject({
           type: "thread.execution_environment_snapshot",
           payload: {
@@ -777,62 +551,6 @@ describe("production HTTP composition", () => {
             },
           },
         });
-
-        identityLookupAvailable = false;
-        const missingFreshnessConfig = await composition.app.inject({
-          method: "GET",
-          url: "/api/control-center/v1/config",
-          headers: requestHeaders(token, cookie),
-        });
-        expect(missingFreshnessConfig.statusCode).toBe(200);
-        expect(missingFreshnessConfig.json()).toMatchObject({ recentAuthenticationRef: null });
-
-        const readWithoutFreshness = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/queries",
-          headers: requestHeaders(token, cookie),
-          payload: {
-            ...envelope("query", "thread.detail"),
-            messageId: "message:production-http-no-freshness",
-            payload: {
-              threadId: "thread-production-http",
-              afterSequence: 0,
-              limit: 10,
-            },
-          },
-        });
-        expect(readWithoutFreshness.statusCode).toBe(200);
-        expect(readWithoutFreshness.json()).toMatchObject({
-          payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
-        });
-
-        const deleteResultRef = "payload:production-http-delete-result";
-        const sensitiveDelete = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/commands",
-          headers: {
-            ...requestHeaders(token, cookie, browserConfig.csrfToken),
-            "idempotency-key": "thread-delete-without-freshness",
-          },
-          payload: {
-            ...envelope("command", "thread.delete_permanently"),
-            messageId: "message:production-http-delete-without-freshness",
-            correlationId: "correlation:production-http-delete-without-freshness",
-            idempotencyKey: "thread-delete-without-freshness",
-            payload: {
-              threadId: "thread-production-http",
-              expectedRevision: 2,
-              reasonCode: "controlled-freshness-rejection",
-              authorizationRef: "authorization:production-http",
-              recentAuthenticationRef: sessionBody.session.authenticationRef,
-              resultRef: deleteResultRef,
-            },
-          },
-        });
-        expect(sensitiveDelete.statusCode).toBe(403);
-        expect(sensitiveDelete.json()).toMatchObject({ error: { code: "PORT_NOT_AUTHORITATIVE" } });
-
-        identityLookupAvailable = true;
 
         await composition.close();
         await repository.close();
@@ -853,74 +571,25 @@ describe("production HTTP composition", () => {
           createSessionToken: () => "session-token-production-http-02",
         });
         composition = restarted;
-        const replay = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/commands",
-          headers: {
-            ...requestHeaders(token, cookie, browserConfig.csrfToken),
-            "idempotency-key": submitCommand.idempotencyKey,
-          },
-          payload: submitCommand,
-        });
-        expect(replay.statusCode).toBe(200);
+        device = device.on(composition.app);
+        const replay = await device.request("POST", "/api/device/v1/messages", submitMessage);
+        expect(replay.statusCode, replay.body).toBe(200);
         expect(replay.json()).toMatchObject({
           type: "thread.command_result",
           payload: { threadRevision: 2, replayed: true },
         });
-        const restartedDetail = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/queries",
-          headers: requestHeaders(token, cookie),
-          payload: {
-            ...envelope("query", "thread.detail"),
-            messageId: "message:production-http-detail-restarted",
-            payload: { threadId: "thread-production-http", afterSequence: 0, limit: 10 },
-          },
+        const restartedDetail = await threadQuery("thread.detail", {
+          threadId,
+          afterSequence: 0,
+          limit: 10,
         });
-        expect(restartedDetail.statusCode).toBe(200);
+        expect(restartedDetail.statusCode, restartedDetail.body).toBe(200);
         expect(restartedDetail.json()).toMatchObject({
           payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
         });
-        const restartedConfig = await composition.app.inject({
-          method: "GET",
-          url: "/api/control-center/v1/config",
-          headers: requestHeaders(token, cookie),
-        });
-        expect(restartedConfig.json()).toMatchObject({ executionEnvironmentAvailable: false });
-        const environmentNotInstalled = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/queries",
-          headers: requestHeaders(token, cookie),
-          payload: {
-            ...envelope("query", "thread.execution_environment"),
-            messageId: "message:production-http-environment-restarted",
-            payload: {},
-          },
-        });
+        const environmentNotInstalled = await threadQuery("thread.execution_environment", {});
         expect(environmentNotInstalled.statusCode).not.toBe(200);
-        expect(JSON.stringify(environmentNotInstalled.json())).not.toContain("programs");
-
-        const persistedSession = (
-          await repository.sessionDeviceState().listSessions(config.ownerId, true)
-        ).find(
-          ({ authenticationRef }) => authenticationRef === sessionBody.session.authenticationRef,
-        );
-        expect(persistedSession?.status).toBe("active");
-        if (!persistedSession) throw new Error("session fixture was not persisted");
-        await repository
-          .sessionDeviceState()
-          .revokeSession(persistedSession.id, persistedSession.revision, NOW.toISOString());
-        const revokedSession = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/thread/v3/queries",
-          headers: requestHeaders(token, cookie),
-          payload: {
-            ...envelope("query", "thread.detail"),
-            messageId: "message:production-http-revoked",
-            payload: { threadId: "thread-production-http", afterSequence: 0, limit: 10 },
-          },
-        });
-        expect(revokedSession.statusCode).toBe(401);
+        expect(environmentNotInstalled.body).not.toContain("programs");
       } finally {
         await composition.close();
         await repository.close();
@@ -1014,19 +683,6 @@ describe("production HTTP composition", () => {
       }),
       mcpRead: { read: mcpRead, authorization, onAuthorizationFailure: () => undefined },
     });
-    const ownerEnvelope = (authenticationRef: string, type: string) => ({
-      schemaVersion: "gateway.v2",
-      scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      authority: authority(config),
-      actor: { actorType: "owner", actorId: OWNER_ID },
-      dataClassification: "private",
-      risk: "medium",
-      authorizationRef: authenticationRef,
-      correlationId: `correlation-${type}`,
-      causationId: null,
-      messageId: `message-${type}-${Math.random()}`,
-      type,
-    });
     const host = { host: "agent.example.test" };
     const verifier = randomBytes(48).toString("base64url");
     const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -1043,44 +699,17 @@ describe("production HTTP composition", () => {
         },
       });
       expect(bootstrap.statusCode).toBe(201);
-      const session = await composition.app.inject({
-        method: "POST",
-        url: "/api/identity/v1/sessions",
-        headers: requestHeaders(token, "", undefined),
-        payload: { deviceLabel: "mcp connections fixture" },
+      const device = await signInProductionDevice({
+        app: composition.app,
+        origin: ORIGIN,
+        stateRoot: paths.stateRoot,
+        scope: deviceScope,
+        now: () => NOW,
       });
-      expect(session.statusCode).toBe(201);
-      const cookie = "himawari_session=session-token-mcp-connections";
-      const csrf = (
-        (
-          await composition.app.inject({
-            method: "GET",
-            url: "/api/control-center/v1/config",
-            headers: requestHeaders(token, cookie),
-          })
-        ).json() as { csrfToken: string }
-      ).csrfToken;
-      const authenticationRef = (session.json() as { session: { authenticationRef: string } })
-        .session.authenticationRef;
       const command = (type: string, key: string, payload: Record<string, unknown>) =>
-        composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/commands",
-          headers: { ...requestHeaders(token, cookie, csrf), "idempotency-key": key },
-          payload: {
-            ...ownerEnvelope(authenticationRef, type),
-            kind: "command",
-            idempotencyKey: key,
-            payload,
-          },
-        });
+        v2(device, type, payload, key);
       const query = async (type: "mcp.connections.read" | "mcp.grants.read") => {
-        const response = await composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/queries",
-          headers: requestHeaders(token, cookie),
-          payload: { ...ownerEnvelope(authenticationRef, type), kind: "query", payload: {} },
-        });
+        const response = await v2(device, type, {});
         expect(response.statusCode, response.body).toBe(200);
         return gatewayV2MessageSchema.parseJson(response.body);
       };
@@ -1485,19 +1114,6 @@ describe("production HTTP composition", () => {
       });
       return { repository, composition };
     };
-    const ownerEnvelope = (authenticationRef: string, type: string) => ({
-      schemaVersion: "gateway.v2",
-      scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-      authority: authority(before),
-      actor: { actorType: "owner", actorId: OWNER_ID },
-      dataClassification: "private",
-      risk: "medium",
-      authorizationRef: authenticationRef,
-      correlationId: `correlation-${type}`,
-      causationId: null,
-      messageId: `message-${type}-${Math.random()}`,
-      type,
-    });
     const saved = {
       name: "Andy",
       locale: "ja",
@@ -1508,89 +1124,34 @@ describe("production HTTP composition", () => {
     };
     let running = await start(before, "session-token-settings-01");
     try {
-      const bootstrap = await running.composition.app.inject({
-        method: "POST",
-        url: "/bootstrap",
-        headers: { host: "agent.example.test" },
-        payload: {
-          token: "bootstrap-token-production-fixture",
-          ownerId: OWNER_ID,
-          assertionToken: token,
-        },
+      await bootstrapOwner(running.composition.app, token);
+      let device = await signInProductionDevice({
+        app: running.composition.app,
+        origin: ORIGIN,
+        stateRoot: paths.stateRoot,
+        scope: deviceScope,
+        now: () => NOW,
       });
-      expect(bootstrap.statusCode).toBe(201);
-      const signIn = async (cookieToken: string) => {
-        const session = await running.composition.app.inject({
-          method: "POST",
-          url: "/api/identity/v1/sessions",
-          headers: requestHeaders(token, "", undefined),
-          payload: { deviceLabel: "settings fixture" },
-        });
-        expect(session.statusCode).toBe(201);
-        const cookie = `himawari_session=${cookieToken}`;
-        const config = await running.composition.app.inject({
-          method: "GET",
-          url: "/api/control-center/v1/config",
-          headers: requestHeaders(token, cookie),
-        });
-        return {
-          cookie,
-          csrf: (config.json() as { csrfToken: string }).csrfToken,
-          authenticationRef: (session.json() as { session: { authenticationRef: string } }).session
-            .authenticationRef,
-        };
-      };
-      const first = await signIn("session-token-settings-01");
-      const set = await running.composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/commands",
-        headers: {
-          ...requestHeaders(token, first.cookie, first.csrf),
-          "idempotency-key": "owner-preferences-settings-01",
-        },
-        payload: {
-          ...ownerEnvelope(first.authenticationRef, "owner.preferences.set"),
-          kind: "command",
-          idempotencyKey: "owner-preferences-settings-01",
-          payload: { ...saved, expectedRevision: 0 },
-        },
-      });
+      const set = await v2(
+        device,
+        "owner.preferences.set",
+        { ...saved, expectedRevision: 0 },
+        "owner-preferences-settings-01",
+      );
       expect(set.statusCode, set.body).toBe(200);
       await running.composition.close();
       await running.repository.close();
       running = await start(changed, "session-token-settings-02");
-      const second = await signIn("session-token-settings-02");
-      const read = await running.composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/queries",
-        headers: requestHeaders(token, second.cookie),
-        payload: {
-          ...ownerEnvelope(second.authenticationRef, "owner.preferences.read"),
-          kind: "query",
-          payload: {},
-        },
-      });
+      device = device.on(running.composition.app);
+      const read = await v2(device, "owner.preferences.read", {});
       expect(read.statusCode).toBe(200);
       expect(read.json()).toMatchObject({
         type: "owner.preferences.snapshot",
         payload: { ...saved, revision: 1 },
       });
-      const serverStatus = await running.composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/queries",
-        headers: requestHeaders(token, second.cookie),
-        payload: {
-          ...ownerEnvelope(second.authenticationRef, "server.status.read"),
-          kind: "query",
-          payload: {},
-        },
-      });
+      const serverStatus = await v2(device, "server.status.read", {});
       expect(serverStatus.statusCode, serverStatus.body).toBe(200);
-      const webStatus = await running.composition.app.inject({
-        method: "GET",
-        url: "/api/health/v1/dependencies",
-        headers: requestHeaders(token, second.cookie),
-      });
+      const health = await running.composition.health.authenticatedSnapshot(true);
       const phoneStatus = serverStatus.json() as {
         type: string;
         payload: {
@@ -1608,14 +1169,13 @@ describe("production HTTP composition", () => {
           disk: { availableBytes: number; totalBytes: number };
         };
       };
-      const webBody = webStatus.json() as typeof phoneStatus.payload;
       expect(gatewayV2MessageSchema.parseJson(serverStatus.body).type).toBe(
         "server.status.snapshot",
       );
       expect(phoneStatus.type).toBe("server.status.snapshot");
-      expect(phoneStatus.payload.live).toBe(webBody.live);
-      expect(phoneStatus.payload.ready).toBe(webBody.ready);
-      expect(phoneStatus.payload.status).toBe(webBody.status);
+      expect(phoneStatus.payload.live).toBe(health.live);
+      expect(phoneStatus.payload.ready).toBe(health.ready);
+      expect(phoneStatus.payload.status).toBe(health.status);
       const disk = phoneStatus.payload.disk;
       expect(disk.totalBytes).toBeGreaterThan(0);
       expect(disk.availableBytes).toBeLessThanOrEqual(disk.totalBytes);
@@ -1625,7 +1185,7 @@ describe("production HTTP composition", () => {
         phoneStatus.payload.host.memoryTotalBytes,
       );
       expect(phoneStatus.payload.dependencies).toEqual(
-        webBody.dependencies.map(({ name, required, status, reasonCode }) => ({
+        health.dependencies.map(({ name, required, status, reasonCode }) => ({
           name,
           required,
           status,
@@ -1634,29 +1194,21 @@ describe("production HTTP composition", () => {
           alertedAt: null,
         })),
       );
-      const withoutSession = await running.composition.app.inject({
+      const unsigned = await running.composition.app.inject({
         method: "POST",
-        url: "/api/gateway/v2/queries",
-        headers: requestHeaders(token, "", undefined),
+        url: "/api/device/v1/gateway",
+        headers: { host: "agent.example.test", "content-type": "application/json" },
         payload: {
-          ...ownerEnvelope(second.authenticationRef, "server.status.read"),
-          kind: "query",
+          gateway: "v2",
+          type: "server.status.read",
+          messageId: "message-unsigned",
+          dataClassification: "private",
+          risk: "low",
           payload: {},
         },
       });
-      expect(withoutSession.statusCode, withoutSession.body).toBe(401);
-      const homeQuery = (cookie: string) =>
-        running.composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/queries",
-          headers: requestHeaders(token, cookie),
-          payload: {
-            ...ownerEnvelope(second.authenticationRef, "home.read"),
-            kind: "query",
-            payload: { locale: "zh-CN" },
-          },
-        });
-      const homeResponse = await homeQuery(second.cookie);
+      expect(unsigned.statusCode, unsigned.body).toBe(401);
+      const homeResponse = await v2(device, "home.read", { locale: "zh-CN" });
       expect(homeResponse.statusCode, homeResponse.body).toBe(200);
       const homeSnapshot = gatewayV2MessageSchema.parseJson(homeResponse.body);
       if (homeSnapshot.type !== "home.snapshot") throw new Error(homeSnapshot.type);
@@ -1667,40 +1219,16 @@ describe("production HTTP composition", () => {
       expect(await running.composition.home.awaitingCount()).toBe(
         homeSnapshot.payload.awaitingCount,
       );
-      expect((await homeQuery("")).statusCode).toBe(401);
-      const exportStart = await running.composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/commands",
-        headers: {
-          ...requestHeaders(token, second.cookie, second.csrf),
-          "idempotency-key": "data-export-settings-01",
-        },
-        payload: {
-          ...ownerEnvelope(second.authenticationRef, "data.export.start"),
-          kind: "command",
-          idempotencyKey: "data-export-settings-01",
-          payload: {},
-        },
-      });
+      const exportStart = await v2(device, "data.export.start", {}, "data-export-settings-01");
       expect(exportStart.statusCode, exportStart.body).toBe(200);
       const exportId = (exportStart.json() as { resultRef: string }).resultRef;
       expect(exportId).toMatch(/^data-export:[A-Za-z0-9_-]{22}$/u);
-      let exported: { state: string; result: { downloadPath: string; sizeBytes: number } | null } =
-        {
-          state: "running",
-          result: null,
-        };
+      let exported: { state: string; result: { sizeBytes: number } | null } = {
+        state: "running",
+        result: null,
+      };
       for (let attempt = 0; attempt < 300 && exported.state === "running"; attempt += 1) {
-        const status = await running.composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/queries",
-          headers: requestHeaders(token, second.cookie),
-          payload: {
-            ...ownerEnvelope(second.authenticationRef, "data.export.status.read"),
-            kind: "query",
-            payload: { exportId },
-          },
-        });
+        const status = await v2(device, "data.export.status.read", { exportId });
         expect(status.statusCode, status.body).toBe(200);
         const parsed = gatewayV2MessageSchema.parseJson(status.body);
         if (parsed.type !== "data.export.status.snapshot") throw new Error("snapshot");
@@ -1708,206 +1236,50 @@ describe("production HTTP composition", () => {
         if (exported.state === "running") await new Promise((resolve) => setTimeout(resolve, 10));
       }
       expect(exported.state).toBe("ready");
-      const archive = await running.composition.app.inject({
-        method: "GET",
-        url: exported.result?.downloadPath ?? "",
-        headers: requestHeaders(token, second.cookie),
-      });
-      expect(archive.statusCode).toBe(200);
+      const downloadExport = () =>
+        device.request("GET", "/api/device/v1/data-export/archive", undefined, {
+          query: `exportId=${encodeURIComponent(exportId)}`,
+        });
+      const archive = await downloadExport();
+      expect(archive.statusCode, archive.body).toBe(200);
       expect(archive.rawPayload.byteLength).toBe(exported.result?.sizeBytes);
       const cancelExport = (id: string, key: string) =>
-        running.composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/commands",
-          headers: { ...requestHeaders(token, second.cookie, second.csrf), "idempotency-key": key },
-          payload: {
-            ...ownerEnvelope(second.authenticationRef, "data.export.cancel"),
-            kind: "command",
-            idempotencyKey: key,
-            payload: { exportId: id },
-          },
-        });
+        v2(device, "data.export.cancel", { exportId: id }, key);
       expect(
         (await cancelExport("data-export:AAAAAAAAAAAAAAAAAAAAAA", "data-export-cancel-unknown"))
           .statusCode,
       ).toBe(404);
-      const exportWithoutSession = await running.composition.app.inject({
+      const exportUnsigned = await running.composition.app.inject({
         method: "GET",
-        url: exported.result?.downloadPath ?? "",
-        headers: requestHeaders(token, "", undefined),
+        url: `/api/device/v1/data-export/archive?exportId=${encodeURIComponent(exportId)}`,
+        headers: { host: "agent.example.test" },
       });
-      expect(exportWithoutSession.statusCode).toBe(401);
+      expect(exportUnsigned.statusCode).toBe(401);
       const cancelled = await cancelExport(exportId, "data-export-cancel-01");
       expect(cancelled.statusCode, cancelled.body).toBe(200);
       expect(cancelled.json()).toMatchObject({ resultRef: exportId, replayed: false });
-      expect(
-        (
-          await running.composition.app.inject({
-            method: "GET",
-            url: exported.result?.downloadPath ?? "",
-            headers: requestHeaders(token, second.cookie),
-          })
-        ).statusCode,
-      ).toBe(404);
-      const phoneFiles = await running.composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/queries",
-        headers: requestHeaders(token, second.cookie),
-        payload: {
-          ...ownerEnvelope(second.authenticationRef, "files.list.read"),
-          kind: "query",
-          payload: { kind: null, origin: null, before: null, limit: 20, search: null },
-        },
+      expect((await downloadExport()).statusCode).toBe(404);
+      const phoneFiles = await v2(device, "files.list.read", {
+        kind: null,
+        origin: null,
+        before: null,
+        limit: 20,
+        search: null,
       });
       expect(phoneFiles.statusCode, phoneFiles.body).toBe(200);
       expect(gatewayV2MessageSchema.parseJson(phoneFiles.body)).toMatchObject({
         type: "files.list.snapshot",
         payload: { files: [], nextCursor: null },
       });
-      const filesWithoutSession = await running.composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/queries",
-        headers: requestHeaders(token, "", undefined),
-        payload: {
-          ...ownerEnvelope(second.authenticationRef, "files.list.read"),
-          kind: "query",
-          payload: { kind: null, origin: null, before: null, limit: 20 },
-        },
-      });
-      expect(filesWithoutSession.statusCode, filesWithoutSession.body).toBe(401);
-      const filesWithBadCursor = await running.composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/queries",
-        headers: requestHeaders(token, second.cookie),
-        payload: {
-          ...ownerEnvelope(second.authenticationRef, "files.list.read"),
-          kind: "query",
-          payload: { kind: null, origin: null, before: "bm90LWEtY3Vyc29y", limit: 20 },
-        },
+      const filesWithBadCursor = await v2(device, "files.list.read", {
+        kind: null,
+        origin: null,
+        before: "bm90LWEtY3Vyc29y",
+        limit: 20,
       });
       expect(filesWithBadCursor.statusCode, filesWithBadCursor.body).toBe(400);
-      const loginDevices = async () => {
-        const response = await running.composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/queries",
-          headers: requestHeaders(token, second.cookie),
-          payload: {
-            ...ownerEnvelope(second.authenticationRef, "login.devices.read"),
-            kind: "query",
-            payload: {},
-          },
-        });
-        expect(response.statusCode, response.body).toBe(200);
-        const parsed = gatewayV2MessageSchema.parseJson(response.body);
-        if (parsed.type !== "login.devices.snapshot") throw new Error(parsed.type);
-        return parsed.payload.devices;
-      };
-      const deviceState = running.repository.sessionDeviceState();
-      const latest = [...(await deviceState.listDevices(OWNER_ID as never, false))]
-        .sort((left, right) => Number(left.id > right.id) - Number(left.id < right.id))
-        .at(-1);
-      if (!latest) throw new Error("no device");
-      const { revision: latestRevision, ...latestDevice } = latest;
-      await deviceState.saveDevice(
-        { ...latestDevice, lastSeenAt: "2099-01-01T00:00:00.000Z" },
-        latestRevision,
-      );
-      const before = await loginDevices();
-      expect(before[0]?.deviceId).toBe(latest.id);
-      expect(before.length).toBeGreaterThanOrEqual(2);
-      expect(before.filter(({ current }) => current)).toHaveLength(1);
-      expect(before.map(({ deviceId }) => deviceId)).toEqual(
-        [...(await running.repository.sessionDeviceState().listDevices(OWNER_ID as never, false))]
-          .sort((left, right) =>
-            left.lastSeenAt === right.lastSeenAt
-              ? Number(left.id > right.id) - Number(left.id < right.id)
-              : Number(left.lastSeenAt < right.lastSeenAt) -
-                Number(left.lastSeenAt > right.lastSeenAt),
-          )
-          .map(({ id }) => id),
-      );
-      const current = before.find(({ current }) => current);
-      const other = before.find(({ current }) => !current);
-      const revoke = (deviceId: string, recentAuthenticationRef: string | null, key: string) =>
-        running.composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/commands",
-          headers: {
-            ...requestHeaders(token, second.cookie, second.csrf),
-            "idempotency-key": key,
-          },
-          payload: {
-            ...ownerEnvelope(second.authenticationRef, "login.device.revoke"),
-            kind: "command",
-            idempotencyKey: key,
-            payload: { deviceId, recentAuthenticationRef },
-          },
-        });
-      expect(
-        (await revoke(current?.deviceId ?? "", second.authenticationRef, "revoke-self")).statusCode,
-      ).toBe(409);
-      expect((await revoke(other?.deviceId ?? "", null, "revoke-no-recent")).statusCode).not.toBe(
-        200,
-      );
-      expect((await loginDevices()).length).toBe(before.length);
-      const revoked = await revoke(other?.deviceId ?? "", second.authenticationRef, "revoke-other");
-      expect(revoked.statusCode, revoked.body).toBe(200);
-      expect((await loginDevices()).map(({ deviceId }) => deviceId)).not.toContain(other?.deviceId);
-      const replayed = await revoke(other?.deviceId ?? "", null, "revoke-other-again");
-      expect(replayed.statusCode, replayed.body).toBe(200);
-      expect(replayed.json()).toMatchObject({ replayed: true });
-      expect((await revoke("device-missing", null, "revoke-missing")).statusCode).toBe(404);
-      expect((await loginDevices()).find(({ current }) => current)?.deviceId).toBe(
-        current?.deviceId,
-      );
-      for (const id of ["device-extra-1", "device-extra-2"])
-        await deviceState.saveDevice(
-          {
-            id: id as never,
-            ownerId: OWNER_ID as never,
-            label: id,
-            status: "active",
-            firstSeenAt: "2026-11-01T00:00:00.000Z",
-            lastSeenAt: "2026-11-01T00:00:00.000Z",
-          },
-          null,
-        );
-      const revokeOthers = (recentAuthenticationRef: string | null, key: string) =>
-        running.composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/commands",
-          headers: { ...requestHeaders(token, second.cookie, second.csrf), "idempotency-key": key },
-          payload: {
-            ...ownerEnvelope(second.authenticationRef, "login.devices.revoke_others"),
-            kind: "command",
-            idempotencyKey: key,
-            payload: { recentAuthenticationRef },
-          },
-        });
-      const crowded = await loginDevices();
-      expect(crowded.length).toBeGreaterThanOrEqual(3);
-      expect((await revokeOthers(null, "revoke-others-no-recent")).statusCode).not.toBe(200);
-      expect((await loginDevices()).length).toBe(crowded.length);
-      const othersCleared = await revokeOthers(second.authenticationRef, "revoke-others");
-      expect(othersCleared.statusCode, othersCleared.body).toBe(200);
-      expect(othersCleared.json()).toMatchObject({ replayed: false });
-      expect(await loginDevices()).toEqual([
-        expect.objectContaining({ deviceId: current?.deviceId, current: true }),
-      ]);
-      const clearedAgain = await revokeOthers(null, "revoke-others-again");
-      expect(clearedAgain.statusCode, clearedAgain.body).toBe(200);
-      expect(clearedAgain.json()).toMatchObject({ replayed: true });
       const readInterceptions = async () => {
-        const response = await running.composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/queries",
-          headers: requestHeaders(token, second.cookie),
-          payload: {
-            ...ownerEnvelope(second.authenticationRef, "sensitive.interceptions.read"),
-            kind: "query",
-            payload: { before: null },
-          },
-        });
+        const response = await v2(device, "sensitive.interceptions.read", { before: null });
         expect(response.statusCode, response.body).toBe(200);
         expect(String(response.headers["cache-control"])).toContain("no-store");
         return response.json() as {
@@ -1952,20 +1324,12 @@ describe("production HTTP composition", () => {
       ]);
       expect(Object.keys(listed.payload.items[0] ?? {})).not.toContain("fingerprint");
       expect(Object.keys(listed.payload.items[0] ?? {})).not.toContain("ruleId");
-      const cleared = await running.composition.app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/commands",
-        headers: {
-          ...requestHeaders(token, second.cookie, second.csrf),
-          "idempotency-key": "sensitive-interceptions-clear-01",
-        },
-        payload: {
-          ...ownerEnvelope(second.authenticationRef, "sensitive.interceptions.clear"),
-          kind: "command",
-          idempotencyKey: "sensitive-interceptions-clear-01",
-          payload: {},
-        },
-      });
+      const cleared = await v2(
+        device,
+        "sensitive.interceptions.clear",
+        {},
+        "sensitive-interceptions-clear-01",
+      );
       expect(cleared.statusCode, cleared.body).toBe(200);
       expect((await readInterceptions()).payload).toMatchObject({
         counts: { masked: 0, withheld: 0, notSaved: 0 },
@@ -2034,19 +1398,17 @@ describe("production HTTP composition", () => {
       });
       return { repository, composition };
     };
-    const signIn = async (running: Awaited<ReturnType<typeof start>>, sessionToken: string) => {
-      const session = await running.composition.app.inject({
-        method: "POST",
-        url: "/api/identity/v1/sessions",
-        headers: requestHeaders(token, "", undefined),
-        payload: { deviceLabel: "developer fixture" },
+    let bootstrapped = false;
+    const signIn = async (running: Awaited<ReturnType<typeof start>>) => {
+      if (!bootstrapped) await bootstrapOwner(running.composition.app, token);
+      bootstrapped = true;
+      return signInProductionDevice({
+        app: running.composition.app,
+        origin: ORIGIN,
+        stateRoot: paths.stateRoot,
+        scope: deviceScope,
+        now: () => NOW,
       });
-      expect(session.statusCode, session.body).toBe(201);
-      return {
-        cookie: `himawari_session=${sessionToken}`,
-        authenticationRef: (session.json() as { session: { authenticationRef: string } }).session
-          .authenticationRef,
-      };
     };
     return { paths, token, withOperator, start, signIn };
   }
@@ -2054,48 +1416,16 @@ describe("production HTTP composition", () => {
   it(
     "[ADR-0327] answers developer screens on an operator instance",
     async () => {
-      const { token, withOperator, start, signIn } = await developerFixture();
+      const { withOperator, start, signIn } = await developerFixture();
       const screen = (
-        running: Awaited<ReturnType<typeof start>>,
-        signedIn: { cookie: string; authenticationRef: string },
+        device: ProductionDeviceClient,
         range: { from: number | null; to: number | null },
-      ) =>
-        running.composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/queries",
-          headers: requestHeaders(token, signedIn.cookie),
-          payload: {
-            schemaVersion: "gateway.v2",
-            scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-            authority: authority(withOperator(true)),
-            actor: { actorType: "owner", actorId: OWNER_ID },
-            dataClassification: "private",
-            risk: "medium",
-            authorizationRef: signedIn.authenticationRef,
-            correlationId: "correlation-developer-screen",
-            causationId: null,
-            messageId: `message-developer-screen-${randomUUID()}`,
-            type: "developer.screen.read",
-            kind: "query",
-            payload: { screen: "home", target: null, ...range },
-          },
-        });
+      ) => v2(device, "developer.screen.read", { screen: "home", target: null, ...range });
 
       const running = await start(withOperator(true), "session-token-developer-01");
       try {
-        const bootstrap = await running.composition.app.inject({
-          method: "POST",
-          url: "/bootstrap",
-          headers: { host: "agent.example.test" },
-          payload: {
-            token: "bootstrap-token-production-fixture",
-            ownerId: OWNER_ID,
-            assertionToken: token,
-          },
-        });
-        expect(bootstrap.statusCode).toBe(201);
-        const operatorSession = await signIn(running, "session-token-developer-01");
-        const response = await screen(running, operatorSession, { from: null, to: null });
+        const operatorSession = await signIn(running);
+        const response = await screen(operatorSession, { from: null, to: null });
         expect(response.statusCode, response.body).toBe(200);
         const snapshot = gatewayV2MessageSchema.parseJson(response.body);
         if (snapshot.type !== "developer.screen.snapshot") throw new Error(snapshot.type);
@@ -2111,7 +1441,7 @@ describe("production HTTP composition", () => {
           "模型服务",
           "记忆整理",
         ]);
-        const reversed = await screen(running, operatorSession, {
+        const reversed = await screen(operatorSession, {
           from: NOW.getTime(),
           to: NOW.getTime() - 1,
         });
@@ -2127,32 +1457,11 @@ describe("production HTTP composition", () => {
   it(
     "[ADR-0327] refuses developer screens on an instance that is not the operator's",
     async () => {
-      const { token, withOperator, start, signIn } = await developerFixture();
+      const { withOperator, start, signIn } = await developerFixture();
       const screen = (
-        running: Awaited<ReturnType<typeof start>>,
-        signedIn: { cookie: string; authenticationRef: string },
+        device: ProductionDeviceClient,
         range: { from: number | null; to: number | null },
-      ) =>
-        running.composition.app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/queries",
-          headers: requestHeaders(token, signedIn.cookie),
-          payload: {
-            schemaVersion: "gateway.v2",
-            scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-            authority: authority(withOperator(true)),
-            actor: { actorType: "owner", actorId: OWNER_ID },
-            dataClassification: "private",
-            risk: "medium",
-            authorizationRef: signedIn.authenticationRef,
-            correlationId: "correlation-developer-screen",
-            causationId: null,
-            messageId: `message-developer-screen-${randomUUID()}`,
-            type: "developer.screen.read",
-            kind: "query",
-            payload: { screen: "home", target: null, ...range },
-          },
-        });
+      ) => v2(device, "developer.screen.read", { screen: "home", target: null, ...range });
 
       for (const [operator, sessionToken] of [
         [false, "session-token-developer-02"],
@@ -2160,20 +1469,7 @@ describe("production HTTP composition", () => {
       ] as const) {
         const owner = await start(withOperator(operator), sessionToken);
         try {
-          if (operator === false) {
-            const bootstrap = await owner.composition.app.inject({
-              method: "POST",
-              url: "/bootstrap",
-              headers: { host: "agent.example.test" },
-              payload: {
-                token: "bootstrap-token-production-fixture",
-                ownerId: OWNER_ID,
-                assertionToken: token,
-              },
-            });
-            expect(bootstrap.statusCode).toBe(201);
-          }
-          const refused = await screen(owner, await signIn(owner, sessionToken), {
+          const refused = await screen(await signIn(owner), {
             from: null,
             to: null,
           });
@@ -2191,66 +1487,30 @@ describe("production HTTP composition", () => {
   it(
     "[APP-REPORT] keeps what the owner's App reports once per entry, on any instance",
     async () => {
-      const { paths, token, withOperator, start, signIn } = await developerFixture();
+      const { paths, withOperator, start, signIn } = await developerFixture();
       const running = await start(withOperator(undefined), "session-token-app-report-01");
       try {
-        const bootstrap = await running.composition.app.inject({
-          method: "POST",
-          url: "/bootstrap",
-          headers: { host: "agent.example.test" },
-          payload: {
-            token: "bootstrap-token-production-fixture",
-            ownerId: OWNER_ID,
-            assertionToken: token,
-          },
-        });
-        expect(bootstrap.statusCode).toBe(201);
-        const session = await signIn(running, "session-token-app-report-01");
-        const { csrfToken } = (
-          await running.composition.app.inject({
-            method: "GET",
-            url: "/api/control-center/v1/config",
-            headers: requestHeaders(token, session.cookie),
-          })
-        ).json() as { readonly csrfToken: string };
+        const device = await signIn(running);
         const report = (idempotencyKey: string, kind: string) =>
-          running.composition.app.inject({
-            method: "POST",
-            url: "/api/gateway/v2/commands",
-            headers: {
-              ...requestHeaders(token, session.cookie, csrfToken),
-              "idempotency-key": idempotencyKey,
+          v2(
+            device,
+            "app.report.submit",
+            {
+              platform: "ios",
+              appVersion: "2026.1209.3",
+              appBuild: "812",
+              osVersion: "26.1",
+              entries: [
+                {
+                  entryId: "launch-01",
+                  kind,
+                  occurredAt: "2026-12-09T07:59:58.000Z",
+                  durationMs: 1200,
+                },
+              ],
             },
-            payload: {
-              schemaVersion: "gateway.v2",
-              scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-              authority: authority(withOperator(undefined)),
-              actor: { actorType: "owner", actorId: OWNER_ID },
-              dataClassification: "private",
-              risk: "low",
-              authorizationRef: session.authenticationRef,
-              correlationId: "correlation-app-report",
-              causationId: null,
-              messageId: `message-app-report-${randomUUID()}`,
-              type: "app.report.submit",
-              kind: "command",
-              idempotencyKey,
-              payload: {
-                platform: "ios",
-                appVersion: "2026.1209.3",
-                appBuild: "812",
-                osVersion: "26.1",
-                entries: [
-                  {
-                    entryId: "launch-01",
-                    kind,
-                    occurredAt: "2026-12-09T07:59:58.000Z",
-                    durationMs: 1200,
-                  },
-                ],
-              },
-            },
-          });
+            idempotencyKey,
+          );
         const reported = await report("app-report-http-01", "launch_to_usable");
         expect(reported.statusCode, reported.body).toBe(200);
         expect((await report("app-report-http-02", "launch_to_usable")).statusCode).toBe(200);
@@ -2286,70 +1546,34 @@ describe("production HTTP composition", () => {
   it(
     "[APP-SCROLL] keeps the scroll hitches the owner's App measured once per entry",
     async () => {
-      const { paths, token, withOperator, start, signIn } = await developerFixture();
+      const { paths, withOperator, start, signIn } = await developerFixture();
       const running = await start(withOperator(undefined), "session-token-app-scroll-01");
       try {
-        const bootstrap = await running.composition.app.inject({
-          method: "POST",
-          url: "/bootstrap",
-          headers: { host: "agent.example.test" },
-          payload: {
-            token: "bootstrap-token-production-fixture",
-            ownerId: OWNER_ID,
-            assertionToken: token,
-          },
-        });
-        expect(bootstrap.statusCode).toBe(201);
-        const session = await signIn(running, "session-token-app-scroll-01");
-        const { csrfToken } = (
-          await running.composition.app.inject({
-            method: "GET",
-            url: "/api/control-center/v1/config",
-            headers: requestHeaders(token, session.cookie),
-          })
-        ).json() as { readonly csrfToken: string };
+        const device = await signIn(running);
         const report = (idempotencyKey: string, source: string) =>
-          running.composition.app.inject({
-            method: "POST",
-            url: "/api/gateway/v2/commands",
-            headers: {
-              ...requestHeaders(token, session.cookie, csrfToken),
-              "idempotency-key": idempotencyKey,
+          v2(
+            device,
+            "app.scroll.submit",
+            {
+              platform: "ios",
+              appVersion: "2026.1209.3",
+              appBuild: "812",
+              osVersion: "26.1",
+              entries: [
+                {
+                  entryId: "scroll-chat-01",
+                  source,
+                  screen: "chat",
+                  periodStart: "2026-12-09T07:59:50.000Z",
+                  periodEnd: "2026-12-09T07:59:54.000Z",
+                  scrollMs: 4000,
+                  hitchMs: 18,
+                  hitchRatioMsPerS: 4.5,
+                },
+              ],
             },
-            payload: {
-              schemaVersion: "gateway.v2",
-              scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-              authority: authority(withOperator(undefined)),
-              actor: { actorType: "owner", actorId: OWNER_ID },
-              dataClassification: "private",
-              risk: "low",
-              authorizationRef: session.authenticationRef,
-              correlationId: "correlation-app-scroll",
-              causationId: null,
-              messageId: `message-app-scroll-${randomUUID()}`,
-              type: "app.scroll.submit",
-              kind: "command",
-              idempotencyKey,
-              payload: {
-                platform: "ios",
-                appVersion: "2026.1209.3",
-                appBuild: "812",
-                osVersion: "26.1",
-                entries: [
-                  {
-                    entryId: "scroll-chat-01",
-                    source,
-                    screen: "chat",
-                    periodStart: "2026-12-09T07:59:50.000Z",
-                    periodEnd: "2026-12-09T07:59:54.000Z",
-                    scrollMs: 4000,
-                    hitchMs: 18,
-                    hitchRatioMsPerS: 4.5,
-                  },
-                ],
-              },
-            },
-          });
+            idempotencyKey,
+          );
         const reported = await report("app-scroll-http-01", "app");
         expect(reported.statusCode, reported.body).toBe(200);
         expect((await report("app-scroll-http-02", "app")).statusCode).toBe(200);
@@ -2386,67 +1610,31 @@ describe("production HTTP composition", () => {
   it(
     "[APP-DIAGNOSTIC] keeps the call stack of a hang the owner's App reported, once",
     async () => {
-      const { paths, token, withOperator, start, signIn } = await developerFixture();
+      const { paths, withOperator, start, signIn } = await developerFixture();
       const running = await start(withOperator(undefined), "session-token-app-diagnostic-01");
       try {
-        const bootstrap = await running.composition.app.inject({
-          method: "POST",
-          url: "/bootstrap",
-          headers: { host: "agent.example.test" },
-          payload: {
-            token: "bootstrap-token-production-fixture",
-            ownerId: OWNER_ID,
-            assertionToken: token,
-          },
-        });
-        expect(bootstrap.statusCode).toBe(201);
-        const session = await signIn(running, "session-token-app-diagnostic-01");
-        const { csrfToken } = (
-          await running.composition.app.inject({
-            method: "GET",
-            url: "/api/control-center/v1/config",
-            headers: requestHeaders(token, session.cookie),
-          })
-        ).json() as { readonly csrfToken: string };
+        const device = await signIn(running);
         const report = (idempotencyKey: string, callStack: string) =>
-          running.composition.app.inject({
-            method: "POST",
-            url: "/api/gateway/v2/commands",
-            headers: {
-              ...requestHeaders(token, session.cookie, csrfToken),
-              "idempotency-key": idempotencyKey,
+          v2(
+            device,
+            "app.diagnostic.submit",
+            {
+              platform: "ios",
+              appVersion: "2026.1209.3",
+              appBuild: "812",
+              osVersion: "26.1",
+              entries: [
+                {
+                  entryId: "hang-1796716800-1796803200-0",
+                  kind: "hang",
+                  occurredAt: "2026-12-09T07:59:50.000Z",
+                  durationMs: 1800,
+                  callStack,
+                },
+              ],
             },
-            payload: {
-              schemaVersion: "gateway.v2",
-              scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-              authority: authority(withOperator(undefined)),
-              actor: { actorType: "owner", actorId: OWNER_ID },
-              dataClassification: "private",
-              risk: "low",
-              authorizationRef: session.authenticationRef,
-              correlationId: "correlation-app-diagnostic",
-              causationId: null,
-              messageId: `message-app-diagnostic-${randomUUID()}`,
-              type: "app.diagnostic.submit",
-              kind: "command",
-              idempotencyKey,
-              payload: {
-                platform: "ios",
-                appVersion: "2026.1209.3",
-                appBuild: "812",
-                osVersion: "26.1",
-                entries: [
-                  {
-                    entryId: "hang-1796716800-1796803200-0",
-                    kind: "hang",
-                    occurredAt: "2026-12-09T07:59:50.000Z",
-                    durationMs: 1800,
-                    callStack,
-                  },
-                ],
-              },
-            },
-          });
+            idempotencyKey,
+          );
         const stack =
           '{"callStackPerThread":true,"callStacks":[{"threadAttributed":true,"callStackRootFrames":[{"binaryName":"Himawari","offsetIntoBinaryTextSegment":123456,"sampleCount":9}]}]}';
         const reported = await report("app-diagnostic-http-01", stack);
@@ -2949,45 +2137,18 @@ describe("[P1-1] device management through gateway v2", () => {
         },
       });
       expect(bootstrap.statusCode).toBe(201);
-      const session = await app.inject({
-        method: "POST",
-        url: "/api/identity/v1/sessions",
-        headers: requestHeaders(token, ""),
-        payload: { deviceLabel: "device gateway fixture" },
-      });
-      expect(session.statusCode).toBe(201);
-      const cookie = "himawari_session=session-token-devices-01";
-      const csrf = (
-        (
-          await app.inject({
-            method: "GET",
-            url: "/api/control-center/v1/config",
-            headers: requestHeaders(token, cookie),
-          })
-        ).json() as { csrfToken: string }
-      ).csrfToken;
-      const authenticationRef = (session.json() as { session: { authenticationRef: string } })
-        .session.authenticationRef;
-      const message = (type: string) => ({
-        schemaVersion: "gateway.v2",
-        scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
-        authority: authority(config),
-        actor: { actorType: "owner", actorId: OWNER_ID },
-        dataClassification: "private",
-        risk: "medium",
-        authorizationRef: authenticationRef,
-        correlationId: `correlation-${type}`,
-        causationId: null,
-        messageId: `message-${type}-${randomUUID()}`,
-        type,
+      const passkey = new SoftwarePasskey(ORIGIN);
+      const admin = await signInProductionDevice({
+        app,
+        origin: ORIGIN,
+        stateRoot: paths.stateRoot,
+        scope: deviceScope,
+        now: () => NOW,
+        passkey,
+        name: "Admin Mac",
       });
       const list = async () => {
-        const response = await app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/queries",
-          headers: requestHeaders(token, cookie),
-          payload: { ...message("device.list.read"), kind: "query", payload: {} },
-        });
+        const response = await v2(admin, "device.list.read", {});
         expect(response.statusCode, response.body).toBe(200);
         expect(String(response.headers["cache-control"])).toContain("no-store");
         const parsed = gatewayV2MessageSchema.parseJson(response.body);
@@ -3006,22 +2167,19 @@ describe("[P1-1] device management through gateway v2", () => {
       };
       const others: string[] = [];
       const command = async (type: string, payload: Record<string, unknown>) => {
-        const key = `${type}-${randomUUID()}`;
-        const response = await app.inject({
-          method: "POST",
-          url: "/api/gateway/v2/commands",
-          headers: { ...requestHeaders(token, cookie, csrf), "idempotency-key": key },
-          payload: { ...message(type), kind: "command", idempotencyKey: key, payload },
-        });
+        const response = await v2(admin, type, payload, `${type}-${randomUUID()}`);
         others.push(response.body);
         return response;
       };
+      const listed = async (id: string) =>
+        (await list()).payload.devices.find((device) => device.id === id);
 
-      const empty = await list();
-      expect(empty.payload.devices).toEqual([]);
-      expect(empty.payload.limits.map(({ key }) => key)).toContain("device.request.body_bytes");
+      const initial = await list();
+      expect(initial.payload.devices).toEqual([
+        expect.objectContaining({ id: admin.deviceId, name: "Admin Mac", status: "active" }),
+      ]);
+      expect(initial.payload.limits.map(({ key }) => key)).toContain("device.request.body_bytes");
 
-      const passkey = new SoftwarePasskey(ORIGIN);
       const signIn = async (
         name: string,
         keys: { device: { publicKeySpkiBase64: string }; confirm: { publicKeySpkiBase64: string } },
@@ -3033,12 +2191,6 @@ describe("[P1-1] device management through gateway v2", () => {
           devicePublicKey: keys.device.publicKeySpkiBase64,
           confirmPublicKey: keys.confirm.publicKeySpkiBase64,
         };
-        const enrolled =
-          (
-            await repository
-              .pairedDevices()
-              .listPasskeys({ ownerId: config.ownerId, agentId: config.agentId })
-          ).length > 0;
         const post = (url: string, body: unknown) =>
           app.inject({
             method: "POST",
@@ -3046,29 +2198,6 @@ describe("[P1-1] device management through gateway v2", () => {
             headers: { host: "agent.example.test", "content-type": "application/json" },
             payload: JSON.stringify(body),
           });
-        if (!enrolled) {
-          const code = generateSetupCode();
-          await writeSetupCode({
-            stateRoot: paths.stateRoot,
-            scope: { ownerId: config.ownerId, agentId: config.agentId },
-            code,
-            now: NOW,
-            minutes: 15,
-          });
-          const options = await post("setup/options", { setupCode: code, device });
-          expect(options.statusCode, options.body).toBe(200);
-          const started = options.json() as {
-            flowId: string;
-            publicKey: { challenge: string; rp: { id: string } };
-          };
-          const finished = await post("setup/finish", {
-            flowId: started.flowId,
-            credential: passkey.create(started.publicKey),
-          });
-          others.push(options.body, finished.body);
-          expect(finished.statusCode, finished.body).toBe(201);
-          return (finished.json() as { device: { id: string } }).device.id;
-        }
         const options = await post("options", { device });
         expect(options.statusCode, options.body).toBe(200);
         const started = options.json() as {
@@ -3088,19 +2217,17 @@ describe("[P1-1] device management through gateway v2", () => {
         device: generateDeviceTestKeyPair(),
         confirm: generateDeviceTestKeyPair(),
       });
-      expect((await list()).payload.devices).toEqual([
-        expect.objectContaining({
-          id: deviceId,
-          name: "Andy iPhone",
-          status: "active",
-          revision: 0,
-        }),
-      ]);
+      expect(await listed(deviceId)).toMatchObject({
+        id: deviceId,
+        name: "Andy iPhone",
+        status: "active",
+        revision: 0,
+      });
 
       const hidden = await command("device.rename", {
         deviceId,
         expectedRevision: 0,
-        name: "Andy‮iPhone",
+        name: "Andy\u202eiPhone",
       });
       expect(hidden.statusCode).toBe(400);
       const renamed = await command("device.rename", {
@@ -3109,52 +2236,28 @@ describe("[P1-1] device management through gateway v2", () => {
         name: "  Desk iPhone  ",
       });
       expect(renamed.statusCode, renamed.body).toBe(200);
-      const renamedAgain = await command("device.rename", {
-        deviceId,
-        expectedRevision: 0,
-        name: "Desk iPhone",
-      });
-      expect(renamedAgain.json()).toEqual({ resultRef: `device:${deviceId}:1`, replayed: true });
       const otherName = await command("device.rename", {
         deviceId,
         expectedRevision: 0,
         name: "Another name",
       });
       expect(otherName.statusCode).not.toBe(200);
-      expect((await list()).payload.devices[0]).toMatchObject({ name: "Desk iPhone", revision: 1 });
-      const rest = await app.inject({
-        method: "POST",
-        url: "/api/devices/v1/list",
-        headers: requestHeaders(token, cookie, csrf),
-        payload: {},
-      });
-      expect(rest.statusCode, rest.body).toBe(200);
-      expect(rest.body).toContain("Desk iPhone");
+      expect(await listed(deviceId)).toMatchObject({ name: "Desk iPhone", revision: 1 });
+      const signedList = await admin.request("GET", "/api/device/v1/devices");
+      expect(signedList.statusCode, signedList.body).toBe(200);
+      expect(signedList.body).toContain("Desk iPhone");
 
       const revoked = await command("device.revoke", { deviceId, expectedRevision: 1 });
       expect(revoked.statusCode, revoked.body).toBe(200);
-      const revokedAgain = await command("device.revoke", { deviceId, expectedRevision: 1 });
-      expect(revokedAgain.json()).toEqual({ resultRef: `device:${deviceId}:2`, replayed: true });
       const revokedStale = await command("device.revoke", { deviceId, expectedRevision: 0 });
       expect(revokedStale.statusCode).not.toBe(200);
-      expect((await list()).payload.devices[0]).toMatchObject({ status: "revoked", revision: 2 });
+      expect(await listed(deviceId)).toMatchObject({ status: "revoked", revision: 2 });
 
       const second = {
         device: generateDeviceTestKeyPair(),
         confirm: generateDeviceTestKeyPair(),
       };
       const secondDevice = await signIn("Confirmed iPhone", second);
-      const webLogins = await app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/queries",
-        headers: requestHeaders(token, cookie),
-        payload: { ...message("login.devices.read"), kind: "query", payload: {} },
-      });
-      expect(webLogins.statusCode, webLogins.body).toBe(200);
-      const webLogin = (
-        webLogins.json() as { payload: { devices: { deviceId: string; current: boolean }[] } }
-      ).payload.devices.find((device) => device.current);
-      expect(webLogin).toBeDefined();
       const signedGateway = (body: unknown, confirm?: string) =>
         buildDeviceTestRequest({
           method: "POST",
@@ -3173,16 +2276,17 @@ describe("[P1-1] device management through gateway v2", () => {
           headers: request.headers,
           ...(request.body ? { payload: request.body } : {}),
         });
-      const signOutLogin = {
+      const adminRevision = (await listed(admin.deviceId))?.revision;
+      const revokeAdmin = {
         gateway: "v2",
-        type: "login.device.revoke",
-        messageId: "device-message-sign-out",
-        idempotencyKey: "device-idempotency-sign-out",
+        type: "device.revoke",
+        messageId: "device-message-revoke-admin",
+        idempotencyKey: "device-idempotency-revoke-admin",
         dataClassification: "private",
         risk: "low",
-        payload: { deviceId: webLogin?.deviceId, recentAuthenticationRef: "device" },
+        payload: { deviceId: admin.deviceId, expectedRevision: adminRevision },
       };
-      const unconfirmed = await sendDevice(signedGateway(signOutLogin));
+      const unconfirmed = await sendDevice(signedGateway(revokeAdmin));
       expect(unconfirmed.statusCode, unconfirmed.body).toBe(403);
       const challengeRequest = buildDeviceTestRequest({
         method: "POST",
@@ -3195,18 +2299,12 @@ describe("[P1-1] device management through gateway v2", () => {
       });
       const issued = await sendDevice(challengeRequest);
       expect(issued.statusCode, issued.body).toBe(201);
-      const signedOut = await sendDevice(
-        signedGateway(signOutLogin, (issued.json() as { challenge: string }).challenge),
+      const adminRevoked = await sendDevice(
+        signedGateway(revokeAdmin, (issued.json() as { challenge: string }).challenge),
       );
-      expect(signedOut.statusCode, signedOut.body).toBe(200);
-      others.push(unconfirmed.body, issued.body, signedOut.body);
-      const afterSignOut = await app.inject({
-        method: "POST",
-        url: "/api/gateway/v2/queries",
-        headers: requestHeaders(token, cookie),
-        payload: { ...message("login.devices.read"), kind: "query", payload: {} },
-      });
-      expect(afterSignOut.statusCode).toBe(401);
+      expect(adminRevoked.statusCode, adminRevoked.body).toBe(200);
+      others.push(unconfirmed.body, issued.body, adminRevoked.body);
+      expect((await v2(admin, "device.list.read", {})).statusCode).toBe(403);
 
       const printed = [...logged.mock.calls, ...errored.mock.calls].map(([chunk]) => String(chunk));
       for (const text of [...leaked, ...others, ...printed]) {

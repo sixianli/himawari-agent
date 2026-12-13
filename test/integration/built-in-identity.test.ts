@@ -181,7 +181,6 @@ describe.each(["worker", "direct"] as const)("built-in-identity through %s", (ex
         const app = buildHttpGatewayServer({
           publicOrigin: "https://agent.example.test",
           authentication: auth,
-          csrf,
         });
         registerBuiltInIdentityRoutes(app, {
           publicOrigin: "https://agent.example.test",

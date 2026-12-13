@@ -7,11 +7,10 @@ import {
   PORT_ERROR_CODES,
   type ProductConfiguration,
 } from "@himawari-agent/application";
-import {
-  DATA_EXPORT_ID_PATTERN,
-  type GatewayV2Command,
-  type GatewayV2Query,
-  type GatewayV2Snapshot,
+import type {
+  GatewayV2Command,
+  GatewayV2Query,
+  GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
 import {
   buildPortableExport,
@@ -20,14 +19,8 @@ import {
   type PortableFiles,
   SHORT_TEXT_OMISSION_LABEL,
 } from "@himawari-agent/persistence-sqlite";
-import {
-  authenticateHttpRequest,
-  createDataExportTextPolicy,
-  type HttpGatewayAuthenticationPort,
-} from "@himawari-agent/platform-node";
-import type { FastifyInstance } from "fastify";
+import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
 
-export const DATA_EXPORT_PATH = "/api/data-export/v1/archive";
 export const DATA_EXPORT_ARCHIVE_ROOT = "himawari-export";
 export const DATA_EXPORT_CANCELLED = "DATA_EXPORT_CANCELLED";
 export const DATA_EXPORT_NOT_FOUND = "DATA_EXPORT_NOT_FOUND";
@@ -187,7 +180,7 @@ export class DataExportJobs {
     return this.#building;
   }
 
-  async buildNow(
+  async #run(
     control: DataExportBuildControl = {
       signal: new AbortController().signal,
       onProgress: () => {},
@@ -241,7 +234,7 @@ export class DataExportJobs {
     this.#discard();
     this.#job = job;
     const retentionMs = this.#options.retentionMs ?? DATA_EXPORT_RETENTION_MS;
-    void this.buildNow({
+    void this.#run({
       signal: job.abort.signal,
       onProgress: (progress) => {
         if (job.state === "running") job.progress = progress;
@@ -402,7 +395,6 @@ export class ProductionDataExportControl {
         result:
           view.state === "ready" && view.built && view.expiresAt
             ? {
-                downloadPath: `${DATA_EXPORT_PATH}?exportId=${encodeURIComponent(view.exportId)}`,
                 fileName: view.built.fileName,
                 sizeBytes: view.built.archive.byteLength,
                 sha256: view.built.sha256,
@@ -448,53 +440,4 @@ export class ProductionDataExportControl {
       throw error;
     }
   }
-}
-
-export interface ProductionDataExportOptions {
-  readonly authentication: HttpGatewayAuthenticationPort;
-  readonly sessionCookieName: string;
-  readonly ownerId: ProductConfiguration["ownerId"];
-  readonly jobs: DataExportJobs;
-}
-
-export function registerDataExportRoute(
-  app: FastifyInstance,
-  options: ProductionDataExportOptions,
-): void {
-  app.get(DATA_EXPORT_PATH, { exposeHeadRoute: false }, async (request, reply) => {
-    reply.header("cache-control", "no-store").header("referrer-policy", "no-referrer");
-    const site = request.headers["sec-fetch-site"];
-    if (site !== undefined && site !== "same-origin" && site !== "none")
-      return reply.code(403).send();
-    const authentication = await authenticateHttpRequest(request, options).catch(() => undefined);
-    if (!authentication || authentication.ownerId !== options.ownerId)
-      return reply.code(401).send();
-    const exportId = (request.query as Record<string, unknown> | null)?.["exportId"];
-    let built: DataExportArchive;
-    if (exportId !== undefined) {
-      if (typeof exportId !== "string" || !DATA_EXPORT_ID_PATTERN.test(exportId))
-        return reply.code(400).send();
-      const view = options.jobs.view(exportId);
-      if (view.state !== "ready" || !view.built) return reply.code(404).send();
-      built = view.built;
-    } else {
-      if (options.jobs.busy) return reply.code(429).send();
-      try {
-        built = await options.jobs.buildNow();
-      } catch (error) {
-        if (error instanceof Error && error.message === DATA_EXPORT_BUSY)
-          return reply.code(429).send();
-        request.log.warn({ code: exportFailureCode(error) }, "data export failed");
-        return reply.code(500).send();
-      }
-    }
-    return reply
-      .code(200)
-      .header("content-type", "application/zip")
-      .header("content-disposition", `attachment; filename="${built.fileName}"`)
-      .header("x-himawari-export-memories", String(built.memories))
-      .header("x-himawari-export-rules", String(built.rules))
-      .header("x-himawari-export-withheld", String(built.withheld))
-      .send(built.archive);
-  });
 }

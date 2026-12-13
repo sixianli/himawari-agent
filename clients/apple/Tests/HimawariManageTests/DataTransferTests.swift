@@ -53,7 +53,7 @@ private let archive = Data("zip-bytes".utf8)
 private let archiveSha = DataExportStore.hex(Data("zip-bytes".utf8))
 
 private func ready(size: Int = 9, sha: String = archiveSha) -> String {
-    status("ready", result: #"{"downloadPath":"/api/data-export/v1/archive?exportId=data-export:abcdefghijklmnopqrstuv","fileName":"himawari-export-2026-11-26.zip","sizeBytes":\#(size),"sha256":"\#(sha)","memories":12,"rules":3,"withheld":1,"expiresAt":"2026-11-26T00:10:00.000Z"}"#)
+    status("ready", result: #"{"fileName":"himawari-export-2026-11-26.zip","sizeBytes":\#(size),"sha256":"\#(sha)","memories":12,"rules":3,"withheld":1,"expiresAt":"2026-11-26T00:10:00.000Z"}"#)
 }
 
 private actor ScriptedStatusServer: DeviceTransport {

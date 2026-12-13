@@ -1095,7 +1095,7 @@ describe("service request readiness and runtime callbacks", () => {
     if (state === "authority-lost") lease.assertActive.mockRejectedValue(new Error("lease lost"));
     const reply = { code: vi.fn(), send: vi.fn() };
     reply.code.mockReturnValue(reply);
-    await hook({ url: "/api/control-center/v1/config" }, reply);
+    await hook({ url: "/api/device/v1/config" }, reply);
     if (state === "ready") expect(reply.send).not.toHaveBeenCalled();
     else {
       expect(reply.code).toHaveBeenCalledWith(503);
@@ -1105,8 +1105,7 @@ describe("service request readiness and runtime callbacks", () => {
     }
   });
   it.each([
-    "/api/gateway/v2/queries",
-    "/preview/ticket-1",
+    "/api/device/v1/gateway",
     "/c/thread-1",
     "/files/new-route",
     "/",

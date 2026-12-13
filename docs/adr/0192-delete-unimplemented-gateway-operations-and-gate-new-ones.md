@@ -67,7 +67,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | `inbox.list`、`inbox.detail`、`inbox.digest` | 收件箱和摘要页没有实现，后端没有处理分支 |
 | `trace.timeline`、`trace.detail` | 追踪页没有实现，后端没有处理分支 |
 | `identity.sessions`、`identity.session_detail`、`session.revoke` | 会话与设备页用原生设备接口，不走网关 v2 |
-| `health.status` | 健康页直接读 `/api/health/v1/dependencies` |
+| `health.status` | 健康页读设备接口 `GET /api/device/v1/config` 里的健康信息 |
 | `memory.search`、`memory.detail` | 记忆页走 `memory.overview.read` |
 | 回执 `task.snapshot`、`inbox.snapshot`、`digest.snapshot`、`memory.snapshot`、`trace.snapshot`、`settings.snapshot`、`session.snapshot`、`health.snapshot` | 只服务上面被删的查询，没有别的操作返回它们 |
 

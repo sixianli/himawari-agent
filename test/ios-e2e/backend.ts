@@ -7,7 +7,12 @@ import { connect, createServer as createTcpServer, type Server, type Socket } fr
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect } from "node:tls";
-import { ExecutionLiveFeed, ThreadCommandService } from "@himawari-agent/application";
+import {
+  ExecutionLiveFeed,
+  ThreadCommandService,
+  type ThreadGatewayRequestMessage,
+} from "@himawari-agent/application";
+import { threadGatewayMessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { BrowserThreadFiles } from "@himawari-agent/platform-node";
 import type { PiModelBindingPort } from "@himawari-agent/runtime-pi";
@@ -421,11 +426,9 @@ async function seedMainThread(
 ): Promise<number> {
   const threads = h.repository.threadRepository();
   if (!(await threads.readMain(ownerId, agentId))) {
-    const ensured = await h.app.inject({
-      method: "POST",
-      url: "/api/gateway/thread/v3/queries",
-      headers: await h.webHeaders(),
-      payload: JSON.stringify({
+    await h.threadGateway.request(
+      h.webAuthentication,
+      threadGatewayMessageSchema.parse({
         schemaVersion: "gateway.thread.v3",
         kind: "query",
         type: "thread.main",
@@ -436,9 +439,8 @@ async function seedMainThread(
         authority,
         actor: { actorType: "owner", actorId: ownerId },
         payload: {},
-      }),
-    });
-    if (ensured.statusCode !== 200) throw new Error(`SEED_MAIN_FAILED ${ensured.body}`);
+      }) as ThreadGatewayRequestMessage,
+    );
   }
   const main = await threads.readMain(ownerId, agentId);
   if (!main) throw new Error("SEED_NO_MAIN_THREAD");
@@ -534,8 +536,6 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
         store: repository.threadArtifacts(),
         payloads: () => repository.payloadStore(ownerId, agentId),
         protector,
-        ticketKey: new Uint8Array(32).fill(7),
-        now: () => clock.now(),
       }),
     cancelRun: async (input) => {
       if (!stoppable) throw new Error("RUN_COORDINATOR_UNAVAILABLE");
