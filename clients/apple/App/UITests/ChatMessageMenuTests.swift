@@ -127,8 +127,9 @@ final class ChatMessageMenuTests: XCTestCase {
             }
         attachScreenshot("long-answer-scrolled", app: app)
         XCTAssertTrue(reached, "scrolling the lifted answer never showed its last line above the menu")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.06)).tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !lift.exists && !copy.exists }, "tapping outside did not put the lifted answer down")
+        let beside = CGPoint(x: (app.frame.minX + lift.frame.minX) / 2, y: app.frame.midY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: beside.x, dy: beside.y)).tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !lift.exists && !copy.exists }, "tapping beside the lifted answer at \(beside) did not put it down")
         app.terminate()
 
         let short = DemoApp.launch("04-chat")

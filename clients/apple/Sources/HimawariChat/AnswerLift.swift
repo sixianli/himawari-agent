@@ -104,6 +104,12 @@ struct AnswerLiftLayer: View {
                         .frame(width: lifted.size.width * scale, height: lifted.size.height * scale, alignment: .topLeading)
                         .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Chat.bubbleRadius * scale, style: .continuous), fill: Color.hmBubble, shadow: DesignTokens.Shadows.liftBig)
                         .frame(maxWidth: .infinity)
+                        .background {
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .onTapGesture(perform: dismiss)
+                                .accessibilityHidden(true)
+                        }
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("chat.lift.bubble")
                 }
