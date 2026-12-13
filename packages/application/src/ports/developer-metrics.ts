@@ -164,6 +164,29 @@ export interface DeveloperProcessFact {
   readonly stoppedAt: string | null;
 }
 
+export interface DeveloperMemoryRunFact {
+  readonly id: string;
+  readonly status: "running" | "completed" | "failed" | "gave_up";
+  readonly attempts: number;
+  readonly chargedAttempts: number;
+  readonly errorCode: string | null;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly fromAt: string | null;
+  readonly throughAt: string | null;
+  readonly messages: number;
+}
+
+export interface DeveloperSkippedMessageFact {
+  readonly batchId: string;
+  readonly threadId: string;
+  readonly messageId: string;
+  readonly sentAt: string;
+  readonly gaveUpAt: string | null;
+  readonly chargedAttempts: number;
+  readonly errorCode: string | null;
+}
+
 export interface DeveloperFacts {
   readonly runs: readonly DeveloperRunFact[];
   readonly calls: readonly DeveloperCallFact[];
@@ -173,6 +196,8 @@ export interface DeveloperFacts {
   readonly releases: readonly { readonly release: string; readonly startedAt: string }[];
   readonly appReports: readonly DeveloperAppReportFact[];
   readonly processes: readonly DeveloperProcessFact[];
+  readonly memoryRuns: readonly DeveloperMemoryRunFact[];
+  readonly skippedMessages: readonly DeveloperSkippedMessageFact[];
   readonly recordingStarts: {
     readonly ownerStops: string | null;
     readonly toolCalls: string | null;

@@ -36,6 +36,11 @@ function countOrNull(value: unknown): boolean {
   return value === null || count(value);
 }
 const APP_REPORT_MAXIMUM_ENTRIES = 100;
+const MEMORY_RUNS_SHOWN = 50;
+const SKIPPED_MESSAGES_SHOWN = 200;
+const DREAM_SOURCE_MESSAGE = `m.owner_id = @ownerId AND m.agent_id = @agentId
+  AND m.role IN ('owner', 'agent') AND m.internal = 0 AND m.message_status = 'committed'
+  AND t.status = 'open' AND t.origin = 'owner'`;
 const APP_CALL_STACK_MAXIMUM_LENGTH = 65536;
 
 function callStackFits(kind: unknown, value: unknown): boolean {
@@ -230,6 +235,64 @@ export class SqliteDeveloperMetricsOperations {
           ORDER BY started_at`,
       )
       .all(scope) as DeveloperFacts["processes"][number][];
+    const memoryRuns = this.database
+      .prepare(
+        `WITH dreams AS (
+           SELECT * FROM memory_change_batches
+            WHERE owner_id = @ownerId AND agent_id = @agentId AND kind = 'dream' AND undone_at IS NULL
+         ),
+         shown AS (
+           SELECT b.*,
+                  (SELECT p.source_through_at || char(31) || p.source_through_message_id FROM dreams p
+                    WHERE b.source_through_at IS NOT NULL AND p.source_through_at IS NOT NULL
+                      AND (p.source_through_at < b.source_through_at
+                        OR (p.source_through_at = b.source_through_at
+                          AND p.source_through_message_id < b.source_through_message_id))
+                    ORDER BY p.source_through_at DESC, p.source_through_message_id DESC LIMIT 1) AS previous
+             FROM dreams b
+            WHERE b.started_at < @until AND coalesce(b.finished_at, b.started_at) >= @since
+            ORDER BY coalesce(b.finished_at, b.started_at) DESC, b.id ASC
+            LIMIT ${MEMORY_RUNS_SHOWN}
+         )
+         SELECT s.id, s.status, s.attempts, s.charged_attempts AS chargedAttempts,
+                s.error_code AS errorCode, s.started_at AS startedAt, s.finished_at AS finishedAt,
+                substr(s.previous, 1, instr(s.previous, char(31)) - 1) AS fromAt,
+                s.source_through_at AS throughAt,
+                CASE WHEN s.source_through_at IS NULL THEN 0 ELSE (
+                  SELECT count(*) FROM thread_messages m JOIN threads t ON t.id = m.thread_id
+                   WHERE ${DREAM_SOURCE_MESSAGE}
+                     AND (m.committed_at < s.source_through_at
+                       OR (m.committed_at = s.source_through_at AND m.id <= s.source_through_message_id))
+                     AND (s.previous IS NULL
+                       OR m.committed_at || char(31) || m.id > s.previous)
+                ) END AS messages
+           FROM shown s
+          ORDER BY coalesce(s.finished_at, s.started_at) DESC, s.id ASC`,
+      )
+      .all(scope) as (Omit<DeveloperFacts["memoryRuns"][number], "fromAt"> & {
+      fromAt: string | null;
+    })[];
+    const skippedMessages = this.database
+      .prepare(
+        `SELECT b.id AS batchId, k.thread_id AS threadId, k.id AS messageId,
+                k.committed_at AS sentAt, b.finished_at AS gaveUpAt,
+                b.charged_attempts AS chargedAttempts, b.error_code AS errorCode
+           FROM memory_change_batches b
+           JOIN thread_messages k ON k.id = (
+             SELECT m.id FROM thread_messages m JOIN threads t ON t.id = m.thread_id
+              WHERE ${DREAM_SOURCE_MESSAGE} AND m.role = 'owner'
+                AND (m.committed_at < b.source_through_at
+                  OR (m.committed_at = b.source_through_at AND m.id <= b.source_through_message_id))
+              ORDER BY m.committed_at DESC, m.id DESC LIMIT 1)
+          WHERE b.owner_id = @ownerId AND b.agent_id = @agentId AND b.kind = 'dream'
+            AND b.status = 'gave_up' AND b.undone_at IS NULL AND b.source_through_at IS NOT NULL
+          ORDER BY k.committed_at DESC, k.id DESC
+          LIMIT ${SKIPPED_MESSAGES_SHOWN}`,
+      )
+      .all({
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+      }) as DeveloperFacts["skippedMessages"][number][];
     const starts = new Map(
       (
         this.database
@@ -246,6 +309,8 @@ export class SqliteDeveloperMetricsOperations {
       releases,
       appReports,
       processes,
+      memoryRuns: memoryRuns.map((run) => ({ ...run, fromAt: run.fromAt || null })),
+      skippedMessages,
       recordingStarts: {
         ownerStops: starts.get("owner_stops") ?? null,
         toolCalls: starts.get("tool_calls") ?? null,

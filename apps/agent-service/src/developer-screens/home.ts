@@ -25,6 +25,7 @@ import {
   within,
 } from "./context.js";
 import { dollars, percent, row, wholeDollars } from "./format.js";
+import { skippedMessages } from "./memory.js";
 import { commitOfRelease } from "./release-history.js";
 
 interface Metric {
@@ -61,6 +62,7 @@ function statusRows(context: ScreenContext): DeveloperRow[] {
   const version = liveVersion(context);
   const errorRate = modelErrorRate(context);
   const modelBad = errorRate !== null && errorRate > MODEL_ERROR_RATE_RED;
+  const skipped = skippedMessages(context).length;
   const state = (problems: readonly string[], suffix: string | null) =>
     [problems.length ? problems.join(" · ") : "正常", ...(suffix ? [suffix] : [])].join(" · ");
   return [
@@ -81,6 +83,12 @@ function statusRows(context: ScreenContext): DeveloperRow[] {
       value: modelBad ? `出错 ${percent(errorRate)}` : "正常",
       valueTone: modelBad ? "red" : "sub",
       open: { screen: "model", target: null },
+    }),
+    row({
+      title: "记忆整理",
+      value: skipped ? `跳过 ${skipped} 条消息` : "正常",
+      valueTone: skipped ? "red" : "sub",
+      open: { screen: "memory", target: null },
     }),
   ];
 }

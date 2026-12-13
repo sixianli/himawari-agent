@@ -83,7 +83,14 @@ public struct HerSectionPane: View {
             talk: talk,
             openChat: openChat,
             removedThisDevice: { model.removedThisDevice() },
-            unsentMessages: { model.unsentMessages }
+            unsentMessages: { model.unsentMessages },
+            messageOpener: { [chat = model.chat, openChat] threadId, messageId in
+                guard let chat, chat.canReveal(messageId: messageId, in: threadId) else { return nil }
+                return {
+                    chat.reveal(messageId: messageId, in: threadId)
+                    openChat()
+                }
+            }
         )
         .id(section)
     }
