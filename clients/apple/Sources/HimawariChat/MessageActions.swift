@@ -181,6 +181,10 @@ enum PressedPoint {
         answer = (current as? AnswerView)?.pressed(at: touch)
     }
 
+    static func peekAnswer() -> PressedAnswer? {
+        answer
+    }
+
     static func take() -> CGPoint? {
         defer { last = nil }
         return last

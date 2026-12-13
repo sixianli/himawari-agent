@@ -10,7 +10,7 @@ enum WordSpan {
             text as CFString,
             CFRange(location: paragraph.location, length: paragraph.length),
             kCFStringTokenizerUnitWordBoundary,
-            locale(for: text)
+            locale(for: text.substring(with: paragraph))
         )
         guard !CFStringTokenizerGoToTokenAtIndex(tokenizer, offset).isEmpty else { return nil }
         let word = CFStringTokenizerGetCurrentTokenRange(tokenizer)
@@ -18,9 +18,12 @@ enum WordSpan {
         return NSRange(location: word.location, length: word.length)
     }
 
-    private static func locale(for text: NSString) -> CFLocale {
-        let sample = CFRange(location: 0, length: min(text.length, 2_000))
-        guard let language = CFStringTokenizerCopyBestStringLanguage(text as CFString, sample) else { return CFLocaleCopyCurrent() }
-        return NSLocale(localeIdentifier: language as String) as CFLocale
+    private static let kana: ClosedRange<UInt32> = 0x3040...0x30FF
+
+    private static func locale(for paragraph: String) -> CFLocale {
+        let scalars = paragraph.unicodeScalars
+        if scalars.contains(where: { kana.contains($0.value) }) { return NSLocale(localeIdentifier: "ja") as CFLocale }
+        if scalars.contains(where: { $0.properties.isIdeographic }) { return NSLocale(localeIdentifier: "zh-Hans") as CFLocale }
+        return CFLocaleCopyCurrent()
     }
 }

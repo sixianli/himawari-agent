@@ -490,6 +490,14 @@
       "tests": [
         "HimawariUITests/ChatMessageMenuTests/testLongPressingAWordAndChoosingSelectSelectsExactlyThatWord"
       ]
+    },
+    {
+      "feature": "长按很长的回答：气泡只缩一点，比屏幕高的部分在浮起层里上下滑着看，菜单在下方；放得下的短回答仍用系统长按菜单",
+      "scenes": ["next-17-chat-long-answer"],
+      "checks": "40 行的回答长按第 20 行，浮起后这一行的字高至少是原来的 0.9 倍，往上滑能看到第 40 行完整地在菜单上方，点空白处放下；短回答长按出系统菜单、不出浮起层",
+      "tests": [
+        "HimawariUITests/ChatMessageMenuTests/testLongPressingAVeryLongAnswerLiftsItBarelySmallerAndItScrollsToTheEnd"
+      ]
     }
   ]
 }
