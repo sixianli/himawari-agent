@@ -10,7 +10,7 @@ implements: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
 <a id="event-inbox-wiring-plan"></a>
 # 主对话、子线程和统一收件箱的详细设计
 
-状态：Andy 2026-11-24（JST）逐条看过并同意，22:03 定完最后两项。为什么这样定见 [ADR 0285](../../adr/0285-one-main-thread-subthreads-and-one-inbox.md)；这份文档定做成什么样：结构、工具、表、规矩、上线顺序和验收。文中的“你”指 Andy。设计过程：DeepSeek 先独立出了一版、再审了整合稿，取舍见[比较](#compare)；讨论记录在 `.agents/reviews/topic-event-inbox-wiring/`。代码现状按 main 提交 `891955719` 读代码核对，没有在生产或真机上跑过。
+状态：Andy 2026-11-24（JST）逐条看过并同意，22:03 定完最后两项。为什么这样定见 [ADR 0285](../../adr/0285-one-main-thread-subthreads-and-one-inbox.md)；这份文档定做成什么样：结构、工具、表、规矩、上线顺序和验收。文中的“你”指 Andy。设计过程：DeepSeek 先独立出了一版、再审了整合稿，取舍见[比较](#compare)；讨论记录在 [`.agents/reviews/topic-event-inbox-wiring/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-event-inbox-wiring)。代码现状按 main 提交 `891955719` 读代码核对，没有在生产或真机上跑过。
 
 本文用到的几个词：
 
@@ -593,7 +593,7 @@ OpenAI 的 ChatGPT agent 也是“在有后果的动作之前请求你同意”�
 <a id="compare"></a>
 ## 和 DeepSeek 独立方案的比较
 
-DeepSeek 在没看到本方案的情况下，只拿到问题、你的要求、已核对的现状和一手资料，独立出了一版（`.agents/reviews/topic-event-inbox-wiring/round-5/`）。两版的大方向一致：收件箱只记录不判断、主对话是唯一做判断和对你说话的、子线程带计划表跨多次运行做完、她说的话先存成聊天消息再推送。不同的地方逐条取舍：
+DeepSeek 在没看到本方案的情况下，只拿到问题、你的要求、已核对的现状和一手资料，独立出了一版（[`.agents/reviews/topic-event-inbox-wiring/round-5/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-event-inbox-wiring/round-5)）。两版的大方向一致：收件箱只记录不判断、主对话是唯一做判断和对你说话的、子线程带计划表跨多次运行做完、她说的话先存成聊天消息再推送。不同的地方逐条取舍：
 
 | DeepSeek 的意见 | 取舍 | 理由 |
 | --- | --- | --- |
@@ -611,7 +611,7 @@ DeepSeek 在没看到本方案的情况下，只拿到问题、你的要求、�
 | 同一个子线程的多张同意卡片合成一张 | 暂不做 | 先每个动作一张，看你实际用起来烦不烦再说 |
 | 先单独做一步“只建表和约束” | 不采纳 | 表和约束随每一步的 PR 一起做、一起测，单拆一步不能单独验收 |
 
-**第二轮：DeepSeek 审整合后的方案**（`.agents/reviews/topic-event-inbox-wiring/round-6/`）。它指出 6 条高、9 条中、3 条低。下面“采纳”的每一条，线程都打开它引的代码行核对过。
+**第二轮：DeepSeek 审整合后的方案**（[`.agents/reviews/topic-event-inbox-wiring/round-6/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-event-inbox-wiring/round-6)）。它指出 6 条高、9 条中、3 条低。下面“采纳”的每一条，线程都打开它引的代码行核对过。
 
 | 意见 | 取舍 | 改成什么 |
 | --- | --- | --- |

@@ -41,11 +41,9 @@
     "scripts/disk-hygiene/test_prune_rebuildable.py": 2,
     "scripts/install/first-install.sh": 1,
     "scripts/install/prepare-host-tools.sh": 1,
-    "scripts/model-review/opencode-lock/package-lock.json": 16,
     "test/integration/qualification/evidence/s1-task16-mem0-compatibility.json": 4,
     "test/integration/qualification/evidence/s1-task2-dependency-matrix.json": 1,
     "test/integration/qualification/evidence/s1-task2-dependency-preflight.json": 2,
-    "test/qualification/evidence/hermes-web-2026-09-11/installation.json": 1,
     "test/tooling/aggregate.test.mjs": 4,
     "test/tooling/check-gitleaks.test.mjs": 3,
     "test/tooling/ci-summary.test.mjs": 5,
@@ -53,7 +51,6 @@
     "test/tooling/fixtures/ci-policy/hosted-nine-jobs-5daedc92.json": 2,
     "test/tooling/gate-lifecycle.test.mjs": 8,
     "test/tooling/main-confirmation.test.mjs": 3,
-    "test/tooling/opencode-review.test.mjs": 5,
     "test/tooling/policy.test.mjs": 5,
     "test/tooling/quality-local.test.mjs": 2,
     "test/tooling/quality-policy.test.mjs": 2,
@@ -99,23 +96,13 @@
     "scripts/delivery-mode/check-template-neutral.py": 1,
     "scripts/install/first-install.sh": 1,
     "scripts/install/prepare-host-tools.sh": 1,
-    "scripts/model-review/gateway-lock.json": 4,
-    "scripts/model-review/gateway.mjs": 3,
     "scripts/operations/backup/install-backup.sh": 2,
-    "scripts/operations/backup/pins.json": 1,
-    "test/tooling/review-gateway.test.mjs": 7,
-    "test/tooling/verified-download.test.mjs": 4
+    "scripts/operations/backup/pins.json": 1
   },
   "fixed-hostname": {
     "scripts/delivery-mode/hermes/build-candidate.sh": 1,
     "scripts/delivery-mode/hermes/capture-build-source-inputs.template.mjs": 1,
-    "scripts/operations/e2e-readonly-observer.py": 1,
-    "test/qualification/evidence/runtime-history/diagnose-history-rehearsal.py": 1,
-    "test/qualification/evidence/runtime-history/hermes-history-rehearsal-v2.py": 1,
-    "test/qualification/evidence/runtime-history/hermes-history-rehearsal-v3.py": 1,
-    "test/qualification/evidence/runtime-history/hermes-history-rehearsal.py": 1,
-    "test/qualification/evidence/runtime-history/legacy-history-audit.py": 1,
-    "test/qualification/evidence/runtime-history/prepare-legacy-candidate.py": 1
+    "scripts/operations/e2e-readonly-observer.py": 1
   },
   "python-3.12.10-archive": {
     "scripts/delivery-mode/fixtures/twelfth-parameters.json": 1,

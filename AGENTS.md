@@ -25,11 +25,6 @@
 - 提交说明写实际跑了哪些测试；没跑的不说跑过。
 - 本文件和 `.agents/instructions/` 下的指令可以单独提交，不用问。
 
-<a id="working-with-opencode"></a>
-## OpenCode 复核
-
-已暂停（Andy 2026-11-25 定）：方案讨论、方案说法核对和合并前代码复核都不跑，合并只看测试和 CI。恢复时的做法在 [model-review.md](.agents/instructions/model-review.md)。
-
 <a id="engineering-casebook"></a>
 <a id="judgment"></a>
 ## 检查管不了的判断

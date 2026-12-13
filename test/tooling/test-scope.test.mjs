@@ -31,7 +31,6 @@ describe("PR 上测试范围的选择 [ADR-0268]", () => {
         "apps/agent-service/src/cache-hit-monitor.ts",
         "test/integration/example.test.ts",
         "docs/adr/0268-x.md",
-        ".agents/reviews/pr-1/usage.jsonl",
       ]),
     ).toEqual({ full: false, fullFiles: [] });
   });

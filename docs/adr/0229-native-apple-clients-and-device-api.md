@@ -184,4 +184,4 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - [SOURCE: docs/execution/specs/2026-11-11-apple-device-body-design.md]
 - [SOURCE: docs/product-vision.md]
 - 方案和调研（不在仓库里）：`/mnt/project-files/ambient-sensing/integrated-plan.md`、`transport-research.md`、`verified-apis.md`、`device-test-list.md`
-- 两个模型的方案和审核原文：`.agents/reviews/topic-ios-capabilities/`
+- 两个模型的方案和审核原文：[`.agents/reviews/topic-ios-capabilities/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-ios-capabilities)

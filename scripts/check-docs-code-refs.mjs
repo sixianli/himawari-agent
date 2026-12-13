@@ -121,12 +121,7 @@ function trackedFiles(root) {
 }
 
 function isCodeFile(file) {
-  return (
-    !file.endsWith(".md") &&
-    !file.startsWith("docs/") &&
-    !file.startsWith(".agents/") &&
-    !file.startsWith("test/qualification/evidence/")
-  );
+  return !file.endsWith(".md") && !file.startsWith("docs/") && !file.startsWith(".agents/");
 }
 
 function readText(absolute) {

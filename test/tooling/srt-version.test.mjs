@@ -146,14 +146,12 @@ describe("SRT version single source", () => {
     ).toEqual([`SRT_VERSION_STALE .agents/instructions/sandbox.md:1 SRT ${OLD}`]);
   });
 
-  it("leaves historical evidence alone", () => {
+  it("leaves historical documents alone", () => {
     expect(
       srtVersionProblems(
         fixture({
           files: {
-            "test/qualification/evidence/old.json": `{ "srt": "${OLD}" }\n`,
             "docs/adr/0001.md": `SRT ${OLD} was used\n`,
-            ".agents/reviews/pr-1/round-1/model.md": `the test wrote srt:${OLD}-other\n`,
           },
         }),
       ),
