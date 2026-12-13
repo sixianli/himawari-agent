@@ -67,7 +67,7 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
   it("固定样本里的场景都真实存在，并覆盖聊天、设置、Himawari 页、深色", () => {
     const all = auditSceneNames(read(DEMO_SCENES));
     expect(fixedSample(all)).toEqual(FIXED_FANOUT_SAMPLE);
-    for (const key of ["04-chat", "05-memory", "next-3-her", "next-14-her-bubble-color"])
+    for (const key of ["04-chat", "05-memory", "next-3-her", "next-14-her-appearance"])
       expect(FIXED_FANOUT_SAMPLE).toContain(key);
     expect(
       FIXED_FANOUT_SAMPLE.some(

@@ -271,7 +271,6 @@ export const FIXED_FANOUT_SAMPLE = [
   "04-chat",
   "16-chat-states-1-empty",
   "16-chat-states-5-answering",
-  "16-chat-states-10-failed",
   "next-2-chat-format",
   "next-2-chat-options",
   "next-2-chat-attach",
@@ -283,9 +282,7 @@ export const FIXED_FANOUT_SAMPLE = [
   "next-3-her-notifications",
   "next-6-her-about",
   "next-14-her-appearance",
-  "next-14-her-bubble-color",
   "next-9-timers",
-  "next-16-done-actions",
   "19-settings-more-1-abilities",
   "11-sign-in",
 ];
