@@ -9,12 +9,7 @@ import type {
   RunPayloadArtifactPurpose,
 } from "@himawari-agent/application";
 import type { AgentId, OwnerId, ProductAuthorityFence, RunId } from "@himawari-agent/domain";
-import {
-  createAuthorityLeaseId,
-  createDeploymentId,
-  createRunId,
-  sameClassification,
-} from "@himawari-agent/domain";
+import { createAuthorityLeaseId, createDeploymentId, createRunId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -767,7 +762,7 @@ export class SqliteRunPayloadArtifactOperations {
     return (
       artifact.contentDigest === protectedPayload.contentDigest &&
       artifact.contentType === protectedPayload.contentType &&
-      sameClassification(artifact.dataClassification, protectedPayload.dataClassification)
+      artifact.dataClassification === protectedPayload.dataClassification
     );
   }
 
@@ -837,7 +832,7 @@ export class SqliteRunPayloadArtifactOperations {
     return (
       existing.contentDigest === protectedPayload.contentDigest &&
       existing.contentType === protectedPayload.contentType &&
-      sameClassification(existing.classification, protectedPayload.dataClassification)
+      existing.classification === protectedPayload.dataClassification
     );
   }
 }

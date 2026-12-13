@@ -17,11 +17,7 @@ import type {
   SandboxJobRecord,
 } from "@himawari-agent/application";
 import { RECOVERY_SETTLE_WAIT_MS } from "@himawari-agent/application/sandbox-execution-projection";
-import {
-  createAuthorityLeaseId,
-  createDeploymentId,
-  sameClassification,
-} from "@himawari-agent/domain";
+import { createAuthorityLeaseId, createDeploymentId } from "@himawari-agent/domain";
 import {
   ContractValidationError,
   type SandboxExecutionPlan,
@@ -44,6 +40,7 @@ import {
   capabilityInvocationOutputOperationKey,
   parseRunPayloadArtifactPayload,
 } from "./sqlite-run-payload-artifact-operations.ts";
+
 import { SqliteSandboxExecutionOperations } from "./sqlite-sandbox-execution-operations.ts";
 
 type ConsumeInput = ConsumeCapabilityInvocationInput;
@@ -524,7 +521,7 @@ export class SqliteCapabilityInvocationOperations {
         });
         if (
           input.payload.contentType !== "application/octet-stream" ||
-          !sameClassification(input.payload.dataClassification, receipt.dataClassification) ||
+          input.payload.dataClassification !== receipt.dataClassification ||
           input.source.byteLength > receipt.resourceCeiling.maxOutputBytes
         )
           return this.fail(
@@ -1522,7 +1519,7 @@ export class SqliteCapabilityInvocationOperations {
   }
 
   private assertOutputObservation(input: ObserveInput, receipt: FrozenReceipt): void {
-    if (!sameClassification(input.payload.dataClassification, receipt.dataClassification)) {
+    if (input.payload.dataClassification !== receipt.dataClassification) {
       this.fail(
         "PORT_INVALID_OPERATION",
         "Capability invocation output classification does not match its receipt",

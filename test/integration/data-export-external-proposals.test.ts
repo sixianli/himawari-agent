@@ -675,6 +675,15 @@ describe("[P1-6][P5-3] proposals from other agents travel with the data export",
       DATA_EXPORT_ERROR_CODES.LINE_INVALID,
     ],
     [
+      "a text whose classification differs from its proposal",
+      (files: PortableFiles) =>
+        editLine(files, "proposal-pending", (line) => ({
+          ...line,
+          content: { ...(line["content"] as object), classification: "sensitive" },
+        })),
+      DATA_EXPORT_ERROR_CODES.LINE_INVALID,
+    ],
+    [
       "a pending proposal without text",
       (files: PortableFiles) =>
         editLine(files, "proposal-pending", (line) => ({ ...line, content: null })),

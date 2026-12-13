@@ -28,7 +28,6 @@ import type {
   OwnerId,
   ThreadId,
 } from "@himawari-agent/domain";
-import { sameClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { isKnownMemorySourceType, PERCEPTION_MEMORY_SOURCE_ID } from "./memory-source-types.ts";
 import { insertLedgerRow, validateLedgerWrite } from "./sqlite-decision-ledger-operations.ts";
@@ -790,7 +789,7 @@ export class SqliteMemoryOperations {
       if (!payload) {
         this.fail("PORT_NOT_FOUND", `Memory Payload ${input.memory.contentRef} not found`);
       }
-      if (!sameClassification(payload.classification, input.memory.dataClassification)) {
+      if (payload.classification !== input.memory.dataClassification) {
         this.fail("PORT_INVALID_OPERATION", "Memory and Payload classifications differ");
       }
       if (input.memory.sourceThreadId) {
@@ -957,7 +956,7 @@ export class SqliteMemoryOperations {
         | { readonly classification: string }
         | undefined;
       if (!quote) this.fail("PORT_NOT_FOUND", `Memory quote Payload ${note.quoteRef} not found`);
-      if (!sameClassification(quote.classification, memory.dataClassification))
+      if (quote.classification !== memory.dataClassification)
         this.fail("PORT_INVALID_OPERATION", "Memory and quote classifications differ");
     }
     const sourceThreadId =
@@ -1462,7 +1461,7 @@ export class SqliteMemoryOperations {
           .get(document.contentRef, document.ownerId, document.agentId) as
           | { readonly classification: string }
           | undefined;
-        if (!payload || !sameClassification(payload.classification, document.dataClassification))
+        if (!payload || payload.classification !== document.dataClassification)
           this.fail("PORT_NOT_FOUND", `Memory episode Payload ${document.contentRef} not found`);
         const thread = this.database
           .prepare("SELECT 1 FROM threads WHERE id = ? AND owner_id = ? AND agent_id = ?")
@@ -2124,7 +2123,7 @@ export class SqliteMemoryOperations {
           existing.productMemoryId === request.productMemoryId &&
           existing.decision === request.decision &&
           existing.existingMemoryId === request.existingMemoryId &&
-          sameClassification(existing.dataClassification, request.dataClassification) &&
+          existing.dataClassification === request.dataClassification &&
           existing.policyVersion === request.policyVersion &&
           existing.modelDescriptorRef === request.modelDescriptorRef;
         if (!same) {

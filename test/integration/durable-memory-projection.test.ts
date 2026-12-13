@@ -663,9 +663,9 @@ describe.each(["worker", "direct"] as const)(
           await expect(
             budget.reserve({ ...input, parent: { ...parent, claimedBy: "stale-worker" } }),
           ).rejects.toThrow("lease is not held");
-          await expect(
-            budget.reserve({ ...input, dataClassification: "restricted" }),
-          ).rejects.toThrow("classification mismatch");
+          await expect(budget.reserve({ ...input, dataClassification: "public" })).rejects.toThrow(
+            "classification mismatch",
+          );
           expect((await budget.reserve(input)).replayed).toBe(false);
           const second = await budget.reserve({
             ...input,

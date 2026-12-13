@@ -36,7 +36,6 @@ import {
   type SensitiveMemoryTopic,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
 import {
   APPROVAL_ALLOWANCE_DAYS_DEFAULT,
   type GatewayV2Command,
@@ -365,7 +364,7 @@ export class ProductionMemoryControl {
         PORT_ERROR_CODES.INVALID_OPERATION,
         "MEMORY_VERSION_ALREADY_CURRENT",
       );
-    if (sameClassification(payload.dataClassification, current.dataClassification))
+    if (payload.dataClassification === current.dataClassification)
       return { contentRef: event.contentRef, stance: event.stance, copied: false };
     if (
       classificationRank(payload.dataClassification) >

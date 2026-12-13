@@ -11,7 +11,6 @@ import type {
   OwnerId,
   ThreadId,
 } from "@himawari-agent/domain";
-import { sameClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -292,7 +291,7 @@ export class SqliteCheckpointOperations {
           existing.agentId !== work.agentId ||
           existing.modelDescriptorRef !== work.modelDescriptorRef ||
           existing.summaryRef !== work.summaryRef ||
-          !sameClassification(existing.summaryClassification, work.summaryClassification) ||
+          existing.summaryClassification !== work.summaryClassification ||
           !sameSources(existing.sources, work.sources)
         ) {
           this.fail("PORT_CONFLICT", "Thread distillation identity conflicts with existing work");
@@ -321,7 +320,7 @@ export class SqliteCheckpointOperations {
         if (!summaryPayload) {
           this.fail("PORT_NOT_FOUND", "Prepared Pi summary Payload is missing or outside scope");
         }
-        if (!sameClassification(summaryPayload.classification, work.summaryClassification)) {
+        if (summaryPayload.classification !== work.summaryClassification) {
           this.fail("PORT_INVALID_OPERATION", "Prepared Pi summary classification differs");
         }
       }

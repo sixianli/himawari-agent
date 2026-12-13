@@ -1473,7 +1473,7 @@ describe("SQLite capability invocation authority", () => {
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           input: outputObservation({
-            payload: { ...outputPayload(), dataClassification: "restricted" },
+            payload: { ...outputPayload(), dataClassification: "public" },
           }),
         }),
       ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
