@@ -2604,6 +2604,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           ...(result.refused ? { refused: true } : {}),
           ...(result.dispatchState ? { dispatchState: result.dispatchState } : {}),
           productRunId: request.runId,
+          ...(result.displayImageRef ? { displayImageRef: result.displayImageRef } : {}),
           resultRef: result.resultRef,
           errorCode: result.errorCode,
           externalActionId: result.externalActionId,

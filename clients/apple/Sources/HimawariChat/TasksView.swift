@@ -113,9 +113,9 @@ public struct RoundPage: View {
                 case let .steps(steps):
                     ForEach(steps) { step in
                         NavigationLink {
-                            StepPage(step: step)
+                            StepPage(step: step, picture: picture)
                         } label: {
-                            StepRow(step: step)
+                            StepRow(step: step, picture: picture)
                         }
                         .accessibilityIdentifier("tasks.step")
                     }
@@ -174,6 +174,11 @@ public struct RoundPage: View {
         loadFailed = false
         await store.showExecution(runId, in: threadId)
         loadFailed = store.executions[runId] == nil
+    }
+
+    private var picture: StepPictureLoader {
+        let store = store, threadId = threadId, runId = runId
+        return { sequence in await store.stepImage(threadId: threadId, runId: runId, sequence: sequence) }
     }
 
     private func sectionTitle(_ key: String) -> some View {

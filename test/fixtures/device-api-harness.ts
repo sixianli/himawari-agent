@@ -342,6 +342,13 @@ export async function harness(
     clock,
     authority: () => authority,
   });
+  const execution = new ThreadExecutionProjection({
+    threads,
+    trace: repository.traceStore(),
+    payloads: (owner, agent) => repository.payloadStore(createOwnerId(owner), createAgentId(agent)),
+    protector,
+    ...(options.live ? { live: options.live } : {}),
+  });
   const threadGateway = new AgentThreadGatewayService({
     access: new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions }),
     ...(() => {
@@ -357,14 +364,7 @@ export async function harness(
           authority: () => authority,
           recentAuthentication,
         }),
-        execution: new ThreadExecutionProjection({
-          threads,
-          trace: repository.traceStore(),
-          payloads: (owner, agent) =>
-            repository.payloadStore(createOwnerId(owner), createAgentId(agent)),
-          protector,
-          ...(options.live ? { live: options.live } : {}),
-        }),
+        execution,
         clock,
         ...(options.chatModels
           ? {
@@ -600,6 +600,10 @@ export async function harness(
     },
     devices: {
       home: { resolveAction: (input) => home.resolveAction(input) },
+      readExecutionImage: ({ authentication, threadId, runId, sequence }) => {
+        if (authentication.ownerId !== ownerId) throw new Error("EXECUTION_IMAGE_SCOPE_MISMATCH");
+        return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
+      },
       service: new PairedDeviceService({
         store: repository.pairedDevices(),
         sessions,

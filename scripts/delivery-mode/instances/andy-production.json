@@ -50,7 +50,8 @@
       "browser": {
         "maxOutputBytes": 8388608,
         "maxTextChars": 20000,
-        "responseReserveMs": 5000
+        "responseReserveMs": 5000,
+        "stepImageQuality": 50
       }
     },
     "appConnections": [

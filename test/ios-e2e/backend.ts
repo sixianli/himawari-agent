@@ -40,6 +40,9 @@ import {
   ANSWER_OPENING,
   APPROVAL_REQUEST,
   APPROVAL_TOOL,
+  BROWSE_ACTIVITY,
+  BROWSE_REQUEST,
+  BROWSE_TOOL,
   e2eAnswer,
   FILE_BODY,
   FILE_REQUEST,
@@ -263,6 +266,11 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
     return {
       name: APPROVAL_TOOL,
       input: { subject: owner, activity: "发邮件", activityIcon: "mail" },
+    };
+  if (owner.startsWith(BROWSE_REQUEST))
+    return {
+      name: BROWSE_TOOL,
+      input: { query: owner, activity: BROWSE_ACTIVITY, activityIcon: "world" },
     };
   if (owner.startsWith(FILE_REQUEST))
     return {
@@ -643,6 +651,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           notSent: NOT_SENT,
           fileRequest: FILE_REQUEST,
           fileBody: FILE_BODY,
+          browseRequest: BROWSE_REQUEST,
+          browseActivity: BROWSE_ACTIVITY,
         });
       if (route.startsWith("POST /seed?count=")) {
         const count = Number(route.split("=")[1]);

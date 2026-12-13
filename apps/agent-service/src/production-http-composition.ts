@@ -1196,6 +1196,29 @@ export async function createProductionHttpComposition(
   });
   const environment = options.executionEnvironment;
   const backgroundWork = options.inbox?.mainThread?.subthreads;
+  const execution = new ThreadExecutionProjection({
+    threads,
+    checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
+    memories: repository.productMemoryState(),
+    trace: repository.traceStore(),
+    payloads: () => repository.payloadStore(ownerId, agentId),
+    protector: payloadProtector,
+    ...(options.live ? { live: options.live } : {}),
+    resources: {
+      readInventory: async (scope) => {
+        if (scope.ownerId !== ownerId || scope.agentId !== agentId)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_EXECUTION_RESOURCE_SCOPE_MISMATCH",
+          );
+        return repository
+          .sandboxExecutionPreparations(ownerId, agentId)
+          .readRunInventory({ runId: scope.runId });
+      },
+      now: clock,
+      digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
+    },
+  });
   const threadAdapter = new ProductThreadGatewayAdapter({
     ...(backgroundWork
       ? {
@@ -1244,29 +1267,7 @@ export async function createProductionHttpComposition(
         }
       : {}),
     ...(options.live ? { live: options.live } : {}),
-    execution: new ThreadExecutionProjection({
-      threads,
-      checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
-      memories: repository.productMemoryState(),
-      trace: repository.traceStore(),
-      payloads: () => repository.payloadStore(ownerId, agentId),
-      protector: payloadProtector,
-      ...(options.live ? { live: options.live } : {}),
-      resources: {
-        readInventory: async (scope) => {
-          if (scope.ownerId !== ownerId || scope.agentId !== agentId)
-            throw new ApplicationPortError(
-              PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-              "THREAD_EXECUTION_RESOURCE_SCOPE_MISMATCH",
-            );
-          return repository
-            .sandboxExecutionPreparations(ownerId, agentId)
-            .readRunInventory({ runId: scope.runId });
-        },
-        now: clock,
-        digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
-      },
-    }),
+    execution,
     ...(environment
       ? {
           executionEnvironment: {
@@ -2074,6 +2075,14 @@ export async function createProductionHttpComposition(
         return apple ? apple.topics.map((topic) => `${apple.teamId}.${topic}`) : [];
       },
       exportArchive: deviceExportArchive({ ownerId, jobs: dataExportJobs }),
+      readExecutionImage: async ({ authentication, threadId, runId, sequence }) => {
+        if (authentication.ownerId !== ownerId)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_EXECUTION_IMAGE_SCOPE_MISMATCH",
+          );
+        return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
+      },
       perception,
       ...(options.deviceNotifications
         ? {

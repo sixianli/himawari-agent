@@ -197,6 +197,49 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("menu of an answer that used no tool", app: app)
     }
 
+    func testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture() async throws {
+        let browse = "\(answers.browseRequest) \(UUID().uuidString.prefix(6))"
+        send(browse)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: browse) }, "no finished answer for \"\(browse)\"")
+        let tool = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
+        send(tool)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: tool) }, "no finished answer for \"\(tool)\"")
+        app.buttons[AppStrings.text("chat.herPage")].firstMatch.tap()
+        let list = app.himawariPageList
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
+        let tasks = list.buttons[AppStrings.text("tasks.title")].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the Himawari page has no tasks row")
+        tasks.tap()
+        let round = { (words: String) in self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        let step = app.buttons.matching(identifier: "tasks.step").firstMatch
+        let picture = app.buttons.matching(identifier: "tasks.step.picture").firstMatch
+
+        XCTAssertTrue(round(browse).waitForExistence(timeout: 10), "the tasks list has no row for \"\(browse)\"")
+        round(browse).tap()
+        XCTAssertTrue(app.texts(containing: answers.browseActivity).firstMatch.waitForExistence(timeout: 10), "the round that browsed does not show its step")
+        XCTAssertTrue(step.waitForExistence(timeout: 10), "the browser step cannot be opened")
+        step.tap()
+        XCTAssertTrue(picture.waitForExistence(timeout: 10), "the opened browser step does not show the page Himawari saw")
+        attachScreenshot("a browser step with its picture", app: app)
+        picture.tap()
+        let done = app.buttons[AppStrings.text("common.ok")].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "tapping the picture did not open it large")
+        attachScreenshot("the picture opened large", app: app)
+        done.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(step.waitForExistence(timeout: 10), "going back from a step did not return to the round")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssertTrue(round(tool).waitForExistence(timeout: 10), "going back did not return to the tasks list")
+        round(tool).tap()
+        XCTAssertTrue(step.waitForExistence(timeout: 10), "the step of the round that used a tool cannot be opened")
+        step.tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.output")).firstMatch.waitForExistence(timeout: 10), "the opened step does not show what came back")
+        XCTAssertFalse(picture.exists, "a step that took no picture shows one")
+        XCTAssertFalse(app.texts(containing: AppStrings.text("tasks.step.picture")).firstMatch.exists, "a step that took no picture has a picture section")
+        attachScreenshot("a step without a picture", app: app)
+    }
+
     func testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps() async throws {
         let tool = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
         send(tool)

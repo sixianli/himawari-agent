@@ -1415,11 +1415,16 @@ function parseUserComputers(value: unknown): NonNullable<RunPolicyConfiguration[
 function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["browser"]> {
   const field = "configuration.runPolicy.browser";
   const input = record(value, field);
-  rejectUnknown(input, ["maxOutputBytes", "maxTextChars", "responseReserveMs"], field);
+  rejectUnknown(
+    input,
+    ["maxOutputBytes", "maxTextChars", "responseReserveMs", "stepImageQuality"],
+    field,
+  );
   return Object.freeze({
     maxOutputBytes: integer(input["maxOutputBytes"], `${field}.maxOutputBytes`, 1024, 67_108_864),
     maxTextChars: integer(input["maxTextChars"], `${field}.maxTextChars`, 100, 1_000_000),
     responseReserveMs: integer(input["responseReserveMs"], `${field}.responseReserveMs`, 0, 60_000),
+    stepImageQuality: integer(input["stepImageQuality"], `${field}.stepImageQuality`, 1, 100),
   });
 }
 

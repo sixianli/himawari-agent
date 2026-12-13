@@ -137,6 +137,26 @@ describe("browser tool in the owner's own computer", () => {
     CALL_MS * 2,
   );
 
+  it(
+    "keeps a picture of the page after each step for the steps page without giving it to the model",
+    async () => {
+      const step = await use(call("call:step-picture", { action: "read" }));
+      expect(step.images).toBeUndefined();
+      expect(step.displayImages?.[0]?.mimeType).toBe("image/jpeg");
+      expect(
+        Buffer.from(step.displayImages?.[0]?.data ?? "", "base64")
+          .subarray(0, 3)
+          .toString("hex"),
+      ).toBe("ffd8ff");
+      expect(JSON.stringify(step.value)).not.toContain(step.displayImages?.[0]?.data ?? "");
+      const sent = JSON.parse(new TextDecoder().decode(computer.calls.at(-1)?.stdin)) as {
+        stepImageQuality?: number;
+      };
+      expect(sent.stepImageQuality).toBe(50);
+    },
+    CALL_MS,
+  );
+
   it("rejects arguments that do not belong to the action without touching the computer", async () => {
     const before = computer.calls.length;
     for (const args of [

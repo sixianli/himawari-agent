@@ -13,6 +13,12 @@ export const RUN_PAYLOAD_ARTIFACT_PURPOSES = [
 
 export type RunPayloadArtifactPurpose = (typeof RUN_PAYLOAD_ARTIFACT_PURPOSES)[number];
 
+export const TOOL_DISPLAY_IMAGE_MEDIA_TYPES = ["image/jpeg", "image/png"] as const;
+
+export function toolDisplayImageKey(runId: string, toolCallId: string): string {
+  return `runtime-tool-display-image:${JSON.stringify([runId, toolCallId])}`;
+}
+
 export interface RunPayloadArtifactAuthority {
   readonly product: ProductAuthorityFence;
   readonly lease: AuthorityFence;
