@@ -5,8 +5,8 @@ execution_risk: critical
 supersedes: ""
 superseded_by: ""
 covers: "scripts/operations/backup/**, scripts/delivery-mode/ci-deploy.sh, apps/admin-cli/src/index.ts, packages/persistence-sqlite/src/sqlite-recovery-point.ts"
-verified_at: "550778a3778e610b16165fe405e9b623cccd938e"
-date: "2026-12-12"
+verified_at: "e6dfb84a50fb820e09698a2692725646bfdc30c7"
+date: "2026-12-13"
 ---
 
 # 生产数据机外备份与恢复 Runbook
@@ -44,7 +44,7 @@ date: "2026-12-12"
 | `himawari-backup-maintain.timer` | 每天 04:40 左右 | 按保留规则删旧快照并 `restic prune` 清掉没人用的数据块 |
 | `himawari-backup-drill.timer` | 每周日 04:30 左右 | 新备份一份并上传，再从对象存储下载回来，对下载的库跑 `PRAGMA integrity_check`（完整检查）、逐表核对行数和备份时记下的一致，确认密钥目录和配置都在，最后抽查 10% 的仓库数据 |
 | `himawari-backup-check.timer` | 每 3 小时 | 超过 `pins.json` 的 `checkMaxAgeHours`（3 小时）没有一次成功的定时、上线前或手动备份，就推送到 Andy 的 iPhone |
-| 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 备份一份 `pre-deploy` 快照；失败就不上线。碰到定时备份正拿着备份锁时，用 `--wait-seconds 2700` 排队等它跑完（打印 `BACKUP_WAITING`），等满 45 分钟仍被占才失败。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本在备份之前限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf`：`vm.dirty_background_bytes` 4 MB 起开始后台写，`vm.dirty_bytes` 最多积压 16 MB），大写入边写边落盘；按约 94 MB/s 的磁盘，线上库一次落盘最多排在约 16 MB 后面，约 0.2 秒 |
+| 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 备份一份 `pre-deploy` 快照；失败就不上线。备份之前先停掉 `himawari-backup.timer` 和 `himawari-backup-drill.timer`（打印 `CI_DEPLOY_BACKUP_TIMERS_PAUSED`，停不掉就以 `BACKUP_TIMERS_NOT_PAUSED` 拒绝上线），上线脚本退出时不论成功、失败还是退回都再打开它们：定时备份要是在上线迁移库时拿着库，迁移后的检查和退回都会失败（事故 I-261213-2367）。碰到定时备份正拿着备份锁时，用 `--wait-seconds 2700` 排队等它跑完（打印 `BACKUP_WAITING`），等满 45 分钟仍被占才失败。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本在备份之前限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf`：`vm.dirty_background_bytes` 4 MB 起开始后台写，`vm.dirty_bytes` 最多积压 16 MB），大写入边写边落盘；按约 94 MB/s 的磁盘，线上库一次落盘最多排在约 16 MB 后面，约 0.2 秒 |
 
 保留规则（`scripts/operations/backup/pins.json` 的 `retention`）：每小时一份留 24 份、每天一份留 7 天、每周一份留 4 周（每小时快照和 2026-12 之前的每日快照合在一起算）；上线前、手动各留最近 5 份，演练 2 份。
 
@@ -105,7 +105,7 @@ python3 -I /usr/local/sbin/himawari-backup drill
 <a id="update"></a>
 ### 更新
 
-每次上线时 `ci-deploy.sh` 先运行新提交里的 `install-backup.sh refresh`，再做上线前备份。`refresh` 做这几件事：
+每次上线时 `ci-deploy.sh` 先运行新提交里的 `install-backup.sh refresh`，再停掉每小时备份和每周演练两个定时器、做上线前备份，上线结束后再打开定时器。`refresh` 做这几件事：
 - 没有 `pins.json` 指定版本的 `/usr/local/bin/sqlite3_rsync` 时，下载 SQLite 官方源码包、核对 SHA-256 摘要后在本机编译（第一次约 30 秒；没有 C 编译器时先 `apt-get install gcc libc6-dev`）。
 - 把 `himawari-backup.py` 装到 `/usr/local/sbin/himawari-backup`。
 - 把 `pins.json` 的保留规则写进 `/etc/himawari-backup/settings.json`，其余设置、密码和密钥不动。
@@ -181,6 +181,7 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 | `BACKUP_REPLICA_NOT_SETTLED` | 同上，看有没有非空的 `product.sqlite-wal` | `sqlite3_rsync` 中途被打断留下了日志；同上挪开副本目录 |
 | 推送失败日志 `BACKUP_ALERT_FAILED BACKUP_CLI_MISSING` | `grep -o '/opt/himawari/releases/[^ ]*' /etc/systemd/system/himawari-prod.service` | 服务单元里没有在用版本，推送发不出；备份本身不受影响 |
 | 上线报 `BACKUP_REFRESH_FAILED`，日志有 `SQLITE_DOWNLOAD_FAILED` / `SQLITE_DIGEST_MISMATCH` / `SQLITE_RSYNC_BUILD_FAILED` | `curl -sI <pins.json 里的 url>` | 下载不到或摘要对不上时不要改摘要绕过；核对 sqlite.org 公布的版本后改 `pins.json` 再上线 |
+| 上线报 `CI_DEPLOY_REFUSED BACKUP_TIMERS_NOT_PAUSED` | `systemctl status himawari-backup.timer himawari-backup-drill.timer` | 定时器停不下来，上线没有开始；查 systemd 报错，修好后重新上线 |
 | `BACKUP_ALREADY_RUNNING` | `systemctl status himawari-backup.service` | 等前一次跑完；上线前备份已经自己等过 45 分钟，仍出现说明前一次卡住了，查它的日志 |
 | 上线报 `CI_DEPLOY_REFUSED BACKUP_FAILED` | 同上几条 | 先修好备份再上线；不要跳过 |
 | `RECOVERY_POINT_TARGET_NOT_STOPPED` | `systemctl is-active himawari-prod.service` | 先停服务再恢复；不要删状态目录里的锁 |

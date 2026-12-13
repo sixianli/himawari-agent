@@ -6,8 +6,9 @@ import type {
 } from "../ports/authorization.js";
 import { ApplicationPortError, PORT_ERROR_CODES, type PortErrorCode } from "../ports/common.js";
 import type { ClockPort } from "../ports/system.js";
-import { grantCoversIntent } from "./permission-service.js";
 import { actionIntentFingerprintMatches } from "./action-intent-snapshot.js";
+import { sameClassification } from "./model-visibility.js";
+import { grantCoversIntent } from "./permission-service.js";
 
 export type GovernedApprovalResponse =
   | { readonly decision: "denied" }
@@ -123,7 +124,7 @@ export class ApprovalService {
       scope.resourceIdentities.some((ref) => !intent.resourceRefs.includes(ref)) ||
       scope.recipients.some((recipient) => !intent.recipients.includes(recipient)) ||
       scope.maxCostMicrosPerUse > intent.estimatedCostMicros ||
-      scope.maxDataClassification !== intent.dataClassification ||
+      !sameClassification(scope.maxDataClassification, intent.dataClassification) ||
       scope.disclosure !== intent.disclosure ||
       scope.sideEffects.some((effect) => effect !== intent.sideEffect) ||
       scope.maxFrequency.count > intent.frequency.count ||

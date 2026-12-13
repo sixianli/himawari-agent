@@ -9,6 +9,7 @@ import type {
   SandboxExecutionRecord,
 } from "@himawari-agent/application";
 import { payloadPlaintextBytes } from "@himawari-agent/application";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import type {
   SandboxExecutionFacts,
   SandboxTaskTermination,
@@ -72,7 +73,7 @@ export function createProductionSandboxStreamResultRecovery(options: {
       const saved = await options.payloads.get(original.output.payloadRef);
       if (
         !saved ||
-        saved.dataClassification !== original.receipt.dataClassification ||
+        !sameClassification(saved.dataClassification, original.receipt.dataClassification) ||
         saved.contentType !== "application/octet-stream" ||
         saved.contentDigest !== `sha256:${recovered.source.digest}` ||
         payloadPlaintextBytes(saved) > plan.resourceCeiling.maxOutputBytes + 131072

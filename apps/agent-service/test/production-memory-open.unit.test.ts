@@ -155,7 +155,7 @@ it("withholds an earlier version or quote the model may not see and labels the r
     expect.objectContaining({ text: "旧的说法", quote: "旧的说法" }),
   ]);
   expect(JSON.stringify(opened.output)).not.toContain("restricted");
-  expect(opened.contentClassification).toBe("sensitive");
+  expect(opened.contentClassification).toBe("private");
 });
 
 it("REVERSE: versions stored at the memory's own classification are all shown and keep its classification", async () => {
@@ -189,5 +189,5 @@ it("labels each page only with what that page shows, so a sensitive version on a
     expect.objectContaining({ text: "旧的说法" }),
     expect.objectContaining({ text: "旧的说法" }),
   ]);
-  expect(second.contentClassification).toBe("sensitive");
+  expect(second.contentClassification).toBe("private");
 });

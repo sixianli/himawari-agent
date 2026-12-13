@@ -400,7 +400,7 @@ describe("memory page, reminders and rules", () => {
     const protect = async (
       ref: string,
       text: string,
-      dataClassification: "private" | "sensitive" = "private",
+      dataClassification: "private" | "sensitive" | "restricted" = "private",
       agentId: string = AGENT_ID,
     ) =>
       (agentId === AGENT_ID ? payloads : repository.payloadStore(OWNER_ID, agentId as never)).put(
@@ -919,12 +919,12 @@ describe("memory page, reminders and rules", () => {
     expect((await gatewayOverview(context.control)).memories[0]?.text).toBe("主人住在浙江");
   });
 
-  it("[P3-7] refuses to copy a more sensitive earlier wording into a less sensitive memory", async () => {
+  it("[P3-7] refuses to copy an earlier wording that holds a password or key into a memory", async () => {
     const context = await setup("我住在杭州");
     await context.remember("主人住在杭州", { quote: "我住在杭州" });
     const [memory] = (await gatewayOverview(context.control)).memories;
     if (!memory) throw new Error("memory");
-    await context.protect("payload-secret", "主人在杭州看心理医生", "sensitive");
+    await context.protect("payload-secret", "主人在杭州看心理医生", "restricted");
     context.sql((database) => {
       database
         .prepare(

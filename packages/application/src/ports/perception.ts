@@ -111,12 +111,11 @@ function recordType(
   sense: PerceptionSense,
   textMode: PerceptionRecordTypeDefinition["text"],
   evidence: PerceptionFieldRules,
-  overrides: Partial<Pick<PerceptionRecordTypeDefinition, "dataClassification">> = {},
 ): PerceptionRecordTypeDefinition {
   const surroundings = sense === "surroundings";
   return Object.freeze({
     sense,
-    dataClassification: overrides.dataClassification ?? "private",
+    dataClassification: "private",
     retention: surroundings ? "surroundings" : "until_deleted",
     lowValue: surroundings,
     text: textMode,
@@ -145,31 +144,21 @@ export const PERCEPTION_RECORD_TYPES = Object.freeze({
     latitude: optionalLatitude,
     longitude: optionalLongitude,
   }),
-  "health.day": recordType(
-    "body",
-    "none",
-    {
-      asleepMinutes: { kind: "integer", minimum: 0, maximum: 1440, optional: true },
-      bedAtMs: optionalMilliseconds,
-      wakeAtMs: optionalMilliseconds,
-      steps: { kind: "integer", minimum: 0, maximum: 1_000_000, optional: true },
-      restingHeartRate: { kind: "integer", minimum: 1, maximum: 300, optional: true },
-    },
-    { dataClassification: "sensitive" },
-  ),
-  "health.sample": recordType(
-    "body",
-    "none",
-    {
-      subtype: oneOf("workout"),
-      value: { kind: "number", minimum: 0, maximum: 1_000_000_000 },
-      unit: text(16),
-      startMs: optionalMilliseconds,
-      endMs: optionalMilliseconds,
-      workoutType: optionalText(64),
-    },
-    { dataClassification: "sensitive" },
-  ),
+  "health.day": recordType("body", "none", {
+    asleepMinutes: { kind: "integer", minimum: 0, maximum: 1440, optional: true },
+    bedAtMs: optionalMilliseconds,
+    wakeAtMs: optionalMilliseconds,
+    steps: { kind: "integer", minimum: 0, maximum: 1_000_000, optional: true },
+    restingHeartRate: { kind: "integer", minimum: 1, maximum: 300, optional: true },
+  }),
+  "health.sample": recordType("body", "none", {
+    subtype: oneOf("workout"),
+    value: { kind: "number", minimum: 0, maximum: 1_000_000_000 },
+    unit: text(16),
+    startMs: optionalMilliseconds,
+    endMs: optionalMilliseconds,
+    workoutType: optionalText(64),
+  }),
   "photo.asset": recordType("vision", "optional", {
     assetId: text(128),
     latitude: optionalLatitude,
@@ -190,16 +179,11 @@ export const PERCEPTION_RECORD_TYPES = Object.freeze({
     url: text(URL_MAXIMUM),
     title: optionalSearchText(256),
   }),
-  "message.text": recordType(
-    "reading",
-    "required",
-    {
-      service: oneOf("sms", "imessage"),
-      sender: optionalText(128),
-      direction: optionalOneOf("incoming", "outgoing"),
-    },
-    { dataClassification: "sensitive" },
-  ),
+  "message.text": recordType("reading", "required", {
+    service: oneOf("sms", "imessage"),
+    sender: optionalText(128),
+    direction: optionalOneOf("incoming", "outgoing"),
+  }),
   "clipboard.item": recordType("reading", "required", { sourceApp: optionalText(128) }),
   "context.now_playing": recordType("surroundings", "none", {
     title: searchText(256),

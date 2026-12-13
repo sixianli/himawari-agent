@@ -7,6 +7,7 @@ import {
   type ThreadRepositoryPort,
   type ThreadUpdateInput,
 } from "@himawari-agent/application";
+import { sameClassification } from "@himawari-agent/application/runtime-port";
 import { THREAD_TITLE, TRUSTED_PROMPT_TEXTS } from "@himawari-agent/prompt-catalog";
 import {
   type EgressPlaceholderKind,
@@ -90,7 +91,7 @@ export class ProductionThreadTitles {
     if (
       !source ||
       source.contentType !== "text/plain" ||
-      source.dataClassification !== first.dataClassification
+      !sameClassification(source.dataClassification, first.dataClassification)
     )
       return;
     const text = new TextDecoder("utf-8", { fatal: true }).decode(

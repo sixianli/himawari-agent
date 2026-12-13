@@ -12,6 +12,7 @@ import type {
 } from "@himawari-agent/application";
 import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
 import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
+import { sameClassification } from "@himawari-agent/domain";
 import { type FailureScheduler, NO_FAILURES } from "../deterministic.js";
 import { frozenCopy } from "./helpers.js";
 
@@ -74,7 +75,7 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
       if (
         prior.contentDigest !== input.payload.contentDigest ||
         prior.contentType !== input.payload.contentType ||
-        prior.dataClassification !== input.payload.dataClassification
+        !sameClassification(prior.dataClassification, input.payload.dataClassification)
       ) {
         throw new ApplicationPortError(
           PORT_ERROR_CODES.CONFLICT,
@@ -226,7 +227,7 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
     return (
       existing.contentDigest === input.payload.contentDigest &&
       existing.contentType === input.payload.contentType &&
-      existing.dataClassification === input.payload.dataClassification
+      sameClassification(existing.dataClassification, input.payload.dataClassification)
     );
   }
 }

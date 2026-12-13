@@ -12,6 +12,13 @@
       "incident": "I-261212-drea",
       "stoppedAt": "S6_COMPUTER_CHECK",
       "evidence": "invalid mount"
+    },
+    {
+      "commit": "2df0e781f",
+      "incident": "I-261213-2367",
+      "stoppedAt": "any",
+      "evidence": "REHEARSAL_BACKUP_DURING_DEPLOY",
+      "backupStorm": true
     }
   ],
   "notReplayed": [

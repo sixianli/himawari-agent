@@ -15,6 +15,9 @@ import urllib.request
 
 AUTHORITY_COLUMNS = (('id', 'id'), ('ownerId', 'owner_id'), ('agentId', 'agent_id'), ('revision', 'revision'), ('status', 'status'), ('authorityEpoch', 'authority_epoch'), ('fencingToken', 'fencing_token'), ('transferId', 'transfer_id'))
 SYSTEM_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
+BACKUP_TIMERS = ('himawari-backup.timer', 'himawari-backup-drill.timer')
+BACKUP_SERVICES = ('himawari-backup.service', 'himawari-backup-drill.service')
+BACKUP_WAIT_SECONDS = 2700
 
 
 def fail(code):
@@ -48,6 +51,27 @@ def stop_service(unit, timeout=300):
     if service(unit).get('ActiveState') == 'failed':
         subprocess.run(['/usr/bin/systemctl', 'reset-failed', unit], check=True, timeout=30, env=SYSTEM_ENV)
     return service(unit)
+
+
+def pause_backups(plan, wait_seconds=BACKUP_WAIT_SECONDS, now=time.monotonic, sleep=time.sleep):
+    paused = [timer for timer in BACKUP_TIMERS if service(timer).get('ActiveState') == 'active']
+    if paused:
+        subprocess.run(['/usr/bin/systemctl', 'stop', *paused], check=True, timeout=60, env=SYSTEM_ENV)
+    deadline = now() + wait_seconds
+    while any(service(unit).get('ActiveState') in ('activating', 'active', 'deactivating', 'reloading') for unit in BACKUP_SERVICES):
+        if now() > deadline:
+            if paused:
+                subprocess.run(['/usr/bin/systemctl', 'start', *paused], check=False, timeout=60, env=SYSTEM_ENV)
+            fail('ROLLBACK_BACKUP_STILL_RUNNING')
+        sleep(5)
+    return {'pausedBackupTimers': paused}
+
+
+def resume_backups(plan):
+    timers = [timer for timer in plan.get('pausedBackupTimers', []) if timer in BACKUP_TIMERS]
+    if timers:
+        subprocess.run(['/usr/bin/systemctl', 'start', *timers], check=True, timeout=60, env=SYSTEM_ENV)
+    return {'resumedBackupTimers': timers}
 
 
 def write_exclusive(path, data, uid, gid, mode):
@@ -248,12 +272,13 @@ def fallback(plan, start_release=None):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ('prepare', 'start', 'fallback'):
+    modes = {'pause-backups': pause_backups, 'prepare': prepare, 'start': start, 'fallback': fallback, 'resume-backups': resume_backups}
+    if len(sys.argv) != 3 or sys.argv[1] not in modes:
         fail('ROLLBACK_USAGE')
     plan = json.loads(base64.b64decode(sys.argv[2]))
     if os.getuid() != 0 or socket.gethostname() != plan['hostname']:
         fail('ROLLBACK_PRODUCTION_ROOT_REQUIRED')
-    result = {'prepare': prepare, 'start': start, 'fallback': fallback}[sys.argv[1]](plan)
+    result = modes[sys.argv[1]](plan)
     print('ROLLBACK_REMOTE_RESULT ' + json.dumps({'mode': sys.argv[1], 'passed': True, **result}))
     return 0
 
