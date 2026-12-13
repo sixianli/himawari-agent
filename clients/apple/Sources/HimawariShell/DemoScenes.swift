@@ -228,7 +228,7 @@ struct DemoSceneView: View {
         case .chatFruits:
             chat(DemoChatFixtures.fruitList())
         case .chatLongAnswer:
-            chat(DemoChatFixtures.longAnswer())
+            chat(DemoChatFixtures.longTrip())
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
