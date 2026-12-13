@@ -24,13 +24,12 @@ import type {
 } from "../runtime-port.js";
 import { ATTACHMENT_TAG, expandAttachmentTags, IMAGE_CONTENT_TYPE } from "./attachment-tags.js";
 import {
+  classificationRank,
   highestClassification,
   modelVisibleCeiling,
   sameClassification,
 } from "./model-visibility.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
-
-const CLASSIFICATION_RANK = Object.freeze({ public: 0, private: 1, sensitive: 2, restricted: 3 });
 
 const REPLY_TAG = /^<reply to="([A-Za-z0-9_.:-]+)"\/>\n?/;
 const REPLY_TAGS = /<reply to="[^"<>\n]*"\/>\n?/g;
@@ -460,8 +459,8 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         );
       }
       if (
-        CLASSIFICATION_RANK[payload.dataClassification] >
-        CLASSIFICATION_RANK[input.dataClassification]
+        classificationRank(payload.dataClassification) >
+        classificationRank(input.dataClassification)
       ) {
         throw new ApplicationPortError(
           PORT_ERROR_CODES.INVALID_OPERATION,
@@ -584,7 +583,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         payloadRef: ref,
       });
     }
-    if (CLASSIFICATION_RANK[payload.dataClassification] > CLASSIFICATION_RANK[ceiling]) {
+    if (classificationRank(payload.dataClassification) > classificationRank(ceiling)) {
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
         ceiling === input.dataClassification

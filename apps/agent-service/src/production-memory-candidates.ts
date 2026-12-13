@@ -20,6 +20,7 @@ import {
   type SensitiveMemoryApprovalRequest,
   type SensitiveMemoryApprovalStatePort,
   type SensitiveMemoryCandidatePort,
+  classificationRank,
 } from "@himawari-agent/application";
 import { localDayStart } from "@himawari-agent/memory-engine";
 import { MEMORY_CONFIRMATION_JUDGE } from "@himawari-agent/prompt-catalog";
@@ -46,12 +47,6 @@ const MAXIMUM_SUPPORT_CACHE = 500;
 const SUPPORT_JUDGE_VERSION = createHash("sha256")
   .update(MEMORY_CONFIRMATION_JUDGE.text)
   .digest("hex");
-const CLASSIFICATION_RANK: Record<DataClassification, number> = {
-  public: 0,
-  private: 1,
-  sensitive: 2,
-  restricted: 3,
-};
 const CATEGORIES = new Set<string>(MEMORY_CATEGORIES);
 const MINIMUM_QUOTE_CHARACTERS = 8;
 const MAXIMUM_QUOTE_CHARACTERS = 300;
@@ -310,7 +305,7 @@ export function parseMemoryCandidates(input: {
       containsCredential(text) ||
       containsCredential(quote)
         ? "restricted"
-        : CLASSIFICATION_RANK[input.sourceClassification] > CLASSIFICATION_RANK.private
+        : classificationRank(input.sourceClassification) > classificationRank("private")
           ? input.sourceClassification
           : "private";
     const evidenceVerified =

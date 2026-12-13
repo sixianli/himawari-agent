@@ -3,7 +3,6 @@ import type {
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
   ClockPort,
-  DataClassification,
   IdGeneratorPort,
   PayloadProtectionRequest,
   PayloadProtectorPort,
@@ -20,7 +19,7 @@ import type {
   SandboxExecutionVerification,
   SandboxJobJournalPort,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
+import { classificationRank, sameClassification } from "@himawari-agent/application/runtime-port";
 import type {
   SandboxOutputChunk,
   SandboxResourceOutputPage,
@@ -65,13 +64,6 @@ export const PRODUCTION_PAYLOAD_HANDLER_ERROR_CODES = Object.freeze({
   PAYLOAD_READ_FAILED: "PAYLOAD_HANDLER_PAYLOAD_READ_FAILED",
   PROTECTION_FAILED: "PAYLOAD_HANDLER_PROTECTION_FAILED",
 } as const);
-
-const CLASSIFICATION_RANK: Readonly<Record<DataClassification, number>> = Object.freeze({
-  public: 0,
-  private: 1,
-  sensitive: 2,
-  restricted: 3,
-});
 
 type ProductionPayloadHandlerErrorCode =
   (typeof PRODUCTION_PAYLOAD_HANDLER_ERROR_CODES)[keyof typeof PRODUCTION_PAYLOAD_HANDLER_ERROR_CODES];
@@ -783,8 +775,8 @@ export class ProductionPayloadBrokerHandler implements PayloadBrokerTrustedHandl
       );
     }
     if (
-      CLASSIFICATION_RANK[payload.dataClassification] >
-      CLASSIFICATION_RANK[receipt.dataClassification]
+      classificationRank(payload.dataClassification) >
+      classificationRank(receipt.dataClassification)
     ) {
       throw new ProductionPayloadBrokerHandlerError(
         PRODUCTION_PAYLOAD_HANDLER_ERROR_CODES.PAYLOAD_CLASSIFICATION_MISMATCH,

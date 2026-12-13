@@ -17,8 +17,7 @@ import {
   type ThreadDistillationWork,
   type ThreadSummaryRecord,
 } from "../ports/index.js";
-
-const CLASSIFICATION_RANK = Object.freeze({ public: 0, private: 1, sensitive: 2, restricted: 3 });
+import { classificationRank } from "./model-visibility.js";
 
 export interface ThreadCheckpointServiceOptions {
   readonly state: ThreadDistillationStatePort;
@@ -207,7 +206,7 @@ export class ThreadCheckpointService {
         work.sources.map(({ ref, dataClassification }) => [ref, dataClassification]),
       );
       const summaryClassificationFloor = Math.max(
-        ...work.sources.map(({ dataClassification }) => CLASSIFICATION_RANK[dataClassification]),
+        ...work.sources.map(({ dataClassification }) => classificationRank(dataClassification)),
       );
       const summaryText = preparedSummary?.text ?? result.summaryText;
       const summaryClassification =
@@ -216,7 +215,7 @@ export class ThreadCheckpointService {
         summaryText === null ||
         summaryClassification === null ||
         summaryText.trim().length === 0 ||
-        CLASSIFICATION_RANK[summaryClassification] < summaryClassificationFloor ||
+        classificationRank(summaryClassification) < summaryClassificationFloor ||
         (preparedSummary !== null &&
           (result.summaryText !== null || result.summaryClassification !== null)) ||
         result.candidates.some(
@@ -224,10 +223,10 @@ export class ThreadCheckpointService {
             candidate.text.trim().length === 0 ||
             candidate.sourceRefs.length === 0 ||
             candidate.sourceRefs.some((ref) => !sourceClassificationByRef.has(ref)) ||
-            CLASSIFICATION_RANK[candidate.dataClassification] <
+            classificationRank(candidate.dataClassification) <
               Math.max(
-                ...candidate.sourceRefs.map(
-                  (ref) => CLASSIFICATION_RANK[sourceClassificationByRef.get(ref) ?? "restricted"],
+                ...candidate.sourceRefs.map((ref) =>
+                  classificationRank(sourceClassificationByRef.get(ref) ?? "restricted"),
                 ),
               ),
         )

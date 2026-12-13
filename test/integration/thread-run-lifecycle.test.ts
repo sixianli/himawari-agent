@@ -77,6 +77,7 @@ import { ProductionOwnerSteering } from "../../apps/agent-service/src/production
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
+import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.js";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -5692,6 +5693,55 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       expect(notes).toHaveLength(2);
       expect(notes[1]?.modelContent).toContain("要能刷卡");
       expect(await status(third.message.runId)).toBe("completed");
+    });
+
+    it("lists a file sent while her answer is running among the uploaded files", async () => {
+      const { send, setup } = await foldFixture();
+      const first = await send("a", "帮我看看这份行程");
+      const later = await send(
+        "b",
+        '还有这个\n\n<file name="北海道.md" ref="fold-file" bytes="12" kind="text"/>',
+      );
+      const firstRun = first.message.runId as RunId;
+      const steering = await steeringFor(setup, firstRun, "running");
+      const stop = steering.subscribe(firstRun, () => true);
+      await steering.poll();
+      stop();
+      const protector = new EnvelopePayloadProtector({
+        keys: new InMemoryDevelopmentSecretSource({
+          "fold-key@v1": new Uint8Array(32).fill(23),
+        }),
+        activeKey: { keyRef: "fold-key", kekVersion: "v1", dekVersion: "v1" },
+      });
+      const store = setup.repository.threadArtifacts();
+      let next = 0;
+      const uploads = new ProductionUploadedFiles({
+        threads: setup.repository.threadRepository(),
+        payloads: setup.repository.payloadStore(ownerId, agentId),
+        protector,
+        store,
+        ids: { next: (scope: string) => `${scope}-fold-${++next}` },
+        now: () => clock.now(),
+      });
+      await uploads.start({
+        ownerId,
+        agentId,
+        threadId: first.thread.id,
+        runId: firstRun,
+      } as unknown as RuntimeRequest);
+      const listed = await store.list({
+        ownerId,
+        agentId,
+        threadId: null,
+        kind: null,
+        search: null,
+        before: null,
+        origin: "uploaded",
+        limit: 10,
+      });
+      expect(listed.items.map(({ path, runId }) => [path, runId])).toEqual([
+        ["北海道.md", later.message.runId],
+      ]);
     });
 
     it("puts the message back in line when the running answer could not take it", async () => {

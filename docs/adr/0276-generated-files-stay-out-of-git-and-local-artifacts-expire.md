@@ -36,7 +36,7 @@ Andy 问为什么 himawari-agent 这么大。他 Mac 上的克隆一共 16G，�
 仓库本身：
 
 - 云端完整克隆的 `git count-objects -vH` 是 pack 340.64 MiB（只算 main 和它的历史；加上全部 355 个远程分支是 394.40 MiB），签出的跟踪文件约 260M。
-- main 历史里的文件内容压缩后约 309M，最大一块是 `clients/apple/ui-review`（界面截图和录屏）131M，其次是 `test/qualification/evidence` 74M、`clients/apple/Tests` 36M。当前 main 里已经不存在、只留在历史里的内容有 153M。
+- main 历史里的文件内容压缩后约 309M，最大一块是 `clients/apple/ui-review`（界面截图和录屏）131M，其次是 [`test/qualification/evidence`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/test/qualification/evidence) 74M、`clients/apple/Tests` 36M。当前 main 里已经不存在、只留在历史里的内容有 153M。
 - 截图目录 `clients/apple/ui-review/latest/` 写在 `.gitignore` 里，在本 PR 之前却被强制提交在跟踪中；本 PR 已取消跟踪，`check:repo-hygiene` 拦它再被提交。11-12 到 11-15 之间约有 20 个提交反复“提交截图”又“把截图移到项目文件夹”：原因是 Mac 上的线程不能直接给云端线程发文件，只能靠 git 推送把截图交给云端的设计验收线程。移走只改了当前版本，历史里每一批都还在。
 
 Mac 克隆里的本机产物：

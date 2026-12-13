@@ -16,7 +16,7 @@ import {
   magpie,
   startGateway,
   stopAllGateways,
-} from "../../scripts/model-review/gateway.mjs";
+} from "../../scripts/magpie/gateway.mjs";
 
 const UPSTREAM_PROVIDER = "claude-upstream";
 const UPSTREAM_MODEL = "thinking-upstream-model";
@@ -151,7 +151,7 @@ it(
     const root = mkdtempSync(join(tmpdir(), "magpie-thinking-off-"));
     roots.push(root);
     const install = installGateway();
-    const gateway = await startGateway({ install, root, models: [], providers: [] });
+    const gateway = await startGateway({ install, root });
     magpie(
       install.binary,
       [

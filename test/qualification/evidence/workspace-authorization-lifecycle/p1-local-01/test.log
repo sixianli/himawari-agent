@@ -1,6 +1,0 @@
-
-> himawari-agent@0.0.0 test
-> node scripts/ci/local.mjs --check test
-
-build/macos-arm64: infrastructure_failed
-failed; hosted gate: not_executed

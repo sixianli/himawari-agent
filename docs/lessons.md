@@ -183,8 +183,9 @@ verified_at: ""
   - 写审核结论前，在测试主机上列出仍在运行的测试进程，确认停止文件描述的测试确实已经结束。
   - 看测试结果时同时看用时和预算的差距，余量很小时立即记下，不等超时才发现。
 - 硬约束（2026-11-12 起，Andy 在 P5 记忆中心总方案设计线程选了“加”）：这一节“门槛”那一条写于它出现之前，方案里关于代码现状的说法现在有自动门槛。
-  - 门槛是什么：复核脚本的 `--mode plan-claims` 让低价模型把方案或 ADR 里每一句讲代码、仓库文档现状的话列出来，逐条对着代码给“一致、不一致、找不到”，附文件、行号和代码原文，记进方案讨论记录目录。合并检查 `node scripts/model-review/opencode-review.mjs --assert-reviewed --pr <编号>` 在 PR 新增了 `docs/adr/` 下的 ADR 时，要求有对当前内容（SHA-256 一致）的记录，所有引用的文件和代码原文在 HEAD 里真实存在，每条“不一致”和“找不到”都有线程写的 `model-wrong` 判断并附代码原文，否则不通过（`claims-unchecked`、`claims-stale`、`claims-unjudged` 等）。代码在 `scripts/model-review/plan-claims.mjs`，测试在 `test/tooling/plan-claims-gate.test.mjs`，做法见[核对代码说法](../.agents/instructions/model-review.md#plan-claims)。
-  - 复现：把 P5 总方案出错的那句“`maskSensitiveTexts` 输出的占位编号随前面内容变化”原样放进一份方案，这一步必须报“不一致”，没有判断时合并检查报 `claims-unjudged`；把那句改成“输出前把占位编号去掉”后通过。自动测试里的反向用例见 `test/tooling/plan-claims-gate.test.mjs` 里名字带 `[claims gate]` 的用例；用真实模型实测的结果见这件事的记录目录 `.agents/reviews/topic-plan-claims-gate/`。
+  - 门槛是什么：复核脚本的 `--mode plan-claims` 让低价模型把方案或 ADR 里每一句讲代码、仓库文档现状的话列出来，逐条对着代码给“一致、不一致、找不到”，附文件、行号和代码原文，记进方案讨论记录目录。合并检查 `node scripts/model-review/opencode-review.mjs --assert-reviewed --pr <编号>` 在 PR 新增了 `docs/adr/` 下的 ADR 时，要求有对当前内容（SHA-256 一致）的记录，所有引用的文件和代码原文在 HEAD 里真实存在，每条“不一致”和“找不到”都有线程写的 `model-wrong` 判断并附代码原文，否则不通过（`claims-unchecked`、`claims-stale`、`claims-unjudged` 等）。代码在 [`scripts/model-review/plan-claims.mjs`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/scripts/model-review/plan-claims.mjs)，测试在 [`test/tooling/plan-claims-gate.test.mjs`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/test/tooling/plan-claims-gate.test.mjs)，做法见[核对代码说法](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/instructions/model-review.md#plan-claims)。
+  - 复现：把 P5 总方案出错的那句“`maskSensitiveTexts` 输出的占位编号随前面内容变化”原样放进一份方案，这一步必须报“不一致”，没有判断时合并检查报 `claims-unjudged`；把那句改成“输出前把占位编号去掉”后通过。自动测试里的反向用例见 [`test/tooling/plan-claims-gate.test.mjs`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/test/tooling/plan-claims-gate.test.mjs) 里名字带 `[claims gate]` 的用例；用真实模型实测的结果见这件事的记录目录 [`.agents/reviews/topic-plan-claims-gate/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-plan-claims-gate)。
+  - 2026-12-13：OpenCode 复核整套工具连同这道门槛已删（Andy 定），合并只看测试和 CI；要恢复从上面的固定提交链接取回。
   - 限制：低价模型自己也会看错、也会漏列说法；门槛保证的是“列出的每一句都被对着真实代码看过一遍，每条对不上的都有人处理过”，不保证“没有漏列”，更不保证方案一定对。它只管 PR 里新增的 ADR，放在仓库外的整合方案要先提交进分支才能核。合并前的代码复核照旧。
 - 再次发生的证据：
   - 2026-10-13 opencode 在 `feff37b` 自报文档校验“从 6 个错误降到 2 个”，干净检出上实际是从 2 个变成 4 个（见上一条）。
@@ -305,7 +306,7 @@ verified_at: ""
   - 钩子放在仓库共用的 `.git` 目录里，主目录和 `.ci-output/worktrees/` 下的工作副本提交时都会运行，对 Claude、opencode、Grok 都生效。两个代理的本地拒绝规则禁止 `--no-verify`、`git commit -n`、改 `core.hooksPath` 和直接改 `.git/hooks`，防止绕过。
   - 也可以检查一段已有提交：`python3 .git/hooks/check-new-comments.py --range <起点>..<终点>`。
   - 验证：对 `fc05624b..a8fc08a2` 以退出码 1 拒绝并列出全部 42 行；对 `566a6b6b` 找出漏掉的 3 行；最近 80 个提交里只有这两个被标记，被标记的全是真注释。暂存一个只含 `// probe comment` 的探测文件后执行 `git commit`，钩子以退出码 1 拒绝，HEAD 不变；删掉这些注释后检查通过。
-- 2026-12-06 补上的缺口：上面的钩子只在当时那台机器的 `.git/hooks` 里，不在仓库里，云端线程的克隆没有它，仓库里又积了 611 处注释。现在 `npm run check:code-comments`（`npm run check` 的一步，CI 也跑）扫全部入库的 TypeScript、JavaScript、Swift、Python 和 shell 文件，有一处注释就报 `CODE_COMMENT <文件>:<行>` 并失败；工具指令照旧放行，`scripts/delivery-mode/packet-template/` 和 `test/qualification/evidence/` 下按摘要固定的副本不查。测试在 `test/tooling/code-comments.test.mjs`。
+- 2026-12-06 补上的缺口：上面的钩子只在当时那台机器的 `.git/hooks` 里，不在仓库里，云端线程的克隆没有它，仓库里又积了 611 处注释。现在 `npm run check:code-comments`（`npm run check` 的一步，CI 也跑）扫全部入库的 TypeScript、JavaScript、Swift、Python 和 shell 文件，有一处注释就报 `CODE_COMMENT <文件>:<行>` 并失败；工具指令照旧放行，`scripts/delivery-mode/packet-template/` 和 [`test/qualification/evidence/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/test/qualification/evidence) 下按摘要固定的副本不查。测试在 `test/tooling/code-comments.test.mjs`。
 
 [回到目录](#编码代理反复犯的错误)
 
@@ -752,13 +753,13 @@ verified_at: ""
 
 ## 记过低意见修改后，复核传错了上一轮的提交
 
-- 反复出现的情况：合并前代码复核（`scripts/model-review/opencode-review.mjs --mode code-review`）的某一轮之后，线程用 `--accept-low` 把低意见的修改记进复核账本（账本是 `.agents/reviews/pr-<编号>/usage.jsonl`，每轮复核一行），再提交账本。下一轮复核时，线程把“提交账本的那个提交”当成上一轮复核到的地方传给 `--previous`，而复核链认的是 low-fix 记录里的 `head`（`--assert-reviewed` 打印的 `REVIEW_CURRENT … reviewed=` 那个提交）。账本提交不是那个 `head` 的祖先，这一轮接不上复核链（`chain-broken`），钱花了却不算数。
+- 反复出现的情况：合并前代码复核（[`scripts/model-review/opencode-review.mjs --mode code-review`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/scripts/model-review/opencode-review.mjs)）的某一轮之后，线程用 `--accept-low` 把低意见的修改记进复核账本（账本是 [`.agents/reviews/pr-<编号>/usage.jsonl`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews)，每轮复核一行），再提交账本。下一轮复核时，线程把“提交账本的那个提交”当成上一轮复核到的地方传给 `--previous`，而复核链认的是 low-fix 记录里的 `head`（`--assert-reviewed` 打印的 `REVIEW_CURRENT … reviewed=` 那个提交）。账本提交不是那个 `head` 的祖先，这一轮接不上复核链（`chain-broken`），钱花了却不算数。
 - 发生记录（都可以在对应分支的账本里看到）：
   - 2026-11-12：PR 436 第 6、7 轮传 `a00a7253`，该传 `f35bb782`。
   - 2026-11-13：PR 466 第 3 轮传账本提交 `19644ba2`，该传 `8f40158b`，第 3、4 轮作废，只能从分叉点整份重跑。
   - 2026-11-13：PR 460 第 3 轮传账本提交 `01debf3f`，该传 `4456a13c`，第 4 轮重跑。
 - 为什么要紧：每轮复核都花 Andy 的钱，而且要到合并前检查才发现，后面接着它的轮次也一起作废。
-- 硬约束（2026-11-13，[I-98](incidents-and-gates.md#incidents)）：代码复核传了 `--previous` 时，脚本开跑前用本地账本算复核链（`previousProblem`，判断逻辑和合并前检查共用 `walkChain` 和 `lowFixChecker`），接不上就以 `REVIEW_PREVIOUS_REFUSED` 退出、不花钱，并写出该传的提交。测试在 `test/tooling/opencode-review-merge-gate.test.mjs` 的 `[I-98]` 用例。
+- 硬约束（2026-11-13，[I-98](incidents-and-gates.md#incidents)）：代码复核传了 `--previous` 时，脚本开跑前用本地账本算复核链（[`previousProblem`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/scripts/model-review/opencode-review.mjs)，判断逻辑和合并前检查共用 [`walkChain`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/scripts/model-review/opencode-review.mjs) 和 [`lowFixChecker`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/scripts/model-review/opencode-review.mjs)），接不上就以 [`REVIEW_PREVIOUS_REFUSED`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/scripts/model-review/opencode-review.mjs) 退出、不花钱，并写出该传的提交。测试在 [`test/tooling/opencode-review-merge-gate.test.mjs`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/test/tooling/opencode-review-merge-gate.test.mjs) 的 `[I-98]` 用例。
 - 同一轮补跑（`--round <n>`）时，`--previous` 还必须和这一轮已有结果用的相同（这一轮已有结果本身接不上链时提示 `use=new-round`：不带 `--round`、`--previous` 新开一轮）；账本里的 low-fix 记录按合并前检查同样的规则重新核对，不合格就判链已断。
 
 [回到目录](#编码代理反复犯的错误)

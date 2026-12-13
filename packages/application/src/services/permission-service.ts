@@ -16,13 +16,7 @@ import type {
 } from "../ports/authorization.js";
 import { PORT_ERROR_CODES, ApplicationPortError } from "../ports/common.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
-
-const CLASSIFICATION_RANK = Object.freeze({
-  public: 0,
-  private: 1,
-  sensitive: 2,
-  restricted: 3,
-});
+import { classificationRank } from "./model-visibility.js";
 
 function deepFreeze<TValue>(value: TValue): TValue {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
@@ -98,8 +92,8 @@ export function grantCoversIntent(grant: GrantRecord, intent: ActionIntent, now:
     scope.capabilityRef === intent.capabilityRef &&
     scope.operations.includes(intent.operation) &&
     resourceMatches &&
-    CLASSIFICATION_RANK[intent.dataClassification] <=
-      CLASSIFICATION_RANK[scope.maxDataClassification] &&
+    classificationRank(intent.dataClassification) <=
+      classificationRank(scope.maxDataClassification) &&
     scope.sideEffects.includes(intent.sideEffect) &&
     intent.estimatedCostMicros <= scope.maxCostMicrosPerUse &&
     frequencyWithinScope(intent, scope) &&

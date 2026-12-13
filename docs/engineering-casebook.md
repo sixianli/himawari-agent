@@ -4002,7 +4002,7 @@ Andy 先要一个“隐私最好、价格最低”的方案。调研比较了 12
 
 **后续（2026-11-07）**
 
-开发用的模型复核也改为经 Magpie（[ADR 0178](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0178-review-model-calls-through-a-local-magpie.md)）。起因是 OpenCode Go 套餐快用完，主人想改用 CodeBuddy 国际版免费账号，又要求复核脚本和 OpenCode 只关心“哪个模型、什么推理强度”。做法是每次复核在云端容器里自起一个全新的 Magpie，跑完关掉；CodeBuddy 的登录凭证存成云端环境的网络密钥，容器里只放假凭证 `proxy-injected`，由出口代理在请求离开容器后换成真的。实测数字（云端容器，2026-11-07，记录在 `.agents/reviews/topic-review-gateway-magpie/`）：PR 273 第 1 轮的 DeepSeek 复核经 Magpie 跑完 38 步、12.9 分钟，单步最多 5,922 个 token；途中 CodeBuddy 断开一次，Magpie 把 5 次请求转给 Go 后复核照常完成。同一天 OpenCode Go 上的 DeepSeek 超时两次、报服务错误三次。踩过的坑：Go 的网络密钥只对 `/inference/go/` 路径代填，Magpie 默认地址 `/zen/go/v1` 会 401；Magpie 会为多家都有的模型名自动建同名路由组，复核自己的组要加 `review-` 前缀；OpenCode 对自定义服务方不提供网页搜索，要设 `OPENCODE_ENABLE_EXA=1`；Node 默认不走出口代理，代理就补不上凭证。
+开发用的模型复核也改为经 Magpie（[ADR 0178](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0178-review-model-calls-through-a-local-magpie.md)）。起因是 OpenCode Go 套餐快用完，主人想改用 CodeBuddy 国际版免费账号，又要求复核脚本和 OpenCode 只关心“哪个模型、什么推理强度”。做法是每次复核在云端容器里自起一个全新的 Magpie，跑完关掉；CodeBuddy 的登录凭证存成云端环境的网络密钥，容器里只放假凭证 `proxy-injected`，由出口代理在请求离开容器后换成真的。实测数字（云端容器，2026-11-07，记录在 [`.agents/reviews/topic-review-gateway-magpie/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-review-gateway-magpie)）：PR 273 第 1 轮的 DeepSeek 复核经 Magpie 跑完 38 步、12.9 分钟，单步最多 5,922 个 token；途中 CodeBuddy 断开一次，Magpie 把 5 次请求转给 Go 后复核照常完成。同一天 OpenCode Go 上的 DeepSeek 超时两次、报服务错误三次。踩过的坑：Go 的网络密钥只对 `/inference/go/` 路径代填，Magpie 默认地址 `/zen/go/v1` 会 401；Magpie 会为多家都有的模型名自动建同名路由组，复核自己的组要加 `review-` 前缀；OpenCode 对自定义服务方不提供网页搜索，要设 `OPENCODE_ENABLE_EXA=1`；Node 默认不走出口代理，代理就补不上凭证。
 
 **相关 ADR/PR**
 
@@ -5339,7 +5339,7 @@ Himawari 在 Linux 上用 SRT（Anthropic 的沙箱运行库，底层是 bubblew
 
 **根因**
 
-按 PR #255 的账本（`.agents/reviews/pr-255/usage.jsonl`，每次复核的用量和费用）拆开：每一轮约 0.10 到 0.16 美元，后面几轮不比第 1 轮便宜；DeepSeek 共 0.434 美元，56% 花在思考上；GLM 共 0.355 美元，58% 是缓存读取，也就是反复读代码。后面几轮的“会出错”意见，多数是只有故意构造的怪输入才能触发、触发后只是报错拒绝的问题。也就是说，花钱最多的是“为很小的问题再完整看一轮”，而且两个模型每轮都各看一遍。
+按 PR #255 的账本（[`.agents/reviews/pr-255/usage.jsonl`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/pr-255/usage.jsonl)，每次复核的用量和费用）拆开：每一轮约 0.10 到 0.16 美元，后面几轮不比第 1 轮便宜；DeepSeek 共 0.434 美元，56% 花在思考上；GLM 共 0.355 美元，58% 是缓存读取，也就是反复读代码。后面几轮的“会出错”意见，多数是只有故意构造的怪输入才能触发、触发后只是报错拒绝的问题。也就是说，花钱最多的是“为很小的问题再完整看一轮”，而且两个模型每轮都各看一遍。
 
 讨论方案时还碰到第二个问题：DeepSeek 两次被服务拒绝（HTTP 429，服务满载），脚本却记成“模型没写正文”。本机用假服务实测，opencode 1.19.5 遇到 429 会自己按服务给的间隔连试 5 次，都失败才报错。
 
@@ -5352,7 +5352,7 @@ Himawari 在 Linux 上用 SRT（Anthropic 的沙箱运行库，底层是 bubblew
 
 **方案讨论与备选**
 
-先让两个模型各自独立出方案、再审核线程的方案（DeepSeek 因服务满载没跑出结果，GLM 的意见多数采纳），共花约 0.13 美元。考虑过：调低推理强度（这两个模型只有 low、high、max 三档，降到 low 会漏掉错误路径，放弃）；每轮都只用一个模型（第 1 轮看整个 PR 时 GLM 常能补到测试和文档问题，放弃）；低档也要 Andy 原话才放行（Andy 选了由线程记账、他抽查）；低档意见直接不改（它们也是真实错误，放弃）。GLM 审核指出第 1 版的关键漏洞：严重度只写在自由文本里，脚本没法核对“全是低档”，所以加了机器能读的 `verdicts.jsonl`。
+先让两个模型各自独立出方案、再审核线程的方案（DeepSeek 因服务满载没跑出结果，GLM 的意见多数采纳），共花约 0.13 美元。考虑过：调低推理强度（这两个模型只有 low、high、max 三档，降到 low 会漏掉错误路径，放弃）；每轮都只用一个模型（第 1 轮看整个 PR 时 GLM 常能补到测试和文档问题，放弃）；低档也要 Andy 原话才放行（Andy 选了由线程记账、他抽查）；低档意见直接不改（它们也是真实错误，放弃）。GLM 审核指出第 1 版的关键漏洞：严重度只写在自由文本里，脚本没法核对“全是低档”，所以加了机器能读的 [`verdicts.jsonl`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/scripts/model-review/delegate.mjs)。
 
 **业界主流做法**
 
@@ -5364,7 +5364,7 @@ Anthropic 的插件按置信度过滤意见；我们不过滤，而是按严重�
 
 **结果数据**
 
-按 PR #255 的账本推算，同样规模的 PR 约从 0.79 美元降到 0.25 到 0.35 美元；实测：未测量。脚本测试：`test/tooling/opencode-review.test.mjs` 全部通过，含复核链、替补、低档放行的正反例，以及用真实 opencode 对本机假服务的 429 重试用例。
+按 PR #255 的账本推算，同样规模的 PR 约从 0.79 美元降到 0.25 到 0.35 美元；实测：未测量。脚本测试：[`test/tooling/opencode-review.test.mjs`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/test/tooling/opencode-review.test.mjs) 全部通过，含复核链、替补、低档放行的正反例，以及用真实 opencode 对本机假服务的 429 重试用例。
 
 **相关 ADR/PR**
 
@@ -5406,7 +5406,7 @@ Anthropic 的插件按置信度过滤意见；我们不过滤，而是按严重�
 - **改写提示词措辞来绕开规则**：Andy 一开始就否了，换一段文字就会复发。项目里之前就有过这种做法：让运行环境说明的结尾凑满 40 个不含数字的字，用距离把它和主人的话隔开。
 - **把“1000”加进允许清单**：主人自己说“验证码 1000”时也会漏遮，不选。
 - **按消息角色跳过 system**：聊天的系统提示里拼着部署配置写的内容，不全是 Himawari 自己写的；后台调用的固定指令又在 user 消息里。不选。
-- **把后台调用的固定指令挪进 system，再整体跳过 system**（GLM 独立出方案时提的，见 `.agents/reviews/topic-trusted-prompt-egress/round-1/glm-5.3-flash.md`）：要改整理记忆、起标题、合并记忆、邮件判断四个后台调用的请求结构，模型看到的位置变了，输出要重新评测；聊天最后一条消息里的固定说明也挪不走。不选。
+- **把后台调用的固定指令挪进 system，再整体跳过 system**（GLM 独立出方案时提的，见 [`.agents/reviews/topic-trusted-prompt-egress/round-1/glm-5.3-flash.md`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-trusted-prompt-egress/round-1/glm-5.3-flash.md)）：要改整理记忆、起标题、合并记忆、邮件判断四个后台调用的请求结构，模型看到的位置变了，输出要重新评测；聊天最后一条消息里的固定说明也挪不走。不选。
 - **在固定文字处把文本切成几段分别检查**（线程第一版）：DeepSeek 审核方案时指出，这会切断外来内容自己的关键词窗口。主人写“验证码”、中间夹一段固定指令、后面是真号码时会漏遮。改成原地填充。
 - **为了“规则不吞填充字符”而改共享规则**（第一版代码）：代码复核第 1 轮指出，在真实密码或私钥里插一个 U+FFFF 就能绕过遮盖。共享规则恢复原样，改用“先空跑、有冲突就退回整段检查”。
 - **放弃了什么**：
@@ -5440,7 +5440,7 @@ Anthropic 的插件按置信度过滤意见；我们不过滤，而是按严重�
 - **门槛的反向验证**：
   - 第一版修复提交里，把默认清单换成空的，“10 个用例失败”，“恢复后 18 个通过”（同一提交说明的原话）。
   - 合并后的最终代码（main `5cedac65`）上 2026-11-07 重做：不带项目过滤直接运行门槛测试文件，它的 11 个用例会在两个测试项目里各跑一次，共 22 次（`npm run check:prompt-catalog` 里只跑其中一个项目）；清单换成空的时 12 次失败，恢复后 22 次全部通过（PR #276 第三个提交的说明里记有这次运行）。
-- **花费**：方案讨论 0.3471 美元（`.agents/reviews/topic-trusted-prompt-egress/usage.jsonl`），代码复核 4 轮共 0.5596 美元（`.agents/reviews/pr-268/usage.jsonl`）。
+- **花费**：方案讨论 0.3471 美元（[`.agents/reviews/topic-trusted-prompt-egress/usage.jsonl`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-trusted-prompt-egress/usage.jsonl)），代码复核 4 轮共 0.5596 美元（[`.agents/reviews/pr-268/usage.jsonl`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/pr-268/usage.jsonl)）。
 - **缓存**：整理记忆这类后台请求共用的开头变了一次，之后的命中率变化：未测量。
 
 **相关 ADR/PR**
@@ -5449,7 +5449,7 @@ Anthropic 的插件按置信度过滤意见；我们不过滤，而是按严重�
 - 规则：`.agents/instructions/prompt-prefix.md` 第 11 条
 - PR：#268（PR #258 的拦截记录页面暴露了这个问题）
 - 前置决定：[ADR 0148](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0148-send-every-model-request-through-one-in-process-egress.md)
-- 方案讨论和逐条判断：`.agents/reviews/topic-trusted-prompt-egress/`、`.agents/reviews/pr-268/`
+- 方案讨论和逐条判断：[`.agents/reviews/topic-trusted-prompt-egress/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-trusted-prompt-egress)、[`.agents/reviews/pr-268/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/pr-268)
 
 **面试 30 秒版**
 
@@ -5599,7 +5599,7 @@ Pi 在 0.86 和 0.87 改了两处核心约定：发给模型的请求不再分�
 - **真实分数：未测量。** 生产第一轮（`mode: once`）还没跑，跑完把抽查结果和基线数字追加到本案例后。
 - **测试：** 第 0 层相关测试 126 条通过；`npm run check` 48 步全过（提交 1c9f8477、34dd5826 的提交说明）。
 - **集成测试：** 在真实 SQLite 和混合检索上跑。变异验证：去掉“只用已确认记忆”的过滤，4 条集成测试全部失败。
-- **代码复核：** 截至第 10 轮（第 1 轮 DeepSeek 和 GLM，之后只用 DeepSeek），累计 1.39 美元，见 `.agents/reviews/pr-378/usage.jsonl` 的 `REVIEW_SPENT_TOTAL`。后几轮抓到的多是错误路径：进程崩在某一步时花费会不会漏算或重复算、一条记忆解密失败会不会让整轮停摆、删不掉的题干有没有人再删。
+- **代码复核：** 截至第 10 轮（第 1 轮 DeepSeek 和 GLM，之后只用 DeepSeek），累计 1.39 美元，见 [`.agents/reviews/pr-378/usage.jsonl`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/pr-378/usage.jsonl) 的 [`REVIEW_SPENT_TOTAL`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/scripts/model-review/delegate.mjs)。后几轮抓到的多是错误路径：进程崩在某一步时花费会不会漏算或重复算、一条记忆解密失败会不会让整轮停摆、删不掉的题干有没有人再删。
 - **复核里抓到一个我自己引入的 bug。** 第 1 轮为了“退役题顺手删题干”加的代码，会撞上题库表 `question_ref` 的 `ON DELETE RESTRICT` 外键，整轮评测失败。原来的单元测试用的是假存储，测不出来。补了用真实 SQLite 的集成用例：把那行代码加回去，worker 和 direct 两条用例都失败。
 - **LongMemEval 行业对照：未测量。** 等本机向量模型（P3-1）合并后再跑，跑前报费用。
 
@@ -5693,7 +5693,7 @@ Pi 在 0.86 和 0.87 改了两处核心约定：发给模型的请求不再分�
 
 **相关 ADR/PR**
 
-[ADR 0221](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0221-memory-retrieval-relevance-cutoff-and-same-source-dedupe.md)（本决定）；[ADR 0115](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0115-memory-search-relevance-threshold-and-retrieval-eval.md)（向量门槛和评测集）；PR #375；方案讨论记录在 `.agents/reviews/topic-p3-3-fusion-cutoff/`，代码复核记录在 `.agents/reviews/pr-375/`；[案例 1](#case-memory-engine)、[案例 57](#case-memory-relevance-threshold)。
+[ADR 0221](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0221-memory-retrieval-relevance-cutoff-and-same-source-dedupe.md)（本决定）；[ADR 0115](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0115-memory-search-relevance-threshold-and-retrieval-eval.md)（向量门槛和评测集）；PR #375；方案讨论记录在 [`.agents/reviews/topic-p3-3-fusion-cutoff/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-p3-3-fusion-cutoff)，代码复核记录在 [`.agents/reviews/pr-375/`](https://github.com/sixianli/himawari-agent/tree/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/pr-375)；[案例 1](#case-memory-engine)、[案例 57](#case-memory-relevance-threshold)。
 
 **面试 30 秒版**
 
@@ -5840,7 +5840,7 @@ Himawari 的每个关键判断（读完邮件提醒没提醒、记忆存没存�
 和 mem0、Supermemory 相同的是“MCP 当通用入口，钩子补触发”。不同的有两点：它们采集对话原文再抽取，我们只同步对方已经写好的笔记，省掉模型费用，代价是只能拿到对方愿意记下来的东西；我们每个接入一把密钥，能单独暂停、撤销和限制读取级别，代价是主人接一个新 agent 要多点一次。
 
 **结果数据**
-未测量：写本案例时只有决定，还没有实施。讨论费用 0.26 美元，出处是 `.agents/reviews/topic-p5-memory-hub/usage.jsonl`。实施后补“自动读取、自动同步各多少次，空手而归多少次”。
+未测量：写本案例时只有决定，还没有实施。讨论费用 0.26 美元，出处是 [`.agents/reviews/topic-p5-memory-hub/usage.jsonl`](https://github.com/sixianli/himawari-agent/blob/d352f451270cc150d5d915da1e035cbdc4fc9ff1/.agents/reviews/topic-p5-memory-hub/usage.jsonl)。实施后补“自动读取、自动同步各多少次，空手而归多少次”。
 
 **相关 ADR/PR**
 [ADR 0242](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0242-external-agents-join-the-memory-hub-through-one-entry.md)；被它改掉部分决定的 [ADR 0219](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0219-read-only-mcp-entry-with-static-token.md)、[ADR 0225](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0225-external-agents-propose-memory-with-in-client-confirmation.md)、[ADR 0226](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0226-external-agents-propose-rules-through-the-rule-proposal-flow.md)、[ADR 0227](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0227-mcp-entry-checks-cloudflare-access-sign-in.md)；PR #411。
