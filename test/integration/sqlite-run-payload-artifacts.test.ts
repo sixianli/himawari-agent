@@ -287,7 +287,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "worker_result",
-              operationKey: "__proto__",
+              operationKey: "__proto__" as RunArtifactKey,
               payload: await protectedPayload(
                 "payload-artifact-old-label-retry",
                 "same plaintext",
@@ -299,7 +299,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "worker_result",
-              operationKey: "__proto__",
+              operationKey: "__proto__" as RunArtifactKey,
               payload: await protectedPayload(
                 "payload-artifact-secret-retry",
                 "same plaintext",
@@ -311,7 +311,7 @@ describe.each(["worker", "direct"] as const)(
             artifacts.commit({
               runId: RUN_ID,
               purpose: "worker_result",
-              operationKey: "shared-old-label",
+              operationKey: "shared-old-label" as RunArtifactKey,
               payload: await protectedPayload(
                 "payload-artifact-first",
                 "same plaintext",
