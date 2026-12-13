@@ -1442,7 +1442,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       configuration: scope,
       state: f.repository.productMemoryState(),
       jobs: f.repository.memoryProjectionJobs(),
-      approvals: f.repository.sensitiveMemoryApprovals(),
       memory: f.memory,
       book: f.repository.memoryBook(),
       payloads: f.payloads,

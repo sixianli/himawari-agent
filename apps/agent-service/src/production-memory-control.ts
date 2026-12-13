@@ -32,7 +32,6 @@ import {
   type ProductMemoryStatePort,
   type RuleReviewOwnerStorePort,
   reviewMemoryVisible,
-  type SensitiveMemoryApprovalStatePort,
   type SensitiveMemoryTopic,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
@@ -64,10 +63,6 @@ import {
   externalProposalBatchId,
   type ProductionMcpMemoryWriter,
 } from "./production-mcp-memory-writer.js";
-import {
-  createProductionAutomaticMemory,
-  protectedMemoryCandidates,
-} from "./production-memory-candidates.js";
 import {
   CREDENTIAL_TEXT,
   type MemoryClassification,
@@ -105,7 +100,6 @@ export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.import.duplicates.read",
   "memory.import.preview.read",
   "decision.chain.read",
-  "memory.approval.respond",
   "memory.mutate",
   "memory.batch.undo",
   "memory.reminder.respond",
@@ -257,7 +251,6 @@ export class ProductionMemoryControl {
     readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
     readonly state: ProductMemoryStatePort;
     readonly jobs: Pick<MemoryProjectionJobStatePort, "listByMemory">;
-    readonly approvals: SensitiveMemoryApprovalStatePort;
     readonly unitOfWork: UnitOfWorkPort;
     readonly memory: Pick<
       DurableMemoryService,
@@ -468,7 +461,6 @@ export class ProductionMemoryControl {
     const suggestions = await this.options.book.listPersonSuggestions(scope);
     const imports = await this.options.book.listImportBatches({ ...scope, limit: IMPORTS_SHOWN });
     const pins = await this.options.book.listProfilePins(scope);
-    const pending = await this.options.approvals.listPending(ownerId, null);
     const due = await this.#dueReminders();
     const external = (await this.options.externalProposals?.pendingSummary(
       EXTERNAL_PROPOSALS_SHOWN,
@@ -477,7 +469,6 @@ export class ProductionMemoryControl {
       (await this.options.externalProposals?.listBatches(EXTERNAL_BATCHES_SHOWN)) ?? [];
     return JSON.stringify([
       active.map(({ id, revision }) => [id, revision, historyCount.get(id) ?? 0]),
-      pending.map(({ id }) => id),
       due.map(({ id, updatedAt }) => [id, updatedAt]),
       inactive.map(({ id, revision }) => [id, revision]),
       settings.updatedAt,
@@ -528,30 +519,6 @@ export class ProductionMemoryControl {
     return classificationRank(record.dataClassification) > classificationRank("private")
       ? record.dataClassification
       : "private";
-  }
-
-  async pendingRequests() {
-    const { ownerId, agentId } = this.options.configuration;
-    const candidates = protectedMemoryCandidates(this.options);
-    const pending: (OverviewSnapshot["payload"]["pending"][number] & {
-      readonly dataClassification: ProductMemoryRecord["dataClassification"];
-    })[] = [];
-    for (const request of await this.options.approvals.listPending(ownerId, null)) {
-      if (request.agentId !== agentId) continue;
-      const candidate = await candidates.read(request).catch(() => undefined);
-      const text = candidate ? singleLine(candidate.text) : "";
-      if (!candidate || !text) continue;
-      pending.push({
-        requestId: request.id,
-        threadId: request.threadId,
-        sourceRef: request.sourceRef,
-        text,
-        topic: candidate.sensitiveTopic ?? "other",
-        requestedAt: request.requestedAt,
-        dataClassification: request.dataClassification,
-      });
-    }
-    return pending;
   }
 
   async dueReminderViews(limit: number) {
@@ -1358,9 +1325,6 @@ export class ProductionMemoryControl {
           ),
         ]
       : [];
-    const pending = (await this.pendingRequests()).map(
-      ({ dataClassification: _dataClassification, ...request }) => request,
-    );
     const due = await this.dueReminderViews(REMINDERS_SHOWN);
     const reminders = due.items.map(({ reminderId, text, dueAt, remindAt, sourceThreadId }) => ({
       reminderId,
@@ -1415,7 +1379,6 @@ export class ProductionMemoryControl {
       payload: {
         memories,
         profile,
-        pending,
         externalProposals,
         mcpSync,
         changeBatches,
@@ -1940,42 +1903,6 @@ export class ProductionMemoryControl {
       if (!decided)
         throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_PERSON_NOT_FOUND");
       return { resultRef: command.payload.suggestionId, replayed: false };
-    }
-    if (command.type === "memory.approval.respond") {
-      const { requestId, resolution, editedText } = command.payload;
-      if (resolution === "edited") {
-        if (editedText === null)
-          throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "MEMORY_TEXT_REFUSED");
-        this.assertStorable(editedText);
-      }
-      const buffered: MemoryExtractionAuditRecord[] = [];
-      const resolver = createProductionAutomaticMemory({
-        product: this.options.memory,
-        approvals: this.options.approvals,
-        payloads: this.options.payloads,
-        protector: this.options.protector,
-        clock: this.options.clock,
-        ...(this.options.reminders ? { reminders: this.options.reminders } : {}),
-        book: this.options.book,
-        ...(this.options.ledger ? { ledger: this.options.ledger } : {}),
-        extract: async () => [],
-        readSourceText: (ref) => this.readText(ref),
-        onAudit: (record) => {
-          buffered.push(record);
-        },
-      });
-      const committed = await this.options.unitOfWork.run(() =>
-        resolver.resolveSensitive(
-          resolution === "edited"
-            ? { requestId, resolution, editedText: editedText ?? "" }
-            : { requestId, resolution },
-        ),
-      );
-      for (const record of buffered)
-        try {
-          this.options.onAudit(record);
-        } catch {}
-      return { resultRef: committed ?? requestId, replayed: false };
     }
     if (command.type === "memory.reminder.create") {
       if (!this.options.reminders)

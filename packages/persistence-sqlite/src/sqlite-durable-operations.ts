@@ -738,7 +738,6 @@ export class SqliteDurableOperations {
     if (
       operation.startsWith("memory.") ||
       operation.startsWith("memoryJob.") ||
-      operation.startsWith("memoryApproval.") ||
       operation.startsWith("memoryIndex.") ||
       operation.startsWith("memoryEpisode.")
     ) {
