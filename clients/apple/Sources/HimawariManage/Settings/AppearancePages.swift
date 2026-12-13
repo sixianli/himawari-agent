@@ -58,7 +58,7 @@ private struct BubbleColorChoice: View {
         Label {
             Text(title).foregroundStyle(Color.hmText)
         } icon: {
-            Circle().fill(color)
+            Circle().fill(color).accessibilityHidden(true)
         }
     }
 }
