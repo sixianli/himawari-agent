@@ -78,6 +78,18 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertGreaterThan(mostInkUnderStatusBar, 0.002, "the strip under the status bar is a solid band that hides scrolled messages instead of fading them: \(mostInkUnderStatusBar) ink at eight resting places")
     }
 
+    func testADemoSceneAskedForTheDarkLookIsDrawnDarkWhateverTheSavedAppearance() {
+        let light = DemoApp.launch("04-chat", appearance: "light")
+        Thread.sleep(forTimeInterval: 1)
+        let lightBrightness = DemoApp.brightness(of: light)
+        light.terminate()
+        let dark = DemoApp.launch("04-chat", appearance: "dark")
+        Thread.sleep(forTimeInterval: 1)
+        let darkBrightness = DemoApp.brightness(of: dark)
+        XCTAssertGreaterThan(lightBrightness, 0.5, "the light chat scene is not light: \(lightBrightness)")
+        XCTAssertLessThan(darkBrightness, 0.5, "I-121: a demo scene launched with -HimawariDemoAppearance dark is drawn light (\(darkBrightness)), so the nightly dark contrast audit looks at the light app")
+    }
+
     func testDismissingTheMessageMenuLeavesTheBubbleWhereItWas() {
         let app = DemoApp.launch("04-chat")
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch

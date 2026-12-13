@@ -99,7 +99,7 @@ struct FilesPage: View {
                         .lineLimit(2)
                     Text(file.deleted ? M.filesDeleted : M.filesSubtitle(file.createdAt, version: file.version))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.hmMuted)
                 }
                 Spacer(minLength: 0)
                 if opening == file.fileId { ProgressView() }

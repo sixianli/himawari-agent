@@ -73,6 +73,7 @@ struct AttachmentViewer: View {
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(L.text("common.ok")) { dismiss() }
+                            .hmDoneButton(L.text("common.ok"))
                     }
                 }
         }
