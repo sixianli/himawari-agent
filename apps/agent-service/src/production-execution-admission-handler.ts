@@ -2,8 +2,11 @@ import type {
   WorkerDelegationAdmissionResult,
   WorkerDelegationAdmissionService,
 } from "@himawari-agent/application";
-import { classificationRank, sameClassification } from "@himawari-agent/application/runtime-port";
-import { isDataClassification } from "@himawari-agent/domain";
+import {
+  classificationRank,
+  isDataClassification,
+  sameClassification,
+} from "@himawari-agent/application/runtime-port";
 import {
   type ExecutionAdmissionPeerBinding,
   type ExecutionAdmissionWorkExecuteRequest,

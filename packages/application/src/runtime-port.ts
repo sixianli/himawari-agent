@@ -142,6 +142,7 @@ export {
 export {
   classificationRank,
   highestClassification,
+  isDataClassification,
   isModelVisible,
   modelVisibleCeiling,
   modelVisibleClassifications,
