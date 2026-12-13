@@ -866,7 +866,7 @@ describe("memory page, reminders and rules", () => {
     ).rejects.toThrow("MEMORY_VERSION_NOT_FOUND");
   });
 
-  it("[P3-7] copies a less sensitive earlier wording at the current memory's level", async () => {
+  it("[P3-7] restores an earlier wording stored as public as it is, because public now reads as private", async () => {
     const context = await setup("我住在杭州");
     await context.remember("主人住在杭州", { quote: "我住在杭州" });
     const [memory] = (await gatewayOverview(context.control)).memories;
@@ -913,7 +913,7 @@ describe("memory page, reminders and rules", () => {
       "restore-public",
     );
     const record = await context.repository.productMemoryState().read(memory.memoryId as never);
-    expect(record?.contentRef).not.toBe("payload-public");
+    expect(record?.contentRef).toBe("payload-public");
     expect(record?.dataClassification).toBe("private");
     expect(await context.plaintext(record?.contentRef ?? null)).toBe("主人住在浙江");
     expect((await gatewayOverview(context.control)).memories[0]?.text).toBe("主人住在浙江");

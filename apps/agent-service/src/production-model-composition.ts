@@ -479,9 +479,7 @@ export function createProductionModelComposition(
         clock: options.clock,
         maxOutputTokens: Math.min(
           descriptor.maxTokens,
-          descriptor.reasoning && !thinkingDisabledFor(descriptor, text)
-            ? text.reasoningOutputTokens
-            : text.maxOutputTokens,
+          descriptor.reasoning ? text.reasoningOutputTokens : text.maxOutputTokens,
         ),
         ...(thinkingDisabledFor(descriptor, text) ? { disableThinking: true } : {}),
         requestTimeoutMs: Math.min(

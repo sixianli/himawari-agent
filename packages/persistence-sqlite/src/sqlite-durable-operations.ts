@@ -63,7 +63,7 @@ import type {
   ProductAuthorityFence,
   SessionId,
 } from "@himawari-agent/domain";
-import { createDeploymentId } from "@himawari-agent/domain";
+import { createDeploymentId, sameClassification } from "@himawari-agent/domain";
 import type {
   EventSubscription,
   GetRunSnapshotQuery,
@@ -381,6 +381,31 @@ export function isProcessRecordWrite(operation: string, payload: unknown): boole
     payload !== null &&
     (payload as { readonly purpose?: unknown }).purpose === "trace"
   );
+}
+
+const TRACE_RECORD_JSON = `json_set(coalesce(record_json, '{}'), '$.id', id, '$.ownerId', owner_id,
+  '$.agentId', agent_id, '$.sessionId', session_id, '$.threadId', thread_id, '$.runId', run_id,
+  '$.turnId', turn_id, '$.sequence', sequence, '$.eventType', event_type,
+  '$.dataClassification', classification, '$.payloadRef', payload_ref,
+  '$.occurredAt', occurred_at, '$.recordedAt', recorded_at)`;
+
+function traceRecordExtras({
+  id: _id,
+  ownerId: _ownerId,
+  agentId: _agentId,
+  sessionId: _sessionId,
+  threadId: _threadId,
+  runId: _runId,
+  turnId: _turnId,
+  sequence: _sequence,
+  eventType: _eventType,
+  dataClassification: _dataClassification,
+  payloadRef: _payloadRef,
+  occurredAt: _occurredAt,
+  recordedAt: _recordedAt,
+  ...extras
+}: TraceEvent): string {
+  return JSON.stringify(extras);
 }
 
 export class SqliteDurableOperations {
@@ -1692,7 +1717,7 @@ export class SqliteDurableOperations {
     const previous = parseRecord<TraceEvent>(
       this.database
         .prepare(
-          "SELECT record_json AS recordJson FROM trace_events WHERE run_id=? ORDER BY sequence DESC LIMIT 1",
+          `SELECT ${TRACE_RECORD_JSON} AS recordJson FROM trace_events WHERE run_id=? ORDER BY sequence DESC LIMIT 1`,
         )
         .get(intent.runId) as JsonRow | undefined,
     );
@@ -1781,7 +1806,7 @@ export class SqliteDurableOperations {
       const [first] = parseRecords<TraceEvent>(
         this.database
           .prepare(
-            "SELECT record_json AS recordJson FROM trace_events WHERE run_id = ? AND sequence = 1",
+            `SELECT ${TRACE_RECORD_JSON} AS recordJson FROM trace_events WHERE run_id = ? AND sequence = 1`,
           )
           .all(event.runId) as JsonRow[],
       );
@@ -1827,7 +1852,7 @@ export class SqliteDurableOperations {
           event.payloadRef,
           event.occurredAt,
           event.recordedAt,
-          JSON.stringify(event),
+          traceRecordExtras(event),
         );
       if (
         event.threadId &&
@@ -1875,7 +1900,7 @@ export class SqliteDurableOperations {
     return parseRecords<TraceEvent>(
       this.database
         .prepare(
-          `SELECT record_json AS recordJson FROM trace_events
+          `SELECT ${TRACE_RECORD_JSON} AS recordJson FROM trace_events
           WHERE run_id = ? AND sequence > ? ORDER BY sequence LIMIT ?`,
         )
         .all(input.runId, input.afterSequence, input.limit) as JsonRow[],
@@ -1891,7 +1916,7 @@ export class SqliteDurableOperations {
     return parseRecords<TraceEvent>(
       this.database
         .prepare(
-          `SELECT record_json AS recordJson FROM trace_events
+          `SELECT ${TRACE_RECORD_JSON} AS recordJson FROM trace_events
           WHERE session_id = ? AND (? IS NULL OR recorded_at > ?)
           ORDER BY recorded_at, id LIMIT ?`,
         )
@@ -1914,7 +1939,7 @@ export class SqliteDurableOperations {
     return parseRecords<TraceEvent>(
       this.database
         .prepare(
-          `SELECT record_json AS recordJson FROM trace_events
+          `SELECT ${TRACE_RECORD_JSON} AS recordJson FROM trace_events
           WHERE owner_id = ? AND agent_id = ? AND event_type = ?
           ORDER BY recorded_at DESC, id DESC LIMIT ?`,
         )
@@ -2445,7 +2470,7 @@ export class SqliteDurableOperations {
           const previous = parseRecord<TraceEvent>(
             this.database
               .prepare(
-                `SELECT record_json AS recordJson FROM trace_events
+                `SELECT ${TRACE_RECORD_JSON} AS recordJson FROM trace_events
                 WHERE run_id = ? AND record_json IS NOT NULL
                 ORDER BY sequence DESC LIMIT 1`,
               )
@@ -2491,7 +2516,7 @@ export class SqliteDurableOperations {
               usagePayloadRef,
               input.consumedAt,
               input.consumedAt,
-              JSON.stringify(traceEvent),
+              traceRecordExtras(traceEvent),
             );
         }
       }
@@ -4236,7 +4261,7 @@ export class SqliteDurableOperations {
         duplicate.ownerId !== occurrence.ownerId ||
         duplicate.agentId !== occurrence.agentId ||
         duplicate.category !== occurrence.category ||
-        duplicate.dataClassification !== occurrence.dataClassification ||
+        !sameClassification(duplicate.dataClassification, occurrence.dataClassification) ||
         duplicate.estimatedCostMicros !== occurrence.estimatedCostMicros ||
         duplicate.foreground !== occurrence.foreground ||
         duplicate.parallelSafe !== occurrence.parallelSafe

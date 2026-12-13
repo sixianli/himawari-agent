@@ -74,7 +74,6 @@ function fixture(
     prompt: string,
   ) => Promise<void> | void,
 ) {
-  const capture = vi.fn(async (_input: unknown) => "payload-events");
   const final = vi.fn(async (_input: unknown) => "answer-events");
   const compaction = vi.fn(async (_input: unknown) => "compaction-events");
   const preflight = vi.fn(async (_input: unknown) => ({
@@ -108,7 +107,6 @@ function fixture(
     },
     projection: {
       resolveProjection: async () => projection,
-      capture,
       captureFinalAnswer: final,
       proposeCompaction: compaction,
     },
@@ -145,7 +143,7 @@ function fixture(
       events.push(event);
     return events;
   };
-  return { dependencies, run, capture, final, compaction, preflight, execute, dispose, abort };
+  return { dependencies, run, final, compaction, preflight, execute, dispose, abort };
 }
 const answer = (extra: Record<string, unknown> = {}) => ({
   role: "assistant",
@@ -159,7 +157,7 @@ const finish = (emit: (event: Event) => void, message = answer()) => {
 };
 
 describe("product runtime event and tool contracts", () => {
-  it("preserves ordered lifecycle and protected tool payloads, with a single final answer", async () => {
+  it("preserves ordered lifecycle and tool facts without copying their content, with a single final answer", async () => {
     const f = fixture((emit) => {
       emit({ type: "agent_start" });
       emit({ type: "turn_start" });
@@ -193,23 +191,29 @@ describe("product runtime event and tool contracts", () => {
       "runtime.tool_result",
       "runtime.turn_completed",
       "runtime.message",
-      "runtime.model_output",
       "runtime.completed",
     ]);
     expect(events.find((event) => event.type === "runtime.turn_completed")).toMatchObject({
       turnId: "run-events:turn:1",
     });
-    expect(f.capture).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: "tool_intent",
-        value: {
-          toolCallId: "call-one",
-          toolName: "search",
-          description: "Search approved fixtures",
-          arguments: { query: "fixture" },
-        },
-      }),
-    );
+    expect(events.find((event) => event.type === "runtime.tool_intent")).toEqual({
+      type: "runtime.tool_intent",
+      runId: "run-events",
+      capabilityRef: descriptor.capabilityRef,
+      toolCallId: "call-one",
+      toolName: "search",
+      occurredAt: now,
+    });
+    expect(events.find((event) => event.type === "runtime.tool_result")).toEqual({
+      type: "runtime.tool_result",
+      runId: "run-events",
+      capabilityRef: descriptor.capabilityRef,
+      toolCallId: "call-one",
+      toolName: "search",
+      outcome: { outcome: "succeeded", productOutcome: "", errorCode: "", execution: null },
+      occurredAt: now,
+    });
+    expect(JSON.stringify(events)).not.toContain("fixture");
     expect(f.final).toHaveBeenCalledExactlyOnceWith({
       runId: "run-events",
       text: "Confirmed answer",
@@ -326,35 +330,66 @@ describe("product runtime event and tool contracts", () => {
     expect(f.compaction).toHaveBeenCalledTimes(aborted ? 0 : 1);
     expect(events.some((event) => event.type === "runtime.compaction_proposed")).toBe(!aborted);
   });
-  it("redacts nested credentials, URLs and cycles while retaining non-secret data", async () => {
-    const value: Record<string, unknown> = {
-      role: "user",
-      credential: "test-value",
-      content: [
-        "https://example.test/a?token=test-value&q=weather",
-        null,
-        42,
-        { authorization: "test-value" },
-      ],
-    };
-    value["self"] = value;
+  it("keeps only the shape of an answer in progress, never its words, links or credentials", async () => {
     const f = fixture((emit) => {
-      emit({ type: "message_start", message: value });
+      emit({
+        type: "message_start",
+        message: {
+          role: "assistant",
+          model: "fixture-model",
+          timestamp: 7,
+          credential: "test-value",
+          content: [
+            { type: "text", text: "https://example.test/a?token=test-value" },
+            { type: "thinking", thinking: "private reasoning", thinkingSignature: "sig" },
+          ],
+        },
+      });
       finish(emit);
     });
-    await f.run();
-    const captured = f.capture.mock.calls[0]?.[0] as { value: typeof value };
-    expect(captured.value).toMatchObject({
-      credential: "[REDACTED]",
-      self: "[REDACTED_CYCLE]",
-      content: [
-        "https://example.test/a?token=%5BREDACTED%5D&q=weather",
-        null,
-        42,
-        { authorization: "[REDACTED]" },
-      ],
+    const started = (await f.run()).find(
+      (event) => event.type === "runtime.message" && event.phase === "started",
+    );
+    expect(started).toMatchObject({
+      progress: {
+        timestamp: 7,
+        model: "fixture-model",
+        content: [{ type: "text" }, { type: "thinking" }],
+      },
     });
-    expect(value["credential"]).toBe("test-value");
+    expect(JSON.stringify(started)).not.toMatch(/test-value|example\.test|private reasoning|sig/);
+  });
+  it("keeps no run-log copy of the owner's words or tool results, which the conversation record already holds", async () => {
+    const f = fixture((emit) => {
+      for (const message of [
+        { role: "user", content: "东京明天天气", timestamp: 1 },
+        {
+          role: "toolResult",
+          toolCallId: "call-one",
+          toolName: "weather",
+          content: [{ type: "text", text: "晴" }],
+          isError: false,
+          timestamp: 2,
+        },
+      ]) {
+        emit({ type: "message_start", message });
+        emit({ type: "message_end", message });
+      }
+      finish(emit);
+    });
+    const events = await f.run();
+    expect(JSON.stringify(events)).not.toMatch(/东京明天天气|晴/);
+    const messages = events.flatMap((event) =>
+      event.type === "runtime.message" && event.role !== "assistant" ? [event] : [],
+    );
+    expect(messages.map((event) => [event.role, event.phase])).toEqual([
+      ["user", "started"],
+      ["user", "ended"],
+      ["toolResult", "started"],
+      ["toolResult", "ended"],
+    ]);
+    expect(messages.every((event) => !("payloadRef" in event))).toBe(true);
+    expect(messages.at(-1)).toMatchObject({ toolCallId: "call-one" });
   });
   it.each([null, [], "text", 42, { query: "fixture" }])(
     "normalizes tool arguments at the governed port: %j",

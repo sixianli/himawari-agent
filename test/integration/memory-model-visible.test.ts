@@ -284,7 +284,6 @@ async function runChat(input: {
           dataClassification: history.dataClassification,
         };
       },
-      capture: async () => "captured",
       captureFinalAnswer: async (answer) => {
         answers.push(answer.dataClassification);
         return "final-answer";

@@ -922,7 +922,7 @@ describe("PiModelTransport", () => {
     expect(await run(true)).toEqual({
       model: "group/himawari-main",
       max_tokens: 128,
-      thinking: { type: "disabled" },
+      reasoning_effort: "none",
     });
     expect(await run(false)).toBeUndefined();
   });

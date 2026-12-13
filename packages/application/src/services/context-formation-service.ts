@@ -455,47 +455,27 @@ export class ContextFormationService implements ContextFormationPort {
             }
           : null,
         threadHistory: {
-          candidates: historyCandidates.map(({ id, payloadRef, sourceRef, relevanceScore }) => ({
+          selected: selectedHistory.map(({ id, sourceRef }) => ({
             id,
-            payloadRef,
-            sourceRef: sourceRef ?? id,
-            relevanceScore: relevanceScore ?? 0,
-          })),
-          selected: selectedHistory.map(({ id, payloadRef, sourceRef }) => ({
-            id,
-            payloadRef,
             sourceRef: sourceRef ?? id,
           })),
-          excluded: historyCandidates
-            .filter((candidate) => !selectedHistory.some(({ id }) => id === candidate.id))
-            .map(({ id, sourceRef, dataClassification = request.dataClassification }) => ({
-              id,
-              sourceRef: sourceRef ?? id,
-              reasonCode:
-                CLASSIFICATION_RANK[dataClassification] > VISIBLE_RANK
-                  ? "classification_exceeds_context"
-                  : "history_selection_limit_reached",
-            })),
+          candidateCount: historyCandidates.length,
+          excludedByReason: excludedHistoryByReason(
+            historyCandidates.filter(
+              (candidate) => !selectedHistory.some(({ id }) => id === candidate.id),
+            ),
+            request.dataClassification,
+          ),
         },
-        trigger: request.trigger,
-        policies: request.policies,
-        answerLocalePolicy: request.answerLocalePolicy ?? null,
-        ownerProfile: profile.blocks.map(({ kind, ref, payloadRef, memoryIds }) => ({
-          kind,
-          ref,
-          payloadRef,
-          memoryIds,
-        })),
-        selectedMemories: selected.map(({ id, contentRef, sourceRef }) => ({
-          id,
-          contentRef,
-          sourceRef,
-        })),
-        conversationRecall: conversationRecall
-          ? { payloadRef: conversationRecall.payloadRef, turns: conversationRecall.turns }
+        trigger: { id: request.trigger.id, sourceType: request.trigger.sourceType },
+        answerLocalePolicy: request.answerLocalePolicy
+          ? { ref: request.answerLocalePolicy.ref, locale: request.answerLocalePolicy.locale }
           : null,
-        capabilities: request.capabilities,
-        injectedContentRefs,
+        ownerProfile: profile.blocks.map(({ kind, memoryIds }) => ({ kind, memoryIds })),
+        selectedMemories: selected.map(({ id, contentRef }) => ({ id, contentRef })),
+        conversationRecall: conversationRecall
+          ? { payloadRef: conversationRecall.payloadRef }
+          : null,
         contextEnvelopeRef: contextReceipt.ref,
         schemaVersion: envelope.schemaVersion,
         policyVersion: envelope.policyVersion,
@@ -799,6 +779,19 @@ export class ContextFormationService implements ContextFormationPort {
       dataClassification: request.dataClassification,
     };
   }
+}
+
+function excludedHistoryByReason(
+  excluded: readonly ContextThreadMessage[],
+  fallback: DataClassification,
+): Record<"classification_exceeds_context" | "history_selection_limit_reached", number> {
+  const counts = { classification_exceeds_context: 0, history_selection_limit_reached: 0 };
+  for (const { dataClassification = fallback } of excluded) {
+    if (CLASSIFICATION_RANK[dataClassification] > VISIBLE_RANK)
+      counts.classification_exceeds_context += 1;
+    else counts.history_selection_limit_reached += 1;
+  }
+  return counts;
 }
 
 function contextMessageFromProductMessage(
