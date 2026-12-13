@@ -10,6 +10,7 @@ enum BubbleSide {
 struct BubbleBackground: ViewModifier {
     let side: BubbleSide
     let menu: MessageMenuActions?
+    var lifted: AnyView?
 
     @ScaledMetric(relativeTo: .body) private var paddingX = DesignTokens.Chat.bubblePaddingX
     @ScaledMetric(relativeTo: .body) private var paddingY = DesignTokens.Chat.bubblePaddingY
@@ -19,14 +20,18 @@ struct BubbleBackground: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         switch side {
         case .her:
-            let bubble = content
+            content
                 .padding(.horizontal, paddingX)
                 .padding(.vertical, paddingY)
                 .background(Color.hmBubble, in: shape)
-            bubble
                 .contentShape(shape)
                 .menuPreviewShape(shape)
-                .answerMenu(menu, bubble: bubble)
+                .answerMenu(menu, lifted: lifted.map { lifted in
+                    AnyView(lifted
+                        .padding(.horizontal, paddingX)
+                        .padding(.vertical, paddingY)
+                        .background(Color.hmBubble, in: shape))
+                })
                 .recordsPressPoint()
         case .owner:
             content
@@ -51,15 +56,15 @@ extension View {
     }
 
     @ViewBuilder
-    fileprivate func answerMenu(_ menu: MessageMenuActions?, bubble: some View) -> some View {
+    fileprivate func answerMenu(_ menu: MessageMenuActions?, lifted: AnyView?) -> some View {
         #if os(iOS)
-        if let menu {
-            modifier(AnswerMenu(actions: menu, bubble: AnyView(bubble)))
+        if let menu, let lifted {
+            modifier(AnswerMenu(actions: menu, bubble: lifted))
         } else {
-            self
+            messageMenu(menu)
         }
         #else
-        self
+        messageMenu(menu)
         #endif
     }
 
@@ -74,8 +79,8 @@ extension View {
 }
 
 extension View {
-    func bubble(_ side: BubbleSide, menu: MessageMenuActions? = nil) -> some View {
-        modifier(BubbleBackground(side: side, menu: menu))
+    func bubble(_ side: BubbleSide, menu: MessageMenuActions? = nil, lifted: AnyView? = nil) -> some View {
+        modifier(BubbleBackground(side: side, menu: menu, lifted: lifted))
     }
 }
 

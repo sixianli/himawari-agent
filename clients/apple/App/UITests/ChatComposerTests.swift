@@ -282,6 +282,34 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertNotNil(shownAt, "the message sent while reading history was not brought into view above the input within 2 seconds")
     }
 
+    func testTappingAnywhereOnTheInputBarBringsUpTheKeyboard() {
+        let app = DemoApp.launch("04-chat")
+        let field = input(in: app)
+        let frame = field.frame
+        let spots: [(String, CGVector)] = [
+            ("above the text", CGVector(dx: frame.midX, dy: frame.minY - 5)),
+            ("below the text", CGVector(dx: frame.midX, dy: frame.maxY + 5)),
+            ("left of the text", CGVector(dx: frame.minX - 6, dy: frame.midY)),
+            ("on the text", CGVector(dx: frame.midX, dy: frame.midY)),
+        ]
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        var missed: [String] = []
+        for (name, spot) in spots {
+            origin.withOffset(spot).tap()
+            let up = DemoApp.waitUntil(timeout: 3) {
+                app.keyboards.firstMatch.exists && ((field.value(forKey: "hasKeyboardFocus") as? Bool) ?? false)
+            }
+            if !up {
+                missed.append("\(name) at \(spot)")
+                attachScreenshot("input-bar-missed", app: app)
+                continue
+            }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 3) { !app.keyboards.firstMatch.exists }, "tapping the chat above the bar did not put the keyboard away")
+        }
+        XCTAssertTrue(missed.isEmpty, "tapping the input bar here did nothing: \(missed)")
+    }
+
     func testTheChatFollowsTheAnswerLineByLineWhileItIsWritten() {
         let app = DemoApp.launch("next-17-chat-live")
         let field = input(in: app)
@@ -294,11 +322,12 @@ final class ChatComposerTests: XCTestCase {
         var checked = 0
         var hidden: [String] = []
         var last = 0
-        let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline, last < LiveChatShot.lines {
+        var movedAt = Date()
+        while Date().timeIntervalSince(movedAt) < 8, last < LiveChatShot.lines {
             Thread.sleep(forTimeInterval: 0.4)
             let shot = LiveChatShot(app)
             guard let (line, frame) = shot.latestLine() else { continue }
+            if line > last { movedAt = Date() }
             last = line
             checked += 1
             if frame.minY >= shot.input.minY - 4 || frame.maxY <= shot.window.minY {
@@ -306,7 +335,7 @@ final class ChatComposerTests: XCTestCase {
             }
         }
         attachScreenshot("followed-the-answer", app: app)
-        XCTAssertEqual(last, LiveChatShot.lines, "the answer did not finish on screen, last line seen was \(last)")
+        XCTAssertEqual(last, LiveChatShot.lines, "the newest line on screen stopped moving for 8 seconds before the answer finished, last line seen was \(last)")
         XCTAssertGreaterThan(checked, 5, "too few looks at the answer while it was written")
         XCTAssertTrue(hidden.isEmpty, "the newest line of the answer was behind the input while it was being written: \(hidden)")
     }
