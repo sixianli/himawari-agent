@@ -8,6 +8,7 @@ import {
 } from "../ports/context-projection.js";
 import { isMemoryDates } from "../ports/memory-dates.js";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
+import { type RunArtifactKey, runArtifactKey } from "../ports/run-artifact-registry.js";
 import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import type { RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
@@ -23,13 +24,12 @@ import type {
 } from "../runtime-port.js";
 import { ATTACHMENT_TAG, expandAttachmentTags, IMAGE_CONTENT_TYPE } from "./attachment-tags.js";
 import {
+  classificationRank,
   highestClassification,
   modelVisibleCeiling,
   sameClassification,
 } from "./model-visibility.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
-
-const CLASSIFICATION_RANK = Object.freeze({ public: 0, private: 1, sensitive: 2, restricted: 3 });
 
 const REPLY_TAG = /^<reply to="([A-Za-z0-9_.:-]+)"\/>\n?/;
 const REPLY_TAGS = /<reply to="[^"<>\n]*"\/>\n?/g;
@@ -167,7 +167,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     return this.commitTextArtifact(
       input.runId,
       "final_answer",
-      `final-answer:${input.runId}`,
+      runArtifactKey("final-answer", input.runId),
       input.text,
       input.dataClassification,
     );
@@ -194,7 +194,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     return this.commitTextArtifact(
       input.runId,
       "context",
-      `compaction:${input.runId}:${input.firstKeptEntryId}`,
+      runArtifactKey("compaction", `${input.runId}:${input.firstKeptEntryId}`),
       input.summary,
       input.dataClassification,
     );
@@ -459,8 +459,8 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         );
       }
       if (
-        CLASSIFICATION_RANK[payload.dataClassification] >
-        CLASSIFICATION_RANK[input.dataClassification]
+        classificationRank(payload.dataClassification) >
+        classificationRank(input.dataClassification)
       ) {
         throw new ApplicationPortError(
           PORT_ERROR_CODES.INVALID_OPERATION,
@@ -583,7 +583,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         payloadRef: ref,
       });
     }
-    if (CLASSIFICATION_RANK[payload.dataClassification] > CLASSIFICATION_RANK[ceiling]) {
+    if (classificationRank(payload.dataClassification) > classificationRank(ceiling)) {
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
         ceiling === input.dataClassification
@@ -628,7 +628,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
   private async commitTextArtifact(
     runId: RunId,
     purpose: "trace" | "context" | "final_answer",
-    operationKey: string,
+    operationKey: RunArtifactKey,
     text: string,
     dataClassification: DataClassification,
   ): Promise<PayloadRef> {

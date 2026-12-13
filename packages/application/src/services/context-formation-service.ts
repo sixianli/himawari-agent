@@ -38,13 +38,12 @@ import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observabil
 import type { RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import type { ThreadContextSnapshot, ThreadRepositoryPort } from "../ports/threads.js";
-import { modelVisibleCeiling, sameClassification } from "./model-visibility.js";
+import { classificationRank, modelVisibleCeiling, sameClassification } from "./model-visibility.js";
 import type { OwnerProfile, OwnerProfilePort } from "./owner-profile-service.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
 
-const CLASSIFICATION_RANK = Object.freeze({ public: 0, private: 1, sensitive: 2, restricted: 3 });
-const VISIBLE_RANK = CLASSIFICATION_RANK[modelVisibleCeiling()];
+const VISIBLE_RANK = classificationRank(modelVisibleCeiling());
 
 export type ContextTriggerSource = "user_message" | "schedule" | "external_event";
 
@@ -187,7 +186,7 @@ export class ContextFormationService implements ContextFormationPort {
     const snapshot = await this.readSnapshot(request);
     if (
       snapshot?.runtimeHistory &&
-      CLASSIFICATION_RANK[snapshot.runtimeHistory.reference.dataClassification] > VISIBLE_RANK
+      classificationRank(snapshot.runtimeHistory.reference.dataClassification) > VISIBLE_RANK
     )
       throw new Error("RUNTIME_HISTORY_CLASSIFICATION_DENIED");
     const runStates = new Map(snapshot?.runStates.map((state) => [state.runId, state]));
@@ -217,7 +216,7 @@ export class ContextFormationService implements ContextFormationPort {
         (sourceWatermark !== null &&
           latestSummary.sourceWatermark <= sourceWatermark &&
           latestSummary.sourceEndSequence <= sourceWatermark)) &&
-      CLASSIFICATION_RANK[latestSummary.dataClassification] <= VISIBLE_RANK
+      classificationRank(latestSummary.dataClassification) <= VISIBLE_RANK
         ? latestSummary
         : undefined;
     const historyCandidates = snapshot
@@ -230,7 +229,7 @@ export class ContextFormationService implements ContextFormationPort {
       )
       .filter(
         ({ dataClassification = request.dataClassification }) =>
-          CLASSIFICATION_RANK[dataClassification] <= VISIBLE_RANK,
+          classificationRank(dataClassification) <= VISIBLE_RANK,
       );
     const historyLimit = request.maxThreadMessages ?? eligibleHistory.length;
     if (!Number.isSafeInteger(historyLimit) || historyLimit < 0) {
@@ -299,7 +298,7 @@ export class ContextFormationService implements ContextFormationPort {
     );
     const [profile, found, recalled] = await Promise.all([composing, searched, recalling]);
     const conversationRecall =
-      recalled && CLASSIFICATION_RANK[recalled.dataClassification] <= VISIBLE_RANK
+      recalled && classificationRank(recalled.dataClassification) <= VISIBLE_RANK
         ? recalled
         : undefined;
     const profileMemoryIds = new Set<string>(
@@ -331,7 +330,7 @@ export class ContextFormationService implements ContextFormationPort {
     const allowed = candidates.filter(
       (candidate) =>
         !profileMemoryIds.has(candidate.id) &&
-        CLASSIFICATION_RANK[candidate.dataClassification] <= VISIBLE_RANK,
+        classificationRank(candidate.dataClassification) <= VISIBLE_RANK,
     );
     const selected: readonly SelectedMemory[] = allowed.map((candidate) => ({
       ...candidate,
@@ -356,7 +355,7 @@ export class ContextFormationService implements ContextFormationPort {
           .map((candidate) => ({
             id: candidate.id,
             reasonCode:
-              CLASSIFICATION_RANK[candidate.dataClassification] > VISIBLE_RANK
+              classificationRank(candidate.dataClassification) > VISIBLE_RANK
                 ? "classification_exceeds_context"
                 : "already_in_profile",
           })),
@@ -787,7 +786,7 @@ function excludedHistoryByReason(
 ): Record<"classification_exceeds_context" | "history_selection_limit_reached", number> {
   const counts = { classification_exceeds_context: 0, history_selection_limit_reached: 0 };
   for (const { dataClassification = fallback } of excluded) {
-    if (CLASSIFICATION_RANK[dataClassification] > VISIBLE_RANK)
+    if (classificationRank(dataClassification) > VISIBLE_RANK)
       counts.classification_exceeds_context += 1;
     else counts.history_selection_limit_reached += 1;
   }

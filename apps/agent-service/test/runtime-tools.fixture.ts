@@ -8,7 +8,10 @@ import type {
   RunPayloadArtifact,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
-import { createApplicationServiceIdentityFactory } from "@himawari-agent/application";
+import {
+  createApplicationServiceIdentityFactory,
+  runArtifactKey,
+} from "@himawari-agent/application";
 import type { ExecutionV2Event, ExecutionV2Request } from "@himawari-agent/execution-contracts";
 import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
 import { expect, vi } from "vitest";
@@ -253,7 +256,7 @@ export function runtimeToolFixture(wallTime = 1000) {
               agentId: handle.agentId,
               runId: handle.runId,
               purpose: "worker_result",
-              operationKey: "output",
+              operationKey: runArtifactKey("capability-output", invocationId),
               payloadRef: observed.ref,
               contentDigest: observed.contentDigest,
               contentType: observed.contentType,
@@ -298,6 +301,7 @@ export function runtimeToolFixture(wallTime = 1000) {
       readConversation: async () => {
         throw new Error("RUNTIME_TOOLS_FIXTURE_KEEPS_NO_CONVERSATION");
       },
+      conversationHead: async () => undefined,
     },
     payloads: { get: async (ref) => payloads.get(ref) },
     protector: {

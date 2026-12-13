@@ -134,11 +134,10 @@ describe("owner name from settings", () => {
     expect(result.memoryIds).toEqual([]);
   });
 
-  it("[NAME-1] reverse: no name, a blank name or a public-only request adds nothing", async () => {
+  it("[NAME-1] reverse: no name or a blank name adds nothing", async () => {
     for (const [name, level] of [
       [null, "private"],
       ["   ", "private"],
-      ["Andy", "public"],
     ] as const) {
       const { profile, stored } = named(name);
       expect((await profile.compose(request(level))).blocks).toEqual([]);
@@ -257,7 +256,11 @@ describe("owner profile composition", () => {
       ].join("\n"),
     ]);
     expect(spans).toEqual([
-      { ownerId: OWNER_ID, agentId: AGENT_ID, allowedClassifications: ["public", "private"] },
+      {
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        allowedClassifications: ["public", "private", "sensitive"],
+      },
     ]);
   });
 
@@ -344,7 +347,7 @@ describe("owner profile composition", () => {
     expect(memoryDatesOf(broken)).toEqual({ recordedAt: NOW, validFrom: null, validTo: null });
     expect(memoryDateNote(memoryDatesOf(broken), "Asia/Tokyo")).toBe("（记于 2026-10-25）");
   });
-  it("[RULE-memory-visible] lets a sensitive relationship memory into the memory list and marks the block sensitive", async () => {
+  it("[RULE-memory-visible] lets an old sensitive relationship memory into the memory list as private, under any ceiling", async () => {
     const { profile, stored } = service([
       ...records,
       memory("memory-sister", "relationship", 900, { dataClassification: "sensitive" }),
@@ -365,7 +368,7 @@ describe("owner profile composition", () => {
       maxClassification: "private",
       now: NOW,
     });
-    expect(capped.memoryIds).not.toContain("memory-sister");
+    expect(capped.memoryIds).toContain("memory-sister");
   });
   it("[PA-2] lists a tentative memory only under the to-be-confirmed heading of the memory list", async () => {
     const tentative = memory("memory-milk", "preference", 999);
@@ -426,7 +429,7 @@ describe("owner profile composition", () => {
     expect(control.memoryIds).toContain("memory-sister");
   });
 
-  it("[PA-2c] puts a sensitive rule into the block only when the request ceiling allows it", async () => {
+  it("[PA-2c] puts an old sensitive rule into the block under any ceiling and never a restricted one", async () => {
     const base = memory("memory-sister", "rule", 950);
     const ask = async (
       dataClassification: ProductMemoryRecord["dataClassification"],
@@ -441,11 +444,11 @@ describe("owner profile composition", () => {
       });
     };
     expect((await ask("sensitive", "sensitive")).memoryIds).toContain("memory-sister");
-    expect((await ask("sensitive", "private")).memoryIds).not.toContain("memory-sister");
+    expect((await ask("sensitive", "private")).memoryIds).toContain("memory-sister");
     expect((await ask("restricted", "sensitive")).memoryIds).not.toContain("memory-sister");
   });
 
-  it("leaves private facts out of a public request and stores the block as private", async () => {
+  it("treats a request with an old public ceiling like a private one and stores the block as private", async () => {
     const { profile } = service([
       ...records,
       memory("memory-public", "identity", 700, { dataClassification: "public" }),
@@ -456,16 +459,19 @@ describe("owner profile composition", () => {
       maxClassification: "public",
       now: NOW,
     });
-    expect(result.memoryIds).toEqual(["memory-public"]);
-    expect(result.blocks.map(({ dataClassification }) => dataClassification)).toEqual(["private"]);
+    expect(result.memoryIds).toEqual(expect.arrayContaining(["memory-public", "memory-name"]));
+    expect(new Set(result.blocks.map(({ dataClassification }) => dataClassification))).toEqual(
+      new Set(["private"]),
+    );
   });
 
   it("[ADR-0286] keeps the whole memory list within its budget, most important first, and says what was left out", async () => {
     const long = (id: string) => (TEXT[id] ?? "").repeat(12);
+    const listed = records.filter(({ id }) => id !== "memory-allergy");
     const snapshotOf = async (snapshotCharacterBudget?: number) => {
       const stored: string[] = [];
       const profile = new OwnerProfileService({
-        state: { listActive: async () => records, numbers: numbersOf(records) },
+        state: { listActive: async () => listed, numbers: numbersOf(listed) },
         conversations: {
           span: async () => ({
             dataClassification: "private",
@@ -541,8 +547,13 @@ describe("owner profile composition", () => {
     ).toEqual([{ id: hardRule.id, revision: 3, outcome: "raise_floor" }]);
   });
 
-  it("[MEM-PIN] leaves what the Owner switched off out of the memory list and keeps the picks in the outline", async () => {
-    const { profile } = service(records, undefined, [
+  it("[MEM-PIN] leaves what the Owner switched off, and a pinned secret, out of the memory list and keeps the picks in the outline", async () => {
+    const withSecret = records.map((record) =>
+      record.id === "memory-allergy"
+        ? { ...record, dataClassification: "restricted" as const }
+        : record,
+    );
+    const { profile } = service(withSecret, undefined, [
       ["memory-snack", true],
       ["memory-coffee", false],
       ["memory-allergy", true],
@@ -887,13 +898,13 @@ describe("owner agenda", () => {
     expect(belowLimit.text).toContain("10/26周一（这 7 天里没有提醒）");
   });
 
-  it("REVERSE: leaves out memories dated before today, after the seven days, undated, or above the classification ceiling", async () => {
+  it("REVERSE: leaves out memories dated before today, after the seven days, undated, or holding a password or key", async () => {
     const { agendaText } = agendaService([
       dated("memory-past", "2026-10-24"),
       dated("memory-past-instant", "2026-10-25T11:59:59.000Z"),
       dated("memory-far", "2026-11-02"),
       dated("memory-coffee", null),
-      dated("memory-secret", "2026-10-27", null, { dataClassification: "sensitive" }),
+      dated("memory-secret", "2026-10-27", null, { dataClassification: "restricted" }),
     ]);
     expect((await agendaText()).agenda).toBeUndefined();
     for (const [id, date] of [
@@ -923,14 +934,14 @@ describe("owner agenda", () => {
     expect(agenda?.memoryIds).toEqual(["memory-move"]);
   });
 
-  it("lists a dated memory classified sensitive when the turn allows sensitive, and leaves it out when it does not", async () => {
+  it("lists a dated memory stored under the old sensitive label as private, whatever the turn's ceiling", async () => {
     const { agendaText } = agendaService([
       dated("memory-secret", "2026-10-27", null, { dataClassification: "sensitive" }, "health"),
     ]);
     const allowed = await agendaText("sensitive");
     expect(allowed.agenda?.memoryIds).toEqual(["memory-secret"]);
     expect(allowed.agenda?.dataClassification).toBe("private");
-    expect((await agendaText("private")).agenda).toBeUndefined();
+    expect((await agendaText("private")).agenda?.memoryIds).toEqual(["memory-secret"]);
   });
 
   it("keeps the reminder of a memory the Owner switched off from every conversation", async () => {

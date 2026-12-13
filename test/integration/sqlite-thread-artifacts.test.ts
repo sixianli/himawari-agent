@@ -641,6 +641,8 @@ describe("[FD-1] thread artifact storage", () => {
               committedAt: "2026-10-28T05:09:00.000Z",
             } as unknown as ProductThreadMessage,
           ],
+          readFoldedOwnerMessages: async () => [],
+          readCommittedMessagesByIds: async () => [],
         },
         payloads: payloadStore,
         protector,

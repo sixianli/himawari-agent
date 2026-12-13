@@ -166,8 +166,8 @@ describe("himawari-deploy-entry", () => {
     expect(child.stdout).toContain("OPS_STUB action=diagnose key=KEY!");
     expect(child.stdout).toContain(`lock=${path.join(base, "deploy.lock")}`);
     expect(spawnSync("test", ["-e", path.join(base, "checkout")]).status).not.toBe(0);
-    const passed = runEntry("ops allow-sensitive", repo, fakeTools(), base);
-    expect(passed.stdout).toContain("OPS_STUB action=allow-sensitive");
+    const passed = runEntry("ops drop-classifications", repo, fakeTools(), base);
+    expect(passed.stdout).toContain("OPS_STUB action=drop-classifications");
     for (const request of ["ops", "ops Stop", "ops diagnose; id", "ops restart now", "ops ../x"]) {
       const refused = runEntry(request, repo);
       expect(refused.status).toBe(64);

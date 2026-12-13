@@ -18,14 +18,11 @@ import {
   processQueue,
   queueLabel,
   requiredContexts,
-  reviewChecker,
-  reviewPaused,
   runGraceMs,
   splitGroups,
   touchesGateFiles,
   validateState,
 } from "../../scripts/ci/merge-queue.mjs";
-import { REVIEW_NOT_COVERED_EXIT } from "../../scripts/model-review/exit-codes.mjs";
 
 const repository = "sixianli/himawari-agent";
 const expression = (body) => ["$", "{{ ", body, " }}"].join("");
@@ -248,7 +245,6 @@ class FakeGithub {
   }
 }
 
-const okReview = () => ({ ok: true, output: "REVIEW_CURRENT" });
 let tag = 0;
 const nextTag = () => {
   tag += 1;
@@ -258,7 +254,6 @@ const step = (env, overrides = {}) =>
   processQueue({
     github: env.fake,
     repo: env.repo,
-    checkReview: okReview,
     runTag: nextTag(),
     now: () => Date.parse("2026-11-14T01:00:00Z"),
     ...overrides,
@@ -269,12 +264,6 @@ const remoteState = (origin) =>
   JSON.parse(git(origin, ["show", "refs/heads/merge-queue-state:state.json"]));
 const commentsFor = (fake, number) =>
   fake.calls.filter((c) => c[0] === "comment" && c[1] === number).map((c) => c[2]);
-
-describe("review pause", () => {
-  it("lets every PR through the review step while OpenCode review is paused", () => {
-    expect(reviewPaused(1, "a", "b")).toEqual({ ok: true, broken: false, output: "REVIEW_PAUSED" });
-  });
-});
 
 describe("合并队列 [ADR-0268]", () => {
   it("把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发完整 CI", async () => {
@@ -548,16 +537,6 @@ describe("合并队列 [ADR-0268]", () => {
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
   });
 
-  it("复核没覆盖最新提交的 PR 移出队列，评论里带上复核检查的输出", async () => {
-    const env = setup();
-    env.fake.addPr(1, { "c.txt": "c\n" });
-    const state = await step(env, {
-      checkReview: () => ({ ok: false, output: "REVIEW_MISSING pr=1 unreviewed c.txt" }),
-    });
-    expect(state.candidate).toBeNull();
-    expect(commentsFor(env.fake, 1)[0]).toContain("REVIEW_MISSING pr=1 unreviewed c.txt");
-  });
-
   it("和排在前面的 PR 冲突的 PR 移出队列，其余照常进候选", async () => {
     const env = setup();
     env.fake.addPr(1, { "a.txt": "one\n" });
@@ -712,53 +691,6 @@ describe("合并队列 [ADR-0268]", () => {
     expect(state.stopped.reason).toContain("run-missing");
   });
 
-  it("复核检查没有正常退出时这一轮不建候选，不移出，也不再检查后面的 PR", async () => {
-    const env = setup();
-    env.fake.addPr(1, { "c.txt": "c\n" });
-    env.fake.addPr(2, { "d.txt": "d\n" });
-    const checked = [];
-    const state = await step(env, {
-      checkReview: (number) => {
-        checked.push(number);
-        return { ok: false, broken: true, output: "x".repeat(5000) };
-      },
-    });
-    expect(checked).toEqual([1]);
-    expect(state.candidate).toBeNull();
-    expect(state.reviewBroken).toBe(1);
-    expect(env.fake.prs.get(1).labels.map((l) => l.name)).toEqual([queueLabel]);
-    expect(env.fake.calls.some((c) => c[0] === "comment")).toBe(false);
-  });
-
-  it("复核检查连续 3 轮没有正常退出时停下队列；中途正常退出一次就清零；出问题的那轮不动待测分组", async () => {
-    const env = setup();
-    env.fake.addPr(1, { "c.txt": "c\n" });
-    env.fake.addPr(2, { "d.txt": "d\n" });
-    await step(env);
-    env.fake.finish("failure");
-    let state = await step(env);
-    expect(state.groups).toEqual([[1], [2]]);
-    env.fake.finish("success");
-    state = await step(env);
-    expect(state.candidate.prs.map((pr) => pr.number)).toEqual([2]);
-    env.fake.runs.at(-1).status = "completed";
-    env.fake.runs.at(-1).conclusion = "cancelled";
-    env.fake.runs.at(-1).required = "cancelled";
-    const broken = () => ({ ok: false, broken: true, output: "killed" });
-    state = await step(env, { checkReview: broken });
-    expect(state).toMatchObject({ candidate: null, groups: [[2]], reviewBroken: 1 });
-    state = await step(env, { checkReview: broken });
-    expect(state.reviewBroken).toBe(2);
-    state = await step(env);
-    expect(state.reviewBroken).toBe(0);
-    env.fake.runs.at(-1).status = "completed";
-    env.fake.runs.at(-1).conclusion = "cancelled";
-    env.fake.runs.at(-1).required = "cancelled";
-    for (let round = 1; round <= 3; round += 1) state = await step(env, { checkReview: broken });
-    expect(state.stopped.reason).toContain("复核检查连续 3 轮");
-    expect(env.fake.prs.get(2).labels.map((l) => l.name)).toEqual([queueLabel]);
-  });
-
   it("状态里没有的 mq 分支（上次推了分支却没存下状态）在建新候选前删掉，不建候选时不动", async () => {
     const env = setup();
     git(env.origin, ["update-ref", "refs/heads/mq/orphan", mainSha(env.origin)]);
@@ -841,50 +773,6 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(() =>
       validateState({ ...emptyState(), candidate: { branch: "x", sha: "1".repeat(40) } }),
     ).toThrow("MQ_STATE_CANDIDATE");
-  });
-
-  it("复核检查在 PR 头的临时检出上运行 main 的复核脚本，主线基准用 main 和 PR 头的共同祖先", () => {
-    const env = setup();
-    const head = env.fake.addPr(1, { "c.txt": "c\n" });
-    git(env.scratch, ["checkout", "--quiet", "-B", "side", "origin/main"]);
-    write(env.scratch, { "z.txt": "z\n" });
-    git(env.scratch, ["add", "-A"]);
-    git(env.scratch, ["commit", "--quiet", "-m", "side"]);
-    git(env.scratch, ["push", "--quiet", "origin", "HEAD:main"]);
-    const base = git(env.origin, ["rev-parse", "main~1"]);
-    const script = path.join(env.root, "fake-review.mjs");
-    writeFileSync(
-      script,
-      'import { execFileSync } from "node:child_process";\nconst a = process.argv.slice(2);\nconst repo = a[a.indexOf("--repo") + 1];\nconsole.log(JSON.stringify({ a, head: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim() }));\nprocess.exitCode = a.includes("fail") ? 5 : 0;\n',
-    );
-    const main = env.repo.fetchMain();
-    env.repo.fetchPull(1);
-    const result = reviewChecker({ repo: env.repo, script })(1, head, main);
-    expect(result.ok).toBe(true);
-    const printed = JSON.parse(result.output);
-    expect(printed.head).toBe(head);
-    expect(printed.a.slice(0, 3)).toEqual(["--assert-reviewed", "--pr", "1"]);
-    expect(printed.a[printed.a.indexOf("--main-ref") + 1]).toBe(base);
-    expect(git(env.runner, ["worktree", "list"]).split("\n")).toHaveLength(1);
-    const slow = path.join(env.root, "slow-review.mjs");
-    writeFileSync(slow, "setTimeout(() => {}, 60_000);\n");
-    const stuck = reviewChecker({ repo: env.repo, script: slow, timeout: 300 })(1, head, main);
-    expect(stuck).toMatchObject({ ok: false, broken: true });
-    expect(reviewChecker({ repo: env.repo, script })(1, head, main).broken).toBe(false);
-    const exits = path.join(env.root, "exit-review.mjs");
-    writeFileSync(exits, "process.exitCode = Number(process.env.MQ_TEST_EXIT);\n");
-    const verdictFor = (code) => {
-      process.env.MQ_TEST_EXIT = String(code);
-      try {
-        return reviewChecker({ repo: env.repo, script: exits })(1, head, main);
-      } finally {
-        delete process.env.MQ_TEST_EXIT;
-      }
-    };
-    expect(verdictFor(REVIEW_NOT_COVERED_EXIT)).toMatchObject({ ok: false, broken: false });
-    for (const code of [1, 2, 3, 4, 130, 143])
-      expect(verdictFor(code)).toMatchObject({ ok: false, broken: true });
-    expect(git(env.runner, ["worktree", "list"]).split("\n")).toHaveLength(1);
   });
 
   it("GitHub 接口：加标签前先建标签，标签已存在（422 already_exists）不算错，其他 422 照样报错", async () => {

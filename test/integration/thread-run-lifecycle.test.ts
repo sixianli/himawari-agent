@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   type AgentRuntimePort,
   ContextFormationService,
@@ -34,6 +35,7 @@ import {
   type WorkerRunEvent,
   type WorkerRunPort,
 } from "@himawari-agent/application";
+import { toolResultOutcome } from "@himawari-agent/application/run-observations";
 import {
   createAgentId,
   createAuthorityLeaseId,
@@ -75,6 +77,7 @@ import { ProductionOwnerSteering } from "../../apps/agent-service/src/production
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
+import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.js";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -3096,36 +3099,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const dispatchState = "dispatchState" in item ? item.dispatchState : undefined;
     const reasonCode = "reasonCode" in item ? item.reasonCode : undefined;
     const setup = await executionFixture();
-    const payloadRef = "outcome-evidence";
-    await setup.repository
-      .runPayloadArtifactPort(ownerId, agentId, {
-        product: authority,
-        lease,
-      })
-      .commit({
-        runId: setup.runId,
-        purpose: "trace",
-        operationKey: "outcome-evidence",
-        payload: await setup.protector.protect({
-          ownerId,
-          agentId,
-          ref: payloadRef,
-          dataClassification: "private",
-          contentType: "application/json",
-          plaintext: new TextEncoder().encode(
-            JSON.stringify({
-              toolCallId: "outcome-call",
-              toolName: "write",
-              isError: false,
-              result: {
-                details: { productOutcome: outcome, errorCode: code, dispatchState },
-                content: [{ type: "text", text: "Preserved result evidence" }],
-              },
-            }),
-          ),
-          createdAt: clock.now(),
-        }),
-      });
     await setup.trace.record({
       ownerId,
       agentId,
@@ -3139,7 +3112,14 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       actorId: "outcome-test",
       dataClassification: "private",
       eventType: "runtime.tool_result",
-      payload: { payloadRef },
+      payload: {
+        toolCallId: "outcome-call",
+        toolName: "write",
+        outcome: toolResultOutcome({
+          isError: false,
+          result: { details: { productOutcome: outcome, errorCode: code, dispatchState } },
+        }),
+      },
     });
     const projection = new ThreadExecutionProjection({
       threads: setup.repository.threadRepository(),
@@ -3158,7 +3138,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     };
     const page = await projection.read(query);
     const tool = page.records.find((record) => record.kind === "tool");
-    expect(tool).toMatchObject({ phase, output: "Preserved result evidence" });
+    expect(tool).toMatchObject({ phase });
     const states = page.records.filter((record) => record.name.startsWith("runtime.tool_outcome."));
     if (marker)
       expect(states).toEqual([
@@ -3473,7 +3453,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       await artifactPort.commit({
         runId: setup.runId,
         purpose: "trace",
-        operationKey: `runtime:${setup.runId}:${kind}:${ref}`,
+        operationKey: `runtime:${setup.runId}:${kind}:${ref}` as RunArtifactKey,
         payload: await setup.protector.protect({
           ownerId,
           agentId,
@@ -3496,6 +3476,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           thinking: "PRIVATE_REASONING_MUST_NOT_LEAK",
           signature: "PRIVATE_SIGNATURE",
         },
+        {
+          type: "toolCall",
+          id: "provider|call",
+          name: "read",
+          arguments: { path: "README.md", authorization: "PRIVATE_CREDENTIAL" },
+        },
         { type: "text", text: "Visible answer" },
       ],
       providerMetadata: "PRIVATE_PROVIDER_DATA",
@@ -3505,29 +3491,34 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       eventType: "runtime.message",
       payload: { role: "assistant", phase: "ended", payloadRef: messageRef },
     });
-    const toolRef = await capture("tool_intent", {
-      toolCallId: "provider|call",
-      toolName: "read",
-      arguments: { path: "README.md", authorization: "PRIVATE_CREDENTIAL" },
-    });
     await setup.trace.record({
       ...scope,
       eventType: "runtime.tool_intent",
-      payload: { capabilityRef: "project.read", payloadRef: toolRef },
+      payload: {
+        capabilityRef: "project.read",
+        toolCallId: "provider|call",
+        toolName: "read",
+        payloadRef: messageRef,
+      },
     });
     const resultRef = await capture("tool_result", {
+      role: "toolResult",
       toolCallId: "provider|call",
       toolName: "read",
-      result: {
-        content: [{ type: "text", text: "Allowed file content" }],
-        internal: "PRIVATE_INTERNAL_DATA",
-      },
+      content: [{ type: "text", text: "Allowed file content" }],
+      details: { internal: "PRIVATE_INTERNAL_DATA" },
       isError: false,
+      timestamp: 2,
     });
     await setup.trace.record({
       ...scope,
-      eventType: "runtime.tool_result",
-      payload: { capabilityRef: "project.read", payloadRef: resultRef },
+      eventType: "runtime.message",
+      payload: {
+        role: "toolResult",
+        phase: "ended",
+        toolCallId: "provider|call",
+        payloadRef: resultRef,
+      },
     });
     const projection = new ThreadExecutionProjection({
       threads: setup.repository.threadRepository(),
@@ -3545,26 +3536,28 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       limit: 100,
     };
     const displayed = await projection.read(query);
-    expect(displayed.records).toHaveLength(5);
+    expect(displayed.records).toHaveLength(6);
     expect(displayed.records[0]?.text).toBe("Visible answer");
-    expect(displayed.records[1]).toMatchObject({
+    expect(displayed.records[1]).toMatchObject({ kind: "tool", name: "read", phase: "updated" });
+    expect(displayed.records[2]).toMatchObject({
       name: "runtime.activity.text",
       text: "thinking_observed",
       phase: "updated",
     });
-    expect(displayed.records[2]).toMatchObject({
+    expect(displayed.records[3]).toMatchObject({
       kind: "status",
       name: "runtime.tool_outcome.preparing",
     });
-    expect(displayed.records[3]?.input).toContain("PRIVATE_CREDENTIAL");
-    expect(displayed.records[3]?.itemId).toBe(displayed.records[4]?.itemId);
-    expect(displayed.records[4]?.output).toBe("Allowed file content");
+    expect(displayed.records[4]?.input).toContain("README.md");
+    expect(displayed.records[4]?.itemId).toBe(displayed.records[5]?.itemId);
+    expect(displayed.records[5]?.output).toBe("Allowed file content");
     const displayedText = JSON.stringify(displayed);
     for (const hidden of [
       "PRIVATE_REASONING_MUST_NOT_LEAK",
       "PRIVATE_SIGNATURE",
       "PRIVATE_PROVIDER_DATA",
       "PRIVATE_INTERNAL_DATA",
+      "PRIVATE_CREDENTIAL",
     ]) {
       expect(displayedText).not.toContain(hidden);
     }
@@ -3642,15 +3635,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     expect(pendingCall?.input).toContain("Tokyo");
     expect(pendingCall?.input).toContain("[REDACTED]");
     expect(pendingCall?.input).not.toContain("PRIVATE_CREDENTIAL");
-    const intentRef = await capture("new-call-intent", {
-      toolCallId: "new-call",
-      toolName: "web_search",
-      arguments: { query: "Tokyo" },
-    });
     await setup.trace.record({
       ...scope,
       eventType: "runtime.tool_intent",
-      payload: { payloadRef: intentRef },
+      payload: { toolCallId: "new-call", toolName: "web_search", payloadRef: callOnlyRef },
     });
     expect((await projection.read(query)).records.at(-1)?.itemId).toBe(pendingCall?.itemId);
     for (const eventType of [
@@ -3673,24 +3661,26 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       });
     }
     expect(JSON.stringify(await projection.read(query))).not.toContain("PRIVATE_MEMORY_DATA");
-    const timedRef = await capture("timed-tool", {
-      toolCallId: "timed-call",
-      toolName: "read",
-      isError: false,
-      result: {
-        content: [{ type: "text", text: "file contents" }],
-        details: {
-          executionTiming: {
-            startedAt: "2026-09-14T00:00:01.000Z",
-            endedAt: "2026-09-14T00:00:03.250Z",
-          },
-        },
-      },
-    });
     await setup.trace.record({
       ...scope,
       eventType: "runtime.tool_result",
-      payload: { capabilityRef: "project.read", payloadRef: timedRef },
+      payload: {
+        capabilityRef: "project.read",
+        toolCallId: "timed-call",
+        toolName: "read",
+        outcome: toolResultOutcome({
+          isError: false,
+          result: {
+            content: [{ type: "text", text: "file contents" }],
+            details: {
+              executionTiming: {
+                startedAt: "2026-09-14T00:00:01.000Z",
+                endedAt: "2026-09-14T00:00:03.250Z",
+              },
+            },
+          },
+        }),
+      },
     });
     const timed = (await projection.read(query)).records;
     expect(timed.filter((item) => item.name.startsWith("runtime.tool_execution."))).toEqual(
@@ -3711,16 +3701,14 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       ["RUNTIME_TOOL_CHECKPOINT_FAILED", "not_dispatched"],
       ["WORKER_RESULT_RECONCILIATION_REQUIRED", "unresolved"],
     ]) {
-      const outcomeRef = await capture(`outcome-${errorCode}`, {
-        toolCallId: `call-${errorCode}`,
-        toolName: "write",
-        isError: true,
-        result: { details: { errorCode }, content: [] },
-      });
       await setup.trace.record({
         ...scope,
         eventType: "runtime.tool_result",
-        payload: { payloadRef: outcomeRef },
+        payload: {
+          toolCallId: `call-${errorCode}`,
+          toolName: "write",
+          outcome: toolResultOutcome({ isError: true, result: { details: { errorCode } } }),
+        },
       });
       const projected = (await projection.read(query)).records;
       const resultItem = projected.at(-1);
@@ -3830,24 +3818,32 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         }),
       }),
     );
-    const unresolvedRef = await capture("legacy-unresolved-tool", {
-      toolCallId: "legacy-call",
-      toolName: "write",
-      isError: false,
-      result: {
-        content: [{ type: "text", text: "Result needs reconciliation" }],
-        details: { errorCode: "RUNTIME_TOOL_EXECUTION_UNRESOLVED" },
-      },
-    });
     await setup.trace.record({
       ...scope,
       eventType: "runtime.tool_result",
-      payload: { capabilityRef: "project.write", payloadRef: unresolvedRef },
+      payload: {
+        capabilityRef: "project.write",
+        toolCallId: "legacy-call",
+        toolName: "write",
+        outcome: toolResultOutcome({
+          isError: false,
+          result: { details: { errorCode: "RUNTIME_TOOL_EXECUTION_UNRESOLVED" } },
+        }),
+      },
     });
     expect((await projection.read(query)).records.at(-1)).toMatchObject({
       kind: "tool",
       phase: "failed",
-      output: "Result needs reconciliation",
+    });
+    await setup.trace.record({
+      ...scope,
+      eventType: "runtime.tool_result",
+      payload: { capabilityRef: "project.write", payloadRef: "runtime:old-shape-result" },
+    });
+    expect((await projection.read(query)).records.at(-1)).toMatchObject({
+      kind: "status",
+      phase: "unavailable",
+      name: "runtime.tool_result",
     });
   });
 
@@ -3875,7 +3871,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       await artifactPort.commit({
         runId: setup.runId,
         purpose: "trace",
-        operationKey: `runtime:${setup.runId}:${kind}:${ref}`,
+        operationKey: `runtime:${setup.runId}:${kind}:${ref}` as RunArtifactKey,
         payload: await setup.protector.protect({
           ownerId,
           agentId,
@@ -3927,15 +3923,15 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       payload: { role: "assistant", phase: "ended", payloadRef: messageRef },
     });
     for (const call of calls) {
-      const intentRef = await capture(`intent-${call.id}`, {
-        toolCallId: call.id,
-        toolName: "web_search",
-        arguments: call.arguments,
-      });
       await setup.trace.record({
         ...scope,
         eventType: "runtime.tool_intent",
-        payload: { capabilityRef: "web.search", payloadRef: intentRef },
+        payload: {
+          capabilityRef: "web.search",
+          toolCallId: call.id,
+          toolName: "web_search",
+          payloadRef: messageRef,
+        },
       });
     }
     const projection = new ThreadExecutionProjection({
@@ -4254,7 +4250,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       const artifact = await artifacts.lookup({
         runId,
         purpose: "context",
-        operationKey: "run-execution-input:v1",
+        operationKey: "run-execution-input:v1" as RunArtifactKey,
       });
       if (!artifact) throw new Error("D3_FROZEN_INPUT_MISSING");
       const frozen = await decode(artifact.payloadRef);
@@ -4400,7 +4396,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         await f.artifacts.lookup({
           runId: target.runId,
           purpose: "context",
-          operationKey: "run-execution-input:v1",
+          operationKey: "run-execution-input:v1" as RunArtifactKey,
         }),
       ).toMatchObject({ payloadRef: target.inputRef, contentDigest: target.inputDigest });
       expect(
@@ -5697,6 +5693,55 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       expect(notes).toHaveLength(2);
       expect(notes[1]?.modelContent).toContain("要能刷卡");
       expect(await status(third.message.runId)).toBe("completed");
+    });
+
+    it("lists a file sent while her answer is running among the uploaded files", async () => {
+      const { send, setup } = await foldFixture();
+      const first = await send("a", "帮我看看这份行程");
+      const later = await send(
+        "b",
+        '还有这个\n\n<file name="北海道.md" ref="fold-file" bytes="12" kind="text"/>',
+      );
+      const firstRun = first.message.runId as RunId;
+      const steering = await steeringFor(setup, firstRun, "running");
+      const stop = steering.subscribe(firstRun, () => true);
+      await steering.poll();
+      stop();
+      const protector = new EnvelopePayloadProtector({
+        keys: new InMemoryDevelopmentSecretSource({
+          "fold-key@v1": new Uint8Array(32).fill(23),
+        }),
+        activeKey: { keyRef: "fold-key", kekVersion: "v1", dekVersion: "v1" },
+      });
+      const store = setup.repository.threadArtifacts();
+      let next = 0;
+      const uploads = new ProductionUploadedFiles({
+        threads: setup.repository.threadRepository(),
+        payloads: setup.repository.payloadStore(ownerId, agentId),
+        protector,
+        store,
+        ids: { next: (scope: string) => `${scope}-fold-${++next}` },
+        now: () => clock.now(),
+      });
+      await uploads.start({
+        ownerId,
+        agentId,
+        threadId: first.thread.id,
+        runId: firstRun,
+      } as unknown as RuntimeRequest);
+      const listed = await store.list({
+        ownerId,
+        agentId,
+        threadId: null,
+        kind: null,
+        search: null,
+        before: null,
+        origin: "uploaded",
+        limit: 10,
+      });
+      expect(listed.items.map(({ path, runId }) => [path, runId])).toEqual([
+        ["北海道.md", later.message.runId],
+      ]);
     });
 
     it("puts the message back in line when the running answer could not take it", async () => {

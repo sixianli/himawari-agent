@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import type {
   CapabilityInvocationAuthority,
   CapabilityInvocationReceiptPort,
@@ -135,7 +136,7 @@ const outputArtifact: RunPayloadArtifactCommitResult = {
     agentId: AGENT_ID,
     runId: RUN_ID,
     purpose: "worker_result",
-    operationKey: `capability-output:${INVOCATION_ID}`,
+    operationKey: `capability-output:${INVOCATION_ID}` as RunArtifactKey,
     payloadRef: outputPayload.ref,
     contentDigest: outputPayload.contentDigest,
     contentType: outputPayload.contentType,
@@ -579,15 +580,21 @@ describe("production Payload broker trusted handler", () => {
     expect(fixture.unprotectCalls).toBe(1);
   });
 
-  it("rejects an input above the frozen invocation classification", async () => {
-    const fixture = handlerFixture({
-      inputPayload: { ...inputPayload, dataClassification: "sensitive" },
+  it("rejects a secret input for a private invocation and reads an old sensitive input as private", async () => {
+    const secret = handlerFixture({
+      inputPayload: { ...inputPayload, dataClassification: "restricted" },
     });
 
-    await expect(fixture.handler.readInput(inputRequest())).rejects.toMatchObject({
+    await expect(secret.handler.readInput(inputRequest())).rejects.toMatchObject({
       code: PRODUCTION_PAYLOAD_HANDLER_ERROR_CODES.PAYLOAD_CLASSIFICATION_MISMATCH,
     });
-    expect(fixture.unprotectCalls).toBe(0);
+    expect(secret.unprotectCalls).toBe(0);
+
+    const old = handlerFixture({
+      inputPayload: { ...inputPayload, dataClassification: "sensitive" },
+    });
+    await expect(old.handler.readInput(inputRequest())).resolves.toBeDefined();
+    expect(old.unprotectCalls).toBe(1);
   });
 
   it("protects output with frozen metadata and submits one observation", async () => {

@@ -6,7 +6,6 @@
       "!!**/dist",
       "!!.ci-output",
       "!!.agents/tasks",
-      "!!.agents/reviews",
       "!!scripts/delivery-mode/packet-template",
       "!!clients/apple/Sources/HimawariListenEngine/SpeakerModels",
       "!!scripts/delivery-mode/hermes/capture-build-source-inputs.template.mjs"
@@ -38,11 +37,7 @@
       }
     },
     {
-      "includes": [
-        "test/qualification/evidence/**",
-        "test/fixtures/memory-evaluation/embeddings-*.json",
-        "evals/owner-rule/*.json"
-      ],
+      "includes": ["test/fixtures/memory-evaluation/embeddings-*.json", "evals/owner-rule/*.json"],
       "formatter": {
         "enabled": false
       }

@@ -478,7 +478,9 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
   it("[ADR-0188] keeps the old ruleset when only the data classification drops, because the prompt and tools stay the same", async () => {
     const resource = await fixture();
     try {
-      await resource.service.resolve(input("first", { hasHistory: true }));
+      await resource.service.resolve(
+        input("first", { hasHistory: true, request: { dataClassification: "restricted" } }),
+      );
       const lowered = await resource.service.resolve(
         input("second", { request: { dataClassification: "public" } }),
       );
@@ -694,8 +696,12 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
   it("renews once on a model change, a lower classification and an explicit rebuild", async () => {
     const resource = await fixture();
     try {
-      await resource.service.resolve(input("first"));
-      await resource.service.resolve(input("second", { modelRef: "model-other" }));
+      await resource.service.resolve(
+        input("first", { request: { dataClassification: "restricted" } }),
+      );
+      await resource.service.resolve(
+        input("second", { modelRef: "model-other", request: { dataClassification: "restricted" } }),
+      );
       await resource.service.resolve(
         input("third", { modelRef: "model-other", request: { dataClassification: "public" } }),
       );

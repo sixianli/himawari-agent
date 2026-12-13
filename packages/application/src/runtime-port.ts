@@ -140,7 +140,9 @@ export {
   type StreamingPlaceholderRestorer,
 } from "./services/model-egress.js";
 export {
+  classificationRank,
   highestClassification,
+  isDataClassification,
   isModelVisible,
   modelVisibleCeiling,
   modelVisibleClassifications,

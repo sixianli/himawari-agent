@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import {
+  runArtifactKey,
   type SandboxCleanupPending,
   type SandboxExecutionEvidencePort,
   type SandboxExecutionFacts,
@@ -107,7 +108,10 @@ interface Options {
   readonly jobHostControl?: JobHostRiskControl;
 }
 const key = (plan: SandboxExecutionPlanV2) =>
-  `sandbox-control:${createHash("sha256").update(JSON.stringify(plan.identity)).digest("hex")}`;
+  runArtifactKey(
+    "sandbox-control",
+    `${createHash("sha256").update(JSON.stringify(plan.identity)).digest("hex")}`,
+  );
 const observationKey = (plan: SandboxExecutionPlanV2, sequence: number) =>
   `${key(plan)}:observation:${sequence}`;
 class UnreachableHost {
