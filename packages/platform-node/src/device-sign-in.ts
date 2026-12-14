@@ -270,8 +270,6 @@ function only(body: Record<string, unknown>, keys: readonly string[]): void {
 export class DeviceSignInService {
   readonly #options: DeviceSignInServiceOptions;
   readonly #flows = new Map<string, OpenFlow>();
-  #wrongAttempts = 0;
-  #lockedUntil = 0;
 
   constructor(options: DeviceSignInServiceOptions) {
     this.#options = options;
@@ -344,26 +342,29 @@ export class DeviceSignInService {
 
   async #checkSetupCode(value: unknown): Promise<string> {
     const now = this.#now().getTime();
-    if (this.#lockedUntil > now)
+    const scope = this.#options.scope;
+    const lockedUntil = await this.#options.store.readSetupCodeLock(scope);
+    if (lockedUntil !== undefined && Date.parse(lockedUntil) > now)
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.SETUP_CODE_ATTEMPTS, 429, {
-        retryAfterSeconds: Math.ceil((this.#lockedUntil - now) / 1000),
+        retryAfterSeconds: Math.ceil((Date.parse(lockedUntil) - now) / 1000),
       });
     const code = normalizeSetupCode(value);
     if (typeof value !== "string") return invalidRequest();
     const record = await this.#activeSetupCode();
     if (!record) throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.SETUP_CODE_EXPIRED, 410);
     if (code === undefined || hashSetupCode(code) !== record.codeHash) {
-      this.#wrongAttempts += 1;
-      if (this.#wrongAttempts >= SETUP_CODE_WRONG_ATTEMPTS) {
-        this.#wrongAttempts = 0;
-        this.#lockedUntil = now + SETUP_CODE_LOCK_SECONDS * 1000;
+      const recorded = await this.#options.store.recordWrongSetupCode({
+        ...scope,
+        wrongAttemptLimit: SETUP_CODE_WRONG_ATTEMPTS,
+        lockedUntil: new Date(now + SETUP_CODE_LOCK_SECONDS * 1000).toISOString(),
+      });
+      if (recorded.lockedUntil !== undefined)
         throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.SETUP_CODE_ATTEMPTS, 429, {
           retryAfterSeconds: SETUP_CODE_LOCK_SECONDS,
         });
-      }
       throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.SETUP_CODE_INVALID, 401);
     }
-    this.#wrongAttempts = 0;
+    await this.#options.store.clearWrongSetupCodes(scope);
     return record.codeHash;
   }
 

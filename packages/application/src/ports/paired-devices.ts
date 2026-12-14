@@ -138,4 +138,12 @@ export interface PairedDeviceStorePort {
     readonly maximumRetained: number;
   }): Promise<NonceRecordResult>;
   touchDevice(input: { readonly deviceId: string; readonly now: string }): Promise<void>;
+  readSetupCodeLock(input: PairedDeviceScope): Promise<string | undefined>;
+  recordWrongSetupCode(
+    input: PairedDeviceScope & {
+      readonly wrongAttemptLimit: number;
+      readonly lockedUntil: string;
+    },
+  ): Promise<{ readonly lockedUntil?: string }>;
+  clearWrongSetupCodes(input: PairedDeviceScope): Promise<void>;
 }

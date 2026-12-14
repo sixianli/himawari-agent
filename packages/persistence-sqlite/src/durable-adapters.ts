@@ -1487,6 +1487,11 @@ export class SqliteDurableAdapters {
       revokeDevice: (input) => this.context.write("pairedDevices.revokeDevice", input),
       recordNonce: (input) => this.context.write("pairedDevices.recordNonce", input),
       touchDevice: (input) => this.context.write("pairedDevices.touchDevice", input),
+      readSetupCodeLock: (input) => this.context.read("pairedDevices.readSetupCodeLock", input),
+      recordWrongSetupCode: (input) =>
+        this.context.write("pairedDevices.recordWrongSetupCode", input),
+      clearWrongSetupCodes: (input) =>
+        this.context.write("pairedDevices.clearWrongSetupCodes", input),
     });
   }
 
