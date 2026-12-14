@@ -1,10 +1,23 @@
+import type { MemoryWorkRequest } from "./production-memory-background.js";
 import type {
+  ClockPort,
+  MemoryChangeBatchStorePort,
   PayloadProtectorPort,
   PayloadStorePort,
-  RuntimeRequest,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import type { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
+import type {
+  ConversationTurnService,
+  EpisodeSegment,
+  MemoryEpisodeService,
+} from "@himawari-agent/memory-engine";
+import {
+  captureErrorCode,
+  type MemoryCaptureCall,
+  MemoryModelNotChargedError,
+} from "./production-memory-candidates.js";
+
+export const EPISODE_KIND = "episode" as const;
 
 const MAXIMUM_EPISODES_PER_RUN = 1;
 const MAXIMUM_TURNS_PER_RUN = 20;
@@ -15,15 +28,18 @@ export interface ProductionMemoryEpisodesOptions {
   readonly threads: Pick<ThreadRepositoryPort, "read">;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
+  readonly store: Pick<MemoryChangeBatchStorePort, "begin" | "finish">;
+  readonly clock: ClockPort;
   readonly assertActive: () => Promise<void>;
+  readonly claimant: () => string;
   readonly generate: (
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     prompt: string,
-    onAdmitted: () => void,
     purpose: string,
+    call: MemoryCaptureCall,
   ) => Promise<string>;
   readonly embedWithin?: <T>(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     slot: string,
     operation: () => Promise<T>,
   ) => Promise<T>;
@@ -33,54 +49,33 @@ export interface ProductionMemoryEpisodesOptions {
 
 export class ProductionMemoryEpisodes {
   readonly #options: ProductionMemoryEpisodesOptions;
-  readonly #pending = new Map<string, Promise<void>>();
-  readonly #started = new Set<string>();
   #stopping = false;
 
   constructor(options: ProductionMemoryEpisodesOptions) {
     this.#options = options;
   }
 
-  start(request: RuntimeRequest): Promise<void> {
-    if (this.#stopping || !request.threadId || request.continuationRef || request.knownToolResult)
-      return Promise.resolve();
-    if (this.#started.has(request.runId)) return Promise.resolve();
-    this.#started.add(request.runId);
-    if (this.#started.size > 1000) {
-      const oldest = this.#started.values().next().value;
-      if (oldest !== undefined) this.#started.delete(oldest);
-    }
-    let onAdmitted = () => {};
-    const admitted = new Promise<void>((resolve) => {
-      onAdmitted = resolve;
-    });
-    const work = this.#summarize(request, onAdmitted)
-      .catch(this.#options.onFailure)
-      .finally(() => {
-        onAdmitted();
-        this.#pending.delete(request.runId);
-      });
-    this.#pending.set(request.runId, work);
-    return admitted;
-  }
-
-  async stop(): Promise<void> {
+  stop(): void {
     this.#stopping = true;
-    await Promise.allSettled([...this.#pending.values()]);
   }
 
-  #within<T>(request: RuntimeRequest, slot: string, operation: () => Promise<T>): Promise<T> {
+  async runDue(request: MemoryWorkRequest): Promise<void> {
+    if (this.#stopping) return;
+    await this.#summarize(request);
+  }
+
+  #within<T>(request: MemoryWorkRequest, slot: string, operation: () => Promise<T>): Promise<T> {
     return this.#options.embedWithin
       ? this.#options.embedWithin(request, `${slot}:${request.runId}`, operation)
       : operation();
   }
 
-  async #indexTurns(request: RuntimeRequest): Promise<void> {
+  async #indexTurns(request: MemoryWorkRequest): Promise<void> {
     const turns = this.#options.turns;
     if (!turns) return;
     let slot = 0;
     const within = <T>(
-      dataClassification: RuntimeRequest["dataClassification"],
+      dataClassification: MemoryWorkRequest["dataClassification"],
       operation: () => Promise<T>,
     ) => {
       slot += 1;
@@ -109,7 +104,7 @@ export class ProductionMemoryEpisodes {
       .catch(this.#options.onFailure);
   }
 
-  async #summarize(request: RuntimeRequest, onAdmitted: () => void): Promise<void> {
+  async #summarize(request: MemoryWorkRequest): Promise<void> {
     await this.#indexTurns(request);
     await this.#options.service
       .backfillEmbeddings({
@@ -132,17 +127,60 @@ export class ProductionMemoryEpisodes {
     for (const [index, segment] of segments.entries()) {
       if (this.#stopping) return;
       await this.#options.assertActive();
-      const scoped = { ...request, dataClassification: segment.dataClassification };
+      await this.#segment(request, segment, index);
+    }
+  }
+
+  async #segment(
+    request: MemoryWorkRequest,
+    segment: EpisodeSegment,
+    index: number,
+  ): Promise<void> {
+    const batch = await this.#options.store.begin({
+      ownerId: request.ownerId,
+      agentId: request.agentId,
+      kind: EPISODE_KIND,
+      id: `${EPISODE_KIND}:${segment.threadId}:${segment.firstSequence}:${segment.lastSequence}`,
+      startedAt: this.#options.clock.now(),
+      claimedBy: this.#options.claimant(),
+    });
+    if (batch.status === "completed" || batch.status === "gave_up") return;
+    const scoped = { ...request, dataClassification: segment.dataClassification };
+    try {
       await this.#within(scoped, `memory-episode-embed-${index}`, () =>
         this.#options.service.summarize(segment, (prompt, dataClassification) =>
           this.#options.generate(
             { ...request, dataClassification },
             prompt,
-            onAdmitted,
             `memory-episode-${index}`,
+            {
+              batchId: batch.id,
+              invocationId: `${batch.id}:${batch.attempts}`,
+              retryToolCall: true,
+            },
           ),
         ),
       );
+    } catch (error) {
+      await this.#options.store
+        .finish({
+          id: batch.id,
+          status: "failed",
+          sourceThrough: null,
+          errorCode: captureErrorCode(error),
+          finishedAt: this.#options.clock.now(),
+          charged: !(error instanceof MemoryModelNotChargedError) && !this.#stopping,
+        })
+        .catch(this.#options.onFailure);
+      throw error;
     }
+    await this.#options.store.finish({
+      id: batch.id,
+      status: "completed",
+      sourceThrough: null,
+      errorCode: null,
+      finishedAt: this.#options.clock.now(),
+      charged: false,
+    });
   }
 }

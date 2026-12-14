@@ -179,6 +179,7 @@ import { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
+import { DEFAULT_MEMORY_BACKGROUND_SETTINGS } from "./production-memory-background.js";
 import { DEFAULT_CASCADE_SETTINGS } from "./production-memory-cascade.js";
 import {
   MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
@@ -281,6 +282,22 @@ import {
   OFFLINE_CODING_NETWORK,
   WorkspaceAutoAuthorization,
 } from "./workspace-auto-authorization.js";
+
+async function stopWithin(stopping: Promise<void> | undefined, ms: number): Promise<void> {
+  if (!stopping) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      stopping.catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function siteField(error: unknown): { readonly site?: string } {
   const site = portErrorSite(error);
@@ -783,6 +800,12 @@ export async function startTenantRuntime(
   let httpClosing: Promise<void> | undefined;
   let governedMemory: ReturnType<typeof createProductionRunMemory> | undefined;
   let runMemoryEpisodes: MemoryEpisodeService | undefined;
+  let memoryBackgroundEmbed:
+    | (<T>(
+        dataClassification: RuntimeRequest["dataClassification"],
+        operation: () => Promise<T>,
+      ) => Promise<T>)
+    | undefined;
   let requeueStaleMemoryVectors: () => Promise<void> = async () => {};
   let webPush: ProductionWebPush | undefined;
   let reminderInbox: ProductionReminderInbox | undefined;
@@ -893,6 +916,7 @@ export async function startTenantRuntime(
     stopAccepting: () => {
       health?.setAuthorityActive(false);
       runs?.dispatcher.stopAccepting();
+      void runs?.memoryBackground?.stop().catch(() => undefined);
       runDrain = runs?.loop.stop(runStopTimeoutMs);
       void runDrain?.catch(() => undefined);
       runInterruption = runs?.coordinator.interruptAllExecutions("SERVICE_STOPPING");
@@ -909,7 +933,7 @@ export async function startTenantRuntime(
         await runDrain;
       } finally {
         await runs?.titles?.stop();
-        await runs?.memoryEpisodes?.stop();
+        await stopWithin(runs?.memoryBackground?.stop(), runStopTimeoutMs);
         await webPush?.stop();
         modelRoute?.close();
         applePushSender?.close();
@@ -2411,28 +2435,20 @@ export async function startTenantRuntime(
               now: () => clock.now(),
             })
           : undefined;
-      const embedWithin = <T>(
-        request: RuntimeRequest,
-        slot: string,
+      const backgroundEmbed = <T>(
+        dataClassification: RuntimeRequest["dataClassification"],
         operation: () => Promise<T>,
-        dataClassification: RuntimeRequest["dataClassification"] = "private",
       ) =>
-        memory.embedWithin(
+        memory.embedForMaintenance(
           {
-            ownerId: request.ownerId,
-            agentId: request.agentId,
-            runId: request.runId,
-            executionLease: request.executionLease,
-            deadlineAt:
-              request.executionDeadlineAt ??
-              new Date(
-                Date.parse(clock.now()) + configuration.deadlines.providerRequestMs,
-              ).toISOString(),
+            deadlineAt: new Date(
+              Date.parse(clock.now()) + configuration.deadlines.providerRequestMs,
+            ).toISOString(),
             dataClassification,
-            slot,
           },
           operation,
         );
+      memoryBackgroundEmbed = backgroundEmbed;
       const memoryPayloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const memoryProjection = memoryComposition.projection;
       runMemoryEpisodes = memoryEpisodes;
@@ -3721,8 +3737,11 @@ export async function startTenantRuntime(
                       episodes: {
                         service: memoryEpisodes,
                         ...(conversationTurns ? { turns: conversationTurns } : {}),
-                        embedWithin: (request, slot, operation) =>
-                          embedWithin(request, slot, operation, request.dataClassification),
+                        embedWithin: (request, _slot, operation) =>
+                          requireValue(memoryBackgroundEmbed)(
+                            request.dataClassification,
+                            operation,
+                          ),
                         onFailure: (error) =>
                           writeServiceDiagnostic(errorOutput, {
                             component: "agent-service",
@@ -3747,19 +3766,15 @@ export async function startTenantRuntime(
                         writer: memoryWriter,
                         memory: durableMemory,
                         search: (request, query, limit) =>
-                          embedWithin(
-                            request,
-                            `memory-dream-search:${request.runId}`,
-                            () =>
-                              memoryProjection.search({
-                                ownerId: request.ownerId,
-                                agentId: request.agentId,
-                                query,
-                                limit,
-                                relevanceCutoff: true,
-                                includeTentative: true,
-                              }),
-                            request.dataClassification,
+                          requireValue(memoryBackgroundEmbed)(request.dataClassification, () =>
+                            memoryProjection.search({
+                              ownerId: request.ownerId,
+                              agentId: request.agentId,
+                              query,
+                              limit,
+                              relevanceCutoff: true,
+                              includeTentative: true,
+                            }),
                           ),
                         onResult: (result) =>
                           writeServiceDiagnostic(errorOutput, {
@@ -3797,19 +3812,15 @@ export async function startTenantRuntime(
                         }),
                         writer: memoryWriter,
                         search: (request, query, limit) =>
-                          embedWithin(
-                            request,
-                            `memory-cascade-search:${request.runId}`,
-                            () =>
-                              memoryProjection.search({
-                                ownerId: request.ownerId,
-                                agentId: request.agentId,
-                                query,
-                                limit,
-                                relevanceCutoff: true,
-                                includeTentative: true,
-                              }),
-                            request.dataClassification,
+                          requireValue(memoryBackgroundEmbed)(request.dataClassification, () =>
+                            memoryProjection.search({
+                              ownerId: request.ownerId,
+                              agentId: request.agentId,
+                              query,
+                              limit,
+                              relevanceCutoff: true,
+                              includeTentative: true,
+                            }),
                           ),
                         onResult: (result) =>
                           writeServiceDiagnostic(errorOutput, {
@@ -3836,6 +3847,32 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
+                background: {
+                  settings: () => ({
+                    ...DEFAULT_MEMORY_BACKGROUND_SETTINGS,
+                    ...configuration.memory.background,
+                  }),
+                  fallbackModelRef: async () => {
+                    const saved = await requireValue(repository)
+                      .ownerPreferences()
+                      .read({ ownerId: configuration.ownerId, agentId: configuration.agentId });
+                    const generation = configuration.modelDescriptors.filter(
+                      (descriptor) => descriptor.role !== "embedding",
+                    );
+                    return (
+                      generation.find((descriptor) => descriptor.ref === saved.modelRef) ??
+                      generation.find((descriptor) => descriptor.role === "primary")
+                    )?.ref;
+                  },
+                },
+                onBackgroundFailure: (work, error) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "memory-background.failed",
+                    work,
+                    code: stableErrorCode(error),
+                    ...siteField(error),
+                  }),
                 generate: (request, prompt, gate, purpose = "memory-capture", call) => {
                   const generateText = modelComposition?.composition.generateText;
                   if (!generateText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
@@ -4254,6 +4291,7 @@ export async function startTenantRuntime(
         throw new Error("PAYLOAD_KEY_PROBE_FAILED");
       await memoryWorker?.start();
       await runs.loop.start();
+      runs.memoryBackground?.start();
       if (authorityLost) throw authorityLossError;
       await http.listen();
       if (input.listen?.kind === "unix") {

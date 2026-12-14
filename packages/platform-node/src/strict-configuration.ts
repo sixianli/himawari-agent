@@ -14,6 +14,7 @@ import {
   type ConfigurationPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
   type ConfiguredEmbeddingModelDescriptor,
+  type ConfiguredMemoryBackground,
   type ConfiguredMemoryCascade,
   type ConfiguredMemoryDream,
   type ConfiguredMemoryRetrieval,
@@ -218,6 +219,33 @@ function memoryCascade(value: unknown): ConfiguredMemoryCascade | undefined {
     parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
   }
   return Object.freeze(parsed) as ConfiguredMemoryCascade;
+}
+
+const MEMORY_BACKGROUND_LIMITS: Readonly<Record<string, readonly [number, number]>> = Object.freeze(
+  {
+    checkEveryMs: [1000, 86400000],
+    firstRetryMs: [1000, 86400000],
+    longestRetryMs: [1000, 86400000],
+  },
+);
+
+function memoryBackground(value: unknown): ConfiguredMemoryBackground | undefined {
+  if (value === undefined) return undefined;
+  const field = "configuration.memory.background";
+  const input = record(value, field);
+  rejectUnknown(input, Object.keys(MEMORY_BACKGROUND_LIMITS), field);
+  const parsed: Record<string, number> = {};
+  for (const [key, [minimum, maximum]] of Object.entries(MEMORY_BACKGROUND_LIMITS)) {
+    if (input[key] === undefined) continue;
+    parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
+  }
+  if (
+    parsed["firstRetryMs"] !== undefined &&
+    parsed["longestRetryMs"] !== undefined &&
+    parsed["firstRetryMs"] > parsed["longestRetryMs"]
+  )
+    throw invalid(`${field}.firstRetryMs`, "must not exceed longestRetryMs");
+  return Object.freeze(parsed) as ConfiguredMemoryBackground;
 }
 
 function memoryDream(value: unknown): ConfiguredMemoryDream | undefined {
@@ -1988,6 +2016,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "write",
       "dream",
       "cascade",
+      "background",
     ],
     "configuration.memory",
   );
@@ -1995,6 +2024,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const memoryWriteSettings = memoryWrite(memory["write"]);
   const memoryDreamSettings = memoryDream(memory["dream"]);
   const memoryCascadeSettings = memoryCascade(memory["cascade"]);
+  const memoryBackgroundSettings = memoryBackground(memory["background"]);
   const minimumSimilarity =
     memory["minimumSimilarity"] === undefined
       ? undefined
@@ -2243,6 +2273,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       ...(memoryWriteSettings === undefined ? {} : { write: memoryWriteSettings }),
       ...(memoryDreamSettings === undefined ? {} : { dream: memoryDreamSettings }),
       ...(memoryCascadeSettings === undefined ? {} : { cascade: memoryCascadeSettings }),
+      ...(memoryBackgroundSettings === undefined ? {} : { background: memoryBackgroundSettings }),
     }),
     repositoryAllowlistRefs: stringArray(
       input["repositoryAllowlistRefs"],
