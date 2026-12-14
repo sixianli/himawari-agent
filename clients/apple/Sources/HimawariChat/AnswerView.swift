@@ -268,7 +268,7 @@ final class AnswerView: UIView {
             let linkElement = AnswerLinkElement(accessibilityContainer: self)
             linkElement.url = link.url
             linkElement.open = { [weak self] in self?.open($0) }
-            linkElement.accessibilityLabel = link.text.isEmpty ? link.url.absoluteString : link.text
+            linkElement.accessibilityLabel = link.spoken
             linkElement.accessibilityTraits = .link
             let union = link.rects.reduce(CGRect.null) { $0.union($1) }
             linkElement.accessibilityFrameInContainerSpace = union.offsetBy(dx: box.frame.minX, dy: box.frame.minY)

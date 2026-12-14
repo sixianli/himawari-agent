@@ -305,6 +305,14 @@ function actualCost(
   return rounded;
 }
 
+export function modelInvocationCostMicros(
+  usage: ModelInvocationUsage,
+  pricing: ModelInvocationPricing,
+  provider: string,
+): number {
+  return actualCost(usage, pricing, provider);
+}
+
 function sameLease(
   lease: RunExecutionLease,
   context: ModelInvocationExecutionContext,

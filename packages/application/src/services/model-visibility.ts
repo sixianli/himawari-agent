@@ -15,7 +15,7 @@ const MODEL_VISIBLE: readonly DataClassification[] = Object.freeze([
 ]);
 
 export function modelVisibleCeiling(): DataClassification {
-  return "sensitive";
+  return "private";
 }
 
 export function modelVisibleClassifications(): readonly DataClassification[] {

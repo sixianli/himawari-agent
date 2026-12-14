@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import * as runtimeSandbox from "../src/index.ts";
 import { BROWSER_PROGRAM } from "../src/user-computer/client.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
-import { CallAllowlist, normalizeAllowedDomains } from "../src/user-computer/egress.ts";
+import {
+  ANY_PUBLIC_SITE,
+  CallAllowlist,
+  normalizeAllowedDomains,
+} from "../src/user-computer/egress.ts";
 import {
   computerKey,
   computerOwnerKey,
@@ -140,6 +144,24 @@ describe("出口放行清单", () => {
   });
 });
 
+describe("主人接手浏览器时的出网", () => {
+  it("接手期间放行任意网站的网页端口，交还后收回；反向：别的端口照样拒绝", () => {
+    const allowlist = new CallAllowlist();
+    expect(allowlist.allows("passport.bilibili.com:443")).toBe(false);
+    const release = allowlist.open([ANY_PUBLIC_SITE]);
+    expect(allowlist.allows("passport.bilibili.com:443")).toBe(true);
+    expect(allowlist.allows("static.geetest.com:80")).toBe(true);
+    expect(allowlist.allows("db.example.com:5432")).toBe(false);
+    expect(allowlist.allows("example.com:22")).toBe(false);
+    release();
+    expect(allowlist.allows("passport.bilibili.com:443")).toBe(false);
+  });
+
+  it("反向：模型给的网址清单里不能写成任意网站", () => {
+    expect(() => normalizeAllowedDomains([ANY_PUBLIC_SITE])).toThrow(/COMPUTER_DOMAIN_INVALID/);
+  });
+});
+
 describe("用户键", () => {
   it("同一个人永远同一台，不同的人不同", () => {
     expect(computerOwnerKey("owner-a")).toBe(computerOwnerKey("owner-a"));
@@ -165,6 +187,52 @@ describe("浏览器电脑", () => {
     expect(browserDisk.home).not.toBe(mainDisk.home);
     expect(browserDisk.image).not.toBe(mainDisk.image);
     expect(BROWSER_PROGRAM).toBe("himawari-browser");
+  });
+
+  async function watchLive(input: Record<string, unknown>) {
+    const root = await mkdtemp(path.join(tmpdir(), "himawari-live-"));
+    const socketPath = path.join(root, "computers.sock");
+    const manager = new UserComputerManager(
+      parseUserComputerConfig({
+        ...validConfig(),
+        docker: { executable: "/nonexistent/docker", host: null },
+      }),
+    );
+    const server = await runtimeSandbox.serveUserComputers(manager, socketPath);
+    try {
+      const channel = new runtimeSandbox.UserComputerClient(socketPath).live(input as never);
+      const messages: unknown[] = [];
+      channel.onMessage((message) => messages.push(message));
+      await new Promise<void>((resolve) => channel.onClose(resolve));
+      return messages;
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await manager.close();
+    }
+  }
+
+  it("实时画面：请求对了才去问 Docker，Docker 用不了就说电脑不可用", async () => {
+    expect(
+      await watchLive({
+        ownerId: "owner-a",
+        profile: "owner",
+        maxWidth: 800,
+        maxHeight: 600,
+        quality: 60,
+      }),
+    ).toEqual([{ type: "end", reason: "COMPUTER_UNAVAILABLE" }]);
+  });
+
+  it("反向：实时画面的请求不对就拒绝", async () => {
+    expect(
+      await watchLive({
+        ownerId: "owner-a",
+        profile: "someone-else",
+        maxWidth: 800,
+        maxHeight: 600,
+        quality: 60,
+      }),
+    ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
   });
 
   it.each([

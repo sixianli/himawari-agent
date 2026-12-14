@@ -13,6 +13,10 @@ import {
 } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import type {
+  UserComputerClient,
+  UserComputerLiveMessage,
+} from "@himawari-agent/runtime-sandbox/computers";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { chromium } from "@playwright/test";
 import { afterAll, beforeAll, expect } from "vitest";
@@ -39,14 +43,14 @@ import {
   SERVICE_AUTHORITY,
 } from "./sqlite-capability-invocation-fixture.js";
 
-const PROGRAM = path.join(
+export const PROGRAM = path.join(
   repositoryRoot,
   "packages/runtime-sandbox/computer-image/himawari-browser.mjs",
 );
 export const CALL_MS = 90_000;
 const RESERVE_MS = 5_000;
 
-function chromiumEnv(): Record<string, string> {
+export function chromiumEnv(): Record<string, string> {
   const browsers = {
     PLAYWRIGHT_BROWSERS_PATH:
       process.env["PLAYWRIGHT_BROWSERS_PATH"] || path.join(homedir(), ".cache", "ms-playwright"),
@@ -73,6 +77,55 @@ export async function freePort(): Promise<number> {
       server.close(() => resolve(port));
     });
   });
+}
+
+export function liveOnThisMachine(
+  environment: () => Record<string, string>,
+): Pick<UserComputerClient, "live"> {
+  return {
+    live: ({ ownerId: _ownerId, ...first }) => {
+      const child = spawn(process.execPath, [PROGRAM, "live"], {
+        env: environment(),
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+      const listeners: ((message: UserComputerLiveMessage) => void)[] = [];
+      const closers: (() => void)[] = [];
+      let closed = false;
+      let buffer = "";
+      child.stdin.on("error", () => undefined);
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        buffer += chunk;
+        for (;;) {
+          const end = buffer.indexOf("\n");
+          if (end < 0) break;
+          const message = JSON.parse(buffer.slice(0, end)) as UserComputerLiveMessage;
+          buffer = buffer.slice(end + 1);
+          for (const listener of listeners) listener(message);
+        }
+      });
+      child.once("close", () => {
+        closed = true;
+        for (const closer of closers) closer();
+      });
+      child.stdin.write(`${JSON.stringify(first)}\n`);
+      return {
+        send: (message) => {
+          if (!closed) child.stdin.write(`${JSON.stringify(message)}\n`);
+        },
+        onMessage: (listener) => {
+          listeners.push(listener);
+        },
+        onClose: (listener) => {
+          if (closed) listener();
+          else closers.push(listener);
+        },
+        close: () => {
+          child.stdin.end();
+        },
+      };
+    },
+  };
 }
 
 export class ComputerOnThisMachine implements BrowserComputer {

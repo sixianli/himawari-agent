@@ -117,6 +117,7 @@ import {
   type UnixSocketIdentity,
   type UtterancePrefetchPort,
 } from "@himawari-agent/platform-node";
+import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
@@ -141,6 +142,7 @@ import {
   PRODUCTION_CAPABILITY_OPERATIONS,
   PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS,
 } from "./production-approval-gateway.js";
+import { deviceBrowserLive } from "./production-browser-tools.js";
 import { productionChatFiles } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
@@ -2055,6 +2057,16 @@ export async function createProductionHttpComposition(
           );
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
       },
+      ...(configuration.runPolicy?.userComputers && configuration.runPolicy.browser
+        ? {
+            openBrowserLive: deviceBrowserLive({
+              ownerId,
+              agentId,
+              threads: execution,
+              computers: new UserComputerClient(configuration.runPolicy.userComputers.socketPath),
+            }),
+          }
+        : {}),
       perception,
       ...(options.deviceNotifications
         ? {

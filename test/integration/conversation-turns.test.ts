@@ -469,11 +469,11 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         threads: resource.repository.threadRepository(),
         payloads,
         protector,
+        store: resource.repository.memoryChangeBatches(),
+        clock: { now: () => "2026-11-24T00:00:00.000Z" },
         assertActive: async () => {},
-        generate: async (_request, _prompt, onAdmitted) => {
-          onAdmitted();
-          return "当天聊了面试和天气。";
-        },
+        claimant: () => "lease:conversation-turns",
+        generate: async () => "当天聊了面试和天气。",
         embedWithin: (request, slot, operation) => {
           admitted.push({ slot, dataClassification: request.dataClassification });
           return operation();
@@ -487,8 +487,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         threadId: TALK,
         dataClassification: "private",
       } as unknown as RuntimeRequest;
-      await production.start(request);
-      await production.stop();
+      await production.runDue(request);
       expect(failures).toEqual([]);
       expect(
         resource.turnRows().map(({ threadId, firstSequence }) => [threadId, firstSequence]),

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
+  ApplicationPortError,
   type ApprovalDisplayInput,
+  PORT_ERROR_CODES,
   type ProductConfiguration,
   type ReleasedVaultSecrets,
   type RuntimeToolDescriptor,
@@ -31,7 +33,11 @@ import {
   TOOL_RESULT_BROWSER_VAULT_DECLINED,
   TOOL_RESULT_BROWSER_VAULT_REFUSED,
 } from "@himawari-agent/prompt-catalog";
-import { BROWSER_PROGRAM, UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  BROWSER_PROGRAM,
+  UserComputerClient,
+  type UserComputerLiveChannel,
+} from "@himawari-agent/runtime-sandbox/computers";
 
 export const BROWSER_CAPABILITY_REF = "browser.use";
 export const BROWSER_SITE_TARGET = "browser-site";
@@ -306,10 +312,49 @@ function browserTarget(invocation: RuntimeToolInvocation, action: ModelAction): 
     : ((raw as BrowserProfile | undefined) ?? "public");
   if (raw === "public" && profile === "owner") throw invalid("browser");
   if (profile === "owner") return { profile, session: null };
-  const task = invocation.context?.threadId ?? `run:${invocation.runId}`;
   return {
     profile,
-    session: createHash("sha256").update(task).digest("hex").slice(0, 32),
+    session: publicSession(invocation.context?.threadId ?? `run:${invocation.runId}`),
+  };
+}
+
+function publicSession(task: string): string {
+  return createHash("sha256").update(task).digest("hex").slice(0, 32);
+}
+
+export function deviceBrowserLive(input: {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly threads: {
+    threadVisible(input: { ownerId: string; agentId: string; threadId: string }): Promise<boolean>;
+  };
+  readonly computers: Pick<UserComputerClient, "live">;
+}) {
+  return async (request: {
+    readonly authentication: { readonly ownerId: string };
+    readonly threadId: string;
+    readonly browser: BrowserProfile;
+    readonly maxWidth: number;
+    readonly maxHeight: number;
+    readonly quality: number;
+  }): Promise<UserComputerLiveChannel> => {
+    if (request.authentication.ownerId !== input.ownerId)
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+        "BROWSER_LIVE_SCOPE_MISMATCH",
+      );
+    const { ownerId, agentId } = input;
+    if (!(await input.threads.threadVisible({ ownerId, agentId, threadId: request.threadId })))
+      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "BROWSER_LIVE_NOT_FOUND");
+    return input.computers.live({
+      ownerId,
+      ...(request.browser === "owner"
+        ? { profile: "owner" as const }
+        : { profile: "public" as const, session: publicSession(request.threadId) }),
+      maxWidth: request.maxWidth,
+      maxHeight: request.maxHeight,
+      quality: request.quality,
+    });
   };
 }
 

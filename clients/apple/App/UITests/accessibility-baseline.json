@@ -100,9 +100,19 @@
     "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛"
   },
   {
+    "key": "16-chat-states-4-offline|light|contrast",
+    "count": 1,
+    "why": "审计误报：报的是“(no element)”，Apple 指不出是哪个元素。截图逐个元素实测（实验运行 49160650494、49183652802）：日期 6.85、“正在重连…” 6.80、两条消息 12.2/12.9，都过 4.5:1；离线特有的只有玻璃上的“正在重连…”小胶囊（同一类玻璃误报，见 next-16-chat-held）和系统默认颜色的输入框占位字（在线场景同样的占位字不报）。夜间运行 49081849612 同样 1 项"
+  },
+  {
     "key": "16-chat-states-6-steps|dark|contrast",
     "count": 3,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
+  },
+  {
+    "key": "16-chat-states-7-answering-offline|light|contrast",
+    "count": 1,
+    "why": "同 16-chat-states-4-offline：离线才出现的“(no element)”1 项，截图实测可见文字都过 4.5:1（实验运行 49160650494）；夜间运行 49081849612 同样 1 项"
   },
   {
     "key": "16-chat-states-9-result-unconfirmed|light|dynamicType",
@@ -163,6 +173,16 @@
     "key": "19-senses-1-overview|light|contrast",
     "count": 1,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
+  },
+  {
+    "key": "19-senses-10-health-used|light|contrast",
+    "count": 1,
+    "why": "审计误报，按截图实测：这个字放在 iOS 26 的玻璃（Liquid Glass）上，Apple 的对比度审计按玻璃下面的层算底色，没按屏幕上实际合成的像素算。导航栏右上角“完成”是白字放在深金实心胶囊上，屏幕录像实测 7.55:1（实验运行 49183652802，#7A4700 底 #FDFDFA 字）。“完成”的样式是 Andy 2026-12-12 选的方案 B"
+  },
+  {
+    "key": "19-senses-10-health-used|light|dynamicType",
+    "count": 1,
+    "why": "导航栏右上角“完成”按钮：系统把导航栏按钮的字号封顶，Apple 的审计会报“部分不支持”。Andy 2026-12-12 同意原型方案：按 Apple 的做法用长按放大镜（accessibilityShowsLargeContentViewer，已加在 hmDoneButton 上）；同 next-14-her-no-developer"
   },
   {
     "key": "19-senses-2-intro|dark|contrast",
@@ -445,14 +465,19 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
-    "key": "next-14-her-developer-hang|light|sufficientElementDescription",
-    "count": 2,
-    "why": "开发者页卡死详情里列的是调用栈原文（libsystem_kernel.dylib、BubbleLayout.place(_:)、BubbleLayout.swift:88），读屏照原样念代码符号是对的，换成别的说法反而丢信息；Apple 审计把代码符号判成“名字读不懂”。见 PR 1265 的审计运行 49148813342"
+    "key": "next-13-memory-tidy-ups|light|contrast",
+    "count": 3,
+    "why": "审计误报，按截图实测：这个字是滚动内容，量的那一刻正压在屏幕边缘的渐隐/玻璃栏下面（跟 Claude iOS 一样内容可以滚到顶栏下面），往回滚就完整露出来。报的是列表最下面压在底部玻璃栏下的几行（“身体”@(20,860) 只露出一截、实测 1.28；“你说的 · 11/8”@(34,800) 实测 4.77）；滚动后重审就不报（实验运行 49183652802 重审后 0 项，夜间运行 49081849612 也是 0），PR 1265 的审计运行 49148813342 报 3 项"
   },
   {
-    "key": "next-14-her-no-developer|light|dynamicType",
+    "key": "next-14-her-bubble-color|dark|contrast",
+    "count": 5,
+    "why": "同 next-14-her-bubble-color|light|contrast：色块被当成前景字来量；PR 1265 的审计运行 49148813342 报 5 项"
+  },
+  {
+    "key": "next-14-her-bubble-color|light|contrast",
     "count": 1,
-    "why": "导航栏右上角“完成”按钮：系统把导航栏按钮的字号封顶，Apple 的审计会报“部分不支持”。Andy 2026-12-12 同意原型方案：按 Apple 的做法用长按放大镜（accessibilityShowsLargeContentViewer，已加在 hmDoneButton 上）"
+    "why": "审计误报，已查清：气泡颜色页的色块本身就是要选的颜色，Apple 的对比度审计把色块当成前景字来量；加描边环、对读屏隐藏色块都不降数（无障碍审计门槛线程 2026-12-13 实验）。PR 1265 的审计运行 49148813342 报 1 项"
   },
   {
     "key": "next-14-her-developer-failed|light|dynamicType",
@@ -460,9 +485,29 @@
     "why": "审计改大字号时，第一屏下半截的字被挤出屏幕，就会报“只部分支持”，跟代码写法无关。证据：运行 48841370687 里五种写法的条形图行（包括 PR 1186 之前的老写法和最简单的横排）全部被报；运行 48874243419 把条形图挪到图表上面后，条形图不再被报，改为报挪到下半截的字（y≈526–777）。失败原因页 y=602 的“这几轮”被报，y=408 的“按原因”不报。最大字号滚动测试证明整页能滚到最后一行。Andy 2026-12-12 同意记这一笔"
   },
   {
+    "key": "next-14-her-developer-hang|light|sufficientElementDescription",
+    "count": 2,
+    "why": "开发者页卡死详情里列的是调用栈原文（libsystem_kernel.dylib、BubbleLayout.place(_:)、BubbleLayout.swift:88），读屏照原样念代码符号是对的，换成别的说法反而丢信息；Apple 审计把代码符号判成“名字读不懂”。见 PR 1265 的审计运行 49148813342"
+  },
+  {
     "key": "next-14-her-developer-ttft|light|dynamicType",
     "count": 4,
     "why": "审计改大字号时，第一屏下半截的字被挤出屏幕，就会报“只部分支持”，跟代码写法无关。证据：运行 48841370687 里五种写法的条形图行（包括 PR 1186 之前的老写法和最简单的横排）全部被报；运行 48874243419 把条形图挪到图表上面后，条形图不再被报，改为报挪到下半截的字（y≈526–777）。失败原因页 y=602 的“这几轮”被报，y=408 的“按原因”不报。最大字号滚动测试证明整页能滚到最后一行。Andy 2026-12-12 同意记这一笔"
+  },
+  {
+    "key": "next-14-her-no-developer|light|contrast",
+    "count": 1,
+    "why": "审计误报，按截图实测：这个字放在 iOS 26 的玻璃（Liquid Glass）上，Apple 的对比度审计按玻璃下面的层算底色，没按屏幕上实际合成的像素算。导航栏右上角“完成”白字放在深金实心胶囊上，屏幕录像实测 7.61:1（实验运行 49183652802）"
+  },
+  {
+    "key": "next-14-her-no-developer|light|dynamicType",
+    "count": 1,
+    "why": "导航栏右上角“完成”按钮：系统把导航栏按钮的字号封顶，Apple 的审计会报“部分不支持”。Andy 2026-12-12 同意原型方案：按 Apple 的做法用长按放大镜（accessibilityShowsLargeContentViewer，已加在 hmDoneButton 上）"
+  },
+  {
+    "key": "next-16-chat-held|light|contrast",
+    "count": 1,
+    "why": "审计误报，按截图实测：这个字放在 iOS 26 的玻璃（Liquid Glass）上，Apple 的对比度审计按玻璃下面的层算底色，没按屏幕上实际合成的像素算。被拦下的那条（held-bar）深色字放在玻璃条上，截图实测 14.55:1（实验运行 49160650494）；夜间运行 49081849612 同样 1 项"
   },
   {
     "key": "next-2-chat-attach|dark|contrast",
@@ -650,9 +695,19 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
-    "key": "next-5-chat-rich|light|dynamicType",
+    "key": "next-5-chat-rich|light|contrast",
     "count": 1,
-    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改"
+    "why": "审计误报，按截图实测：这个字是滚动内容，量的那一刻正压在屏幕边缘的渐隐/玻璃栏下面（跟 Claude iOS 一样内容可以滚到顶栏下面），往回滚就完整露出来。报的是日期“11月12日 14:48”(158,132)，长对话停在最新一条时它正好在顶部小圆和渐隐下面；同一日期露出来时实测 6.85:1（离线场景，实验运行 49183652802）。夜间运行 49081849612 同样 1 项"
+  },
+  {
+    "key": "next-5-chat-rich|light|dynamicType",
+    "count": 2,
+    "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛；本场景 PR 1266 的审计运行 49148640221 报 2 项，全是无元素项"
+  },
+  {
+    "key": "next-5-chat-select-text|dark|contrast",
+    "count": 1,
+    "why": "审计误报，按截图实测：这个字是滚动内容，量的那一刻正压在屏幕边缘的渐隐/玻璃栏下面（跟 Claude iOS 一样内容可以滚到顶栏下面），往回滚就完整露出来。报的是第一条消息 @(105,-26)，一半在屏幕外、剩下的在顶部渐隐里（实测 1.11 是渐隐盖住的颜色，实验运行 49183652802）"
   },
   {
     "key": "next-6-her-about|dark|contrast",

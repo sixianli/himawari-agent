@@ -2599,5 +2599,31 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       const search = { query: "医院复查", project: "Health" };
       expect((await callFind(client, search)).notes).toHaveLength(1);
     });
+
+    it("[ADR 0331] still hands over an approved project note stored as sensitive before, now that the read ceiling is private", async () => {
+      const f = await setup();
+      const client = await f.connect();
+      await callSync(client, {
+        entries: [
+          {
+            id: "health.md",
+            text: "主人每周三去医院复查",
+            kind: "project_note",
+            project: "Health",
+            category: "health",
+          },
+        ],
+      });
+      const database = openQualifiedDatabase(f.databasePath);
+      try {
+        database.exec(
+          "UPDATE mcp_project_approvals SET status = 'approved'; UPDATE mcp_sync_entries SET state = 'active', classification = 'sensitive'",
+        );
+      } finally {
+        database.close();
+      }
+      const found = await callFind(client, { query: "医院复查", project: "Health" });
+      expect(found.notes?.map(({ text }) => text)).toEqual(["主人每周三去医院复查"]);
+    });
   });
 });
