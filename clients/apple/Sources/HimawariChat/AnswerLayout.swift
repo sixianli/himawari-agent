@@ -517,6 +517,18 @@ enum AnswerLayoutEngine {
     }
 }
 
+#if DEBUG
+public enum AnswerLayoutBench {
+    nonisolated(unsafe) public static var streamingLayoutTakes: Duration = .zero
+
+    static func takeAsLongAsASlowerPhone() {
+        let (seconds, attoseconds) = streamingLayoutTakes.components
+        let wait = Double(seconds) + Double(attoseconds) / 1e18
+        if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+    }
+}
+#endif
+
 final class AnswerLayouts: @unchecked Sendable {
     static let shared = AnswerLayouts()
 

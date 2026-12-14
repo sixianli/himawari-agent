@@ -1,6 +1,7 @@
 export const ANSWER_OPENING = "好的，我收到了";
 export const ANSWER_ENDING = "这就是全部回答。";
 export const LONG_REQUEST = "请写长回答";
+export const LONG_ANSWER_LINES = 40;
 export const TOOL_REQUEST = "请先查一下";
 export const TOOL_NAME = "e2e_lookup";
 export const TOOL_ACTIVITY = "在查资料";
@@ -32,7 +33,7 @@ export type ToolOutcome = "none" | "succeeded" | "failed";
 export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none"): string {
   const text = ownerText.trim();
   if (text.startsWith(LONG_REQUEST)) {
-    const lines = Array.from({ length: 40 }, (_, index) => `- 第 ${index + 1} 行`);
+    const lines = Array.from({ length: LONG_ANSWER_LINES }, (_, index) => `- 第 ${index + 1} 行`);
     return [`${ANSWER_OPENING}“${text}”。`, "", ...lines, "", `${ANSWER_ENDING}（${text}）`].join(
       "\n",
     );
