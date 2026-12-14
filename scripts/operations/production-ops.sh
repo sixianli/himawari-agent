@@ -1288,7 +1288,7 @@ for (const directory of evidence) {
           continue;
         }
         if (message !== null && typeof message === "object" && /failed|failure|error|timeout|lost|quarantined|child_exit|retryable/i.test(String(message.event ?? "")))
-          failed.push(Object.fromEntries(["component", "event", "name", "code", "reasonCode", "diagnosticCode", "errorCode", "phase", "step"].filter((key) => ["string", "number"].includes(typeof message[key])).map((key) => [key, message[key]])));
+          failed.push(Object.fromEntries(["component", "event", "name", "work", "code", "site", "reasonCode", "diagnosticCode", "errorCode", "phase", "step"].filter((key) => ["string", "number"].includes(typeof message[key])).map((key) => [key, message[key]])));
       }
       for (const event of failed.slice(0, 12)) console.log(`OPS_DEPLOY_JOURNAL_FAILURE ${directory} ${clean(name)} ${clean(JSON.stringify(event))}`);
       console.log(`OPS_DEPLOY_JOURNAL_FAILURES ${directory} ${clean(name)} count=${failed.length}`);

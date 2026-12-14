@@ -54,7 +54,7 @@ def journal_message(entry):
     except json.JSONDecodeError:
         return None
 
-STARTUP_FAILURE_EVENT_FIELDS = ('component', 'event', 'name', 'code', 'reasonCode', 'diagnosticCode', 'errorCode', 'phase', 'step')
+STARTUP_FAILURE_EVENT_FIELDS = ('component', 'event', 'name', 'work', 'code', 'site', 'reasonCode', 'diagnosticCode', 'errorCode', 'phase', 'step')
 
 def startup_failure_events(messages):
     return [value.get('event', '') for value in messages if isinstance(value, dict) and value.get('event') not in STARTUP_NON_FATAL_EVENTS and any(term in str(value.get('event', '')).lower() for term in STARTUP_FAILURE_TERMS)]
