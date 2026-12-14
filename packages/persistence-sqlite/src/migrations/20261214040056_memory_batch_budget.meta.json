@@ -1,0 +1,4 @@
+{
+  "alters": ["memory_change_batches", "model_budget_accounts"],
+  "rebuilds": ["model_budget_accounts"]
+}

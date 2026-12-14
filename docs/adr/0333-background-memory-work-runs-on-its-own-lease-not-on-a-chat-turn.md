@@ -6,11 +6,11 @@ approved_version: "09b77dca2a8b"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrUV56SDWaum7JetNmg7Gghf"
 approved_at: "2026-12-14T03:55:07Z"
 approved_choice: "同意(版本 09b77dca2a8b)"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 date: "2026-12-14"
-covers: "apps/agent-service/src/production-memory-cascade.ts, apps/agent-service/src/production-memory-dream.ts, apps/agent-service/src/production-memory-episodes.ts, apps/agent-service/src/production-titled-runtime.ts, apps/agent-service/src/production-run-composition.ts, packages/persistence-sqlite/src/sqlite-memory-change-batch-operations.ts, packages/persistence-sqlite/src/sqlite-model-budget-operations.ts"
+covers: "apps/agent-service/src/production-memory-background.ts, apps/agent-service/src/production-memory-batch-admission.ts, scripts/check-background-memory-budget.mjs, apps/agent-service/src/production-memory-cascade.ts, apps/agent-service/src/production-memory-dream.ts, apps/agent-service/src/production-memory-episodes.ts, apps/agent-service/src/production-titled-runtime.ts, apps/agent-service/src/production-run-composition.ts, packages/persistence-sqlite/src/sqlite-memory-change-batch-operations.ts, packages/persistence-sqlite/src/sqlite-model-budget-operations.ts"
 verified_at: "f02b01194e615a77c1cdf5a8044a26edaea17193"
 ---
 
@@ -47,8 +47,8 @@ verified_at: "f02b01194e615a77c1cdf5a8044a26edaea17193"
 2. 生产实测（run-timeline 运行 49207279872）：触发它的那一轮 `run:bf82189e…` 03:28:39.205Z 开始，第 9063 毫秒 `runtime.completed`，这一轮里已有 4 次 `memory-consolidation` 调用；`cascade:17` 在这一轮结束约 0.7 秒后才去申请模型调用。
 3. 后台记忆工作的模型调用记在这一轮的账户下：`apps/agent-service/src/production-run-composition.ts` 第 667–672 行 `const gate = await admission(request)` 和 `budgetAccount: "thread-title"`。
 4. 准入要求这一轮还在跑：`packages/persistence-sqlite/src/sqlite-model-budget-operations.ts` 第 1022 行 `"Run is not execution-eligible for a new model allocation"`（错误码 `PORT_CONFLICT`）。
-5. 这一轮只等后台工作的“第一次准入”就结束：`apps/agent-service/src/production-titled-runtime.ts` 第 48 行起动级联，第 53–57 行到 `runtime.completed` 等的只是 `memoryAdmission`；级联一遍最多做 `requestsPerPass` 条（`apps/agent-service/src/production-memory-cascade.ts` 第 365 行逐条做），片段总结一遍做多段（`apps/agent-service/src/production-memory-episodes.ts` 第 132 行），做梦同样从 `start(request)` 起。
-6. 一条失败就停下这一遍，剩下的等下一轮对话（`apps/agent-service/src/production-memory-cascade.ts` 第 443 行 `throw error`），没花钱的失败还会让级联 10 分钟内都不再试（第 51 行 `REFUSED_RETRY_INTERVAL_MS`）。所以 Andy 不说话，待做的级联就一直不动。
+5. 这一轮只等后台工作的“第一次准入”就结束：`apps/agent-service/src/production-titled-runtime.ts` 第 48 行起动级联，第 53–57 行到 `runtime.completed` 等的只是 [memoryAdmission](https://github.com/sixianli/himawari-agent/blob/f02b01194e615a77c1cdf5a8044a26edaea17193/apps/agent-service/src/production-titled-runtime.ts#L53-L57)；级联一遍最多做 `requestsPerPass` 条（`apps/agent-service/src/production-memory-cascade.ts` 第 365 行逐条做），片段总结一遍做多段（`apps/agent-service/src/production-memory-episodes.ts` 第 132 行），做梦同样从 `start(request)` 起。
+6. 一条失败就停下这一遍，剩下的等下一轮对话（`apps/agent-service/src/production-memory-cascade.ts` 第 443 行 `throw error`），没花钱的失败还会让级联 10 分钟内都不再试（第 51 行 [REFUSED_RETRY_INTERVAL_MS](https://github.com/sixianli/himawari-agent/blob/f02b01194e615a77c1cdf5a8044a26edaea17193/apps/agent-service/src/production-memory-cascade.ts#L51)）。所以 Andy 不说话，待做的级联就一直不动。
 7. 进程被停时正在跑的批次留在 `running`，下次 `begin` 把它算作一次花了钱的尝试（`packages/persistence-sqlite/src/sqlite-memory-change-batch-operations.ts` 第 317 行 `charged_attempts = min(charged_attempts + 1, 100)`），换进程打断三次就会被放弃。
 8. 已有先例：找记忆的向量请求用自己的执行权准入，不挂在对话上（`apps/agent-service/src/production-run-memory.ts` 第 195 行 `kind: "memory-projection"`，按任务的认领人、尝试次数和认领到期时间核对）。
 
@@ -85,3 +85,17 @@ verified_at: "f02b01194e615a77c1cdf5a8044a26edaea17193"
 - 记忆的连带修改在改完后很快完成，和有没有下一轮对话无关；上线、重启不再让它失败或被算成一次失败。
 - 后台模型调用不再和主对话共用一轮的账户，开发者页和花费记录里按“记忆后台”单独计；总花费不变（同样的调用次数）。
 - 多了一个常驻的后台工作者，要在服务健康状态里显示它在不在跑、有没有积压。
+
+<a id="implementation-notes"></a>
+
+## 实现记录
+
+照“决定”一节做，下面几处是实现时定的细节，和决定的文字不完全一样，写在这里不改决定一节：
+
+- **认领人就是当前服务的执行权租约。** 决定第 1 条写“认领到期时间、干活时续期”。实现里认领人记的是服务的执行权租约编号（`memory_change_batches.claimed_by`）：同一时刻只有一个服务持有执行权，每次预算操作都核对它；准入时要求批次在跑、认领人等于这次申请的认领人、也等于当前租约（`sqlite-model-budget-operations.ts` 的 memory-batch 分支），否则以 `PORT_CONFLICT` “Memory batch is not claimed by this service”拒绝。换进程后租约换了，旧认领自然失效，新进程开始这份工作时改写认领人；所以不另记到期时间、也不用续期。
+- **什么时候醒。** 后台工作（`production-memory-background.ts`）在服务启动、每轮对话结束（`production-titled-runtime.ts` 结束时叫醒）、失败退避到期和定时检查时跑一遍。从记忆页或导入改的记忆不经过对话，由定时检查接上，默认最多晚 1 分钟；检查间隔、首次退避、最长退避在配置 `memory.background`（`checkEveryMs`、`firstRetryMs`、`longestRetryMs`）里，默认 1 分钟、1 分钟、1 小时。
+- **没有对话时用哪个模型。** 有最近一轮对话就记在它名下（批次的 `sourceRunId` 指向它）；服务刚启动还没有对话时，用主人选的聊天模型，没选就用主模型。
+- **后台的向量请求只走本地免费模型。** 级联、做梦、片段总结找相关记忆时的向量请求改走维护通道（`embedForMaintenance`），不再记在某一轮对话的账上。维护通道只接受免费的本地向量模型；配置成收费向量模型时这些请求会被拒、按退避重试。生产用的是本地模型。
+- **片段总结也记成批次**（种类 `episode`，编号 `episode:<对话>:<起>:<止>`），用来认领和记账；不在记忆页和对话里显示。片段总结失败不会放弃，按退避一直重试，和改之前一样。
+- **停服。** 收到停止就不再开始新的一遍；手上这一遍最多等停服等待时间（`deadlines.providerRequestMs` 加 30 秒），等不完就留给下一个进程，这次不算花钱的尝试。
+- **还没做的：** “后果”一节说的“在服务健康状态里显示后台记忆工作在不在跑、有没有积压”这次没做。它是界面改动，照规矩要先出原型给 Andy 看；现在只有诊断日志 `memory-background.failed`（带工作名和错误码）。

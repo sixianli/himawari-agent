@@ -49,37 +49,22 @@ async function collect(iterable: AsyncIterable<RuntimeEvent>, settle: Promise<un
   return seen;
 }
 
-it("completes the Run once the memory dream is admitted, without waiting for the thread title to finish", async () => {
-  const memoryStart = vi.fn(async () => undefined);
+it("completes the Run without waiting for the thread title to finish", async () => {
   const runtime = createProductionTitledRuntime({
     runtime: runtimeOf(events),
     titles: { start: vi.fn(async () => undefined) },
-    memoryDream: { start: memoryStart },
-    memoryPaused: async () => false,
   });
 
   const seen = await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));
 
-  expect(memoryStart).toHaveBeenCalledWith(request);
   expect(seen).toEqual(["runtime.message", "runtime.completed"]);
 });
 
-it("still holds the Run until every background model call is admitted under its lease", async () => {
+it("still holds the Run until the thread title is admitted under its lease", async () => {
   const titleAdmitted = deferred();
-  const memoryAdmitted = deferred();
-  const cascadeAdmitted = deferred();
-  const order: string[] = [];
   const runtime = createProductionTitledRuntime({
     runtime: runtimeOf(events),
-    titles: { start: () => titleAdmitted.promise.then(() => void order.push("title")) },
-    memoryEpisodes: {
-      start: async () => void order.push("episodes"),
-    },
-    memoryDream: { start: () => memoryAdmitted.promise.then(() => void order.push("dream")) },
-    memoryCascade: {
-      start: () => cascadeAdmitted.promise.then(() => void order.push("cascade")),
-    },
-    memoryPaused: async () => false,
+    titles: { start: () => titleAdmitted.promise },
   });
   const seen: string[] = [];
   const reading = (async () => {
@@ -88,76 +73,51 @@ it("still holds the Run until every background model call is admitted under its 
 
   await new Promise((done) => setTimeout(done, 20));
   expect(seen).toEqual(["runtime.message"]);
-  memoryAdmitted.resolve();
-  await new Promise((done) => setTimeout(done, 20));
-  expect(seen).toEqual(["runtime.message"]);
-  cascadeAdmitted.resolve();
-  await new Promise((done) => setTimeout(done, 20));
-  expect(seen).toEqual(["runtime.message"]);
   titleAdmitted.resolve();
   await reading;
 
   expect(seen).toEqual(["runtime.message", "runtime.completed"]);
-  expect(order).toEqual(["episodes", "dream", "cascade", "title"]);
 });
 
 for (const ending of [
+  events[1] as RuntimeEvent,
   { type: "runtime.failed", runId, errorCode: "PI_MODEL_AUTH_FAILED", occurredAt: at },
   { type: "runtime.cancelled", runId, reasonCode: "run_cancelled", occurredAt: at },
 ] as const satisfies readonly RuntimeEvent[]) {
-  it(`holds a Run that ends with ${ending.type} until the memory work it started is admitted, so the Run's budget is not closed under it`, async () => {
-    const episodesAdmitted = deferred();
+  it(`wakes background memory work once a Run that ends with ${ending.type} has ended, never while it runs`, async () => {
+    const woken: string[] = [];
     const runtime = createProductionTitledRuntime({
       runtime: runtimeOf([events[0] as RuntimeEvent, ending]),
-      memoryEpisodes: { start: () => episodesAdmitted.promise },
-      memoryPaused: async () => false,
+      memoryBackground: { wake: (woke) => void woken.push(woke.runId) },
     });
     const seen: string[] = [];
-    const reading = (async () => {
-      for await (const event of runtime.run(request)) seen.push(event.type);
-    })();
-
-    await new Promise((done) => setTimeout(done, 20));
-    expect(seen).toEqual(["runtime.message"]);
-    episodesAdmitted.resolve();
-    await reading;
+    for await (const event of runtime.run(request)) {
+      seen.push(event.type);
+      expect(woken).toEqual([]);
+    }
 
     expect(seen).toEqual(["runtime.message", ending.type]);
+    expect(woken).toEqual([runId]);
   });
 }
 
-it("keeps the memory chain after a turn running when the main model saves memories itself and extraction is off", async () => {
-  const order: string[] = [];
+it("wakes background memory work even when the Run throws", async () => {
+  const woken: string[] = [];
   const runtime = createProductionTitledRuntime({
-    runtime: runtimeOf(events),
-    memoryEpisodes: { start: async () => void order.push("episodes") },
-    memoryDream: { start: async () => void order.push("dream") },
-    memoryCascade: { start: async () => void order.push("cascade") },
-    memoryPaused: async () => false,
+    runtime: {
+      cancel: vi.fn(async () => undefined),
+      async *run() {
+        yield events[0] as RuntimeEvent;
+        throw new Error("RUNTIME_BROKE");
+      },
+    },
+    memoryBackground: { wake: (woke) => void woken.push(woke.runId) },
   });
 
-  const seen = await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));
-
-  expect(seen).toEqual(["runtime.message", "runtime.completed"]);
-  expect(order).toEqual(["episodes", "dream", "cascade"]);
-});
-
-it("dreams after the rest of the memory chain, and not while memory is paused", async () => {
-  const order: string[] = [];
-  let paused = false;
-  const runtime = createProductionTitledRuntime({
-    runtime: runtimeOf(events),
-    memoryEpisodes: { start: async () => void order.push("episodes") },
-    memoryDream: { start: async () => void order.push("dream") },
-    memoryPaused: async () => paused,
-  });
-
-  await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));
-  expect(order).toEqual(["episodes", "dream"]);
-
-  paused = true;
-  await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));
-  expect(order).toEqual(["episodes", "dream"]);
+  await expect(collect(runtime.run(request), new Promise(() => {}))).rejects.toThrow(
+    "RUNTIME_BROKE",
+  );
+  expect(woken).toEqual([runId]);
 });
 
 it("records uploaded files again before the Run ends, so files in messages folded in mid-run are listed", async () => {
@@ -176,7 +136,6 @@ it("records uploaded files again before the Run ends, so files in messages folde
         recorded.push("recorded");
       }),
     },
-    memoryPaused: async () => false,
   });
 
   const seen = await collect(runtime.run(request), new Promise((done) => setTimeout(done, 200)));

@@ -49,3 +49,9 @@ hermes-upload.sh
 contract_sha256
 hermes-ssh.sh
 hermes-upload.sh
+
+# LangChain LangMem（开源 agent 记忆库）的名字，ADR 0333 对标时提到
+ReflectionExecutor
+
+# ADR 0333 已同意的“决定”一节里点名要删的旧名字；决定一节同意后不能改，名字已随 PR 1275 删除
+memoryAdmission

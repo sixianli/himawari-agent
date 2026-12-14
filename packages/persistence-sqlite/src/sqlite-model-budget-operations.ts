@@ -51,8 +51,9 @@ interface AccountRow {
   readonly ownerId: string;
   readonly agentId: string;
   readonly accountId: string;
-  readonly parentKind: "run" | "thread-title" | "occurrence" | "memory-projection";
+  readonly parentKind: "run" | "thread-title" | "occurrence" | "memory-projection" | "memory-batch";
   readonly projectionJobId: string | null;
+  readonly memoryBatchId: string | null;
   readonly runId: string | null;
   readonly titleRunId: string | null;
   readonly occurrenceId: string | null;
@@ -98,7 +99,8 @@ interface ParsedOccurrenceParent {
 type ParsedParent =
   | ParsedRunParent
   | ParsedOccurrenceParent
-  | Extract<ModelBudgetActiveParent, { kind: "memory-projection" }>;
+  | Extract<ModelBudgetActiveParent, { kind: "memory-projection" }>
+  | Extract<ModelBudgetActiveParent, { kind: "memory-batch" }>;
 type AccountParent = ModelBudgetAccountParent;
 
 function record(value: unknown, name: string): Record<string, unknown> {
@@ -448,7 +450,7 @@ export class SqliteModelBudgetOperations {
   ): ModelBudgetOperationResult {
     this.requireTransaction("Model budget reservation");
     this.assertCurrentAuthority(scope, input.reservedAt);
-    if (input.parent.kind === "memory-projection")
+    if (input.parent.kind === "memory-projection" || input.parent.kind === "memory-batch")
       this.assertParent(scope, input.parent, input.reservedAt, true);
     const id = accountId(input.parent);
     const existingAccount = this.readAccount(scope.ownerId, scope.agentId, id);
@@ -495,7 +497,11 @@ export class SqliteModelBudgetOperations {
     let account =
       existingAccount ??
       this.insertAccount(scope.ownerId, scope.agentId, input.parent, input.dataClassification);
-    if (input.parent.kind === "thread-title" || input.parent.kind === "run") {
+    if (
+      input.parent.kind === "thread-title" ||
+      input.parent.kind === "run" ||
+      input.parent.kind === "memory-batch"
+    ) {
       account = this.raiseAccountClassification(account, input.dataClassification);
     } else {
       this.assertAccountClassification(account, input.dataClassification);
@@ -568,7 +574,7 @@ export class SqliteModelBudgetOperations {
     this.requireTransaction("Model budget start");
     this.assertCurrentAuthority(scope, input.startedAt);
     const parent = input.parent;
-    if (parent.kind === "memory-projection")
+    if (parent.kind === "memory-projection" || parent.kind === "memory-batch")
       this.assertParent(scope, parent, input.startedAt, true);
     const id = accountId(parent);
     const account = this.readAccount(scope.ownerId, scope.agentId, id);
@@ -856,6 +862,8 @@ export class SqliteModelBudgetOperations {
     }
     if (row["kind"] === "memory-projection")
       return { kind: "memory-projection", jobId: text(row["jobId"], "jobId") };
+    if (row["kind"] === "memory-batch")
+      return { kind: "memory-batch", batchId: text(row["batchId"], "batchId") };
     throw new TypeError("parent kind is invalid");
   }
 
@@ -904,6 +912,12 @@ export class SqliteModelBudgetOperations {
         jobId: text(row["jobId"], "jobId"),
         claimedBy: text(row["claimedBy"], "claimedBy"),
         attemptCount: safeInteger(row["attemptCount"], "attemptCount", 1),
+      };
+    if (row["kind"] === "memory-batch")
+      return {
+        kind: "memory-batch",
+        batchId: text(row["batchId"], "batchId"),
+        claimedBy: text(row["claimedBy"], "claimedBy"),
       };
     throw new TypeError("parent kind is invalid");
   }
@@ -1039,6 +1053,17 @@ export class SqliteModelBudgetOperations {
         this.fail("PORT_CONFLICT", "Memory projection execution lease is not held");
       return;
     }
+    if (parent.kind === "memory-batch") {
+      const batch = this.memoryBatch(scope, parent.batchId);
+      if (
+        requireActive &&
+        (batch.status !== "running" ||
+          batch.claimedBy !== parent.claimedBy ||
+          parent.claimedBy !== scope.authorityLease.leaseId)
+      )
+        this.fail("PORT_CONFLICT", "Memory batch is not claimed by this service");
+      return;
+    }
     const occurrence = this.database
       .prepare(
         `SELECT revision, status, work_lease_id AS workLeaseId,
@@ -1094,9 +1119,27 @@ export class SqliteModelBudgetOperations {
     return row;
   }
 
+  private memoryBatch(scope: Scope, batchId: string) {
+    const row = this.database
+      .prepare(
+        `SELECT status, claimed_by AS claimedBy FROM memory_change_batches
+        WHERE id = ? AND owner_id = ? AND agent_id = ?`,
+      )
+      .get(batchId, scope.ownerId, scope.agentId) as
+      | { status: string; claimedBy: string | null }
+      | undefined;
+    if (!row)
+      return this.fail("PORT_NOT_AUTHORITATIVE", "Memory batch is outside the budget scope");
+    return row;
+  }
+
   private assertAccountParentScope(scope: Scope, parent: AccountParent): void {
     if (parent.kind === "memory-projection") {
       this.projectionJob(scope, parent.jobId);
+      return;
+    }
+    if (parent.kind === "memory-batch") {
+      this.memoryBatch(scope, parent.batchId);
       return;
     }
     if (parent.kind === "run" || parent.kind === "thread-title") {
@@ -1178,9 +1221,9 @@ export class SqliteModelBudgetOperations {
       .prepare(
         `INSERT INTO model_budget_accounts (
           owner_id, agent_id, account_id, parent_kind, run_id, occurrence_id, projection_job_id,
-          title_run_id, data_classification, reserved_cost_micros, spent_cost_micros, status,
-          revision
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'active', 0)`,
+          title_run_id, memory_batch_id, data_classification, reserved_cost_micros,
+          spent_cost_micros, status, revision
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'active', 0)`,
       )
       .run(
         ownerId,
@@ -1191,6 +1234,7 @@ export class SqliteModelBudgetOperations {
         parent.kind === "occurrence" ? parent.occurrenceId : null,
         parent.kind === "memory-projection" ? parent.jobId : null,
         parent.kind === "thread-title" ? parent.runId : null,
+        parent.kind === "memory-batch" ? parent.batchId : null,
         dataClassification,
       );
     const account = this.readAccount(ownerId, agentId, id);
@@ -1237,7 +1281,7 @@ export class SqliteModelBudgetOperations {
       .prepare(
         `SELECT owner_id AS ownerId, agent_id AS agentId, account_id AS accountId,
           parent_kind AS parentKind, run_id AS runId, occurrence_id AS occurrenceId, projection_job_id AS projectionJobId,
-          title_run_id AS titleRunId,
+          title_run_id AS titleRunId, memory_batch_id AS memoryBatchId,
           data_classification AS dataClassification,
           reserved_cost_micros AS reservedCostMicros,
           spent_cost_micros AS spentCostMicros, status, revision
@@ -1251,7 +1295,8 @@ export class SqliteModelBudgetOperations {
       parentKind !== "run" &&
       parentKind !== "thread-title" &&
       parentKind !== "occurrence" &&
-      parentKind !== "memory-projection"
+      parentKind !== "memory-projection" &&
+      parentKind !== "memory-batch"
     ) {
       return this.fail("PORT_INVALID_OPERATION", "Budget account parent kind is invalid");
     }
@@ -1268,6 +1313,7 @@ export class SqliteModelBudgetOperations {
       occurrenceId: optionalText(row["occurrenceId"], "occurrenceId"),
       projectionJobId: optionalText(row["projectionJobId"], "projectionJobId"),
       titleRunId: optionalText(row["titleRunId"], "titleRunId"),
+      memoryBatchId: optionalText(row["memoryBatchId"], "memoryBatchId"),
       dataClassification: classification(row["dataClassification"], "dataClassification"),
       reservedCostMicros: safeInteger(row["reservedCostMicros"], "reservedCostMicros"),
       spentCostMicros: safeInteger(row["spentCostMicros"], "spentCostMicros"),
@@ -1465,6 +1511,10 @@ export class SqliteModelBudgetOperations {
       (parent.kind === "occurrence" &&
         (account.parentKind !== "occurrence" ||
           account.occurrenceId !== parent.occurrenceId ||
+          account.runId !== null)) ||
+      (parent.kind === "memory-batch" &&
+        (account.parentKind !== "memory-batch" ||
+          account.memoryBatchId !== parent.batchId ||
           account.runId !== null))
     ) {
       this.fail("PORT_CONFLICT", "Budget account parent identity is inconsistent");
@@ -1516,24 +1566,29 @@ export class SqliteModelBudgetOperations {
       agentId: createAgentId(row.agentId),
       accountId: row.accountId,
       parent:
-        row.parentKind === "memory-projection"
+        row.parentKind === "memory-batch"
           ? {
-              kind: "memory-projection",
-              jobId: row.projectionJobId ?? this.invalidRow("projection_job_id"),
+              kind: "memory-batch",
+              batchId: row.memoryBatchId ?? this.invalidRow("memory_batch_id"),
             }
-          : row.parentKind === "run"
-            ? { kind: "run", runId: createRunId(row.runId ?? this.invalidRow("run_id")) }
-            : row.parentKind === "thread-title"
-              ? {
-                  kind: "thread-title",
-                  runId: createRunId(row.titleRunId ?? this.invalidRow("title_run_id")),
-                }
-              : {
-                  kind: "occurrence",
-                  occurrenceId: createOccurrenceId(
-                    row.occurrenceId ?? this.invalidRow("occurrence_id"),
-                  ),
-                },
+          : row.parentKind === "memory-projection"
+            ? {
+                kind: "memory-projection",
+                jobId: row.projectionJobId ?? this.invalidRow("projection_job_id"),
+              }
+            : row.parentKind === "run"
+              ? { kind: "run", runId: createRunId(row.runId ?? this.invalidRow("run_id")) }
+              : row.parentKind === "thread-title"
+                ? {
+                    kind: "thread-title",
+                    runId: createRunId(row.titleRunId ?? this.invalidRow("title_run_id")),
+                  }
+                : {
+                    kind: "occurrence",
+                    occurrenceId: createOccurrenceId(
+                      row.occurrenceId ?? this.invalidRow("occurrence_id"),
+                    ),
+                  },
       dataClassification: row.dataClassification,
       reservedCostMicros: row.reservedCostMicros,
       spentCostMicros: row.spentCostMicros,
@@ -1573,6 +1628,7 @@ export class SqliteModelBudgetOperations {
 }
 
 function accountId(parent: ParsedParent | AccountParent): string {
+  if (parent.kind === "memory-batch") return `memory-batch:${parent.batchId}`;
   return parent.kind === "memory-projection"
     ? `memory-projection:${parent.jobId}`
     : parent.kind === "run"

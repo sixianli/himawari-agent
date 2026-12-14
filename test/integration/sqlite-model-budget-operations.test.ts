@@ -2631,8 +2631,22 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       const migration = (await loadBundledMigrations()).find(({ sequence }) => sequence === 49);
       if (!migration) throw new Error("MIGRATION_MISSING");
       database.transaction(() => database.exec(migration.sql))();
+      const columnsAfter = tables.map(
+        (table) =>
+          new Set(
+            (database.pragma(`table_info(${table})`) as { name: string }[]).map(({ name }) => name),
+          ),
+      );
       expect(tables.map((table) => database.prepare(`SELECT * FROM ${table}`).all())).toEqual(
-        before,
+        before.map((rows, index) =>
+          rows.map((row) =>
+            Object.fromEntries(
+              Object.entries(row as Record<string, unknown>).filter(([column]) =>
+                columnsAfter[index]?.has(column),
+              ),
+            ),
+          ),
+        ),
       );
       expect(database.pragma("foreign_key_check")).toEqual([]);
     } finally {

@@ -2,12 +2,22 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  claimFromRunExecutionLease,
   DurableMemoryService,
   IMPORT_DUPLICATE_DEFAULTS,
   type ProductMemoryRecord,
   type RuntimeRequest,
 } from "@himawari-agent/application";
-import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
+import {
+  createAgentId,
+  createAuthorityLeaseId,
+  createDeploymentId,
+  createOwnerId,
+  createRunExecutionLeaseId,
+  createRunId,
+  createThreadId,
+  type ProductAuthorityFence,
+} from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
   applyMigrations,
@@ -23,7 +33,11 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { MemoryModelNotChargedError } from "../../apps/agent-service/src/production-memory-candidates.ts";
+import { memoryBatchAdmission } from "../../apps/agent-service/src/production-memory-batch-admission.ts";
+import {
+  type MemoryCaptureCall,
+  MemoryModelNotChargedError,
+} from "../../apps/agent-service/src/production-memory-candidates.ts";
 import {
   type CascadeSettings,
   DEFAULT_CASCADE_SETTINGS,
@@ -45,6 +59,18 @@ const TIME_ZONE = "Asia/Tokyo";
 const NOW = "2026-12-04T03:00:00.000Z";
 const OLD_WORDS = "我一直住在大阪的天王寺区，周末常去大阪城公园跑步，我女儿在大阪的小学上二年级";
 const NEW_WORDS = "我下个月就要搬到东京去住了";
+
+const DEPLOYMENT_ID = createDeploymentId("deployment-memory-cascade");
+const AUTHORITY_LEASE_ID = createAuthorityLeaseId("lease-memory-cascade");
+const RUN_ID = createRunId("run-cascade");
+const AUTHORITY: ProductAuthorityFence = {
+  deploymentId: DEPLOYMENT_ID,
+  authorityEpoch: 1,
+  fencingToken: 1,
+};
+const AUTHORITY_LEASE = { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 };
+const FAR_FUTURE = "2999-12-31T23:59:59.999Z";
+const PRICING = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 
 const embedder: Embedder = {
   model: "fixture-embedding",
@@ -78,6 +104,48 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
         VALUES (?, ?, ?, 1, 'open', ?, ?, 1)`,
       )
       .run(THREAD_ID, OWNER_ID, AGENT_ID, NOW, NOW);
+    database
+      .prepare(
+        `INSERT INTO deployments (
+          id, owner_id, agent_id, revision, status, authority_epoch, fencing_token
+        ) VALUES (?, ?, ?, 0, 'active', 1, 1)`,
+      )
+      .run(DEPLOYMENT_ID, OWNER_ID, AGENT_ID);
+    database
+      .prepare(
+        `INSERT INTO authority_leases (
+          id, owner_id, agent_id, deployment_id, holder_id, authority_epoch,
+          fencing_token, acquired_at, expires_at, released_at
+        ) VALUES (?, ?, ?, ?, 'holder-memory-cascade', 1, 1, ?, ?, NULL)`,
+      )
+      .run(AUTHORITY_LEASE_ID, OWNER_ID, AGENT_ID, DEPLOYMENT_ID, NOW, FAR_FUTURE);
+    database
+      .prepare(
+        `INSERT INTO payloads (
+          ref, owner_id, agent_id, classification, storage_kind, ciphertext,
+          content_digest, lifecycle_state, created_at, content_type
+        ) VALUES ('payload-memory-cascade', ?, ?, 'private', 'sqlite_blob', X'00',
+          'sha256:memory-cascade', 'active', ?, 'application/octet-stream')`,
+      )
+      .run(OWNER_ID, AGENT_ID, NOW);
+    database
+      .prepare(
+        `INSERT INTO triggers (
+          id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+          source_id, payload_ref, source_proof_ref, occurred_at
+        ) VALUES ('trigger-memory-cascade', ?, ?, NULL, 'trigger-memory-cascade',
+          'schedule', 'memory-cascade', 'payload-memory-cascade', 'proof-memory-cascade', ?)`,
+      )
+      .run(OWNER_ID, AGENT_ID, NOW);
+    database
+      .prepare(
+        `INSERT INTO runs (
+          id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+          status, created_at, updated_at
+        ) VALUES (?, ?, ?, NULL, 'session-memory-cascade', 'trigger-memory-cascade',
+          1, 'accepted', ?, ?)`,
+      )
+      .run(RUN_ID, OWNER_ID, AGENT_ID, NOW, NOW);
     database.close();
     let now = NOW;
     const clock = { now: () => now };
@@ -129,6 +197,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     const reported: unknown[] = [];
     let reportFailures = false;
     let searchHits: ProductMemoryRecord["id"][] = [];
+    let admitThrough: ((call: MemoryCaptureCall) => Promise<void>) | undefined;
     const store = repository.memoryChangeBatches();
     const rules = repository.ownerRules();
     const cascade = new ProductionMemoryCascade({
@@ -145,14 +214,15 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       clock,
       timeZone: TIME_ZONE,
       assertActive: async () => {},
+      claimant: () => AUTHORITY_LEASE_ID,
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
-      generate: async (_request, prompt, onAdmitted) => {
+      generate: async (_request, prompt, call) => {
         prompts.push(prompt);
+        await admitThrough?.(call);
         if (refusals > 0) {
           refusals -= 1;
           throw new MemoryModelNotChargedError(new Error("AI_GATEWAY_AUTH_REJECTED"));
         }
-        onAdmitted();
         if (failures > 0) {
           failures -= 1;
           throw new Error("MODEL_REQUEST_FAILED");
@@ -171,7 +241,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     };
     const request = {
       ...scope,
-      runId: createRunId("run-cascade"),
+      runId: RUN_ID,
       threadId: THREAD_ID,
       modelRef: "fixture-model",
       dataClassification: "private",
@@ -287,6 +357,10 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       setNow: (value: string) => {
         now = value;
       },
+      admitThrough: (through: (call: MemoryCaptureCall) => Promise<void>) => {
+        admitThrough = through;
+      },
+      repository,
       reportFailures: () => {
         reportFailures = true;
         return reported;
@@ -539,30 +613,212 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     ).rejects.toMatchObject({ message: "MEMORY_BATCH_NOT_FOUND" });
   });
 
-  it("keeps a cascade pending through refused model calls, tries at most once every ten minutes, and follows it once the model answers", async () => {
+  it("keeps a cascade pending through refused model calls without counting them, and follows it once the model answers", async () => {
     const world = await fixture();
     await world.moveToTokyo();
     world.refuseNext(21);
-    const reported = world.reportFailures();
-    await world.cascade.start(world.request);
-    expect(reported).toEqual([expect.any(MemoryModelNotChargedError)]);
-    expect(world.prompts).toHaveLength(1);
-    await world.cascade.start(world.request);
-    expect(world.prompts).toHaveLength(1);
-    for (let attempt = 0; attempt < 20; attempt += 1)
+    for (let attempt = 0; attempt < 21; attempt += 1)
       await expect(world.cascade.runPending(world.request)).rejects.toThrow(
         "AI_GATEWAY_AUTH_REJECTED",
       );
     expect(world.cascadeRows()).toEqual([
       { outcome: null, status: "failed", attempts: 1, chargedAttempts: 0 },
     ]);
-    world.setNow(new Date(Date.parse(NOW) + 10 * 60_000).toISOString());
-    await world.cascade.start(world.request);
-    await world.cascade.stop();
+    await world.cascade.runPending(world.request);
     expect(world.prompts).toHaveLength(22);
     expect(world.cascadeRows()).toEqual([
       { outcome: "cascaded", status: "completed", attempts: 1, chargedAttempts: 0 },
     ]);
+  });
+
+  async function claimedRun(world: Awaited<ReturnType<typeof fixture>>) {
+    const dispatch = world.repository.runDispatch(
+      OWNER_ID,
+      AGENT_ID,
+      AUTHORITY,
+      AUTHORITY_LEASE,
+      "memory-cascade-consumer",
+    );
+    const claimed = await dispatch.claim({
+      runId: RUN_ID,
+      expectedRunRevision: 1,
+      expectedLeaseRevision: 0,
+      executionLeaseId: createRunExecutionLeaseId("execution-memory-cascade"),
+      claimedAt: NOW,
+      expiresAt: FAR_FUTURE,
+    });
+    return claimFromRunExecutionLease(claimed);
+  }
+
+  function endRun(world: Awaited<ReturnType<typeof fixture>>) {
+    const direct = openQualifiedDatabase(world.databasePath);
+    try {
+      direct
+        .prepare("UPDATE runs SET status = 'completed' WHERE id = ? AND owner_id = ?")
+        .run(RUN_ID, OWNER_ID);
+    } finally {
+      direct.close();
+    }
+  }
+
+  function chargeEachCallToItsBatch(
+    world: Awaited<ReturnType<typeof fixture>>,
+    claimedBy: () => string = () => AUTHORITY_LEASE_ID,
+  ) {
+    const budget = world.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE);
+    const gateFor = (batchId: string, holder: string) =>
+      memoryBatchAdmission(
+        {
+          ownerId: OWNER_ID,
+          agentId: AGENT_ID,
+          budget,
+          assertActive: async () => {},
+          now: () => NOW,
+        },
+        { batchId, claimedBy: holder },
+      );
+    const call = async (batchId: string, holder: string) => {
+      const admitted = await gateFor(batchId, holder).begin({
+        modelRef: "fixture-model",
+        provider: "fixture-provider",
+        model: "fixture-model",
+        modelVersion: "v1",
+        dataClassification: "private",
+        logicalSlot: "memory-consolidation",
+        source: "model-port",
+        ordinal: 1,
+        estimatedCostMicros: 100,
+        pricing: PRICING,
+      });
+      if (admitted.disposition !== "fresh") throw new Error("Expected a fresh memory admission");
+      await admitted.permit.markStarted();
+      await admitted.permit.settle({
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      });
+    };
+    world.admitThrough(async ({ batchId }) => {
+      if (!batchId) throw new Error("MEMORY_BATCH_REQUIRED");
+      await call(batchId, claimedBy());
+    });
+    return { budget, call };
+  }
+
+  function cascadeRequestIds(world: Awaited<ReturnType<typeof fixture>>): string[] {
+    const direct = openQualifiedDatabase(world.databasePath);
+    try {
+      return (
+        direct.prepare("SELECT id FROM memory_cascade_requests ORDER BY id").all() as {
+          id: string;
+        }[]
+      ).map(({ id }) => `cascade:${id}`);
+    } finally {
+      direct.close();
+    }
+  }
+
+  it("[I-261214-dt9k] follows every cascade still pending after the turn that asked for it has ended, each charged to its own claimed batch", async () => {
+    const world = await fixture();
+    const claim = await claimedRun(world);
+    const { park, route } = world.memories;
+    const seed = { runId: "run-owner", threadId: THREAD_ID, ownerTexts: [OLD_WORDS, NEW_WORDS] };
+    await world.moveToTokyo();
+    await world.writer.update({
+      ...seed,
+      key: "owner-park",
+      number: park.number,
+      text: "主人周末改去代代木公园跑步",
+      quote: NEW_WORDS,
+    });
+    await world.writer.update({
+      ...seed,
+      key: "owner-route",
+      number: route.number,
+      text: "适合主人的周末跑步路线在代代木公园一带",
+      quote: NEW_WORDS,
+    });
+    expect(world.pendingCount()).toBe(3);
+    endRun(world);
+    await expect(
+      world.repository
+        .modelInvocationIdentityPort(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE)
+        .begin({
+          runId: RUN_ID,
+          modelRef: "fixture-model",
+          provider: "fixture-provider",
+          model: "fixture-model",
+          modelVersion: "v1",
+          dataClassification: "private",
+          logicalSlot: `memory-consolidation:${RUN_ID}`,
+          source: "model-port",
+          budgetAccount: "thread-title",
+          ordinal: 2,
+          estimatedCostMicros: 100,
+          pricing: PRICING,
+          executionLease: claim,
+          authority: AUTHORITY,
+          authorityLease: AUTHORITY_LEASE,
+          reservedAt: NOW,
+        }),
+    ).rejects.toMatchObject({
+      code: "PORT_CONFLICT",
+      message: expect.stringContaining("Run is not execution-eligible"),
+    });
+    const { budget } = chargeEachCallToItsBatch(world);
+    world.setAnswer({ changes: [] });
+
+    await world.cascade.runPending(world.request);
+
+    expect(world.pendingCount()).toBe(0);
+    const rows = world.cascadeRows() as { outcome: string; status: string | null }[];
+    const followed = rows.filter(({ status }) => status !== null);
+    expect(followed.length).toBeGreaterThanOrEqual(2);
+    expect(followed).toEqual(
+      followed.map(() => ({
+        outcome: "cascaded",
+        status: "completed",
+        attempts: 1,
+        chargedAttempts: 0,
+      })),
+    );
+    const batches = cascadeRequestIds(world).filter((_id, index) => rows[index]?.status !== null);
+    for (const batchId of batches) {
+      const snapshot = await budget.read({ parent: { kind: "memory-batch", batchId }, limit: 10 });
+      expect(snapshot?.account.parent).toEqual({ kind: "memory-batch", batchId });
+      expect(snapshot?.allocations.map(({ status }) => status)).toEqual(["settled"]);
+    }
+  });
+
+  it("[I-261214-dt9k] finishes a cascade a stopped service left running without counting the interruption, and the old holder can no longer spend on it", async () => {
+    const world = await fixture();
+    await world.moveToTokyo();
+    const [batchId] = cascadeRequestIds(world);
+    if (!batchId) throw new Error("Expected a pending cascade");
+    await world.store.begin({
+      ...scope,
+      kind: "cascade",
+      id: batchId,
+      startedAt: NOW,
+      claimedBy: "lease-stopped-service",
+    });
+    const { call } = chargeEachCallToItsBatch(world);
+    await expect(call(batchId, AUTHORITY_LEASE_ID)).rejects.toMatchObject({
+      message: expect.stringContaining("Memory batch is not claimed by this service"),
+    });
+    await expect(call(batchId, "lease-stopped-service")).rejects.toMatchObject({
+      message: expect.stringContaining("Memory batch is not claimed by this service"),
+    });
+
+    await world.cascade.runPending(world.request);
+
+    expect(world.cascadeRows()).toEqual([
+      { outcome: "cascaded", status: "completed", attempts: 2, chargedAttempts: 0 },
+    ]);
+    await expect(call(batchId, AUTHORITY_LEASE_ID)).rejects.toMatchObject({
+      message: expect.stringContaining("Memory batch is not claimed by this service"),
+    });
   });
 
   it("skips a cascade only after three tries the model was paid for", async () => {

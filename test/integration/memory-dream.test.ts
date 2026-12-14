@@ -161,14 +161,14 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       clock,
       timeZone: TIME_ZONE,
       assertActive: async () => {},
+      claimant: () => "lease:memory-dream-fixture",
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
-      generate: async (_request, prompt, onAdmitted) => {
+      generate: async (_request, prompt) => {
         prompts.push(prompt);
         if (refusals > 0) {
           refusals -= 1;
           throw new MemoryModelNotChargedError(new Error("AI_GATEWAY_AUTH_REJECTED"));
         }
-        onAdmitted();
         if (failures > 0 || breaks?.(prompt)) {
           failures = Math.max(0, failures - 1);
           throw new Error("MODEL_REQUEST_FAILED");

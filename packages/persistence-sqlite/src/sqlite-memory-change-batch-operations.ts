@@ -55,7 +55,7 @@ const batchColumns = `id, owner_id AS ownerId, agent_id AS agentId, kind, status
   source_through_at AS sourceThroughAt, source_through_message_id AS sourceThroughMessageId,
   output_ref AS outputRef, error_code AS errorCode, started_at AS startedAt,
   finished_at AS finishedAt, undone_at AS undoneAt, source_thread_id AS sourceThreadId,
-  source_run_id AS sourceRunId`;
+  source_run_id AS sourceRunId, claimed_by AS claimedBy`;
 
 const itemColumns = `batch_id AS batchId, ordinal, memory_id AS memoryId, action,
   before_revision AS beforeRevision, before_content_ref AS beforeContentRef,
@@ -73,6 +73,7 @@ type BeginInput = Scope & {
   id: string;
   kind: string;
   startedAt: string;
+  claimedBy: string;
   sourceThreadId?: string;
   sourceRunId?: string;
 };
@@ -297,6 +298,7 @@ export class SqliteMemoryChangeBatchOperations {
       !text(input.id, 128) ||
       !text(input.kind, 40) ||
       !validTime(input.startedAt) ||
+      !text(input.claimedBy, 256) ||
       (input.sourceThreadId !== undefined && !text(input.sourceThreadId, 256)) ||
       (input.sourceRunId !== undefined && !text(input.sourceRunId, 256))
     )
@@ -314,18 +316,18 @@ export class SqliteMemoryChangeBatchOperations {
           this.database
             .prepare(
               `UPDATE memory_change_batches SET attempts = min(attempts + 1, 100),
-                charged_attempts = min(charged_attempts + 1, 100), started_at = ?
+                started_at = ?, claimed_by = ?
               WHERE id = ?`,
             )
-            .run(input.startedAt, input.id);
+            .run(input.startedAt, input.claimedBy, input.id);
         if (existing.status === "failed")
           this.database
             .prepare(
               `UPDATE memory_change_batches SET status = 'running', started_at = ?,
-                finished_at = NULL
+                finished_at = NULL, claimed_by = ?
               WHERE id = ?`,
             )
-            .run(input.startedAt, input.id);
+            .run(input.startedAt, input.claimedBy, input.id);
       } else {
         const known = this.database
           .prepare("SELECT 1 FROM memory_change_batch_kinds WHERE kind = ?")
@@ -335,8 +337,8 @@ export class SqliteMemoryChangeBatchOperations {
           .prepare(
             `INSERT INTO memory_change_batches (
               id, owner_id, agent_id, kind, status, attempts, started_at,
-              source_thread_id, source_run_id
-            ) VALUES (?, ?, ?, ?, 'running', 1, ?, ?, ?)`,
+              source_thread_id, source_run_id, claimed_by
+            ) VALUES (?, ?, ?, ?, 'running', 1, ?, ?, ?, ?)`,
           )
           .run(
             input.id,
@@ -346,6 +348,7 @@ export class SqliteMemoryChangeBatchOperations {
             input.startedAt,
             input.sourceThreadId ?? null,
             input.sourceRunId ?? null,
+            input.claimedBy,
           );
       }
       const saved = this.read(input.id);
