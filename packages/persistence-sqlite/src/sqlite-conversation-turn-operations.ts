@@ -12,6 +12,8 @@ import {
   highestClassification,
   isDataClassification,
   type OwnerId,
+  type RecordedClassification,
+  storedClassification,
   type ThreadId,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -43,10 +45,11 @@ const spanScope = `c.owner_id = @ownerId AND c.agent_id = @agentId
   AND EXISTS (SELECT 1 FROM threads t WHERE t.id = c.thread_id AND t.status = 'open'
     AND t.origin = 'owner')`;
 
-type TurnRow = Omit<ConversationTurn, "ownerId" | "agentId" | "threadId"> & {
+type TurnRow = Omit<ConversationTurn, "ownerId" | "agentId" | "threadId" | "dataClassification"> & {
   readonly ownerId: string;
   readonly agentId: string;
   readonly threadId: string;
+  readonly dataClassification: RecordedClassification;
 };
 
 function validTime(value: unknown): value is string {
@@ -144,6 +147,7 @@ export class SqliteConversationTurnOperations {
       ownerId: row.ownerId as OwnerId,
       agentId: row.agentId as AgentId,
       threadId: row.threadId as ThreadId,
+      dataClassification: storedClassification(row.dataClassification),
     });
   }
 
