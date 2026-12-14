@@ -14,6 +14,7 @@ import {
   createAuthorityLeaseId,
   createDeploymentId,
   createRunId,
+  isDataClassification,
   sameClassification,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -120,14 +121,7 @@ function purpose(value: unknown): RunPayloadArtifactPurpose {
 }
 
 function classification(value: unknown): RunPayloadArtifact["dataClassification"] {
-  if (
-    value !== "public" &&
-    value !== "private" &&
-    value !== "sensitive" &&
-    value !== "restricted"
-  ) {
-    throw new TypeError("payload classification is not supported");
-  }
+  if (!isDataClassification(value)) throw new TypeError("payload classification is not supported");
   return value;
 }
 

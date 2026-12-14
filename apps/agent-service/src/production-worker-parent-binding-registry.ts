@@ -1,4 +1,4 @@
-import { sameClassification } from "@himawari-agent/application/runtime-port";
+import { isDataClassification, sameClassification } from "@himawari-agent/application/runtime-port";
 import type {
   ExecutionAdmissionPeerBinding,
   ResourceCeiling,
@@ -44,8 +44,6 @@ export interface ProductionWorkerParentBindingRegistry {
   readonly reader: ProductionWorkerParentBindingRegistryReader;
   readonly writer: ProductionWorkerParentBindingRegistryWriter;
 }
-
-const DATA_CLASSIFICATIONS = new Set(["public", "private", "sensitive", "restricted"]);
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -212,7 +210,7 @@ function validParentBinding(value: unknown): value is ProductionExecutionAdmissi
     nonEmptyString(value.parentCorrelationId) &&
     positiveSafeInteger(value.bindingRevision) &&
     nonEmptyString(value.bindingDigest) &&
-    DATA_CLASSIFICATIONS.has(String(value.dataClassification)) &&
+    isDataClassification(value.dataClassification) &&
     validResourceCeiling(value.resourceCeiling) &&
     canonicalTimestamp(value.deadlineAt) &&
     validStringArray(value.capabilityHandleRefs) &&

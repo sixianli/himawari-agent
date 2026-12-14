@@ -17,6 +17,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   type BackgroundOccurrence,
+  classificationRank,
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
@@ -24,15 +25,16 @@ import {
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
+  isDataClassification,
   type ProductAuthorityFence,
+  type ProductDataClassification,
   sameClassification,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
 
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
-const CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
-type ModelClassification = (typeof CLASSIFICATIONS)[number];
+type ModelClassification = ProductDataClassification;
 type Failure = (code: string, message: string, details?: Readonly<Record<string, string>>) => never;
 
 export interface SqliteModelBudgetScope {
@@ -141,10 +143,9 @@ function instant(value: unknown, name: string): string {
 
 function classification(value: unknown, name: string): ModelClassification {
   const result = text(value, name, 16);
-  if (!CLASSIFICATIONS.includes(result as ModelClassification)) {
+  if (!isDataClassification(result))
     throw new TypeError(`${name} is not a supported data classification`);
-  }
-  return result as ModelClassification;
+  return result;
 }
 
 function optionalText(value: unknown, name: string): string | null {
@@ -167,10 +168,6 @@ function subtractCost(left: number, right: number, name: string, fail: Failure):
   }
   if (right > left) return fail("PORT_CONFLICT", `${name} reservation is inconsistent`);
   return left - right;
-}
-
-function classificationRank(value: ModelClassification): number {
-  return CLASSIFICATIONS.indexOf(value);
 }
 
 export class SqliteModelBudgetOperations {

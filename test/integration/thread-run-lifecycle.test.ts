@@ -1344,6 +1344,28 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     },
   );
 
+  it.each([
+    ["sensitive", "resolves"],
+    ["restricted", "rejects"],
+  ] as const)(
+    "[ADR 0331] completes with a private answer over an old %s Run input only when it folds to private",
+    async (inputClassification, outcome) => {
+      const setup = await runningFixture();
+      const database = openQualifiedDatabase(setup.databasePath);
+      database
+        .prepare("UPDATE payloads SET classification = ? WHERE ref = 'payload-run-lifecycle'")
+        .run(inputClassification);
+      database.close();
+      const completed = setup.runs.completeRun(completionInput(setup));
+      if (outcome === "resolves")
+        await expect(completed).resolves.toMatchObject({ replayed: false });
+      else
+        await expect(completed).rejects.toMatchObject({
+          message: "Final answer Payload type or classification is invalid",
+        });
+    },
+  );
+
   it("replays completion receipts after outbox cleanup and rejects changed completion semantics", async () => {
     const setup = await runningFixture();
     const input = completionInput(setup);
@@ -1581,7 +1603,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       code: "PORT_CONFLICT",
     });
     await expect(
-      setup.runs.completeRun({ ...input, dataClassification: "sensitive" }),
+      setup.runs.completeRun({ ...input, dataClassification: "restricted" }),
     ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
     await expect(
       setup.runs.completeRun({
@@ -1589,14 +1611,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         output: { kind: "assistant-answer", contentRef: "missing-answer" },
       }),
     ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
-    const database = openQualifiedDatabase(setup.databasePath);
-    database
-      .prepare("UPDATE payloads SET classification = 'public' WHERE ref = 'payload-final-answer'")
-      .run();
-    database.close();
-    await expect(setup.runs.completeRun(input)).rejects.toMatchObject({
-      code: "PORT_INVALID_OPERATION",
-    });
     await setup.repository.authorityLeasePort(clock).release(lease.leaseId);
     await expect(setup.runs.completeRun(input)).rejects.toMatchObject({
       code: "PORT_NOT_AUTHORITATIVE",
