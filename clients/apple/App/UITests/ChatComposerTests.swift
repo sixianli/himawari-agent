@@ -139,6 +139,7 @@ final class ChatComposerTests: XCTestCase {
             "16-chat-states-10-failed",
             "16-chat-states-11-preparing",
             "16-chat-states-12-thinking",
+            "next-16-chat-held",
         ]
         for scene in scenes {
             let usual = transcriptLineAreas(DemoApp.launch(scene))
