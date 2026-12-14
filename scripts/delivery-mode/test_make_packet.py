@@ -2223,6 +2223,21 @@ class StartupFailureEventTest(unittest.TestCase):
         messages = [{'component': 'agent-service', 'event': 'magpie-models.discovery_failed', 'code': 'unknown'}, {'component': 'agent-service', 'event': 'service.ready'}]
         self.assertEqual(self.failure_events()(messages), [])
 
+    def failure_details(self):
+        nodes = template_definitions(self.RELATIVE, {'startup_failure_details'}, assignments={'STARTUP_FAILURE_TERMS', 'STARTUP_NON_FATAL_EVENTS', 'STARTUP_FAILURE_EVENT_FIELDS'})
+        return execute_definitions(self.RELATIVE, nodes, {})['startup_failure_details']
+
+    def test_the_switch_failure_names_the_events_that_stopped_it(self):
+        messages = [
+            {'component': 'agent-service', 'event': 'service.ready'},
+            {'component': 'agent-service', 'event': 'memory.embedding_catch_up_failed', 'code': 'EMBEDDING_LOCAL_UNAVAILABLE'},
+            {'component': 'pair-supervisor', 'event': 'pair.child_exit', 'name': 'agent', 'code': 1, 'text': 'owner said hello', 'retry': True},
+        ]
+        self.assertEqual(self.failure_details()(messages), [{'component': 'pair-supervisor', 'event': 'pair.child_exit', 'name': 'agent', 'code': 1}])
+        self.assertEqual(len(self.failure_details()([{'event': 'service.failed'}] * 9)), 5)
+        source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
+        self.assertIn("SWITCH_STARTUP_FAILURE_EVENT:' + json.dumps(startup_failure_details(messages)", source)
+
     def journal_message(self):
         nodes = template_definitions(self.RELATIVE, {'journal_message'})
         return execute_definitions(self.RELATIVE, nodes, {'json': json})['journal_message']

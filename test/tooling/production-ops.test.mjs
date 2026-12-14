@@ -2423,6 +2423,70 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain("OPS_DONE");
   });
 
+  it("reads the newest failed deploy first and names the startup lines that stopped its switch", () => {
+    const directory = temporary();
+    const state = path.join(directory, "var");
+    const config = path.join(directory, "etc", "config.json");
+    mkdirSync(path.dirname(config), { recursive: true });
+    mkdirSync(path.join(state, "state"), { recursive: true });
+    writeFileSync(config, JSON.stringify({}));
+    const attempts = [
+      ["thirteenth-20261202-evidence.attempt-failed-20261202T074819Z", "2026-12-02T07:48:19Z"],
+      ["thirtythird-20261203-evidence.attempt-failed-20261203T090014Z", "2026-12-03T09:00:14Z"],
+      ["twentieth-20261202-evidence.attempt-failed-20261202T100000Z", "2026-12-02T10:00:00Z"],
+      ["cfe992bbe43f5-20261214-evidence.attempt-failed-20261214T171303Z", "2026-12-14T17:13:03Z"],
+    ];
+    for (const [name] of attempts) mkdirSync(path.join(state, name));
+    const newest = path.join(state, attempts[3][0]);
+    const line = (message) =>
+      JSON.stringify({ MESSAGE: JSON.stringify(message), _SYSTEMD_INVOCATION_ID: "i" });
+    writeFileSync(
+      path.join(newest, "s7-final-journal.jsonl"),
+      [
+        line({ component: "agent-service", event: "startup.step", step: "memory" }),
+        line({
+          component: "agent-service",
+          event: "service.boot_failed",
+          code: "STARTUP_X_FAILED",
+          text: "JOURNAL-HIDDEN-TEXT",
+        }),
+        JSON.stringify({ MESSAGE: "plain text failed" }),
+      ].join("\n"),
+    );
+    writeFileSync(
+      path.join(newest, "s7-orchestration-result.json"),
+      JSON.stringify({
+        passed: false,
+        errors: [{ type: "RuntimeError", code: "CFE_SWITCH_STARTUP_FAILURE_EVENT" }],
+      }),
+    );
+    for (const [name, at] of attempts)
+      utimesSync(path.join(state, name), new Date(at), new Date(at));
+    const { child } = run("deploy-host", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: config,
+      HIMAWARI_OPS_STATE_ROOT: state,
+      HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+    });
+    expect(child.status, child.stderr).toBe(0);
+    const listed = child.stdout
+      .split("\n")
+      .filter((entry) => /^OPS_DEPLOY_EVIDENCE \S+ files=/.test(entry))
+      .map((entry) => entry.split(" ")[1]);
+    expect(listed).toEqual([attempts[3][0], attempts[1][0], attempts[2][0]]);
+    expect(child.stdout).toContain(
+      `OPS_DEPLOY_JOURNAL_FAILURE ${attempts[3][0]} s7-final-journal.jsonl {"component":"agent-service","event":"service.boot_failed","code":"STARTUP_X_FAILED"}`,
+    );
+    expect(child.stdout).toContain(
+      `OPS_DEPLOY_JOURNAL_FAILURES ${attempts[3][0]} s7-final-journal.jsonl count=1`,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEPLOY_STEP_FAILED \S+ s7-orchestration-result.json .*CFE_SWITCH_STARTUP_FAILURE_EVENT/,
+    );
+    expect(child.stdout).not.toContain("JOURNAL-HIDDEN-TEXT");
+  });
+
   it("prints only the hash and length of the configured system instruction, never its text", () => {
     const directory = temporary();
     const state = path.join(directory, "var");
