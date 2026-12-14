@@ -1,10 +1,11 @@
-import type { PromptEntry } from "./entry.js";
 import * as activityEntries from "./activity.js";
 import * as appsEntries from "./apps.js";
 import * as authorizationEntries from "./authorization.js";
 import * as backgroundEntries from "./background.js";
 import * as chatEntries from "./chat.js";
+import type { PromptEntry } from "./entry.js";
 import * as evalEntries from "./eval.js";
+import * as filesEntries from "./files.js";
 import * as inboxEntries from "./inbox.js";
 import * as memoryEntries from "./memory.js";
 import * as perceptionEntries from "./perception.js";
@@ -33,6 +34,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(backgroundEntries),
         ...Object.values(chatEntries),
         ...Object.values(evalEntries),
+        ...Object.values(filesEntries),
         ...Object.values(inboxEntries),
         ...Object.values(memoryEntries),
         ...Object.values(perceptionEntries),
