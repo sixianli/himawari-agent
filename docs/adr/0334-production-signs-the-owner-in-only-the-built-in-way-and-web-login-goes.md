@@ -6,7 +6,7 @@ approved_version: "04cfe0bf2ba9"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrRefPks7LhbMponvzq6rDbf"
 approved_at: "2026-12-14T13:01:06Z"
 approved_choice: "同意(版本 04cfe0bf2ba9)"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 date: "2026-12-14"
@@ -24,6 +24,7 @@ verified_at: "b36550c4774b414c9ee5996dd52a7da33e117f83"
 - [前提](#premises)
 - [决定](#decision)
 - [上线顺序](#delivery-order)
+- [实现说明](#implementation-notes)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -78,6 +79,21 @@ verified_at: "b36550c4774b414c9ee5996dd52a7da33e117f83"
 
 1. 服务端两种形状都认：加内置登录下的近期验证证明（决定 5）、搜索密钥新名字（决定 6，旧名字也认）、设置码计数进库（决定 4）。上线包新增配置变换：上线时把 `identity` 换成内置形状、删掉第 7 条前提里的键，回滚时整份恢复。在“旧版本到新版本”上线演练（`deploy-rehearsal.yml`）里用生产形状的 Cloudflare 配置加一台已配对设备演一遍：切换后设备照常收发、确认过的操作照常通过。上线后读回：配置里 `identity.kind` 是 `built-in`、服务 active、App 能发消息。
 2. 删代码：Cloudflare 分支、网页 cookie 会话和 CSRF、登录地址、App 里的扫码配对代码和服务令牌；测试改成内置登录加设备签名请求。严格配置开始拒绝退役的键。
+
+<a id="implementation-notes"></a>
+
+## 实现说明
+
+这一节记录编码时查到的事实和做法细节，不改上面的决定。
+
+- **前提 5 已复现。** `apps/agent-service/test/production-http-composition.unit.test.ts` 的“[ADR 0334]”测试：内置登录下，用 Face ID 确认过的“移除别的登录设备”请求，改前返回 403 `PORT_NOT_AUTHORITATIVE`。修法是内置登录下主人的身份绑定由服务端直接给出，外部身份写成 `built-in:<主人编号>`，和原来内置网页登录发的近期验证证明用同一个写法。
+- **内置登录原来要求有密码账号才能启动。** 启动时检查身份是否就绪，内置分支读的是网页密码账号（`packages/platform-node/src/built-in-identity.ts` 的 `assertReady`）。生产没有密码账号，直接切过去会启动失败、上线退回。第 1 步因此让内置登录的配置可以只写 `recentAuthentication`：这时不注册网页登录地址、不要求密码账号。会话时长和 `csrf` 三个键要么都写要么都不写，第 2 步删掉写的那种。
+- **换后的配置形状。** `identity` 只剩 `{kind: "built-in", recentAuthentication}`；对话搜索密钥那条密钥条目的 `purpose` 从 `identity-csrf` 改成 `thread-search`，条目名字和密钥文件不动，所以索引不重建；首次绑定用的密钥条目删掉，密钥文件留在机器上。第 2 步要拒绝的键在前提 7 的基础上，多了 `identity` 里原来的会话时长和 `csrf`。
+- **演练和计划的差别。** 计划写的是“在上线演练里用生产形状的 Cloudflare 配置加一台已配对设备演一遍”。上线演练先装旧版本再升级，而旧版本用 Cloudflare 配置启动时要去 Cloudflare 取公钥清单，演练机上没有 Cloudflare Access，旧版本起不来。所以分成三处验证：
+  1. 配置变换在上线包的样本检查（`verify-switch-config-fixtures.py`）里用生产的 Cloudflare 形状算一遍，Python 和 Node 两份逐字节一致。
+  2. 已配对设备不掉线由组合层测试证明：先用 Cloudflare 形状登录两台设备，再换成内置形状重开，设备照常读取和做确认过的操作。
+  3. 上线演练照常跑，验证新版本在换后的形状下、没有密码账号时能起来。
+- **设置码计数。** 新表 `sign_in_setup_code_attempts`，每个主人和 Agent 一行，存连续输错次数和锁到几点，输对就删行。
 
 <a id="options"></a>
 
