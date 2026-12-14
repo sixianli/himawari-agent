@@ -4,6 +4,7 @@ import {
   type ClockPort,
   type McpConnectionEntry,
   type McpMemorySyncStorePort,
+  type McpSyncClassification,
   type McpSyncDeleteStatus,
   type McpSyncItemStatus,
   type McpSyncLimits,
@@ -364,7 +365,7 @@ export class ProductionMcpSync {
         readonly stableId: string;
         readonly kind: "owner" | "project_note";
         readonly category: string;
-        readonly classification: "private" | "sensitive";
+        readonly classification: McpSyncClassification;
         readonly text: string;
         readonly digest: string;
       } {
@@ -429,7 +430,7 @@ export class ProductionMcpSync {
   async #storeText(
     contentRef: string,
     text: string,
-    dataClassification: "private" | "sensitive",
+    dataClassification: McpSyncClassification,
   ): Promise<void> {
     const existing = await this.#options.payloads.get(contentRef);
     if (existing) return;

@@ -230,8 +230,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     });
     expect(classification.parseMemoryClassifications(example, ["0"]).get("0")).toEqual({
       category: "preference",
-      classification: "private",
-      topic: null,
       failed: false,
     });
     expect(
@@ -246,7 +244,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
           ["0"],
         )
         .get("0"),
-    ).toEqual({ category: "health", classification: "private", topic: null, failed: false });
+    ).toEqual({ category: "health", failed: false });
     expect(() => classification.parseMemoryClassifications("好的", ["0"])).toThrow(
       "MEMORY_CLASSIFICATION_RESPONSE_INVALID",
     );

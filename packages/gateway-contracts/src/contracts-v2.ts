@@ -2255,8 +2255,6 @@ const memoryClassifySnapshotSchema = object({
       object({
         contentRef: machineString,
         category: enumeration(MEMORY_CATEGORY_NAMES),
-        classification: enumeration(["private", "sensitive"]),
-        topic: nullable(enumeration(MEMORY_SENSITIVE_TOPICS)),
         failed: booleanValue,
       }),
     ),
@@ -2748,7 +2746,7 @@ const memoryOverviewSnapshotSchema = object({
           connectionName: codePointString(64),
           projectName: nullable(codePointString(256)),
           category: codePointString(32),
-          classification: enumeration(["private", "sensitive"]),
+          classification: enumeration(["private"]),
           state: enumeration(["awaiting_project_approval", "awaiting_confirmation", "refused"]),
           version: integer(1),
           text: codePointString(MCP_SYNC_NOTE_TEXT_MAXIMUM, { allowLineBreaks: true }),

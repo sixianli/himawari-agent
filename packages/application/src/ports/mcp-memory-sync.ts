@@ -7,7 +7,7 @@ export const MCP_SYNC_PROJECT_ID_PREFIX = "proj-";
 export const MCP_SYNC_KINDS = ["owner", "project_note"] as const;
 export type McpSyncKind = (typeof MCP_SYNC_KINDS)[number];
 
-export const MCP_SYNC_CLASSIFICATIONS = ["private", "sensitive"] as const;
+export const MCP_SYNC_CLASSIFICATIONS = ["private"] as const;
 export type McpSyncClassification = (typeof MCP_SYNC_CLASSIFICATIONS)[number];
 
 export const MCP_SYNC_ITEM_STATUSES = [

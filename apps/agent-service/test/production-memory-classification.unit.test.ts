@@ -20,8 +20,6 @@ function harness(input: { dailyLimitMicros: number; batchCharacters: number; now
         ).items.map(({ id }) => ({
           id,
           category: "preference",
-          classification: "private",
-          topic: null,
         }));
         return { output: JSON.stringify({ items }), costMicros: 40 };
       },
@@ -62,8 +60,6 @@ describe("[T5] memory classifier", () => {
     const blocked = await classifier.classify(["我喜欢游泳"]);
     expect(blocked[0]).toEqual({
       category: "other",
-      classification: "private",
-      topic: null,
       failed: true,
     });
     expect(prompts).toHaveLength(1);

@@ -26,7 +26,7 @@ import {
   type McpSyncPushResult,
   type McpSyncScope,
 } from "@himawari-agent/application/mcp-memory-sync";
-import { classificationRank } from "@himawari-agent/domain";
+import { storedClassification, storedValuesAtMost } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.ts";
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
@@ -63,6 +63,12 @@ const ENTRY_KEY = `owner_id = ? AND agent_id = ? AND connection_id = ? AND proje
 const DIGEST = /^[0-9a-f]{64}$/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const PROPOSAL_NORMALIZATION = "mcp-text:v1";
+
+function syncClassification(value: string): McpSyncClassification {
+  const stored = storedClassification(value);
+  if (stored !== "private") throw new TypeError("MCP_SYNC_CLASSIFICATION_INVALID");
+  return stored;
+}
 
 const STATE_ACTIVE = "active";
 const STATE_DELETED = "deleted";
@@ -188,9 +194,7 @@ export class SqliteMcpMemorySyncOperations {
       .pluck()
       .get(input.ownerId, input.agentId, input.projectName) as string | undefined;
     if (known === undefined) return { found: false, notes: [] };
-    const allowed = MCP_SYNC_CLASSIFICATIONS.filter(
-      (value) => classificationRank(value) <= classificationRank(input.maxClassification),
-    );
+    const allowed = storedValuesAtMost(input.maxClassification);
     if (allowed.length === 0) return { found: true, notes: [] };
     const rows = this.database
       .prepare(
@@ -216,8 +220,13 @@ export class SqliteMcpMemorySyncOperations {
         STATE_ACTIVE,
         ...allowed,
         Math.max(1, Math.min(100, Math.trunc(input.limit))),
-      ) as McpProjectNote[];
-    return { found: true, notes: rows.map((row) => Object.freeze({ ...row })) };
+      ) as (McpProjectNote & { classification: string })[];
+    return {
+      found: true,
+      notes: rows.map((row) =>
+        Object.freeze({ ...row, classification: syncClassification(row.classification) }),
+      ),
+    };
   }
 
   private push(input: McpSyncPushInput): McpSyncPushResult {
@@ -839,7 +848,7 @@ export class SqliteMcpMemorySyncOperations {
       projectId: string;
       kind: McpSyncPendingEntry["kind"];
       category: string;
-      classification: McpSyncPendingEntry["classification"];
+      classification: string;
       state: McpSyncPendingEntry["state"];
       version: number;
       contentRef: string;
@@ -849,6 +858,7 @@ export class SqliteMcpMemorySyncOperations {
     }[];
     const entries: McpSyncPendingEntry[] = rows.map(({ sourceDeletedAt, ...row }) => ({
       ...row,
+      classification: syncClassification(row.classification),
       projectName: this.projectName(input, row.projectId),
       sourceDeleted: sourceDeletedAt !== null,
     }));
