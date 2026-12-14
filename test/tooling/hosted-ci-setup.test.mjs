@@ -159,6 +159,7 @@ describe("Mac 安装包发布工作流", () => {
       "MAC_DEVELOPER_ID_P12_PASSWORD",
       "SPARKLE_PRIVATE_KEY",
       "HIMAWARI_UPDATE_KEY",
+      "HIMAWARI_SERVER_ORIGIN",
     ]) {
       expect(keys.run).toContain(name);
       expect(Object.keys(keys.env)).toContain(name);
@@ -166,6 +167,22 @@ describe("Mac 安装包发布工作流", () => {
     for (const step of publish.steps.slice(publish.steps.indexOf(keys) + 1)) {
       expect(step.if).toContain("steps.keys.outputs.ready == 'true'");
     }
+  });
+  it("[I-261214-kokt] 出包写进服务器地址、带上通行密钥要的关联域名，出完包检查这两样都在", () => {
+    const build = publish.steps.find((step) => step.id === "build");
+    expect(build.env.HIMAWARI_SERVER_ORIGIN).toMatch(/^\$\{\{ vars\.HIMAWARI_SERVER_ORIGIN \}\}$/u);
+    expect(releaseScript).toMatch(/server_settings\(\) \{\n\s+need HIMAWARI_SERVER_ORIGIN/u);
+    expect(releaseScript).toContain('HIMAWARI_SERVER_ORIGIN="$server_origin"');
+    expect(releaseScript).toContain('HIMAWARI_SERVER_HOST="$server_host"');
+    expect(releaseScript).toContain("CODE_SIGN_ENTITLEMENTS=macOS/HimawariMac.entitlements");
+    expect(releaseScript).toContain("MAC_RELEASE_SERVER_MISMATCH");
+    expect(releaseScript).toContain('check_passkey_domain "$export_dir/$app_name"');
+    const entitlements = readFileSync(
+      path.join(repositoryRoot, "clients/apple/App/macOS/HimawariMac.entitlements"),
+      "utf8",
+    );
+    expect(entitlements).toContain("com.apple.developer.associated-domains");
+    expect(entitlements).toContain("webcredentials:$(HIMAWARI_SERVER_HOST)");
   });
   it("Mac 机器上最多等公证 15 分钟；没好就把签好的 App 存起来，不再占着机器干等", () => {
     expect(releaseScript).not.toContain("--wait");
