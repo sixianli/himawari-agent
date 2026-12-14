@@ -89,6 +89,49 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
+    func testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd() async throws {
+        let text = "\(answers.longRequest) grow \(UUID().uuidString.prefix(6))"
+        send(text)
+        let opening = "\(answers.opening)“\(text)”"
+        var covered: [String] = []
+        var hidden: [String] = []
+        var gone: [String] = []
+        var hiddenBefore = false
+        var seen = false
+        var newest = 0
+        var finished = false
+        let deadline = Date().addingTimeInterval(120)
+        while Date() < deadline {
+            let shot = LiveChatShot(app)
+            let asked = shot.lowest(saying: text)
+            let start = shot.lowest(startingWith: opening)
+            let line = shot.newestListLine(below: asked?.minY ?? -.infinity)
+            if line != nil || start != nil {
+                seen = true
+            } else if seen {
+                gone.append("第 \(newest) 行之后")
+            }
+            if let asked, let start, start.minY < asked.maxY - 1 {
+                covered.append("回答开头 \(start) 问题 \(asked)")
+            }
+            if let (number, frame) = line {
+                newest = max(newest, number)
+                let behind = frame.maxY > shot.input.minY + 1 || frame.minY < shot.window.minY
+                if behind, hiddenBefore { hidden.append("第 \(number) 行 \(frame) 输入框 \(shot.input.minY)") }
+                hiddenBefore = behind
+            }
+            if finished { break }
+            finished = answerFinished(to: text)
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        attachScreenshot("long answer written in place", app: app)
+        XCTAssertTrue(finished, "the long answer to \"\(text)\" never finished on screen")
+        XCTAssertEqual(newest, answers.longAnswerLines, "the newest line of the long answer seen on screen was \(newest)")
+        XCTAssertTrue(covered.isEmpty, "the answer being written was drawn over the question above it: \(covered.prefix(5))")
+        XCTAssertTrue(hidden.isEmpty, "the newest line of the answer stayed out of view while it was written: \(hidden.prefix(5))")
+        XCTAssertTrue(gone.isEmpty, "the answer left the screen while it was being written or handed over to the finished message: \(gone.prefix(5))")
+    }
+
     func testTappingSendTwiceQuicklySendsTheMessageOnce() async throws {
         let text = "twice \(UUID().uuidString.prefix(6))"
         let composer = focusedComposer()

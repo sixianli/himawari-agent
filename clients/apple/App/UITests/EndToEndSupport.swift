@@ -16,6 +16,7 @@ struct EndToEndBackend: Sendable {
         let opening: String
         let ending: String
         let longRequest: String
+        let longAnswerLines: Int
         let toolRequest: String
         let toolActivity: String
         let approvalRequest: String

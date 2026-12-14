@@ -294,7 +294,12 @@ public final class ChatStore {
     }
 
     public func showsStreaming(in threadId: String) -> Bool {
-        isShown(runId: streamingVisibleRuns[threadId], in: threadId)
+        guard let runId = streamingVisibleRuns[threadId] else { return false }
+        return details[threadId]?.runs.contains { $0.runId == runId } ?? false
+    }
+
+    static func handsOver(_ reply: StreamingReply, to detail: ThreadDetail) -> Bool {
+        reply.isSettled(in: detail) || detail.runs.allSatisfy { ProcessLine.terminalRunStatuses.contains($0.status) }
     }
 
     public func isBusy(in threadId: String) -> Bool {
@@ -353,7 +358,14 @@ public final class ChatStore {
             for message in detail.messages where texts[message.contentRef] == nil {
                 if let sent = accepted.first(where: { $0.messageId == message.messageId }) { texts[message.contentRef] = sent.text }
             }
+            if let reply = streaming[threadId], Self.handsOver(reply, to: detail) {
+                await loadTexts(detail.messages.map(\.contentRef))
+            }
             if details[threadId] != detail { details[threadId] = detail }
+            if let reply = streaming[threadId], Self.handsOver(reply, to: detail) {
+                StreamingLog.cleared(runId: reply.runId, ownRunListed: detail.runs.contains { $0.runId == reply.runId }, runs: detail.runs.count, characters: reply.text.count)
+                streaming[threadId] = nil
+            }
             if accepted.contains(where: { acceptedBefore.contains($0.messageId) }) {
                 accepted.removeAll { acceptedBefore.contains($0.messageId) }
             }
@@ -361,10 +373,6 @@ public final class ChatStore {
                 threads[index] = detail.thread
             }
             await loadTexts(detail.messages.map(\.contentRef) + [detail.thread.titleRef].compactMap { $0 })
-            if let reply = streaming[threadId], reply.isSettled(in: detail) || detail.runs.allSatisfy({ ProcessLine.terminalRunStatuses.contains($0.status) }) {
-                StreamingLog.cleared(runId: reply.runId, ownRunListed: detail.runs.contains { $0.runId == reply.runId }, runs: detail.runs.count, characters: reply.text.count)
-                streaming[threadId] = nil
-            }
             persist()
             return true
         } catch {

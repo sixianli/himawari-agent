@@ -352,6 +352,44 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(hidden.isEmpty, "the newest line of the answer was behind the input while it was being written: \(hidden)")
     }
 
+    func testAnAnswerWrittenAFewCharactersAtATimeNeverCoversTheMessageAboveAndItsNewestLineStaysInView() {
+        let app = DemoApp.launch("next-17-chat-live-tokens")
+        let field = input(in: app)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the input did not bring up the keyboard")
+        field.typeText("帮我排一下")
+        let send = sendButton(in: app)
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "typing did not bring up the send button")
+        send.tap()
+        var looks = 0
+        var last = 0
+        var movedAt = Date()
+        var covered: [String] = []
+        var hidden: [String] = []
+        var hiddenBefore = false
+        while Date().timeIntervalSince(movedAt) < 8, last < LiveChatShot.lines {
+            Thread.sleep(forTimeInterval: 0.2)
+            let shot = LiveChatShot(app)
+            guard let (line, frame) = shot.latestLine() else { continue }
+            if line > last { movedAt = Date() }
+            last = line
+            looks += 1
+            if let asked = shot.lowest(saying: "帮我排一下"), let first = shot.lowest(startingWith: "第1步"), first.minY < asked.maxY - 1 {
+                covered.append("第\(line)步时 第1步 \(first) 你的消息 \(asked)")
+            }
+            let behind = frame.maxY > shot.input.minY + 1 || frame.minY < shot.window.minY
+            if behind, hiddenBefore {
+                hidden.append("第\(line)步 \(frame) 输入框 \(shot.input.minY)")
+            }
+            hiddenBefore = behind
+        }
+        attachScreenshot("answer-written-in-small-pieces", app: app)
+        XCTAssertEqual(last, LiveChatShot.lines, "the newest line on screen stopped moving for 8 seconds before the answer finished, last line seen was \(last)")
+        XCTAssertGreaterThan(looks, 10, "too few looks at the answer while it was written")
+        XCTAssertTrue(covered.isEmpty, "the answer being written was drawn over the message above it: \(covered.prefix(5))")
+        XCTAssertTrue(hidden.isEmpty, "the newest line of the answer stayed out of view while it was written: \(hidden.prefix(5))")
+    }
+
     func testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses() {
         let app = DemoApp.launch("next-17-chat-live-long")
         let field = input(in: app)
@@ -550,6 +588,10 @@ struct LiveChatShot {
         texts.filter { $0.label == text }.map(\.frame).max { $0.minY < $1.minY }
     }
 
+    func lowest(startingWith prefix: String) -> CGRect? {
+        texts.filter { $0.label.hasPrefix(prefix) }.map(\.frame).max { $0.minY < $1.minY }
+    }
+
     func nearestToMiddle() -> (label: String, frame: CGRect)? {
         texts.filter { $0.frame.height > 0 && $0.frame.minY > window.minY + 120 && $0.frame.maxY < input.minY - 40 }
             .min { abs($0.frame.midY - window.midY) < abs($1.frame.midY - window.midY) }
@@ -558,6 +600,17 @@ struct LiveChatShot {
     func closest(to held: (label: String, frame: CGRect)) -> CGRect? {
         texts.filter { $0.label == held.label }.map(\.frame)
             .min { abs($0.minY - held.frame.minY) < abs($1.minY - held.frame.minY) }
+    }
+
+    func newestListLine(below top: CGFloat) -> (Int, CGRect)? {
+        let pattern = try? NSRegularExpression(pattern: #"第 (\d+) 行"#)
+        var best: (Int, CGRect)?
+        for (label, frame) in texts where frame.minY >= top {
+            let range = NSRange(label.startIndex..., in: label)
+            guard let match = pattern?.firstMatch(in: label, range: range), let digits = Range(match.range(at: 1), in: label), let line = Int(label[digits]) else { continue }
+            if line > (best?.0 ?? 0) { best = (line, frame) }
+        }
+        return best
     }
 
     func latestLine() -> (Int, CGRect)? {
