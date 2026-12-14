@@ -1721,6 +1721,16 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
   });
 
+  it("starts the daily TestFlight trigger service on request and prints its result", () => {
+    const directory = temporary();
+    const { child } = run("testflight-daily-trigger", directory);
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(/^OPS_TESTFLIGHT_DAILY_TRIGGER result=/m);
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      "systemctl start himawari-testflight-daily-trigger.service",
+    );
+  });
+
   it("refuses something that is not a GitHub token for the daily TestFlight timers and does not echo it", () => {
     const directory = temporary();
     const root = path.join(directory, "root");
