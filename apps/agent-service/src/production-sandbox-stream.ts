@@ -1,9 +1,14 @@
 import { createHash } from "node:crypto";
-import type { RunPayloadArtifactPort, SandboxExecutionRecord } from "@himawari-agent/application";
+import type {
+  RunArtifactKey,
+  RunPayloadArtifactPort,
+  SandboxExecutionRecord,
+} from "@himawari-agent/application";
+import { runArtifactKey, storedRunArtifactKey } from "@himawari-agent/application";
 import {
+  isSandboxUnrecoverableTermination,
   type SandboxOutputChunk,
   type SandboxResourceOutputQuery,
-  isSandboxUnrecoverableTermination,
   sandboxOutputChunkSchema,
   sandboxResourceOutputPageSchema,
   sandboxResourceOutputQuerySchema,
@@ -32,7 +37,7 @@ export function createProductionSandboxStream(
     runId: record.plan.identity.runId as Parameters<RunPayloadArtifactPort["lookup"]>[0]["runId"],
     binding: key([record.plan.identity, record.plan.semanticFingerprint, record.facts.environment]),
   });
-  const readStored = async (record: SandboxExecutionRecord, operationKey: string) => {
+  const readStored = async (record: SandboxExecutionRecord, operationKey: RunArtifactKey) => {
     const artifact = await options.artifacts().lookup({
       runId: scope(record).runId,
       purpose: "trace",
@@ -63,9 +68,13 @@ export function createProductionSandboxStream(
       artifact,
     };
   };
-  const read = async (record: SandboxExecutionRecord, operationKey: string) =>
+  const read = async (record: SandboxExecutionRecord, operationKey: RunArtifactKey) =>
     (await readStored(record, operationKey))?.value;
-  const save = async (record: SandboxExecutionRecord, operationKey: string, value: unknown) => {
+  const save = async (
+    record: SandboxExecutionRecord,
+    operationKey: RunArtifactKey,
+    value: unknown,
+  ) => {
     const payload = await options.protector.protect({
       ownerId: options.ownerId,
       agentId: options.agentId,
@@ -82,13 +91,13 @@ export function createProductionSandboxStream(
       throw new Error("SANDBOX_STREAM_REPLAY_CHANGED");
   };
   const chunkKey = (record: SandboxExecutionRecord, index: number) =>
-    `sandbox-stream-chunk:${key([scope(record).binding, index])}`;
+    runArtifactKey("sandbox-stream-chunk", key([scope(record).binding, index]));
   const loadChunk = async (record: SandboxExecutionRecord, index: number) => {
     const saved = await read(record, chunkKey(record, index));
     return saved === undefined ? undefined : sandboxOutputChunkSchema.parse(saved);
   };
   const terminalKey = (record: SandboxExecutionRecord) =>
-    `sandbox-stream-end:${scope(record).binding}`;
+    runArtifactKey("sandbox-stream-end", scope(record).binding);
   return {
     async recover(record: SandboxExecutionRecord) {
       if (record.plan.mode !== "foreground") return null;
@@ -113,7 +122,11 @@ export function createProductionSandboxStream(
       )
         throw new Error("SANDBOX_STREAM_TERMINATION_INVALID");
       const chunks: Buffer[] = [];
-      const artifacts: { operationKey: string; payloadRef: string; contentDigest: string }[] = [];
+      const artifacts: {
+        operationKey: RunArtifactKey;
+        payloadRef: string;
+        contentDigest: string;
+      }[] = [];
       let offset = 0;
       for (let index = 0; index <= terminal.index; index++) {
         const operationKey = chunkKey(record, index);
@@ -162,7 +175,7 @@ export function createProductionSandboxStream(
       };
     },
     async controlArtifact(record: SandboxExecutionRecord) {
-      const operationKey = `sandbox-control:${key(record.plan.identity)}`;
+      const operationKey = runArtifactKey("sandbox-control", key(record.plan.identity));
       const saved = await readStored(record, operationKey);
       if (!saved) throw new Error("SANDBOX_CONTROL_BINDING_UNAVAILABLE");
       return {
@@ -208,13 +221,13 @@ export function createProductionSandboxStream(
         throw new Error("SANDBOX_STREAM_RESOURCE_CHANGED");
       const binding = scope(record).binding;
       const cursorKey = (index: number, offset: number) =>
-        `sandbox-stream-cursor:${key([binding, index, offset])}`;
+        runArtifactKey("sandbox-stream-cursor", key([binding, index, offset]));
       let index = 0;
       let offset = 0;
       if (query.cursor !== null) {
         if (!/^sandbox-stream-cursor:[a-f0-9]{64}$/.test(query.cursor))
           throw new Error("SANDBOX_STREAM_CURSOR_INVALID");
-        const saved = (await read(record, query.cursor)) as
+        const saved = (await read(record, storedRunArtifactKey("trace", query.cursor))) as
           | { binding?: unknown; index?: unknown; offset?: unknown }
           | undefined;
         if (
@@ -255,7 +268,10 @@ export function createProductionSandboxStream(
       const saved = await options.artifacts().commit({
         runId: scope(record).runId,
         purpose: "trace",
-        operationKey: `sandbox-stream-page:${key([binding, index, offset, query.limit, hash(page), end])}`,
+        operationKey: runArtifactKey(
+          "sandbox-stream-page",
+          key([binding, index, offset, query.limit, hash(page), end]),
+        ),
         payload,
       });
       return sandboxResourceOutputPageSchema.parse({

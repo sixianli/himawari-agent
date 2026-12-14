@@ -52,7 +52,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == drop-classifications || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, drop-classifications, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, action-ledger, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, action-ledger, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -104,7 +104,7 @@ console.log(`OPS_MODEL_INVOCATIONS ${JSON.stringify(all("SELECT model_ref, data_
 let descriptors;
 try {
   descriptors = (JSON.parse(readFileSync(process.argv[3], "utf8")).modelDescriptors ?? []).map(
-    ({ ref, role, provider, model, routingClass, allowedDataClassifications }) => ({ ref, role, provider, model, routingClass, allowedDataClassifications }),
+    ({ ref, role, provider, model, routingClass }) => ({ ref, role, provider, model, routingClass }),
   );
 } catch (error) {
   descriptors = `ERROR ${error.message}`;
@@ -296,50 +296,12 @@ restart_service() {
   service_line "$unit"
 }
 
-drop_classifications() {
-  [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
-  [[ -f "$config" ]] || refuse CONFIG_MISSING "$config" 70
-  local backup="$config.before-drop-classifications-$(date -u +%Y%m%dT%H%M%SZ)" next="$config.drop-classifications-next"
-  local changed
-  changed="$("$node_bin" --no-warnings - "$config" "$next" <<'JS'
-const { readFileSync, writeFileSync } = require("node:fs");
-const [source, target] = process.argv.slice(2);
-const configuration = JSON.parse(readFileSync(source, "utf8"));
-const changed = [];
-for (const descriptor of configuration.modelDescriptors ?? []) {
-  if (!Object.hasOwn(descriptor, "allowedDataClassifications")) continue;
-  delete descriptor.allowedDataClassifications;
-  changed.push(descriptor.ref);
-}
-if (changed.length > 0) writeFileSync(target, `${JSON.stringify(configuration, null, 2)}\n`);
-process.stdout.write(changed.join(" "));
-JS
-  )" || refuse CONFIG_UNREADABLE "$config" 70
-  if [[ -z "$changed" ]]; then
-    echo "OPS_CONFIG_UNCHANGED no model lists data classifications"
-    return 1
-  fi
-  cp -p "$config" "$backup" || refuse BACKUP_FAILED "$backup" 70
-  echo "OPS_CONFIG_BACKUP $backup"
-  chown --reference="$config" "$next" && chmod --reference="$config" "$next" && mv -f "$next" "$config" || refuse CONFIG_WRITE_FAILED "$config" 70
-  echo "OPS_CONFIG_CHANGED dropped data classifications for: $changed"
-}
-
 if [[ "$action" == restart ]]; then
   take_lock
   echo "OPS_BEFORE_RESTART"
   summary
   sealed
   restart_service
-  exit 0
-fi
-
-if [[ "$action" == drop-classifications ]]; then
-  take_lock
-  if drop_classifications; then
-    restart_service
-    summary
-  fi
   exit 0
 fi
 
@@ -1583,7 +1545,18 @@ const mb = (bytes) => (Number(bytes ?? 0) / 1048576).toFixed(1);
 const pageSize = Number(one("PRAGMA page_size").page_size);
 const pageCount = Number(one("PRAGMA page_count").page_count);
 const freePages = Number(one("PRAGMA freelist_count").freelist_count);
-console.log(`OPS_DB_SIZE file=${mb(pageSize * pageCount)}MB free=${mb(pageSize * freePages)}MB page=${pageSize}`);
+const autoVacuum = ["none", "full", "incremental"][Number(one("PRAGMA auto_vacuum").auto_vacuum)] ?? "unknown";
+const disk = require("node:fs").statfsSync(require("node:path").dirname(process.argv[2]));
+console.log(`OPS_DB_SIZE file=${mb(pageSize * pageCount)}MB free=${mb(pageSize * freePages)}MB page=${pageSize} auto_vacuum=${autoVacuum} disk_free=${mb(disk.bavail * disk.bsize)}MB`);
+const counted = (sql) => {
+  try {
+    return Number(Object.values(one(sql))[0] ?? 0);
+  } catch {
+    return "absent";
+  }
+};
+console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'runtime_history' AND substr(operation_key, 1, 9) = 'snapshot:'")} snapshot_runs_without_record=${counted("SELECT count(DISTINCT a.run_id) FROM run_payload_artifacts a WHERE a.purpose = 'runtime_history' AND substr(a.operation_key, 1, 9) = 'snapshot:' AND NOT EXISTS (SELECT 1 FROM conversation_heads h WHERE h.run_id = a.run_id)")} recorded_runs=${counted("SELECT count(*) FROM conversation_heads")} old_copies=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'trace' AND substr(operation_key, 1, 8) = 'runtime:'")} old_fork_pins=${counted("SELECT count(*) FROM thread_fork_lineage WHERE json_extract(runtime_history_json, '$.reference.operationKey') IS NOT NULL")}`);
+console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
 for (const row of database.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 25").all()) {
   console.log(`OPS_DB_OBJECT ${row.name} ${mb(row.bytes)}MB`);
 }

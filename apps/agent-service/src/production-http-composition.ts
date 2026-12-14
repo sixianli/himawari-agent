@@ -141,6 +141,9 @@ import {
   PRODUCTION_CAPABILITY_OPERATIONS,
   PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS,
 } from "./production-approval-gateway.js";
+import { backgroundCommandRef } from "./production-background-commands.js";
+import { productionChatFiles } from "./production-chat-files.js";
+import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
   DataExportJobs,
   deviceExportArchive,
@@ -219,6 +222,7 @@ import {
   ProductionQuietHoursControl,
 } from "./production-quiet-hours-control.js";
 import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
+import { configuredWorkspaceGrant } from "./production-run-policy.js";
 import {
   PRODUCTION_SEARCH_OPERATIONS,
   ProductionSearchControl,
@@ -303,6 +307,7 @@ export interface ProductionHttpCompositionOptions {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly listenUnixSocketPath?: string;
+  readonly computer?: Pick<ProductionComputerTools, "placeFile">;
   readonly modelCatalog?: readonly {
     ref: string;
     model: string;
@@ -1291,6 +1296,19 @@ export async function createProductionHttpComposition(
     payloads: () => repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
   });
+  const chatFiles = productionChatFiles({
+    stateRoot: configuration.stateRoot,
+    ownerId,
+    agentId,
+    threads: repository.threadRepository(),
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector: payloadProtector,
+    admission: payloadAdmission,
+    ...(options.computer ? { computer: options.computer } : {}),
+    grant: configuredWorkspaceGrant(configuration, repository, { now: clock }),
+    contextWindow: chatModel && "contextWindow" in chatModel ? chatModel.contextWindow : undefined,
+    now,
+  });
   const files = new BrowserThreadFiles({
     ownerId,
     agentId,
@@ -2007,6 +2025,7 @@ export async function createProductionHttpComposition(
       home: { resolveAction: (input) => home.resolveAction(input) },
       configuration: () => deviceConfiguration,
       chatAttachments: () => chatAttachments,
+      chatFiles,
       ...(deviceModels ? { chatModels: deviceModels } : {}),
       recordVoiceTiming: (input) => recordVoiceTiming(input),
       listVoiceTiming: (limit) => listVoiceTiming(limit),

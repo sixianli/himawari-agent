@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import { execFile as execFileCallback } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -451,7 +452,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         await artifacts.commit({
           runId: createRunId(record.plan.identity.runId),
           purpose: "trace",
-          operationKey: `sandbox-control:${createHash("sha256").update(JSON.stringify(record.plan.identity)).digest("hex")}`,
+          operationKey:
+            `sandbox-control:${createHash("sha256").update(JSON.stringify(record.plan.identity)).digest("hex")}` as RunArtifactKey,
           payload: await f.protector.protect({
             ownerId: OWNER_ID,
             agentId: AGENT_ID,
@@ -687,7 +689,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           await artifacts.commit({
             runId: createRunId(record.plan.identity.runId),
             purpose: "trace",
-            operationKey: "corrupted-stream-fixture",
+            operationKey: "corrupted-stream-fixture" as RunArtifactKey,
             payload,
           });
           f.database
@@ -1171,7 +1173,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       await opened.runPayloadArtifactPort(OWNER_ID, AGENT_ID, SERVICE_AUTHORITY).commit({
         runId,
         purpose: "context",
-        operationKey: "run-execution-input:v1",
+        operationKey: "run-execution-input:v1" as RunArtifactKey,
         payload,
       });
       f.database
@@ -1850,7 +1852,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         const artifact = await opened.runPayloadArtifactPort(OWNER_ID, AGENT_ID, authority).commit({
           runId: createRunId(record.plan.identity.runId),
           purpose: "trace",
-          operationKey: controlKey,
+          operationKey: controlKey as RunArtifactKey,
           payload: controlPayload,
         });
         controlArtifact = {
@@ -2055,7 +2057,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               .commit({
                 runId: createRunId(record.plan.identity.runId),
                 purpose: "trace",
-                operationKey: `sandbox-tool-result-lost:${record.plan.identity.invocationId}`,
+                operationKey:
+                  `sandbox-tool-result-lost:${record.plan.identity.invocationId}` as RunArtifactKey,
                 payload,
               });
             return {
@@ -4933,7 +4936,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
                 purpose: "trace",
                 operationKey: sandboxUnrecoverableResultOperationKey(
                   record.plan.identity.invocationId,
-                ),
+                ) as RunArtifactKey,
                 payload,
               });
             }
@@ -5983,7 +5986,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
                 artifacts.commit({
                   runId,
                   purpose: "trace",
-                  operationKey: `runtime-file-read:${parentKey}:${suffix}`,
+                  operationKey: `runtime-file-read:${parentKey}:${suffix}` as RunArtifactKey,
                   payload: await f.protector.protect({
                     ownerId: OWNER_ID,
                     agentId: AGENT_ID,
@@ -6010,7 +6013,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             await artifacts.commit({
               runId,
               purpose: "trace",
-              operationKey: `runtime-tool-intent:${key}`,
+              operationKey: `runtime-tool-intent:${key}` as RunArtifactKey,
               payload: await f.protector.protect({
                 ownerId: OWNER_ID,
                 agentId: AGENT_ID,
@@ -6100,7 +6103,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
                         .commit({
                           runId,
                           purpose: "trace",
-                          operationKey: `sandbox-tool-result-lost:${value.plan.identity.invocationId}`,
+                          operationKey:
+                            `sandbox-tool-result-lost:${value.plan.identity.invocationId}` as RunArtifactKey,
                           payload,
                         });
                       return {
@@ -6240,7 +6244,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
                 runId,
                 purpose: "trace",
                 payload,
-                operationKey: `sandbox-control:${createHash("sha256").update(JSON.stringify(reservation.plan.identity)).digest("hex")}:preparation`,
+                operationKey:
+                  `sandbox-control:${createHash("sha256").update(JSON.stringify(reservation.plan.identity)).digest("hex")}:preparation` as RunArtifactKey,
               });
             sealedEvidence = {
               ref: saved.ref,
@@ -7118,7 +7123,8 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             .commit({
               runId: createRunId(record.plan.identity.runId),
               purpose: "trace",
-              operationKey: `sandbox-tool-result-lost:${record.plan.identity.invocationId}`,
+              operationKey:
+                `sandbox-tool-result-lost:${record.plan.identity.invocationId}` as RunArtifactKey,
               payload,
             });
           return {
@@ -7733,7 +7739,7 @@ async function commitParityArtifact(
   return reopened.runPayloadArtifactPort(OWNER_ID, AGENT_ID, SERVICE_AUTHORITY).commit({
     runId: createRunId(record.plan.identity.runId),
     purpose: "trace",
-    operationKey,
+    operationKey: operationKey as RunArtifactKey,
     payload,
   });
 }

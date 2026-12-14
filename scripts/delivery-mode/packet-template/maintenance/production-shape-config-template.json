@@ -52,11 +52,6 @@
       "provider": "vercel-ai-gateway",
       "model": "deepseek/deepseek-v4.1-flash",
       "version": "gateway-deepseek-v4.1-flash-20261007",
-      "allowedDataClassifications": [
-        "public",
-        "private",
-        "sensitive"
-      ],
       "disclosure": "external_remote",
       "secretRef": "vercel-gateway",
       "capabilities": [
@@ -94,11 +89,6 @@
       "provider": "vercel-ai-gateway",
       "model": "alibaba/qwen3-embedding-8b",
       "version": "gateway-qwen3-embedding-8b-20261006",
-      "allowedDataClassifications": [
-        "public",
-        "private",
-        "sensitive"
-      ],
       "disclosure": "external_remote",
       "secretRef": "vercel-gateway",
       "capabilities": [

@@ -7,6 +7,7 @@ import type {
   RuntimeContinuationPort,
   RuntimeRequest,
 } from "../ports/index.js";
+import { runArtifactKey } from "../ports/run-artifact-registry.js";
 import { sameClassification } from "./model-visibility.js";
 
 interface RuntimeContinuationDependencies {
@@ -53,7 +54,7 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
     const saved = await this.dependencies.artifacts.commit({
       runId: request.runId,
       purpose: "trace",
-      operationKey: `runtime-continuation:${ref}`,
+      operationKey: runArtifactKey("runtime-continuation", ref),
       payload,
     });
     return saved.ref;
@@ -64,7 +65,7 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
     const artifact = await this.dependencies.artifacts.lookup({
       runId: request.runId,
       purpose: "trace",
-      operationKey: `runtime-continuation:${ref}`,
+      operationKey: runArtifactKey("runtime-continuation", ref),
     });
     if (
       !artifact ||
