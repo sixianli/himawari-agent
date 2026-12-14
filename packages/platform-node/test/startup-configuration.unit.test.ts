@@ -844,6 +844,52 @@ describe("strict product configuration", () => {
     expect(() => parseProductConfiguration(input, "2026-09-10T00:00:00.000Z")).toThrow();
   });
 
+  it("[ADR 0334] accepts the built-in way with only recent authentication and a named search key", () => {
+    const stateRoot = path.join(tmpdir(), "himawari-config-built-in-only");
+    const input = config(stateRoot);
+    input["http"] = {
+      listenHost: "127.0.0.1",
+      listenPort: 8787,
+      maximumBodyBytes: 262144,
+      heartbeatMilliseconds: 15000,
+    };
+    const { adapter: _adapter, ...memory } = input["memory"] as Record<string, unknown>;
+    input["memory"] = memory;
+    const recentAuthentication = { maximumAgeMilliseconds: 900000, clockSkewMilliseconds: 30000 };
+    input["identity"] = { kind: "built-in", recentAuthentication };
+    const references = input["secretReferences"] as Record<string, unknown>[];
+    const at = "2026-09-10T00:00:00.000Z";
+    const rejected = (reason: RegExp) => {
+      let error: unknown;
+      try {
+        parseProductConfiguration(input, at);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toMatchObject({ details: { reason: expect.stringMatching(reason) } });
+    };
+    rejected(/thread-search/);
+    references.push({
+      ref: "identity-csrf",
+      version: "v1",
+      purpose: "thread-search",
+      scope: "agent",
+    });
+    const parsed = parseProductConfiguration(input, at);
+    expect(parsed.identity).toEqual({ kind: "built-in", recentAuthentication });
+    expect(parsed.http).not.toHaveProperty("sessionCookieName");
+    expect(parsed.http).not.toHaveProperty("maximumStaticAssetBytes");
+    references.push({ ref: "search-two", version: "v1", purpose: "thread-search", scope: "agent" });
+    rejected(/thread-search/);
+    references.pop();
+    input["identity"] = {
+      kind: "built-in",
+      recentAuthentication,
+      sessionIdleMilliseconds: 86400000,
+    };
+    rejected(/together/);
+  });
+
   it("accepts an explicit HTTPS origin port only when the fixed endpoint matches it", () => {
     const stateRoot = path.join(tmpdir(), "himawari-config-explicit-port");
     const input = config(stateRoot);

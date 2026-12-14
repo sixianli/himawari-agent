@@ -748,11 +748,11 @@ function parseHttpConfiguration(value: unknown): HttpConfiguration {
   if (listenHost !== "127.0.0.1" && listenHost !== "::1") {
     throw invalid("configuration.http.listenHost", "must be a loopback address");
   }
-  const sessionCookieName = string(
-    input["sessionCookieName"],
-    "configuration.http.sessionCookieName",
-  );
-  if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(sessionCookieName)) {
+  const sessionCookieName =
+    input["sessionCookieName"] === undefined
+      ? undefined
+      : string(input["sessionCookieName"], "configuration.http.sessionCookieName");
+  if (sessionCookieName !== undefined && !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(sessionCookieName)) {
     throw invalid("configuration.http.sessionCookieName", "must be a safe HTTP cookie name");
   }
   const previewOrigin =
@@ -778,19 +778,23 @@ function parseHttpConfiguration(value: unknown): HttpConfiguration {
   return Object.freeze({
     listenHost,
     listenPort: integer(input["listenPort"], "configuration.http.listenPort", 0, 65_535),
-    sessionCookieName,
+    ...(sessionCookieName === undefined ? {} : { sessionCookieName }),
     maximumBodyBytes: integer(
       input["maximumBodyBytes"],
       "configuration.http.maximumBodyBytes",
       1,
       16 * 1024 * 1024,
     ),
-    maximumStaticAssetBytes: integer(
-      input["maximumStaticAssetBytes"],
-      "configuration.http.maximumStaticAssetBytes",
-      1,
-      64 * 1024 * 1024,
-    ),
+    ...(input["maximumStaticAssetBytes"] === undefined
+      ? {}
+      : {
+          maximumStaticAssetBytes: integer(
+            input["maximumStaticAssetBytes"],
+            "configuration.http.maximumStaticAssetBytes",
+            1,
+            64 * 1024 * 1024,
+          ),
+        }),
     heartbeatMilliseconds: integer(
       input["heartbeatMilliseconds"],
       "configuration.http.heartbeatMilliseconds",
@@ -878,6 +882,18 @@ function parseIdentityConfiguration(value: unknown): IdentityConfiguration {
       ],
       "configuration.identity",
     );
+    const recentAuthentication = parseRecentAuthenticationConfiguration(
+      input["recentAuthentication"],
+    );
+    const webLoginKeys = ["sessionIdleMilliseconds", "sessionAbsoluteMilliseconds", "csrf"];
+    const presentWebLoginKeys = webLoginKeys.filter((key) => input[key] !== undefined);
+    if (presentWebLoginKeys.length === 0)
+      return Object.freeze({ kind: "built-in", recentAuthentication });
+    if (presentWebLoginKeys.length !== webLoginKeys.length)
+      throw invalid(
+        "configuration.identity",
+        "must name the session lengths and csrf together or leave all of them out",
+      );
     const idle = integer(
       input["sessionIdleMilliseconds"],
       "configuration.identity.sessionIdleMilliseconds",
@@ -894,7 +910,7 @@ function parseIdentityConfiguration(value: unknown): IdentityConfiguration {
       kind: "built-in",
       sessionIdleMilliseconds: idle,
       sessionAbsoluteMilliseconds: absolute,
-      recentAuthentication: parseRecentAuthenticationConfiguration(input["recentAuthentication"]),
+      recentAuthentication,
       csrf: parseIdentityCsrfConfiguration(input["csrf"]),
     });
   }
@@ -2037,7 +2053,11 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       : unitInterval(memory["toolResultShare"], "configuration.memory.toolResultShare");
   if (toolResultShare !== undefined && (toolResultShare <= 0 || toolResultShare > 0.5))
     throw invalid("configuration.memory.toolResultShare", "must be greater than 0 and at most 0.5");
-  if (memory["adapter"] !== "himawari-sqlite" && memory["adapter"] !== "mem0-oss")
+  if (
+    memory["adapter"] !== undefined &&
+    memory["adapter"] !== "himawari-sqlite" &&
+    memory["adapter"] !== "mem0-oss"
+  )
     throw invalid("configuration.memory.adapter", "is unsupported");
   const memoryPath = absolutePath(memory["storagePath"], "configuration.memory.storagePath");
   if (!memoryPath.startsWith(`${stateRoot}${path.sep}`)) {
@@ -2091,12 +2111,19 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
         "identity-bootstrap",
         "configuration.identity.bootstrap.tokenSecretRef",
       );
-    assertIdentitySecretReference(
-      secretReferences,
-      identity.csrf.keySecretRef,
-      "identity-csrf",
-      "configuration.identity.csrf.keySecretRef",
-    );
+    if (identity.csrf)
+      assertIdentitySecretReference(
+        secretReferences,
+        identity.csrf.keySecretRef,
+        "identity-csrf",
+        "configuration.identity.csrf.keySecretRef",
+      );
+    const searchKeys = secretReferences.filter((entry) => entry.purpose === "thread-search");
+    if (searchKeys.length > 1 || (searchKeys.length === 0 && !identity.csrf))
+      throw invalid(
+        "configuration.secretReferences",
+        "must declare exactly one thread-search secret when identity has no csrf secret",
+      );
   }
   const deviceAccessCounts = DEVICE_ACCESS_SECRET_PURPOSES.map(
     (purpose) => secretReferences.filter((entry) => entry.purpose === purpose).length,

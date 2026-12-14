@@ -46,6 +46,7 @@ import {
   type ProductionHttpComposition,
   type ProductionHttpCompositionSecretSources,
   ProductionThreadGatewayAccessPolicy,
+  threadSearchKeyReference,
 } from "../src/production-http-composition.js";
 import {
   type McpGrantView,
@@ -2326,6 +2327,211 @@ describe("[P1-1] device management through gateway v2", () => {
       expect(bytes.includes(ACCESS_ID)).toBe(false);
       expect(bytes.includes(ACCESS_KEY)).toBe(false);
     }
+  });
+});
+
+describe("[ADR 0334] the owner signs in only the built-in way", () => {
+  const recentAuthentication = { maximumAgeMilliseconds: 900_000, clockSkewMilliseconds: 30_000 };
+  const withoutBootstrap = (raw: Record<string, unknown>) =>
+    (raw["secretReferences"] as Record<string, unknown>[]).filter(
+      (entry) => entry["purpose"] !== "identity-bootstrap",
+    );
+
+  function builtInWithWebLogin(raw: Record<string, unknown>): Record<string, unknown> {
+    return {
+      ...raw,
+      identity: {
+        kind: "built-in",
+        sessionIdleMilliseconds: 1_800_000,
+        sessionAbsoluteMilliseconds: 28_800_000,
+        recentAuthentication,
+        csrf: { keySecretRef: "identity-csrf", ttlMilliseconds: 1_800_000 },
+      },
+      secretReferences: withoutBootstrap(raw),
+    };
+  }
+
+  function builtInAfterSwitch(raw: Record<string, unknown>): Record<string, unknown> {
+    const {
+      sessionCookieName: _cookie,
+      maximumStaticAssetBytes: _static,
+      ...http
+    } = raw["http"] as Record<string, unknown>;
+    const { adapter: _adapter, ...memory } = raw["memory"] as Record<string, unknown>;
+    return {
+      ...raw,
+      http,
+      memory,
+      identity: { kind: "built-in", recentAuthentication },
+      secretReferences: withoutBootstrap(raw).map((entry) =>
+        entry["purpose"] === "identity-csrf" ? { ...entry, purpose: "thread-search" } : entry,
+      ),
+    };
+  }
+
+  async function open(
+    paths: Awaited<ReturnType<typeof fixture>>,
+    raw: Record<string, unknown>,
+    fetchers: Pick<
+      Parameters<typeof createProductionHttpComposition>[0],
+      "jwksFetcher" | "identityFetcher"
+    > = {},
+  ) {
+    const config = parseProductConfiguration(raw, NOW.toISOString());
+    const repository = await SqliteProductStateRepository.open({
+      stateRoot: paths.stateRoot,
+      databasePath: paths.databasePath,
+      minimumFreeBytes: 0,
+      now: () => NOW.toISOString(),
+    });
+    const composition = await createProductionHttpComposition({
+      configuration: config,
+      repository,
+      authority: () => authority(config),
+      secretSources: secretSources(),
+      ...fetchers,
+      now: () => new Date(NOW),
+      executionAuthority: () => ({
+        leaseId: "lease-built-in" as AuthorityFence["leaseId"],
+        fencingToken: AUTHORITY.fencingToken,
+      }),
+    });
+    return {
+      config,
+      composition,
+      close: async () => {
+        await composition.close();
+        await repository.close();
+      },
+    };
+  }
+
+  const signIn = (
+    app: ProductionHttpComposition["app"],
+    paths: Awaited<ReturnType<typeof fixture>>,
+    name: string,
+  ) =>
+    signInProductionDevice({
+      app,
+      origin: ORIGIN,
+      stateRoot: paths.stateRoot,
+      scope: deviceScope,
+      now: () => NOW,
+      name,
+    });
+
+  async function revokeWithConfirmation(by: ProductionDeviceClient) {
+    const listed = await v2(by, "login.devices.read", {});
+    expect(listed.statusCode, listed.body).toBe(200);
+    const other = (
+      listed.json() as { payload: { devices: { deviceId: string; current: boolean }[] } }
+    ).payload.devices.find((device) => !device.current)?.deviceId;
+    expect(other).toBeDefined();
+    const payload = { deviceId: other, recentAuthenticationRef: "device" };
+    return v2(by, "login.device.revoke", payload, `revoke-${randomUUID()}`);
+  }
+
+  it(
+    "lets a device request confirmed with Face ID prove the owner is present",
+    async () => {
+      const paths = await fixture();
+      const opened = await open(paths, builtInWithWebLogin(rawConfiguration(paths)));
+      try {
+        const phone = await signIn(opened.composition.app, paths, "Andy iPhone");
+        const mac = await signIn(opened.composition.app, paths, "Andy Mac");
+        const revoked = await revokeWithConfirmation(phone);
+        expect(revoked.statusCode, revoked.body).toBe(200);
+        expect((await v2(mac, "device.list.read", {})).statusCode).toBe(403);
+      } finally {
+        await opened.close();
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
+
+  it(
+    "starts without a password account once the configuration only names the built-in way",
+    async () => {
+      const paths = await fixture();
+      const opened = await open(paths, builtInAfterSwitch(rawConfiguration(paths)));
+      try {
+        await expect(opened.composition.assertIdentityReady()).resolves.toBeUndefined();
+        const phone = await signIn(opened.composition.app, paths, "Andy iPhone");
+        const mac = await signIn(opened.composition.app, paths, "Andy Mac");
+        const revoked = await revokeWithConfirmation(phone);
+        expect(revoked.statusCode, revoked.body).toBe(200);
+      } finally {
+        await opened.close();
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps a device signed in under Cloudflare Access working after the switch",
+    async () => {
+      const paths = await fixture();
+      const raw = rawConfiguration(paths);
+      const keyPair = {
+        privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
+        publicKey: await importJWK(productionHttpRs256TestKeys.publicKey, "RS256"),
+      };
+      const jwks: JSONWebKeySet = {
+        keys: [
+          { ...(await exportJWK(keyPair.publicKey)), kid: "key-production-http", alg: "RS256" },
+        ],
+      };
+      const before = await open(paths, raw, {
+        jwksFetcher: { fetch: async () => jwks },
+        identityFetcher: {
+          fetch: async () => ({
+            user_uuid: "subject-production-http",
+            iat: Math.floor(NOW.valueOf() / 1000),
+          }),
+        },
+      });
+      let phone: ProductionDeviceClient;
+      let mac: ProductionDeviceClient;
+      try {
+        const token = await new SignJWT({})
+          .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
+          .setIssuer(ISSUER)
+          .setAudience(AUDIENCE)
+          .setSubject("subject-production-http")
+          .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
+          .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
+          .sign(keyPair.privateKey);
+        await bootstrapOwner(before.composition.app, token);
+        phone = await signIn(before.composition.app, paths, "Andy iPhone");
+        mac = await signIn(before.composition.app, paths, "Andy Mac");
+      } finally {
+        await before.close();
+      }
+      const after = await open(paths, builtInAfterSwitch(raw));
+      try {
+        const listed = await v2(phone.on(after.composition.app), "device.list.read", {});
+        expect(listed.statusCode, listed.body).toBe(200);
+        const revoked = await revokeWithConfirmation(phone.on(after.composition.app));
+        expect(revoked.statusCode, revoked.body).toBe(200);
+      } finally {
+        await after.close();
+      }
+    },
+    FULL_COMPOSITION_TIMEOUT_MS,
+  );
+
+  it("reads the conversation search key from the same secret before and after the switch", () => {
+    const raw = rawConfiguration({ stateRoot: "/fixture/state", databasePath: "/fixture/db" });
+    const before = parseProductConfiguration(raw, NOW.toISOString());
+    const after = parseProductConfiguration(builtInAfterSwitch(raw), NOW.toISOString());
+    const secret = ({ ref, version }: { ref: string; version: string }) => ({ ref, version });
+    expect(secret(threadSearchKeyReference(after))).toEqual({
+      ref: "identity-csrf",
+      version: "v1",
+    });
+    expect(secret(threadSearchKeyReference(after))).toEqual(
+      secret(threadSearchKeyReference(before)),
+    );
   });
 });
 
