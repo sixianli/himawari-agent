@@ -62,11 +62,6 @@ let interfaceTargets: [Target] = [
         ],
         resources: [.process("Resources")]
     ),
-    .target(
-        name: "HimawariWatchUI",
-        dependencies: ["HimawariCore", "HimawariDesign"],
-        resources: [.process("Resources")]
-    ),
     .testTarget(name: "HimawariMacUITests", dependencies: ["HimawariMacUI", "HimawariCore"]),
     .testTarget(name: "HimawariSensesTests", dependencies: ["HimawariCore", "HimawariSenses"]),
     .target(name: "HimawariListenUI", dependencies: ["HimawariCore", "HimawariDesign"], resources: [.process("Resources")]),
@@ -102,7 +97,6 @@ let interfaceProducts: [Product] = [
     .library(name: "HimawariShare", targets: ["HimawariShare"]),
     .library(name: "HimawariShell", targets: ["HimawariShell"]),
     .library(name: "HimawariMacUI", targets: ["HimawariMacUI"]),
-    .library(name: "HimawariWatchUI", targets: ["HimawariWatchUI"]),
     .library(name: "HimawariListenUI", targets: ["HimawariListenUI"]),
     .library(name: "HimawariListen", targets: ["HimawariListen"]),
     .executable(name: "himawari-listen-eval", targets: ["ListenEval"]),
@@ -112,7 +106,7 @@ let interfaceProducts: [Product] = [
 let package = Package(
     name: "HimawariKit",
     defaultLocalization: "zh-Hans",
-    platforms: [.iOS(.v26), .macOS(.v26), .watchOS(.v26)],
+    platforms: [.iOS(.v26), .macOS(.v26)],
     products: [.library(name: "HimawariCore", targets: ["HimawariCore"])] + interfaceProducts,
     dependencies: [
         .package(url: "https://github.com/apple/swift-crypto.git", "3.12.0"..<"4.0.0"),

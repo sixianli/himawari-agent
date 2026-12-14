@@ -1,7 +1,7 @@
 <a id="apple-clients"></a>
 # Himawari 苹果客户端
 
-这里是 Himawari 的 iPhone App 和 Mac 菜单栏 App（以后还有 Apple Watch）。设计和建造顺序见[详细设计](../../docs/execution/specs/2026-11-11-apple-device-body-design.md)；界面照 2026-11-25 定下的原型第 4 版 `docs/assets/apple-clients/2026-11-25-v4/` 做（颜色、尺寸、字号由其中的 `tokens.json` 生成；Mac 和手表暂停，它们的数值在这份文件里照抄第 2 版）。现在做到第 2 批（登录、主对话）、第 6 批（分享面板、Safari 扩展）和第 10B 批（Mac 菜单栏 App）。
+这里是 Himawari 的 iPhone App 和 Mac 菜单栏 App。设计和建造顺序见[详细设计](../../docs/execution/specs/2026-11-11-apple-device-body-design.md)；界面照 2026-11-25 定下的原型第 4 版 `docs/assets/apple-clients/2026-11-25-v4/` 做（颜色、尺寸、字号由其中的 `tokens.json` 生成；Mac 的数值在这份文件里照抄第 2 版）。现在做到第 2 批（登录、主对话）、第 6 批（分享面板、Safari 扩展）和第 10B 批（Mac 菜单栏 App）。
 
 - [代码怎么分](#layout)
 - [在 Mac 上构建、测试、装到 iPhone](#on-the-mac)
@@ -13,7 +13,6 @@
 - [截图对照原型](#ui-review)
 - [分享面板和 Safari 扩展](#handover)
 - [Mac 菜单栏 App](#mac-app)
-- [Apple Watch App](#watch-app)
 
 <a id="layout"></a>
 ## 代码怎么分
@@ -29,7 +28,6 @@
 | `HimawariSenses` | 让 Himawari 感知：位置、日程、健康和运动、通讯录、相册、剪贴板六项的采集（只在 iPhone 上编译），以及总览、介绍、系统没允许、开着的一项这几屏。示例场景 `19-senses-1-overview` 到 `19-senses-5-denied`；场景名带 `system-prompt` 的会弹出真的系统询问框，`scripts/ui-review.sh` 拍之前清掉 App 的权限、拍完重启模拟器，免得询问框留在系统上盖住后面的场景；脚本也把模拟器的系统语言设成简体中文并强制 12 小时制，系统询问框才和原型一样是中文，状态栏时间才是原型里的“9:41”而不是“09:41” | 第 6 批 |
 | `HimawariShare` | 把东西“交给 Himawari”：分享面板、Safari 扩展的原生部分、两个入口的设置页 | 第 6 批 |
 | `HimawariShell` | App 外壳：登录页（欢迎页、设置码页、换服务器；`SystemPasskeys` 调系统通行密钥面板，iPhone 和 Mac 共用）、主对话（用 `thread.main` 查到服务器上唯一的主对话，没有底栏和对话列表）、从头像进入的“她的页面”、整个 App 的状态 | 第 2 批 |
-| `HimawariWatchUI` | Apple Watch App 的界面和逻辑（App 目标叫 `HimawariWatch`）：配对、等你定的一件事、抬腕说一句、到点轻敲。只在 watchOS 上编译 | 第 10A 批 |
 | `HimawariMacUI` | Mac 菜单栏 App 的界面和逻辑（App 目标叫 `HimawariMac`）：菜单栏的向日葵和面板、⌥ 空格输入条、拖文件、动文件前的清单、唯一的设置页、登录窗口（放的是 `HimawariShell` 的登录页）。只在 macOS 上编译 | 第 10B 批 |
 
 `App/Himawari.xcodeproj` 是 App 本身的 Xcode 工程，有三个目标：App（入口文件 `App/iOS/HimawariApp.swift`）、分享扩展 `App/ShareExtension`、Safari 扩展 `App/SafariExtension`（扩展，extension，是 iOS 允许 App 嵌在别的 App 里出现的小部件）。其余代码都从上面的包里来。
@@ -42,8 +40,8 @@
 需要 Xcode 26 或更新的版本，手机系统 iOS 26 或更新。现在用免费的 Apple ID 就能装到自己手机上（免费账号装的 App 7 天后要重新装一次）。
 
 1. 在 Xcode 里打开 `clients/apple/App/Himawari.xcodeproj`。第一次打开会自动下载依赖的 `swift-crypto` 包，等左边栏不再转圈。
-2. 左边栏点最上面的 Himawari 工程 → 中间 TARGETS 下的 Himawari、HimawariShareExtension、HimawariSafariExtension 三个目标（用灵动岛时还有 HimawariListenActivity；要装手表 App 时还有 HimawariWatch、HimawariWatchWidgets 两个目标），各自在 Signing & Capabilities 里把 Team 选成你的 Apple ID。iPhone 这组目标的 Bundle Identifier（App 在苹果系统里的唯一编号）现在是 `win.siyi.himawari.app`，分享扩展、Safari 扩展、灵动岛和手表的编号都由工程级的 `HIMAWARI_BUNDLE_PREFIX` 拼出来。Personal Team 登记过的 ID 付费团队用不了，改工程级的 HIMAWARI_BUNDLE_PREFIX 这一处即可；如果提示被占用，把它改成别的（例如末尾加你的名字）。Mac 目标 `win.siyi.himawari.mac` 不跟着这个前缀变。这几个目标共用一个 App Group（`HIMAWARI_APP_GROUP`，让 App 和扩展共用一块存储）和一个钥匙串分组（`HIMAWARI_KEYCHAIN_GROUP`，让扩展能用 App 登录时存的设备密钥），这两个值在工程级的构建设置里，改了 Bundle Identifier 时最好一起改。
-   免费的 Apple ID 不支持 App Group，带 App Group 的目标都签不过（iPhone 的三个目标，以及要装手表时的手表和手表小组件两个目标）。这时在 Xcode 里把工程级构建设置 `HIMAWARI_APP_GROUP` 清空，并把 `HIMAWARI_ENTITLEMENTS_SUFFIX` 设成 `.keychain-only`（命令行是 `xcodebuild HIMAWARI_APP_GROUP= HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only`），iPhone 的三个目标就只用钥匙串分组，手表和手表小组件两个目标改用空权限文件（不含任何分组）。代价是扩展和 App 不再共用存储：分享面板和 Safari 扩展传不上去时不会排队，会显示“没能确认传上，稍后再分享一次”（可能已经传上，只是没收到回复），要重新分享一次，同一内容可能因此收到两份；App 里“开或关”的开关只写进 App 自己的存储，扩展看不到；Safari 的“已用过”记录由扩展写进扩展自己的存储，App 看不到。所以扩展一直按默认开着，App 里关掉分享或 Safari 并不会让扩展停下，Safari 引导页也不会因为扩展用过而前进。付费账号用默认设置，不用改。苹果推送（锁屏上的通知、从通知打开 App）要付费账号：权限 `aps-environment` 只写在 `Himawari.entitlements` 里，免费签名用的 `Himawari.keychain-only.entitlements` 没有它，所以免费签名照样能装，只是 iPhone 拿不到推送令牌，没有锁屏推送，其余功能不受影响；她标成“紧急”的提醒以时效性通知（Time Sensitive，能穿过专注模式）送达，所需权限 `com.apple.developer.usernotifications.time-sensitive` 同样只写在 `Himawari.entitlements` 里；换成付费账号并用默认设置重装后，App 回到前台时会自己申请通知权限、拿令牌并向服务器登记，不用改任何代码。开发构建（Xcode 直接运行）登记成 `development` 环境，发布构建登记成 `production`（发布签名时 Xcode 会把权限里的 `aps-environment` 换成 `production`）；登记的环境按构建配置决定，所以不要用 Release 配置配开发签名装到真机上，否则登记的环境和令牌的环境相反，服务器发不出推送。登记时带的 topic 就是 Bundle Identifier，服务器配置里的推送 topic 清单必须包含它，改过 Bundle Identifier 时要同步改服务器配置；服务器的推送环境清单也要包含 `development`（开发构建）和 `production`（发布构建）里实际用到的那个。两者缺一，服务器都会一直拒绝登记（403），App 按设计静默重试，不会提示。
+2. 左边栏点最上面的 Himawari 工程 → 中间 TARGETS 下的 Himawari、HimawariShareExtension、HimawariSafariExtension 三个目标（用灵动岛时还有 HimawariListenActivity），各自在 Signing & Capabilities 里把 Team 选成你的 Apple ID。iPhone 这组目标的 Bundle Identifier（App 在苹果系统里的唯一编号）现在是 `win.siyi.himawari.app`，分享扩展、Safari 扩展和灵动岛的编号都由工程级的 `HIMAWARI_BUNDLE_PREFIX` 拼出来。Personal Team 登记过的 ID 付费团队用不了，改工程级的 HIMAWARI_BUNDLE_PREFIX 这一处即可；如果提示被占用，把它改成别的（例如末尾加你的名字）。Mac 目标 `win.siyi.himawari.mac` 不跟着这个前缀变。这几个目标共用一个 App Group（`HIMAWARI_APP_GROUP`，让 App 和扩展共用一块存储）和一个钥匙串分组（`HIMAWARI_KEYCHAIN_GROUP`，让扩展能用 App 登录时存的设备密钥），这两个值在工程级的构建设置里，改了 Bundle Identifier 时最好一起改。
+   免费的 Apple ID 不支持 App Group，带 App Group 的目标都签不过（iPhone 的三个目标）。这时在 Xcode 里把工程级构建设置 `HIMAWARI_APP_GROUP` 清空，并把 `HIMAWARI_ENTITLEMENTS_SUFFIX` 设成 `.keychain-only`（命令行是 `xcodebuild HIMAWARI_APP_GROUP= HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only`），iPhone 的三个目标就只用钥匙串分组，手表和手表小组件两个目标改用空权限文件（不含任何分组）。代价是扩展和 App 不再共用存储：分享面板和 Safari 扩展传不上去时不会排队，会显示“没能确认传上，稍后再分享一次”（可能已经传上，只是没收到回复），要重新分享一次，同一内容可能因此收到两份；App 里“开或关”的开关只写进 App 自己的存储，扩展看不到；Safari 的“已用过”记录由扩展写进扩展自己的存储，App 看不到。所以扩展一直按默认开着，App 里关掉分享或 Safari 并不会让扩展停下，Safari 引导页也不会因为扩展用过而前进。付费账号用默认设置，不用改。苹果推送（锁屏上的通知、从通知打开 App）要付费账号：权限 `aps-environment` 只写在 `Himawari.entitlements` 里，免费签名用的 `Himawari.keychain-only.entitlements` 没有它，所以免费签名照样能装，只是 iPhone 拿不到推送令牌，没有锁屏推送，其余功能不受影响；她标成“紧急”的提醒以时效性通知（Time Sensitive，能穿过专注模式）送达，所需权限 `com.apple.developer.usernotifications.time-sensitive` 同样只写在 `Himawari.entitlements` 里；换成付费账号并用默认设置重装后，App 回到前台时会自己申请通知权限、拿令牌并向服务器登记，不用改任何代码。开发构建（Xcode 直接运行）登记成 `development` 环境，发布构建登记成 `production`（发布签名时 Xcode 会把权限里的 `aps-environment` 换成 `production`）；登记的环境按构建配置决定，所以不要用 Release 配置配开发签名装到真机上，否则登记的环境和令牌的环境相反，服务器发不出推送。登记时带的 topic 就是 Bundle Identifier，服务器配置里的推送 topic 清单必须包含它，改过 Bundle Identifier 时要同步改服务器配置；服务器的推送环境清单也要包含 `development`（开发构建）和 `production`（发布构建）里实际用到的那个。两者缺一，服务器都会一直拒绝登记（403），App 按设计静默重试，不会提示。
 3. 用数据线连上 iPhone，窗口顶部的设备选你的 iPhone，按 ⌘R。第一次装完，在手机“设置 → 通用 → VPN 与设备管理”里信任你的开发者证书，再点开 App。
 4. 服务器地址和通行密钥：App 默认连的服务器由构建设置 `HIMAWARI_SERVER_ORIGIN` 写进 Info.plist 的 `HimawariServerOrigin`；通行密钥要的关联域名 `webcredentials:$(HIMAWARI_SERVER_HOST)` 写在 `iOS/Himawari.entitlements` 里。代码里不写死地址：TestFlight 出包时 `scripts/testflight.sh` 读仓库变量 `HIMAWARI_SERVER_ORIGIN`（例如 `https://你的域名`），自己算出主机名传给这两个设置；没设这个变量时上传那一步跳过。在 Xcode 里自己装时，在工程级构建设置里填这两个值；不填也能装，只是欢迎页显示“服务器：还没设置”，要点它手动填地址，而且通行密钥只认关联域名里列过的域名。
 5. 跑单元测试：在 Xcode 里另外打开 `clients/apple/Package.swift`，顶部设备选 “My Mac”，按 ⌘U。全部通过是绿色对勾。
@@ -116,7 +114,7 @@ python3 clients/apple/scripts/make-wordmark.py /tmp/cormorant/package/files/corm
 
 截图、录屏和 Xcode 编译缓存都不进仓库（[ADR 0276](../../docs/adr/0276-generated-files-stay-out-of-git-and-local-artifacts-expire.md)）：`npm run check:repo-hygiene` 会拦下被提交的截图目录、`*.mp4` 和 `*.mov`。
 
-- 编译缓存：一律用 `clients/apple/scripts/xcode-build.sh ios|mac|watch <xcodebuild 的其余参数>` 编译，不要自己传 `-derivedDataPath`，也不要每个 PR 新建 `dd-*` 目录。它把缓存固定在 `~/Library/Caches/himawari/DerivedData/<平台>`，各 PR 共用（增量编译更快），同一平台同时只让一个编译用（另一个最多等 `HIMAWARI_XCODE_LOCK_WAIT` 秒，默认 1800）。截图脚本也用这几份缓存。
+- 编译缓存：一律用 `clients/apple/scripts/xcode-build.sh ios|mac <xcodebuild 的其余参数>` 编译，不要自己传 `-derivedDataPath`，也不要每个 PR 新建 `dd-*` 目录。它把缓存固定在 `~/Library/Caches/himawari/DerivedData/<平台>`，各 PR 共用（增量编译更快），同一平台同时只让一个编译用（另一个最多等 `HIMAWARI_XCODE_LOCK_WAIT` 秒，默认 1800）。截图脚本也用这几份缓存。
 - 把截图交给云端线程：Mac 上 `node scripts/ui-review-artifacts.mjs publish --pr <编号> --batch <批次名> --dir <截图目录>`，把这批 `png`、`mp4` 推到 `refs/review-artifacts/pr-<编号>/<批次名>`。它不在任何分支上，普通克隆不会下载，合并 PR 也不会带进 main。云端线程用 `node scripts/ui-review-artifacts.mjs fetch --pr <编号> --batch <批次名> --out <空目录>` 取下来，脚本按随附的清单核对每个文件的大小和 SHA-256。验收完由 Mac 线程运行 `node scripts/ui-review-artifacts.mjs delete --pr <编号> --batch <批次名>`（云端线程推不了这种引用）。`list --pr <编号>` 列出还在的批次。
 
 界面要和 Andy 批准的原型逐屏对照。`App` 的调试版带一套示例数据（`Sources/HimawariShell/DemoScenes.swift`，只在调试版里编译）：启动参数 `-HimawariDemoScene <场景名>` 让 App 直接显示某一屏，不连服务器。场景名就是截图文件名，以原型图的编号开头（例如 `16-chat-states-3-sending`），`motion-` 开头的是动效录屏。示例数据的时钟固定在 2026-11-12 15:00，截静态图时关掉动效，所以每次截出来一样。
@@ -188,25 +186,3 @@ clients/apple/scripts/mac-ui-review.sh
 
 [返回目录](#apple-clients)
 
-<a id="watch-app"></a>
-## Apple Watch App
-
-手表装到真机：手表 App 是 iPhone 的 Himawari 的配套 App，工程里已经有 `HimawariWatch`（手表 App）和 `HimawariWatchWidgets`（表盘小组件）两个目标，`Himawari` 目标依赖并嵌入它们（`Embed Watch Content` 阶段），所以用 Xcode 选“Himawari”方案装到 iPhone，系统会随之把手表 App 装到配对的 Apple Watch 上，不用单独装。手表 App 的 Bundle Identifier 是 `win.siyi.himawari.app.watchkitapp`（即 `$(HIMAWARI_BUNDLE_PREFIX).watchkitapp`），`Watch/Info.plist` 里的 `WKCompanionAppBundleIdentifier` 必须等于 iPhone App 的 Bundle Identifier；这几处都由 `HIMAWARI_BUNDLE_PREFIX` 自动跟着变，规则是：手表的 Bundle Identifier 是 iPhone 的加 `.watchkitapp`，小组件的是手表的加 `.widgets`，`WKCompanionAppBundleIdentifier` 等于 iPhone 的。HimawariWatch、HimawariWatchWidgets 两个目标也要在 Signing & Capabilities 里选 Team。免费 Apple ID 不支持 App Group：照上面把 `HIMAWARI_APP_GROUP` 清空并设 `HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only` 时，手表和小组件也用空的权限文件（`Watch/Himawari.keychain-only.entitlements`、`WatchWidgets/WatchWidgets.keychain-only.entitlements`）；代价是表盘小组件读不到手表 App 存的状态，只显示向日葵，不显示件数。
-
-手表只做“一眼和一句”，照原型 Version 46 画板“每一端做什么”里的手表画面。工程里有两个目标：`HimawariWatch`（手表 App，入口 `App/Watch/HimawariWatchApp.swift`，其余代码在 `Sources/HimawariWatchUI/`）和 `HimawariWatchWidgets`（表盘小组件，`App/WatchWidgets/`）。`HimawariWatch` 嵌在 iPhone 的 Himawari 里一起安装。
-
-- 配对：手表原来靠 iPhone 转交 `himawari-pair:` 配对链接、再在网页上确认。[ADR 0309](../../docs/adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md) 删掉了配对链接和网页确认，iPhone 也不再转交链接，所以手表现在配不上；手表暂停中，恢复时改成经 iPhone 登录。
-- 等你定的一件事：读和 Mac 菜单栏同一个接口（`GET home`、`POST home/act`），只显示最要紧的一件：一句话、一行明细、服务器给的最多两个按钮（肯定的在前，白色）。要本人在场的，手表上只有“在 iPhone 上看”（点了只是提示去 iPhone 上打开 Himawari，不指定哪一件）；服务器没给句子的待办也一样提示。服务器给了没有可执行绑定串的动作（例如需要重新连接的账号）时，手表不显示这个按钮，按“在 iPhone 上看”处理。入口连不上时，手表继续显示上一次成功读到的卡片；没有旧卡片可显示才写“暂时连不上”。Mac 菜单栏同样不为没有绑定串的动作画按钮。件数的定义和 iPhone 红点相同：服务器没读全来源时不显示件数。
-- 抬腕说一句：点底部的向日葵，用系统的听写输入一句话，每句开一个新对话。回答放得下这块表的屏幕（按屏幕宽高和字号算，不写死字数）就直接显示；放不下就在耳机里读，屏幕显示第一句和“停”，全文留在 iPhone 的对话里。
-- 到点轻敲：每次刷新把服务器给的“接下来”提醒排成手表本地通知（系统最多排 64 条），到点轻敲；点开通知就打开 Himawari，显示当时最要紧的一件事。刷新在打开 App 时和系统后台刷新时做，间隔取服务器的心跳秒数，不低于系统允许的 15 分钟。
-- 表盘小组件：长条（向日葵加“N 件事等你定”加最近一件；没有时写“没有要你定的事”）、圆形（件数，没有时只有向日葵）、一行文字（没有时空着）、角落。手表 App 刷新后把状态写进共用存储（App Group `HIMAWARI_APP_GROUP`），再通知系统重画小组件。
-
-在云端能跑的是 `HimawariCore` 里的手表逻辑（`Sources/HimawariCore/WatchGlance.swift`，测试 `Tests/HimawariCoreTests/WatchGlanceTests.swift`）。界面、小组件和嵌入只能在 Mac 上的 Xcode 里编译。截图：
-
-```bash
-clients/apple/scripts/watch-ui-review.sh
-```
-
-它建一个叫 “Himawari Watch” 的手表模拟器，编译调试版，用启动参数 `-HimawariWatchDemoScene <场景名>` 让 App 按 `Sources/HimawariWatchUI/WatchDemo.swift` 里的示例数据逐屏截图（手表只有深色），放到 `clients/apple/ui-review/watch-latest/`。
-
-[返回目录](#apple-clients)

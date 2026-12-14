@@ -27,6 +27,11 @@ import {
   generateDeviceTestKeyPair,
   SoftwarePasskey,
 } from "@himawari-agent/testing";
+import {
+  type ClientGateway,
+  findClientCapability,
+  requiredClientTier,
+} from "@himawari-agent/gateway-contracts";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { exportJWK, generateKeyPair, type JSONWebKeySet, SignJWT } from "jose";
@@ -479,23 +484,14 @@ async function signToken(
     .sign(privateKey);
 }
 
-function requestHeaders(
-  token: string,
-  cookie?: string,
-  csrf?: string,
-  idempotencyKey?: string,
-): Headers {
-  const headers = new Headers({
+function requestHeaders(token: string): Headers {
+  return new Headers({
     host: "agent.example.test",
     origin: publicOrigin,
     "sec-fetch-site": "same-origin",
     "content-type": "application/json",
     "cf-access-jwt-assertion": token,
   });
-  if (cookie) headers.set("cookie", cookie);
-  if (csrf) headers.set("x-csrf-token", csrf);
-  if (idempotencyKey) headers.set("idempotency-key", idempotencyKey);
-  return headers;
 }
 
 async function httpRequest(
@@ -614,20 +610,6 @@ async function httpRequest(
 
 function jsonRequestBody(body: unknown): RequestInit {
   return { method: "POST", body: JSON.stringify(body) };
-}
-
-function envelope(kind: "command" | "query", type: string) {
-  return {
-    schemaVersion: "gateway.thread.v3" as const,
-    kind,
-    type,
-    messageId: `message:${type}`,
-    correlationId: `correlation:${type}`,
-    causationId: null,
-    scope: { ownerId, agentId },
-    authority,
-    actor: { actorType: "owner" as const, actorId: ownerId },
-  };
 }
 
 async function waitForChildReady(
@@ -844,172 +826,51 @@ describe("production HTTP composition over a real installed process", { timeout:
       );
       expect(bootstrap.status).toBe(201);
 
-      const session = await httpRequest(appAddress, "/api/identity/v1/sessions", {
-        ...jsonRequestBody({ deviceLabel: "production process fixture" }),
-        headers: requestHeaders(token),
-      });
-      expect(session.status).toBe(201);
-      const setCookie = session.headers.get("set-cookie");
-      expect(setCookie).toContain(`${cookieName}=`);
-      const cookie = setCookie?.split(";", 1)[0];
-      if (!cookie) throw new Error("Session response did not set a cookie");
-      const sessionBody = session.body as {
-        readonly session: { readonly id: string; readonly authenticationRef: string };
-      };
-
-      const browserConfig = await httpRequest(appAddress, "/api/control-center/v1/config", {
-        headers: requestHeaders(token, cookie),
-      });
-      expect(browserConfig.status).toBe(200);
-      const browserConfigBody = browserConfig.body as {
-        readonly csrfToken: string;
-        readonly recentAuthenticationRef: string;
-      };
-      expect(browserConfigBody.recentAuthenticationRef).toBe(sessionBody.session.authenticationRef);
-
-      const identityRequest = providerRequests.find((request) =>
-        request.path.endsWith("/cdn-cgi/access/get-identity"),
-      );
-      expect(identityRequest).toMatchObject({
-        cookie: `CF_Authorization=${token}`,
-        assertion: undefined,
-        accept: "application/json",
-      });
       expect(
         providerRequests.some((request) => request.path.endsWith("/cdn-cgi/access/certs")),
       ).toBe(true);
 
-      const csrfRejected = await httpRequest(appAddress, "/api/payload/v1/text", {
-        ...jsonRequestBody({ content: "must not persist", dataClassification: "private" }),
-        headers: requestHeaders(token, cookie, undefined, "payload-no-csrf"),
+      const device = await installedDevice(() => appAddress);
+      const unsigned = await httpRequest(
+        appAddress,
+        "/api/device/v1/threads",
+        jsonRequestBody({ requestId: "device-request-unsigned-01", answerLocale: "zh-CN" }),
+      );
+      expect(unsigned.status).toBe(401);
+      const created = await device.post("threads", {
+        requestId: "device-request-production-process",
+        answerLocale: "zh-CN",
       });
-      expect(csrfRejected.status).toBe(403);
-
-      async function upload(idempotencyKey: string, content: string): Promise<string> {
-        const response = await httpRequest(appAddress, "/api/payload/v1/text", {
-          ...jsonRequestBody({ content, dataClassification: "private" }),
-          headers: requestHeaders(token, cookie, browserConfigBody.csrfToken, idempotencyKey),
-        });
-        expect(response.status).toBe(201);
-        return (response.body as { readonly payloadRef: string }).payloadRef;
-      }
-
-      const createResultRef = await upload("payload-create-process", "create-result");
-      const createCommand = {
-        ...envelope("command", "thread.create"),
-        idempotencyKey: "thread-create-production-process",
-        payload: {
-          threadId: "thread-production-process",
-          answerLocale: "zh-CN" as const,
-          resultRef: createResultRef,
-        },
-      };
-      const created = await httpRequest(appAddress, "/api/gateway/thread/v3/commands", {
-        ...jsonRequestBody(createCommand),
-        headers: requestHeaders(
-          token,
-          cookie,
-          browserConfigBody.csrfToken,
-          createCommand.idempotencyKey,
-        ),
-      });
-      expect(created.status).toBe(200);
+      expect(created.status, created.raw).toBe(200);
       expect(created.body).toMatchObject({
         type: "thread.command_result",
         payload: { threadRevision: 1, replayed: false },
       });
-
-      const submitResultRef = await upload("payload-submit-process", "submit-result");
-      const contentRef = await upload("payload-content-process", "hello from the process owner");
-      const submitCommand = {
-        ...envelope("command", "thread.message.submit"),
-        messageId: "message:production-process-submit",
-        correlationId: "correlation:production-process-submit",
-        idempotencyKey: "thread-submit-production-process",
-        payload: {
-          threadId: "thread-production-process",
-          expectedRevision: 1,
-          messageId: "message:production-process-owner",
-          turnId: "turn:production-process-owner",
-          runId: "run:production-process-owner",
-          sessionId: sessionBody.session.id,
-          contentRef,
-          sourceProofRef: "proof:production-process-fixture",
-          dataClassification: "private" as const,
-          occurredAt: new Date().toISOString(),
-          resultRef: submitResultRef,
-        },
+      const threadId = (created.body as { payload: { threadId: string } }).payload.threadId;
+      const submitMessage = {
+        messageId: "message-production-process-owner",
+        threadId,
+        expectedRevision: 1,
+        text: "hello from the process owner",
       };
-      const admitted = await httpRequest(appAddress, "/api/gateway/thread/v3/commands", {
-        ...jsonRequestBody(submitCommand),
-        headers: requestHeaders(
-          token,
-          cookie,
-          browserConfigBody.csrfToken,
-          submitCommand.idempotencyKey,
-        ),
-      });
-      expect(admitted.status).toBe(200);
+      const admitted = await device.post("messages", submitMessage);
+      expect(admitted.status, admitted.raw).toBe(200);
       expect(admitted.body).toMatchObject({
         type: "thread.command_result",
         payload: { threadRevision: 2, replayed: false },
       });
-
-      const detail = await httpRequest(appAddress, "/api/gateway/thread/v3/queries", {
-        ...jsonRequestBody({
-          ...envelope("query", "thread.detail"),
-          messageId: "message:production-process-detail",
-          payload: { threadId: "thread-production-process", afterSequence: 0, limit: 10 },
-        }),
-        headers: requestHeaders(token, cookie),
-      });
-      expect(detail.status).toBe(200);
-      expect(detail.body).toMatchObject({
+      const detail = () =>
+        device.gateway({
+          gateway: "thread-v3",
+          type: "thread.detail",
+          messageId: `message:production-process-detail:${Date.now()}`,
+          payload: { threadId, afterSequence: 0, limit: 10 },
+        });
+      const accepted = await detail();
+      expect(accepted.status, accepted.raw).toBe(200);
+      expect(accepted.body).toMatchObject({
         payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
       });
-
-      const exportUrl = "/api/data-export/v1/archive";
-      const exported = await httpRequest(appAddress, exportUrl, {
-        headers: requestHeaders(token, cookie),
-      });
-      expect(exported.status).toBe(200);
-      expect(exported.headers.get("content-type")).toBe("application/zip");
-      expect(exported.headers.get("cache-control")).toBe("no-store");
-      expect(exported.raw.startsWith("PK")).toBe(true);
-      expect(exported.headers.get("x-himawari-export-rules")).toMatch(/^\d+$/u);
-      const anonymousExport = await httpRequest(appAddress, exportUrl, {
-        headers: requestHeaders(token),
-      });
-      expect(anonymousExport.status).toBe(401);
-      expect(anonymousExport.raw).toBe("");
-      const crossSiteExport = await httpRequest(appAddress, exportUrl, {
-        headers: {
-          ...Object.fromEntries(requestHeaders(token, cookie)),
-          "sec-fetch-site": "cross-site",
-        },
-      });
-      expect(crossSiteExport.status).toBe(403);
-
-      const chatUrl = "/api/data-export/v1/chats";
-      const chats = await httpRequest(appAddress, chatUrl, {
-        headers: requestHeaders(token, cookie),
-      });
-      expect(chats.status).toBe(200);
-      expect(chats.headers.get("content-type")).toBe("application/zip");
-      expect(chats.headers.get("cache-control")).toBe("no-store");
-      expect(chats.raw.startsWith("PK")).toBe(true);
-      const anonymousChats = await httpRequest(appAddress, chatUrl, {
-        headers: requestHeaders(token),
-      });
-      expect(anonymousChats.status).toBe(401);
-      expect(anonymousChats.raw).toBe("");
-      const crossSiteChats = await httpRequest(appAddress, chatUrl, {
-        headers: {
-          ...Object.fromEntries(requestHeaders(token, cookie)),
-          "sec-fetch-site": "cross-site",
-        },
-      });
-      expect(crossSiteChats.status).toBe(403);
 
       const expiredToken = await signToken({
         issuedAt: Math.floor(Date.now() / 1000) - 600,
@@ -1033,97 +894,25 @@ describe("production HTTP composition over a real installed process", { timeout:
       });
       expect(wrongSubjectSession.status).toBe(403);
 
-      const deleteCommand = (idempotencyKey: string) => ({
-        ...envelope("command", "thread.delete_permanently"),
-        messageId: `message:${idempotencyKey}`,
-        correlationId: `correlation:${idempotencyKey}`,
-        idempotencyKey,
-        payload: {
-          threadId: "thread-production-process",
-          expectedRevision: 2,
-          reasonCode: "process-freshness-negative",
-          authorizationRef: "authorization:production-process",
-          recentAuthenticationRef: sessionBody.session.authenticationRef,
-          resultRef: "payload:production-process-delete-result",
-        },
-      });
-
-      providerSubject = "different-provider-subject";
-      const mismatchedConfig = await httpRequest(appAddress, "/api/control-center/v1/config", {
-        headers: requestHeaders(token, cookie),
-      });
-      expect(mismatchedConfig.status).toBe(200);
-      expect(mismatchedConfig.body).toMatchObject({ recentAuthenticationRef: null });
-      const mismatchedDelete = await httpRequest(appAddress, "/api/gateway/thread/v3/commands", {
-        ...jsonRequestBody(deleteCommand("thread-delete-provider-mismatch")),
-        headers: requestHeaders(
-          token,
-          cookie,
-          browserConfigBody.csrfToken,
-          "thread-delete-provider-mismatch",
-        ),
-      });
-      expect(mismatchedDelete.status).toBe(403);
-      expect(mismatchedDelete.body).toMatchObject({ error: { code: "PORT_NOT_AUTHORITATIVE" } });
-      providerSubject = subject;
-
       providerAvailable = false;
-      const unavailableConfig = await httpRequest(appAddress, "/api/control-center/v1/config", {
-        headers: requestHeaders(token, cookie),
-      });
-      expect(unavailableConfig.status).toBe(200);
-      expect(unavailableConfig.body).toMatchObject({ recentAuthenticationRef: null });
-      const readWithoutProvider = await httpRequest(appAddress, "/api/gateway/thread/v3/queries", {
-        ...jsonRequestBody({
-          ...envelope("query", "thread.detail"),
-          messageId: "message:production-process-detail-provider-down",
-          payload: { threadId: "thread-production-process", afterSequence: 0, limit: 10 },
-        }),
-        headers: requestHeaders(token, cookie),
-      });
-      expect(readWithoutProvider.status).toBe(200);
+      const readWithoutProvider = await detail();
+      expect(readWithoutProvider.status, readWithoutProvider.raw).toBe(200);
       expect(readWithoutProvider.body).toMatchObject({
         payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
       });
-      const unavailableDelete = await httpRequest(appAddress, "/api/gateway/thread/v3/commands", {
-        ...jsonRequestBody(deleteCommand("thread-delete-provider-down")),
-        headers: requestHeaders(
-          token,
-          cookie,
-          browserConfigBody.csrfToken,
-          "thread-delete-provider-down",
-        ),
-      });
-      expect(unavailableDelete.status).toBe(403);
-      expect(unavailableDelete.body).toMatchObject({ error: { code: "PORT_NOT_AUTHORITATIVE" } });
       providerAvailable = true;
 
       await stopChild(running.child);
       running = await startChild(caCertificatePath);
       appAddress = running.address;
-      const replay = await httpRequest(appAddress, "/api/gateway/thread/v3/commands", {
-        ...jsonRequestBody(submitCommand),
-        headers: requestHeaders(
-          token,
-          cookie,
-          browserConfigBody.csrfToken,
-          submitCommand.idempotencyKey,
-        ),
-      });
-      expect(replay.status).toBe(200);
+      const replay = await device.post("messages", submitMessage);
+      expect(replay.status, replay.raw).toBe(200);
       expect(replay.body).toMatchObject({
         type: "thread.command_result",
         payload: { threadRevision: 2, replayed: true },
       });
-      const detailAfterRestart = await httpRequest(appAddress, "/api/gateway/thread/v3/queries", {
-        ...jsonRequestBody({
-          ...envelope("query", "thread.detail"),
-          messageId: "message:production-process-detail-restarted",
-          payload: { threadId: "thread-production-process", afterSequence: 0, limit: 10 },
-        }),
-        headers: requestHeaders(token, cookie),
-      });
-      expect(detailAfterRestart.status).toBe(200);
+      const detailAfterRestart = await detail();
+      expect(detailAfterRestart.status, detailAfterRestart.raw).toBe(200);
       expect(detailAfterRestart.body).toMatchObject({
         payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
       });
@@ -1386,82 +1175,39 @@ async function openInstalledMain(
   };
   let running = await start();
   const token = await signToken();
-  let session = await httpRequest(running.address, "/api/identity/v1/sessions", {
-    ...jsonRequestBody({ deviceLabel: "installed execution" }),
-    headers: requestHeaders(token),
-  });
-  if (session.status === 401 || session.status === 403) {
-    const bootstrap = await httpRequest(
-      running.address,
-      "/bootstrap",
-      jsonRequestBody({ token: bootstrapToken, ownerId, assertionToken: token }),
-    );
-    expect(bootstrap.status).toBe(201);
-    session = await httpRequest(running.address, "/api/identity/v1/sessions", {
-      ...jsonRequestBody({ deviceLabel: "installed execution" }),
-      headers: requestHeaders(token),
-    });
-  }
-  expect(session.status).toBe(201);
-  const cookie = session.headers.get("set-cookie")?.split(";", 1)[0];
-  if (!cookie) throw new Error("SESSION_COOKIE_MISSING");
-  const browser = await httpRequest(running.address, "/api/control-center/v1/config", {
-    headers: requestHeaders(token, cookie),
-  });
-  const browserConfig = browser.body as {
-    deploymentId: string;
-    authorityEpoch: number;
-    fencingToken: number;
-    csrfToken: string;
-  };
-  const currentAuthority = {
-    deploymentId: browserConfig.deploymentId,
-    authorityEpoch: browserConfig.authorityEpoch,
-    fencingToken: browserConfig.fencingToken,
-  };
+  const bootstrap = await httpRequest(
+    running.address,
+    "/bootstrap",
+    jsonRequestBody({ token: bootstrapToken, ownerId, assertionToken: token }),
+  );
+  expect(bootstrap.status, bootstrap.raw).toBe(201);
+  const device = await installedDevice(() => running.address);
   const upload = async (name: string, content: string) => {
-    const response = await httpRequest(running.address, "/api/payload/v1/text", {
-      ...jsonRequestBody({ content, dataClassification: "private" }),
-      headers: requestHeaders(token, cookie, browserConfig.csrfToken, name),
+    const response = await device.post("payloads/text/new", {
+      idempotencyKey: deviceKey(name),
+      content,
+      dataClassification: "private",
     });
-    expect(response.status).toBe(201);
+    expect(response.status, response.raw).toBe(201);
     return (response.body as { payloadRef: string }).payloadRef;
   };
   const command = async (type: string, key: string, payload: object) => {
-    const result = await httpRequest(running.address, "/api/gateway/thread/v3/commands", {
-      ...jsonRequestBody({
-        ...envelope("command", type),
-        authority: currentAuthority,
-        idempotencyKey: key,
-        payload,
-      }),
-      headers: requestHeaders(token, cookie, browserConfig.csrfToken, key),
+    const result = await device.gateway({
+      gateway: "thread-v3",
+      type,
+      messageId: `message:${key}`,
+      idempotencyKey: key,
+      payload,
     });
-    expect(result.status).toBe(200);
+    expect(result.status, result.raw).toBe(200);
   };
-  const query = async (type: string, payload: object) => {
-    const config = await httpRequest(running.address, "/api/control-center/v1/config", {
-      headers: requestHeaders(token, cookie),
+  const query = (type: string, payload: object) =>
+    device.gateway({
+      gateway: "thread-v3",
+      type,
+      messageId: `message:${type}:${Date.now()}`,
+      payload,
     });
-    expect(config.status).toBe(200);
-    const current = config.body as {
-      deploymentId: string;
-      authorityEpoch: number;
-      fencingToken: number;
-    };
-    return httpRequest(running.address, "/api/gateway/thread/v3/queries", {
-      ...jsonRequestBody({
-        ...envelope("query", type),
-        authority: {
-          deploymentId: current.deploymentId,
-          authorityEpoch: current.authorityEpoch,
-          fencingToken: current.fencingToken,
-        },
-        payload,
-      }),
-      headers: requestHeaders(token, cookie),
-    });
-  };
   const readAnswer = async (detail: HttpResult, runId?: string) => {
     const payload = detail.body as {
       payload: { messages: Array<{ role: string; contentRef: string; runId?: string | null }> };
@@ -1470,49 +1216,33 @@ async function openInstalledMain(
       (message) => message.role === "agent" && (runId === undefined || message.runId === runId),
     );
     if (!answer) throw new Error("PERSISTENT_ANSWER_MISSING");
-    const browser = await httpRequest(running.address, "/api/control-center/v1/config", {
-      headers: requestHeaders(token, cookie),
+    const read = await device.post("payloads/text", { refs: [answer.contentRef] });
+    expect(read.status, read.raw).toBe(200);
+    expect(read.body).toMatchObject({
+      items: { [answer.contentRef]: { text: "安装后的持久回答" } },
     });
-    expect(browser.status).toBe(200);
-    const csrfToken = (browser.body as { csrfToken: string }).csrfToken;
-    const read = await httpRequest(running.address, "/api/payload/v1/text/read", {
-      ...jsonRequestBody({ payloadRef: answer.contentRef }),
-      headers: requestHeaders(token, cookie, csrfToken),
-    });
-    expect(read.status).toBe(200);
-    expect(read.body).toMatchObject({ content: "安装后的持久回答" });
   };
   const submit = async (input: {
     threadId: string;
     expectedRevision: number;
     name: string;
-    runId: string;
     content: string;
-  }) =>
-    command("thread.message.submit", `${input.name}-submit`, {
+  }) => {
+    const messageId = deviceKey(input.name);
+    const result = await device.post("messages", {
+      messageId,
       threadId: input.threadId,
       expectedRevision: input.expectedRevision,
-      messageId: `message:${input.name}`,
-      turnId: `turn:${input.name}`,
-      runId: input.runId,
-      sessionId: (session.body as { session: { id: string } }).session.id,
-      contentRef: await upload(`${input.name}-content`, input.content),
-      sourceProofRef: `proof:${input.name}`,
-      dataClassification: "private",
-      occurredAt: new Date().toISOString(),
-      resultRef: await upload(`${input.name}-submit-payload`, "submit"),
+      text: input.content,
     });
-  const web = (action: string, body: object) =>
-    httpRequest(running.address, `/api/devices/v1/${action}`, {
-      ...jsonRequestBody(body),
-      headers: requestHeaders(token, cookie, browserConfig.csrfToken),
-    });
+    expect(result.status, result.raw).toBe(200);
+    return deviceRunId(device.deviceId, messageId);
+  };
   return {
-    browser,
+    device,
     upload,
     command,
     query,
-    web,
     readAnswer,
     submit,
     running: () => running,
@@ -1635,11 +1365,10 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     answerLocale: "zh-CN",
     resultRef: await service.upload("installed-main-create-payload", "create"),
   });
-  await service.submit({
+  const runId = await service.submit({
     threadId: "thread-production-main",
     expectedRevision: 1,
     name: "installed-main",
-    runId: "run:installed-main",
     content: "你好",
   });
   const detail = () =>
@@ -1682,7 +1411,6 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     }
     expect(result.body).toMatchObject({ payload: { runs: [{ status: "completed" }] } });
     await service.readAnswer(result);
-    expect(service.browser.body).toMatchObject({ executionEnvironmentAvailable: true });
     const environment = await service.query("thread.execution_environment", {});
     expect(environment.status).toBe(200);
     expect(environment.body).toMatchObject({
@@ -1706,7 +1434,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         () => {
           const database = openQualifiedDatabase(databasePath);
           try {
-            return readRunBilling(database, "run:installed-main").identities.filter(
+            return readRunBilling(database, runId).identities.filter(
               ({ status }) => status === "settled",
             ).length;
           } finally {
@@ -1733,7 +1461,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     const billingDatabase = openQualifiedDatabase(databasePath);
     let billingBeforeRestart: ReturnType<typeof readRunBilling>;
     try {
-      billingBeforeRestart = readRunBilling(billingDatabase, "run:installed-main");
+      billingBeforeRestart = readRunBilling(billingDatabase, runId);
       const { identities, allocations, accounts } = billingBeforeRestart;
       const retained = path.resolve(".ci-output/r2-l5-http", path.basename(stateRoot));
       await mkdir(retained, { recursive: true });
@@ -1786,8 +1514,8 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         ]);
       }
       expect(accounts.map(({ accountId }) => accountId)).toEqual([
-        "run:run:installed-main",
-        "thread-title:run:installed-main",
+        `run:${runId}`,
+        `thread-title:${runId}`,
       ]);
       for (const account of accounts) {
         expect(account.spentCostMicros).toBe(
@@ -1819,7 +1547,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     await service.readAnswer(restored);
     const restoredDatabase = openQualifiedDatabase(databasePath);
     try {
-      const restoredBilling = readRunBilling(restoredDatabase, "run:installed-main");
+      const restoredBilling = readRunBilling(restoredDatabase, runId);
       expect(restoredBilling).toEqual(billingBeforeRestart);
       await writeFile(
         path.resolve(
@@ -1911,7 +1639,7 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
       embeddingCostAvailable = true;
       rejectEmbeddingsOverBudget = false;
       expect(recalled.run?.status).toBe("completed");
-      await service.readAnswer(recalled.detail, "run:memory-fallback-recall");
+      await service.readAnswer(recalled.detail, recalled.runId);
       expect(
         providerRequests.filter(({ path: route }) => route === "/v1/embeddings").length,
       ).toBeGreaterThan(embeddingRequestsBefore);
@@ -1935,7 +1663,7 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
             .prepare(
               "SELECT source, status FROM model_invocation_identities WHERE run_id = ? AND source = 'embedding' AND logical_slot NOT LIKE 'conversation-turn-%'",
             )
-            .all("run:memory-fallback-recall"),
+            .all(recalled.runId),
         ).toEqual([{ source: "embedding", status: "settled" }]);
         await expect.poll(() => indexedTurns(threadId).turns.length, { timeout: 30_000 }).toBe(2);
         expect(indexedTurns(threadId)).toEqual({
@@ -1948,7 +1676,7 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         expect(
           database
             .prepare("SELECT status FROM model_budget_accounts WHERE account_id = ?")
-            .get("run:run:memory-fallback-recall"),
+            .get(`run:${recalled.runId}`),
         ).toEqual({ status: "active" });
       } finally {
         database.close();
@@ -2006,14 +1734,13 @@ async function submitTurn(
   const detail = await service.query("thread.detail", { threadId, afterSequence: 0, limit: 100 });
   const revision = (detail.body as { payload: { thread: { revision: number } } }).payload.thread
     .revision;
-  await service.submit({
+  const runId = await service.submit({
     threadId,
     expectedRevision: revision,
     name,
-    runId: `run:${name}`,
     content,
   });
-  return waitForRunToLeaveExecution(service, threadId, `run:${name}`);
+  return { ...(await waitForRunToLeaveExecution(service, threadId, runId)), runId };
 }
 
 it("[PR-A] keeps the request head byte-identical when the workspace grant expires and sends the runtime environment only when it changes", async () => {
@@ -2410,9 +2137,8 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
         scopeSource: "private_temp",
       };
     });
-    expect((await submitTurn(service, threadId, "renewal-second", "第二轮")).run?.status).toBe(
-      "completed",
-    );
+    const renewalSecond = await submitTurn(service, threadId, "renewal-second", "第二轮");
+    expect(renewalSecond.run?.status).toBe("completed");
     const second = agentRequests(start).at(-1);
     expect((await submitTurn(service, threadId, "renewal-third", "第三轮")).run?.status).toBe(
       "completed",
@@ -2434,17 +2160,16 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
         model["role"] === "primary" ? { ...model, ref: "model-primary-next" } : model,
       );
     });
-    expect((await submitTurn(service, threadId, "renewal-fourth", "第四轮")).run?.status).toBe(
-      "completed",
-    );
+    const renewalFourth = await submitTurn(service, threadId, "renewal-fourth", "第四轮");
+    expect(renewalFourth.run?.status).toBe("completed");
     expect(bundleRows(threadId)).toEqual([
       { generation: 1, origin: "new_thread", superseded: 1 },
       { generation: 2, origin: "tool_set_changed", superseded: 1 },
       { generation: 3, origin: "model_changed", superseded: 0 },
     ]);
     expect(invalidationTraces(threadId)).toEqual([
-      { runId: "run:renewal-second" },
-      { runId: "run:renewal-fourth" },
+      { runId: renewalSecond.runId },
+      { runId: renewalFourth.runId },
     ]);
   } finally {
     await service.stop();
@@ -2455,7 +2180,30 @@ const turnTime = /本轮请求时间（UTC）：[^。]+。配置时区 (\S+) 的
 const withoutTurnTime = (raw: string) =>
   raw.replace(turnTime, "本轮请求时间（UTC）：<time>。配置时区 $1 的当地时间：<time>。");
 
-async function pairInstalledDevice(service: Awaited<ReturnType<typeof openInstalledMain>>) {
+interface InstalledDevice {
+  readonly deviceId: string;
+  request(
+    method: "GET" | "POST",
+    route: string,
+    body?: object,
+    options?: { readonly query?: string; readonly nonce?: string },
+  ): Promise<HttpResult>;
+  post(route: string, body: object, confirmed?: boolean): Promise<HttpResult>;
+  gateway(message: Record<string, unknown>): Promise<HttpResult>;
+}
+
+function deviceKey(name: string): string {
+  return name
+    .replace(/[^A-Za-z0-9_-]/gu, "-")
+    .padEnd(16, "-")
+    .slice(0, 64);
+}
+
+function deviceRunId(deviceId: string, messageId: string): string {
+  return `run:${createHash("sha256").update(`${deviceId}\n${messageId}`).digest("hex").slice(0, 40)}`;
+}
+
+async function installedDevice(address: () => string): Promise<InstalledDevice> {
   const setupCode = generateSetupCode();
   await writeSetupCode({
     stateRoot,
@@ -2468,7 +2216,7 @@ async function pairInstalledDevice(service: Awaited<ReturnType<typeof openInstal
   const confirmKeys = generateDeviceTestKeyPair();
   const passkey = new SoftwarePasskey(publicOrigin);
   const signIn = (route: string, body: object) =>
-    httpRequest(service.running().address, `/api/device/v1/sign-in/${route}`, {
+    httpRequest(address(), `/api/device/v1/sign-in/${route}`, {
       method: "POST",
       body: JSON.stringify(body),
     });
@@ -2492,29 +2240,59 @@ async function pairInstalledDevice(service: Awaited<ReturnType<typeof openInstal
     credential: passkey.create(started.publicKey),
   });
   expect(finished.status, finished.raw).toBe(201);
-  const device = (finished.body as { device: { id: string; revision: number } }).device;
-  const post = async (route: string, body: object, nonce?: string) => {
+  const deviceId = (finished.body as { device: { id: string } }).device.id;
+  const request: InstalledDevice["request"] = async (method, route, body, options = {}) => {
     const signed = buildDeviceTestRequest({
       origin: publicOrigin,
-      deviceId: device.id,
+      deviceId,
       deviceKey: keys.privateKey,
-      method: "POST",
+      method,
       path: `/api/device/v1/${route}`,
-      body: JSON.stringify(body),
-      ...(nonce === undefined ? {} : { confirmKey: confirmKeys.privateKey, nonce }),
+      ...(options.query ? { query: options.query } : {}),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(options.nonce === undefined
+        ? {}
+        : { confirmKey: confirmKeys.privateKey, nonce: options.nonce }),
     });
-    return httpRequest(service.running().address, `/api/device/v1/${route}`, {
-      method: "POST",
-      headers: signed.headers,
-      body: signed.body?.toString("utf8") ?? "",
-    });
+    return httpRequest(
+      address(),
+      `/api/device/v1/${route}${options.query ? `?${options.query}` : ""}`,
+      {
+        method,
+        headers: signed.headers,
+        ...(signed.body ? { body: signed.body.toString("utf8") } : {}),
+      },
+    );
   };
-  return async (route: string, body: object, confirmed = false) => {
-    if (!confirmed) return post(route, body);
-    const issued = await post("approvals/challenge", {});
+  const post: InstalledDevice["post"] = async (route, body, confirmed = false) => {
+    if (!confirmed) return request("POST", route, body);
+    const issued = await request("POST", "approvals/challenge", {});
     expect(issued.status, issued.raw).toBe(201);
-    return post(route, body, (issued.body as { challenge: string }).challenge);
+    return request("POST", route, body, {
+      nonce: (issued.body as { challenge: string }).challenge,
+    });
   };
+  return {
+    deviceId,
+    request,
+    post,
+    gateway: (message) => {
+      const entry = findClientCapability(
+        message["gateway"] as ClientGateway,
+        String(message["type"]),
+      );
+      return post(
+        "gateway",
+        message,
+        entry !== undefined && requiredClientTier(entry, message["payload"]) === "change",
+      );
+    },
+  };
+}
+
+async function pairInstalledDevice(service: Awaited<ReturnType<typeof openInstalledMain>>) {
+  return (route: string, body: object, confirmed = false) =>
+    service.device.post(route, body, confirmed);
 }
 
 async function waitForThreadRun(

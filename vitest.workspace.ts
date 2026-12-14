@@ -88,10 +88,7 @@ export default defineConfig({
         test: {
           environment: "node",
           execArgv,
-          include: [
-            "packages/persistence-sqlite/**/*.unit.test.ts",
-            "packages/integration-github/**/*.unit.test.ts",
-          ],
+          include: ["packages/persistence-sqlite/**/*.unit.test.ts"],
           name: "workspace-scaffolds",
         },
       },

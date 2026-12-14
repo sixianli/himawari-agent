@@ -72,7 +72,6 @@ import {
   BoundedJwksFetcher,
   BrowserTextPayloadReader,
   BrowserThreadFiles,
-  BrowserThreadSearchPreparer,
   BuiltInAuthenticationService,
   buildHttpGatewayServer,
   CloudflareAccessIdentityClient,
@@ -107,7 +106,6 @@ import {
   type ProductSessionAuthenticationServiceOptions,
   prepareUnixSocketPath,
   RuntimeHealthModel,
-  RuntimeMetricsRegistry,
   registerBuiltInIdentityRoutes,
   registerIdentityAuthenticationRoutes,
   removeUnixSocketFile,
@@ -143,8 +141,6 @@ import {
   PRODUCTION_CAPABILITY_OPERATIONS,
   PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS,
 } from "./production-approval-gateway.js";
-import { backgroundCommandRef } from "./production-background-commands.js";
-import { registerChatExportRoute } from "./production-chat-export.js";
 import { productionChatFiles } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
@@ -152,7 +148,6 @@ import {
   deviceExportArchive,
   PRODUCTION_DATA_EXPORT_OPERATIONS,
   ProductionDataExportControl,
-  registerDataExportRoute,
 } from "./production-data-export.js";
 import {
   appSymbolsReader,
@@ -296,7 +291,11 @@ export class ProductionHttpCompositionError extends Error {
   }
 }
 
-const GATEWAY_COMMAND_PATH = /^\/api\/gateway\/(?:v1|v2|thread\/v3)\/commands$/u;
+const DEVICE_COMMAND_PATHS: ReadonlySet<string> = new Set(
+  ["messages", "threads", "gateway", "approvals/respond", "home/act"].map(
+    (route) => `/api/device/v1/${route}`,
+  ),
+);
 
 export interface ProductionHttpCompositionSecretSources {
   readonly provider: HostProviderSecretSource;
@@ -434,7 +433,6 @@ export interface ProductionHttpComposition {
   readonly payloadProtector: PayloadProtectorPort;
   readonly payloadAdmission: HttpGatewayPayloadAdmissionPort;
   readonly health: RuntimeHealthModel;
-  readonly metrics: RuntimeMetricsRegistry;
   readonly home: Pick<ProductionHomeControl, "awaitingCount">;
   readonly perception: Pick<PerceptionService, "reserveModelCost">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
@@ -883,17 +881,11 @@ export function registerProactiveRoutes(
 function routeOptions(
   configuration: ProductConfiguration,
   identity: HttpGatewayAuthenticationPort,
-  csrf: SessionBoundCsrfService,
-  recentAuthentication: RecentAuthenticationGuard,
   threadGateway: AgentThreadGatewayService,
   payloadAdmission: ProductionHttpPayloadAdmission,
   payloadRead: BrowserTextPayloadReader,
   health: RuntimeHealthModel,
-  metrics: RuntimeMetricsRegistry,
   authority: ProductAuthorityFence,
-  modelCatalog: ProductionHttpCompositionOptions["modelCatalog"],
-  canCancelRun: boolean,
-  executionEnvironmentAvailable: boolean,
   memoryAvailable: boolean,
   proactiveAvailable: boolean,
   observationAvailable: boolean,
@@ -908,25 +900,15 @@ function routeOptions(
   if (!http || !configuration.identity) {
     return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
-  const primary = configuration.modelDescriptors.find(({ role }) => role === "primary");
   return {
     threadGateway,
     authentication: identity,
-    recentAuthentication,
-    csrf,
     publicOrigin: configuration.publicOrigin,
     sessionCookieName: http.sessionCookieName,
     maximumBodyBytes: http.maximumBodyBytes,
     heartbeatMilliseconds: http.heartbeatMilliseconds,
     health,
-    metrics,
     browserConfiguration: {
-      executionPresentationAvailable: true,
-      executionStateAvailable: true,
-      executionEventsAvailable: true,
-      executionEnvironmentAvailable,
-      canCancelRun,
-      availableModels: modelCatalog ?? [],
       installedGatewayV2Operations: [
         ...PRODUCTION_APPROVAL_OPERATIONS,
         ...(memoryAvailable ? PRODUCTION_MEMORY_OPERATIONS : []),
@@ -958,18 +940,6 @@ function routeOptions(
       deploymentId: configuration.deploymentId,
       authorityEpoch: authority.authorityEpoch,
       fencingToken: authority.fencingToken,
-      ...(primary && primary.role !== "embedding"
-        ? {
-            primaryModel: {
-              provider: primary.provider,
-              model: primary.model,
-              version: primary.version,
-            },
-            primaryModelRef: primary.ref,
-          }
-        : {}),
-      repositoryAllowlistRefs: configuration.repositoryAllowlistRefs,
-      disclosedDataClassifications: ["private"],
     },
     payloadAdmission,
     payloadRead,
@@ -1344,10 +1314,6 @@ export async function createProductionHttpComposition(
     store: repository.threadArtifacts(),
     payloads: () => repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
-    ...(httpConfiguration.previewOrigin ? { previewOrigin: httpConfiguration.previewOrigin } : {}),
-    ticketKey: createHmac("sha256", csrfKey).update("himawari.file-preview.key.v1").digest(),
-    now: clock,
-    commandKey: backgroundCommandRef,
   });
   const searchKey = createHmac("sha256", csrfKey).update("himawari.search.key.v2").digest();
   const searchTokenizer = new ScopedThreadSearchTokenizer({
@@ -1371,12 +1337,7 @@ export async function createProductionHttpComposition(
         kind: source.kind,
       }),
   });
-  const threadSearch = new BrowserThreadSearchPreparer({
-    tokenizer: searchTokenizer,
-    payloadAdmission,
-    synchronize: (input) => searchProjector.synchronize(input),
-    onSynchronizeError: (error) => reportSearchIndex("thread_search.synchronize_failed", error),
-  });
+
   const searchIndexer = new ThreadSearchBackgroundIndexer({
     synchronize: () =>
       searchProjector.synchronize({
@@ -1393,7 +1354,6 @@ export async function createProductionHttpComposition(
     intervalMs: 5_000,
   });
   const health = options.health ?? new RuntimeHealthModel({ publicMode: true, now: clock });
-  const metrics = new RuntimeMetricsRegistry({ now: clock });
   const memoryPayloads = repository.payloadStore(ownerId, agentId);
   const retentionDeletion = () =>
     new SqliteGovernedDeletionAdapter({
@@ -2043,17 +2003,11 @@ export async function createProductionHttpComposition(
     ...routeOptions(
       configuration,
       authentication,
-      csrf,
-      recentAuthentication,
       threadGateway,
       payloadAdmission,
       payloadRead,
       health,
-      metrics,
       authority,
-      options.modelCatalog,
-      Boolean(options.cancelRun),
-      Boolean(options.executionEnvironment),
       Boolean(memoryControl),
       Boolean(options.proactive),
       Boolean(options.observation),
@@ -2064,7 +2018,6 @@ export async function createProductionHttpComposition(
       Boolean(options.actionControl),
     ),
     gatewayV2,
-    threadSearch,
     files,
     devices: {
       service: pairedDevices,
@@ -2138,7 +2091,6 @@ export async function createProductionHttpComposition(
         ? { prefetch: utterancePrefetch(options.queryPrefetch, perception, agentId) }
         : {}),
     },
-    ...(httpConfiguration.previewOrigin ? { previewOrigin: httpConfiguration.previewOrigin } : {}),
     ...(options.onSlowRequest ? { onSlowRequest: options.onSlowRequest } : {}),
   });
   app.get("/api/identity/v1/method", async (_request, reply) =>
@@ -2153,21 +2105,6 @@ export async function createProductionHttpComposition(
       sessionCookieName: httpConfiguration.sessionCookieName,
       ownerId,
     });
-  registerDataExportRoute(app, {
-    authentication,
-    sessionCookieName: httpConfiguration.sessionCookieName,
-    ownerId,
-    jobs: dataExportJobs,
-  });
-  registerChatExportRoute(app, {
-    authentication,
-    sessionCookieName: httpConfiguration.sessionCookieName,
-    ownerId,
-    agentId,
-    databasePath: repository.databasePath,
-    protector: payloadProtector,
-    now: clock,
-  });
   if (options.mcpRead) {
     registerMcpReadRoute(app, options.mcpRead.read);
     registerMcpAuthorizationRoutes(app, options.mcpRead.authorization, {
@@ -2180,12 +2117,12 @@ export async function createProductionHttpComposition(
   if (onCommandAccepted)
     app.addHook("onResponse", async (request, reply) => {
       const path = request.url.split("?", 1)[0] ?? "";
-      if (request.method === "POST" && reply.statusCode < 300 && GATEWAY_COMMAND_PATH.test(path))
+      if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
         onCommandAccepted(path);
     });
   app.addHook("onResponse", async (request, reply) => {
     const path = request.url.split("?", 1)[0] ?? "";
-    if (request.method === "POST" && reply.statusCode < 300 && GATEWAY_COMMAND_PATH.test(path))
+    if (request.method === "POST" && reply.statusCode < 300 && DEVICE_COMMAND_PATHS.has(path))
       searchIndexer.kick();
   });
   return Object.freeze({
@@ -2199,7 +2136,6 @@ export async function createProductionHttpComposition(
     payloadProtector,
     payloadAdmission,
     health,
-    metrics,
     home,
     perception,
     ownerSettings: new ProductionOwnerSettingsGateway({

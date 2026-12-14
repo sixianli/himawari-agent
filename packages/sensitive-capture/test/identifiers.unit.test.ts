@@ -4,7 +4,6 @@ import {
   isSensitiveFieldName,
   isSensitiveQueryParameter,
   isSensitiveTraceKey,
-  redactWebContentSecrets,
 } from "../src/index.js";
 
 describe("storage-boundary identifiers", () => {
@@ -21,7 +20,7 @@ describe("storage-boundary identifiers", () => {
   });
 });
 
-describe("diagnostic field names and web content", () => {
+describe("diagnostic field names", () => {
   it("marks credential-looking field and query names as sensitive", () => {
     expect(isSensitiveFieldName("Authorization")).toBe(true);
     expect(isSensitiveFieldName("x_api_key")).toBe(true);
@@ -31,16 +30,6 @@ describe("diagnostic field names and web content", () => {
   it("REVERSE: leaves ordinary names alone", () => {
     expect(isSensitiveFieldName("model")).toBe(false);
     expect(isSensitiveQueryParameter("page")).toBe(false);
-  });
-
-  it("removes secrets from fetched web content and reports that it did", () => {
-    const page = ["password", "hunter2hunter2"].join("=");
-    const result = redactWebContentSecrets(`login with ${page} today`);
-    expect(result).toEqual({ text: "login with [REDACTED_MACHINE_SECRET] today", found: true });
-    expect(redactWebContentSecrets("nothing to see")).toEqual({
-      text: "nothing to see",
-      found: false,
-    });
   });
 });
 
