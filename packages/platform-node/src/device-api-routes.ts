@@ -629,6 +629,7 @@ export interface DeviceChatFile {
   readonly name: string;
   readonly bytes: number;
   readonly kind: string;
+  readonly placed: boolean;
 }
 
 export interface DeviceChatFiles {

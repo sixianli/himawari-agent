@@ -58,6 +58,12 @@ struct EndToEndBackend: Sendable {
         return listed.messages
     }
 
+    func fileLimit() async throws -> Int {
+        struct Limit: Decodable { let bytes: Int }
+        let limit: Limit = try await call("GET", "file-limit")
+        return limit.bytes
+    }
+
     func seedMainThread(messages count: Int) async throws -> Int {
         struct Seeded: Decodable { let messages: Int }
         var components = URLComponents(url: control.appendingPathComponent("seed"), resolvingAgainstBaseURL: false)!

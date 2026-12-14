@@ -50,7 +50,7 @@
 "attach.remove" = "去掉 %@";
 "attach.problem.tooMany" = "最多 %d 个";
 "attach.problem.tooLarge" = "太大了，Himawari 收不下";
-"attach.problem.fileTooLarge" = "这个文件太大了（最大 %d MB）";
+"attach.problem.fileTooLarge" = "这个文件 %@，超过单个文件上限 %@，没有加进来。";
 "attach.problem.images" = "Himawari 现在看不了图片，先发文字或文件";
 "attach.recent.denied" = "允许读取照片后，这里会显示最近的照片";
 "attach.recent.settings" = "去设置";
@@ -159,3 +159,10 @@
 "held.withdrawSome" = "撤回 %d 件，其余照做";
 "held.nonePicked" = "一件都没选";
 "held.failed" = "没撤回成功，可能已经发出去了";
+"attach.problem.fileTooLarge.title" = "文件太大，发不了";
+"chat.file.uploading" = "正在上传 %@ / %@";
+"chat.file.paused" = "网络断了，已传 %@，联网后从这里接着传";
+"chat.file.placing" = "已传完，正在放进你的电脑…";
+"chat.file.placed" = "%@ · 已放进你的电脑，Himawari 能完整读到";
+"chat.file.notPlaced" = "%@ · 已收到，但还没能放进你的电脑，这次读不到内容";
+"chat.file.progress" = "上传进度";

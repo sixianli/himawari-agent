@@ -73,3 +73,5 @@
 "menu.checkForUpdates" = "检查更新…";
 "settings.autoUpdate" = "自动检查更新";
 "settings.autoUpdate.detail" = "有新版本时提醒你安装。";
+"input.fileTooLarge" = "这个文件 %@，超过单个文件上限 %@，发不了";
+"input.unreadable" = "这个文件读不了，可能已经被移走或删掉";

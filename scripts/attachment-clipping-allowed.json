@@ -1,13 +1,5 @@
 {
   "apps/agent-service/src/production-uploaded-files.ts": 1,
-  "clients/apple/Sources/HimawariCore/ChatAttachments.swift": 2,
-  "clients/apple/Sources/HimawariCore/DeviceAttachments.swift": 2,
-  "clients/apple/Sources/HimawariCore/Handover.swift": 7,
-  "clients/apple/Sources/HimawariCore/MessageAttachments.swift": 2,
-  "clients/apple/Sources/HimawariCore/Models.swift": 4,
-  "clients/apple/Sources/HimawariShell/AppModel.swift": 1,
-  "clients/apple/Sources/HimawariShell/DemoScenes.swift": 1,
-  "clients/apple/scripts/draft-attachments.ts": 2,
   "packages/gateway-contracts/src/chat-attachments.ts": 1,
   "packages/platform-node/src/device-api-routes.ts": 4,
   "packages/platform-node/src/http-gateway-server.ts": 2,

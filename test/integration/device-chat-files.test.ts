@@ -139,7 +139,11 @@ describe("[ATTACH] 文件原样分块上传、能续传", () => {
     const done = await post(h, client, "complete", { uploadId });
     expect(done.statusCode, done.body).toBe(201);
     const result = done.json() as Record<string, unknown>;
-    expect(result).toMatchObject({ name: "andy-memory-export.md", bytes: file.length });
+    expect(result).toMatchObject({
+      name: "andy-memory-export.md",
+      bytes: file.length,
+      placed: false,
+    });
     expect(await h.readText(result["original"] as string)).toBe(file.toString("utf8"));
     const card = await h.readText(result["ref"] as string);
     expect(card).toContain("你的电脑现在没准备好");

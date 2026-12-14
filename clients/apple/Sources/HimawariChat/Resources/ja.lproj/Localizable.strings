@@ -50,7 +50,7 @@
 "attach.remove" = "%@ を外す";
 "attach.problem.tooMany" = "最大 %d 個";
 "attach.problem.tooLarge" = "大きすぎて受け取れません";
-"attach.problem.fileTooLarge" = "このファイルは大きすぎます（最大 %d MB）";
+"attach.problem.fileTooLarge" = "このファイルは %@ で、1 ファイルの上限 %@ を超えているため追加しませんでした。";
 "attach.problem.images" = "今は画像を読めません。テキストかファイルを送ってください";
 "attach.recent.denied" = "写真へのアクセスを許可すると、最近の写真がここに表示されます";
 "attach.recent.settings" = "設定を開く";
@@ -159,3 +159,10 @@
 "held.withdrawSome" = "%d 件を取り消し、残りは送る";
 "held.nonePicked" = "何も選んでいません";
 "held.failed" = "取り消せませんでした。もう送られたかもしれません";
+"attach.problem.fileTooLarge.title" = "ファイルが大きすぎて送れません";
+"chat.file.uploading" = "アップロード中 %@ / %@";
+"chat.file.paused" = "接続が切れました（%@ 送信済み）。つながったら続きから送ります";
+"chat.file.placing" = "送信完了。あなたのコンピュータに置いています…";
+"chat.file.placed" = "%@ · あなたのコンピュータに置きました。Himawari が全部読めます";
+"chat.file.notPlaced" = "%@ · 受け取りましたが、まだコンピュータに置けていないため今回は読めません";
+"chat.file.progress" = "アップロードの進み具合";

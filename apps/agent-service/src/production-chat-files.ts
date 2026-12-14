@@ -315,6 +315,7 @@ export class ProductionChatFiles implements DeviceChatFiles {
         name: state.name,
         bytes: state.bytes,
         kind: tagKind(placed),
+        placed: placed !== null,
       };
       await this.#write(input.uploadId, { ...state, done });
       await rm(part, { force: true });

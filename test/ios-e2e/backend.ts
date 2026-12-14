@@ -17,6 +17,7 @@ import {
   ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
+import { productionChatFiles } from "../../apps/agent-service/src/production-chat-files.ts";
 import {
   InboxRunRegistry,
   ProductionInboxDelivery,
@@ -72,6 +73,7 @@ export interface E2eBackend {
 }
 
 const SYSTEM_REF = "ios-e2e-system";
+const E2E_FILE_BYTES = 3 * 1024 * 1024;
 const ANSWER_TOKENS_PER_SECOND = 4;
 
 function openssl(args: readonly string[]) {
@@ -526,6 +528,20 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     clock,
     live,
     mainThread: true,
+    chatAttachments: { images: true },
+    chatFiles: ({ repository, protector, admission, stateRoot, now }) =>
+      productionChatFiles({
+        stateRoot,
+        ownerId,
+        agentId,
+        threads: repository.threadRepository(),
+        payloads: repository.payloadStore(ownerId, agentId),
+        protector,
+        admission,
+        grant: async () => null,
+        contextWindow: 1_000_000,
+        now,
+      }),
     messageFiles: ({ repository }) => threadMessageFilesReader(repository.threadArtifacts()),
     files: ({ repository, protector }) =>
       new BrowserThreadFiles({
@@ -572,6 +588,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   h.configuration.current = {
     ...h.configuration.current,
     heartbeatSeconds: 15,
+    limits: { ...h.configuration.current.limits, "device.upload.file_bytes": E2E_FILE_BYTES },
   };
   await h.app.listen({ host: "127.0.0.1", port: appPort });
   const payloads = h.repository.payloadStore(ownerId, agentId);
@@ -694,6 +711,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
       }
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
+      if (route === "GET /file-limit")
+        return reply(200, { bytes: h.configuration.current.limits["device.upload.file_bytes"] });
       if (url.pathname === "/background") {
         const text = url.searchParams.get("text") ?? "";
         if (!text) return reply(400, { error: "text_required" });

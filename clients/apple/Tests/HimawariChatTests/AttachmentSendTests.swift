@@ -21,7 +21,7 @@ struct AttachmentSendTests {
         func send(_ request: URLRequest) async throws -> HTTPExchangeResponse {
             let path = request.url?.path ?? ""
             if path.hasSuffix("/config") {
-                let limits = #"{"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2,"attachments":{"textCharacters":1000,"imageCharacters":100000,"perMessage":3,"messageCharacters":65536}}"#
+                let limits = #"{"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2,"attachments":{"imageCharacters":100000,"perMessage":3,"messageCharacters":65536,"fileBytes":1000,"chunkBytes":4}}"#
                 return HTTPExchangeResponse(status: 200, body: Data(limits.utf8))
             }
             if path.hasSuffix("/attachments") {
@@ -116,5 +116,97 @@ struct AttachmentSendTests {
         exchange.release()
         await #expect(throws: CancellationError.self) { try await sending.value }
         #expect(chat.queuedMessages(in: "t").isEmpty)
+    }
+
+    final class FileServer: HTTPExchange, @unchecked Sendable {
+        private let lock = NSLock()
+        private var received = 0
+        private var failNextChunk: Bool
+        private(set) var offsets: [Int] = []
+        private(set) var stored = Data()
+
+        init(failFirstChunk: Bool) {
+            failNextChunk = failFirstChunk
+        }
+
+        func send(_ request: URLRequest) async throws -> HTTPExchangeResponse {
+            let path = request.url?.path ?? ""
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            return lock.withLock {
+                if path.hasSuffix("/config") {
+                    return HTTPExchangeResponse(status: 200, body: Data(#"{"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2,"attachments":{"imageCharacters":100000,"perMessage":3,"messageCharacters":65536,"fileBytes":1000,"chunkBytes":4}}"#.utf8))
+                }
+                if path.hasSuffix("/files/begin") {
+                    return HTTPExchangeResponse(status: 201, body: Data(#"{"uploadId":"\#(String(repeating: "d", count: 40))","received":\#(received),"chunkBytes":4}"#.utf8))
+                }
+                if path.hasSuffix("/files/chunk") {
+                    if failNextChunk {
+                        failNextChunk = false
+                        return HTTPExchangeResponse(status: 503, body: Data())
+                    }
+                    let piece = Data(base64Encoded: body["data"] as? String ?? "") ?? Data()
+                    offsets.append(body["offset"] as? Int ?? -1)
+                    stored += piece
+                    received += piece.count
+                    return HTTPExchangeResponse(status: 200, body: Data(#"{"received":\#(received)}"#.utf8))
+                }
+                if path.hasSuffix("/files/complete") {
+                    return HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:card","original":"payload:orig","name":"导出.md","bytes":\#(received),"kind":"text","placed":true}"#.utf8))
+                }
+                return HTTPExchangeResponse(status: 503, body: Data())
+            }
+        }
+
+        func stream(_ request: URLRequest) async throws -> (status: Int, chunks: AsyncThrowingStream<String, Error>) {
+            throw HTTPExchangeError.streamingUnsupported
+        }
+    }
+
+    private func store(_ exchange: HTTPExchange, local: LocalStore, shelf: ChatFileShelf) throws -> ChatStore {
+        let http = DeviceHTTPClient(exchange: exchange)
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        return ChatStore(api: DeviceAPI(http: http), store: local, heartbeatSeconds: { .infinity }, onSessionInvalid: {}, files: shelf)
+    }
+
+    @Test func aFileCutOffByTheNetworkWaitsAndAfterTheAppReopensPicksUpWhereItStopped() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("himawari-\(UUID().uuidString)")
+        let shelf = ChatFileShelf(directory: folder)
+        let body = Data("第一行\n第二行\n最后一行\n".utf8)
+        let kept = try shelf.keep(body, named: "导出.md", id: "F1")
+        let file = ChatAttachment(id: "F1", name: "导出.md", content: .file(kept))
+        let local = MemoryLocalStore()
+        let server = FileServer(failFirstChunk: true)
+
+        let before = try store(server, local: local, shelf: shelf)
+        try await before.send("从头到尾过一遍", attachments: [file], requestId: "REQ", in: "t", messageId: "m-1")
+        #expect(before.queuedMessages(in: "t").first?.state == .failed)
+        await until { before.fileStatus("local:F1")?.stage != nil }
+        #expect(before.fileStatus("local:F1") == ChatFileStatus(stage: .uploading(received: 0, total: body.count), paused: true))
+        #expect(before.preparingProblems["m-1"] == nil)
+        before.stop()
+
+        let after = try store(server, local: local, shelf: shelf)
+        #expect(after.queuedMessages(in: "t").map(\.id) == ["m-1"])
+        #expect(MessageAttachments.shown(after.queuedMessages(in: "t").first?.message.text ?? "").attachments.map(\.ref) == ["local:F1"])
+        await after.retry("m-1")
+        #expect(server.stored == body)
+        #expect(server.offsets == Array(stride(from: 0, to: body.count, by: 4)))
+        let sent = MessageAttachments.shown(after.queuedMessages(in: "t").first?.message.text ?? "")
+        #expect(sent.text == "从头到尾过一遍")
+        #expect(sent.attachments.map(\.ref) == ["payload:card"])
+        await until { after.fileStatus("payload:card")?.stage == .done(total: body.count, placed: true) }
+        #expect(after.fileStatus("payload:card") == ChatFileStatus(stage: .done(total: body.count, placed: true), paused: false))
+        #expect(!FileManager.default.fileExists(atPath: kept.path))
+    }
+
+    @Test func aFileOverTheServerLimitIsTakenBackOutWithBothSizes() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("himawari-\(UUID().uuidString)")
+        let shelf = ChatFileShelf(directory: folder)
+        let kept = try shelf.keep(Data(repeating: 1, count: 1001), named: "录像.mov", id: "F2")
+        let chat = try store(FileServer(failFirstChunk: false), local: MemoryLocalStore(), shelf: shelf)
+        await #expect(throws: ChatAttachmentProblem.fileTooLarge(bytes: 1001, limit: 1000)) {
+            try await chat.send("", attachments: [ChatAttachment(id: "F2", name: "录像.mov", content: .file(kept))], requestId: "R", in: "t", messageId: "m-2")
+        }
+        #expect(ChatView.describe(ChatAttachmentProblem.fileTooLarge(bytes: 1001, limit: 1000)).contains(ChatFileSize.text(1000)))
     }
 }

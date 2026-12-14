@@ -28,31 +28,22 @@ import Testing
         #expect(MessageAttachments.cleanName("  \n ") == "file")
     }
 
-    let limits = AttachmentLimits(textCharacters: 256 * 1024, imageCharacters: 1_048_576 - 1024, perMessage: 10, messageCharacters: 65536)
-
-    @Test func clipsContentAtTheServerCharacterLimitWithoutSplittingAnEmoji() {
-        let long = String(repeating: "葵", count: 7) + "😀"
-        let clipped = MessageAttachments.clip(long, characters: 8)
-        #expect(clipped.truncated)
-        #expect(clipped.text == String(repeating: "葵", count: 7))
-        #expect(MessageAttachments.clip(long, characters: 9) == (long, false))
-        #expect(MessageAttachments.clip("短", characters: 1).truncated == false)
-    }
+    let limits = AttachmentLimits(imageCharacters: 1_048_576 - 1024, perMessage: 10, messageCharacters: 65536, fileBytes: 209_715_200, chunkBytes: 786_048)
 
     @Test func refusesMoreThanTheServersAttachmentCount() {
-        let one = MessageAttachment(name: "a", ref: "r", bytes: 1, kind: .text, truncated: false)
+        let one = MessageAttachment(name: "a", ref: "r", bytes: 1, kind: .text)
         #expect(MessageAttachments.fits(text: "x", attachments: Array(repeating: one, count: 10), limits: limits))
         #expect(!MessageAttachments.fits(text: "x", attachments: Array(repeating: one, count: 11), limits: limits))
-        let three = AttachmentLimits(textCharacters: 10, imageCharacters: 10, perMessage: 3, messageCharacters: 65536)
+        let three = AttachmentLimits(imageCharacters: 10, perMessage: 3, messageCharacters: 65536, fileBytes: 10, chunkBytes: 10)
         #expect(!MessageAttachments.fits(text: "x", attachments: Array(repeating: one, count: 4), limits: three))
-        let short = AttachmentLimits(textCharacters: 10, imageCharacters: 10, perMessage: 3, messageCharacters: 60)
+        let short = AttachmentLimits(imageCharacters: 10, perMessage: 3, messageCharacters: 60, fileBytes: 10, chunkBytes: 10)
         #expect(MessageAttachments.fits(text: "x", attachments: [one], limits: short))
         #expect(!MessageAttachments.fits(text: String(repeating: "x", count: 20), attachments: [one], limits: short))
     }
 
     @Test func theConfigCarriesTheAttachmentLimitsAndAnOlderServerHasNone() throws {
         let base = #""heartbeatSeconds":30,"connectionMaxSeconds":600,"signatureToleranceSeconds":300,"limits":[]"#
-        let newer = try JSONDecoder().decode(DeviceConfiguration.self, from: Data(("{" + base + #","attachments":{"textCharacters":262144,"imageCharacters":1047552,"perMessage":10,"messageCharacters":65536}}"#).utf8))
+        let newer = try JSONDecoder().decode(DeviceConfiguration.self, from: Data(("{" + base + #","attachments":{"textCharacters":262144,"imageCharacters":1047552,"perMessage":10,"messageCharacters":65536,"fileBytes":209715200,"chunkBytes":786048}}"#).utf8))
         #expect(newer.attachments == limits)
         let older = try JSONDecoder().decode(DeviceConfiguration.self, from: Data(("{" + base + "}").utf8))
         #expect(older.attachments == nil)
@@ -67,34 +58,38 @@ import Testing
         let file = folder.url.appendingPathComponent("PairingView.swift")
         try "func confirm() {}".write(to: file, atomically: true, encoding: .utf8)
         let snapshot = ContextSnapshot(frontApp: FrontApp(name: "Xcode", bundleId: "com.apple.dt.Xcode"), document: file, selection: "a\nb\nc\nd")
-        let pieces = ContextGathering.pieces(from: snapshot, seesFrontmost: true, labels: labels, readFile: PlainTextFile.read)
+        let pieces = ContextGathering.pieces(from: snapshot, seesFrontmost: true, labels: labels, fileSize: ContextGathering.fileSize)
         #expect(pieces.map(\.source) == [.frontApp, .document, .selection])
         #expect(pieces[0].name == "正在用：Xcode")
         #expect(pieces[0].content == "Xcode (com.apple.dt.Xcode)")
         #expect(pieces[1].name == "PairingView.swift")
-        #expect(pieces[1].content == "func confirm() {}")
+        #expect(pieces[1].fileURL == file)
+        #expect(pieces[1].bytes == 17)
         #expect(pieces[2].name == "选中的 4 行")
     }
 
     @Test func leavesOutAppAndDocumentWhenSeeingTheFrontAppIsOff() {
         let snapshot = ContextSnapshot(frontApp: FrontApp(name: "Xcode", bundleId: nil), document: URL(fileURLWithPath: "/tmp/x.swift"), selection: "only this")
-        let pieces = ContextGathering.pieces(from: snapshot, seesFrontmost: false, labels: labels, readFile: PlainTextFile.read)
+        let pieces = ContextGathering.pieces(from: snapshot, seesFrontmost: false, labels: labels, fileSize: ContextGathering.fileSize)
         #expect(pieces.map(\.source) == [.selection])
     }
 
     @Test func blankSelectionCarriesNothing() {
-        let pieces = ContextGathering.pieces(from: ContextSnapshot(selection: " \n "), seesFrontmost: true, labels: labels, readFile: PlainTextFile.read)
+        let pieces = ContextGathering.pieces(from: ContextSnapshot(selection: " \n "), seesFrontmost: true, labels: labels, fileSize: ContextGathering.fileSize)
         #expect(pieces.isEmpty)
     }
 
-    @Test func aFileWithoutTextKeepsItsNameAndSendsOnlyItsPath() throws {
+    @Test func aDroppedFileIsKeptAsTheFileItselfNotReadIntoText() throws {
         let folder = try TemporaryFolder()
         let file = folder.url.appendingPathComponent("报价单 11 月.xlsx")
         try Data([0x50, 0x4b, 0x03, 0x04, 0x00, 0x01]).write(to: file)
-        let piece = ContextGathering.filePiece(file, source: .droppedFile, reading: PlainTextFile.read(file))
+        let piece = ContextGathering.filePiece(file, source: .droppedFile, bytes: ContextGathering.fileSize(file))
         #expect(piece.name == "报价单 11 月.xlsx")
-        #expect(piece.content == file.path)
+        #expect(piece.uploadName == "报价单 11 月.xlsx")
+        #expect(piece.content.isEmpty)
+        #expect(piece.fileURL == file)
         #expect(piece.bytes == 6)
+        #expect(ContextGathering.fileSize(folder.url) == nil)
     }
 
     @Test func droppingMoreFilesThanAMessageCanCarryKeepsTheFirstOnesAndSaysSo() {
@@ -292,27 +287,48 @@ import Testing
 }
 
 @Suite struct AttachmentUploadTests {
-    @Test func uploadsEachPieceAndBuildsTagsFromTheReturnedRefs() async throws {
+    @Test func uploadsEachPieceWholeAsAFileIntoTheThreadAndBuildsTagsFromTheServerAnswer() async throws {
+        let folder = try TemporaryFolder()
+        let dropped = folder.url.appendingPathComponent("会议纪要.md")
+        let body = Data(String(repeating: "纪要第一行\n", count: 3).utf8)
+        try body.write(to: dropped)
+        let upload = String(repeating: "b", count: 40)
         let exchange = RecordingExchange([
-            HTTPExchangeResponse(status: 200, body: Data(#"{"ref":"pay_a"}"#.utf8)),
-            HTTPExchangeResponse(status: 200, body: Data(#"{"ref":"pay_b"}"#.utf8)),
+            HTTPExchangeResponse(status: 201, body: Data(#"{"uploadId":"\#(upload)","received":0,"chunkBytes":64}"#.utf8)),
+            HTTPExchangeResponse(status: 200, body: Data(#"{"received":9}"#.utf8)),
+            HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"pay_a","original":"orig_a","name":"选中的 1 行.txt","bytes":9,"kind":"text","placed":true}"#.utf8)),
+            HTTPExchangeResponse(status: 201, body: Data(#"{"uploadId":"\#(upload)","received":0,"chunkBytes":64}"#.utf8)),
+            HTTPExchangeResponse(status: 200, body: Data(#"{"received":\#(body.count)}"#.utf8)),
+            HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"pay_b","original":null,"name":"会议纪要.md","bytes":\#(body.count),"kind":"text","placed":false}"#.utf8)),
         ])
-        let http = try uploadClient(exchange)
-        let api = DeviceAPI(http: http)
+        let api = DeviceAPI(http: try uploadClient(exchange))
         let pieces = [
-            ContextPiece(source: .frontApp, name: "正在用：Xcode", content: "Xcode"),
             ContextPiece(source: .selection, name: "选中的 1 行", content: "let a = 1"),
+            ContextGathering.filePiece(dropped, source: .droppedFile, bytes: ContextGathering.fileSize(dropped)),
         ]
         let requestId = OutgoingMessage.newId()
-        let attachments = try await api.attach(pieces, requestId: requestId, limits: AttachmentLimits(textCharacters: 4, imageCharacters: 4, perMessage: 10, messageCharacters: 65536))
-        #expect(attachments.map(\.ref) == ["pay_a", "pay_b"])
-        #expect(exchange.requests.count == 2)
-        #expect(exchange.requests.allSatisfy { $0.url?.path == "/api/device/v1/attachments" && $0.httpMethod == "POST" })
-        let first = try JSONSerialization.jsonObject(with: try #require(exchange.requests[0].httpBody)) as? [String: String]
-        #expect(first == ["requestId": "\(requestId)-0", "content": "Xcod", "as": "text"])
-        let messageIdPattern = #"^[A-Za-z0-9_-]{16,64}$"#
-        #expect(first?["requestId"]?.range(of: messageIdPattern, options: .regularExpression) != nil)
-        #expect(MessageAttachments.compose(text: "为什么", attachments: attachments) == "为什么\n\n<file name=\"正在用：Xcode\" ref=\"pay_a\" bytes=\"5\" kind=\"text\" truncated=\"1\"/>\n\n<file name=\"选中的 1 行\" ref=\"pay_b\" bytes=\"9\" kind=\"text\" truncated=\"1\"/>")
+        let limits = AttachmentLimits(imageCharacters: 1_048_576 - 1024, perMessage: 10, messageCharacters: 65536, fileBytes: 209_715_200, chunkBytes: 786_048)
+        let attachments = try await api.attach(pieces, requestId: requestId, threadId: "thread-1", limits: limits)
+        #expect(exchange.requests.map { $0.url?.path ?? "" } == ["/api/device/v1/files/begin", "/api/device/v1/files/chunk", "/api/device/v1/files/complete", "/api/device/v1/files/begin", "/api/device/v1/files/chunk", "/api/device/v1/files/complete"])
+        let first = try JSONSerialization.jsonObject(with: try #require(exchange.requests[0].httpBody)) as? [String: Any]
+        #expect(first?["requestId"] as? String == "\(requestId)-0")
+        #expect(first?["threadId"] as? String == "thread-1")
+        #expect(first?["name"] as? String == "选中的 1 行.txt")
+        let sentFile = try JSONSerialization.jsonObject(with: try #require(exchange.requests[4].httpBody)) as? [String: Any]
+        #expect(Data(base64Encoded: sentFile?["data"] as? String ?? "") == body)
+        #expect(MessageAttachments.compose(text: "为什么", attachments: attachments) == "为什么\n\n<file name=\"选中的 1 行.txt\" ref=\"pay_a\" bytes=\"9\" kind=\"text\" original=\"orig_a\"/>\n\n<file name=\"会议纪要.md\" ref=\"pay_b\" bytes=\"\(body.count)\" kind=\"text\" original=\"\"/>")
+    }
+
+    @Test func aDroppedFileOverTheServerLimitIsRefusedBeforeAnythingIsSent() async throws {
+        let folder = try TemporaryFolder()
+        let dropped = folder.url.appendingPathComponent("录像.mov")
+        try Data(repeating: 1, count: 11).write(to: dropped)
+        let exchange = RecordingExchange([])
+        let small = AttachmentLimits(imageCharacters: 10, perMessage: 3, messageCharacters: 65536, fileBytes: 10, chunkBytes: 10)
+        await #expect(throws: ChatAttachmentProblem.fileTooLarge(bytes: 11, limit: 10)) {
+            _ = try await DeviceAPI(http: try uploadClient(exchange)).attach([ContextGathering.filePiece(dropped, source: .droppedFile, bytes: 11)], requestId: "r", threadId: "t", limits: small)
+        }
+        #expect(exchange.requests.isEmpty)
     }
 
     @Test func aRefThatWouldBreakTheTagIsRefused() async throws {

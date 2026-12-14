@@ -431,8 +431,8 @@ public enum DemoChatFixtures {
     }
 
     public static let chosenAttachments: [ChatAttachment] = [
-        ChatAttachment(id: "demo-attach-1", name: "大阪行程.txt", content: .text("第一天 道顿堀\n第二天 环球影城", kind: .text)),
-        ChatAttachment(id: "demo-attach-2", name: "酒店确认.txt", content: .text("入住 12月24日", kind: .text)),
+        ChatAttachment(id: "demo-attach-1", name: "大阪行程.txt", content: .file(ChatFileOnDisk(path: "/demo/大阪行程.txt", count: 41))),
+        ChatAttachment(id: "demo-attach-2", name: "酒店确认.txt", content: .file(ChatFileOnDisk(path: "/demo/酒店确认.txt", count: 18))),
     ]
 
     public static func offline() -> DemoChatState {

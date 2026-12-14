@@ -103,7 +103,7 @@ struct AttachSheet: View {
             var picked: [ChatAttachment] = []
             for url in urls.prefix(max(1, room)) {
                 do {
-                    let attachment = try AttachReader.file(at: url)
+                    let attachment = try AttachReader.file(at: url, limits: limits)
                     if attachment.isImage, !allowsImages {
                         failed(.imagesUnsupported)
                     } else {
@@ -304,9 +304,16 @@ struct AttachmentChips: View {
                 ForEach(attachments) { attachment in
                     HStack(spacing: DesignTokens.Chat.listMarkerGap) {
                         preview(attachment)
-                        Text(attachment.name)
-                            .hmType(DesignTokens.TypeScale.caption)
-                            .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(attachment.name)
+                                .hmType(DesignTokens.TypeScale.caption)
+                                .lineLimit(1)
+                            if let file = attachment.file {
+                                Text(ChatFileSize.text(file.count))
+                                    .hmType(DesignTokens.TypeScale.caption)
+                                    .foregroundStyle(Color.hmMuted)
+                            }
+                        }
                         Button { remove(attachment.id) } label: {
                             Icon(.x, size: DesignTokens.Chat.attachRowIcon)
                                 .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
@@ -327,7 +334,7 @@ struct AttachmentChips: View {
 
     @ViewBuilder
     private func preview(_ attachment: ChatAttachment) -> some View {
-        if case let .image(data, _) = attachment.content, let image = UIImage(data: data) {
+        if case let .image(data, _, _) = attachment.content, let image = UIImage(data: data) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()

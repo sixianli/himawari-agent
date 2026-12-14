@@ -35,6 +35,7 @@ public struct ChatView: View {
     @State private var attachOpen = false
     @State private var aboveComposerHeight: CGFloat = 0
     @State private var attachProblem: String?
+    @State private var attachProblemDetail: String?
     @State private var sendRequestId = OutgoingMessage.newId()
     @State private var dictating = false
     @State private var dictation = DictationDraft()
@@ -96,6 +97,8 @@ public struct ChatView: View {
         ZStack {
             transcript
                 .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
+                .environment(\.chatFileStatus, { [store] ref in store.fileStatus(ref) })
+                .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { Self.describe($0) } })
                 .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
                 #if os(iOS)
                 .environment(\.liftAnswer, { lifted = $0 })
@@ -264,13 +267,15 @@ public struct ChatView: View {
     }
 
     private var problemShown: Binding<Bool> {
-        Binding(get: { attachProblem != nil }, set: { if !$0 { attachProblem = nil } })
+        Binding(get: { attachProblem != nil }, set: { if !$0 { attachProblem = nil; attachProblemDetail = nil } })
     }
 
     private var withAlerts: some View {
         withLifecycle
             .alert(attachProblem ?? "", isPresented: problemShown) {
                 Button(L.text("common.ok"), role: .cancel) {}
+            } message: {
+                if let attachProblemDetail { Text(attachProblemDetail) }
             }
             #if os(iOS)
             .sheet(isPresented: $attachOpen) { attachSheet }
@@ -290,7 +295,7 @@ public struct ChatView: View {
             } remove: { id in
                 attachments.removeAll { $0.id == id }
             } failed: { failure in
-                attachProblem = Self.describe(failure)
+                if case let .problem(problem) = failure { show(problem) } else { attachProblem = Self.describe(failure) }
             } close: {
                 attachOpen = false
             }
@@ -856,7 +861,7 @@ public struct ChatView: View {
                     draft = written
                     if replyingTo == nil { replyingTo = replying }
                 }
-                if let problem = error as? ChatAttachmentProblem { attachProblem = Self.describe(problem) }
+                if let problem = error as? ChatAttachmentProblem { show(problem) }
             }
         }
     }
@@ -866,16 +871,33 @@ public struct ChatView: View {
         case .serverOutdated: L.text("attach.problem.outdated")
         case let .tooMany(limit): L.format("attach.problem.tooMany", limit)
         case .tooLarge: L.text("attach.problem.tooLarge")
+        case let .fileTooLarge(bytes, limit): L.format("attach.problem.fileTooLarge", ChatFileSize.text(bytes), ChatFileSize.text(limit))
+        case .fileUnreadable: L.text("attach.problem.unreadable")
         case .uploadFailed: L.text("attach.problem.upload")
         case .imagesUnsupported: L.text("attach.problem.images")
         }
+    }
+
+    private func show(_ problem: ChatAttachmentProblem) {
+        if let title = Self.title(problem) {
+            attachProblemDetail = Self.describe(problem)
+            attachProblem = title
+        } else {
+            attachProblemDetail = nil
+            attachProblem = Self.describe(problem)
+        }
+    }
+
+    static func title(_ problem: ChatAttachmentProblem) -> String? {
+        if case .fileTooLarge = problem { return L.text("attach.problem.fileTooLarge.title") }
+        return nil
     }
 
     #if os(iOS)
     static func describe(_ failure: AttachFailure) -> String {
         switch failure {
         case .noLocation: L.text("attach.problem.location")
-        case .tooLarge: L.format("attach.problem.fileTooLarge", ChatAttachmentPlanner.maxFileBytes / ChatAttachmentPlanner.bytesPerMegabyte)
+        case let .problem(problem): describe(problem)
         case .unreadable: L.text("attach.problem.unreadable")
         case .imagesUnsupported: L.text("attach.problem.images")
         }
@@ -1224,12 +1246,7 @@ struct OwnerBubble: View {
                 PlaceCard(place: place, width: maxWidth * DesignTokens.Chat.placeCardShare)
             }
             ForEach(Array(shown.attachments.filter { !($0.kind == .image && !$0.ref.isEmpty) }.enumerated()), id: \.offset) { _, attachment in
-                Label {
-                    Text(attachment.name).hmType(DesignTokens.TypeScale.secondary)
-                } icon: {
-                    Icon(attachment.kind == .image ? .photo : FileType.icon(forName: attachment.name), size: DesignTokens.Chat.attachRowIcon)
-                }
-                .foregroundStyle(Color.hmMuted)
+                SentFileCard(attachment: attachment)
             }
             if quote != nil || !shown.text.isEmpty {
                 VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
@@ -1284,6 +1301,7 @@ struct QueuedMessageRow: View {
     var maxWidth: CGFloat = DesignTokens.Size.bubbleMaxWidth
     let retry: () -> Void
     let discard: () -> Void
+    @Environment(\.chatPreparingProblem) private var preparingProblem
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
@@ -1292,7 +1310,7 @@ struct QueuedMessageRow: View {
                 switch item.state {
                 case .failed:
                     HStack(spacing: 12) {
-                        Text(L.text("chat.queued.failed"))
+                        Text(preparingProblem?(item.id) ?? L.text("chat.queued.failed"))
                             .foregroundStyle(Color.hmDanger)
                         Button(L.text("chat.queued.retry"), action: retry)
                             .fontWeight(.semibold)

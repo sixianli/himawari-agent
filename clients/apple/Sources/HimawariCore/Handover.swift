@@ -16,6 +16,19 @@ public enum TextBudget {
         }
         return String(kept)
     }
+
+    public static func utf16Prefix(_ text: String, limit: Int) -> String {
+        guard text.utf16.count > limit else { return text }
+        var end = text.startIndex
+        var used = 0
+        for index in text.indices {
+            let size = text[index].utf16.count
+            if used + size > limit { break }
+            used += size
+            end = text.index(after: index)
+        }
+        return String(text[..<end])
+    }
 }
 
 public enum HandoverEntry: String, Codable, Sendable, CaseIterable {
@@ -190,8 +203,13 @@ extension HandoverOutcome {
     }
 }
 
+public enum HandoverAttachment: Sendable, Equatable {
+    case image(dataURL: String, name: String)
+    case file(Data, name: String)
+}
+
 public enum HandoverPlan: Sendable, Equatable {
-    case conversation(attachment: String, kind: AttachmentKind, name: String, truncated: Bool)
+    case conversation(HandoverAttachment)
     case record(PerceptionRecordUpload)
     case media(kind: String, contentType: String)
 }
@@ -214,25 +232,24 @@ public enum HandoverPlanner {
 
     static func conversationPlan(_ handover: Handover, limits: AttachmentLimits) throws -> HandoverPlan {
         let name = displayName(handover)
+        let text: String
         switch handover.content {
         case let .image(data, mimeType, _):
             let url = "data:\(mimeType);base64,\(data.base64EncodedString())"
             guard url.utf16.count <= limits.imageCharacters else { throw HandoverPlanError.tooLarge }
-            return .conversation(attachment: url, kind: .image, name: name, truncated: false)
-        case let .page(url, title, text):
+            return .conversation(.image(dataURL: url, name: name))
+        case let .page(url, title, body):
             let head = [title, url].compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }.joined(separator: "\n")
-            let body = text.flatMap { $0.isEmpty ? nil : $0 }
-            let full = body.map { head + "\n\n" + $0 } ?? head
-            let (kept, truncated) = MessageAttachments.clip(full, characters: limits.textCharacters)
-            return .conversation(attachment: kept, kind: .text, name: name, truncated: truncated)
+            text = body.flatMap { $0.isEmpty ? nil : $0 }.map { head + "\n\n" + $0 } ?? head
         case let .link(url, title):
-            let full = [title, url].compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }.joined(separator: "\n")
-            let (kept, truncated) = MessageAttachments.clip(full, characters: limits.textCharacters)
-            return .conversation(attachment: kept, kind: .text, name: name, truncated: truncated)
-        case let .text(text):
-            let (kept, truncated) = MessageAttachments.clip(text, characters: limits.textCharacters)
-            return .conversation(attachment: kept, kind: .text, name: name, truncated: truncated)
+            text = [title, url].compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }.joined(separator: "\n")
+        case let .text(body):
+            text = body
         }
+        let data = Data(text.utf8)
+        guard let limit = limits.fileBytes else { throw HandoverPlanError.serverOutdated }
+        guard data.count <= limit else { throw HandoverPlanError.tooLarge }
+        return .conversation(.file(data, name: URL(fileURLWithPath: name).pathExtension.isEmpty ? name + ".txt" : name))
     }
 
     static func displayName(_ handover: Handover) -> String {
@@ -284,7 +301,7 @@ public enum HandoverPlanner {
         default:
             let trimmed = text.flatMap { $0.isEmpty ? nil : $0 }
             if let trimmed, let textLimit {
-                bodyText = MessageAttachments.clip(trimmed, characters: textLimit).text
+                bodyText = TextBudget.utf16Prefix(trimmed, limit: textLimit)
             } else {
                 bodyText = trimmed
             }
@@ -371,13 +388,22 @@ public final class HandoverCourier: Sendable {
             let configuration = try await api.configuration()
             let handover = fitted(original, configuration: configuration)
             switch try HandoverPlanner.plan(handover, configuration: configuration) {
-            case let .conversation(attachment, kind, name, truncated):
-                let ref = try await api.uploadAttachment(requestId: handover.attachmentRequestId, content: attachment, as: kind == .image ? .image : .text)
-                let tag = MessageAttachment(name: name, ref: ref, bytes: Data(attachment.utf8).count, kind: kind, truncated: truncated)
-                if let limits = configuration.attachments, !MessageAttachments.fits(text: handover.request ?? "", attachments: [tag], limits: limits) {
+            case let .conversation(attachment):
+                if let limits = configuration.attachments, !MessageAttachments.fits(text: handover.request ?? "", attachments: [], limits: limits) {
                     return .failed(.tooLarge)
                 }
                 let created = try await api.createThread(requestId: handover.threadRequestId, answerLocale: handover.answerLocale)
+                let tag: MessageAttachment
+                switch attachment {
+                case let .image(dataURL, name):
+                    let ref = try await api.uploadAttachment(requestId: handover.attachmentRequestId, content: dataURL, as: .image)
+                    tag = try await withOriginal(of: original, ref: ref, name: name, threadId: created.threadId, configuration: configuration)
+                case let .file(data, name):
+                    tag = try await api.uploadFile(ChatFileInMemory(data), name: name, requestId: handover.attachmentRequestId, threadId: created.threadId).attachment()
+                }
+                if let limits = configuration.attachments, !MessageAttachments.fits(text: handover.request ?? "", attachments: [tag], limits: limits) {
+                    return .failed(.tooLarge)
+                }
                 let message = OutgoingMessage(
                     messageId: handover.messageId,
                     threadId: created.threadId,
@@ -414,6 +440,18 @@ public final class HandoverCourier: Sendable {
         } catch {
             return .queued
         }
+    }
+
+    func withOriginal(of handover: Handover, ref: String, name: String, threadId: String, configuration: DeviceConfiguration) async throws -> MessageAttachment {
+        guard case let .image(data, mimeType, originalName) = handover.content else {
+            return MessageAttachment(name: name, ref: ref, bytes: 0, kind: .image)
+        }
+        guard let limit = configuration.attachments?.fileBytes, data.count <= limit else {
+            return MessageAttachment(name: name, ref: ref, bytes: data.count, kind: .image)
+        }
+        let fileName = originalName ?? LocalFileName.make(name, mediaType: mimeType)
+        let saved = try await api.uploadFile(ChatFileInMemory(data), name: fileName, requestId: "\(handover.attachmentRequestId)-original", threadId: threadId)
+        return MessageAttachment(name: name, ref: ref, bytes: data.count, kind: .image, original: saved.original)
     }
 
     static func outcome(_ error: DeviceAPIError) -> HandoverOutcome {
