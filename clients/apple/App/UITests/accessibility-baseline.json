@@ -525,6 +525,41 @@
     "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛；本场景见夜间运行 49081849612（2 项全是无元素项）"
   },
   {
+    "key": "next-16-done-action-changed|light|textClipped",
+    "count": 1,
+    "why": "审计误报，按最大字号截图实测：标题“立了规则“扣款邮件一律提醒””在最大字号下完整换成两行，没有被截（实验运行 49292664192（分支 claude/a11y-diag-more，不合并） 的 large-next-16-done-action-changed 截图）。同页同样写法的“在日历加了…”标题审计不报，最大字号下 26→133 点"
+  },
+  {
+    "key": "next-16-done-action-sent|light|textClipped",
+    "count": 1,
+    "why": "审计误报，按最大字号截图实测：标题“给田中发了信“报价单””在最大字号下完整换成两行，没有被截（实验运行 49292664192（分支 claude/a11y-diag-more，不合并） 的 large-next-16-done-action-sent 截图）；同页其余文字最大字号下都长到 3 倍以上"
+  },
+  {
+    "key": "next-16-done-actions|dark|contrast",
+    "count": 2,
+    "why": "审计误报，按截图实测：报的是分组标题“今天”“昨天”，深色截图里量出 8.0:1（实验运行 49292664192（分支 claude/a11y-diag-more，不合并））。同样写法、同样颜色的“撤回”分组标题不报；12-13 实验已确认这几个分组的子树和 frame 完全相同"
+  },
+  {
+    "key": "next-16-done-actions|light|contrast",
+    "count": 2,
+    "why": "审计误报，按截图实测：实验运行 49292664192（分支 claude/a11y-diag-more，不合并） 浅色页所有可见文字都过 4.5:1：分组标题“今天/昨天/撤回”6.8–6.9，“可以撤回”金色 5.10，“没撤回”红色 6.30，灰色状态和“10 秒”6.98。报的两项是“(no element)”，指不出元素"
+  },
+  {
+    "key": "next-16-done-actions|light|textClipped",
+    "count": 2,
+    "why": "审计误报，按最大字号截图实测：报的是两项“(no element)”，指不出元素；最大字号截图里每行标题和状态都完整换行（实验运行 49292664192（分支 claude/a11y-diag-more，不合并） 的 large-next-16-done-actions），能量到的“撤回”分组、“发出前等几秒”都长到 2 倍以上"
+  },
+  {
+    "key": "next-17-chat-live-long|light|elementDetection",
+    "count": 1,
+    "why": "审计误报：“(no element)”。这是一边写回答一边往上滚的长对话，截图里最上面一行（表格“9:30 -> 12:03”）正压在状态栏和顶部渐隐下面只露出一截，这是截图里唯一只露出半截的字（推断：Apple 用文字识别看到了半截字，对应的读屏元素算在屏幕外，所以报“可能有读不到的字”；审计没给元素，无法直接证实）（实验运行 49292664192（分支 claude/a11y-diag-more，不合并））；完整露出来的每段字都有读屏元素"
+  },
+  {
+    "key": "next-17-chat-live|light|textClipped",
+    "count": 1,
+    "why": "审计误报：“(no element)”，和 PR 1231 查清的聊天列表一类。Apple 审计调字号时自己对聊天列表 reloadData，格子里 UIHostingConfiguration 的读屏元素失效、指不出元素；聊天每行跟字号放大由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 实测（实验运行 49292664192（分支 claude/a11y-diag-more，不合并） 同样 1 项）"
+  },
+  {
     "key": "next-2-chat-attach|dark|contrast",
     "count": 1,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
