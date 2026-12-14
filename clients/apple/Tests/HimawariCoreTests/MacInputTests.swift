@@ -335,7 +335,7 @@ import Testing
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"ref":"a\" kind=\"image"}"#.utf8))])
         let http = try uploadClient(exchange)
         await #expect(throws: DeviceAPIError.invalidResponse) {
-            _ = try await DeviceAPI(http: http).uploadAttachment(requestId: "r", content: "x", as: .text)
+            _ = try await DeviceAPI(http: http).uploadImage(requestId: "r", dataURL: "x")
         }
     }
 }

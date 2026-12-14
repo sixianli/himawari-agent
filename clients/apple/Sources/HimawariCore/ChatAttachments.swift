@@ -262,7 +262,7 @@ extension DeviceAPI {
         }
         let content = "data:\(payload.mimeType);base64,\(payload.data.base64EncodedString())"
         guard content.utf16.count <= limits.imageCharacters else { throw ChatAttachmentProblem.tooLarge }
-        let ref = try await uploadAttachment(requestId: requestId, content: content, as: .image)
+        let ref = try await uploadImage(requestId: requestId, dataURL: content)
         guard let original, let limit = limits.fileBytes, original.count <= limit else {
             return MessageAttachment(name: attachment.name, ref: ref, bytes: attachment.originalBytes ?? data.count, kind: .image)
         }
