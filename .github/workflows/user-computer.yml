@@ -8,6 +8,8 @@ on:
       - test/qualification/user-computer-qualification.ts
       - test/qualification/vitest.user-computer.config.ts
       - apps/agent-service/src/production-computer-tools.ts
+      - apps/agent-service/src/production-computer-place-script.ts
+      - apps/agent-service/src/production-chat-files.ts
       - apps/agent-service/src/skills/**
       - scripts/operations/computers/install-computers.sh
       - apps/agent-service/src/production-browser-tools.ts
@@ -24,6 +26,8 @@ on:
       - test/qualification/user-computer-qualification.ts
       - test/qualification/vitest.user-computer.config.ts
       - apps/agent-service/src/production-computer-tools.ts
+      - apps/agent-service/src/production-computer-place-script.ts
+      - apps/agent-service/src/production-chat-files.ts
       - apps/agent-service/src/skills/**
       - scripts/operations/computers/install-computers.sh
       - apps/agent-service/src/production-browser-tools.ts

@@ -12,9 +12,18 @@ import {
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import { ProductionThreadArtifacts } from "../../apps/agent-service/src/production-thread-artifacts.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
-import { agentId, authorityLease, type Harness, ownerId } from "../fixtures/device-api-harness.ts";
+import { saveToolDisplayImage } from "../../apps/agent-service/src/tool-display-images.ts";
+import {
+  agentId,
+  authority,
+  authorityLease,
+  type Harness,
+  ownerId,
+} from "../fixtures/device-api-harness.ts";
 import {
   APPROVAL_TOOL,
+  BROWSE_PAGE_JPEG,
+  BROWSE_TOOL,
   FILE_BODY,
   FILE_TOOL,
   TOOL_NAME,
@@ -25,6 +34,7 @@ import {
 const HANDLE = "ios-e2e-handle";
 const LOOKUP_CAPABILITY = "ios-e2e-lookup";
 const FILE_CAPABILITY = "ios-e2e-write-file";
+const BROWSE_CAPABILITY = "ios-e2e-browse";
 
 export interface E2eTools {
   readonly port: RuntimeToolPort;
@@ -110,6 +120,13 @@ export function e2eTools(input: {
       parameters: { type: "object", properties: { subject: { type: "string" } } },
     },
     {
+      name: BROWSE_TOOL,
+      capabilityRef: BROWSE_CAPABILITY,
+      capabilityHandleRef: HANDLE,
+      description: "Look at a web page for the end-to-end test.",
+      parameters: { type: "object", properties: { query: { type: "string" } } },
+    },
+    {
       name: FILE_TOOL,
       capabilityRef: FILE_CAPABILITY,
       capabilityHandleRef: HANDLE,
@@ -183,6 +200,25 @@ export function e2eTools(input: {
         if (invocation.capabilityRef === approvalCapability)
           return send(invocation, options?.signal);
         if (invocation.capabilityRef === FILE_CAPABILITY) return writeFileTool(invocation);
+        if (invocation.capabilityRef === BROWSE_CAPABILITY) {
+          const displayImageRef = await saveToolDisplayImage(
+            {
+              ownerId,
+              agentId,
+              protector: h.protector,
+              artifacts: h.repository.runPayloadArtifactPort(ownerId, agentId, {
+                product: authority,
+                lease: authorityLease,
+              }),
+              ids,
+              clock,
+            },
+            invocation,
+            { mimeType: "image/jpeg", data: BROWSE_PAGE_JPEG },
+            invocation.dataClassification,
+          );
+          return { ...succeeded("网页打开了。"), ...(displayImageRef ? { displayImageRef } : {}) };
+        }
         if (String(invocation.arguments["query"] ?? "").startsWith(VAULT_REQUEST))
           return { ...succeeded("保险箱里有这个账号。"), contentClassification: "sensitive" };
         return succeeded("查到了。");

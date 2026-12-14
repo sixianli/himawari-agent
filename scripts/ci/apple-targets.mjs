@@ -215,7 +215,7 @@ export function xcodeTargets(text) {
   return targets;
 }
 
-const UI_IMPORT = /^\s*import\s+(?:SwiftUI|UIKit|AppKit|WatchKit)\b/mu;
+const UI_IMPORT = /^\s*import\s+(?:SwiftUI|UIKit|AppKit)\b/mu;
 export const UI_SHARE = 0.25;
 
 export function applePathPlan({

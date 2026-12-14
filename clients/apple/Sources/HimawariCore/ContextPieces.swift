@@ -25,6 +25,11 @@ public struct ContextPiece: Codable, Sendable, Equatable, Identifiable {
         self.bytes = bytes
         self.fileURL = fileURL
     }
+
+    public var uploadName: String {
+        guard fileURL == nil, URL(fileURLWithPath: name).pathExtension.isEmpty else { return name }
+        return name + ".txt"
+    }
 }
 
 public struct FrontApp: Sendable, Equatable {
@@ -64,7 +69,7 @@ public enum ContextGathering {
         from snapshot: ContextSnapshot,
         seesFrontmost: Bool,
         labels: ContextLabels,
-        readFile: (URL) -> FileReading
+        fileSize: (URL) -> Int?
     ) -> [ContextPiece] {
         var pieces: [ContextPiece] = []
         if seesFrontmost, let app = snapshot.frontApp {
@@ -72,7 +77,7 @@ public enum ContextGathering {
             pieces.append(ContextPiece(source: .frontApp, name: labels.frontApp(app), content: content))
         }
         if seesFrontmost, let document = snapshot.document, document.isFileURL {
-            pieces.append(filePiece(document, source: .document, reading: readFile(document)))
+            pieces.append(filePiece(document, source: .document, bytes: fileSize(document)))
         }
         if let selection = snapshot.selection?.trimmingCharacters(in: .whitespacesAndNewlines), !selection.isEmpty {
             pieces.append(ContextPiece(source: .selection, name: labels.selection(lineCount(selection)), content: selection))
@@ -80,14 +85,14 @@ public enum ContextGathering {
         return pieces
     }
 
-    public static func filePiece(_ url: URL, source: ContextPieceSource, reading: FileReading) -> ContextPiece {
-        let name = url.lastPathComponent
-        switch reading {
-        case let .text(text, kind, bytes):
-            return ContextPiece(source: source, name: name, content: text, kind: kind, bytes: bytes, fileURL: url)
-        case let .unreadable(bytes):
-            return ContextPiece(source: source, name: name, content: url.path, kind: .text, bytes: bytes, fileURL: url)
-        }
+    public static func filePiece(_ url: URL, source: ContextPieceSource, bytes: Int?) -> ContextPiece {
+        ContextPiece(source: source, name: url.lastPathComponent, content: "", kind: .file, bytes: bytes, fileURL: url)
+    }
+
+    public static func fileSize(_ url: URL) -> Int? {
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        guard values?.isRegularFile == true else { return nil }
+        return values?.fileSize
     }
 
     public static func lineCount(_ text: String) -> Int {
@@ -109,24 +114,5 @@ public enum ContextGathering {
             result.append(piece)
         }
         return (result, overflowed)
-    }
-}
-
-public enum FileReading: Sendable, Equatable {
-    case text(String, kind: AttachmentKind, bytes: Int)
-    case unreadable(bytes: Int?)
-}
-
-public enum PlainTextFile {
-    public static let readLimitBytes = 8 * 1024 * 1024
-
-    public static func read(_ url: URL) -> FileReading {
-        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-        let size = values?.fileSize
-        guard values?.isRegularFile == true, let size, size <= readLimitBytes,
-              let data = try? Data(contentsOf: url, options: .mappedIfSafe)
-        else { return .unreadable(bytes: size) }
-        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else { return .unreadable(bytes: size) }
-        return .text(text, kind: .text, bytes: size)
     }
 }

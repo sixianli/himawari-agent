@@ -11,7 +11,7 @@ async function noticeFor(
   store: Pick<MemoryChangeBatchStorePort, "listItems" | "listFlags" | "listRules">,
   batch: MemoryChangeBatch,
 ): Promise<MessageMemoryNoticeV3 | undefined> {
-  if (batch.undoneAt !== null) return undefined;
+  if (batch.undoneAt !== null || batch.kind === "episode") return undefined;
   const items = (await store.listItems(batch.id)).filter(
     ({ undoneRevision }) => undoneRevision === null,
   );
@@ -19,9 +19,10 @@ async function noticeFor(
   const rules = (await store.listRules(batch.id)).filter(
     ({ undoneRevision }) => undoneRevision === null,
   );
+  const kind = batch.kind;
   const notice = {
     batchId: batch.id,
-    kind: batch.kind,
+    kind,
     changed: items.filter(({ action }) => action !== "trashed").length,
     trashed: items.filter(({ action }) => action === "trashed").length,
     unsure: flags.filter(({ flag }) => flag === "unsure").length,

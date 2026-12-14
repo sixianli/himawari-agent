@@ -10,7 +10,6 @@ const catalog = path.join(app, "Brand.xcassets");
 const apps = [
   { target: "Himawari", plist: "iOS/Info.plist", icon: "AppIcon" },
   { target: "HimawariMac", plist: "macOS/Info.plist", icon: "AppIcon" },
-  { target: "HimawariWatch", plist: "Watch/Info.plist", icon: "WatchAppIcon" },
 ];
 
 function block(id) {
@@ -38,7 +37,7 @@ function pngInfo(file) {
   };
 }
 
-it("[UI-2] gives the iPhone, Mac and Watch apps a home-screen icon from Brand.xcassets", () => {
+it("[UI-2] gives the iPhone and Mac apps a home-screen icon from Brand.xcassets", () => {
   for (const { target, plist, icon } of apps) {
     const configs = [...project.matchAll(/buildSettings = \{\n(.*?)\n\t\t\t\};/gsu)]
       .map((match) => match[1])
@@ -51,8 +50,8 @@ it("[UI-2] gives the iPhone, Mac and Watch apps a home-screen icon from Brand.xc
   }
 });
 
-it("[UI-2] ships every icon image the catalog names, at its stated pixel size, opaque for iPhone and Watch", () => {
-  for (const set of ["AppIcon", "WatchAppIcon"]) {
+it("[UI-2] ships every icon image the catalog names, at its stated pixel size, opaque for iPhone", () => {
+  for (const set of ["AppIcon"]) {
     const dir = path.join(catalog, `${set}.appiconset`);
     const { images } = JSON.parse(readFileSync(path.join(dir, "Contents.json"), "utf8"));
     expect(images.length).toBeGreaterThan(0);

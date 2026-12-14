@@ -66,6 +66,16 @@ struct AnswerLink: Sendable {
     let text: String
     let rects: [CGRect]
     let underlines: [CGRect]
+
+    var spoken: String {
+        let shown = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard shown.isEmpty || URL(string: shown) == url || shown == url.absoluteString, let host = url.host() else {
+            return shown.isEmpty ? url.absoluteString : shown
+        }
+        let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let words = url.pathComponents.filter { $0 != "/" }
+        return ([site] + words).joined(separator: " ")
+    }
 }
 
 final class AnswerTextBox: @unchecked Sendable {

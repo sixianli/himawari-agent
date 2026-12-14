@@ -33,6 +33,12 @@ public enum ChatConnection: Sendable, Equatable {
     case online
 }
 
+public enum StepImage: Sendable, Equatable {
+    case shown(Data)
+    case gone
+    case unreadable
+}
+
 @MainActor
 @Observable
 public final class ChatStore {
@@ -42,6 +48,8 @@ public final class ChatStore {
     public internal(set) var queued: [OutboxItem] = []
     public internal(set) var accepted: [OutgoingMessage] = []
     public internal(set) var preparing: [OutboxItem] = []
+    public internal(set) var fileStages: [String: ChatFileStage] = [:]
+    public internal(set) var preparingProblems: [String: ChatAttachmentProblem] = [:]
     private var sending: [String: OutgoingMessage] = [:]
     public internal(set) var streaming: [String: StreamingReply] = [:] {
         didSet { syncStreamingRuns() }
@@ -68,6 +76,7 @@ public final class ChatStore {
     public private(set) var pendingReveal: MessageReveal?
 
     @ObservationIgnored private let api: DeviceAPI
+    @ObservationIgnored private var stepImages: [String: Data] = [:]
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private let cache: ThreadCache
     @ObservationIgnored private let cacheWriter: ThreadCacheWriter
@@ -99,6 +108,11 @@ public final class ChatStore {
     @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]
     @ObservationIgnored private var preparingTasks: [String: Task<String, Error>] = [:]
     @ObservationIgnored private var preparingWithdrawn: Set<String> = []
+    @ObservationIgnored private var preparingResumes: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var preparingFailures: [String: Int] = [:]
+    @ObservationIgnored private var sentFileRefs: [String: String] = [:]
+    @ObservationIgnored private let localStore: LocalStore
+    @ObservationIgnored private let files: ChatFileShelf?
     @ObservationIgnored private var wantedThreadId: String?
     @ObservationIgnored private var streamConnections: Int?
     @ObservationIgnored private var notice: OfflineNotice?
@@ -115,9 +129,12 @@ public final class ChatStore {
         answerLocale: AnswerLocale = .matching(preferredLanguages: Locale.preferredLanguages),
         onSessionInvalid: @escaping @MainActor () -> Void,
         onDeviceActions: @escaping @MainActor () -> Void = {},
-        images: ImageFitting? = nil
+        images: ImageFitting? = nil,
+        files: ChatFileShelf? = try? .applicationSupport()
     ) {
         self.api = api
+        self.localStore = store
+        self.files = files
         self.images = images
         self.heartbeatSeconds = heartbeatSeconds
         self.answerLocale = answerLocale
@@ -132,6 +149,8 @@ public final class ChatStore {
         texts = snapshot.texts
         details = snapshot.details
         notice = OfflineNotice { [weak self] shown in self?.offlineShown = shown }
+        restorePreparing()
+        pruneShelf()
     }
 
     public func start() {
@@ -154,9 +173,12 @@ public final class ChatStore {
         })
         networkWatch = NetworkChangeWatch { [weak self] in self?.restartConnections() }
         Task { await refreshThreads() }
+        resumePreparing()
     }
 
     public func stop() {
+        preparingResumes.values.forEach { $0.cancel() }
+        preparingResumes.removeAll()
         networkWatch = nil
         retryTask?.cancel()
         retryTask = nil
@@ -432,6 +454,20 @@ public final class ChatStore {
         }
     }
 
+    public func stepImage(threadId: String, runId: String, sequence: Int) async -> StepImage {
+        let key = "\(runId)#\(sequence)"
+        if let cached = stepImages[key] { return .shown(cached) }
+        do {
+            let data = try await api.executionImage(threadId: threadId, runId: runId, sequence: sequence)
+            stepImages[key] = data
+            return .shown(data)
+        } catch let DeviceAPIError.server(status, _, _, _) where status == 404 {
+            return .gone
+        } catch {
+            return .unreadable
+        }
+    }
+
     public func showExecution(_ runId: String, in threadId: String) async {
         guard ExecutionRefresh.needed(loaded: executions[runId] != nil, loadedAfterEnd: executionsLoadedAfterEnd.contains(runId), runStatus: run(runId, in: threadId)?.status) else { return }
         await loadExecution(runId, in: threadId)
@@ -564,7 +600,8 @@ public final class ChatStore {
         let shown = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: early.text, createdAt: Date(), spoken: spoken)
         preparingWork[messageId] = PreparedSend(text: trimmed, attachments: attachments, requestId: requestId, spoken: spoken)
         preparing.append(OutboxItem(message: shown, state: .sending, attempts: 0, lastErrorCode: nil))
-        try await prepare(messageId)
+        savePreparing()
+        try await prepare(messageId, firstTry: true)
     }
 
     public func withdrawPreparing(in threadId: String) {
@@ -574,22 +611,23 @@ public final class ChatStore {
         }
     }
 
-    private func prepare(_ messageId: String) async throws {
+    private func prepare(_ messageId: String, firstTry: Bool = false) async throws {
         guard let work = preparingWork[messageId], let index = preparing.firstIndex(where: { $0.id == messageId }) else { return }
+        guard preparingTasks[messageId] == nil else { return }
+        preparingResumes[messageId]?.cancel()
+        preparingResumes[messageId] = nil
         let threadId = preparing[index].message.threadId
         preparing[index].state = .sending
+        preparingProblems[messageId] = nil
         let api = api
         let images = images
-        let upload = Task { try await api.compose(text: work.text, attachments: work.attachments, requestId: work.requestId, images: images) }
+        let upload = Task {
+            try await api.compose(text: work.text, attachments: work.attachments, requestId: work.requestId, threadId: threadId, images: images) { id, stage in
+                Task { @MainActor [weak self] in self?.showStage(stage, for: id, messageId: messageId) }
+            }
+        }
         preparingTasks[messageId] = upload
-        let watchdog = Task {
-            try? await Task.sleep(for: Self.uploadLimit)
-            upload.cancel()
-        }
-        defer {
-            watchdog.cancel()
-            preparingTasks[messageId] = nil
-        }
+        defer { preparingTasks[messageId] = nil }
         let outcome: Result<String, Error>
         do {
             outcome = .success(try await upload.value)
@@ -597,48 +635,138 @@ public final class ChatStore {
             outcome = .failure(error)
         }
         if preparingWithdrawn.remove(messageId) != nil {
-            dropPreparing(messageId)
+            dropPreparing(messageId, releasing: !firstTry)
             throw CancellationError()
         }
         switch outcome {
         case let .success(composed):
             let sentImages = work.attachments.compactMap { attachment -> Data? in
-                if case let .image(data, _) = attachment.content { data } else { nil }
+                if case let .image(data, _, _) = attachment.content { data } else { nil }
             }
             let refs = MessageAttachments.shown(composed).attachments.filter { $0.kind == .image }.map(\.ref)
             if refs.count == sentImages.count {
                 for (ref, data) in zip(refs, sentImages) { attachmentImages[ref] = data }
             }
+            let uploaded = work.attachments.filter { $0.place == nil }
+            let finalRefs = MessageAttachments.shown(composed).attachments.map(\.ref)
+            if finalRefs.count == uploaded.count {
+                for (attachment, ref) in zip(uploaded, finalRefs) {
+                    let local = MessageAttachments.localRefPrefix + attachment.id
+                    sentFileRefs[local] = ref
+                    if let stage = fileStages[local] { fileStages[ref] = stage }
+                }
+            }
             preparingWork[messageId] = nil
+            preparingFailures[messageId] = nil
             if let shown = preparing.firstIndex(where: { $0.id == messageId }) {
                 let early = preparing[shown].message
                 preparing[shown].message = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: early.expectedRevision, text: composed, createdAt: early.createdAt, spoken: work.spoken)
                 preparing[shown].state = .waiting
             }
             await send(composed, in: threadId, spoken: work.spoken, messageId: messageId)
+            savePreparing()
+            release(work)
         case let .failure(error):
-            if let problem = error as? ChatAttachmentProblem, problem != .uploadFailed {
-                dropPreparing(messageId)
-                throw problem
-            }
+            let problem = error as? ChatAttachmentProblem
             if let failed = preparing.firstIndex(where: { $0.id == messageId }) {
                 preparing[failed].state = .failed
                 preparing[failed].attempts += 1
             }
+            if let problem, !problem.retriesByItself {
+                if firstTry {
+                    dropPreparing(messageId, releasing: false)
+                } else {
+                    preparingProblems[messageId] = problem
+                }
+                throw problem
+            }
+            scheduleResume(messageId)
         }
     }
 
-    private func dropPreparing(_ messageId: String) {
+    public func fileStatus(_ ref: String) -> ChatFileStatus? {
+        let stage = fileStages[ref]
+        guard ref.hasPrefix(MessageAttachments.localRefPrefix) else { return stage.map { ChatFileStatus(stage: $0, paused: false) } }
+        guard let item = preparing.first(where: { $0.message.text.contains("ref=\"\(ref)\"") }) else { return stage.map { ChatFileStatus(stage: $0, paused: false) } }
+        let paused = item.state == .failed && preparingWork[item.id] != nil && preparingProblems[item.id] == nil
+        return ChatFileStatus(stage: stage, paused: paused)
+    }
+
+    private func showStage(_ stage: ChatFileStage, for attachmentId: String, messageId: String) {
+        let local = MessageAttachments.localRefPrefix + attachmentId
+        fileStages[local] = stage
+        if let sent = sentFileRefs[local] { fileStages[sent] = stage }
+    }
+
+    private func scheduleResume(_ messageId: String) {
+        let failures = (preparingFailures[messageId] ?? 0) + 1
+        preparingFailures[messageId] = failures
+        preparingResumes[messageId]?.cancel()
+        preparingResumes[messageId] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.retryDelay(failures: failures)))
+            guard !Task.isCancelled, let self else { return }
+            preparingResumes[messageId] = nil
+            try? await prepare(messageId)
+        }
+    }
+
+    private func resumePreparing() {
+        guard !frozen else { return }
+        for item in preparing where item.state == .failed && preparingWork[item.id] != nil && preparingProblems[item.id] == nil {
+            Task { [weak self] in try? await self?.prepare(item.id) }
+        }
+    }
+
+    private struct SavedPreparing: Codable {
+        let item: OutboxItem
+        let work: PreparedSend
+    }
+
+    static let preparingStoreName = "preparing-sends.json"
+
+    private func savePreparing() {
+        let saved = preparing.compactMap { item in preparingWork[item.id].map { SavedPreparing(item: item, work: $0) } }
+        try? localStore.write(Self.preparingStoreName, saved.isEmpty ? nil : try? JSONEncoder().encode(saved))
+    }
+
+    private func restorePreparing() {
+        guard let data = localStore.read(Self.preparingStoreName),
+              let saved = try? JSONDecoder().decode([SavedPreparing].self, from: data)
+        else { return }
+        for entry in saved where preparingWork[entry.item.id] == nil {
+            var item = entry.item
+            item.state = .failed
+            preparingWork[item.id] = entry.work
+            preparing.append(item)
+        }
+    }
+
+    private func pruneShelf() {
+        let kept = Set(preparingWork.values.flatMap { $0.attachments.map(\.id) })
+        files?.prune(keeping: kept)
+    }
+
+    private func release(_ work: PreparedSend) {
+        for attachment in work.attachments where attachment.file != nil || attachment.keptOriginal {
+            files?.release(attachment.id)
+        }
+    }
+
+    private func dropPreparing(_ messageId: String, releasing: Bool = true) {
+        if releasing, let work = preparingWork[messageId] { release(work) }
         preparingWork[messageId] = nil
+        preparingResumes[messageId]?.cancel()
+        preparingResumes[messageId] = nil
+        preparingFailures[messageId] = nil
+        preparingProblems[messageId] = nil
         preparing.removeAll { $0.id == messageId }
+        savePreparing()
     }
 
     private func settlePreparing(_ listed: Set<String>) {
         guard preparing.contains(where: { listed.contains($0.id) && preparingWork[$0.id] == nil }) else { return }
         preparing.removeAll { listed.contains($0.id) && preparingWork[$0.id] == nil }
     }
-
-    static let uploadLimit: Duration = .seconds(90)
 
     public func attachmentImage(_ ref: String) async -> Data? {
         if let known = attachmentImages[ref] { return known }
@@ -661,7 +789,10 @@ public final class ChatStore {
 
     public func discard(_ messageId: String) async {
         if preparingWork[messageId] != nil {
-            preparingTasks[messageId]?.cancel()
+            if let running = preparingTasks[messageId] {
+                preparingWithdrawn.insert(messageId)
+                running.cancel()
+            }
             dropPreparing(messageId)
             return
         }
@@ -735,6 +866,7 @@ public final class ChatStore {
         switch event {
         case .connected:
             connection = .online
+            resumePreparing()
             onDeviceActions()
             if let wantedThreadId { await refreshHeld(wantedThreadId) }
             await flush()
@@ -869,7 +1001,7 @@ enum StreamingLog {
     }
 }
 
-struct PreparedSend {
+struct PreparedSend: Codable {
     let text: String
     let attachments: [ChatAttachment]
     let requestId: String

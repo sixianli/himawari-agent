@@ -4,9 +4,9 @@ import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   harness,
+  manageDevices,
   pairAndConfirm,
   removeDeviceHarnessDirectories,
-  web,
 } from "../fixtures/device-api-harness.ts";
 import {
   atOffset,
@@ -144,7 +144,7 @@ describe("device background uploads", () => {
 
     const revoking = await beginUpload(h, client, body);
     expect(revoking.status).toBe(201);
-    const revoked = await web(h, "revoke", {
+    const revoked = await manageDevices(h, client, "revoke", {
       deviceId: client.deviceId,
       expectedRevision: client.revision,
     });

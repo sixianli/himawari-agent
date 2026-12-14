@@ -26,6 +26,7 @@ import {
 } from "@himawari-agent/application";
 import {
   actionIntentFingerprintMatches,
+  governedGrantAuthorityCovers,
   legacyActionIntentFingerprint,
 } from "@himawari-agent/application/action-intent-snapshot";
 import {
@@ -1492,6 +1493,50 @@ it("bounds an unresponsive review and aborts it before falling back to confirmat
     vi.useRealTimers();
   }
 });
+
+it.each([
+  ["sensitive", true],
+  ["public", true],
+  ["restricted", false],
+] as const)(
+  "[ADR 0331] a private grant covers an old %s action label only when it folds to private",
+  (classification, covered) => {
+    const action = intent({ id: `grant-folded-${classification}`, classification });
+    const grant: GovernedGrantRecord = {
+      id: "grant-folded",
+      revision: 1,
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      kind: "one_time",
+      scope: {
+        capabilityRef: action.capabilityRef,
+        capabilityVersion: action.capabilityVersion,
+        operations: [action.operation],
+        exactResourceRef: action.resourceRef,
+        resourceIdentities: action.resourceRefs,
+        resourcePrefixes: [],
+        maxDataClassification: "private",
+        disclosure: action.disclosure,
+        sideEffects: [action.sideEffect],
+        recipients: action.recipients,
+        credentialOrAccessChange: false,
+        maxCostMicrosPerUse: action.estimatedCostMicros,
+        maxFrequency: action.frequency,
+      },
+      intentFingerprint: null,
+      sourceApprovalRequestId: "approval-grant-folded",
+      validFrom: T0,
+      expiresAt: T2,
+      maxUses: 1,
+      uses: 0,
+      maxTotalCostMicros: action.estimatedCostMicros,
+      spentCostMicros: 0,
+      revokedAt: null,
+      revocationReasonCode: null,
+    };
+    expect(governedGrantAuthorityCovers(grant, action, T0)).toBe(covered);
+  },
+);
 
 it("reuses a host-persisted review grant through the existing quota reservation boundary", async () => {
   const f = await continuityFixture([]);

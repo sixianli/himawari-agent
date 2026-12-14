@@ -313,6 +313,7 @@ struct MainChat: View {
                 herOpen = true
             })
             .environment(\.chatAttachLimits, model.configuration?.attachments)
+            .environment(\.chatStartsWithAttachments, E2EAttachment.launched)
             #if os(iOS)
             .environment(\.chatVoice, dictation)
             #endif

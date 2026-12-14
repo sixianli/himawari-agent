@@ -4,16 +4,34 @@ import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "n
 import path from "node:path";
 import { type DockerCommand, dockerCli } from "../execution-backend/docker-command.ts";
 import type { UserComputerConfig } from "./config.ts";
-import { type ComputerDisk, prepareComputerDisk, removeComputerDisk } from "./disk.ts";
-import { type ComputerEgress, normalizeAllowedDomains, openComputerEgress } from "./egress.ts";
+import {
+  type ComputerDisk,
+  computerDiskPaths,
+  prepareComputerDisk,
+  removeComputerDisk,
+} from "./disk.ts";
+import {
+  ANY_PUBLIC_SITE,
+  type ComputerEgress,
+  normalizeAllowedDomains,
+  openComputerEgress,
+} from "./egress.ts";
 import type { ComputerFirewall } from "./firewall.ts";
 import { computerMemoryBytes, decideAdmission, hostAvailableMemoryBytes } from "./memory.ts";
 import {
+  BROWSER_DATA_DIRECTORY,
+  BROWSER_PROFILE_DIRECTORY,
+  BROWSER_PROGRAM,
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
+  USER_COMPUTER_KINDS,
   UserComputerError,
   type UserComputerExecInput,
   type UserComputerExecResult,
+  type UserComputerKind,
+  type UserComputerLiveInput,
+  type UserComputerLiveStream,
+  type UserComputerLiveViews,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputerStatus,
@@ -42,9 +60,24 @@ const RESERVED_VARIABLES = new Set([
 const CAPABILITIES = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SETGID", "KILL"];
 const KILL_AFTER_SECONDS = 2;
 const CLIENT_GRACE_MS = 10_000;
+const BROWSER_STOP_SECONDS = 30;
+const LIVE_LINE_LIMIT = 64 * 1024;
+const LIVE_PROFILES = new Set(["owner", "public"]);
 
 export function computerOwnerKey(ownerId: string): string {
   return createHash("sha256").update(`himawari-computer:${ownerId}`).digest("hex").slice(0, 24);
+}
+
+export function computerKey(ownerId: string, kind: UserComputerKind = "main"): string {
+  const ownerKey = computerOwnerKey(ownerId);
+  return kind === "main" ? ownerKey : `${ownerKey}-${kind}`;
+}
+
+async function present(file: string) {
+  return lstat(file).then(
+    () => true,
+    () => false,
+  );
 }
 
 export function computerNames(ownerKey: string) {
@@ -60,6 +93,7 @@ interface Entry {
   egress: ComputerEgress | null;
   egressHost: string | null;
   lock: Promise<unknown>;
+  browserDataMoved: boolean;
 }
 
 interface ComputerState {
@@ -95,7 +129,38 @@ export interface UserComputerManagerOptions {
   readonly firewall?: ComputerFirewall;
 }
 
-export class UserComputerManager implements UserComputers, UserComputerWorkspaces {
+function liveRequest(input: UserComputerLiveInput) {
+  if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
+  if (!LIVE_PROFILES.has(input.profile))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "profile");
+  if (input.session !== undefined && typeof input.session !== "string")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "session");
+  for (const name of ["maxWidth", "maxHeight", "quality"] as const)
+    if (!Number.isSafeInteger(input[name]))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
+  return {
+    profile: input.profile,
+    ...(input.session === undefined ? {} : { session: input.session }),
+    maxWidth: input.maxWidth,
+    maxHeight: input.maxHeight,
+    quality: input.quality,
+  };
+}
+
+function controlMode(line: string): "takeover" | "view" | null {
+  try {
+    const message = JSON.parse(line) as { type?: unknown; mode?: unknown };
+    if (message.type !== "control") return null;
+    return message.mode === "takeover" || message.mode === "view" ? message.mode : null;
+  } catch {
+    return null;
+  }
+}
+
+export class UserComputerManager
+  implements UserComputers, UserComputerWorkspaces, UserComputerLiveViews
+{
   private readonly config: UserComputerConfig;
   private readonly docker: DockerCommand;
   private readonly now: () => number;
@@ -163,14 +228,20 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
         : await resolveUnder(this.config.hostPaths.runtimeRoots, input.runtime);
     if (input.runtime !== undefined && !runtime)
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "runtime");
-    const ownerKey = computerOwnerKey(input.ownerId);
+    const kind = input.computer ?? "main";
+    const ownerKey = computerKey(input.ownerId, kind);
     const entry = this.entry(ownerKey);
     entry.activeCalls++;
     entry.lastActivityMs = this.now();
     try {
-      const running = await this.withLock(entry, () =>
-        this.ensureRunning(ownerKey, entry, request.deadlineMs, runtime),
-      );
+      const running = await this.withLock(entry, async () => {
+        if (kind === "browser" && !entry.browserDataMoved) {
+          const disk = await this.prepareDisk(ownerKey);
+          await this.moveBrowserData(input.ownerId, disk.home);
+          entry.browserDataMoved = true;
+        }
+        return this.ensureRunning(ownerKey, entry, request.deadlineMs, runtime);
+      });
       if (!entry.egress) throw new UserComputerError("COMPUTER_UNAVAILABLE", "出口代理没有准备好");
       if (input.signal?.aborted) throw new UserComputerError("COMPUTER_CANCELLED");
       const release = entry.egress.allowlist.open(request.targets);
@@ -185,6 +256,101 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
       await this.writeState(ownerKey, { lastActivityAt: new Date(entry.lastActivityMs) }).catch(
         () => undefined,
       );
+    }
+  }
+
+  async live(input: UserComputerLiveInput, stream: UserComputerLiveStream): Promise<void> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    const first = liveRequest(input);
+    const ownerKey = computerKey(input.ownerId, "browser");
+    const names = computerNames(ownerKey);
+    const entry = this.entry(ownerKey);
+    entry.activeCalls++;
+    entry.lastActivityMs = this.now();
+    const opened: { release: (() => void) | null } = { release: null };
+    try {
+      const running = await this.withLock(entry, async () => {
+        const container = await this.inspect(names.container);
+        if (!container?.State.Running) return null;
+        return this.ensureRunning(ownerKey, entry, this.now() + this.config.commandTimeoutMs, null);
+      });
+      const egress = entry.egress;
+      if (!running || !egress) {
+        if (!stream.destroyed)
+          stream.end(`${JSON.stringify({ type: "end", reason: "BROWSER_NO_PAGE" })}\n`);
+        return;
+      }
+      const execId = randomUUID();
+      const environment: Record<string, string> = {
+        [EXEC_ID_VARIABLE]: execId,
+        HOME: COMPUTER_HOME,
+        HTTP_PROXY: egress.proxyUrl,
+        HTTPS_PROXY: egress.proxyUrl,
+      };
+      await new Promise<void>((resolve) => {
+        const child = spawn(
+          this.config.docker.executable,
+          [
+            ...(this.config.docker.host ? ["--host", this.config.docker.host] : []),
+            "exec",
+            "--interactive",
+            ...Object.keys(environment)
+              .sort()
+              .flatMap((name) => ["--env", name]),
+            running.containerId,
+            BROWSER_PROGRAM,
+            "live",
+          ],
+          {
+            env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", ...environment },
+            stdio: ["pipe", "pipe", "ignore"],
+          },
+        );
+        let buffer = "";
+        let stopping: NodeJS.Timeout | null = null;
+        const hangUp = () => {
+          if (stopping) return;
+          child.stdin.end();
+          stopping = setTimeout(() => {
+            void this.stopExec(running.containerId, execId).finally(() => child.kill("SIGKILL"));
+          }, CLIENT_GRACE_MS);
+        };
+        child.stdin.on("error", () => undefined);
+        child.stdin.write(`${JSON.stringify(first)}\n`);
+        child.stdout.on("data", (chunk: Buffer) => {
+          if (!stream.destroyed) stream.write(chunk.toString("utf8"));
+        });
+        stream.on("data", (chunk) => {
+          buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+          for (;;) {
+            const end = buffer.indexOf("\n");
+            if (end < 0) break;
+            const line = buffer.slice(0, end);
+            buffer = buffer.slice(end + 1);
+            const mode = controlMode(line);
+            if (mode === "takeover" && !opened.release)
+              opened.release = egress.allowlist.open([ANY_PUBLIC_SITE]);
+            if (mode === "view") {
+              opened.release?.();
+              opened.release = null;
+            }
+            entry.lastActivityMs = this.now();
+            child.stdin.write(`${line}\n`);
+          }
+          if (buffer.length > LIVE_LINE_LIMIT) hangUp();
+        });
+        stream.on("close", hangUp);
+        child.on("error", () => resolve());
+        child.on("close", () => {
+          if (stopping) clearTimeout(stopping);
+          if (!stream.destroyed) stream.end();
+          resolve();
+        });
+      });
+    } finally {
+      opened.release?.();
+      entry.activeCalls--;
+      entry.lastActivityMs = this.now();
     }
   }
 
@@ -262,7 +428,10 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
   }
 
   async deleteComputer(ownerId: string): Promise<void> {
-    const ownerKey = computerOwnerKey(ownerId);
+    for (const kind of USER_COMPUTER_KINDS) await this.deleteOne(computerKey(ownerId, kind));
+  }
+
+  private async deleteOne(ownerKey: string): Promise<void> {
     const entry = this.entry(ownerKey);
     await this.withLock(entry, async () => {
       if (entry.activeCalls > 0)
@@ -324,6 +493,17 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "maxOutputBytes");
     if (input.cwd !== undefined && (!input.cwd.startsWith("/") || input.cwd.includes("\0")))
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "cwd");
+    if (input.computer !== undefined && !USER_COMPUTER_KINDS.includes(input.computer))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "computer");
+    if (
+      input.computer === "browser" &&
+      (input.argv.length !== 1 ||
+        input.argv[0] !== BROWSER_PROGRAM ||
+        input.cwd !== undefined ||
+        input.env !== undefined ||
+        input.runtime !== undefined)
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "browser");
     for (const [name, value] of Object.entries(input.env ?? {}))
       if (
         !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
@@ -356,6 +536,7 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
         egress: null,
         egressHost: null,
         lock: Promise.resolve(),
+        browserDataMoved: false,
       };
       this.entries.set(ownerKey, entry);
     }
@@ -374,6 +555,63 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
     } finally {
       release();
     }
+  }
+
+  private async moveBrowserData(ownerId: string, browserHome: string): Promise<void> {
+    const mainKey = computerOwnerKey(ownerId);
+    const mainDisk = computerDiskPaths(this.config.stateDirectory, mainKey);
+    if (!(await present(this.config.disk.mode === "loop" ? mainDisk.image : mainDisk.home))) return;
+    const main = this.entry(mainKey);
+    await this.withLock(main, async () => {
+      const source = path.join((await this.prepareDisk(mainKey)).home, BROWSER_DATA_DIRECTORY);
+      if (!(await present(source))) return;
+      await this.stopMainBrowser(mainKey, main);
+      const target = path.join(browserHome, BROWSER_DATA_DIRECTORY);
+      const sourceProfile = path.join(source, BROWSER_PROFILE_DIRECTORY);
+      const targetProfile = path.join(target, BROWSER_PROFILE_DIRECTORY);
+      if ((await present(sourceProfile)) && !(await present(targetProfile))) {
+        await mkdir(target, { recursive: true, mode: 0o700 });
+        const partial = path.join(target, `.${BROWSER_PROFILE_DIRECTORY}.move-partial`);
+        await rm(partial, { recursive: true, force: true });
+        await this.host("cp", ["-a", "--", sourceProfile, partial]).catch(
+          async (cause: unknown) => {
+            await rm(partial, { recursive: true, force: true }).catch(() => undefined);
+            throw new UserComputerError(
+              "COMPUTER_START_FAILED",
+              `把浏览器登录状态搬进浏览器电脑失败：${cause instanceof Error ? cause.message : String(cause)}`,
+            );
+          },
+        );
+        await rename(partial, targetProfile);
+      }
+      await rm(source, { recursive: true, force: true });
+    });
+  }
+
+  private async stopMainBrowser(mainKey: string, main: Entry): Promise<void> {
+    const names = computerNames(mainKey);
+    const container = await this.inspect(names.container);
+    if (!container?.State.Running) return;
+    const stopped = await this.command(
+      [
+        "exec",
+        names.container,
+        "timeout",
+        "-k",
+        String(KILL_AFTER_SECONDS),
+        String(BROWSER_STOP_SECONDS),
+        BROWSER_PROGRAM,
+        "stop",
+      ],
+      (BROWSER_STOP_SECONDS + KILL_AFTER_SECONDS) * 1000 + CLIENT_GRACE_MS,
+    );
+    if (stopped.exitCode === 0) return;
+    if (main.activeCalls > 0)
+      throw new UserComputerError(
+        "COMPUTER_UNAVAILABLE",
+        "跑命令的电脑正在用，浏览器登录状态还没搬到浏览器电脑，稍后再试",
+      );
+    await this.stopComputer(mainKey, main);
   }
 
   private prepareDisk(ownerKey: string): Promise<ComputerDisk> {

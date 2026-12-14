@@ -1,3 +1,4 @@
+import type { MemoryWorkRequest } from "./production-memory-background.js";
 import { createHash } from "node:crypto";
 import {
   type ClockPort,
@@ -18,7 +19,6 @@ import {
   type PayloadStorePort,
   type ProductMemoryRecord,
   type ProductMemoryStatePort,
-  type RuntimeRequest,
 } from "@himawari-agent/application";
 import { localDay, localDayStart } from "@himawari-agent/memory-engine";
 import {
@@ -49,7 +49,6 @@ import {
 type MemoryId = ProductMemoryRecord["id"];
 
 export const DREAM_KIND = "dream" as const;
-const ATTEMPT_INTERVAL_MS = 10 * 60_000;
 const SOURCE_LISTING_LIMIT = 2000;
 const AGENT_MESSAGE_CHARACTERS = 1500;
 const MEMORY_NUMBER_BATCH = 10_000;
@@ -301,7 +300,7 @@ export interface ProductionMemoryDreamOptions {
   readonly writer: Pick<ProductionMemoryWriter, "save" | "update" | "forget">;
   readonly memory: Pick<DurableMemoryService, "revise">;
   readonly search: (
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     query: string,
     limit: number,
   ) => Promise<readonly { readonly productMemoryId: MemoryId }[]>;
@@ -311,11 +310,11 @@ export interface ProductionMemoryDreamOptions {
   readonly clock: ClockPort;
   readonly timeZone?: string;
   readonly assertActive: () => Promise<void>;
+  readonly claimant: () => string;
   readonly externalTag: () => Promise<(kind: EgressPlaceholderKind, value: string) => string>;
   readonly generate: (
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     prompt: string,
-    onAdmitted: () => void,
     call: MemoryCaptureCall,
   ) => Promise<string>;
   readonly onResult?: (result: DreamResult) => void;
@@ -328,7 +327,7 @@ interface SourceText {
 }
 
 interface DreamPlan {
-  readonly request: RuntimeRequest;
+  readonly request: MemoryWorkRequest;
   readonly from: MemoryChangeBatchPosition;
   readonly through: MemoryChangeBatchPosition;
   readonly owners: readonly SourceText[];
@@ -360,52 +359,21 @@ function digest(...parts: readonly string[]): string {
 
 export class ProductionMemoryDream {
   readonly #options: ProductionMemoryDreamOptions;
-  readonly #pending = new Map<string, Promise<void>>();
-  #attemptedAt = Number.NEGATIVE_INFINITY;
   #stopping = false;
 
   constructor(options: ProductionMemoryDreamOptions) {
     this.#options = options;
   }
 
-  start(request: RuntimeRequest): Promise<void> {
-    const now = Date.parse(this.#options.clock.now());
-    if (
-      this.#stopping ||
-      !this.#options.settings().enabled ||
-      !request.threadId ||
-      request.continuationRef ||
-      request.knownToolResult ||
-      this.#pending.size > 0 ||
-      now - this.#attemptedAt < ATTEMPT_INTERVAL_MS
-    )
-      return Promise.resolve();
-    this.#attemptedAt = now;
-    let onAdmitted = () => {};
-    const admitted = new Promise<void>((resolve) => {
-      onAdmitted = resolve;
-    });
-    const work = this.runDue(request, onAdmitted)
-      .then(() => undefined)
-      .catch(this.#options.onFailure)
-      .finally(() => {
-        onAdmitted();
-        this.#pending.delete(request.runId);
-      });
-    this.#pending.set(request.runId, work);
-    return admitted;
-  }
-
-  async stop(): Promise<void> {
+  stop(): void {
     this.#stopping = true;
-    await Promise.allSettled([...this.#pending.values()]);
   }
 
   #timeZone(): string {
     return this.#options.timeZone ?? "UTC";
   }
 
-  async #readText(request: RuntimeRequest, ref: string): Promise<string | undefined> {
+  async #readText(request: MemoryWorkRequest, ref: string): Promise<string | undefined> {
     const payload = await this.#options.payloads.get(ref);
     if (!payload || payload.contentType !== "text/plain") return undefined;
     return new TextDecoder("utf-8", { fatal: true }).decode(
@@ -427,10 +395,7 @@ export class ProductionMemoryDream {
     return { at: localDayStart(yesterday, this.#timeZone()) ?? now, messageId: "" };
   }
 
-  async runDue(
-    request: RuntimeRequest,
-    onAdmitted: () => void = () => {},
-  ): Promise<DreamResult | undefined> {
+  async runDue(request: MemoryWorkRequest): Promise<DreamResult | undefined> {
     const settings = this.#options.settings();
     if (!settings.enabled || this.#stopping) return undefined;
     const { ownerId, agentId } = request;
@@ -438,7 +403,7 @@ export class ProductionMemoryDream {
     if ((await this.#options.book.readSettings({ ownerId, agentId })).capturePaused)
       return undefined;
     const resumable = await this.#options.store.resumable(scope);
-    if (resumable) return this.#resume(request, resumable, settings, onAdmitted);
+    if (resumable) return this.#resume(request, resumable, settings);
     const from = (await this.#options.store.position(scope)) ?? this.#initialPosition();
     const listed = await this.#options.store.sourceMessagesAfter({
       ownerId,
@@ -468,22 +433,22 @@ export class ProductionMemoryDream {
       kind: DREAM_KIND,
       id: this.#batchId(request, from),
       startedAt: now,
+      claimedBy: this.#options.claimant(),
       ...(request.threadId ? { sourceThreadId: request.threadId } : {}),
       sourceRunId: request.runId,
     });
     if (batch.status === "completed" || batch.status === "gave_up") return undefined;
-    return this.#attempt(request, batch, from, visible, firstPlan, settings, onAdmitted);
+    return this.#attempt(request, batch, from, visible, firstPlan, settings);
   }
 
-  #batchId(request: RuntimeRequest, from: MemoryChangeBatchPosition): string {
+  #batchId(request: MemoryWorkRequest, from: MemoryChangeBatchPosition): string {
     return `dream:${digest(request.ownerId, request.agentId, from.at, from.messageId)}`;
   }
 
   async #resume(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     resumable: MemoryChangeBatchResumable,
     settings: DreamSettings,
-    onAdmitted: () => void,
   ): Promise<DreamResult | undefined> {
     const { ownerId, agentId } = request;
     const through = resumable.batch.sourceThrough as MemoryChangeBatchPosition;
@@ -503,29 +468,21 @@ export class ProductionMemoryDream {
       kind: DREAM_KIND,
       id: resumable.batch.id,
       startedAt: this.#options.clock.now(),
+      claimedBy: this.#options.claimant(),
       ...(request.threadId ? { sourceThreadId: request.threadId } : {}),
       sourceRunId: request.runId,
     });
     if (batch.status === "completed" || batch.status === "gave_up") return undefined;
-    return this.#attempt(
-      request,
-      batch,
-      resumable.from ?? BEGINNING,
-      visible,
-      undefined,
-      settings,
-      onAdmitted,
-    );
+    return this.#attempt(request, batch, resumable.from ?? BEGINNING, visible, undefined, settings);
   }
 
   async #attempt(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     batch: MemoryChangeBatch,
     from: MemoryChangeBatchPosition,
     visible: readonly MemoryBatchSourceMessage[],
     firstPlan: DreamPlan | undefined,
     settings: DreamSettings,
-    onAdmitted: () => void,
   ): Promise<DreamResult | undefined> {
     const planned = batch.sourceThrough;
     const messages =
@@ -544,13 +501,13 @@ export class ProductionMemoryDream {
       return undefined;
     }
     try {
-      const result = await this.#dream(plan, batch, settings, onAdmitted);
+      const result = await this.#dream(plan, batch, settings);
       await this.#close(request, batch, "completed", plan.through, outer, null);
       this.#options.onResult?.(result);
       return result;
     } catch (error) {
       const code = captureErrorCode(error);
-      const charged = !(error instanceof MemoryModelNotChargedError);
+      const charged = !(error instanceof MemoryModelNotChargedError) && !this.#stopping;
       const settled =
         charged && batch.chargedAttempts + 1 >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS
           ? this.#exhausted(request, batch, plan, messages, outer, code)
@@ -561,7 +518,7 @@ export class ProductionMemoryDream {
   }
 
   async #exhausted(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     batch: MemoryChangeBatch,
     plan: DreamPlan,
     messages: readonly MemoryBatchSourceMessage[],
@@ -590,7 +547,7 @@ export class ProductionMemoryDream {
   }
 
   async #close(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     batch: MemoryChangeBatch,
     status: "completed" | "gave_up",
     through: MemoryChangeBatchPosition,
@@ -630,7 +587,7 @@ export class ProductionMemoryDream {
   }
 
   async #describe(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     memories: readonly ProductMemoryRecord[],
     checked: ReadonlySet<MemoryId>,
   ): Promise<{
@@ -672,7 +629,7 @@ export class ProductionMemoryDream {
   }
 
   async #related(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     owners: readonly SourceText[],
     eligible: ReadonlyMap<MemoryId, ProductMemoryRecord>,
   ): Promise<readonly ProductMemoryRecord[]> {
@@ -691,7 +648,7 @@ export class ProductionMemoryDream {
   }
 
   async #plan(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     from: MemoryChangeBatchPosition,
     listed: readonly MemoryBatchSourceMessage[],
     settings: DreamSettings,
@@ -772,7 +729,6 @@ export class ProductionMemoryDream {
     plan: DreamPlan,
     batch: MemoryChangeBatch,
     settings: DreamSettings,
-    onAdmitted: () => void,
   ): Promise<{ readonly text: string; readonly fresh: boolean }> {
     const { request } = plan;
     if (batch.outputRef) {
@@ -781,7 +737,8 @@ export class ProductionMemoryDream {
     }
     if (this.#stopping) throw new Error("MEMORY_DREAM_STOPPING");
     await this.#options.assertActive();
-    const text = await this.#options.generate(request, plan.prompt, onAdmitted, {
+    const text = await this.#options.generate(request, plan.prompt, {
+      batchId: batch.id,
       invocationId: `${batch.id}:${batch.attempts}`,
       retryToolCall: false,
       maxOutputTokens: settings.maximumOutputTokens,
@@ -811,9 +768,8 @@ export class ProductionMemoryDream {
     plan: DreamPlan,
     batch: MemoryChangeBatch,
     settings: DreamSettings,
-    onAdmitted: () => void,
   ): Promise<DreamResult> {
-    const output = await this.#output(plan, batch, settings, onAdmitted);
+    const output = await this.#output(plan, batch, settings);
     const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
       trusted: TRUSTED_PROMPT_TEXTS,
       jsonEmbedded: true,
@@ -847,7 +803,7 @@ export class ProductionMemoryDream {
   }
 
   async #check(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     number: number,
     supported: boolean,
   ): Promise<"confirmed" | "doubted" | undefined> {
@@ -868,7 +824,7 @@ export class ProductionMemoryDream {
     return supported ? "confirmed" : "doubted";
   }
 
-  async #byNumber(request: RuntimeRequest, number: number) {
+  async #byNumber(request: MemoryWorkRequest, number: number) {
     const memoryId = await this.#options.state.byNumber({
       ownerId: request.ownerId,
       agentId: request.agentId,
@@ -969,8 +925,8 @@ export interface MemoryBatchUndoResult {
 export async function undoMemoryChangeBatch(
   options: MemoryBatchUndoOptions,
   scope: {
-    readonly ownerId: RuntimeRequest["ownerId"];
-    readonly agentId: RuntimeRequest["agentId"];
+    readonly ownerId: MemoryWorkRequest["ownerId"];
+    readonly agentId: MemoryWorkRequest["agentId"];
   },
   batchId: string,
 ): Promise<MemoryBatchUndoResult> {

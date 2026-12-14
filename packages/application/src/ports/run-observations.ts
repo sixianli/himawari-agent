@@ -54,6 +54,7 @@ export interface ToolResultOutcome {
   readonly productOutcome: string;
   readonly errorCode: string;
   readonly execution: { readonly startedAt: string; readonly endedAt: string } | null;
+  readonly displayImageRef: string | null;
 }
 
 export function toolResultOutcome(toolResult: unknown): ToolResultOutcome {
@@ -91,5 +92,6 @@ export function toolResultOutcome(toolResult: unknown): ToolResultOutcome {
     productOutcome,
     errorCode,
     execution: timed ? { startedAt, endedAt } : null,
+    displayImageRef: word(details["displayImageRef"]) || null,
   };
 }

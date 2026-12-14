@@ -9,6 +9,18 @@ enum Hashing {
     static func sha256(_ data: Data) -> Data {
         Data(SHA256.hash(data: data))
     }
+
+    static func sha256Hex(_ source: some ChatFileBytes, pieceBytes: Int) throws -> String {
+        var hasher = SHA256()
+        var offset = 0
+        while offset < source.count {
+            let piece = try source.read(offset: offset, length: min(pieceBytes, source.count - offset))
+            guard !piece.isEmpty else { throw ChatFileError.sourceChanged }
+            hasher.update(data: piece)
+            offset += piece.count
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 enum RandomToken {

@@ -26,6 +26,7 @@ import {
   type McpSyncPushResult,
   type McpSyncScope,
 } from "@himawari-agent/application/mcp-memory-sync";
+import { classificationRank } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.ts";
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
@@ -62,7 +63,6 @@ const ENTRY_KEY = `owner_id = ? AND agent_id = ? AND connection_id = ? AND proje
 const DIGEST = /^[0-9a-f]{64}$/u;
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 const PROPOSAL_NORMALIZATION = "mcp-text:v1";
-const RANK: Readonly<Record<string, number>> = { public: 0, private: 1, sensitive: 2 };
 
 const STATE_ACTIVE = "active";
 const STATE_DELETED = "deleted";
@@ -189,7 +189,7 @@ export class SqliteMcpMemorySyncOperations {
       .get(input.ownerId, input.agentId, input.projectName) as string | undefined;
     if (known === undefined) return { found: false, notes: [] };
     const allowed = MCP_SYNC_CLASSIFICATIONS.filter(
-      (value) => (RANK[value] ?? 9) <= (RANK[input.maxClassification] ?? -1),
+      (value) => classificationRank(value) <= classificationRank(input.maxClassification),
     );
     if (allowed.length === 0) return { found: true, notes: [] };
     const rows = this.database

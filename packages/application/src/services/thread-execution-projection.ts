@@ -28,7 +28,7 @@ import type {
 } from "../ports/observability.js";
 import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import { toolResultOutcome } from "../ports/run-observations.js";
-import { runLogTool } from "./run-log-tool.js";
+import { TOOL_DISPLAY_IMAGE_MEDIA_TYPES } from "../ports/run-payload-artifacts.js";
 import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
 import type { ThreadRepositoryPort } from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
@@ -39,6 +39,7 @@ import {
   splitRecallCitations,
   withoutPendingRecallCitation,
 } from "./recall-citations.js";
+import { runLogTool } from "./run-log-tool.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 import {
   nextThreadExecutionResourceChangeAt,
@@ -185,6 +186,8 @@ interface ThreadExecutionResourceReader {
 }
 
 const STATE_RECORD_CACHE_RUNS = 200;
+
+export const TOOL_IMAGE_RECORD_NAME = "runtime.tool_image";
 
 export class ThreadExecutionProjection {
   private readonly stateRecords = new Map<
@@ -582,6 +585,15 @@ export class ThreadExecutionProjection {
                 occurredAt: at,
               });
           }
+          if (ended && judged.displayImageRef)
+            records.push({
+              ...base,
+              id: `${event.id}:image`,
+              itemId: identifier(tool["toolCallId"], event.id),
+              kind: "status",
+              phase: "updated",
+              name: TOOL_IMAGE_RECORD_NAME,
+            });
           records.push({
             ...base,
             itemId: identifier(tool.toolCallId, event.id),
@@ -945,6 +957,75 @@ export class ThreadExecutionProjection {
     return this.readJson(event, ref, (classification) =>
       sameClassification(classification, event.dataClassification),
     );
+  }
+
+  async threadVisible(input: {
+    ownerId: string;
+    agentId: string;
+    threadId: string;
+  }): Promise<boolean> {
+    const thread = await this.dependencies.threads.read(
+      createOwnerId(input.ownerId),
+      createAgentId(input.agentId),
+      createThreadId(input.threadId),
+    );
+    return (
+      thread !== null && thread !== undefined && ["active", "archived"].includes(thread.status)
+    );
+  }
+
+  async readToolImage(input: {
+    ownerId: string;
+    agentId: string;
+    threadId: string;
+    runId: string;
+    sequence: number;
+  }): Promise<{ readonly bytes: Uint8Array; readonly mediaType: string }> {
+    const ownerId = createOwnerId(input.ownerId),
+      agentId = createAgentId(input.agentId),
+      threadId = createThreadId(input.threadId),
+      runId = createRunId(input.runId);
+    const missing = () =>
+      new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_EXECUTION_IMAGE_NOT_FOUND");
+    if (!Number.isSafeInteger(input.sequence) || input.sequence < 1) throw missing();
+    const thread = await this.dependencies.threads.read(ownerId, agentId, threadId);
+    const runs = await this.dependencies.threads.listRuns(ownerId, agentId, threadId);
+    if (
+      !thread ||
+      !["active", "archived"].includes(thread.status) ||
+      !runs.some((run) => run.runId === runId)
+    )
+      throw missing();
+    const [event] = await this.dependencies.trace.readRun(runId, input.sequence - 1, 1);
+    if (
+      !event ||
+      event.sequence !== input.sequence ||
+      event.eventType !== "runtime.tool_result" ||
+      event.ownerId !== ownerId ||
+      event.agentId !== agentId
+    )
+      throw missing();
+    const tool = await this.readPayload(event, event.payloadRef)
+      .then((envelope) =>
+        runLogTool(object(envelope), (ref) => this.readRunPayload(event, ref), {
+          ended: true,
+          arguments: false,
+        }),
+      )
+      .catch(() => {
+        throw missing();
+      });
+    const ref = tool?.outcome?.displayImageRef;
+    if (!ref) throw missing();
+    const payload = await this.dependencies.payloads(ownerId, agentId).get(ref);
+    if (
+      !payload ||
+      !(TOOL_DISPLAY_IMAGE_MEDIA_TYPES as readonly string[]).includes(payload.contentType) ||
+      !isModelVisible(payload.dataClassification)
+    )
+      throw missing();
+    const bytes = await this.dependencies.protector.unprotect({ ownerId, agentId, payload });
+    return Object.freeze({ bytes, mediaType: payload.contentType });
   }
 
   private readRunPayload(event: TraceEvent, ref: unknown): Promise<unknown> {

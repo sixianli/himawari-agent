@@ -68,6 +68,13 @@ struct AnswerLayoutTests {
         #expect(box.spoken == "看 这里 和 npm test")
     }
 
+    @Test func aBareAddressIsReadAsItsSiteAndPathWordsWhileANamedLinkKeepsItsName() throws {
+        let layout = AnswerLayoutEngine.make("[JR 东海官网](https://jr-central.co.jp) 也可以看 https://www.jr-central.co.jp/timetable 。", streaming: false, style: style)
+        let links = try #require(boxes(layout).first).links
+        #expect(links.map(\.url.absoluteString) == ["https://jr-central.co.jp", "https://www.jr-central.co.jp/timetable"])
+        #expect(links.map(\.spoken) == ["JR 东海官网", "jr-central.co.jp timetable"])
+    }
+
     @Test func aLongCodeLineScrollsSidewaysInsteadOfWrapping() throws {
         let line = String(repeating: "abcdefghij", count: 20)
         let layout = AnswerLayoutEngine.make("```\n\(line)\n```", streaming: false, style: style)

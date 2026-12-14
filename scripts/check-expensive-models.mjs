@@ -99,7 +99,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     );
   if (findings.length > 0)
     process.stderr.write(
-      "Claude、OpenAI 等贵模型禁止出现在代码、脚本、评测和配置里（Andy 2026-10-29 决定，ADR 0111、事故 I-19）。改用 test/fixtures/jarvis-test/models.json 等集中配置里的低价模型。\n",
+      "Claude、OpenAI 等贵模型禁止出现在代码、脚本、评测和配置里（Andy 2026-10-29 决定，ADR 0111、事故 I-19）。改用 test/fixtures/answer-eval/models.json 等集中配置里的低价模型。\n",
     );
   process.stdout.write(
     `EXPENSIVE_MODELS ${findings.length === 0 ? "passed" : "failed"} files=${files} findings=${findings.length}\n`,

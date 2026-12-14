@@ -22,9 +22,9 @@ import {
   type PairedClient,
   pairAndConfirm,
   removeDeviceHarnessDirectories,
+  revokeDevice,
   send,
   signedRequest,
-  web,
 } from "../fixtures/device-api-harness.ts";
 import { grantApproval } from "../fixtures/sqlite-capability-invocation-fixture.ts";
 
@@ -404,16 +404,10 @@ describe("[IOS-4] 通知按钮的一次性凭据", () => {
     const device = (await h.repository.pairedDevices().listDevices(scope)).find(
       ({ id }) => id === client.deviceId,
     );
-    const stale = await web(h, "revoke", {
-      deviceId: client.deviceId,
-      expectedRevision: (device?.revision ?? 0) + 1,
-    });
+    const stale = await revokeDevice(h, client, (device?.revision ?? 0) + 1);
     expect(stale.status).toBe(409);
     expect(h.wiped).toEqual([]);
-    const revoked = await web(h, "revoke", {
-      deviceId: client.deviceId,
-      expectedRevision: device?.revision,
-    });
+    const revoked = await revokeDevice(h, client, device?.revision);
     expect(revoked.status).toBe(200);
     expect(h.revoking).toEqual([client.deviceId, client.deviceId]);
     expect(h.wiped).toEqual([client.deviceId]);
@@ -705,10 +699,7 @@ describe("[IOS-4] 通知反馈和在线状态", () => {
       const device = (await h.repository.pairedDevices().listDevices(scope)).find(
         ({ id }) => id === client.deviceId,
       );
-      const revoked = await web(h, "revoke", {
-        deviceId: client.deviceId,
-        expectedRevision: device?.revision,
-      });
+      const revoked = await revokeDevice(h, client, device?.revision);
       expect([failing, revoked.status]).toEqual([failing, 200]);
       expect(h.wiped).toEqual([]);
       expect(

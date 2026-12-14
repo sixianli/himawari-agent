@@ -66,8 +66,8 @@ final class RecentPhotos: NSObject {
                 continuation.resume(returning: data)
             }
         }
-        guard let data, let picked = AttachReader.image(data: data, name: name) else { return nil }
-        return ChatAttachment(id: Self.id(of: asset), name: picked.name, content: picked.content, originalBytes: picked.originalBytes)
+        guard let data else { return nil }
+        return AttachReader.image(data: data, name: name, id: Self.id(of: asset))
     }
 
     func chooseMore() {

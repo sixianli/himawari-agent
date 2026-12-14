@@ -469,11 +469,11 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         threads: resource.repository.threadRepository(),
         payloads,
         protector,
+        store: resource.repository.memoryChangeBatches(),
+        clock: { now: () => "2026-11-24T00:00:00.000Z" },
         assertActive: async () => {},
-        generate: async (_request, _prompt, onAdmitted) => {
-          onAdmitted();
-          return "当天聊了面试和天气。";
-        },
+        claimant: () => "lease:conversation-turns",
+        generate: async () => "当天聊了面试和天气。",
         embedWithin: (request, slot, operation) => {
           admitted.push({ slot, dataClassification: request.dataClassification });
           return operation();
@@ -487,8 +487,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         threadId: TALK,
         dataClassification: "private",
       } as unknown as RuntimeRequest;
-      await production.start(request);
-      await production.stop();
+      await production.runDue(request);
       expect(failures).toEqual([]);
       expect(
         resource.turnRows().map(({ threadId, firstSequence }) => [threadId, firstSequence]),
@@ -697,7 +696,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     }
   });
 
-  it("[ADR-0286] reports the span of days with conversation for the memory list, only at levels the reader may see and only for conversations conversation_search can find", async () => {
+  it("[ADR-0286] reports the span of days with conversation for the memory list, only at levels the reader may see and only for conversations conversation_search can find, folding old sensitive turns to private (ADR 0331)", async () => {
     const resource = await fixture();
     try {
       const store = resource.repository.conversationTurns();
@@ -712,6 +711,12 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         months: [{ month: "2026-11", days: 3 }],
       });
       expect(await store.span({ ...scope, allowedClassifications: ["public"] })).toBeUndefined();
+      resource.sql((connection) =>
+        connection.prepare("UPDATE conversation_turns SET classification = 'sensitive'").run(),
+      );
+      expect(await store.span({ ...scope, allowedClassifications: ALL })).toMatchObject({
+        dataClassification: "private",
+      });
       expect(
         await store.span({
           ownerId: OWNER_ID,

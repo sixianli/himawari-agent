@@ -253,7 +253,7 @@ describe("model invocation owner_lost migration", () => {
       database,
       path.join(resource.directory, "pre-migration.sqlite"),
     );
-    applyMigrations(database, resource.migrations, { snapshot });
+    applyMigrations(database, await loadBundledMigrations(), { snapshot });
     const fail = (code: string, message: string): never => {
       throw Object.assign(new Error(message), { code });
     };

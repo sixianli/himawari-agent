@@ -26,6 +26,7 @@ import { isModelVisible } from "@himawari-agent/application";
 import {
   assertProductionSecretSource,
   type HostProviderSecretSource,
+  type TrustedModelAdmissionGate,
   type TrustedModelAdmissionResolver,
   TrustedModelProviderAdapter,
   type TrustedModelTransport,
@@ -45,6 +46,11 @@ import {
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
 type RunId = RuntimeRequest["runId"];
+
+export type AuxiliaryTextRequest = Pick<
+  RuntimeRequest,
+  "ownerId" | "agentId" | "runId" | "threadId" | "modelRef" | "dataClassification" | "correlationId"
+>;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -121,9 +127,9 @@ export interface ProductionModelComposition {
     admission: ModelInvocationAdmissionPort,
   ): Promise<string>;
   generateText?(
-    request: RuntimeRequest,
+    request: AuxiliaryTextRequest,
     prompt: string,
-    admission: ModelInvocationAdmissionPort,
+    admission: TrustedModelAdmissionGate,
     options: AuxiliaryTextOptions,
   ): Promise<string>;
   proactiveModel(
@@ -564,9 +570,9 @@ export function createProductionModelComposition(
     });
   };
   const generateTextOnce = async (
-    request: RuntimeRequest,
+    request: AuxiliaryTextRequest,
     prompt: string,
-    gate: ModelInvocationAdmissionPort,
+    gate: TrustedModelAdmissionGate,
     text: AuxiliaryTextOptions,
   ): Promise<string> => {
     const descriptor = options.descriptors.find((item) => item.ref === request.modelRef);
@@ -609,7 +615,7 @@ export function createProductionModelComposition(
         modelRef: request.modelRef,
         inputRef,
         dataClassification: request.dataClassification,
-        allowedDisclosureRef: request.systemInstructionRef,
+        allowedDisclosureRef: inputRef,
         secretHandleRefs: handle ? [handle.ref] : [],
         correlationId: request.correlationId,
       })) {
@@ -629,9 +635,9 @@ export function createProductionModelComposition(
   };
 
   const generateText = async (
-    request: RuntimeRequest,
+    request: AuxiliaryTextRequest,
     prompt: string,
-    gate: ModelInvocationAdmissionPort,
+    gate: TrustedModelAdmissionGate,
     text: AuxiliaryTextOptions,
   ): Promise<string> => {
     try {
