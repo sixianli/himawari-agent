@@ -189,6 +189,52 @@ describe("浏览器电脑", () => {
     expect(BROWSER_PROGRAM).toBe("himawari-browser");
   });
 
+  async function watchLive(input: Record<string, unknown>) {
+    const root = await mkdtemp(path.join(tmpdir(), "himawari-live-"));
+    const socketPath = path.join(root, "computers.sock");
+    const manager = new UserComputerManager(
+      parseUserComputerConfig({
+        ...validConfig(),
+        docker: { executable: "/nonexistent/docker", host: null },
+      }),
+    );
+    const server = await runtimeSandbox.serveUserComputers(manager, socketPath);
+    try {
+      const channel = new runtimeSandbox.UserComputerClient(socketPath).live(input as never);
+      const messages: unknown[] = [];
+      channel.onMessage((message) => messages.push(message));
+      await new Promise<void>((resolve) => channel.onClose(resolve));
+      return messages;
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await manager.close();
+    }
+  }
+
+  it("实时画面：请求对了才去问 Docker，Docker 用不了就说电脑不可用", async () => {
+    expect(
+      await watchLive({
+        ownerId: "owner-a",
+        profile: "owner",
+        maxWidth: 800,
+        maxHeight: 600,
+        quality: 60,
+      }),
+    ).toEqual([{ type: "end", reason: "COMPUTER_UNAVAILABLE" }]);
+  });
+
+  it("反向：实时画面的请求不对就拒绝", async () => {
+    expect(
+      await watchLive({
+        ownerId: "owner-a",
+        profile: "someone-else",
+        maxWidth: 800,
+        maxHeight: 600,
+        quality: 60,
+      }),
+    ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
+  });
+
   it.each([
     ["跑 shell", { argv: ["sh", "-c", "cat ~/.himawari/browser/profile/Default/Cookies"] }],
     ["浏览器程序多带参数", { argv: ["himawari-browser", "stop"] }],
