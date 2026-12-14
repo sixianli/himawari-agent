@@ -142,6 +142,7 @@ final class AnswerView: UIView {
 
     private(set) var shown: AnswerLayout?
     private var pending: (text: String, style: AnswerStyle)?
+    private var wanted: String?
     private var building = false
     private var painted: [AnswerPaintedLayer] = []
     private var shapes: [CALayer] = []
@@ -174,6 +175,7 @@ final class AnswerView: UIView {
         }
         if streaming, let shown, shown.streaming, shown.style == style {
             pending = (text, style)
+            wanted = text
             buildPending()
             return shown
         }
@@ -187,17 +189,23 @@ final class AnswerView: UIView {
         pending = nil
         building = true
         Task.detached(priority: .userInitiated) { [weak self] in
-            AnswerLayouts.shared.build(next.text, streaming: true, style: next.style)
+            #if DEBUG
+            AnswerLayoutBench.takeAsLongAsASlowerPhone()
+            #endif
+            let made = AnswerLayouts.shared.build(next.text, streaming: true, style: next.style)
             await MainActor.run {
                 guard let self else { return }
                 self.building = false
-                if self.pending != nil {
-                    self.buildPending()
-                } else {
-                    self.ready()
-                }
+                self.showBuilt(made)
+                self.buildPending()
             }
         }
+    }
+
+    private func showBuilt(_ made: AnswerLayout) {
+        guard let shown, shown.streaming, shown.style == made.style, made !== shown, wanted?.hasPrefix(made.text) == true else { return }
+        show(made)
+        ready()
     }
 
     func show(_ layout: AnswerLayout) {

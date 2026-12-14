@@ -30,6 +30,12 @@ struct SendKeepsRowsTests {
         #expect(TranscriptArrivals.atTheEnd(from: ["a", "b", "awaiting"], to: ["a", "b", "process:r", "streaming"]) == [2, 3])
     }
 
+    @Test func theFinishedAnswerTakesOverFromTheAnswerBeingWrittenWithoutRising() {
+        #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "streaming"], to: ["a", "q", "message:answer"]) == nil)
+        #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "process:r", "streaming"], to: ["a", "q", "message:answer"]) == nil)
+        #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "process:r"], to: ["a", "q", "message:answer"]) == [2])
+    }
+
     @Test func nothingRisesWhenOlderMessagesArePrependedOrTheOrderIsReshuffled() {
         #expect(TranscriptArrivals.atTheEnd(from: ["b", "c"], to: ["a", "b", "c"]) == nil)
         #expect(TranscriptArrivals.atTheEnd(from: ["a", "b", "c"], to: ["c", "b", "a"]) == nil)
