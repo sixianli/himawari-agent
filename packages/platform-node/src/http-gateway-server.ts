@@ -254,6 +254,20 @@ function heartbeatFrame(intervalMilliseconds: number) {
   return serializeSse({ event: "gateway.heartbeat", data: { intervalMilliseconds } });
 }
 
+const IDENTITY_SESSION_INVALID_FRAME = serializeSse({
+  event: "gateway.stream_error",
+  data: { code: "IDENTITY_SESSION_INVALID" },
+});
+
+async function identityStillValid(revalidate: () => Promise<void>): Promise<boolean> {
+  try {
+    await revalidate();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function* streamThreadGatewayEvents(input: {
   readonly revalidate: () => Promise<void>;
   readonly gateway: AgentThreadGatewayPort;
@@ -282,6 +296,10 @@ async function* streamThreadGatewayEvents(input: {
           }),
         ]);
       } catch (error) {
+        if (!(await identityStillValid(input.revalidate))) {
+          yield IDENTITY_SESSION_INVALID_FRAME;
+          return;
+        }
         if (error instanceof ApplicationPortError) {
           yield serializeSse({
             event:
@@ -300,13 +318,8 @@ async function* streamThreadGatewayEvents(input: {
         throw error;
       }
       if (timer) clearTimeout(timer);
-      try {
-        await input.revalidate();
-      } catch {
-        yield serializeSse({
-          event: "gateway.stream_error",
-          data: { code: "IDENTITY_SESSION_INVALID" },
-        });
+      if (!(await identityStillValid(input.revalidate))) {
+        yield IDENTITY_SESSION_INVALID_FRAME;
         return;
       }
       if (result.kind === "heartbeat") {
@@ -358,6 +371,10 @@ async function* streamThreadExecutionEvents(input: {
           }),
         ]);
       } catch (error) {
+        if (!(await identityStillValid(input.revalidate))) {
+          yield IDENTITY_SESSION_INVALID_FRAME;
+          return;
+        }
         if (error instanceof ApplicationPortError) {
           yield error.code === PORT_ERROR_CODES.NOT_FOUND
             ? serializeSse({
@@ -371,13 +388,8 @@ async function* streamThreadExecutionEvents(input: {
       } finally {
         if (timer) clearTimeout(timer);
       }
-      try {
-        await input.revalidate();
-      } catch {
-        yield serializeSse({
-          event: "gateway.stream_error",
-          data: { code: "IDENTITY_SESSION_INVALID" },
-        });
+      if (!(await identityStillValid(input.revalidate))) {
+        yield IDENTITY_SESSION_INVALID_FRAME;
         return;
       }
       if (result.kind === "heartbeat") {
