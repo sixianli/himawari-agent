@@ -55,6 +55,7 @@ import type { ProductionBackgroundCommands } from "./production-background-comma
 import { ProductionBackgroundRuns } from "./production-background-runs.js";
 import type { FailureSource } from "./production-failure-isolation.js";
 import {
+  captureErrorCode,
   type MemoryCaptureCall,
   MemoryModelNotChargedError,
 } from "./production-memory-candidates.js";
@@ -75,8 +76,14 @@ import {
   type MemoryBackgroundSettings,
   type MemoryBackgroundWork,
   type MemoryWorkRequest,
+  type MemoryWorkScope,
   ProductionMemoryBackground,
 } from "./production-memory-background.js";
+import {
+  type MemoryBackgroundAnnouncement,
+  type MemoryBackgroundHealth,
+  MemoryBackgroundMonitor,
+} from "./production-memory-background-status.js";
 import { memoryBatchAdmission } from "./production-memory-batch-admission.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import { ProductionRecallCitations } from "./production-recall-citations.js";
@@ -135,6 +142,9 @@ export interface ProductionRunCompositionOptions {
     readonly background?: {
       readonly settings: () => MemoryBackgroundSettings;
       readonly fallbackModelRef: () => Promise<string | undefined>;
+      readonly observe?: (health: MemoryBackgroundHealth) => void;
+      readonly announce?: (announcement: MemoryBackgroundAnnouncement) => Promise<void>;
+      readonly onStatusFailure?: (error: unknown) => void;
     };
     readonly onBackgroundFailure?: (work: string, error: unknown) => void;
   };
@@ -711,8 +721,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
           {
             name: "memory-episode",
             run: (request: MemoryWorkRequest) => memoryEpisodes.runDue(request),
+            backlog: (scope: MemoryWorkScope) => memoryEpisodes.backlog(scope),
             stop: () => memoryEpisodes.stop(),
-          },
+          } satisfies MemoryBackgroundWork,
         ]
       : []),
     ...(memoryDream
@@ -720,8 +731,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
           {
             name: "memory-dream",
             run: (request: MemoryWorkRequest) => memoryDream.runDue(request),
+            backlog: (scope: MemoryWorkScope) => memoryDream.backlog(scope),
             stop: () => memoryDream.stop(),
-          },
+          } satisfies MemoryBackgroundWork,
         ]
       : []),
     ...(memoryCascade
@@ -729,8 +741,12 @@ export function createProductionRunComposition(options: ProductionRunComposition
           {
             name: "memory-cascade",
             run: (request: MemoryWorkRequest) => memoryCascade.runPending(request),
+            backlog: async (scope: MemoryWorkScope) => {
+              const pending = await memoryBatchStore.cascadeBacklog(scope);
+              return { kind: "queue", ...pending, more: false } as const;
+            },
             stop: () => memoryCascade.stop(),
-          },
+          } satisfies MemoryBackgroundWork,
         ]
       : []),
   ];
@@ -744,6 +760,27 @@ export function createProductionRunComposition(options: ProductionRunComposition
           paused: memoryPaused,
           context: (latest) => memoryBackgroundContext(latest),
           onFailure: (name, error) => memoryCaptureOptions.onBackgroundFailure?.(name, error),
+          describeFailure: (error) => ({
+            code: captureErrorCode(error),
+            charged: !(error instanceof MemoryModelNotChargedError),
+          }),
+        })
+      : undefined;
+  const memoryBackgroundStatus =
+    memoryBackground && memoryCaptureOptions?.background
+      ? new MemoryBackgroundMonitor({
+          background: memoryBackground,
+          scope: { ownerId, agentId },
+          store: memoryBatchStore,
+          settings: memoryCaptureOptions.background.settings,
+          clock,
+          paused: memoryPaused,
+          bootedAt: clock.now(),
+          observe: (health) => memoryCaptureOptions.background?.observe?.(health),
+          ...(memoryCaptureOptions.background.announce
+            ? { announce: memoryCaptureOptions.background.announce }
+            : {}),
+          onFailure: (error) => memoryCaptureOptions.background?.onStatusFailure?.(error),
         })
       : undefined;
   async function memoryBackgroundContext(
@@ -946,6 +983,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     loop,
     titles,
     memoryBackground,
+    memoryBackgroundStatus,
     background,
     inspectToolResultRecovery,
   });

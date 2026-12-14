@@ -235,4 +235,65 @@ describe("server status", () => {
       ready: true,
     });
   });
+  it("[memory-background-health] carries the background memory upkeep detail, and none when it cannot be read", async () => {
+    const detail = {
+      state: "backlog",
+      since: "2026-12-14T03:28:00.000Z",
+      alertedAt: null,
+      checkEveryMs: 60_000,
+      lateAfterMs: 120_000,
+      lastPassAt: "2026-12-14T03:31:00.000Z",
+      nextPassAt: null,
+      working: "memory-cascade",
+      workingSince: "2026-12-14T03:31:00.000Z",
+      queue: [
+        {
+          name: "memory-cascade",
+          count: 3,
+          oldestAt: "2026-12-14T03:28:00.000Z",
+          more: false,
+          late: true,
+        },
+      ],
+      dream: null,
+      retries: [],
+      completedLastDay: 11,
+      gaveUpLastDay: 0,
+      gaveUpAfterAttempts: 3,
+      checkedAt: "2026-12-14T03:31:30.000Z",
+    } as const;
+    const options = {
+      configuration: { ownerId: "owner" as never, agentId: "agent" as never },
+      health: {
+        authenticatedSnapshot: () => ({
+          live: true,
+          ready: true,
+          status: "healthy" as const,
+          dependencies: [],
+        }),
+      },
+      clock: { now: () => "2026-12-14T03:31:30.000Z" as never },
+      deployment: async () => null,
+      disk: async () => null,
+      host: () => Promise.reject(new Error("boom")),
+    };
+    const shown = await new ProductionServerStatusControl({
+      ...options,
+      memoryBackground: async () => detail,
+    }).query(query);
+    expect((shown.payload as unknown as { memoryBackground: unknown }).memoryBackground).toEqual(
+      detail,
+    );
+    const failing = await new ProductionServerStatusControl({
+      ...options,
+      memoryBackground: () => Promise.reject(new Error("MEMORY_STORE_BUSY")),
+    }).query(query);
+    expect(
+      (failing.payload as unknown as { memoryBackground: unknown }).memoryBackground,
+    ).toBeNull();
+    const absent = await new ProductionServerStatusControl(options).query(query);
+    expect(
+      (absent.payload as unknown as { memoryBackground: unknown }).memoryBackground,
+    ).toBeNull();
+  });
 });

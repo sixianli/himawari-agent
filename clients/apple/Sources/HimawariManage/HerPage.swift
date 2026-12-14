@@ -46,6 +46,7 @@ public struct HerPage: View {
         case appearance
         case bubbleColor
         case serverStatus
+        case memoryBackground
         case developer
         case developerScreen(DeveloperRoute)
         case yourData
@@ -86,6 +87,7 @@ public struct HerPage: View {
             case .appearance: "appearance"
             case .bubbleColor: "bubble-color"
             case .serverStatus: "server-status"
+            case .memoryBackground: "memory-background"
             case .developer: "developer"
             case .developerScreen: "developer-screen"
             case .yourData: "your-data"
@@ -397,7 +399,9 @@ public struct HerPage: View {
         case .developerScreen(let route):
             DeveloperPage(store: developer, route: route, open: { path.append(.developerScreen($0)) }, messageOpener: messageOpener)
         case .serverStatus:
-            ServerStatusPage(store: serverStatus) { path.removeLast() }
+            ServerStatusPage(store: serverStatus, openMemoryBackground: { path.append(.memoryBackground) }) { path.removeLast() }
+        case .memoryBackground:
+            MemoryBackgroundPage(store: serverStatus, openTidyUps: { path.append(.memory) }) { path.removeLast() }
         case .exportData:
             DataTransferPage(export: dataExport, importer: memoryImport, part: .export, openPaste: {}, openPreview: {}) { path.removeLast() }
         case .importData:

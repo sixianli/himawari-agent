@@ -59,6 +59,18 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDoneActionTry = "next-16-done-action-try"
     case herDoneActionSent = "next-16-done-action-sent"
     case herDoneActionChanged = "next-16-done-action-changed"
+    case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
+    case herMemoryBackground = "next-17-memory-background"
+    case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
+    case herMemoryBackgroundRetry = "next-17-memory-background-retry"
+    case herMemoryBackgroundStopped = "next-17-memory-background-stopped"
+}
+
+public enum ManageDemoMemoryBackground: Sendable {
+    case normal
+    case backlog
+    case retry
+    case stopped
 }
 
 public struct ManageDemoView: View {
@@ -144,6 +156,16 @@ public struct ManageDemoView: View {
             her([.developer, .serverStatus])
         case .herServerStatusModelDown:
             her([.developer, .serverStatus], modelDown: true)
+        case .herServerStatusMemoryStopped:
+            her([.developer, .serverStatus], memoryBackground: .stopped)
+        case .herMemoryBackground:
+            her([.developer, .serverStatus, .memoryBackground])
+        case .herMemoryBackgroundBacklog:
+            her([.developer, .serverStatus, .memoryBackground], memoryBackground: .backlog)
+        case .herMemoryBackgroundRetry:
+            her([.developer, .serverStatus, .memoryBackground], memoryBackground: .retry)
+        case .herMemoryBackgroundStopped:
+            her([.developer, .serverStatus, .memoryBackground], memoryBackground: .stopped)
         case .herDeveloper:
             her([.developer])
         case .herNoDeveloper:
@@ -185,7 +207,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], modelDown: Bool = false, skippedMessages: Bool = true) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -194,7 +216,7 @@ public struct ManageDemoView: View {
             doneActions: doneActions,
             personal: personal ? ManageDemo.personalStore() : nil,
             files: OwnerFilesStore(files: files),
-            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages),
+            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
             memoryImport: memoryImport,
             listening: DemoListening(),
             actions: .demo(),
@@ -362,8 +384,8 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, skippedMessages: Bool = true) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown, skippedMessages: skippedMessages), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -389,7 +411,7 @@ enum ManageDemo {
         case "memory.overview.read": memories
         case "memory.search.read": searchHits
         case "memory.rules.read": allowances ? rules : #"{"payload":{"rules":[],"allowances":[],"allowanceDays":7}}"#
-        case "server.status.read": serverStatus
+        case "server.status.read": serverStatus(.normal)
         case "memory.import.preview.read": importPreview
         case "quiet_hours.read": #"{"payload":{"version":"v1","editable":true,"enabled":true,"start":"23:00","end":"07:00","classes":["scheduled_reminder","run_result","mail_reminder","her_words"],"rules":[{"ruleId":"rule-quiet","summary":"晚上 11 点到早上 7 点别推"}]}}"#
         default: "{}"
@@ -505,7 +527,31 @@ enum ManageDemo {
         return #"{"payload":{"screen":"runs","target":"\#(target)","title":"所有轮次","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"picker","options":[\#(options.joined(separator: ","))]},{"kind":"card","rows":[\#(cards.joined(separator: ","))]}]}}"#
     }
 
-    private static let serverStatus = #"{"payload":{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
+    private static func minutesFromNow(_ minutes: Double) -> String {
+        ISO8601DateFormatter().string(from: Date().addingTimeInterval(minutes * 60))
+    }
+
+    static func serverStatus(_ scene: ManageDemoMemoryBackground) -> String {
+        let at = { (minutes: Double) in "\"\(minutesFromNow(minutes))\"" }
+        let dependency: String
+        let detail: String
+        switch scene {
+        case .normal:
+            dependency = #"{"name":"memory-background","required":false,"status":"healthy","reasonCode":null,"since":null,"alertedAt":null}"#
+            detail = #"{"state":"normal","since":null,"alertedAt":null,"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":\#(at(-0.7)),"nextPassAt":\#(at(0.3)),"working":null,"workingSince":null,"queue":[{"name":"memory-episode","count":0,"oldestAt":null,"more":false,"late":false},{"name":"memory-cascade","count":0,"oldestAt":null,"more":false,"late":false}],"dream":{"state":"waiting","dueSince":null,"lastCompletedAt":\#(at(-247)),"ownerMessagesSince":4,"ownerMessagesNeeded":24,"late":false},"retries":[],"completedLastDay":6,"gaveUpLastDay":0,"gaveUpAfterAttempts":3,"checkedAt":\#(at(0))}"#
+        case .backlog:
+            dependency = #"{"name":"memory-background","required":false,"status":"degraded","reasonCode":"MEMORY_BACKGROUND_BACKLOG","since":\#(at(-5)),"alertedAt":null}"#
+            detail = #"{"state":"backlog","since":\#(at(-5)),"alertedAt":null,"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":\#(at(-1.5)),"nextPassAt":null,"working":"memory-cascade","workingSince":\#(at(-1)),"queue":[{"name":"memory-episode","count":1,"oldestAt":\#(at(-1)),"more":false,"late":false},{"name":"memory-cascade","count":3,"oldestAt":\#(at(-5)),"more":false,"late":true}],"dream":{"state":"waiting","dueSince":null,"lastCompletedAt":\#(at(-247)),"ownerMessagesSince":4,"ownerMessagesNeeded":24,"late":false},"retries":[],"completedLastDay":11,"gaveUpLastDay":0,"gaveUpAfterAttempts":3,"checkedAt":\#(at(0))}"#
+        case .retry:
+            dependency = #"{"name":"memory-background","required":false,"status":"degraded","reasonCode":"MEMORY_BACKGROUND_RETRYING","since":\#(at(-4)),"alertedAt":null}"#
+            detail = #"{"state":"retrying","since":\#(at(-4)),"alertedAt":null,"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":\#(at(-0.5)),"nextPassAt":\#(at(0.5)),"working":null,"workingSince":null,"queue":[{"name":"memory-episode","count":0,"oldestAt":null,"more":false,"late":false},{"name":"memory-cascade","count":2,"oldestAt":\#(at(-10)),"more":false,"late":true}],"dream":{"state":"waiting","dueSince":null,"lastCompletedAt":\#(at(-247)),"ownerMessagesSince":4,"ownerMessagesNeeded":24,"late":false},"retries":[{"name":"memory-cascade","failures":2,"failedAt":\#(at(-4)),"retryAt":\#(at(2)),"code":"AI_GATEWAY_AUTH_REJECTED","charged":false}],"completedLastDay":9,"gaveUpLastDay":0,"gaveUpAfterAttempts":3,"checkedAt":\#(at(0))}"#
+        case .stopped:
+            dependency = #"{"name":"memory-background","required":false,"status":"unavailable","reasonCode":"MEMORY_BACKGROUND_NOT_RUNNING","since":\#(at(-6)),"alertedAt":\#(at(-4))}"#
+            detail = #"{"state":"not_running","since":\#(at(-6)),"alertedAt":\#(at(-4)),"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":\#(at(-6)),"nextPassAt":null,"working":null,"workingSince":null,"queue":[{"name":"memory-episode","count":2,"oldestAt":\#(at(-3)),"more":false,"late":true},{"name":"memory-cascade","count":4,"oldestAt":\#(at(-5)),"more":false,"late":true}],"dream":{"state":"due","dueSince":\#(at(-3)),"lastCompletedAt":\#(at(-247)),"ownerMessagesSince":24,"ownerMessagesNeeded":24,"late":true},"retries":[],"completedLastDay":3,"gaveUpLastDay":0,"gaveUpAfterAttempts":3,"checkedAt":\#(at(0))}"#
+        }
+        let overall = scene == .normal ? "healthy" : "degraded"
+        return #"{"payload":{"live":true,"ready":true,"status":"\#(overall)","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"healthy","reasonCode":null},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null},\#(dependency)],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"memoryBackground":\#(detail),"generatedAt":\#(at(0))}}"#
+    }
     static let serverStatusModelDown = #"{"payload":{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"sqlite","required":true,"status":"healthy","reasonCode":null},{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-26T07:27:00.000Z","alertedAt":"2026-11-26T07:32:00.000Z"},{"name":"memory-embedding","required":false,"status":"healthy","reasonCode":null}],"deployment":{"name":"2026-11-26-fiftyfirst","installedAt":"2026-11-26T07:40:00.000Z"},"host":{"cpuCores":4,"cpuUsedPercent":12.5,"loadAverage":1.22,"memoryTotalBytes":25769803776,"memoryAvailableBytes":14318063616,"uptimeSeconds":432000,"serviceStartedAt":"2026-11-26T07:41:03.000Z"},"disk":{"availableBytes":151514055393,"totalBytes":222157357056},"generatedAt":"2026-11-26T08:00:00.000Z"}}"#
 
     private static let importPreview = #"{"payload":{"files":[{"name":"MEMORY.md","state":"read","found":4}],"found":4,"items":[{"contentRef":"demo-a","text":"每天早上跑步","from":"MEMORY.md · User Profile","category":"preference","subCategory":null,"topic":null,"flag":null,"selectable":true,"checked":true},{"contentRef":"demo-b","text":"对花生过敏","from":"MEMORY.md · User Profile","category":"health","subCategory":null,"topic":"health","flag":"duplicate","selectable":false,"checked":false},{"contentRef":"demo-c","text":"周五下午和田中开会","from":"MEMORY.md · User Profile","category":"event","subCategory":null,"topic":null,"flag":"similar","selectable":true,"checked":false},{"contentRef":"demo-d","text":"用 pnpm 而不是 npm","from":"MEMORY.md · General Tips","category":"project","subCategory":"Codex","topic":null,"flag":"coding","selectable":true,"checked":false}]}}"#
@@ -578,14 +624,16 @@ private actor DemoTransport: DeviceTransport {
     let developer: Bool
     let modelDown: Bool
     let skippedMessages: Bool
+    let memoryBackground: ManageDemoMemoryBackground
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, skippedMessages: Bool = true) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) {
         self.allowances = allowances
         self.memoryCount = memoryCount
         self.batches = batches
         self.developer = developer
         self.modelDown = modelDown
         self.skippedMessages = skippedMessages
+        self.memoryBackground = memoryBackground
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -602,6 +650,9 @@ private actor DemoTransport: DeviceTransport {
         }
         if type == "server.status.read", modelDown {
             return DeviceResponse(status: 200, body: Data(ManageDemo.serverStatusModelDown.utf8))
+        }
+        if type == "server.status.read" {
+            return DeviceResponse(status: 200, body: Data(ManageDemo.serverStatus(memoryBackground).utf8))
         }
         if type == "memory.overview.read", let memoryCount {
             return DeviceResponse(status: 200, body: Data(ManageDemo.manyMemories(memoryCount).utf8))

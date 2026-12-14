@@ -288,6 +288,47 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(owner.staticTexts["服务"].firstMatch.waitForExistence(timeout: 10), "the about page has no one-line service status")
         XCTAssertFalse(owner.buttons["服务器状态"].exists, "the about page still links to the full server status")
     }
+    func testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps() {
+        let line = { (app: XCUIApplication, text: String) in
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        }
+        let app = DemoApp.launch("next-10-her-server-status")
+        XCTAssertTrue(app.staticTexts["一切正常"].firstMatch.waitForExistence(timeout: 10), "the server status page did not open")
+        let row = app.buttons["server-status-memory-background"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the services list has no background memory upkeep row")
+        XCTAssertTrue(row.label.contains("记忆后台整理") && row.label.contains("正常"), "the upkeep row does not read normal: \(row.label)")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["等着做"].firstMatch.waitForExistence(timeout: 10), "the upkeep row does not open its detail")
+        XCTAssertTrue(line(app, "在跑，没有积压").exists, "a normal upkeep page does not say it runs with no backlog")
+        XCTAssertTrue(line(app, "0 条").exists, "the linked changes line does not say none wait")
+        XCTAssertFalse(app.staticTexts["等着重试"].exists, "a normal upkeep page lists retries")
+        XCTAssertFalse(line(app, "有积压").exists, "a normal upkeep page calls it a backlog")
+        let tidyUps = app.buttons["memory-background-tidy-ups"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tidyUps, in: app), "the upkeep page has no way to the tidy-ups")
+        tidyUps.tap()
+        XCTAssertTrue(app.switches["记住新的事"].firstMatch.waitForExistence(timeout: 10), "the tidy-ups link does not open the memory page")
+        app.terminate()
+
+        let stopped = DemoApp.launch("next-17-her-server-status-memory-stopped")
+        XCTAssertTrue(stopped.staticTexts["记忆后台整理没在跑"].firstMatch.waitForExistence(timeout: 10), "a stopped upkeep is not named at the top of the server status page")
+        XCTAssertTrue(line(stopped, "回答不受影响").exists, "the server status page does not say answers are unaffected")
+        let stoppedRow = stopped.buttons["server-status-memory-background"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(stoppedRow, in: stopped), "the stopped upkeep row is missing")
+        XCTAssertTrue(stoppedRow.label.contains("没在跑"), "the stopped upkeep row does not say it is not running: \(stoppedRow.label)")
+        stopped.terminate()
+
+        let retry = DemoApp.launch("next-17-memory-background-retry")
+        XCTAssertTrue(retry.staticTexts["等着重试"].firstMatch.waitForExistence(timeout: 10), "a refused linked change is not listed as waiting to retry")
+        XCTAssertTrue(line(retry, "模型网关拒绝了请求").exists, "the retry does not say why it failed")
+        XCTAssertTrue(line(retry, "没花钱").exists, "the retry does not say nothing was paid")
+        retry.terminate()
+
+        let backlog = DemoApp.launch("next-17-memory-background-backlog")
+        XCTAssertTrue(backlog.staticTexts["有积压，正在做"].firstMatch.waitForExistence(timeout: 10), "a backlog being worked on is not said so")
+        XCTAssertTrue(line(backlog, "3 条").exists, "the backlog does not count the waiting linked changes")
+        XCTAssertFalse(backlog.staticTexts["等着重试"].exists, "a backlog with no failures lists retries")
+    }
+
     func testTheMemoryPageListsEachSkippedMessageAsAWayBackAndSaysSoWhenNoneWasSkipped() {
         let app = DemoApp.launch("next-14-her-developer")
         let line = { (app: XCUIApplication, text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }

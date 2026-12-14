@@ -1082,6 +1082,16 @@ const actionsHoldSetCommandSchema = object({
 });
 export const SERVER_STATUS_OVERALL = ["healthy", "degraded", "not_ready", "not_live"] as const;
 export const SERVER_STATUS_DEPENDENCY = ["healthy", "degraded", "blocked", "unavailable"] as const;
+export const MEMORY_BACKGROUND_STATES = [
+  "normal",
+  "paused",
+  "backlog",
+  "retrying",
+  "gave_up",
+  "not_running",
+] as const;
+export const MEMORY_BACKGROUND_WORK = ["memory-episode", "memory-dream", "memory-cascade"] as const;
+export const MEMORY_BACKGROUND_DREAM_STATES = ["off", "waiting", "due"] as const;
 export const HOME_KEY_MAXIMUM = 160;
 export const HOME_BINDING_MAXIMUM = 2048;
 export const HOME_ITEM_KINDS = [
@@ -1278,6 +1288,52 @@ const serverStatusSnapshotSchema = object({
       object({
         availableBytes: integer(0),
         totalBytes: integer(1),
+      }),
+    ),
+    memoryBackground: nullable(
+      object({
+        state: enumeration(MEMORY_BACKGROUND_STATES),
+        since: nullable(timestamp),
+        alertedAt: nullable(timestamp),
+        checkEveryMs: integer(1),
+        lateAfterMs: integer(1),
+        lastPassAt: nullable(timestamp),
+        nextPassAt: nullable(timestamp),
+        working: nullable(enumeration(MEMORY_BACKGROUND_WORK)),
+        workingSince: nullable(timestamp),
+        queue: array(
+          object({
+            name: enumeration(["memory-episode", "memory-cascade"] as const),
+            count: integer(0),
+            oldestAt: nullable(timestamp),
+            more: booleanValue,
+            late: booleanValue,
+          }),
+        ),
+        dream: nullable(
+          object({
+            state: enumeration(MEMORY_BACKGROUND_DREAM_STATES),
+            dueSince: nullable(timestamp),
+            lastCompletedAt: nullable(timestamp),
+            ownerMessagesSince: integer(0),
+            ownerMessagesNeeded: integer(0),
+            late: booleanValue,
+          }),
+        ),
+        retries: array(
+          object({
+            name: enumeration(MEMORY_BACKGROUND_WORK),
+            failures: integer(1),
+            failedAt: timestamp,
+            retryAt: timestamp,
+            code: machineString,
+            charged: booleanValue,
+          }),
+        ),
+        completedLastDay: integer(0),
+        gaveUpLastDay: integer(0),
+        gaveUpAfterAttempts: integer(1),
+        checkedAt: timestamp,
       }),
     ),
     generatedAt: timestamp,

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ClockPort, ProductConfiguration } from "@himawari-agent/application";
 import type { GatewayV2Query, GatewayV2Snapshot } from "@himawari-agent/gateway-contracts";
+import type { MemoryBackgroundDetail } from "./production-memory-background-status.js";
 
 export const PRODUCTION_SERVER_STATUS_OPERATIONS = Object.freeze(["server.status.read"] as const);
 
@@ -50,6 +51,7 @@ export interface ProductionServerStatusControlOptions {
   readonly disk: () => Promise<ServerDisk | null>;
   readonly host: () => Promise<ServerHost>;
   readonly checkDependencies?: () => Promise<void>;
+  readonly memoryBackground?: () => Promise<MemoryBackgroundDetail | null>;
 }
 
 const RELEASE_DIRECTORY = /^\d{4}-\d{2}-\d{2}-[0-9a-z]{3,40}$/u;
@@ -122,11 +124,12 @@ export class ProductionServerStatusControl {
   async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
     if (query.type !== "server.status.read")
       throw new Error("SERVER_STATUS_OPERATION_NOT_INSTALLED");
-    const [deployment, disk, host] = await Promise.all([
+    const [deployment, disk, host, , memoryBackground] = await Promise.all([
       this.#options.deployment().catch(() => null),
       this.#options.disk().catch(() => null),
       this.#options.host().catch(() => null),
       this.#options.checkDependencies?.().catch(() => undefined),
+      this.#options.memoryBackground?.().catch(() => null) ?? null,
     ]);
     const snapshot = this.#options.health.authenticatedSnapshot(true);
     return {
@@ -149,6 +152,7 @@ export class ProductionServerStatusControl {
         deployment,
         disk,
         host,
+        memoryBackground: memoryBackground ?? null,
         generatedAt: this.#options.clock.now(),
       },
     };

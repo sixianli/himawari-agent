@@ -116,6 +116,7 @@ describe("device management gateway messages", () => {
         deployment: null,
         host: null,
         disk: null,
+        memoryBackground: null,
         generatedAt: "2026-11-12T03:00:00.000Z",
         ...overrides,
       });
@@ -170,6 +171,30 @@ describe("device management gateway messages", () => {
         },
       ],
       ["disk with no size", { disk: { availableBytes: 0, totalBytes: 0 } }],
+      ["missing memory background", { memoryBackground: undefined }],
+      [
+        "unknown memory background state",
+        {
+          memoryBackground: {
+            state: "fine",
+            since: null,
+            alertedAt: null,
+            checkEveryMs: 60000,
+            lateAfterMs: 120000,
+            lastPassAt: null,
+            nextPassAt: null,
+            working: null,
+            workingSince: null,
+            queue: [],
+            dream: null,
+            retries: [],
+            completedLastDay: 0,
+            gaveUpLastDay: 0,
+            gaveUpAfterAttempts: 3,
+            checkedAt: "2026-11-12T03:00:00.000Z",
+          },
+        },
+      ],
     ])("rejects %s", (_name, overrides) => {
       rejects(status(overrides));
     });

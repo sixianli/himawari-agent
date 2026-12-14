@@ -89,6 +89,7 @@ export interface ConfiguredMemoryBackground {
   readonly checkEveryMs?: number;
   readonly firstRetryMs?: number;
   readonly longestRetryMs?: number;
+  readonly lateAfterChecks?: number;
 }
 
 export interface ConfiguredMemoryCascade {

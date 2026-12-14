@@ -123,6 +123,7 @@ import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
+import type { MemoryBackgroundMonitor } from "./production-memory-background-status.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
 import {
@@ -350,6 +351,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onPerceptionLimitWarning?: (warning: PerceptionLimitWarning) => void;
   readonly health?: RuntimeHealthModel;
   readonly modelRoute?: Pick<ModelRouteMonitor, "probe">;
+  readonly memoryBackgroundStatus?: Pick<MemoryBackgroundMonitor, "refresh">;
   readonly executionEnvironment?: {
     readonly mode: ThreadExecutionEnvironment["mode"];
     readonly unavailableTools: () => Promise<ThreadExecutionEnvironment["unavailableTools"]>;
@@ -1923,6 +1925,13 @@ export async function createProductionHttpComposition(
         if (options.modelRoute) options.modelRoute.probe(probed);
         else health.observe(probed);
       },
+      ...(options.memoryBackgroundStatus
+        ? {
+            memoryBackground: options.memoryBackgroundStatus.refresh.bind(
+              options.memoryBackgroundStatus,
+            ),
+          }
+        : {}),
     }),
     appReportControl: new ProductionAppReportControl({
       ownerId,

@@ -241,6 +241,20 @@
       ]
     },
     {
+      "feature": "服务器状态里的“记忆后台整理”：一行状态、点进去看等着做、等着重试、最近 24 小时，能去记忆页的整理记录",
+      "scenes": [
+        "next-17-her-server-status-memory-stopped",
+        "next-17-memory-background",
+        "next-17-memory-background-backlog",
+        "next-17-memory-background-retry",
+        "next-17-memory-background-stopped"
+      ],
+      "checks": "服务列表有“记忆后台整理”一行，正常时写正常、点进去是“在跑，没有积压”、连带修改 0 条、没有“等着重试”也没有“有积压”，“看整理记录”打开记忆页；没在跑时页顶写“记忆后台整理没在跑”和“回答不受影响”、那一行写没在跑；被拒的连带修改列在“等着重试”，写原因和没花钱；积压在做时写“有积压，正在做”和条数，且没有“等着重试”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps"
+      ]
+    },
+    {
       "feature": "开发者入口、首页和服务器状态",
       "scenes": [
         "next-14-her-developer",

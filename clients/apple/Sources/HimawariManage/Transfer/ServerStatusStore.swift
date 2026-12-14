@@ -31,6 +31,51 @@ public struct ServerStatus: Decodable, Sendable, Equatable {
         public let totalBytes: Int64
     }
 
+    public struct MemoryBackground: Decodable, Sendable, Equatable {
+        public struct Queue: Decodable, Sendable, Equatable {
+            public let name: String
+            public let count: Int
+            public let oldestAt: String?
+            public let more: Bool
+            public let late: Bool
+        }
+
+        public struct Dream: Decodable, Sendable, Equatable {
+            public let state: String
+            public let dueSince: String?
+            public let lastCompletedAt: String?
+            public let ownerMessagesSince: Int
+            public let ownerMessagesNeeded: Int
+            public let late: Bool
+        }
+
+        public struct Retry: Decodable, Sendable, Equatable {
+            public let name: String
+            public let failures: Int
+            public let failedAt: String
+            public let retryAt: String
+            public let code: String
+            public let charged: Bool
+        }
+
+        public let state: String
+        public let since: String?
+        public let alertedAt: String?
+        public let checkEveryMs: Int
+        public let lateAfterMs: Int
+        public let lastPassAt: String?
+        public let nextPassAt: String?
+        public let working: String?
+        public let workingSince: String?
+        public let queue: [Queue]
+        public let dream: Dream?
+        public let retries: [Retry]
+        public let completedLastDay: Int
+        public let gaveUpLastDay: Int
+        public let gaveUpAfterAttempts: Int
+        public let checkedAt: String
+    }
+
     public let live: Bool
     public let ready: Bool
     public let status: String
@@ -38,6 +83,7 @@ public struct ServerStatus: Decodable, Sendable, Equatable {
     public let deployment: Deployment?
     public let host: Host?
     public let disk: Disk?
+    public let memoryBackground: MemoryBackground?
     public let generatedAt: String
 }
 
