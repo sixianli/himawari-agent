@@ -192,7 +192,7 @@ final class InputBarModel {
         case .serverOutdated, .imagesUnsupported: .attachmentsUnsupported
         case .tooMany: .tooMany
         case .tooLarge: .tooLong
-        case .uploadFailed: .uploadFailed
+        case .uploadFailed, .refused: .uploadFailed
         }
     }
 

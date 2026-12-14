@@ -20,7 +20,7 @@ type H = Awaited<ReturnType<typeof harness>>;
 type Client = Awaited<ReturnType<typeof pairAndConfirm>>;
 
 const REQUEST = "BBBBBBBBBBBBBBBBBBBBBB";
-const THREAD = "thread-device-files";
+const THREAD = "thread:device-files";
 
 function memoryExport(): Buffer {
   const lines: string[] = ["# 记忆导出"];

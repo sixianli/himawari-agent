@@ -58,6 +58,7 @@
 "attach.recent.photo" = "写真";
 "attach.problem.outdated" = "サーバーがまだ対応していません。先にサーバーを更新してください";
 "attach.problem.upload" = "送れませんでした。あとでもう一度";
+"attach.problem.refused" = "Himawari が添付を受け取れませんでした。入力欄に戻しました";
 "attach.problem.unreadable" = "このファイルはまだ読めません";
 "attach.problem.location" = "位置を取得できませんでした。位置情報がオンか確認してください";
 "chat.dictate" = "音声入力";

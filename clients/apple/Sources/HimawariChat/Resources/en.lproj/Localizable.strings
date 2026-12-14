@@ -58,6 +58,7 @@
 "attach.recent.photo" = "Photo";
 "attach.problem.outdated" = "The server can not take attachments yet. Update the server first";
 "attach.problem.upload" = "Not uploaded. Try again later";
+"attach.problem.refused" = "Himawari didn't accept this attachment. It's back in the message box";
 "attach.problem.unreadable" = "Himawari can't read this file yet";
 "attach.problem.location" = "Could not get your location. Check that Location is on";
 "chat.dictate" = "Dictate";

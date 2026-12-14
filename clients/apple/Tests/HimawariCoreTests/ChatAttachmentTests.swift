@@ -243,6 +243,21 @@ import Testing
         #expect(!ChatAttachmentProblem.fileTooLarge(bytes: 2, limit: 1).retriesByItself)
     }
 
+    @Test func aServerThatRefusesTheUploadIsNotRetriedForever() async throws {
+        let source = try file("a.txt", "0123456789abcdef")
+        for status in [400, 404] {
+            let exchange = RecordingExchange([ok(config()), HTTPExchangeResponse(status: status, body: Data(#"{"error":{"code":"DEVICE_REQUEST_INVALID"}}"#.utf8))])
+            await #expect(throws: ChatAttachmentProblem.refused) {
+                try await api(exchange).compose(text: "", attachments: [ChatAttachment(name: "a.txt", content: .file(source))], requestId: "R", threadId: "thread:main", images: nil)
+            }
+        }
+        #expect(!ChatAttachmentProblem.refused.retriesByItself)
+        let busy = RecordingExchange([ok(config()), HTTPExchangeResponse(status: 429, body: Data())])
+        await #expect(throws: ChatAttachmentProblem.uploadFailed) {
+            try await api(busy).compose(text: "", attachments: [ChatAttachment(name: "a.txt", content: .file(source))], requestId: "R", threadId: "thread:main", images: nil)
+        }
+    }
+
     @Test func aFileThatDisappearedFromThePhoneSaysItCannotBeReadInsteadOfRetrying() async throws {
         let gone = ChatFileOnDisk(path: try TemporaryFolder().url.appendingPathComponent("gone.txt").path, count: 4)
         let exchange = RecordingExchange([ok(config())])

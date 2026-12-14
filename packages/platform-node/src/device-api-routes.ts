@@ -642,7 +642,6 @@ export interface DeviceChatFiles {
 
 const CHAT_FILE_UPLOAD_ID = /^[a-f0-9]{40}$/u;
 const CHAT_FILE_SHA256 = /^[a-f0-9]{64}$/u;
-const CHAT_FILE_THREAD_ID = /^[A-Za-z0-9_-]{1,128}$/u;
 const CHAT_FILE_NAME_BYTES = 255;
 const CHAT_FILE_CHUNK_ENVELOPE_BYTES = 512;
 const BASE64_GROUP_BYTES = 3;
@@ -2109,7 +2108,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           typeof requestId !== "string" ||
           !ATTACHMENT_REQUEST_ID.test(requestId) ||
           typeof threadId !== "string" ||
-          !CHAT_FILE_THREAD_ID.test(threadId) ||
+          !MACHINE_STRING.test(threadId) ||
           typeof name !== "string" ||
           name.trim().length === 0 ||
           Buffer.byteLength(name) > CHAT_FILE_NAME_BYTES ||

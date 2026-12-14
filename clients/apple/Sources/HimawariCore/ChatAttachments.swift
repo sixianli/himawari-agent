@@ -43,6 +43,7 @@ public enum ChatAttachmentProblem: Error, Equatable, Sendable {
     case fileTooLarge(bytes: Int, limit: Int)
     case fileUnreadable
     case uploadFailed
+    case refused
     case imagesUnsupported
 
     public var retriesByItself: Bool { self == .uploadFailed }
@@ -223,16 +224,24 @@ extension DeviceAPI {
                 throw CancellationError()
             } catch ChatFileError.sourceChanged {
                 throw ChatAttachmentProblem.fileUnreadable
+            } catch ChatFileError.rejected {
+                throw ChatAttachmentProblem.refused
             } catch let DeviceAPIError.server(status, _, _, _) where status == 415 {
                 throw ChatAttachmentProblem.imagesUnsupported
             } catch let DeviceAPIError.server(status, _, _, _) where status == 413 {
                 throw ChatAttachmentProblem.fileTooLarge(bytes: attachment.file?.count ?? 0, limit: limits.fileBytes ?? 0)
+            } catch let DeviceAPIError.server(status, _, _, _) where Self.refusesForGood(status) {
+                throw ChatAttachmentProblem.refused
             } catch {
                 throw ChatAttachmentProblem.uploadFailed
             }
         }
         guard MessageAttachments.fits(text: text, attachments: tags, places: places, limits: limits) else { throw ChatAttachmentProblem.tooLarge }
         return MessageAttachments.compose(text: text, attachments: tags, places: places)
+    }
+
+    static func refusesForGood(_ status: Int) -> Bool {
+        (400..<500).contains(status) && status != 408 && status != 429
     }
 
     private func composeImage(

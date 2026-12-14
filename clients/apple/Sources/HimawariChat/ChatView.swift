@@ -874,6 +874,7 @@ public struct ChatView: View {
         case let .fileTooLarge(bytes, limit): L.format("attach.problem.fileTooLarge", ChatFileSize.text(bytes), ChatFileSize.text(limit))
         case .fileUnreadable: L.text("attach.problem.unreadable")
         case .uploadFailed: L.text("attach.problem.upload")
+        case .refused: L.text("attach.problem.refused")
         case .imagesUnsupported: L.text("attach.problem.images")
         }
     }

@@ -58,6 +58,7 @@
 "attach.recent.photo" = "照片";
 "attach.problem.outdated" = "服务器还不支持带东西，先更新服务器";
 "attach.problem.upload" = "没传上，稍后再试";
+"attach.problem.refused" = "Himawari 没收下这个附件，已放回输入框";
 "attach.problem.unreadable" = "这个文件 Himawari 还看不了";
 "attach.problem.location" = "没拿到位置，看看定位是否打开";
 "chat.dictate" = "听写";

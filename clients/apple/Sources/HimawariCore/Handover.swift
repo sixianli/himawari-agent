@@ -437,6 +437,8 @@ public final class HandoverCourier: Sendable {
             return .failed(error.problem)
         } catch let error as DeviceAPIError {
             return Self.outcome(error)
+        } catch ChatFileError.rejected {
+            return .failed(.rejected)
         } catch {
             return .queued
         }
