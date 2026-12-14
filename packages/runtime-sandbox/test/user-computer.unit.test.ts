@@ -2,6 +2,8 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import * as runtimeSandbox from "../src/index.ts";
+import { BROWSER_PROGRAM } from "../src/user-computer/client.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
 import { CallAllowlist, normalizeAllowedDomains } from "../src/user-computer/egress.ts";
 import {
@@ -9,8 +11,8 @@ import {
   computerOwnerKey,
   UserComputerManager,
 } from "../src/user-computer/manager.ts";
-import { UserComputerError } from "../src/user-computer/types.ts";
 import { decideAdmission, hostAvailableMemoryBytes } from "../src/user-computer/memory.ts";
+import { UserComputerError } from "../src/user-computer/types.ts";
 
 const MIB = 1024 * 1024;
 
@@ -151,6 +153,18 @@ describe("浏览器电脑", () => {
     expect(computerKey("owner-a")).toBe(computerOwnerKey("owner-a"));
     expect(computerKey("owner-a", "browser")).not.toBe(computerKey("owner-a"));
     expect(computerKey("owner-a", "browser")).not.toBe(computerKey("owner-b", "browser"));
+  });
+
+  it("浏览器电脑有自己的磁盘，浏览器路由只调浏览器程序", () => {
+    const state = path.join(tmpdir(), "computers-state");
+    const browserDisk = runtimeSandbox.computerDiskPaths(
+      state,
+      runtimeSandbox.computerKey("owner-a", "browser"),
+    );
+    const mainDisk = runtimeSandbox.computerDiskPaths(state, runtimeSandbox.computerKey("owner-a"));
+    expect(browserDisk.home).not.toBe(mainDisk.home);
+    expect(browserDisk.image).not.toBe(mainDisk.image);
+    expect(BROWSER_PROGRAM).toBe("himawari-browser");
   });
 
   it.each([
