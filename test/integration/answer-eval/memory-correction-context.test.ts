@@ -14,7 +14,7 @@ import { assembleContext, MEMORY_LIMIT } from "./context.ts";
 const dataset = loadDataset();
 const memoryCases = dataset.cases.filter(({ scenario }) => scenario === "memory_correction");
 
-describe("Jarvis Test #1 memory correction: the material given to the model", () => {
+describe("Answer eval #1 memory correction: the material given to the model", () => {
   useSqliteContractExecution("worker");
   const roots: string[] = [];
   afterAll(async () => {
@@ -24,7 +24,7 @@ describe("Jarvis Test #1 memory correction: the material given to the model", ()
   it.each(memoryCases.map((item) => [item.id, item.title, item] as const))(
     "%s %s: carries the correction and leaves out what it replaced",
     async (_id, _title, item) => {
-      const root = await mkdtemp(path.join(tmpdir(), `himawari-jarvis-${item.id}-`));
+      const root = await mkdtemp(path.join(tmpdir(), `himawari-answer-eval-${item.id}-`));
       roots.push(root);
       const { formed, material, profileNow, providerNow } = await assembleContext(
         dataset,
@@ -43,7 +43,7 @@ describe("Jarvis Test #1 memory correction: the material given to the model", ()
   );
 });
 
-describe("Jarvis Test #9 next step: the material given to the model", () => {
+describe("Answer eval #9 next step: the material given to the model", () => {
   useSqliteContractExecution("worker");
   const roots: string[] = [];
   afterAll(async () => {
@@ -51,7 +51,7 @@ describe("Jarvis Test #9 next step: the material given to the model", () => {
   });
   const proactiveCases = dataset.cases.filter(({ scenario }) => scenario === "proactive_next_step");
   const material = async (item: (typeof proactiveCases)[number]) => {
-    const root = await mkdtemp(path.join(tmpdir(), `himawari-jarvis-${item.id}-`));
+    const root = await mkdtemp(path.join(tmpdir(), `himawari-answer-eval-${item.id}-`));
     roots.push(root);
     return (await assembleContext(dataset, item, root)).material;
   };
@@ -79,9 +79,9 @@ describe("Jarvis Test #9 next step: the material given to the model", () => {
   });
 });
 
-describe("Jarvis Test fixed today", () => {
+describe("Answer eval fixed today", () => {
   it("keeps every date out of the production system instruction, so the case date reaches the model only in the turn", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "himawari-jarvis-date-"));
+    const root = await mkdtemp(path.join(tmpdir(), "himawari-answer-eval-date-"));
     try {
       const adapters = createReferenceAdapterSet({ clock: new ManualClock(dataset.today) });
       const configuration = {
@@ -96,10 +96,10 @@ describe("Jarvis Test fixed today", () => {
       const source: RunExecutionSource = {
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
-        runId: createRunId("run-jarvis-date"),
-        sessionId: createSessionId("session-jarvis-date"),
+        runId: createRunId("run-answer-eval-date"),
+        sessionId: createSessionId("session-answer-eval-date"),
         threadId: null,
-        triggerId: "trigger-jarvis-date" as RunExecutionSource["triggerId"],
+        triggerId: "trigger-answer-eval-date" as RunExecutionSource["triggerId"],
         sourceType: "user_message",
         sourceId: "owner-message",
         payloadRef: "owner-content",

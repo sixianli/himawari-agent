@@ -64,15 +64,15 @@ import {
   RUN_ID,
   SERVICE_AUTHORITY,
 } from "../../fixtures/sqlite-capability-invocation-fixture.js";
-import type { CaseMemory } from "../jarvis-test/cases.ts";
+import type { CaseMemory } from "../answer-eval/cases.ts";
 import {
   applyCaseMemories,
   caseMemoryRef,
   insertCaseMemoryGeneration,
   TermHashEmbedder,
-} from "../jarvis-test/context.ts";
-import type { TranscriptStep } from "../jarvis-test/graders.ts";
-import type { FixtureRuntimeTools, liveConfiguration } from "../jarvis-test/live-harness.ts";
+} from "../answer-eval/context.ts";
+import type { TranscriptStep } from "../answer-eval/graders.ts";
+import type { FixtureRuntimeTools, liveConfiguration } from "../answer-eval/live-harness.ts";
 
 export { RUN_ID as TOOL_USE_RUN_ID };
 

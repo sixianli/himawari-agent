@@ -17,7 +17,7 @@ export const RED_FLAG_DROP = 2;
 const JUDGE_TIERS = new Set(["code_only", "decision", "escalated", "reasoning_only"]);
 
 function fail(message) {
-  throw new Error(`JARVIS_HISTORY_INVALID:${message}`);
+  throw new Error(`ANSWER_EVAL_HISTORY_INVALID:${message}`);
 }
 
 function identity(value, label, nullable) {
@@ -171,7 +171,7 @@ function jst(iso) {
 
 export function renderTrend(records) {
   if (records.length === 0)
-    return "还没有真模型评测记录。跑一次 npm run eval:jarvis:live 后这里会有数据。";
+    return "还没有真模型评测记录。跑一次 npm run eval:answer:live 后这里会有数据。";
   const lines = [];
   for (const [index, record] of records.entries()) {
     const marks = compare(records[index - 1], record);

@@ -36,7 +36,7 @@ import {
 import {
   calibrateReasoningJudge,
   type ReasoningJudge,
-} from "../../test/integration/jarvis-test/judge.ts";
+} from "../../test/integration/answer-eval/judge.ts";
 import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
 import { loadJudgeCalibration } from "../../test/integration/tool-use/questions.ts";
 

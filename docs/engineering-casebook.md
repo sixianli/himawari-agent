@@ -3225,7 +3225,7 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 
 **我们的方案**
 
-- `npm run eval:jarvis:live` 不带 `--confirm-cost=<美元>` 就拒跑，并打印上一轮完整跑的实际花费，方便先报预计费用、等 Andy 同意。跑的过程中，花费到上限就停。
+- `npm run eval:answer:live` 不带 `--confirm-cost=<美元>` 就拒跑，并打印上一轮完整跑的实际花费，方便先报预计费用、等 Andy 同意。跑的过程中，花费到上限就停。
 - 开跑前先发 1 个 token 的请求试探网关，被拒就不跑，并贴出网关原文。
 - 请 Andy 删掉按人的用户预算，改成按 key 设：评测 key 单独封顶，生产 key 放宽（[ADR 0109](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0109-paid-eval-runs-need-cost-cap-and-preflight.md)）。
 - 生产这次只记下 `transport_unresolved`，看不出是额度被拒。现在嵌入失败会写一行带 HTTP 状态和网关原文的 `memory.embedding_failed` 日志；402 单独记成 `CONTEXT_MEMORY_QUOTA_EXCEEDED` 或 `PI_MODEL_QUOTA_EXCEEDED`，网页用三语告诉主人是额度用完了，不是网络不通。后续（2026-11-11，[ADR 0223](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0223-chat-memory-lookup-falls-back-to-keywords.md)）：聊天时嵌入失败不再让整轮失败，改为按关键词和实体继续找记忆，`CONTEXT_MEMORY_QUOTA_EXCEEDED` 和对应网页说明已删，嵌入的 402 只在 `memory.embedding_failed` 日志里记下。
@@ -3529,7 +3529,7 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 
 **我们的方案**
 
-1. 两个裁判模型从代码移到 `test/fixtures/jarvis-test/models.json`，代码只读这一处。
+1. 两个裁判模型从代码移到 `test/fixtures/answer-eval/models.json`，代码只读这一处。
 2. 第二层裁判改成 `alibaba/qwen3.8-flash`（通义千问，带推理）：输入 0.15、输出 0.47 美元每百万 token，约是 Sonnet 的 1/13 和 1/21，和 DeepSeek 不是同一家。校准不过时按 GLM 5.3 Flash、Qwen3.7 Flash 的顺序换，只改这个文件。
 3. `scripts/check-expensive-models.mjs` 进了 `npm run check`：扫描代码、脚本、评测、配置，出现 `anthropic/…`、`openai/…` 或 `claude-sonnet…`、`gpt-6…` 这类型号名就失败，并打出文件和行号。`docs/` 和历次评测的原始记录 `history.jsonl` 不扫，GitHub 链接里的 `/openai/codex` 和 `@anthropic-ai/sdk` 这类包名不算。
 
@@ -3555,7 +3555,7 @@ Andy 2026-10-29 00:56 定了规则，记在 [ADR 0107](https://github.com/sixian
 
 **后续（2026-10-29）**
 
-Andy 看了 Qwen3.8 Flash 和 GLM 5.3 Flash 的对比（价格几乎相同：0.15 / 0.47 和 0.15 / 0.50 美元每百万 token，都不是 DeepSeek 一家；两者当裁判谁更准都没测过），14:44 选定 `zai/glm-5.3-flash`。因为模型名已经集中在一个文件里，这次只改了 `test/fixtures/jarvis-test/models.json` 一行，校准和抽查照旧。
+Andy 看了 Qwen3.8 Flash 和 GLM 5.3 Flash 的对比（价格几乎相同：0.15 / 0.47 和 0.15 / 0.50 美元每百万 token，都不是 DeepSeek 一家；两者当裁判谁更准都没测过），14:44 选定 `zai/glm-5.3-flash`。因为模型名已经集中在一个文件里，这次只改了 `test/fixtures/answer-eval/models.json` 一行，校准和抽查照旧。
 
 **面试 30 秒版**
 
@@ -5504,7 +5504,7 @@ Pi 在 0.86 和 0.87 改了两处核心约定：发给模型的请求不再分�
 - `evals/memory-retrieval`（检索）：`dataset.json` 第 3 行写明“合成数据，不含 Andy 的真实记忆”。
 - [evals/memory-capture](https://github.com/sixianli/himawari-agent/tree/0b4bf17bdfe0cc585f9d41ded6f25723f0b43fe4/evals/memory-capture)（捕获，见[案例 78](#case-memory-capture-eval)）。
 - `test/integration/memory-evaluation.test.ts`（端到端回忆）。
-- `evals/jarvis-test`（Jarvis Test，产品愿景里的十条验收题，见[案例 39](#case-jarvis-test-evals)）。
+- `evals/answer-graders`（Jarvis Test，产品愿景里的十条验收题，见[案例 39](#case-jarvis-test-evals)）。
 
 这些题由写代码的人想出来，量的是“我们想象中的记忆分布”。Andy 真实记下的东西更杂，例如口语、日期、改过口的偏好、敏感内容。合成题分数高，不等于对 Andy 本人好用。任务块 P4-5 要求：从 Andy 确认过的记忆和原话里自动出题、自动判分，每周自动更新；合成集保留做对照。
 

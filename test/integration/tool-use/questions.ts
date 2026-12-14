@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PROACTIVE_SOURCE_NAMES, type ProactiveMail } from "@himawari-agent/application";
-import type { CaseHistoryTurn, CaseMemory, CaseToolResult } from "../jarvis-test/cases.ts";
-import type { CaseFile } from "../jarvis-test/graders.ts";
-import type { CalibrationSample, JudgeRule } from "../jarvis-test/judge.ts";
+import type { CaseHistoryTurn, CaseMemory, CaseToolResult } from "../answer-eval/cases.ts";
+import type { CaseFile } from "../answer-eval/graders.ts";
+import type { CalibrationSample, JudgeRule } from "../answer-eval/judge.ts";
 import type { ConversationFile, SeedReminder } from "./tools.ts";
 
 export const QUESTIONS_FILE = "test/fixtures/tool-use/questions.json";

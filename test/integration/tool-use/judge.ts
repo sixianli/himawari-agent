@@ -1,5 +1,5 @@
-import { parseReasoningVerdict, reasoningPrompt } from "../jarvis-test/gateway-judges.ts";
-import type { ReasoningJudge } from "../jarvis-test/judge.ts";
+import { parseReasoningVerdict, reasoningPrompt } from "../answer-eval/gateway-judges.ts";
+import type { ReasoningJudge } from "../answer-eval/judge.ts";
 import type { RelayFetch } from "./relay.ts";
 
 export interface RelayJudgeUsage {
