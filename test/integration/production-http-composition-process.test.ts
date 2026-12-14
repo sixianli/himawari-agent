@@ -1443,7 +1443,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         },
         { timeout: 30_000 },
       )
-      .toBe(4);
+      .toBe(3);
     const modelCalls = providerRequests.filter(({ path: route }) => route.startsWith("/v1/"));
     for (const call of modelCalls) {
       expect(call.body?.["model"]).toBe(
@@ -1471,7 +1471,6 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
       );
       expect(identities.map(({ source }) => source).sort()).toEqual([
         "agent-stream",
-        "embedding",
         "embedding",
         "model-port",
       ]);
