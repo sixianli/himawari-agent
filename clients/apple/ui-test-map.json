@@ -296,6 +296,14 @@
       ]
     },
     {
+      "feature": "Himawari 页“任务”：浏览器的每一步带当时的画面，点开看大图",
+      "scenes": [],
+      "checks": "用了浏览器的那一轮，点进那一步看到“当时的画面”，点画面放大、点“好”关上能回来；没截图的那一步（查资料）没有画面，也没有“当时的画面”这一组",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture"
+      ]
+    },
+    {
       "feature": "对话底部发出前的倒计时和撤回",
       "scenes": ["next-16-chat-held"],
       "checks": "三封在等的信在输入框上面显示“N 秒后发出 3 件”；点撤回能挑哪几封，默认全选，撤回一封后剩两封；没有在等的对话不显示（倒计时走完自动消失要连真实服务器，还没测）",

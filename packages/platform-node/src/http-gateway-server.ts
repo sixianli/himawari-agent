@@ -132,6 +132,7 @@ export interface HttpGatewayServerOptions {
     readonly prefetch?: UtterancePrefetchPort;
     readonly speech?: SpeechSynthesisPort;
     readonly exportArchive?: DeviceApiRouteOptions["exportArchive"];
+    readonly readExecutionImage?: DeviceApiRouteOptions["readExecutionImage"];
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
     readonly chatModels?: DeviceApiRouteOptions["chatModels"];
@@ -591,6 +592,9 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.prefetch ? { prefetch: options.devices.prefetch } : {}),
       ...(options.devices.speech ? { speech: options.devices.speech } : {}),
       ...(options.devices.exportArchive ? { exportArchive: options.devices.exportArchive } : {}),
+      ...(options.devices.readExecutionImage
+        ? { readExecutionImage: options.devices.readExecutionImage }
+        : {}),
       ...(options.files
         ? {
             readFile: async ({ authentication, fileId }) => {

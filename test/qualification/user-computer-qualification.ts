@@ -713,6 +713,7 @@ toolsDescribe("浏览器在主人自己的电脑里跑（真实镜像、gVisor �
       maxOutputBytes: 8 * 1024 * 1024,
       maxTextChars: 20_000,
       responseReserveMs: 5_000,
+      stepImageQuality: 50,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),
     });

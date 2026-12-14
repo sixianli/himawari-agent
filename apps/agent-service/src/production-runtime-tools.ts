@@ -251,6 +251,7 @@ import {
 import { beforeDeadline } from "./production-worker-deadline.js";
 import { ProductionWorkerForwardTransport } from "./production-worker-forward-transport.js";
 import type { ProductionWorkerParentBindingRegistryWriter } from "./production-worker-parent-binding-registry.js";
+import { saveToolDisplayImage } from "./tool-display-images.js";
 import { withToolGuidelines } from "./tool-guidelines.js";
 import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
 
@@ -1685,6 +1686,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           readonly value: unknown;
           readonly contentClassification?: DataClassification;
           readonly images?: RuntimeToolSettledResult["modelImages"];
+          readonly displayImages?: RuntimeToolSettledResult["modelImages"];
         }>)
       | undefined,
     failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
@@ -1729,6 +1731,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       readonly value: unknown;
       readonly contentClassification?: DataClassification;
       readonly images?: RuntimeToolSettledResult["modelImages"];
+      readonly displayImages?: RuntimeToolSettledResult["modelImages"];
     }>,
     failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
   ): Promise<RuntimeToolExecutionResult> {
@@ -1759,7 +1762,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     let result: RuntimeToolExecutionResult;
     let recorded = invocation.dataClassification;
     try {
-      const { value, contentClassification, images } = await run(invocation);
+      const { value, contentClassification, images, displayImages } = await run(invocation);
       recorded = highestClassification(
         invocation.dataClassification,
         contentClassification ? [contentClassification] : [],
@@ -1770,6 +1773,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         value,
         recorded,
       );
+      const displayImageRef = await saveToolDisplayImage(
+        this.#options,
+        invocation,
+        displayImages?.[0],
+        recorded,
+      );
       result = {
         dispatchState: "accepted",
         outcome: "succeeded",
@@ -1778,6 +1787,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         externalActionId: null,
         modelContent: JSON.stringify(value),
         ...(images && images.length > 0 ? { modelImages: images } : {}),
+        ...(displayImageRef ? { displayImageRef } : {}),
         ...(recorded === invocation.dataClassification ? {} : { contentClassification: recorded }),
       };
     } catch (error) {

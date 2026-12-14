@@ -132,6 +132,9 @@
 "tasks.round.retry" = "重试";
 "tasks.step.input" = "交给工具的内容";
 "tasks.step.output" = "得到的结果";
+"tasks.step.picture" = "当时的画面";
+"tasks.step.pictureGone" = "这张截图已经到期删除了";
+"tasks.step.pictureUnreadable" = "这张截图现在读不出来";
 "tasks.step.failed" = "这一步没做成";
 "tasks.step.running" = "还在做";
 "tasks.step.done" = "做完了";

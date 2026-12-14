@@ -132,6 +132,9 @@
 "tasks.round.retry" = "再試行";
 "tasks.step.input" = "ツールに渡した内容";
 "tasks.step.output" = "返ってきた結果";
+"tasks.step.picture" = "そのときの画面";
+"tasks.step.pictureGone" = "この画面はもう期限切れで削除されました";
+"tasks.step.pictureUnreadable" = "この画面は今読み込めません";
 "tasks.step.failed" = "この手順はうまくいきませんでした";
 "tasks.step.running" = "実行中";
 "tasks.step.done" = "完了";

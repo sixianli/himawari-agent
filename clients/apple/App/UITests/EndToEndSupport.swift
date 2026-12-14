@@ -23,6 +23,8 @@ struct EndToEndBackend: Sendable {
         let notSent: String
         let fileRequest: String
         let fileBody: String
+        let browseRequest: String
+        let browseActivity: String
     }
 
     struct Approval: Decodable, Sendable {

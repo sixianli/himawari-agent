@@ -95,6 +95,7 @@ beforeAll(async () => {
     maxOutputBytes: 8 * 1024 * 1024,
     maxTextChars: 20_000,
     responseReserveMs: 5_000,
+    stepImageQuality: 50,
     acceptsImages: () => false,
     now: () => Date.now(),
     vault: { scope, service },

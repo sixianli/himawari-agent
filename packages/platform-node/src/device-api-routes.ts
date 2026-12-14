@@ -97,6 +97,7 @@ export const DEVICE_API_PREFIX = "/api/device/v1" as const;
 
 const THREAD_ID_SEGMENT = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
 const FILE_ID_SEGMENT = "[A-Za-z0-9](?:[A-Za-z0-9._:-]|%3[Aa]){0,127}";
+const SEQUENCE_SEGMENT = "[1-9][0-9]{0,14}";
 
 export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "sign-in", signed: false },
@@ -128,6 +129,11 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "threads/{threadId}", signed: true },
   { method: "GET", path: "threads/{threadId}/execution-stream", signed: true },
   { method: "GET", path: "threads/{threadId}/runs/{runId}/execution", signed: true },
+  {
+    method: "GET",
+    path: "threads/{threadId}/runs/{runId}/execution/images/{sequence}",
+    signed: true,
+  },
   { method: "POST", path: "payloads/text", signed: true },
   { method: "POST", path: "attachments", signed: true },
   { method: "POST", path: "files/begin", signed: true },
@@ -184,7 +190,7 @@ const DEVICE_UPLOAD_PURPOSES: ReadonlyMap<string, UploadGrantPurpose> = new Map(
 const DEVICE_ROUTE_PATTERNS = DEVICE_API_ROUTES.map((route) => ({
   method: route.method,
   pattern: new RegExp(
-    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT)}$`,
+    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT)}$`,
     "u",
   ),
 }));
@@ -467,6 +473,12 @@ export interface DeviceApiRouteOptions {
     readonly authentication: GatewayAuthenticationContext;
     readonly fileId: string;
   }) => Promise<DeviceDownload>;
+  readonly readExecutionImage?: (input: {
+    readonly authentication: GatewayAuthenticationContext;
+    readonly threadId: string;
+    readonly runId: string;
+    readonly sequence: number;
+  }) => Promise<{ readonly bytes: Uint8Array; readonly mediaType: string }>;
   readonly streamExecution?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly subscription: ThreadExecutionEventsSubscription;
@@ -1843,6 +1855,30 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             stream.destroy();
             throw error;
           }
+        }
+        if (segments.length === 6 && segments[3] === "execution" && segments[4] === "images") {
+          const readExecutionImage = options.readExecutionImage ?? options.rejectNotAllowed();
+          const runId = segments[2] ?? "";
+          const sequence = segments[5] ?? "";
+          if (
+            rawQuery(request) !== "" ||
+            !MACHINE_STRING.test(runId) ||
+            !new RegExp(`^${SEQUENCE_SEGMENT}$`, "u").test(sequence)
+          )
+            return options.rejectBody(400);
+          const image = await readExecutionImage({
+            authentication,
+            threadId,
+            runId,
+            sequence: Number(sequence),
+          });
+          return reply
+            .code(200)
+            .header("cache-control", "private, max-age=86400, immutable")
+            .header("referrer-policy", "no-referrer")
+            .header("x-content-type-options", "nosniff")
+            .type(image.mediaType)
+            .send(Buffer.from(image.bytes));
         }
         const after = new URLSearchParams(rawQuery(request)).get("after") ?? "0";
         if (!/^(0|[1-9][0-9]{0,15})$/u.test(after)) options.rejectBody(400);

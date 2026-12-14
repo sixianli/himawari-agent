@@ -6,6 +6,7 @@ import {
   runArtifactKind,
   storedRunArtifactKey,
 } from "../src/ports/run-artifact-registry.js";
+import { toolDisplayImageKey } from "../src/ports/run-payload-artifacts.js";
 
 describe("[ADR-0329] every run artifact kind is registered with a reader and a retention", () => {
   it("builds each kind's key so that it resolves back to the same kind", () => {
@@ -23,6 +24,12 @@ describe("[ADR-0329] every run artifact kind is registered with a reader and a r
     expect(RUN_ARTIFACT_KINDS["final-answer"].retention).toBe("permanent");
     expect(RUN_ARTIFACT_KINDS["thread-prompt-bundle-pin"].retention).toBe("permanent");
     expect(RUN_ARTIFACT_KINDS["context-external-content"].retention).toBe("permanent");
+  });
+
+  it("registers the step screenshots as run-log records that expire with the run", () => {
+    const key = toolDisplayImageKey("run-1", "call-1");
+    expect(runArtifactKind("trace", key)).toBe("runtime-tool-display-image");
+    expect(RUN_ARTIFACT_KINDS["runtime-tool-display-image"].retention).toBe("run_log");
   });
 
   it("picks the longest matching prefix", () => {
