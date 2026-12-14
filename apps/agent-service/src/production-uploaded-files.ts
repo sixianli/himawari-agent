@@ -10,7 +10,7 @@ import type {
 import { classifyThreadArtifact } from "./production-thread-artifacts.js";
 
 const ATTACHMENT_TAG =
-  /<file name="([^"<>\n]*)" ref="([^"<>\s]+)" bytes="(\d+)" kind="([a-z]+)"(?: truncated="1")?\/>/g;
+  /<file name="([^"<>\n]*)" ref="([^"<>\s]+)" bytes="(\d+)" kind="([a-z]+)"(?: truncated="1")?(?: original="([^"<>\s]*)")?\/>/g;
 const EXTRACTED_TEXT_KINDS = new Set(["pdf", "word", "excel", "powerpoint"]);
 const MESSAGE_PAGE = 200;
 
@@ -22,6 +22,7 @@ export interface UploadedFile {
   readonly ref: string;
   readonly bytes: number;
   readonly kind: string;
+  readonly original?: string | null;
 }
 
 export function uploadedFiles(text: string): readonly UploadedFile[] {
@@ -30,6 +31,7 @@ export function uploadedFiles(text: string): readonly UploadedFile[] {
     ref: match[2] ?? "",
     bytes: Number(match[3]),
     kind: match[4] ?? "text",
+    ...(match[5] === undefined ? {} : { original: match[5] || null }),
   }));
 }
 
@@ -38,6 +40,7 @@ export function uploadedArtifact(file: UploadedFile): {
   readonly kind: ThreadArtifactKind;
   readonly mediaType: string;
 } {
+  if (file.original !== undefined) return { path: file.name, ...classifyThreadArtifact(file.name) };
   if (file.kind === "image") {
     const known = classifyThreadArtifact(file.name);
     return {
@@ -152,7 +155,7 @@ export class ProductionUploadedFiles {
           ...artifact,
           sizeBytes: file.bytes,
           sha256: null,
-          copyRef: file.ref,
+          copyRef: file.original === undefined ? file.ref : file.original,
           overlapped: false,
           createdAt: message.committedAt,
         },

@@ -418,7 +418,6 @@ function parseModel(value: unknown, index: number): ConfiguredModelDescriptor {
       "provider",
       "model",
       "version",
-      "allowedDataClassifications",
       "disclosure",
       "secretRef",
       "capabilities",

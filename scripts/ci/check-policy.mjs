@@ -1006,6 +1006,35 @@ export function validateAppleMacSlots(text) {
   }
 }
 
+export function validateAppleStepBudgets(text) {
+  const jobs = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs ?? {};
+  const onPullRequest = Object.entries(jobs).filter(
+    ([, job]) =>
+      job["runs-on"] === macRunnerLabel &&
+      !String(job.if).includes("github.event_name != 'pull_request'"),
+  );
+  for (const [id, job] of onPullRequest) {
+    const limit = job["timeout-minutes"];
+    assert(
+      Number.isInteger(limit) && limit > 0,
+      `APPLE_STEP_BUDGET ${id} has no timeout-minutes of its own`,
+    );
+    let total = 0;
+    for (const step of job.steps ?? []) {
+      const minutes = step["timeout-minutes"];
+      assert(
+        Number.isInteger(minutes) && minutes > 0,
+        `APPLE_STEP_BUDGET ${id} step "${step.name ?? step.uses}" has no timeout-minutes; give it the longest it may take`,
+      );
+      total += minutes;
+    }
+    assert(
+      total <= limit,
+      `APPLE_STEP_BUDGET ${id} steps may take ${total} minutes but the job stops at ${limit}; raise the job's timeout-minutes to at least ${total} or make a step shorter`,
+    );
+  }
+}
+
 export function validateManualMacRunsSupersede(workflows) {
   for (const [file, text] of Object.entries(workflows)) {
     const workflow = parseDocument(text, { uniqueKeys: true }).toJS() ?? {};
@@ -1958,6 +1987,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   const workflowDirectory = path.join(root, ".github/workflows");
   const appleWorkflow = readFileSync(path.join(workflowDirectory, "apple.yml"), "utf8");
   validateAppleMacSlots(appleWorkflow);
+  validateAppleStepBudgets(appleWorkflow);
   validateAppleAuditSchedule(appleWorkflow);
   validateMacReleaseNightly(readFileSync(path.join(workflowDirectory, "mac-release.yml"), "utf8"));
   const workflows = Object.fromEntries(

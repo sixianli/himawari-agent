@@ -2212,12 +2212,11 @@ it("[A4] accepts a duplicate-judgement route that names a model-auth secret, fil
   ).toBeUndefined();
 });
 
-it("[P4-5][I-129] accepts a real memory eval on any generation model with a weekly cap of at most 0.5 USD, and ignores an old allowedDataClassifications list", () => {
+it("[P4-5][I-129] accepts a real memory eval on any generation model with a weekly cap of at most 0.5 USD", () => {
   const raw = config("/tmp/himawari-real-eval-config");
   const descriptors = raw["modelDescriptors"] as Record<string, unknown>[];
   const primary = descriptors.find(({ ref }) => ref === "model-primary");
   if (!primary) throw new Error("fixture model missing");
-  primary["allowedDataClassifications"] = ["public", "private", "sensitive"];
   const policy = {
     version: "1",
     memoryLimit: 10,
@@ -2274,10 +2273,21 @@ it("[P4-5][I-129] accepts a real memory eval on any generation model with a week
       details: expect.objectContaining({ field: "configuration.runPolicy.realEval.modelRef" }),
     }),
   );
+});
+
+it("[ADR-0331] refuses a model that still lists data classifications", () => {
+  const raw = config("/tmp/himawari-old-classifications");
+  const descriptors = raw["modelDescriptors"] as Record<string, unknown>[];
+  const primary = descriptors.find(({ ref }) => ref === "model-primary");
+  if (!primary) throw new Error("fixture model missing");
+  expect(() => parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z")).not.toThrow();
   primary["allowedDataClassifications"] = ["public", "private"];
-  raw["runPolicy"] = { ...policy, realEval };
-  expect(parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z").runPolicy?.realEval).toEqual(
-    realEval,
+  expect(() => parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z")).toThrow(
+    expect.objectContaining({
+      details: expect.objectContaining({
+        field: expect.stringContaining("allowedDataClassifications"),
+      }),
+    }),
   );
 });
 
