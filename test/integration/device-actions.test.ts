@@ -34,9 +34,9 @@ import {
   TOOL_RESULT_DEVICE_ACTION_UNKNOWN,
   TOOL_RESULT_DEVICE_ACTION_USAGE_CALENDAR_CHANGE,
   TOOL_RESULT_DEVICE_ACTION_USAGE_CALENDAR_READ,
-  TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ,
   TOOL_RESULT_DEVICE_ACTION_USAGE_CONTACT_SEARCH,
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_REMINDER,
+  TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.ts";
@@ -55,9 +55,9 @@ import {
   type PairedClient,
   pairAndConfirm,
   removeDeviceHarnessDirectories,
+  revokeDevice,
   send,
   signedRequest,
-  web,
 } from "../fixtures/device-api-harness.ts";
 import {
   addRun,
@@ -875,10 +875,7 @@ describe("[iOS-9A] review round 1: the same action is recognised however it is a
     h.actions.authorization.current = ownerAllows(false);
     const device = (await h.repository.pairedDevices().listDevices(perceptionScope))[0];
     if (!device) throw new Error("device missing");
-    await web(h, "revoke", {
-      deviceId: client.deviceId,
-      expectedRevision: device.revision,
-    });
+    await revokeDevice(h, client, device.revision);
     await addRun(h, "run-1");
     await expect(
       h.actions.service.request({
@@ -2006,10 +2003,7 @@ describe("[iOS-9A] each device has its own policy and a revoked device gets noth
     });
     const device = (await h.repository.pairedDevices().listDevices(perceptionScope))[0];
     if (!device) throw new Error("device missing");
-    const revoked = await web(h, "revoke", {
-      deviceId: client.deviceId,
-      expectedRevision: device.revision,
-    });
+    const revoked = await revokeDevice(h, client, device.revision);
     expect(revoked.status).toBe(200);
     for (const route of ["actions/claim", "actions/open"])
       expect((await devicePost(h, client, route, {})).status).toBe(403);

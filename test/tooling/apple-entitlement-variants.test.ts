@@ -29,10 +29,8 @@ it("has an entitlements file for both signing variants, the keychain-only one wi
     const keychainOnly = readFileSync(path.join(app, resolve(template, ".keychain-only")), "utf8");
     expect(full).toContain("com.apple.security.application-groups");
     expect(keychainOnly).not.toContain("application-groups");
-    if (!/^(Watch|WatchWidgets)\//u.test(template)) {
-      expect(full).toContain("keychain-access-groups");
-      expect(keychainOnly).toContain("keychain-access-groups");
-    }
+    expect(full).toContain("keychain-access-groups");
+    expect(keychainOnly).toContain("keychain-access-groups");
   }
 });
 
@@ -44,9 +42,9 @@ it("defaults the signing variant to the full App Group build in every project-le
   expect(new Set(defaults)).toEqual(new Set(['""']));
 });
 
-it("covers exactly the five signed targets, each configuration declaring the entitlements key once", () => {
+it("covers exactly the three signed targets, each configuration declaring the entitlements key once", () => {
   expect(new Set(templates.map((t) => t.split("/")[0]))).toEqual(
-    new Set(["iOS", "ShareExtension", "SafariExtension", "Watch", "WatchWidgets"]),
+    new Set(["iOS", "ShareExtension", "SafariExtension"]),
   );
   expect([...project.matchAll(/CODE_SIGN_ENTITLEMENTS =/gu)].length).toBe(lines.length);
 });

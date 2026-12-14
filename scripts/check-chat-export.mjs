@@ -9,14 +9,10 @@ const TAG = "[多人7]";
 const GROUPS = [
   {
     project: "integration",
-    files: [
-      "test/integration/chat-export.test.ts",
-      "test/integration/chat-export-http.test.ts",
-      "test/integration/data-cli.test.ts",
-    ],
+    files: ["test/integration/chat-export.test.ts", "test/integration/data-cli.test.ts"],
   },
 ];
-const REQUIRED = 36;
+const REQUIRED = 30;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const directory = mkdtempSync(path.join(tmpdir(), "himawari-chat-export-"));

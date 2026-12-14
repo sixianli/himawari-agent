@@ -1,20 +1,18 @@
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { crc32 } from "node:zlib";
-import { parsePortable, verifyIntegrity } from "@himawari-agent/persistence-sqlite";
-import Fastify from "fastify";
-import { unzipSync } from "fflate";
-import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
-import { createHash, randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
+import { parsePortable, verifyIntegrity } from "@himawari-agent/persistence-sqlite";
+import { unzipSync } from "fflate";
+import { describe, expect, it } from "vitest";
 import {
   createStoredZip,
   DATA_EXPORT_ARCHIVE_ROOT,
   DATA_EXPORT_KEY_LIMIT,
-  DATA_EXPORT_PATH,
   DataExportJobs,
+  deviceExportArchive,
   ProductionDataExportControl,
-  registerDataExportRoute,
 } from "../../apps/agent-service/src/production-data-export.ts";
 import {
   openSide,
@@ -52,27 +50,12 @@ function pausedAt(side: Side, ref: string) {
   return { protector, arrived, release, calls: () => calls };
 }
 
-const open: Array<{ close: () => Promise<unknown> }> = [];
-
-afterEach(async () => {
-  await Promise.all(open.splice(0).map((app) => app.close()));
-});
-
-async function service(
-  side: Side,
-  protector: Side["protector"] = side.protector,
-  now: () => string = () => "2026-11-02T00:00:00.000Z",
-) {
-  return (await gateway(side, protector, now)).app;
-}
-
 async function gateway(
   side: Side,
   protector: Side["protector"] = side.protector,
   now: () => string = () => "2026-11-02T00:00:00.000Z",
 ) {
   side.database.pragma("wal_checkpoint(TRUNCATE)");
-  const app = Fastify();
   const jobs = new DataExportJobs({
     ownerId: side.ownerId,
     agentId: side.agentId,
@@ -131,51 +114,26 @@ async function gateway(
     }
     throw new Error("export did not settle");
   };
-  registerDataExportRoute(app, {
-    authentication: {
-      authenticate: async (input) => {
-        if (input.sessionToken === "owner-session")
-          return {
-            subjectId: "subject",
-            ownerId: side.ownerId,
-            deviceId: "device",
-            authenticatedAt: "2026-11-01T00:00:00.000Z",
-            authenticationRef: "ref",
-          };
-        if (input.sessionToken === "other-session")
-          return {
-            subjectId: "subject",
-            ownerId: "someone-else",
-            deviceId: "device",
-            authenticatedAt: "2026-11-01T00:00:00.000Z",
-            authenticationRef: "ref",
-          };
-        throw new Error("UNAUTHENTICATED");
-      },
-    },
-    sessionCookieName: "himawari_session",
-    ownerId: side.ownerId,
-    jobs,
-  });
-  open.push(app);
-  return { app, jobs, start, startWith, cancel, status, settled };
+  const archive = deviceExportArchive({ ownerId: side.ownerId, jobs });
+  const download = (exportId: string, ownerId: string = side.ownerId) =>
+    archive({ authentication: { ownerId }, exportId });
+  const exported = async () => {
+    const exportId = await start();
+    const ready = await settled(exportId);
+    const file = download(exportId);
+    if (ready.state !== "ready" || !ready.result || !file) throw new Error("export");
+    return { result: ready.result, archive: file.bytes };
+  };
+  return { jobs, start, startWith, cancel, status, settled, download, exported };
 }
 
-const asOwner = { cookie: "himawari_session=owner-session" };
-
-describe("[P1-6] 网页导出接口", () => {
-  it("登录后下载 zip：清单校验通过，条目数与响应头一致，且不含任何机密明文", async () => {
+describe("[P1-6] 导出任务", () => {
+  it("导出 zip：清单校验通过，条目数与进度结果一致，且不含任何机密明文", async () => {
     const side = await openSide("http-positive");
     await seedEverything(side);
-    const app = await service(side);
-    const response = await app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner });
-    expect(response.statusCode).toBe(200);
-    expect(response.headers["content-type"]).toBe("application/zip");
-    expect(response.headers["cache-control"]).toBe("no-store");
-    expect(response.headers["content-disposition"]).toBe(
-      'attachment; filename="himawari-export-2026-11-02.zip"',
-    );
-    const entries = unzipSync(new Uint8Array(response.rawPayload));
+    const { result, archive } = await (await gateway(side)).exported();
+    expect(result.fileName).toBe("himawari-export-2026-11-02.zip");
+    const entries = unzipSync(new Uint8Array(archive));
     const files = new Map<string, Uint8Array>();
     for (const [name, content] of Object.entries(entries)) {
       expect(name.startsWith(`${DATA_EXPORT_ARCHIVE_ROOT}/`)).toBe(true);
@@ -183,13 +141,13 @@ describe("[P1-6] 网页导出接口", () => {
     }
     const manifest = verifyIntegrity(files, side.migrationSequence);
     parsePortable(files, side.migrationSequence);
-    expect(Number(response.headers["x-himawari-export-memories"])).toBe(manifest.counts.memories);
+    expect(result.memories).toBe(manifest.counts.memories);
     expect(manifest.counts.memories).toBeGreaterThan(0);
     expect(manifest.withheld.memories).toBe(3);
     expect(manifest.withheld.texts).toBe(8);
     expect(manifest.withheld.rules).toBe(1);
-    expect(Number(response.headers["x-himawari-export-withheld"])).toBe(8);
-    expect(Number(response.headers["x-himawari-export-rules"])).toBe(4);
+    expect(result.withheld).toBe(8);
+    expect(result.rules).toBe(4);
     expect(manifest.counts.enforcedRules).toBe(4);
     expect(files.has("RULES.md")).toBe(true);
     expect(files.has("sealed/sealed.enc")).toBe(false);
@@ -199,97 +157,30 @@ describe("[P1-6] 网页导出接口", () => {
     for (const secret of SECRETS) expect(everything).not.toContain(secret);
   });
 
-  it("含机密的短文字（实体名等）换成占位符后，也计入响应头的处数", async () => {
+  it("含机密的短文字（实体名等）换成占位符后，也计入扣留处数", async () => {
     const side = await openSide("http-short");
     await seedEverything(side);
     side.database
       .prepare("INSERT INTO memory_entities (memory_id, name) VALUES ('m-plain', ?)")
       .run(`密钥 ${SECRET_API_KEY}`);
-    const app = await service(side);
-    const response = await app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner });
-    expect(response.statusCode).toBe(200);
-    expect(Number(response.headers["x-himawari-export-withheld"])).toBe(9);
-    const text = Object.values(unzipSync(new Uint8Array(response.rawPayload)))
+    const { result, archive } = await (await gateway(side)).exported();
+    expect(result.withheld).toBe(9);
+    const text = Object.values(unzipSync(new Uint8Array(archive)))
       .map((file) => Buffer.from(file).toString("utf8"))
       .join("\n");
     expect(text).not.toContain(SECRET_API_KEY);
     expect(text).toContain("[已扣留:");
   });
 
-  it("反向：没有任何规则时，响应头的规则条数是 0，压缩包照常带 RULES.md", async () => {
+  it("反向：没有任何规则时，规则条数是 0，压缩包照常带 RULES.md", async () => {
     const side = await openSide("http-no-rules");
     await seedMemory(side, { id: "m-only", text: "喜欢喝茶" });
-    const app = await service(side);
-    const response = await app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner });
-    expect(response.statusCode).toBe(200);
-    expect(response.headers["x-himawari-export-rules"]).toBe("0");
-    const entries = unzipSync(new Uint8Array(response.rawPayload));
+    const { result, archive } = await (await gateway(side)).exported();
+    expect(result.rules).toBe(0);
+    const entries = unzipSync(new Uint8Array(archive));
     expect(
       Buffer.from(entries[`${DATA_EXPORT_ARCHIVE_ROOT}/RULES.md`] ?? []).toString("utf8"),
     ).toContain("共 0 条存下来的规则");
-  });
-
-  it("反向：没有登录、换了主人、跨站来源都被拒，且不返回任何数据", async () => {
-    const side = await openSide("http-negative");
-    await seedEverything(side);
-    const app = await service(side);
-    const anonymous = await app.inject({ method: "GET", url: DATA_EXPORT_PATH });
-    expect(anonymous.statusCode).toBe(401);
-    expect(anonymous.rawPayload.byteLength).toBe(0);
-    const stranger = await app.inject({
-      method: "GET",
-      url: DATA_EXPORT_PATH,
-      headers: { cookie: "himawari_session=other-session" },
-    });
-    expect(stranger.statusCode).toBe(401);
-    const forged = await app.inject({
-      method: "GET",
-      url: DATA_EXPORT_PATH,
-      headers: { ...asOwner, "sec-fetch-site": "cross-site" },
-    });
-    expect(forged.statusCode).toBe(403);
-    expect(forged.rawPayload.byteLength).toBe(0);
-  });
-
-  it("同时只生成一份：第二个并发请求得到 429", async () => {
-    const side = await openSide("http-concurrent");
-    await seedEverything(side);
-    const app = await service(side);
-    const [first, second] = await Promise.all([
-      app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner }),
-      app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner }),
-    ]);
-    expect([first.statusCode, second.statusCode].toSorted()).toEqual([200, 429]);
-  });
-
-  it("生成失败（解密抛错）后标志复位，下一次请求照常成功", async () => {
-    const side = await openSide("http-reset");
-    await seedEverything(side);
-    let failures = 1;
-    const flaky = new Proxy(side.protector, {
-      get(target, property, receiver) {
-        if (property === "unprotect")
-          return async (...arguments_: Parameters<Side["protector"]["unprotect"]>) => {
-            if (failures-- > 0) throw new Error("DATA_EXPORT_PAYLOAD_UNAVAILABLE");
-            return target.unprotect(...arguments_);
-          };
-        return Reflect.get(target, property, receiver);
-      },
-    });
-    const app = await service(side, flaky);
-    const failed = await app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner });
-    expect(failed.statusCode).toBe(500);
-    expect(failed.rawPayload.byteLength).toBe(0);
-    const retried = await app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner });
-    expect(retried.statusCode).toBe(200);
-  });
-
-  it("只读 HEAD 请求不会触发生成", async () => {
-    const side = await openSide("http-head");
-    await seedEverything(side);
-    const app = await service(side);
-    const response = await app.inject({ method: "HEAD", url: DATA_EXPORT_PATH, headers: asOwner });
-    expect(response.statusCode).toBe(404);
   });
 
   it("压缩包头：UTF-8 标志、CRC 和中央目录偏移与内容一致", () => {
@@ -323,10 +214,10 @@ describe("[P1-6] 网页导出接口", () => {
     expect(entries[`${DATA_EXPORT_ARCHIVE_ROOT}/data/a.jsonl`]?.byteLength).toBe(0);
   });
 
-  it("[iOS] 经网关开始导出、查进度、取结果：和网页直接下载用同一套生成逻辑", async () => {
+  it("[iOS] 经网关开始导出、查进度、取结果：取到的文件和进度结果里的大小、摘要一致", async () => {
     const side = await openSide("gateway-positive");
     await seedEverything(side);
-    const { app, start, status, settled } = await gateway(side);
+    const { start, status, settled, download } = await gateway(side);
     const exportId = await start();
     expect(exportId).toMatch(/^data-export:[A-Za-z0-9_-]{22}$/u);
     const ready = await settled(exportId);
@@ -340,35 +231,20 @@ describe("[P1-6] 网页导出接口", () => {
     if (!ready.result) throw new Error("result");
     expect(ready.result.fileName).toBe("himawari-export-2026-11-02.zip");
     expect(ready.result.expiresAt).toBe("2026-11-02T00:10:00.000Z");
-    const prepared = await app.inject({
-      method: "GET",
-      url: ready.result.downloadPath,
-      headers: asOwner,
-    });
-    expect(prepared.statusCode).toBe(200);
-    expect(prepared.rawPayload.byteLength).toBe(ready.result.sizeBytes);
-    expect(createHash("sha256").update(prepared.rawPayload).digest("hex")).toBe(
-      ready.result.sha256,
-    );
-    const again = await app.inject({
-      method: "GET",
-      url: ready.result.downloadPath,
-      headers: asOwner,
-    });
-    expect(again.statusCode).toBe(200);
-    expect((await status(exportId)).state).toBe("ready");
-    const direct = await app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner });
-    expect(Buffer.compare(direct.rawPayload, prepared.rawPayload)).toBe(0);
-    expect(ready.result.memories).toBe(Number(direct.headers["x-himawari-export-memories"]));
-    expect(ready.result.rules).toBe(Number(direct.headers["x-himawari-export-rules"]));
-    expect(ready.result.withheld).toBe(Number(direct.headers["x-himawari-export-withheld"]));
+    const prepared = download(exportId);
+    if (!prepared) throw new Error("download");
+    expect(prepared.mediaType).toBe("application/zip");
+    expect(prepared.fileName).toBe(ready.result.fileName);
+    expect(prepared.bytes.byteLength).toBe(ready.result.sizeBytes);
+    expect(createHash("sha256").update(prepared.bytes).digest("hex")).toBe(ready.result.sha256);
+    expect(download(exportId)?.bytes).toBe(prepared.bytes);
     expect((await status(exportId)).state).toBe("ready");
   });
 
-  it("[iOS] 反向：不认识的编号是 expired 且没有结果；没登录、编号不对、编号不合格都拿不到文件", async () => {
+  it("[iOS] 反向：不认识的编号是 expired 且没有结果；换了主人、编号不对都拿不到文件", async () => {
     const side = await openSide("gateway-negative");
     await seedEverything(side);
-    const { app, start, status, settled } = await gateway(side);
+    const { start, status, settled, download } = await gateway(side);
     const unknown = "data-export:AAAAAAAAAAAAAAAAAAAAAA";
     expect(await status(unknown)).toMatchObject({
       exportId: unknown,
@@ -377,30 +253,10 @@ describe("[P1-6] 网页导出接口", () => {
       result: null,
     });
     const exportId = await start();
-    const ready = await settled(exportId);
-    if (!ready.result) throw new Error("result");
-    const anonymous = await app.inject({ method: "GET", url: ready.result.downloadPath });
-    expect(anonymous.statusCode).toBe(401);
-    expect(anonymous.rawPayload.byteLength).toBe(0);
-    const stranger = await app.inject({
-      method: "GET",
-      url: ready.result.downloadPath,
-      headers: { cookie: "himawari_session=other-session" },
-    });
-    expect(stranger.statusCode).toBe(401);
-    const missing = await app.inject({
-      method: "GET",
-      url: `${DATA_EXPORT_PATH}?exportId=${encodeURIComponent(unknown)}`,
-      headers: asOwner,
-    });
-    expect(missing.statusCode).toBe(404);
-    expect(missing.rawPayload.byteLength).toBe(0);
-    const malformed = await app.inject({
-      method: "GET",
-      url: `${DATA_EXPORT_PATH}?exportId=not-an-id`,
-      headers: asOwner,
-    });
-    expect(malformed.statusCode).toBe(400);
+    expect((await settled(exportId)).state).toBe("ready");
+    expect(download(exportId)).toBeDefined();
+    expect(download(exportId, "someone-else")).toBeUndefined();
+    expect(download(unknown)).toBeUndefined();
     await expect(start("system")).rejects.toThrow("DATA_EXPORT_OWNER_REQUIRED");
   });
 
@@ -418,7 +274,7 @@ describe("[P1-6] 网页导出接口", () => {
         return Reflect.get(target, property, receiver);
       },
     });
-    const { app, start, settled } = await gateway(side, flaky);
+    const { start, settled, download } = await gateway(side, flaky);
     const failedId = await start();
     const failed = await settled(failedId);
     expect(failed).toMatchObject({
@@ -426,19 +282,14 @@ describe("[P1-6] 网页导出接口", () => {
       failureCode: "DATA_EXPORT_PAYLOAD_UNAVAILABLE",
       result: null,
     });
-    const download = await app.inject({
-      method: "GET",
-      url: `${DATA_EXPORT_PATH}?exportId=${encodeURIComponent(failedId)}`,
-      headers: asOwner,
-    });
-    expect(download.statusCode).toBe(404);
+    expect(download(failedId)).toBeUndefined();
     const retryId = await start();
     expect(retryId).not.toBe(failedId);
     expect((await settled(retryId)).state).toBe("ready");
     expect((await settled(failedId)).state).toBe("expired");
   });
 
-  it("[iOS] 生成中再点开始得到同一个编号，网页直接下载得到 429；过了保留时间结果作废", async () => {
+  it("[iOS] 生成中再点开始得到同一个编号；过了保留时间结果作废", async () => {
     const side = await openSide("gateway-running");
     await seedEverything(side);
     let now = "2026-11-02T00:00:00.000Z";
@@ -456,25 +307,18 @@ describe("[P1-6] 网页导出接口", () => {
         return Reflect.get(target, property, receiver);
       },
     });
-    const { app, start, status, settled } = await gateway(side, held, () => now);
+    const { start, status, settled, download } = await gateway(side, held, () => now);
     const first = await start();
     expect((await status(first)).state).toBe("running");
     expect(await start()).toBe(first);
-    const busy = await app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner });
-    expect(busy.statusCode).toBe(429);
+    expect(download(first)).toBeUndefined();
     release();
-    const ready = await settled(first);
-    if (!ready.result) throw new Error("result");
+    expect((await settled(first)).state).toBe("ready");
     now = "2026-11-02T00:09:59.999Z";
     expect((await status(first)).state).toBe("ready");
     now = "2026-11-02T00:10:00.000Z";
     expect(await status(first)).toMatchObject({ state: "expired", result: null });
-    const late = await app.inject({
-      method: "GET",
-      url: ready.result.downloadPath,
-      headers: asOwner,
-    });
-    expect(late.statusCode).toBe(404);
+    expect(download(first)).toBeUndefined();
   });
 
   it("[iOS] 同一个确认键重发开始，得到同一个编号且不作废已生成的结果；换一个键才重新生成", async () => {
@@ -540,11 +384,11 @@ describe("[P1-6] 网页导出接口", () => {
     expect((await settled(retried.resultRef)).state).toBe("ready");
   });
 
-  it("[iOS] 网页直接下载正在生成时，经网关开始得到冲突；生成中确认键满了也得到冲突", async () => {
+  it("[iOS] 生成中确认键满了得到冲突，已用过的键重发仍是同一个编号", async () => {
     const side = await openSide("gateway-conflict");
     await seedEverything(side);
     let release = () => {};
-    let gate = new Promise<void>((resolve) => {
+    const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     const held = new Proxy(side.protector, {
@@ -557,60 +401,16 @@ describe("[P1-6] 网页导出接口", () => {
         return Reflect.get(target, property, receiver);
       },
     });
-    const { app, startWith, settled } = await gateway(side, held);
-    const direct = app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const conflict = await startWith("key-a").catch((error: unknown) => error);
-    expect(conflict).toBeInstanceOf(ApplicationPortError);
-    expect(conflict).toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
-    release();
-    expect((await direct).statusCode).toBe(200);
-    gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { startWith, settled } = await gateway(side, held);
     const first = await startWith("key-0");
     for (let index = 1; index < DATA_EXPORT_KEY_LIMIT; index += 1)
       expect((await startWith(`key-${index}`)).resultRef).toBe(first.resultRef);
     const full = await startWith("key-full").catch((error: unknown) => error);
+    expect(full).toBeInstanceOf(ApplicationPortError);
     expect(full).toMatchObject({ code: PORT_ERROR_CODES.CONFLICT });
     expect(await startWith("key-1")).toEqual({ resultRef: first.resultRef, replayed: true });
     release();
     expect((await settled(first.resultRef)).state).toBe("ready");
-  });
-
-  it("[iOS] 已生成的网关导出不被网页直接下载作废：网页每次重新生成最新的一份，失败也不影响它", async () => {
-    const side = await openSide("gateway-direct-keeps");
-    await seedEverything(side);
-    let now = "2026-11-02T00:00:00.000Z";
-    let failures = 0;
-    const flaky = new Proxy(side.protector, {
-      get(target, property, receiver) {
-        if (property === "unprotect")
-          return async (...arguments_: Parameters<Side["protector"]["unprotect"]>) => {
-            if (failures > 0) {
-              failures -= 1;
-              throw new Error("DATA_EXPORT_PAYLOAD_UNAVAILABLE");
-            }
-            return target.unprotect(...arguments_);
-          };
-        return Reflect.get(target, property, receiver);
-      },
-    });
-    const { app, startWith, settled, status } = await gateway(side, flaky, () => now);
-    const first = await startWith("key-a");
-    const ready = await settled(first.resultRef);
-    if (!ready.result) throw new Error("result");
-    failures = 1;
-    const failed = await app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner });
-    expect(failed.statusCode).toBe(500);
-    expect(await status(first.resultRef)).toMatchObject({ state: "ready" });
-    expect(await startWith("key-a")).toEqual({ resultRef: first.resultRef, replayed: true });
-    await seedMemory(side, { id: "memory-after-export", text: "导出之后新记下的一条" });
-    now = "2026-11-02T00:05:00.000Z";
-    const fresh = await app.inject({ method: "GET", url: DATA_EXPORT_PATH, headers: asOwner });
-    expect(fresh.statusCode).toBe(200);
-    expect(Number(fresh.headers["x-himawari-export-memories"])).toBe(ready.result.memories + 1);
-    expect(await status(first.resultRef)).toMatchObject({ state: "ready" });
   });
 
   it("[iOS] 生成中的进度是真实计数：已读出几段文字、一共几段，结束后不再给进度", async () => {
@@ -636,7 +436,10 @@ describe("[P1-6] 网页导出接口", () => {
     const side = await openSide("gateway-cancel");
     await seedEverything(side);
     const paused = pausedAt(side, "payload-m-plain");
-    const { app, jobs, start, cancel, status, settled } = await gateway(side, paused.protector);
+    const { jobs, start, cancel, status, settled, download } = await gateway(
+      side,
+      paused.protector,
+    );
     const exportId = await start();
     await paused.arrived;
     expect(await cancel(exportId)).toEqual({ resultRef: exportId, replayed: false });
@@ -654,24 +457,14 @@ describe("[P1-6] 网页导出接口", () => {
     expect(paused.calls()).toBe(callsAtCancel);
     expect((await status(exportId)).state).toBe("cancelled");
     expect(await cancel(exportId)).toEqual({ resultRef: exportId, replayed: true });
-    const download = await app.inject({
-      method: "GET",
-      url: `${DATA_EXPORT_PATH}?exportId=${encodeURIComponent(exportId)}`,
-      headers: asOwner,
-    });
-    expect(download.statusCode).toBe(404);
+    expect(download(exportId)).toBeUndefined();
     const again = await start();
     expect(again).not.toBe(exportId);
-    const ready = await settled(again);
-    if (!ready.result) throw new Error("result");
+    expect((await settled(again)).state).toBe("ready");
+    expect(download(again)).toBeDefined();
     expect(await cancel(again)).toEqual({ resultRef: again, replayed: false });
     expect(await status(again)).toMatchObject({ state: "cancelled", result: null });
-    const dropped = await app.inject({
-      method: "GET",
-      url: ready.result.downloadPath,
-      headers: asOwner,
-    });
-    expect(dropped.statusCode).toBe(404);
+    expect(download(again)).toBeUndefined();
   });
 
   it("[iOS] 反向：取消不认识的编号是 404，取消已失败的是冲突", async () => {

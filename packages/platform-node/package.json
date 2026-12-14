@@ -8,10 +8,6 @@
   },
   "dependencies": {
     "@fastify/cookie": "11.1.2",
-    "@fastify/csrf-protection": "8.0.1",
-    "@fastify/helmet": "13.1.1",
-    "@fastify/rate-limit": "11.2.0",
-    "@fastify/static": "10.1.3",
     "@himawari-agent/application": "0.0.0",
     "@himawari-agent/domain": "0.0.0",
     "@himawari-agent/execution-contracts": "0.0.0",
