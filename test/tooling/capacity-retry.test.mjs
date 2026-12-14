@@ -160,6 +160,11 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
         })
       ).why,
     ).toBe("event=workflow_dispatch");
+    const daily = run({ event: "workflow_dispatch", head_branch: "main", pull_requests: [] });
+    expect(
+      (await decide({ repo: "o/r", workflow: "testflight.yml", run: daily, api })).action,
+      "每天出包由生产机定时器用手动触发的方式启动，被排不到 Mac 取消时也要重跑（I-261205-eiit，12-14 运行 493）",
+    ).toBe("rerun");
     expect(
       await decide({
         repo: "o/r",

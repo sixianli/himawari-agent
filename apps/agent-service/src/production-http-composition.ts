@@ -430,7 +430,6 @@ export interface ProductionHttpComposition {
   readonly app: FastifyInstance;
   readonly authentication: HttpGatewayAuthenticationPort;
   assertIdentityReady(): Promise<void>;
-  readonly csrf: SessionBoundCsrfService;
   readonly recentAuthentication: RecentAuthenticationGuard;
   readonly threadGateway: AgentThreadGatewayService;
   readonly threadAccess: ThreadGatewayAccessPolicyPort;
@@ -488,9 +487,10 @@ function assertProductionConfiguration(configuration: ProductConfiguration): voi
     !Number.isSafeInteger(http.maximumBodyBytes) ||
     http.maximumBodyBytes < 1 ||
     http.maximumBodyBytes > 16 * 1024 * 1024 ||
-    !Number.isSafeInteger(http.maximumStaticAssetBytes) ||
-    http.maximumStaticAssetBytes < 1 ||
-    http.maximumStaticAssetBytes > 64 * 1024 * 1024 ||
+    (http.maximumStaticAssetBytes !== undefined &&
+      (!Number.isSafeInteger(http.maximumStaticAssetBytes) ||
+        http.maximumStaticAssetBytes < 1 ||
+        http.maximumStaticAssetBytes > 64 * 1024 * 1024)) ||
     !Number.isSafeInteger(http.heartbeatMilliseconds) ||
     http.heartbeatMilliseconds < 10 ||
     http.heartbeatMilliseconds > 300_000
@@ -539,6 +539,43 @@ function assertProductionConfiguration(configuration: ProductConfiguration): voi
   ) {
     compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
+}
+
+export function threadSearchKeyReference(configuration: ProductConfiguration): {
+  readonly ref: string;
+  readonly version: string;
+} {
+  const named = configuration.secretReferences.filter((entry) => entry.purpose === "thread-search");
+  if (named.length === 1 && named[0]) return named[0];
+  const csrf = configuration.identity?.csrf;
+  if (named.length === 0 && csrf)
+    return configuredSecret(configuration, csrf.keySecretRef, "identity-csrf");
+  return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_REFERENCE_INVALID);
+}
+
+const DEVICE_ONLY_AUTHENTICATION: HttpGatewayAuthenticationPort = Object.freeze({
+  authenticate: async () => {
+    throw new IdentityGatewayError(IDENTITY_GATEWAY_ERROR_CODES.SESSION_INVALID);
+  },
+});
+
+function builtInOwnerIdentity(ownerId: OwnerId): OwnerIdentityStatePort {
+  const binding = Object.freeze({
+    ownerId,
+    externalSubjectRef: `built-in:${ownerId}`,
+    boundAt: new Date(0).toISOString(),
+    status: "active" as const,
+  });
+  const unsupported = async (): Promise<never> => {
+    throw new IdentityGatewayError(IDENTITY_GATEWAY_ERROR_CODES.OWNER_NOT_BOUND);
+  };
+  return Object.freeze({
+    bindFirstOwner: unsupported,
+    repairBinding: unsupported,
+    readBySubject: async (externalSubjectRef: string) =>
+      externalSubjectRef === binding.externalSubjectRef ? binding : undefined,
+    readByOwner: async (candidate: OwnerId) => (candidate === ownerId ? binding : undefined),
+  });
 }
 
 function scopedIdentityState(
@@ -810,7 +847,7 @@ export function registerProactiveRoutes(
   proactive: ProductionProactive,
   input: {
     readonly authentication: HttpGatewayAuthenticationPort;
-    readonly sessionCookieName: string;
+    readonly sessionCookieName?: string;
     readonly ownerId: string;
   },
 ): void {
@@ -908,7 +945,7 @@ function routeOptions(
     threadGateway,
     authentication: identity,
     publicOrigin: configuration.publicOrigin,
-    sessionCookieName: http.sessionCookieName,
+    ...(http.sessionCookieName === undefined ? {} : { sessionCookieName: http.sessionCookieName }),
     maximumBodyBytes: http.maximumBodyBytes,
     heartbeatMilliseconds: http.heartbeatMilliseconds,
     health,
@@ -979,7 +1016,6 @@ export async function createProductionHttpComposition(
   const ownerId = configuration.ownerId;
   const agentId = configuration.agentId;
   const operatorInstance = configuration.runPolicy?.operator === true;
-  const identityState = scopedIdentityState(repository.ownerIdentityState(), ownerId);
   const sessionsState = repository.sessionDeviceState();
   const deviceConfiguration = configuration.runPolicy?.device ?? {
     ...DEVICE_CONFIGURATION_DEFAULTS,
@@ -1025,53 +1061,88 @@ export async function createProductionHttpComposition(
     payloads: repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
   });
-  const csrfKeyRef = configuredSecret(
-    configuration,
-    identityConfiguration.csrf.keySecretRef,
-    "identity-csrf",
-  );
-  const csrfKey = await secretSources.keys.resolve(csrfKeyRef.ref, csrfKeyRef.version);
-  if (csrfKey.byteLength < 32) {
-    compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_MATERIAL_INVALID);
-  }
+  const strongSecret = async (reference: { readonly ref: string; readonly version: string }) => {
+    const material = await secretSources.keys.resolve(reference.ref, reference.version);
+    if (material.byteLength < 32)
+      compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_MATERIAL_INVALID);
+    return material;
+  };
+  const csrfConfiguration = identityConfiguration.csrf;
+  const csrfKey = csrfConfiguration
+    ? await strongSecret(
+        configuredSecret(configuration, csrfConfiguration.keySecretRef, "identity-csrf"),
+      )
+    : undefined;
+  const searchKeyRef = threadSearchKeyReference(configuration);
+  const searchKeyMaterial =
+    csrfKey && csrfConfiguration?.keySecretRef === searchKeyRef.ref
+      ? csrfKey
+      : await strongSecret(searchKeyRef);
+  const sessionCookieName = () =>
+    httpConfiguration.sessionCookieName ??
+    compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   let authentication: HttpGatewayAuthenticationPort;
   let assertIdentityReady: () => Promise<void>;
-  let registerAuthentication: (
-    app: FastifyInstance,
-    csrf: SessionBoundCsrfService,
-    guard: RecentAuthenticationGuard,
-  ) => void;
+  let registerAuthentication: (app: FastifyInstance, guard: RecentAuthenticationGuard) => void;
+  let identityState: OwnerIdentityStatePort;
   if (identityConfiguration.kind === "built-in") {
-    const native = new BuiltInAuthenticationService({
-      ownerId,
-      state: repository.builtInIdentityState(ownerId, agentId),
-      policy: identityConfiguration,
-      now,
-      readFactor: async (ref) => {
-        const payload = await repository.payloadStore(ownerId, agentId).get(ref);
-        if (
-          !payload ||
-          payload.dataClassification !== "restricted" ||
-          payload.contentType !== "application/vnd.himawari.identity-factor"
-        )
-          throw new IdentityGatewayError(IDENTITY_GATEWAY_ERROR_CODES.SESSION_INVALID);
-        return payloadProtector.unprotect({ ownerId, agentId, payload });
-      },
-    });
-    authentication = native;
-    assertIdentityReady = () => native.assertReady();
-    registerAuthentication = (app, csrf, recentAuthentication) =>
-      registerBuiltInIdentityRoutes(app, {
-        publicOrigin: configuration.publicOrigin,
-        sessionCookieName: httpConfiguration.sessionCookieName,
-        sessions: native,
-        state: sessionsState,
-        csrf,
-        recentAuthentication,
+    identityState = builtInOwnerIdentity(ownerId);
+    const webLogin =
+      csrfConfiguration &&
+      csrfKey &&
+      identityConfiguration.sessionIdleMilliseconds !== undefined &&
+      identityConfiguration.sessionAbsoluteMilliseconds !== undefined
+        ? {
+            csrf: new SessionBoundCsrfService({
+              key: new Uint8Array(csrfKey),
+              now,
+              ttlMilliseconds: csrfConfiguration.ttlMilliseconds,
+            }),
+            policy: {
+              sessionIdleMilliseconds: identityConfiguration.sessionIdleMilliseconds,
+              sessionAbsoluteMilliseconds: identityConfiguration.sessionAbsoluteMilliseconds,
+            },
+          }
+        : undefined;
+    if (webLogin) {
+      const native = new BuiltInAuthenticationService({
+        ownerId,
+        state: repository.builtInIdentityState(ownerId, agentId),
+        policy: webLogin.policy,
         now,
-        sessionAbsoluteMilliseconds: identityConfiguration.sessionAbsoluteMilliseconds,
+        readFactor: async (ref) => {
+          const payload = await repository.payloadStore(ownerId, agentId).get(ref);
+          if (
+            !payload ||
+            payload.dataClassification !== "restricted" ||
+            payload.contentType !== "application/vnd.himawari.identity-factor"
+          )
+            throw new IdentityGatewayError(IDENTITY_GATEWAY_ERROR_CODES.SESSION_INVALID);
+          return payloadProtector.unprotect({ ownerId, agentId, payload });
+        },
       });
+      const cookieName = sessionCookieName();
+      authentication = native;
+      assertIdentityReady = () => native.assertReady();
+      registerAuthentication = (app, recentAuthentication) =>
+        registerBuiltInIdentityRoutes(app, {
+          publicOrigin: configuration.publicOrigin,
+          sessionCookieName: cookieName,
+          sessions: native,
+          state: sessionsState,
+          csrf: webLogin.csrf,
+          recentAuthentication,
+          now,
+          sessionAbsoluteMilliseconds: webLogin.policy.sessionAbsoluteMilliseconds,
+        });
+    } else {
+      authentication = DEVICE_ONLY_AUTHENTICATION;
+      assertIdentityReady = async () => undefined;
+      registerAuthentication = () => undefined;
+    }
   } else {
+    identityState = scopedIdentityState(repository.ownerIdentityState(), ownerId);
+    const cookieName = sessionCookieName();
     const bootstrap = identityConfiguration.bootstrap;
     let bootstrapTokenDigest = "";
     if (bootstrap.enabled) {
@@ -1138,14 +1209,9 @@ export async function createProductionHttpComposition(
         verifier,
         bootstrap: bootstrapService,
         sessions: externalAuthentication,
-        sessionCookieName: httpConfiguration.sessionCookieName,
+        sessionCookieName: cookieName,
       });
   }
-  const csrf = new SessionBoundCsrfService({
-    key: new Uint8Array(csrfKey),
-    now,
-    ttlMilliseconds: identityConfiguration.csrf.ttlMilliseconds,
-  });
   const recentAuthentication = new RecentAuthenticationGuard({
     identityState,
     sessionState: sessionsState,
@@ -1320,7 +1386,9 @@ export async function createProductionHttpComposition(
     payloads: () => repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
   });
-  const searchKey = createHmac("sha256", csrfKey).update("himawari.search.key.v2").digest();
+  const searchKey = createHmac("sha256", searchKeyMaterial)
+    .update("himawari.search.key.v2")
+    .digest();
   const searchTokenizer = new ScopedThreadSearchTokenizer({
     keys: { resolve: async () => searchKey },
     projectionVersion: `thread-search-v2:${createHash("sha256").update(searchKey).digest("hex").slice(0, 24)}`,
@@ -1591,7 +1659,6 @@ export async function createProductionHttpComposition(
     configuration: () => deviceConfiguration,
     ownerActive: async (scope) => {
       if (scope.ownerId !== ownerId || scope.agentId !== agentId) return false;
-      if (identityConfiguration.kind === "built-in") return true;
       return (await identityState.readByOwner(ownerId))?.status === "active";
     },
     ownerSubject: async (scope) => {
@@ -2132,7 +2199,9 @@ export async function createProductionHttpComposition(
   if (options.proactive)
     registerProactiveRoutes(app, options.proactive, {
       authentication,
-      sessionCookieName: httpConfiguration.sessionCookieName,
+      ...(httpConfiguration.sessionCookieName === undefined
+        ? {}
+        : { sessionCookieName: httpConfiguration.sessionCookieName }),
       ownerId,
     });
   if (options.mcpRead) {
@@ -2142,7 +2211,7 @@ export async function createProductionHttpComposition(
       onFailure: options.mcpRead.onAuthorizationFailure,
     });
   }
-  registerAuthentication(app, csrf, recentAuthentication);
+  registerAuthentication(app, recentAuthentication);
   const onCommandAccepted = options.onCommandAccepted;
   if (onCommandAccepted)
     app.addHook("onResponse", async (request, reply) => {
@@ -2159,7 +2228,6 @@ export async function createProductionHttpComposition(
     app,
     authentication,
     assertIdentityReady,
-    csrf,
     recentAuthentication,
     threadGateway,
     threadAccess,

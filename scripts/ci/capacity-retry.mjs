@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { isCapacityCancel } from "../check-incident-runs.mjs";
 
-export const WATCHED_WORKFLOWS = ["apple.yml", "testflight.yml"];
+export const TESTFLIGHT_WORKFLOW = "testflight.yml";
+export const WATCHED_WORKFLOWS = ["apple.yml", TESTFLIGHT_WORKFLOW];
 export const MAX_ATTEMPTS = 13;
 const RETRYABLE_CONCLUSIONS = new Set(["cancelled", "failure"]);
 export const LOOK_BACK_MS = 24 * 3600 * 1000;
@@ -41,8 +42,9 @@ export async function decide({ repo, workflow, run, api = ghApi }) {
   if (run.status !== "completed" || !RETRYABLE_CONCLUSIONS.has(run.conclusion))
     return { action: "none", why: `run=${run.status}/${run.conclusion}` };
   if (run.run_attempt >= MAX_ATTEMPTS) return { action: "none", why: "attempts-exhausted" };
-  if (!["pull_request", "push", "schedule"].includes(run.event))
-    return { action: "none", why: `event=${run.event}` };
+  const retriedEvents = ["pull_request", "push", "schedule"];
+  if (workflow === TESTFLIGHT_WORKFLOW) retriedEvents.push("workflow_dispatch");
+  if (!retriedEvents.includes(run.event)) return { action: "none", why: `event=${run.event}` };
   if (!(await wasCapacityCancelled({ repo, run, api })))
     return { action: "none", why: "not-a-capacity-cancel" };
   const { workflow_runs: siblings = [] } = await api(

@@ -27,22 +27,14 @@
   "http": {
     "listenHost": "127.0.0.1",
     "listenPort": 8400,
-    "sessionCookieName": "himawari_session",
     "maximumBodyBytes": 1048576,
-    "maximumStaticAssetBytes": 8388608,
     "heartbeatMilliseconds": 15000
   },
   "identity": {
     "kind": "built-in",
-    "sessionIdleMilliseconds": 1800000,
-    "sessionAbsoluteMilliseconds": 28800000,
     "recentAuthentication": {
       "maximumAgeMilliseconds": 300000,
       "clockSkewMilliseconds": 30000
-    },
-    "csrf": {
-      "keySecretRef": "identity-csrf",
-      "ttlMilliseconds": 600000
     }
   },
   "modelDescriptors": [
@@ -104,7 +96,6 @@
     }
   ],
   "memory": {
-    "adapter": "mem0-oss",
     "version": "3.3.1",
     "storagePath": "/var/lib/himawari/state/data/memory",
     "dimensions": 4096
@@ -126,7 +117,7 @@
     {
       "ref": "identity-csrf",
       "version": "v1",
-      "purpose": "identity-csrf",
+      "purpose": "thread-search",
       "scope": "himawari-prod-deployment"
     }
   ],

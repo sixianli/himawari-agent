@@ -886,7 +886,7 @@ class DerivedExpectationsTest(RenderedPacket):
         switched = static_root_configuration(packet)(original)
         self.assertEqual(switched['modelDescriptors'][1], target)
         self.assertEqual(switched['modelDescriptors'][0]['ref'], 'deepseek-primary')
-        self.assertEqual(switched['memory'], {'adapter': 'mem0-oss', 'dimensions': 1024})
+        self.assertEqual(switched['memory'], {'dimensions': 1024})
         self.assertEqual(switched['runPolicy']['proactive'], {'modelRef': 'deepseek-primary'})
         fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
         self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
@@ -897,7 +897,7 @@ class DerivedExpectationsTest(RenderedPacket):
             static_root_configuration(packet)(without)
         unchanged = static_root_configuration(self.render())(copy.deepcopy(original))
         self.assertEqual(unchanged['modelDescriptors'][1], original['modelDescriptors'][1])
-        self.assertEqual(unchanged['memory'], original['memory'])
+        self.assertEqual(unchanged['memory'], {key: value for key, value in original['memory'].items() if key != 'adapter'})
 
     SPEECH_TARGET = {'adapter': 'dashscope-qwen-tts', 'magpieModelRef': 'deepseek-primary', 'provider': 'dashscope-intl', 'model': 'qwen3-tts-flash', 'voice': 'Serena', 'languageType': 'Chinese', 'firstAudioTimeoutMs': 1500, 'maximumCharacters': 600}
 
@@ -2043,7 +2043,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         retired = packet_maker.RETIRED_CONFIGURATION
         function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function').replace('__PKT_RETIRED_CONFIGURATION_JSON__', json.dumps(retired))
         self.assertNotIn('__PKT_', function)
-        aged = {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}}
+        aged = {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}}
         for path, keys in retired.items():
             section = aged
             for part in path.split('.'):
@@ -2060,7 +2060,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         self.assertEqual(removed, [path + '.' + key for path, keys in retired.items() for key in keys])
         for known in ('runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'):
             self.assertIn(known, removed)
-        self.assertEqual(configuration, {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
+        self.assertEqual(configuration, {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
         self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
 
     def test_I120_the_retired_field_list_is_written_once_and_rendered_into_both_scripts(self):

@@ -1210,6 +1210,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with the passkey, Owner or Agent deletion",
   ),
   entry(
+    "sign_in_setup_code_attempts",
+    "PairedDeviceStorePort",
+    "one row per Owner and Agent while one-time setup codes are being typed wrong: how many wrong tries in a row and until when new tries are refused; never exported",
+    "metadata_only",
+    "removed after the next right code, and cascade with Owner or Agent deletion",
+  ),
+  entry(
     "device_request_nonces",
     "PairedDeviceStorePort",
     "one-time random values from signed device requests, kept only to reject replays; never exported",

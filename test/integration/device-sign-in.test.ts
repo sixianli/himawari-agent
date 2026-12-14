@@ -5,6 +5,7 @@ import path from "node:path";
 import { createSessionId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import {
+  DeviceSignInService,
   FileSetupCodeSource,
   hashSetupCode,
   normalizeSetupCode,
@@ -178,6 +179,46 @@ describe("[ADR-0309] signing in from the App with a passkey", () => {
 
     const fresh = await issueSetupCode(h);
     expect((await startSetup(h, fresh)).statusCode).toBe(200);
+    await h.repository.close();
+  });
+
+  it("[ADR 0334] keeps counting wrong codes and the lock after the service restarts", async () => {
+    const h = await harness();
+    const code = await issueSetupCode(h, 60);
+    const wrongCode = code === "ABCD-EFGH" ? "ABCD-EFGJ" : "ABCD-EFGH";
+    const restarted = () =>
+      new DeviceSignInService({
+        scope: { ownerId, agentId },
+        store: h.repository.pairedDevices(),
+        publicOrigin: new URL(h.origin),
+        setupCodes: new FileSetupCodeSource(h.stateRoot),
+        now: () => new Date(h.clock.now()),
+      });
+    const attempt = (service: DeviceSignInService, setupCode: string) =>
+      service.setupOptions({ setupCode, device: signInDevice().device }).then(
+        () => ({ code: "OPENED" }),
+        (error: { code?: string; statusCode?: number }) => ({
+          code: error.code,
+          statusCode: error.statusCode,
+        }),
+      );
+    for (let tried = 1; tried < SETUP_CODE_WRONG_ATTEMPTS; tried += 1)
+      expect(await attempt(restarted(), wrongCode)).toMatchObject({
+        code: "DEVICE_SETUP_CODE_INVALID",
+      });
+    expect(await attempt(restarted(), wrongCode)).toMatchObject({
+      code: "DEVICE_SETUP_CODE_ATTEMPTS",
+      statusCode: 429,
+    });
+    expect(await attempt(restarted(), code)).toMatchObject({
+      code: "DEVICE_SETUP_CODE_ATTEMPTS",
+      statusCode: 429,
+    });
+    h.clock.advance(SETUP_CODE_LOCK_SECONDS * 1000);
+    expect(await attempt(restarted(), code)).toEqual({ code: "OPENED" });
+    expect(await attempt(restarted(), wrongCode)).toMatchObject({
+      code: "DEVICE_SETUP_CODE_INVALID",
+    });
     await h.repository.close();
   });
 

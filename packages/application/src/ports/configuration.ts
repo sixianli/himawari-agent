@@ -148,9 +148,9 @@ export const APPROVAL_WAIT_DEFAULT_MS = 7 * 24 * 60 * 60 * 1000;
 export interface HttpConfiguration {
   readonly listenHost: string;
   readonly listenPort: number;
-  readonly sessionCookieName: string;
+  readonly sessionCookieName?: string;
   readonly maximumBodyBytes: number;
-  readonly maximumStaticAssetBytes: number;
+  readonly maximumStaticAssetBytes?: number;
   readonly heartbeatMilliseconds: number;
   readonly previewOrigin?: string;
 }
@@ -189,10 +189,10 @@ export interface CloudflareIdentityConfiguration {
 
 export interface BuiltInIdentityConfiguration {
   readonly kind: "built-in";
-  readonly sessionIdleMilliseconds: number;
-  readonly sessionAbsoluteMilliseconds: number;
+  readonly sessionIdleMilliseconds?: number;
+  readonly sessionAbsoluteMilliseconds?: number;
   readonly recentAuthentication: RecentAuthenticationConfiguration;
-  readonly csrf: IdentityCsrfConfiguration;
+  readonly csrf?: IdentityCsrfConfiguration;
 }
 
 export type IdentityConfiguration = CloudflareIdentityConfiguration | BuiltInIdentityConfiguration;
