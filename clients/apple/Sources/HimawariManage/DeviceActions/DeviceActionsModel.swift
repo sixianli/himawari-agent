@@ -147,6 +147,12 @@ public final class DeviceActionsModel {
         await refresh()
     }
 
+    public func handBack(runId: String) async {
+        await refresh()
+        guard let approval = pending.first(where: { $0.intent.runId == runId && $0.display?.handOver != nil }) else { return }
+        await respond(approval, approved: true)
+    }
+
     public func undo(_ view: DeviceActionView) async {
         guard let api, view.undo == .available, !busy.contains(view.id) else { return }
         busy.insert(view.id)

@@ -231,7 +231,17 @@ describe("Gateway v2 approval display limits", () => {
     bodyPreview: null,
     askedBecause: { kind: "no_rule_allows", ruleId: null, ruleText: null },
     origin: null,
+    handOver: null,
     ...overrides,
+  });
+
+  it("names which browser a hand-over card opens and refuses any other browser", () => {
+    expect(() =>
+      gatewayV2MessageSchema.parse(withDisplay(display({ handOver: { browser: "owner" } }))),
+    ).not.toThrow();
+    expect(() =>
+      gatewayV2MessageSchema.parse(withDisplay(display({ handOver: { browser: "desktop" } }))),
+    ).toThrow(ContractValidationError);
   });
 
   it.each([

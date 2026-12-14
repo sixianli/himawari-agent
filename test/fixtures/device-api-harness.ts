@@ -235,6 +235,7 @@ export async function harness(
       readonly now: () => Date;
     }) => DeviceChatFiles;
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
+    readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -621,6 +622,7 @@ export async function harness(
               agentId,
               threads: execution,
               computers: options.browserComputers,
+              control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
             }),
           }
         : {}),

@@ -1,4 +1,6 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   type ClockPort,
@@ -10,9 +12,24 @@ import {
   runtimeToolAuthorizationResult,
 } from "@himawari-agent/application";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
+import {
+  BROWSER_CAPABILITY_REF,
+  browserHandOverOutcome,
+  browserToolDescriptors,
+  ProductionBrowserTools,
+} from "../../apps/agent-service/src/production-browser-tools.ts";
 import { ProductionThreadArtifacts } from "../../apps/agent-service/src/production-thread-artifacts.ts";
-import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
+import {
+  browserHandOverRow,
+  productionToolActionRegistry,
+} from "../../apps/agent-service/src/production-tool-actions.ts";
 import { saveToolDisplayImage } from "../../apps/agent-service/src/tool-display-images.ts";
+import {
+  ComputerOnThisMachine,
+  chromiumEnv,
+  freePort,
+  liveOnThisMachine,
+} from "../fixtures/browser-tool-harness.ts";
 import {
   agentId,
   authority,
@@ -26,6 +43,7 @@ import {
   BROWSE_TOOL,
   FILE_BODY,
   FILE_TOOL,
+  HAND_OVER_PAGE,
   TOOL_NAME,
   VAULT_REQUEST,
   WRITE_FILE_ACTIVITY,
@@ -41,16 +59,78 @@ export interface E2eTools {
   readonly written: () => readonly string[];
 }
 
+export const E2E_HAND_OVER_WAIT_MS = 180_000;
+
+export interface E2eBrowser {
+  readonly computer: ComputerOnThisMachine;
+  readonly live: ReturnType<typeof liveOnThisMachine>;
+  readonly close: () => Promise<void>;
+}
+
+export async function startE2eBrowser(): Promise<E2eBrowser> {
+  const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
+  const pages: Server = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(HAND_OVER_PAGE);
+  });
+  await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
+  const address = pages.address();
+  const proxy = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+  const computer = new ComputerOnThisMachine(home, await freePort());
+  computer.pageProxy = proxy;
+  const live = liveOnThisMachine(() => ({
+    PATH: process.env["PATH"] ?? "",
+    HOME: home,
+    HTTP_PROXY: proxy,
+    HTTPS_PROXY: proxy,
+    ...chromiumEnv(),
+  }));
+  return {
+    computer,
+    live,
+    close: async () => {
+      await computer
+        .run(["stop"], new Uint8Array(), new Date(Date.now() + 30_000).toISOString())
+        .catch(() => undefined);
+      pages.closeAllConnections();
+      await new Promise<void>((resolve) => pages.close(() => resolve()));
+      await rm(home, { recursive: true, force: true });
+    },
+  };
+}
+
+class GateStopped extends Error {
+  readonly result: RuntimeToolExecutionResult;
+  constructor(result: RuntimeToolExecutionResult) {
+    super("IOS_E2E_GATE_STOPPED");
+    this.result = result;
+  }
+}
+
 export function e2eTools(input: {
   readonly h: Harness;
   readonly clock: ClockPort;
   readonly workspace: string;
   readonly ids: { next(namespace: string): string };
+  readonly browser: E2eBrowser;
 }): E2eTools {
   const { h, clock, workspace, ids } = input;
   const registry = productionToolActionRegistry();
   const approvalRow = registry.forTool(APPROVAL_TOOL);
   if (!approvalRow?.capabilityRef) throw new Error("IOS_E2E_APPROVAL_TOOL_NOT_REGISTERED");
+  const browserRow = registry.forCapability(BROWSER_CAPABILITY_REF);
+  if (!browserRow) throw new Error("IOS_E2E_BROWSER_TOOL_NOT_REGISTERED");
+  const browserTools = new ProductionBrowserTools({
+    ownerId,
+    computer: input.browser.computer,
+    maxOutputBytes: 8 * 1024 * 1024,
+    maxTextChars: 20_000,
+    responseReserveMs: 5_000,
+    stepImageQuality: 50,
+    handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
+    acceptsImages: () => false,
+    now: () => Date.parse(clock.now()),
+  });
   const approvalCapability = approvalRow.capabilityRef;
   const ownerScope = new OwnerScopeAuthorization({
     configuration: { ownerId, agentId },
@@ -105,6 +185,7 @@ export function e2eTools(input: {
     modelContent,
   });
   const descriptors: readonly RuntimeToolDescriptor[] = [
+    ...browserToolDescriptors(),
     {
       name: TOOL_NAME,
       capabilityRef: LOOKUP_CAPABILITY,
@@ -141,6 +222,43 @@ export function e2eTools(input: {
     const permission = await ownerScope.authorize(invocation, approvalRow, freeze, signal);
     if (permission.decision !== "ALLOW") return runtimeToolAuthorizationResult(permission);
     return succeeded("邮件已经发出。");
+  };
+  const browse = async (
+    invocation: RuntimeToolInvocation,
+    signal?: AbortSignal,
+  ): Promise<RuntimeToolExecutionResult> => {
+    try {
+      const outcome = await browserTools.run(invocation, {
+        authorizeSites: async (sites, display) => {
+          const decision = await ownerScope.authorize(invocation, browserRow, freeze, signal, {
+            targets: sites.map((ref) => ({ type: "browser-site", ref })),
+            display,
+          });
+          if (decision.decision !== "ALLOW")
+            throw new GateStopped(runtimeToolAuthorizationResult(decision));
+        },
+        handOver: async (handOver, display) => {
+          const decision = await ownerScope.authorize(
+            invocation,
+            browserHandOverRow(browserRow),
+            freeze,
+            signal,
+            { display, handOver },
+          );
+          if (decision.decision === "ALLOW") return "taken";
+          const outcome = browserHandOverOutcome(
+            decision.decision === "DENY" ? decision.reasonCode : "",
+          );
+          if (!outcome) throw new GateStopped(runtimeToolAuthorizationResult(decision));
+          return outcome;
+        },
+        markExternalContent: async () => undefined,
+      });
+      return succeeded(JSON.stringify(outcome.value));
+    } catch (error) {
+      if (error instanceof GateStopped) return error.result;
+      throw error;
+    }
   };
   const writeFileTool = async (
     invocation: RuntimeToolInvocation,
@@ -200,6 +318,8 @@ export function e2eTools(input: {
         if (invocation.capabilityRef === approvalCapability)
           return send(invocation, options?.signal);
         if (invocation.capabilityRef === FILE_CAPABILITY) return writeFileTool(invocation);
+        if (invocation.capabilityRef === BROWSER_CAPABILITY_REF)
+          return browse(invocation, options?.signal);
         if (invocation.capabilityRef === BROWSE_CAPABILITY) {
           const displayImageRef = await saveToolDisplayImage(
             {

@@ -98,6 +98,10 @@ public final class DeviceHTTPClient: @unchecked Sendable {
         return response
     }
 
+    public func signedRequest(_ request: DeviceRequest) async throws -> URLRequest {
+        try await signed(request)
+    }
+
     public static let streamErrorBodyLimit = 16 * 1024
 
     public func openStream(_ request: DeviceRequest) async throws -> AsyncThrowingStream<String, Error> {

@@ -46,6 +46,8 @@ export interface UserComputerLiveInput {
   readonly maxWidth: number;
   readonly maxHeight: number;
   readonly quality: number;
+  readonly controlLimitMs: number;
+  readonly controlWarnMs: number;
 }
 
 export type UserComputerLiveStream = Duplex;

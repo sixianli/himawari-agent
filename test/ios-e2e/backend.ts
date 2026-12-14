@@ -49,11 +49,17 @@ import {
   BROWSE_ACTIVITY,
   BROWSE_REQUEST,
   BROWSE_TOOL,
+  BROWSER_TOOL,
   e2eAnswer,
   FILE_BODY,
   FILE_REQUEST,
   FILE_TOOL,
   fileNameFor,
+  HAND_OVER_DECLINED,
+  HAND_OVER_PAGE_URL,
+  HAND_OVER_REASON,
+  HAND_OVER_REQUEST,
+  HANDED_BACK,
   LONG_ANSWER_LINES,
   LONG_REQUEST,
   NOT_SENT,
@@ -66,7 +72,7 @@ import {
   VAULT_REQUEST,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
-import { e2eTools } from "./tools.ts";
+import { e2eTools, startE2eBrowser } from "./tools.ts";
 
 class LiveClock extends ManualClock {
   override now(): string {
@@ -212,6 +218,16 @@ async function fauxModel(): Promise<{
   const respond = (context: unknown) => {
     const owner = lastOwnerText(context).trim();
     const tool = toolOutcomeSinceOwner(context);
+    const results = toolResultsSinceOwner(context);
+    const steps = handOverCalls(owner);
+    const step = steps[results.length];
+    if (steps.length > 0 && step && !results.some((result) => result.isError))
+      return ai.fauxAssistantMessage(
+        ai.fauxToolCall(step.name, step.input, { id: `e2e-tool-${randomUUID()}` }),
+        { stopReason: "toolUse" },
+      );
+    if (steps.length > 0)
+      return ai.fauxAssistantMessage(e2eAnswer(owner, tool, contentText(results.at(-1)?.content)));
     const call = toolCallFor(owner);
     if (call && tool === "none")
       return ai.fauxAssistantMessage(
@@ -289,6 +305,39 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
       },
     };
   return null;
+}
+
+function toolResultsSinceOwner(context: unknown) {
+  const messages =
+    (
+      context as {
+        messages?: readonly { role?: string; isError?: boolean; content?: unknown }[];
+      }
+    ).messages ?? [];
+  const owner = messages.map((message) => message.role).lastIndexOf("user");
+  return messages.slice(owner + 1).filter((message) => message.role === "toolResult");
+}
+
+function contentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => (part && typeof part === "object" && "text" in part ? String(part.text) : ""))
+    .join("");
+}
+
+function handOverCalls(owner: string): { name: string; input: Record<string, string> }[] {
+  if (!owner.startsWith(HAND_OVER_REQUEST)) return [];
+  return [
+    {
+      name: BROWSER_TOOL,
+      input: { action: "open", browser: "public", url: HAND_OVER_PAGE_URL },
+    },
+    {
+      name: BROWSER_TOOL,
+      input: { action: "hand_over", browser: "public", reason: HAND_OVER_REASON },
+    },
+  ];
 }
 
 function toolOutcomeSinceOwner(context: unknown): ToolOutcome {
@@ -532,11 +581,13 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const origin = `https://localhost:${frontPort}`;
   const clock = new LiveClock();
   const live = new ExecutionLiveFeed();
+  const browser = await startE2eBrowser();
   let stoppable: ReturnType<typeof createProductionRunComposition> | undefined;
   const h = await harness({
     origin,
     clock,
     live,
+    browserComputers: browser.live,
     mainThread: true,
     chatAttachments: { images: true },
     chatFiles: ({ repository, protector, admission, stateRoot, now }) =>
@@ -619,7 +670,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const ids = { next: (namespace: string) => `${namespace}:${randomUUID()}` };
   const workspace = path.join(root, "workspace");
   await mkdir(workspace, { recursive: true });
-  const tools = e2eTools({ h, clock, workspace, ids });
+  const tools = e2eTools({ h, clock, workspace, ids, browser });
   const runs = createProductionRunComposition({
     egress: testModelEgress(),
     configuration: {
@@ -704,6 +755,9 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           fileBody: FILE_BODY,
           browseRequest: BROWSE_REQUEST,
           browseActivity: BROWSE_ACTIVITY,
+          handOverRequest: HAND_OVER_REQUEST,
+          handedBack: HANDED_BACK,
+          handOverDeclined: HAND_OVER_DECLINED,
         });
       if (request.method === "POST" && url.pathname === "/seed") {
         const count = Number(url.searchParams.get("count"));
@@ -761,6 +815,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       await front.stop();
       await new Promise<void>((resolve) => control.close(() => resolve()));
       await h.app.close();
+      await browser.close();
     },
   };
 }

@@ -51,7 +51,12 @@
         "maxOutputBytes": 8388608,
         "maxTextChars": 20000,
         "responseReserveMs": 5000,
-        "stepImageQuality": 50
+        "stepImageQuality": 50,
+        "handOver": {
+          "waitSeconds": 600,
+          "controlSeconds": 600,
+          "warnSeconds": 60
+        }
       }
     },
     "appConnections": [

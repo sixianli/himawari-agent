@@ -308,6 +308,7 @@ struct MainChat: View {
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
             .environment(\.chatApprovalCard, approvalCard)
+            .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatOpensMemoryBatch, { batchId in
                 memoryBatch = batchId
                 herOpen = true
@@ -317,6 +318,11 @@ struct MainChat: View {
             #if os(iOS)
             .environment(\.chatVoice, dictation)
             #endif
+    }
+
+    private var browserHandBack: BrowserHandBack? {
+        guard let actions else { return nil }
+        return { runId in await actions.handBack(runId: runId) }
     }
 
     private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {

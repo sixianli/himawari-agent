@@ -196,11 +196,19 @@ export interface ApprovalDisplayOrigin {
   readonly subthread?: string | null;
 }
 
+export const APPROVAL_HAND_OVER_BROWSERS = ["owner", "public"] as const;
+export const APPROVAL_HAND_OVER_TARGET = "browser-hand-over";
+
+export interface ApprovalHandOver {
+  readonly browser: (typeof APPROVAL_HAND_OVER_BROWSERS)[number];
+}
+
 export interface ApprovalDisplay {
   readonly displayTitle: string | null;
   readonly bodyPreview: string | null;
   readonly askedBecause: ApprovalAskedBecause;
   readonly origin: ApprovalDisplayOrigin | null;
+  readonly handOver?: ApprovalHandOver;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;

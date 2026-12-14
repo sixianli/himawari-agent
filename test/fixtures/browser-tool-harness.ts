@@ -29,9 +29,13 @@ import {
   type BrowserComputer,
   type BrowserComputerExecInput,
   type BrowserComputerExecResult,
+  browserHandOverOutcome,
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.js";
-import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.js";
+import {
+  browserHandOverRow,
+  productionToolActionRegistry,
+} from "../../apps/agent-service/src/production-tool-actions.js";
 import { openNetworkEgress } from "../../packages/runtime-sandbox/src/network-egress.ts";
 import { PREINSTALLED_CHROMIUM } from "./chromium-launch.ts";
 import { repositoryRoot } from "./product-path-harness.ts";
@@ -133,6 +137,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
   readonly home: string;
   readonly #port: number;
   readonly #token = "a".repeat(64);
+  pageProxy: string | null = null;
 
   constructor(home: string, port: number) {
     this.home = home;
@@ -140,7 +145,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
   }
 
   run(argv: readonly string[], stdin: Uint8Array, deadlineAt: string) {
-    const proxy = `http://job:${this.#token}@127.0.0.1:${this.#port}`;
+    const proxy = this.pageProxy ?? `http://job:${this.#token}@127.0.0.1:${this.#port}`;
     return new Promise<BrowserComputerExecResult>((resolve, reject) => {
       const child = spawn(process.execPath, [PROGRAM, ...argv], {
         env: {
@@ -174,7 +179,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
   async exec(input: BrowserComputerExecInput): Promise<BrowserComputerExecResult> {
     this.calls.push(input);
     const egress =
-      input.allowedDomains.length > 0
+      input.allowedDomains.length > 0 && this.pageProxy === null
         ? await openNetworkEgress(input.allowedDomains, async () => {}, {
             host: "127.0.0.1",
             port: this.#port,
@@ -268,6 +273,7 @@ export function installBrowserToolHarness(): void {
       maxTextChars: 20_000,
       responseReserveMs: RESERVE_MS,
       stepImageQuality: 50,
+      handOverWaitMs: 60_000,
       acceptsImages: (modelRef) => modelRef === "model-with-images",
       now: () => Date.now(),
       readLocale: async () =>
@@ -312,9 +318,9 @@ export class Stopped extends Error {
   }
 }
 
-export async function use(invocation: RuntimeToolInvocation) {
+export async function use(invocation: RuntimeToolInvocation, browserTools = tools) {
   if (!row) throw new Error("browser row missing");
-  return tools.run(invocation, {
+  return browserTools.run(invocation, {
     authorizeSites: async (sites, display) => {
       const decision = await ownerScope.authorize(
         invocation,
@@ -327,6 +333,27 @@ export async function use(invocation: RuntimeToolInvocation) {
         { targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })), display },
       );
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+    },
+    handOver: async (handOver, display) => {
+      const decision = await ownerScope.authorize(
+        invocation,
+        browserHandOverRow(row),
+        async (key, value) => {
+          if (!frozen.has(key)) frozen.set(key, value);
+          return frozen.get(key);
+        },
+        undefined,
+        { display, handOver },
+      );
+      const outcome = browserHandOverOutcome(
+        decision.decision === "ALLOW"
+          ? undefined
+          : decision.decision === "DENY"
+            ? decision.reasonCode
+            : "",
+      );
+      if (!outcome) throw new Stopped(JSON.stringify(decision).slice(0, 300));
+      return outcome;
     },
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");

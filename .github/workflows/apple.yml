@@ -139,6 +139,10 @@ jobs:
         timeout-minutes: 5
         if: ${{ needs.changes.outputs.e2e == 'true' }}
         run: npm ci --no-audit --no-fund
+      - name: 装 Chromium，接手浏览器的端到端测试要在这台机器上跑真浏览器
+        if: ${{ needs.changes.outputs.e2e == 'true' }}
+        timeout-minutes: 5
+        run: npx playwright install chromium
       - name: 显示 Xcode 版本
         timeout-minutes: 2
         run: xcodebuild -version && swift --version

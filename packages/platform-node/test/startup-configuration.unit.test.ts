@@ -1756,6 +1756,7 @@ describe("每人一台电脑的配置", () => {
       maxTextChars: 20_000,
       responseReserveMs: 5_000,
       stepImageQuality: 50,
+      handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
@@ -1776,6 +1777,7 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 50,
+        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
     ],
@@ -1783,7 +1785,27 @@ describe("每人一台电脑的配置", () => {
     ["缺截图质量", { maxOutputBytes: 8192, maxTextChars: 1000, responseReserveMs: 0 }],
     [
       "截图质量超过 100",
-      { maxOutputBytes: 8192, maxTextChars: 1000, responseReserveMs: 0, stepImageQuality: 101 },
+      {
+        maxOutputBytes: 8192,
+        maxTextChars: 1000,
+        responseReserveMs: 0,
+        stepImageQuality: 101,
+        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+      },
+    ],
+    [
+      "缺接手设置",
+      { maxOutputBytes: 8192, maxTextChars: 1000, responseReserveMs: 0, stepImageQuality: 50 },
+    ],
+    [
+      "接手前提醒不短于接手时限",
+      {
+        maxOutputBytes: 8192,
+        maxTextChars: 1000,
+        responseReserveMs: 0,
+        stepImageQuality: 50,
+        handOver: { waitSeconds: 600, controlSeconds: 60, warnSeconds: 60 },
+      },
     ],
     [
       "输出上限太小",

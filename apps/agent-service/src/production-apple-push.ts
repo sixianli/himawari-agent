@@ -12,6 +12,7 @@ import {
   type ApprovalRequest,
   type BackgroundWorkActivityRegistration,
   type DeviceActionRecord,
+  type GovernedApprovalRequest,
   HER_WORDS_PUSH_PREFIX,
   type MemoryReminder,
   type MessageUrgency,
@@ -815,6 +816,7 @@ export class ProductionApplePush implements PushCompanionChannel {
     approval: ApprovalRequest | undefined,
   ): Promise<readonly ApplePushAction[]> {
     if (entry.item.kind !== "approval" || !approval) return [];
+    if ((approval as GovernedApprovalRequest).display?.handOver) return [];
     const ownerPresence =
       (approval as ApprovalRequest & { recentAuthenticationRequired?: boolean })
         .recentAuthenticationRequired === true;

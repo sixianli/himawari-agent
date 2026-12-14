@@ -10,6 +10,7 @@ import {
   SoftwarePasskey,
 } from "@himawari-agent/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { WebSocket } from "ws";
 import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
 import {
   ANSWER_ENDING,
@@ -20,6 +21,10 @@ import {
   BROWSE_REQUEST,
   FILE_BODY,
   FILE_REQUEST,
+  HAND_OVER_DECLINED,
+  HAND_OVER_REASON,
+  HAND_OVER_REQUEST,
+  HANDED_BACK,
   LONG_REQUEST,
   NOT_SENT,
   SENT,
@@ -688,6 +693,67 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(answerOf(done).text).not.toContain(SENT);
     expect(await approvalStatus(approval.approvalRequestId)).toBe("denied");
   }, 120_000);
+
+  function liveInbox(socket: WebSocket) {
+    const inbox: Record<string, unknown>[] = [];
+    socket.on("message", (data) => {
+      const message = JSON.parse(data.toString()) as Record<string, unknown>;
+      inbox.push(message);
+      if (message["type"] === "frame") socket.send(JSON.stringify({ type: "ack" }));
+    });
+    return async (
+      type: string,
+      where: (message: Record<string, unknown>) => boolean = () => true,
+    ) => {
+      for (let attempt = 0; attempt < 600; attempt += 1) {
+        const index = inbox.findIndex((message) => message["type"] === type && where(message));
+        if (index >= 0) return inbox.splice(index, 1)[0] as Record<string, unknown>;
+        await delay(50);
+      }
+      throw new Error(`IOS_E2E_LIVE_NO_${type}`);
+    };
+  }
+
+  it("[ADR-0330] a hand-over card waits for the owner, who takes over the live browser, taps into the page and gives it back so Himawari goes on", async () => {
+    const text = `${HAND_OVER_REQUEST} 正向`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const approval = await pendingFor(waiting.run.runId);
+    expect(approval.display).toMatchObject({
+      displayTitle: "需要你来一下",
+      bodyPreview: HAND_OVER_REASON,
+      handOver: { browser: "public" },
+    });
+    const socket = device.browserLive(
+      threadId,
+      "browser=public&maxHeight=480&maxWidth=640&quality=50",
+    );
+    const next = liveInbox(socket);
+    await next("ready");
+    await next("frame");
+    socket.send(JSON.stringify({ type: "control", mode: "takeover" }));
+    await next("control", (message) => message["mode"] === "takeover");
+    socket.send(JSON.stringify({ type: "tap", x: 0.5, y: 0.5 }));
+    await next("frame");
+    await delay(500);
+    socket.send(JSON.stringify({ type: "control", mode: "view" }));
+    await next("control", (message) => message["mode"] === "view");
+    await device.approve(approval);
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(`${HANDED_BACK}verified`);
+    socket.close();
+  }, 180_000);
+
+  it("[reverse] a no on the hand-over card stops at the page without anyone taking over", async () => {
+    const text = `${HAND_OVER_REQUEST} 反向`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const approval = await pendingFor(waiting.run.runId);
+    await device.approve(approval, "denied");
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(HAND_OVER_DECLINED);
+    expect(answerOf(done).text).not.toContain(HANDED_BACK);
+  }, 180_000);
 
   it("runs a background inbox round whose words never reach the main conversation", async () => {
     const marker = `后台记号 ${randomUUID().slice(0, 6)}`;

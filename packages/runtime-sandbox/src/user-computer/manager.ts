@@ -136,7 +136,13 @@ function liveRequest(input: UserComputerLiveInput) {
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "profile");
   if (input.session !== undefined && typeof input.session !== "string")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "session");
-  for (const name of ["maxWidth", "maxHeight", "quality"] as const)
+  for (const name of [
+    "maxWidth",
+    "maxHeight",
+    "quality",
+    "controlLimitMs",
+    "controlWarnMs",
+  ] as const)
     if (!Number.isSafeInteger(input[name]))
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
   return {
@@ -145,6 +151,8 @@ function liveRequest(input: UserComputerLiveInput) {
     maxWidth: input.maxWidth,
     maxHeight: input.maxHeight,
     quality: input.quality,
+    controlLimitMs: input.controlLimitMs,
+    controlWarnMs: input.controlWarnMs,
   };
 }
 
@@ -307,6 +315,7 @@ export class UserComputerManager
           },
         );
         let buffer = "";
+        let shown = "";
         let stopping: NodeJS.Timeout | null = null;
         const hangUp = () => {
           if (stopping) return;
@@ -318,7 +327,20 @@ export class UserComputerManager
         child.stdin.on("error", () => undefined);
         child.stdin.write(`${JSON.stringify(first)}\n`);
         child.stdout.on("data", (chunk: Buffer) => {
-          if (!stream.destroyed) stream.write(chunk.toString("utf8"));
+          const text = chunk.toString("utf8");
+          shown += text;
+          for (;;) {
+            const end = shown.indexOf("\n");
+            if (end < 0) break;
+            const line = shown.slice(0, end);
+            shown = shown.slice(end + 1);
+            if (line.length <= LIVE_LINE_LIMIT && controlMode(line) === "view") {
+              opened.release?.();
+              opened.release = null;
+            }
+          }
+          if (shown.length > LIVE_LINE_LIMIT) shown = "";
+          if (!stream.destroyed) stream.write(text);
         });
         stream.on("data", (chunk) => {
           buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");

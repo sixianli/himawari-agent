@@ -219,8 +219,22 @@ describe("浏览器电脑", () => {
         maxWidth: 800,
         maxHeight: 600,
         quality: 60,
+        controlLimitMs: 600_000,
+        controlWarnMs: 60_000,
       }),
     ).toEqual([{ type: "end", reason: "COMPUTER_UNAVAILABLE" }]);
+  });
+
+  it("反向：实时画面不带接手时限就拒绝，不去问 Docker", async () => {
+    expect(
+      await watchLive({
+        ownerId: "owner-a",
+        profile: "owner",
+        maxWidth: 800,
+        maxHeight: 600,
+        quality: 60,
+      }),
+    ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
   });
 
   it("反向：实时画面的请求不对就拒绝", async () => {
@@ -231,6 +245,8 @@ describe("浏览器电脑", () => {
         maxWidth: 800,
         maxHeight: 600,
         quality: 60,
+        controlLimitMs: 600_000,
+        controlWarnMs: 60_000,
       }),
     ).toEqual([{ type: "end", reason: "COMPUTER_REQUEST_INVALID" }]);
   });
