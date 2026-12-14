@@ -70,6 +70,7 @@ final class AccessibilityAuditTests: XCTestCase {
                     return true
                 }
                 if !found.isEmpty { Self.diagnoseContrast(scene: scene, mode: mode.name, app: app) }
+                if mode.name == "light", found.contains(where: { $0.key.type == "elementDetection" }) { try Self.experimentPositions(scene: scene, mode: mode, app: app) }
                 let standardHeights = mode.name == "light" && found.contains(where: { $0.key.type == "dynamicType" && $0.identity == nil }) ? Self.heights(in: app) : nil
                 let treeBeforeReverify = app.debugDescription.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("Other,") }.joined(separator: " ⏎ ")
                 found = try Self.reverifiedAfterScrolling(found, scene: scene, mode: mode, app: app)
@@ -84,6 +85,46 @@ final class AccessibilityAuditTests: XCTestCase {
             }
         }
         return (lastFailure.map { [AuditFinding(scene: scene, mode: mode.name, failure: $0)] } ?? [], brightness)
+    }
+
+
+    private static func experimentPositions(scene: String, mode: (name: String, appearance: XCUIDevice.Appearance, types: XCUIAccessibilityAuditType), app: XCUIApplication) throws {
+        func shot(_ name: String) {
+            let a = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+            a.name = "\(name)-\(scene)"
+            a.lifetime = .keepAlways
+            XCTContext.runActivity(named: "\(name) \(scene)") { $0.add(a) }
+        }
+        func reaudit(_ label: String) throws {
+            var types: [String] = []
+            try app.performAccessibilityAudit(for: mode.types) { issue in
+                types.append("\(issue.auditType.rawValue):\(issue.element.map { "\($0.label.prefix(20))@\(Int($0.frame.minY))" } ?? "(no element)")")
+                return true
+            }
+            print("A11Y_AUDIT_DIAG position \(scene) \(label) issues=\(types)")
+        }
+        let first = app.windows.firstMatch.screenshot().pngRepresentation
+        Thread.sleep(forTimeInterval: 1.5)
+        print("A11Y_AUDIT_DIAG still \(scene) after1.5s=\(first == app.windows.firstMatch.screenshot().pngRepresentation)")
+        let puck = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
+        let headerBottom = puck.exists ? puck.frame.maxY : 140
+        let texts = app.descendants(matching: .staticText).allElementsBoundByIndex.filter { $0.frame.maxY > 0 && $0.frame.minY < headerBottom && $0.frame.height > 0 && $0.frame.width < 380 || ($0.frame.maxY > 0 && $0.frame.minY < 0) }
+        let topMost = texts.map(\.frame.minY).min() ?? headerBottom
+        print("A11Y_AUDIT_DIAG position \(scene) headerBottom=\(Int(headerBottom)) partialTop=\(texts.map { "\($0.label.prefix(16))@\(Int($0.frame.minY))..\(Int($0.frame.maxY))" })")
+        shot("pos0")
+        try reaudit("asLaunched")
+        let delta = headerBottom - topMost + 4
+        if delta > 4 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)), withVelocity: .slow, thenHoldForDuration: 0.6)
+            Thread.sleep(forTimeInterval: 1)
+            shot("pos1")
+            try reaudit("topAligned delta=\(Int(delta))")
+        }
+        for _ in 0..<12 { DemoApp.drag(app, contentUp: false); Thread.sleep(forTimeInterval: 0.3) }
+        Thread.sleep(forTimeInterval: 1)
+        shot("pos2")
+        try reaudit("scrolledToTop")
     }
 
     private static func diagnoseContrast(scene: String, mode: String, app: XCUIApplication) {
