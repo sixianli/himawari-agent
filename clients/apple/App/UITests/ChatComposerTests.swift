@@ -367,6 +367,7 @@ final class ChatComposerTests: XCTestCase {
         var covered: [String] = []
         var hidden: [String] = []
         var hiddenBefore = false
+        var grew: Set<Int> = []
         while Date().timeIntervalSince(movedAt) < 8, last < LiveChatShot.lines {
             Thread.sleep(forTimeInterval: 0.2)
             let shot = LiveChatShot(app)
@@ -374,6 +375,7 @@ final class ChatComposerTests: XCTestCase {
             if line > last { movedAt = Date() }
             last = line
             looks += 1
+            if line < LiveChatShot.lines { grew.insert(line) }
             if let asked = shot.lowest(saying: "帮我排一下"), let first = shot.lowest(startingWith: "第1步"), first.minY < asked.maxY - 1 {
                 covered.append("第\(line)步时 第1步 \(first) 你的消息 \(asked)")
             }
@@ -398,12 +400,13 @@ final class ChatComposerTests: XCTestCase {
             if let held, abs(frame.minY - held.minY) > 2 { handover.append("第\(line)步从 \(held.minY) 跳到 \(frame.minY)") }
             held = frame
         }
-        XCTAssertNotNil(held, "the last paragraph of the answer never showed its full text")
         attachScreenshot("answer-written-in-small-pieces", app: app)
-        XCTAssertEqual(last, LiveChatShot.lines, "the newest line on screen stopped moving for 8 seconds before the answer finished, last line seen was \(last)")
         XCTAssertGreaterThan(looks, 10, "too few looks at the answer while it was written")
+        XCTAssertGreaterThanOrEqual(grew.count, LiveChatShot.lines / 4, "the answer on screen did not grow while it was written, the paragraphs seen before the last one were \(grew.sorted())")
+        XCTAssertEqual(last, LiveChatShot.lines, "the newest line on screen stopped moving for 8 seconds before the answer finished, last line seen was \(last)")
         XCTAssertTrue(covered.isEmpty, "the answer being written was drawn over the message above it: \(covered.prefix(5))")
         XCTAssertTrue(hidden.isEmpty, "the newest line of the answer stayed out of view while it was written: \(hidden.prefix(5))")
+        XCTAssertNotNil(held, "the last paragraph of the answer never showed its full text")
         XCTAssertTrue(handover.isEmpty, "when the answer finished it did not stay where it was: \(handover.prefix(5))")
     }
 
