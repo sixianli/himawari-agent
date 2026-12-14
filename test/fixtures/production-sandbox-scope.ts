@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import {
@@ -416,7 +417,7 @@ export async function productionSandboxScope(
     artifacts().commit({
       runId: RUN_ID,
       purpose: "trace",
-      operationKey,
+      operationKey: operationKey as RunArtifactKey,
       payload: await f.protector.protect({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,

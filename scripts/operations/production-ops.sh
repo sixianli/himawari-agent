@@ -1545,7 +1545,18 @@ const mb = (bytes) => (Number(bytes ?? 0) / 1048576).toFixed(1);
 const pageSize = Number(one("PRAGMA page_size").page_size);
 const pageCount = Number(one("PRAGMA page_count").page_count);
 const freePages = Number(one("PRAGMA freelist_count").freelist_count);
-console.log(`OPS_DB_SIZE file=${mb(pageSize * pageCount)}MB free=${mb(pageSize * freePages)}MB page=${pageSize}`);
+const autoVacuum = ["none", "full", "incremental"][Number(one("PRAGMA auto_vacuum").auto_vacuum)] ?? "unknown";
+const disk = require("node:fs").statfsSync(require("node:path").dirname(process.argv[2]));
+console.log(`OPS_DB_SIZE file=${mb(pageSize * pageCount)}MB free=${mb(pageSize * freePages)}MB page=${pageSize} auto_vacuum=${autoVacuum} disk_free=${mb(disk.bavail * disk.bsize)}MB`);
+const counted = (sql) => {
+  try {
+    return Number(Object.values(one(sql))[0] ?? 0);
+  } catch {
+    return "absent";
+  }
+};
+console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'runtime_history' AND substr(operation_key, 1, 9) = 'snapshot:'")} snapshot_runs_without_record=${counted("SELECT count(DISTINCT a.run_id) FROM run_payload_artifacts a WHERE a.purpose = 'runtime_history' AND substr(a.operation_key, 1, 9) = 'snapshot:' AND NOT EXISTS (SELECT 1 FROM conversation_heads h WHERE h.run_id = a.run_id)")} recorded_runs=${counted("SELECT count(*) FROM conversation_heads")} old_copies=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'trace' AND substr(operation_key, 1, 8) = 'runtime:'")} old_fork_pins=${counted("SELECT count(*) FROM thread_fork_lineage WHERE json_extract(runtime_history_json, '$.reference.operationKey') IS NOT NULL")}`);
+console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
 for (const row of database.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 25").all()) {
   console.log(`OPS_DB_OBJECT ${row.name} ${mb(row.bytes)}MB`);
 }

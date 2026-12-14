@@ -871,7 +871,15 @@ db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at)
       HIMAWARI_OPS_DATABASE: database,
     });
     expect(child.status, child.stderr).toBe(0);
-    expect(child.stdout).toMatch(/OPS_DB_SIZE file=\d+\.\dMB free=\d+\.\dMB page=\d+/);
+    expect(child.stdout).toMatch(
+      /OPS_DB_SIZE file=\d+\.\dMB free=\d+\.\dMB page=\d+ auto_vacuum=none disk_free=\d+\.\dMB/,
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_CONVERSION snapshots=1 snapshot_runs_without_record=absent recorded_runs=absent old_copies=2 old_fork_pins=absent",
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
+    );
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 7\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=2 5.0MB");
     expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=2 5.0MB`);

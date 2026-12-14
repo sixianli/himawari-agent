@@ -15,6 +15,7 @@ import {
   type RuntimeRequest,
   type RuntimeToolInvocation,
   resolveSandboxActionGrant,
+  runArtifactKey,
   type SandboxExecutionEvidencePort,
   type SandboxExecutionPlan,
   type SandboxExecutionProjectionContext,
@@ -22,6 +23,7 @@ import {
   type SandboxExecutionRecord,
   SandboxResourceRecoveryService,
   SandboxScopeService,
+  storedRunArtifactKey,
   type WorkerDelegationAdmissionServiceOptions,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
@@ -269,7 +271,7 @@ export async function createProductionSandboxServices(options: {
     const saved = await artifacts().lookup({
       runId: scope.runId as RuntimeToolInvocation["runId"],
       purpose: "trace",
-      operationKey: `runtime-tool-intent:${hash([scope.runId, scope.toolCallId])}`,
+      operationKey: runArtifactKey("runtime-tool-intent", hash([scope.runId, scope.toolCallId])),
     });
     if (saved) {
       const intent = (await readJson(saved.payloadRef)) as {
@@ -293,7 +295,7 @@ export async function createProductionSandboxServices(options: {
       const context = await artifacts().lookup({
         runId: scope.runId as RuntimeToolInvocation["runId"],
         purpose: "trace",
-        operationKey: `runtime-file-read:${key}:context`,
+        operationKey: runArtifactKey("runtime-file-read", `${key}:context`),
       });
       if (!context) throw new Error("SANDBOX_PARENT_UNAVAILABLE");
       const savedContext = (await readJson(context.payloadRef)) as {
@@ -580,7 +582,7 @@ export async function createProductionSandboxServices(options: {
     const saved = await artifacts().commit({
       runId: scope.runId as RuntimeToolInvocation["runId"],
       purpose: "trace",
-      operationKey: `sandbox-scope:${invocationId}`,
+      operationKey: runArtifactKey("sandbox-scope", invocationId),
       payload,
     });
     const actual = sandboxExecutionScopeSchema.parse(await readJson(saved.ref));
@@ -823,7 +825,7 @@ export async function createProductionSandboxServices(options: {
     const retainedScope = await artifacts().lookup({
       runId: scope.runId as RuntimeToolInvocation["runId"],
       purpose: "trace",
-      operationKey: `sandbox-scope:${input.invocationId}`,
+      operationKey: runArtifactKey("sandbox-scope", input.invocationId),
     });
     let frozenScope: SandboxExecutionScope;
     if (retainedScope) {
@@ -1372,7 +1374,7 @@ export async function createProductionSandboxServices(options: {
       const saved = await artifacts().lookup({
         runId: plan.identity.runId as RuntimeToolInvocation["runId"],
         purpose: "trace",
-        operationKey: key,
+        operationKey: storedRunArtifactKey("trace", key),
       });
       if (!saved) return undefined;
       const payload = await payloads.get(saved.payloadRef);
@@ -1396,7 +1398,7 @@ export async function createProductionSandboxServices(options: {
       const saved = await artifacts().commit({
         runId: plan.identity.runId as RuntimeToolInvocation["runId"],
         purpose: "trace",
-        operationKey: key,
+        operationKey: storedRunArtifactKey("trace", key),
         payload,
       });
       if (hash(await readJson(saved.ref)) !== bytesHash(plaintext))
@@ -1437,14 +1439,20 @@ export async function createProductionSandboxServices(options: {
             ? await artifacts().lookup({
                 runId: plan.identity.runId as RuntimeToolInvocation["runId"],
                 purpose: "trace",
-                operationKey: piFileRecoveryOperationKey(plan.identity.invocationId),
+                operationKey: storedRunArtifactKey(
+                  "trace",
+                  piFileRecoveryOperationKey(plan.identity.invocationId),
+                ),
               })
             : undefined;
         const lost = isSandboxToolResultLost(facts.result)
           ? await artifacts().lookup({
               runId: plan.identity.runId as RuntimeToolInvocation["runId"],
               purpose: "trace",
-              operationKey: sandboxLostResultOperationKey(plan.identity.invocationId),
+              operationKey: storedRunArtifactKey(
+                "trace",
+                sandboxLostResultOperationKey(plan.identity.invocationId),
+              ),
             })
           : undefined;
         if (
@@ -1579,7 +1587,10 @@ export async function createProductionSandboxServices(options: {
       const key = {
         runId: plan.identity.runId as RuntimeToolInvocation["runId"],
         purpose: "trace" as const,
-        operationKey: piFileRecoveryOperationKey(plan.identity.invocationId),
+        operationKey: storedRunArtifactKey(
+          "trace",
+          piFileRecoveryOperationKey(plan.identity.invocationId),
+        ),
       };
       const retained = await artifacts().lookup(key);
       if (retained) {
@@ -1634,7 +1645,10 @@ export async function createProductionSandboxServices(options: {
       const original = await artifacts().lookup({
         runId: key.runId,
         purpose: "trace",
-        operationKey: `runtime-tool-intent:${plan.identity.invocationId.slice(invocationPrefix.length)}`,
+        operationKey: runArtifactKey(
+          "runtime-tool-intent",
+          plan.identity.invocationId.slice(invocationPrefix.length),
+        ),
       });
       if (!original) throw new Error("SANDBOX_RECOVERY_REQUEST_UNAVAILABLE");
       const originalIntent = (await readJson(original.payloadRef)) as { request?: unknown };
@@ -1722,7 +1736,10 @@ export async function createProductionSandboxServices(options: {
       const saved = await artifacts().commit({
         runId: plan.identity.runId as RuntimeToolInvocation["runId"],
         purpose: "trace",
-        operationKey: sandboxLostResultOperationKey(plan.identity.invocationId),
+        operationKey: storedRunArtifactKey(
+          "trace",
+          sandboxLostResultOperationKey(plan.identity.invocationId),
+        ),
         payload,
       });
       return { ref: saved.ref, digest: bytesHash(plaintext), byteLength: plaintext.length };
@@ -2094,7 +2111,7 @@ export async function createProductionSandboxServices(options: {
       const stored = await artifacts().lookup({
         runId: call.runId,
         purpose: "trace",
-        operationKey: key,
+        operationKey: storedRunArtifactKey("trace", key),
       });
       return stored ? readJson(stored.payloadRef) : undefined;
     },
@@ -2113,7 +2130,7 @@ export async function createProductionSandboxServices(options: {
       const saved = await artifacts().commit({
         runId: call.runId,
         purpose: "trace",
-        operationKey: key,
+        operationKey: storedRunArtifactKey("trace", key),
         payload,
       });
       return { ref: saved.ref, value: await readJson(saved.ref) };
@@ -2156,7 +2173,10 @@ export async function createProductionSandboxServices(options: {
           const savedIntent = await artifacts().lookup({
             runId: request.runId,
             purpose: "trace",
-            operationKey: `runtime-tool-intent:${hash([request.runId, scope.toolCallId])}`,
+            operationKey: runArtifactKey(
+              "runtime-tool-intent",
+              hash([request.runId, scope.toolCallId]),
+            ),
           });
           const original = savedIntent
             ? ((await readJson(savedIntent.payloadRef)) as {

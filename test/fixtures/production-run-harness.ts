@@ -213,5 +213,18 @@ export async function runProductionTurn(
   await composed.dispatcher.pump();
   const status = (await repository.runLifecycle(ownerId, agentId, authority).readRun(runId))?.run
     .status;
-  return { ownerId, agentId, databasePath, repository, runId, status, failure, recordingFailure };
+  return {
+    ownerId,
+    agentId,
+    authority,
+    lease,
+    databasePath,
+    repository,
+    protector,
+    threadId: created.thread.id,
+    runId,
+    status,
+    failure,
+    recordingFailure,
+  };
 }
