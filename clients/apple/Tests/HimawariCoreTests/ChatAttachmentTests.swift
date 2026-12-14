@@ -286,6 +286,22 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: kept.path))
     }
 
+    @Test func cleaningTheShelfAtLaunchSparesFilesPickedSinceButDropsLeftoversFromEarlierLaunches() throws {
+        let folder = try TemporaryFolder().url
+        let shelf = ChatFileShelf(directory: folder)
+        let leftover = folder.appendingPathComponent("from-last-launch", isDirectory: true)
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: leftover.appendingPathComponent("old.md"))
+        let picked = try shelf.keep(Data("new".utf8), named: "导出.md", id: "F1")
+        shelf.prune(keeping: [])
+        #expect(FileManager.default.fileExists(atPath: picked.path))
+        #expect(!FileManager.default.fileExists(atPath: leftover.path))
+        shelf.release("F1")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("F1", isDirectory: true), withIntermediateDirectories: true)
+        shelf.prune(keeping: [])
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("F1").path))
+    }
+
     @Test func sizesReadLikeTheServerCardAndThePrototype() {
         #expect(ChatFileSize.text(209_715_200) == "200 MB")
         #expect(ChatFileSize.text(2_537_652).hasPrefix("2.4"))

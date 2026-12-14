@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public protocol ChatFileBytes: Sendable {
     var count: Int { get }
@@ -100,6 +101,7 @@ public enum ChatFileSize {
 
 public struct ChatFileShelf: Sendable {
     public let directory: URL
+    private static let keptThisLaunch = Mutex<Set<String>>([])
 
     public init(directory: URL) {
         self.directory = directory
@@ -116,6 +118,7 @@ public struct ChatFileShelf: Sendable {
 
     private func folder(_ id: String) throws -> URL {
         let folder = directory.appendingPathComponent(Self.folderName(id), isDirectory: true)
+        Self.keptThisLaunch.withLock { _ = $0.insert(folder.path) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -140,13 +143,18 @@ public struct ChatFileShelf: Sendable {
 
     public func prune(keeping ids: Set<String>) {
         let wanted = Set(ids.map(Self.folderName))
+        let fresh = Self.keptThisLaunch.withLock { $0 }
         for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where !wanted.contains(name) {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name, isDirectory: true))
+            let folder = directory.appendingPathComponent(name, isDirectory: true)
+            guard !fresh.contains(folder.path) else { continue }
+            try? FileManager.default.removeItem(at: folder)
         }
     }
 
     public func release(_ id: String) {
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent(Self.folderName(id), isDirectory: true))
+        let folder = directory.appendingPathComponent(Self.folderName(id), isDirectory: true)
+        Self.keptThisLaunch.withLock { _ = $0.remove(folder.path) }
+        try? FileManager.default.removeItem(at: folder)
     }
 
 }
