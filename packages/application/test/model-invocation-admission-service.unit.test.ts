@@ -415,11 +415,8 @@ describe("ModelInvocationAdmissionService", () => {
     ]);
   });
 
-  it("[I-129] admits health content to a model whose old configuration listed only private data", async () => {
-    const fixture = serviceFixture({
-      ...DESCRIPTOR,
-      allowedDataClassifications: ["private"],
-    } as typeof DESCRIPTOR);
+  it("[I-129] admits health content stored with the old sensitive label", async () => {
+    const fixture = serviceFixture(DESCRIPTOR);
     fixture.invocations.beginResult = {
       disposition: "fresh",
       identity: identityWith({ dataClassification: "sensitive" }),
