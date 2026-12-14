@@ -29,7 +29,7 @@ final class AccessibilityAuditTests: XCTestCase {
             }
             let light = brightness["light"] ?? .nan
             let dark = brightness["dark"] ?? .nan
-            print("A11Y_APPEARANCE \(scene) light=\(light) dark=\(dark)")
+            print("A11Y_AUDIT_SCENE \(scene) light=\(light) dark=\(dark)")
             guard light >= Self.midLuminance else { continue }
             XCTAssertLessThan(
                 dark,
