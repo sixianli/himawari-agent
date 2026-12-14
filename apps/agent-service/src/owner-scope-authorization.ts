@@ -37,6 +37,7 @@ import {
   type RunExecutionSource,
   type RunExecutionSourcePort,
   type RuntimeToolInvocation,
+  runArtifactKey,
   runtimePolicyFacts,
   type ToolActionRegistry,
   type ToolActionRow,
@@ -203,9 +204,7 @@ function bounded(value: string | null | undefined, limit: number): string | null
   return trimmed.length === 0 ? null : trimmed;
 }
 
-export interface OwnerScopeFreeze {
-  (key: string, value: unknown): Promise<unknown>;
-}
+export type OwnerScopeFreeze = (key: string, value: unknown) => Promise<unknown>;
 
 function askedBecause(hit: RuleHit, externalSources: readonly string[]): ApprovalAskedBecause {
   const shown = externalSources.slice(0, ASKED_BECAUSE_SOURCES);
@@ -334,7 +333,10 @@ export class OwnerScopeAuthorization {
     )
       proposed = build([...factCodes, POLICY_FACT_CODES.ownerIntentConfirmed]);
     if (expiresAt <= now) return denied("intent_expired");
-    const intent = (await freeze(`owner-scope-intent:${id}`, proposed)) as GovernedActionIntent;
+    const intent = (await freeze(
+      runArtifactKey("owner-scope-intent", id),
+      proposed,
+    )) as GovernedActionIntent;
     if (
       intent.id !== id ||
       intent.runId !== invocation.runId ||

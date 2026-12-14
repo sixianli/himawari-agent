@@ -39,6 +39,7 @@ import {
   TOOL_ACTIVITY_PARAMETER_NAME,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { toolResultOutcome } from "@himawari-agent/application/run-observations";
 import { afterEach, describe, expect, it } from "vitest";
 import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
@@ -458,15 +459,27 @@ describe("subthreads opened by the main conversation", () => {
       },
     ) => {
       traced += 1;
-      const toolRef = `tool-trace:${traced}`;
-      if (!tool.outcome)
+      const messageRef = `tool-trace:${traced}`;
+      if (type === "runtime.tool_intent")
         await payloads.put(
           await protector.protect({
             ...scope,
-            ref: toolRef,
+            ref: messageRef,
             contentType: "application/json",
             dataClassification: "private",
-            plaintext: new TextEncoder().encode(JSON.stringify(tool)),
+            plaintext: new TextEncoder().encode(
+              JSON.stringify({
+                role: "assistant",
+                content: [
+                  {
+                    type: "toolCall",
+                    id: tool.toolCallId,
+                    name: tool.toolName,
+                    arguments: tool.arguments ?? {},
+                  },
+                ],
+              }),
+            ),
             createdAt: now(),
           }),
         );
@@ -486,16 +499,20 @@ describe("subthreads opened by the main conversation", () => {
         actorId: "subthreads-test",
         dataClassification: "private",
         eventType: type,
-        payload: tool.outcome
-          ? {
-              type,
-              runId,
-              capabilityRef: `capability:${tool.toolName}`,
-              toolCallId: tool.toolCallId,
-              toolName: tool.toolName,
-              outcome: tool.outcome,
-            }
-          : { type, runId, capabilityRef: `capability:${tool.toolName}`, payloadRef: toolRef },
+        payload: {
+          type,
+          runId,
+          capabilityRef: `capability:${tool.toolName}`,
+          toolCallId: tool.toolCallId,
+          toolName: tool.toolName,
+          ...(type === "runtime.tool_intent"
+            ? { payloadRef: messageRef }
+            : {
+                outcome:
+                  tool.outcome ??
+                  toolResultOutcome({ isError: tool.isError ?? false, result: tool.result }),
+              }),
+        },
       });
     };
     const createApproval = (id: string, runId: string) => {
