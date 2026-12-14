@@ -189,6 +189,33 @@ describe("[P0-5] model prompt and answer payloads left by auxiliary text calls",
     }
   });
 
+  it("[I-261214-dt9k] answers a background memory call that belongs to a batch, not a chat turn, and leaves no payload behind", async () => {
+    const { composition, live, request, gate } = setup();
+    const { systemInstructionRef: _turnOnly, ...rest } = request;
+    const batchRequest = { ...rest, runId: "memory-batch:cascade:17", threadId: null };
+    const batchGate = { ...gate, context: { ...gate.context, runId: batchRequest.runId } };
+    try {
+      expect(
+        await composition.generateText?.(
+          batchRequest as never,
+          "private prompt",
+          batchGate as never,
+          {
+            purpose: "memory-consolidation",
+            invocationId: "memory-consolidation:memory-batch:cascade:17",
+            maxOutputTokens: 128,
+            reasoningOutputTokens: 1024,
+            requestTimeoutMs: 20000,
+            errorPrefix: "CLEANUP",
+          },
+        ),
+      ).toBe("答案");
+      expect([...live]).toEqual([]);
+    } finally {
+      await composition.close();
+    }
+  });
+
   it("leaves no payload behind after a thread title", async () => {
     const { composition, live, request, gate } = setup();
     try {
