@@ -17,6 +17,7 @@ import {
   type ClockPort,
   type ConsumeCapabilityInvocationInput,
   capabilityLifecycleHasActiveAuthority,
+  classificationRank,
   type DataClassification,
   type ExecutionTransportPort,
   type GovernedCapabilityExecutionHandle,
@@ -338,7 +339,6 @@ class OwnerScopeStop extends Error {
 }
 const EVENT_POLL_MS = 50;
 const AUTHORITY_STOP_WAIT_MS = 30_000;
-const RANK = ["public", "private", "sensitive", "restricted"] as const;
 const unknownResult = (): RuntimeToolSettledResult => ({
   dispatchState: "possibly_sent",
   outcome: "result_unknown",
@@ -2060,7 +2060,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             const payload = await this.#options.payloads.get(ref);
             if (
               !payload ||
-              RANK.indexOf(payload.dataClassification) > RANK.indexOf(child.dataClassification)
+              classificationRank(payload.dataClassification) >
+                classificationRank(child.dataClassification)
             )
               reject();
             const bytes = await this.#options.protector.unprotect({
@@ -2618,7 +2619,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       keys[0] !== "inputRef" ||
       typeof invocation.arguments["inputRef"] !== "string" ||
       !handle.inputRefs.includes(invocation.arguments["inputRef"]) ||
-      RANK.indexOf(invocation.dataClassification) > RANK.indexOf(handle.maxDataClassification)
+      classificationRank(invocation.dataClassification) >
+        classificationRank(handle.maxDataClassification)
     )
       reject();
     return handle;
@@ -3422,7 +3424,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const payload = await this.#options.payloads.get(ref);
     if (
       !payload ||
-      RANK.indexOf(payload.dataClassification) > RANK.indexOf(invocation.dataClassification)
+      classificationRank(payload.dataClassification) >
+        classificationRank(invocation.dataClassification)
     )
       reject();
     const bytes = await this.#options.protector.unprotect({
@@ -3453,7 +3456,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const payload = await this.#options.payloads.get(outputRef);
     if (
       !payload ||
-      RANK.indexOf(payload.dataClassification) > RANK.indexOf(invocation.dataClassification)
+      classificationRank(payload.dataClassification) >
+        classificationRank(invocation.dataClassification)
     )
       reject();
     const bytes = await this.#options.protector.unprotect({

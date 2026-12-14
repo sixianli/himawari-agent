@@ -30,3 +30,18 @@ export function sameClassification(
     return left === right;
   return known(left) && known(right) && STORED[left] === STORED[right];
 }
+
+export function classificationRank(value: string): number {
+  return storedClassification(value) === "restricted" ? 1 : 0;
+}
+
+export function highestClassification(
+  floor: string,
+  values: Iterable<string>,
+): StoredClassification {
+  let highest = storedClassification(floor);
+  for (const value of values)
+    if (classificationRank(value) > classificationRank(highest))
+      highest = storedClassification(value);
+  return highest;
+}

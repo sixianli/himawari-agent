@@ -18,8 +18,10 @@ import type {
 } from "@himawari-agent/application";
 import { RECOVERY_SETTLE_WAIT_MS } from "@himawari-agent/application/sandbox-execution-projection";
 import {
+  classificationRank,
   createAuthorityLeaseId,
   createDeploymentId,
+  isDataClassification,
   sameClassification,
 } from "@himawari-agent/domain";
 import {
@@ -88,7 +90,6 @@ interface GrantInvocationInput {
   readonly consumedAt: string;
 }
 
-const CLASSIFICATION_RANK = Object.freeze({ public: 0, private: 1, sensitive: 2, restricted: 3 });
 const CAPABILITY_LIFECYCLES_WITH_AUTHORITY = new Set([
   "active",
   "update_proposed",
@@ -177,14 +178,8 @@ function list(value: unknown, label: string): readonly unknown[] {
 }
 
 function classification(value: unknown, label: string): DataClassification {
-  if (
-    value !== "public" &&
-    value !== "private" &&
-    value !== "sensitive" &&
-    value !== "restricted"
-  ) {
+  if (!isDataClassification(value))
     throw new TypeError(`${label} is not a supported data classification`);
-  }
   return value;
 }
 
@@ -1606,8 +1601,8 @@ export class SqliteCapabilityInvocationOperations {
           ),
         ),
       ) ||
-      CLASSIFICATION_RANK[input.dataClassification] >
-        CLASSIFICATION_RANK[current.maxDataClassification] ||
+      classificationRank(input.dataClassification) >
+        classificationRank(current.maxDataClassification) ||
       timestamp(input.requestedAt, "requestedAt") <
         timestamp(current.issuedAt, "handle.issuedAt") ||
       timestamp(input.deadlineAt, "deadlineAt") >
@@ -1721,7 +1716,7 @@ export class SqliteCapabilityInvocationOperations {
       grantCapabilityRef !== current.capabilityRef ||
       !operations.every((operation) => typeof operation === "string") ||
       !operations.includes(input.operation) ||
-      CLASSIFICATION_RANK[input.dataClassification] > CLASSIFICATION_RANK[grantMaxClassification] ||
+      classificationRank(input.dataClassification) > classificationRank(grantMaxClassification) ||
       timestamp(input.deadlineAt, "deadlineAt") > timestamp(expiresAt, "Grant.expiresAt")
     ) {
       this.fail("PORT_HANDLE_REVOKED", "Capability Handle Grant no longer covers invocation");
