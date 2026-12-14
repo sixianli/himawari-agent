@@ -4,7 +4,6 @@ import { HOME_BINDING_MAXIMUM } from "@himawari-agent/gateway-contracts";
 export type HomeCommandType =
   | "approval.respond"
   | "proactive.insight.respond"
-  | "memory.approval.respond"
   | "memory.reminder.respond"
   | "memory.external.respond"
   | "memory.rule.respond";
@@ -18,7 +17,6 @@ const PREFIX = "b1.";
 const COMMAND_TYPES: ReadonlySet<string> = new Set<HomeCommandType>([
   "approval.respond",
   "proactive.insight.respond",
-  "memory.approval.respond",
   "memory.reminder.respond",
   "memory.external.respond",
   "memory.rule.respond",
@@ -56,14 +54,6 @@ export const reminderCommand = (
 ): HomeCommand => ({
   type: "memory.reminder.respond",
   payload: { reminderId, action },
-});
-
-export const memoryRequestCommand = (
-  requestId: string,
-  resolution: "approved" | "rejected",
-): HomeCommand => ({
-  type: "memory.approval.respond",
-  payload: { requestId, resolution, editedText: null },
 });
 
 export const externalCommand = (proposalId: string, decision: "keep" | "reject"): HomeCommand => ({

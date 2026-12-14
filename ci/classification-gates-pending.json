@@ -1,11 +1,6 @@
 {
   "files": [
     {
-      "path": "packages/application/src/services/automatic-memory-service.ts",
-      "count": 4,
-      "reason": "记忆仍按“敏感”分流，第二个 PR 删"
-    },
-    {
       "path": "packages/application/src/services/sandbox-scope-service.ts",
       "count": 1,
       "reason": "存储层的完整性校验，不决定模型能看什么"

@@ -26,7 +26,6 @@ import {
   externalCommand,
   type HomeCommand,
   insightCommand,
-  memoryRequestCommand,
   reminderCommand,
   ruleCommand,
 } from "./production-home-binding.js";
@@ -61,14 +60,12 @@ export const HOME_TEXT = {
       cancel: "取消这个提醒",
       approved: "同意",
       denied: "不同意",
-      rejected: "不记",
       keep: "记下",
       reject: "不记",
       reconfirm: "仍然有效",
       undo: "撤掉这条规则",
       reconnect: "重新连接",
     },
-    remember: "记下",
   },
   en: {
     gmailReconnect: "Google access expired, so Gmail can’t be read until you reconnect",
@@ -82,14 +79,12 @@ export const HOME_TEXT = {
       cancel: "Cancel this reminder",
       approved: "Approve",
       denied: "Deny",
-      rejected: "Don’t remember",
       keep: "Remember",
       reject: "Don’t remember",
       reconfirm: "Still valid",
       undo: "Remove this rule",
       reconnect: "Reconnect",
     },
-    remember: "Remember",
   },
   ja: {
     gmailReconnect: "Google の許可が切れ、Gmail を読めません。再接続をお待ちしています",
@@ -103,14 +98,12 @@ export const HOME_TEXT = {
       cancel: "このリマインダーを取り消す",
       approved: "同意する",
       denied: "同意しない",
-      rejected: "覚えない",
       keep: "覚える",
       reject: "覚えない",
       reconfirm: "引き続き有効",
       undo: "このルールを取り消す",
       reconnect: "再接続",
     },
-    remember: "覚える",
   },
 } as const satisfies Record<
   HomeLocale,
@@ -141,11 +134,7 @@ function action(
 
 type MemorySources = Pick<
   ProductionMemoryControl,
-  | "pendingRequests"
-  | "dueReminderViews"
-  | "externalProposalViews"
-  | "rulesNeedingReview"
-  | "upcomingViews"
+  "dueReminderViews" | "externalProposalViews" | "rulesNeedingReview" | "upcomingViews"
 >;
 
 export interface ProductionHomeOptions {
@@ -306,50 +295,6 @@ function memorySources(memory: MemorySources): HomeSource[] {
               ],
               ruleHit: false,
               dataClassification: reminder.dataClassification,
-            }),
-          ),
-        };
-      },
-    },
-    {
-      name: "memory_requests",
-      awaitsOwner: true,
-      async read({ locale }) {
-        return {
-          unread: 0,
-          items: (await memory.pendingRequests()).map(
-            (request): HomeCandidate => ({
-              key: `memory_request:${request.requestId}`,
-              kind: "memory_confirm",
-              awaitsOwner: true,
-              ...recorded(line(request.text, 2000)),
-              target: {
-                type: "memory_request",
-                id: request.requestId,
-                threadId: request.threadId,
-                link: null,
-              },
-              source: {
-                type: "conversation",
-                from: null,
-                label: null,
-                threadId: request.threadId,
-                decisionId: null,
-                at: request.requestedAt,
-              },
-              deadline: null,
-              createdAt: request.requestedAt,
-              actions: [
-                action(locale, "approved", "positive", {
-                  label: HOME_TEXT[locale].remember,
-                  command: memoryRequestCommand(request.requestId, "approved"),
-                }),
-                action(locale, "rejected", "negative", {
-                  command: memoryRequestCommand(request.requestId, "rejected"),
-                }),
-              ],
-              ruleHit: false,
-              dataClassification: request.dataClassification,
             }),
           ),
         };

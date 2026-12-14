@@ -315,7 +315,6 @@ describe.each(["worker", "direct"] as const)("automatic-memory-golden through %s
         extraction: extractor,
         product,
         content,
-        approvals: repository.sensitiveMemoryApprovals(),
         audit,
         ledger: repository.decisionLedger(),
         readSourceText: async (ref) => {
@@ -325,7 +324,6 @@ describe.each(["worker", "direct"] as const)("automatic-memory-golden through %s
         },
         now: () => T0,
         memoryIdFor: (generation, ordinal) => createMemoryId(`memory-${generation}-${ordinal}`),
-        approvalIdFor: (generation, ordinal) => `approval-${generation}-${ordinal}`,
       });
 
       const resultByCase = new Map<
@@ -371,18 +369,12 @@ describe.each(["worker", "direct"] as const)("automatic-memory-golden through %s
       expect(extractor.observedSources).toContain(machineSecretSource);
 
       for (const id of ["sensitive-personal", "third-party-sensitive"]) {
-        expect(resultByCase.get(id)?.approvalRequestIds, `[ADR-0286] ${id}`).toEqual([]);
         expect(resultByCase.get(id)?.committedMemoryIds, `[ADR-0286] ${id}`).toHaveLength(1);
       }
       const multiple = resultByCase.get("multiple-sensitive");
-      expect(multiple?.approvalRequestIds).toEqual([]);
       expect(multiple?.committedMemoryIds).toHaveLength(2);
-      expect(await repository.sensitiveMemoryApprovals().listPending(OWNER_ID, THREAD_ID)).toEqual(
-        [],
-      );
 
       const explicitResult = resultByCase.get("explicit-remember-one");
-      expect(explicitResult?.approvalRequestIds).toEqual([]);
       expect(explicitResult?.committedMemoryIds).toEqual(
         expect.arrayContaining([createMemoryId("memory-generation-explicit-remember-one-0")]),
       );
@@ -452,25 +444,12 @@ describe.each(["worker", "direct"] as const)("automatic-memory-golden through %s
         audit.records.filter((record) => outcomes.includes(record.outcome)).length;
       const replayedCommits = 1;
       expect(ledgerCount("kept")).toBe(
-        auditCount(
-          "auto_committed",
-          "explicitly_approved",
-          "approval_committed",
-          "tentative_kept",
-        ) - replayedCommits,
+        auditCount("auto_committed", "explicitly_approved", "tentative_kept") - replayedCommits,
       );
       expect(ledgerCount("discarded")).toBe(
-        auditCount(
-          "restricted_excluded",
-          "transient_ignored",
-          "confidence_below_threshold",
-          "approval_rejected",
-          "approval_expired",
-        ),
+        auditCount("restricted_excluded", "transient_ignored", "confidence_below_threshold"),
       );
-      expect(ledgerCount("pending_approval")).toBe(
-        auditCount("approval_requested", "background_reference_queued"),
-      );
+      expect(ledgerCount("pending_approval")).toBe(0);
       expect(ledger.length).toBe(
         ledgerCount("kept") + ledgerCount("discarded") + ledgerCount("pending_approval"),
       );
