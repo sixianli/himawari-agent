@@ -187,6 +187,9 @@ final class AnswerView: UIView {
         pending = nil
         building = true
         Task.detached(priority: .userInitiated) { [weak self] in
+            #if DEBUG
+            AnswerLayoutBench.takeAsLongAsASlowerPhone()
+            #endif
             AnswerLayouts.shared.build(next.text, streaming: true, style: next.style)
             await MainActor.run {
                 guard let self else { return }
