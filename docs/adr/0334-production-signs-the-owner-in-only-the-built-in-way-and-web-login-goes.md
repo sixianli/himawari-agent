@@ -41,24 +41,30 @@ verified_at: "b36550c4774b414c9ee5996dd52a7da33e117f83"
 
 1. 排查清单 A1 写“生产配置是 `built-in`，这条分支走不到”，这句是错的。生产配置（production-ops deploy-host 运行 49102403750 打印的配置键）有 `identity.issuer`、`identity.jwksUrl`、`identity.audience`、`identity.bootstrap.*`，而 `packages/platform-node/src/strict-configuration.ts` 第 841–872 行的内置分支只许 `kind`、`sessionIdleMilliseconds`、`sessionAbsoluteMilliseconds`、`recentAuthentication`、`csrf` 这几个键。所以生产走的是 Cloudflare Access 分支（第 873 行起）。Andy 12-13 同意删 A1，依据的就是那句错话，所以这次要重新问。
 2. 生产配置还有 `publicMode`，`apps/agent-service/src/production-http-composition.ts` 第 962–967 行：非 publicMode 时必须是内置登录。所以生产是 publicMode 加 Cloudflare 分支。
-3. App 不走服务端的 Cloudflare 登录：iPhone 和 Mac 用设置码和通行密钥登录（`packages/platform-node/src/device-sign-in.ts`，装配在 `production-http-composition.ts` 第 2035 行，不看登录方式）。App 在边缘带 Cloudflare 服务令牌（`clients/apple/Sources/HimawariCore/DeviceAPIClient.swift` 第 252–256 行），边缘放行的路径列在 `scripts/delivery-mode/cloudflare-public-paths.json`。
+3. App 不走服务端的 Cloudflare 登录：iPhone 和 Mac 用设置码和通行密钥登录（`packages/platform-node/src/device-sign-in.ts`，装配在 `production-http-composition.ts` 第 2035 行，不看登录方式）。App 的请求代码还能带 Cloudflare 服务令牌（`clients/apple/Sources/HimawariCore/DeviceAPIClient.swift` 第 252–256 行），但现在登录存的令牌是空的（见前提 10）；边缘放行的路径列在 `scripts/delivery-mode/cloudflare-public-paths.json`。
 4. 生产里 Cloudflare 分支还在起作用的只有两处，都在 `production-http-composition.ts`：第 1588–1592 行设备请求要求主人的 Cloudflare 绑定是 active（内置登录直接放行）；第 1593–1597 行设备“确认过的请求”带的近期验证证明，用的是这条绑定里的外部身份。
 5. 内置登录现在漏了第 4 条的第二处：新装的实例（内置登录）没有 Cloudflare 绑定，`ownerSubject` 返回空，设备确认过的请求就拿不到近期验证证明，`apps/agent-service/src/production-message-options.ts` 第 428–436 行这类“要主人在场”的操作会被拒。生产因为有旧绑定才没出事。绑定只在 Cloudflare 首次绑定时写（`packages/platform-node/src/identity-gateway.ts` 第 554 行 `bindFirstOwner`，全仓库唯一写入处）。这条是代码证据，还没在运行中复现，第 1 步先写复现测试。
 6. 对话搜索的密钥从 CSRF 密钥派生：`production-http-composition.ts` 第 1319 行 `createHmac("sha256", csrfKey).update("himawari.search.key.v2")`。换了这把密钥，搜索索引要整个重建。
 7. 生产配置里要退役的键（deploy-host 运行 49102403750）：`http.previewOrigin`、`http.maximumStaticAssetBytes`、`http.sessionCookieName`、`identity.issuer`、`identity.audience`、`identity.jwks*`、`identity.clockToleranceSeconds`、`identity.identityLookup*`、`identity.bootstrap.*`、`memory.adapter`。严格配置对未知键报错，所以要分两步：先让新版本在上线时删键、允许缺，上线成功后下一版再拒（照网页删除阶段 B2 的做法，提交 a31b2a7c3）。
 8. 上线包改配置的现有做法只能删键：`scripts/delivery-mode/make-packet.py` 第 30 行 `RETIRED_CONFIGURATION`。把 `identity` 从 Cloudflare 形状换成内置形状要新增一步配置变换，回滚时整份恢复原配置。
 
+9. App 现在实际只有一种登录方式：通行密钥。登录和加新设备都要求面容 ID 这类本人验证（`packages/platform-node/src/device-sign-in.ts` 第 385、452 行 `userVerification: "required"`）；登录后每个请求用存在安全隔区里、拿不出来的设备钥匙签名（`clients/apple/Sources/HimawariCore/SecureEnclaveKeys.swift`）。设置码不是第二种登录方式，只在还没有任何通行密钥时用一次，用来建第一把；由服务器上的管理命令发，15 分钟过期（`device-sign-in.ts` 第 30 行）。
+10. App 里还留着旧的扫码配对代码：`clients/apple/Sources/HimawariCore/DeviceAPI.swift` 第 42 行 `pair(invitation:…)` 和随配对码带的 Cloudflare 服务令牌（`Pairing.swift` 的 `ServiceAccessToken`）。服务端早没有配对地址，现在登录写的令牌是空的（`clients/apple/Sources/HimawariShell/AppModel.swift` 第 260 行 `access: nil`），所以这些是死代码。
+11. 设置码输错 5 次锁 15 分钟，但计数只放在内存里（`device-sign-in.ts` 第 356–361 行 `#wrongAttempts`），服务重启就清零。
+
 <a id="decision"></a>
 
 ## 决定
 
 1. 生产服务端认主人只用内置方式。Cloudflare Access 身份分支整个删掉，包括配置形状、令牌校验、身份查询、首次绑定（bootstrap）、应急登录（break-glass）和它们的测试。
-2. 网页用的 cookie 会话、防跨站令牌（CSRF）和这套登录地址一起删，因为没有任何客户端用。App 的设置码、通行密钥、设备签名登录不动。
-3. 设备“确认过的请求”的近期验证证明改成不依赖外部身份：内置登录下证明直接指向主人自己。新装实例因此和生产行为一致（修前提 5 的漏洞）。
-4. 对话搜索继续用同一把密钥材料，只把配置里的名字从 CSRF 改成搜索专用，索引不重建。
-5. 换登录方式不能让 App 掉线：已配对的设备、它们的会话、通行密钥原样保留。
-6. 边缘的 Cloudflare Access（域名前面那层和 App 的服务令牌）不在本决定范围内，不动。
-7. 库里 Cloudflare 留下的主人绑定那一行不再使用；删这行和删相关表属于删生产数据，另外问 Andy，不随本决定执行。
+2. 网页用的 cookie 会话、防跨站令牌（CSRF）和这套登录地址一起删，因为没有任何客户端用。
+3. App 只留一种登录方式：通行密钥加本人验证，登录后每个请求用安全隔区里的设备钥匙签名。设置码只用来在一把通行密钥都没有时建第一把。App 里旧的扫码配对代码和 Cloudflare 服务令牌一起删。
+4. 设置码的输错次数和锁定时间存进库里，服务重启不清零。
+5. 设备“确认过的请求”的近期验证证明改成不依赖外部身份：内置登录下证明直接指向主人自己。新装实例因此和生产行为一致（修前提 5 的漏洞）。
+6. 对话搜索继续用同一把密钥材料，只把配置里的名字从 CSRF 改成搜索专用，索引不重建。
+7. 换登录方式不能让 App 掉线：已配对的设备、它们的会话、通行密钥原样保留。
+8. 边缘的 Cloudflare Access（域名前面那层和它的放行路径清单 `scripts/delivery-mode/cloudflare-public-paths.json`）不在本决定范围内，不动。
+9. 库里 Cloudflare 留下的主人绑定那一行不再使用；删这行和删相关表属于删生产数据，另外问 Andy，不随本决定执行。
 
 <a id="delivery-order"></a>
 
@@ -66,8 +72,8 @@ verified_at: "b36550c4774b414c9ee5996dd52a7da33e117f83"
 
 每步一个 PR，上一步上线并读回后再合下一步。
 
-1. 服务端两种形状都认：加内置登录下的近期验证证明（决定 3）、搜索密钥新名字（决定 4，旧名字也认）。上线包新增配置变换：上线时把 `identity` 换成内置形状、删掉第 7 条前提里的键，回滚时整份恢复。在“旧版本到新版本”上线演练（`deploy-rehearsal.yml`）里用生产形状的 Cloudflare 配置加一台已配对设备演一遍：切换后设备照常收发、确认过的操作照常通过。上线后读回：配置里 `identity.kind` 是 `built-in`、服务 active、App 能发消息。
-2. 删代码：Cloudflare 分支、网页 cookie 会话和 CSRF、登录地址、测试改成内置登录加设备签名请求。严格配置开始拒绝退役的键。
+1. 服务端两种形状都认：加内置登录下的近期验证证明（决定 5）、搜索密钥新名字（决定 6，旧名字也认）、设置码计数进库（决定 4）。上线包新增配置变换：上线时把 `identity` 换成内置形状、删掉第 7 条前提里的键，回滚时整份恢复。在“旧版本到新版本”上线演练（`deploy-rehearsal.yml`）里用生产形状的 Cloudflare 配置加一台已配对设备演一遍：切换后设备照常收发、确认过的操作照常通过。上线后读回：配置里 `identity.kind` 是 `built-in`、服务 active、App 能发消息。
+2. 删代码：Cloudflare 分支、网页 cookie 会话和 CSRF、登录地址、App 里的扫码配对代码和服务令牌；测试改成内置登录加设备签名请求。严格配置开始拒绝退役的键。
 
 <a id="options"></a>
 
