@@ -49,6 +49,7 @@ try {
     configuration,
     repository,
     authority: () => authority,
+    executionAuthority: () => ({ leaseId: "lease-process", fencingToken: authority.fencingToken }),
     secretSources: { provider, keys },
   });
   let closing = false;

@@ -414,7 +414,32 @@ export function readSuites(root) {
         `EVAL_SCRIPT_ORPHAN ${script} 没有被任何 evals/*/suite.json 的 run.command 或 questions 用到`,
       );
   }
+  errors.push(...workflowSuiteProblems(root, files, suites));
   return { suites, errors, budget };
+}
+
+const WORKFLOW_SUITE_LIST = /^\s*for suite in ([^;]+); do\s*$/u;
+const WORKFLOW_SUITE_FLAG = /eval\.mjs[^\n]*--suite[ =]"?([A-Za-z0-9_-]+)"?/u;
+
+function workflowSuiteProblems(root, files, suites) {
+  const runnable = new Set(suites.filter(({ manifest }) => manifest.run).map(({ id }) => id));
+  const problems = [];
+  for (const file of files) {
+    if (!/^\.github\/workflows\/[^/]+\.ya?ml$/u.test(file)) continue;
+    const lines = readFileSync(path.join(root, file), "utf8").split("\n");
+    lines.forEach((line, index) => {
+      const names = [
+        ...(WORKFLOW_SUITE_LIST.exec(line)?.[1].trim().split(/\s+/u) ?? []),
+        ...[WORKFLOW_SUITE_FLAG.exec(line)?.[1]].filter(Boolean),
+      ];
+      for (const name of names)
+        if (!runnable.has(name))
+          problems.push(
+            `EVAL_WORKFLOW_SUITE_UNKNOWN ${file}:${index + 1} 要跑的题集 ${name} 不存在或不能重跑（evals/${name}/suite.json 要有 run）`,
+          );
+    });
+  }
+  return problems;
 }
 
 export function selectSuites(suites, { suite, changedFiles, changedPrompts, weekly }) {

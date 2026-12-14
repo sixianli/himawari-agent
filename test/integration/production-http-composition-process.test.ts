@@ -872,6 +872,46 @@ describe("production HTTP composition over a real installed process", { timeout:
         payload: { thread: { revision: 2 }, runs: [{ status: "accepted" }] },
       });
 
+      const exportStart = await device.gateway({
+        gateway: "v2",
+        type: "data.export.start",
+        messageId: "message-production-process-export",
+        idempotencyKey: "production-process-export",
+        dataClassification: "private",
+        risk: "low",
+        payload: {},
+      });
+      expect(exportStart.status, exportStart.raw).toBe(200);
+      const exportId = (exportStart.body as { resultRef: string }).resultRef;
+      await expect
+        .poll(
+          async () => {
+            const status = await device.gateway({
+              gateway: "v2",
+              type: "data.export.status.read",
+              messageId: `message-production-process-export-status-${Date.now()}`,
+              dataClassification: "private",
+              risk: "low",
+              payload: { exportId },
+            });
+            return (status.body as { payload: { state: string } }).payload.state;
+          },
+          { timeout: 30_000, interval: 100 },
+        )
+        .toBe("ready");
+      const exported = await device.request("GET", "data-export/archive", undefined, {
+        query: `exportId=${encodeURIComponent(exportId)}`,
+      });
+      expect(exported.status).toBe(200);
+      expect(exported.headers.get("content-type")).toBe("application/zip");
+      expect(exported.headers.get("cache-control")).toBe("no-store");
+      expect(exported.raw.startsWith("PK")).toBe(true);
+      const anonymousExport = await httpRequest(
+        appAddress,
+        `/api/device/v1/data-export/archive?exportId=${encodeURIComponent(exportId)}`,
+      );
+      expect(anonymousExport.status).toBe(401);
+
       const expiredToken = await signToken({
         issuedAt: Math.floor(Date.now() / 1000) - 600,
         expiresAt: Math.floor(Date.now() / 1000) - 120,
