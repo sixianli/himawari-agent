@@ -383,12 +383,32 @@ final class ChatComposerTests: XCTestCase {
             }
             hiddenBefore = behind
         }
+        var handover: [String] = []
+        var held: CGRect?
+        let settled = Date().addingTimeInterval(Self.handoverWatch)
+        while last == LiveChatShot.lines, Date() < settled {
+            Thread.sleep(forTimeInterval: 0.15)
+            let shot = LiveChatShot(app)
+            guard let (line, label, frame) = shot.latestParagraph(), line == LiveChatShot.lines else {
+                handover.append("第\(LiveChatShot.lines)步不见了")
+                continue
+            }
+            if frame.maxY > shot.input.minY + 1 { handover.append("第\(line)步被输入框挡住 \(frame) 输入框 \(shot.input.minY)") }
+            guard label.hasSuffix(Self.tokenAnswerEnding) else { continue }
+            if let held, abs(frame.minY - held.minY) > 2 { handover.append("第\(line)步从 \(held.minY) 跳到 \(frame.minY)") }
+            held = frame
+        }
+        XCTAssertNotNil(held, "the last paragraph of the answer never showed its full text")
         attachScreenshot("answer-written-in-small-pieces", app: app)
         XCTAssertEqual(last, LiveChatShot.lines, "the newest line on screen stopped moving for 8 seconds before the answer finished, last line seen was \(last)")
         XCTAssertGreaterThan(looks, 10, "too few looks at the answer while it was written")
         XCTAssertTrue(covered.isEmpty, "the answer being written was drawn over the message above it: \(covered.prefix(5))")
         XCTAssertTrue(hidden.isEmpty, "the newest line of the answer stayed out of view while it was written: \(hidden.prefix(5))")
+        XCTAssertTrue(handover.isEmpty, "when the answer finished it did not stay where it was: \(handover.prefix(5))")
     }
+
+    static let handoverWatch: TimeInterval = 2.5
+    static let tokenAnswerEnding = "什么时候。"
 
     func testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses() {
         let app = DemoApp.launch("next-17-chat-live-long")
@@ -600,6 +620,23 @@ struct LiveChatShot {
     func closest(to held: (label: String, frame: CGRect)) -> CGRect? {
         texts.filter { $0.label == held.label }.map(\.frame)
             .min { abs($0.minY - held.frame.minY) < abs($1.minY - held.frame.minY) }
+    }
+
+    func newestListLine(below top: CGFloat) -> (Int, CGRect)? {
+        let pattern = try? NSRegularExpression(pattern: #"第 (\d+) 行"#)
+        var best: (Int, CGRect)?
+        for (label, frame) in texts where frame.minY >= top {
+            let range = NSRange(label.startIndex..., in: label)
+            guard let match = pattern?.firstMatch(in: label, range: range), let digits = Range(match.range(at: 1), in: label), let line = Int(label[digits]) else { continue }
+            if line > (best?.0 ?? 0) { best = (line, frame) }
+        }
+        return best
+    }
+
+    func latestParagraph() -> (Int, String, CGRect)? {
+        guard let (line, frame) = latestLine() else { return nil }
+        let label = texts.first { $0.frame == frame && $0.label.contains("第\(line)步") }?.label ?? ""
+        return (line, label, frame)
     }
 
     func latestLine() -> (Int, CGRect)? {
