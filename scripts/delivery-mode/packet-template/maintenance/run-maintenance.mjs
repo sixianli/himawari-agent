@@ -156,6 +156,9 @@ async function main(action) {
         report.migrationTransition = migration.transition;
         report.migrationAfter = retain("s7-migrate-after" + targetSchema + ".json", migration.after);
       }
+      const compaction = await cli(newPrefix, ["db", "compact", "--config", binding.paths.config, "--confirm", "COMPACT_DATABASE"], "s7-compact");
+      report.compaction = compaction.result;
+      report.compactionCommand = compaction.retained;
       const applied = await readMaintenanceState(binding, newPrefix);
       requireSchemaGate(applied, targetSchema);
       verifyHistoryUnchanged(preswitch, applied);

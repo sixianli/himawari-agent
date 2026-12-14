@@ -214,6 +214,7 @@ export function installBrowserToolHarness(): void {
       maxOutputBytes: 8 * 1024 * 1024,
       maxTextChars: 20_000,
       responseReserveMs: RESERVE_MS,
+      stepImageQuality: 50,
       acceptsImages: (modelRef) => modelRef === "model-with-images",
       now: () => Date.now(),
       readLocale: async () =>

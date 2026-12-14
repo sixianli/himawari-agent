@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -1146,7 +1147,7 @@ it.each(["cancelled-before", "revoked-before", "stale-authority", "cancelled-dur
           await f.artifacts().lookup({
             runId: f.call.runId,
             purpose: "trace",
-            operationKey: `sandbox-scope:${f.input.invocationId}`,
+            operationKey: `sandbox-scope:${f.input.invocationId}` as RunArtifactKey,
           }),
         ).toBeDefined();
       } else expect(intercepted).not.toHaveBeenCalled();

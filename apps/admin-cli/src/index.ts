@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   applyMigrations,
   bundledSchemaFingerprint,
+  compactProductDatabase,
   createVerifiedMigrationSnapshot,
   type GovernedDeletionObjectType,
   inspectSqliteDatabaseReadOnly,
@@ -58,6 +59,7 @@ interface ParsedAdminCommand {
     | "doctor"
     | "db.status"
     | "db.migrate"
+    | "db.compact"
     | "backup.create"
     | "backup.verify"
     | "backup.restore"
@@ -108,6 +110,9 @@ function parseArguments(arguments_: readonly string[]): ParsedAdminCommand {
     offset = 2;
   } else if (arguments_[0] === "db" && arguments_[1] === "migrate") {
     command = "db.migrate";
+    offset = 2;
+  } else if (arguments_[0] === "db" && arguments_[1] === "compact") {
+    command = "db.compact";
     offset = 2;
   } else if (arguments_[0] === "backup" && arguments_[1] === "create") {
     command = "backup.create";
@@ -162,7 +167,7 @@ function parseArguments(arguments_: readonly string[]): ParsedAdminCommand {
   }
   const common = ["--config"];
   const allowed =
-    command === "db.migrate"
+    command === "db.migrate" || command === "db.compact"
       ? [...common, "--confirm"]
       : command === "backup.create"
         ? [...common, "--secret-dir", "--backup-id"]
@@ -367,6 +372,38 @@ async function migrate(
     } finally {
       database.close();
     }
+  } finally {
+    await lock.release();
+  }
+}
+
+async function compact(
+  configurationPath: string,
+  confirmation: string | null,
+  output: NodeJS.WritableStream,
+) {
+  const configuration = await new JsonFileConfigurationPort(configurationPath).load();
+  writeServiceDiagnostic(output, {
+    component: "admin-cli",
+    event: "mutation.plan",
+    action: "db.compact",
+    target: `deployment:${configuration.deploymentId}:product.sqlite`,
+    stoppedServiceRequired: true,
+    confirmation: "COMPACT_DATABASE",
+  });
+  if (confirmation !== "COMPACT_DATABASE") {
+    throw new Error(ADMIN_CLI_ERROR_CODES.CONFIRMATION_REQUIRED);
+  }
+  const lock = await lockStoppedTarget(configuration.stateRoot);
+  try {
+    const data = path.join(configuration.stateRoot, "data");
+    process.env["SQLITE_TMPDIR"] = data;
+    return Object.freeze({
+      schemaVersion: 1,
+      command: "db.compact",
+      deploymentId: configuration.deploymentId,
+      ...compactProductDatabase(path.join(data, "product.sqlite")),
+    });
   } finally {
     await lock.release();
   }
@@ -811,7 +848,9 @@ export async function runAdminCli(
             ? await doctor(parsed.configurationPath)
             : parsed.command === "db.status"
               ? await databaseStatus(parsed.configurationPath)
-              : await migrate(parsed.configurationPath, parsed.confirmation, output);
+              : parsed.command === "db.compact"
+                ? await compact(parsed.configurationPath, parsed.confirmation, output)
+                : await migrate(parsed.configurationPath, parsed.confirmation, output);
     output.write(`${JSON.stringify(result)}\n`);
     return 0;
   } catch (error) {

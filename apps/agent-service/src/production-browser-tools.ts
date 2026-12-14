@@ -31,10 +31,9 @@ import {
   TOOL_RESULT_BROWSER_VAULT_DECLINED,
   TOOL_RESULT_BROWSER_VAULT_REFUSED,
 } from "@himawari-agent/prompt-catalog";
-import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
+import { BROWSER_PROGRAM, UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 
 export const BROWSER_CAPABILITY_REF = "browser.use";
-export const BROWSER_PROGRAM = "himawari-browser";
 export const BROWSER_SITE_TARGET = "browser-site";
 
 const MODEL_ACTIONS = [
@@ -83,6 +82,7 @@ export interface BrowserComputerExecInput {
   readonly allowedDomains: readonly string[];
   readonly deadlineAt: string;
   readonly maxOutputBytes: number;
+  readonly computer: "browser";
 }
 
 export interface BrowserComputerExecResult {
@@ -107,6 +107,7 @@ export interface BrowserToolHooks {
 export interface BrowserToolResult {
   readonly value: unknown;
   readonly images?: readonly { readonly mimeType: string; readonly data: string }[];
+  readonly displayImages?: readonly { readonly mimeType: string; readonly data: string }[];
 }
 
 export interface BrowserVault {
@@ -120,6 +121,7 @@ export interface ProductionBrowserToolsOptions {
   readonly maxOutputBytes: number;
   readonly maxTextChars: number;
   readonly responseReserveMs: number;
+  readonly stepImageQuality: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
@@ -246,6 +248,7 @@ interface ProgramResponse {
   readonly truncated?: boolean;
   readonly blockedHosts?: readonly string[];
   readonly screenshot?: { readonly mimeType: string; readonly data: string };
+  readonly stepImage?: { readonly mimeType: string; readonly data: string };
   readonly origin?: string;
   readonly pageVersion?: string;
   readonly filled?: readonly string[];
@@ -326,7 +329,10 @@ export class ProductionBrowserTools {
       !Number.isSafeInteger(options.maxTextChars) ||
       options.maxTextChars < 1 ||
       !Number.isSafeInteger(options.responseReserveMs) ||
-      options.responseReserveMs < 0
+      options.responseReserveMs < 0 ||
+      !Number.isSafeInteger(options.stepImageQuality) ||
+      options.stepImageQuality < 1 ||
+      options.stepImageQuality > 100
     )
       throw new Error("BROWSER_TOOL_LIMITS_INVALID");
     this.#options = options;
@@ -375,7 +381,11 @@ export class ProductionBrowserTools {
     const remaining = deadlineMs - this.#options.now() - this.#options.responseReserveMs;
     if (remaining < 1)
       throw new BrowserToolError("BROWSER_DEADLINE_PASSED", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
-    const limits = { timeoutMs: remaining, maxTextChars: this.#options.maxTextChars };
+    const limits = {
+      timeoutMs: remaining,
+      maxTextChars: this.#options.maxTextChars,
+      stepImageQuality: this.#options.stepImageQuality,
+    };
     const domains = browserAllowedDomains(sites, extraPorts);
     let response: ProgramResponse;
     try {
@@ -388,7 +398,15 @@ export class ProductionBrowserTools {
       if (!linkOnly || !(error instanceof BrowserToolError) || error.code !== CLICK_NEEDS_APPROVAL)
         throw error;
       await hooks.authorizeSites(sites, this.#display(action, sites));
-      response = await this.#exec({ ...request, ...this.#limits(deadline) }, domains, deadline);
+      response = await this.#exec(
+        {
+          ...request,
+          ...this.#limits(deadline),
+          stepImageQuality: this.#options.stepImageQuality,
+        },
+        domains,
+        deadline,
+      );
     }
     if (response.page) this.#sites.set(siteKey, siteOf(response.page.url)?.host ?? null);
     if (response.text !== undefined) await hooks.markExternalContent();
@@ -399,12 +417,21 @@ export class ProductionBrowserTools {
         : { text: response.text, truncated: response.truncated }),
       blockedHosts: response.blockedHosts ?? [],
     };
-    if (action !== "screenshot" || !response.screenshot) return { value };
+    const shown = response.stepImage
+      ? {
+          displayImages: [{ mimeType: response.stepImage.mimeType, data: response.stepImage.data }],
+        }
+      : {};
+    if (action !== "screenshot" || !response.screenshot) return { value, ...shown };
     if (!(await this.#options.acceptsImages(invocation.context?.modelRef ?? "")))
-      return { value: { ...value, note: TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY.text } };
+      return {
+        value: { ...value, note: TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY.text },
+        ...shown,
+      };
     return {
       value,
       images: [{ mimeType: response.screenshot.mimeType, data: response.screenshot.data }],
+      ...shown,
     };
   }
 
@@ -689,6 +716,7 @@ export class ProductionBrowserTools {
         allowedDomains,
         deadlineAt,
         maxOutputBytes: this.#options.maxOutputBytes,
+        computer: "browser",
       });
     } catch (error) {
       const code =
@@ -734,6 +762,7 @@ export function createConfiguredBrowserTools(
     maxOutputBytes: browser.maxOutputBytes,
     maxTextChars: browser.maxTextChars,
     responseReserveMs: browser.responseReserveMs,
+    stepImageQuality: browser.stepImageQuality,
     ...options,
   });
 }

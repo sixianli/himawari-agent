@@ -32,9 +32,7 @@ public struct SecureEnclaveKeySigner: DeviceKeySigner {
     }
 
     fileprivate func key(reason: String?, context: LAContext) throws -> SecureEnclave.P256.Signing.PrivateKey {
-        #if !os(watchOS)
         if let reason { context.localizedReason = reason }
-        #endif
         do {
             return try store.load(role, context: role == .confirm ? context : nil)
         } catch let error as DeviceKeyError {

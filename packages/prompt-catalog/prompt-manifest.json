@@ -404,6 +404,56 @@
     "changedIn": "ADR 0219",
     "reason": "新增：真实记忆回忆评测的出题、作答、判分提示词"
   },
+  "files.attached.card": {
+    "sha256": "f76402ca0febf3cca1b6b3e920972871942ee89f4a6c6b5fdbd699039c97b732",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.more-headings": {
+    "sha256": "e011c211b1e34582e2f355ff13ba6ce0e8cb4335fa3a824b851ca0cdd7593665",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.no-headings": {
+    "sha256": "a805085edcc7d2ec07ecf3939620d48bc613f5c26c41a6d1007e7b1da8e8fd19",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.not-placed": {
+    "sha256": "dd52ad537a725bc60cd7f736fb1132116d5d2000323eb892223f17a2a9f80dd3",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.reason.binary": {
+    "sha256": "b58ba1183b5e3956a374e8417f42dc16d63576e85b7eaad9ff124e769bc13d7d",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.reason.convert-failed": {
+    "sha256": "f9be920a97635d2a3c9fafabfe6648ff4ae6db180aabcc7ad5c13db6d0487085",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.reason.old-office": {
+    "sha256": "4d55778181ff971d6071e56d410cd5f88a70d53a110f828764992f3ff976cb80",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.text-copy": {
+    "sha256": "328e414b29ca4abf2e8a3a0f853a520d248dfb344003e45a900169a5b6fc8fc7",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.unreadable": {
+    "sha256": "61f9239ef0dcaf020f9a5505ed226b44e15bc00c1d2ed3723028c1076c1d8f16",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.whole": {
+    "sha256": "7ee3ac75db7698d9a2f3a3d503e96899883a7a58cc758ac36bb9ddef9539c344",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
   "inbox.action-try-undo": {
     "sha256": "adaff742ac9b8c21f2cb414135545e970dc886039a3105ff586234f5a9aa1717",
     "changedIn": "ADR 0322 第 5 步",
@@ -1305,9 +1355,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "5ad5c59c5a6dfb2567fd002b6c3a52d2017e23e3276f970245a78b5c90d0e2e4",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "ec6cc53d4f68038e5b0d6b23b6c5647c7c7670438aacb1f2db142736a89b89a8",
+    "changedIn": "ADR 0330",
+    "reason": "写明浏览器和命令跑在用户的云端电脑里，不是用户的 iPhone 或 Mac，手机和电脑上的登录这里没有；模型曾据旧说法让用户在 iPhone Safari 登录再用 owner 浏览器看"
   },
   "tools.browser.action": {
     "sha256": "5e902def21ba99cf1cb3d720a3375e313e56826cfccc3654d73a91fa47022938",
@@ -1335,9 +1385,9 @@
     "reason": "新增浏览器工具的定义和结果文字"
   },
   "tools.browser.profile": {
-    "sha256": "1469c4342e485cd2706e8041daff7067c7f7ff63d5ec8f9c8935f8919ce6e0cd",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "6d7f4bf9d77013dc7a8c646d913233a2b8db1e46364f83f6568720c56b2f3aa8",
+    "changedIn": "ADR 0330",
+    "reason": "写明浏览器和命令跑在用户的云端电脑里，不是用户的 iPhone 或 Mac，手机和电脑上的登录这里没有；模型曾据旧说法让用户在 iPhone Safari 登录再用 owner 浏览器看"
   },
   "tools.browser.purpose": {
     "sha256": "049bd7057669d8d2ff8b576ee826ec28fb0b93120fc4b5d1cea24e49586fb88a",
@@ -1370,9 +1420,9 @@
     "reason": "W-04、Q1：替换 Pi 原文里“完整输出存进临时文件”的错话，按 sandboxed-coding-operations.ts、pi-host-publication.ts 的实际行为写（Andy 2026-11-05 定 Q1 选 B）"
   },
   "tools.builtin.bash.computer": {
-    "sha256": "a9be275e7beb5ff9b2ba4da97161966126be44685acf7144ba221646f153fb5c",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "4fc1f0db82cc2a60bb0b13219fb003f3b391464b44d7d6422b82fc5504b5dfa1",
+    "changedIn": "ADR 0330",
+    "reason": "写明浏览器和命令跑在用户的云端电脑里，不是用户的 iPhone 或 Mac，手机和电脑上的登录这里没有；模型曾据旧说法让用户在 iPhone Safari 登录再用 owner 浏览器看"
   },
   "tools.builtin.bash.timeout": {
     "sha256": "19e3ed360fc2c25292325151780c74f5a629c4f3b8e02b4fe7d6cadb80254d7b",

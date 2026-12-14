@@ -5,7 +5,7 @@ import type {
   ExternalMemoryProposalSubmission,
   ExternalMemoryProposalSubmitResult,
 } from "@himawari-agent/application";
-import type { MemoryId } from "@himawari-agent/domain";
+import { type MemoryId, storedClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -22,7 +22,7 @@ interface Row {
   readonly normalization: string;
   readonly contentRef: string | null;
   readonly category: ExternalMemoryProposalRecord["category"];
-  readonly dataClassification: ExternalMemoryProposalRecord["dataClassification"];
+  readonly dataClassification: string;
   readonly status: ExternalMemoryProposalRecord["status"];
   readonly receivedAt: string;
   readonly decidedAt: string | null;
@@ -65,15 +65,16 @@ export const EXTERNAL_PROPOSAL_STORE_CATEGORIES = [
 
 const CATEGORIES: ReadonlySet<string> = new Set(EXTERNAL_PROPOSAL_STORE_CATEGORIES);
 
-const CLASSIFICATIONS: ReadonlySet<string> = new Set(["private", "sensitive"]);
-
 function within(value: string, maximum: number): boolean {
   const length = [...value].length;
   return length >= 1 && length <= maximum;
 }
 
 function record(row: Row): ExternalMemoryProposalRecord {
-  return Object.freeze({ ...row });
+  const dataClassification = storedClassification(row.dataClassification);
+  if (dataClassification !== "private")
+    throw new TypeError("EXTERNAL_MEMORY_PROPOSAL_CLASSIFICATION_UNKNOWN");
+  return Object.freeze({ ...row, dataClassification });
 }
 
 export class SqliteExternalMemoryProposalOperations {
@@ -145,7 +146,7 @@ export class SqliteExternalMemoryProposalOperations {
       !within(input.normalization, 64) ||
       (input.sourceKey !== null && !within(input.sourceKey, 200)) ||
       !CATEGORIES.has(input.category) ||
-      !CLASSIFICATIONS.has(input.dataClassification)
+      input.dataClassification !== "private"
     )
       this.fail("PORT_INVALID_OPERATION", "External Memory proposal is invalid");
     const seen =
@@ -247,30 +248,14 @@ export class SqliteExternalMemoryProposalOperations {
           known.client === input.client
             ? { ...known, sourceKey: input.sourceKey }
             : known;
-        const raised =
-          known.status === "pending" &&
-          known.dataClassification === "private" &&
-          input.dataClassification === "sensitive";
-        if (raised)
-          this.database
-            .prepare(
-              `UPDATE external_memory_proposals SET classification = 'sensitive', content_ref = ?,
-                category = ?
-              WHERE id = ? AND owner_id = ? AND agent_id = ? AND status = 'pending'`,
-            )
-            .run(input.contentRef, input.category, known.id, input.ownerId, input.agentId);
-        const unused = raised ? known.contentRef : input.contentRef;
-        if (unused !== null && known.contentRef !== input.contentRef && !this.contentInUse(unused))
-          this.dropPayload(unused, input);
+        if (
+          input.contentRef !== null &&
+          known.contentRef !== input.contentRef &&
+          !this.contentInUse(input.contentRef)
+        )
+          this.dropPayload(input.contentRef, input);
         return {
-          proposal: raised
-            ? {
-                ...keyed,
-                dataClassification: "sensitive",
-                contentRef: input.contentRef,
-                category: input.category,
-              }
-            : keyed,
+          proposal: keyed,
           created: false,
           superseded: replaced,
         };

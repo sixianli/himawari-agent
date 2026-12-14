@@ -697,7 +697,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     }
   });
 
-  it("[ADR-0286] reports the span of days with conversation for the memory list, only at levels the reader may see and only for conversations conversation_search can find", async () => {
+  it("[ADR-0286] reports the span of days with conversation for the memory list, only at levels the reader may see and only for conversations conversation_search can find, folding old sensitive turns to private (ADR 0331)", async () => {
     const resource = await fixture();
     try {
       const store = resource.repository.conversationTurns();
@@ -712,6 +712,12 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         months: [{ month: "2026-11", days: 3 }],
       });
       expect(await store.span({ ...scope, allowedClassifications: ["public"] })).toBeUndefined();
+      resource.sql((connection) =>
+        connection.prepare("UPDATE conversation_turns SET classification = 'sensitive'").run(),
+      );
+      expect(await store.span({ ...scope, allowedClassifications: ALL })).toMatchObject({
+        dataClassification: "private",
+      });
       expect(
         await store.span({
           ownerId: OWNER_ID,

@@ -73,3 +73,5 @@
 "menu.checkForUpdates" = "アップデートを確認…";
 "settings.autoUpdate" = "アップデートを自動的に確認";
 "settings.autoUpdate.detail" = "新しいバージョンがあるとお知らせします。";
+"input.fileTooLarge" = "このファイルは %@ で、1 ファイルの上限 %@ を超えているため送れません";
+"input.unreadable" = "このファイルを読めません。移動または削除された可能性があります";

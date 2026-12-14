@@ -112,6 +112,15 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
   if (request.linkOnly !== undefined && (action !== "click" || request.linkOnly !== true))
     throw new BrowserError("BROWSER_INPUT_INVALID", "linkOnly");
+  if (
+    request.stepImageQuality !== undefined &&
+    (!Number.isSafeInteger(request.stepImageQuality) ||
+      request.stepImageQuality < 1 ||
+      request.stepImageQuality > 100 ||
+      action === "vault_check" ||
+      action === "vault_fill")
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "stepImageQuality");
   if (action === "vault_check" || action === "vault_fill") validateVaultRequest(request);
   return request;
 }
@@ -424,6 +433,18 @@ class BrowserSession {
   }
 
   async run(request, proxy) {
+    const result = await this.#act(request, proxy);
+    if (request.stepImageQuality === undefined) return result;
+    const page = this.#page;
+    if (!page || page.isClosed()) return result;
+    const image = await page
+      .screenshot({ type: "jpeg", quality: request.stepImageQuality, timeout: request.timeoutMs })
+      .catch(() => null);
+    if (!image) return result;
+    return { ...result, stepImage: { mimeType: "image/jpeg", data: image.toString("base64") } };
+  }
+
+  async #act(request, proxy) {
     validateRequest(request);
     await this.ensure(proxy);
     this.#blocked = new Set();

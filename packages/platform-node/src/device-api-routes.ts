@@ -94,10 +94,10 @@ const NOTIFICATION_ID = /^[A-Za-z0-9_-]{1,64}$/u;
 const SETTLED_MAXIMUM_IDS = 200;
 
 export const DEVICE_API_PREFIX = "/api/device/v1" as const;
-export const DEVICE_MANAGEMENT_PREFIX = "/api/devices/v1" as const;
 
 const THREAD_ID_SEGMENT = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
 const FILE_ID_SEGMENT = "[A-Za-z0-9](?:[A-Za-z0-9._:-]|%3[Aa]){0,127}";
+const SEQUENCE_SEGMENT = "[1-9][0-9]{0,14}";
 
 export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "sign-in", signed: false },
@@ -129,8 +129,16 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "threads/{threadId}", signed: true },
   { method: "GET", path: "threads/{threadId}/execution-stream", signed: true },
   { method: "GET", path: "threads/{threadId}/runs/{runId}/execution", signed: true },
+  {
+    method: "GET",
+    path: "threads/{threadId}/runs/{runId}/execution/images/{sequence}",
+    signed: true,
+  },
   { method: "POST", path: "payloads/text", signed: true },
   { method: "POST", path: "attachments", signed: true },
+  { method: "POST", path: "files/begin", signed: true },
+  { method: "POST", path: "files/chunk", signed: true },
+  { method: "POST", path: "files/complete", signed: true },
   { method: "POST", path: "voice-timing", signed: true },
   { method: "GET", path: "voice-timing", signed: true },
   { method: "POST", path: "uploads/begin", signed: true },
@@ -182,7 +190,7 @@ const DEVICE_UPLOAD_PURPOSES: ReadonlyMap<string, UploadGrantPurpose> = new Map(
 const DEVICE_ROUTE_PATTERNS = DEVICE_API_ROUTES.map((route) => ({
   method: route.method,
   pattern: new RegExp(
-    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT)}$`,
+    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT)}$`,
     "u",
   ),
 }));
@@ -213,6 +221,7 @@ const MACHINE_STRING = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 const MESSAGE_TEXT_MAXIMUM = PLAIN_TEXT_MAXIMUM_CHARACTERS;
 const ATTACHMENT_REQUEST_ID = /^[A-Za-z0-9_-]{16,96}$/u;
 const ATTACHMENT_ENVELOPE_BYTES = 1024;
+const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/u;
 const UTF8_BYTES_PER_CHARACTER = 3;
 export type DeviceTextClassification = TextAdmissionClassification;
 const VOICE_KEYS = [
@@ -429,6 +438,7 @@ export interface DeviceApiRouteOptions {
     readonly contentType?: DevicePayloadContentType;
   }) => Promise<string>;
   readonly chatAttachments?: () => DeviceChatAttachments;
+  readonly chatFiles?: DeviceChatFiles;
   readonly chatModels?: DeviceChatModelPort;
   readonly listVoiceTiming?: (limit: number) => Promise<readonly unknown[]>;
   readonly recordVoiceTiming?: (input: {
@@ -463,17 +473,18 @@ export interface DeviceApiRouteOptions {
     readonly authentication: GatewayAuthenticationContext;
     readonly fileId: string;
   }) => Promise<DeviceDownload>;
+  readonly readExecutionImage?: (input: {
+    readonly authentication: GatewayAuthenticationContext;
+    readonly threadId: string;
+    readonly runId: string;
+    readonly sequence: number;
+  }) => Promise<{ readonly bytes: Uint8Array; readonly mediaType: string }>;
   readonly streamExecution?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly subscription: ThreadExecutionEventsSubscription;
     readonly heartbeatMilliseconds: number;
     readonly revalidate: () => Promise<void>;
   }) => AsyncGenerator<string>;
-  readonly webAuthenticate: (request: FastifyRequest) => Promise<GatewayAuthenticationContext>;
-  readonly webMutationGuard: (
-    request: FastifyRequest,
-    authentication: GatewayAuthenticationContext,
-  ) => Promise<void>;
   readonly setStreamHeaders: (reply: FastifyReply) => void;
   readonly sendJson: (reply: FastifyReply, statusCode: number, body: unknown) => FastifyReply;
   readonly rejectNotAllowed: () => never;
@@ -593,9 +604,67 @@ export interface DeviceChatAttachments {
   readonly images: boolean;
 }
 
+export interface DeviceChatFileBegin {
+  readonly scope: PairedDeviceScope;
+  readonly deviceId: string;
+  readonly requestId: string;
+  readonly threadId: string;
+  readonly name: string;
+  readonly bytes: number;
+  readonly sha256: string;
+}
+
+export interface DeviceChatFileChunk {
+  readonly scope: PairedDeviceScope;
+  readonly deviceId: string;
+  readonly uploadId: string;
+  readonly offset: number;
+  readonly data: Uint8Array;
+}
+
+export interface DeviceChatFileComplete {
+  readonly scope: PairedDeviceScope;
+  readonly deviceId: string;
+  readonly authentication: GatewayAuthenticationContext;
+  readonly uploadId: string;
+}
+
+export interface DeviceChatFile {
+  readonly ref: string;
+  readonly original: string | null;
+  readonly name: string;
+  readonly bytes: number;
+  readonly kind: string;
+  readonly placed: boolean;
+}
+
+export interface DeviceChatFiles {
+  begin(
+    input: DeviceChatFileBegin,
+  ): Promise<{ readonly uploadId: string; readonly received: number }>;
+  chunk(input: DeviceChatFileChunk): Promise<{ readonly received: number }>;
+  complete(input: DeviceChatFileComplete): Promise<DeviceChatFile>;
+}
+
+const CHAT_FILE_UPLOAD_ID = /^[a-f0-9]{40}$/u;
+const CHAT_FILE_SHA256 = /^[a-f0-9]{64}$/u;
+const CHAT_FILE_NAME_BYTES = 255;
+const CHAT_FILE_CHUNK_ENVELOPE_BYTES = 512;
+const BASE64_GROUP_BYTES = 3;
+const BASE64_GROUP_CHARACTERS = 4;
+
+export function chatFileChunkBytes(configuration: DeviceConfiguration): number {
+  const room = Math.max(
+    0,
+    configuration.limits["device.request.body_bytes"] - CHAT_FILE_CHUNK_ENVELOPE_BYTES,
+  );
+  return Math.floor(room / BASE64_GROUP_CHARACTERS) * BASE64_GROUP_BYTES;
+}
+
 export function presentDeviceAttachments(
   configuration: DeviceConfiguration,
   chat: DeviceChatAttachments,
+  files = false,
 ) {
   const room = Math.max(
     0,
@@ -609,6 +678,12 @@ export function presentDeviceAttachments(
     imageCharacters: chat.images ? Math.min(CHAT_IMAGE_DATA_URL_CHARACTERS, room) : 0,
     perMessage: CHAT_ATTACHMENTS_PER_MESSAGE,
     messageCharacters: MESSAGE_TEXT_MAXIMUM,
+    ...(files
+      ? {
+          fileBytes: configuration.limits["device.upload.file_bytes"],
+          chunkBytes: chatFileChunkBytes(configuration),
+        }
+      : {}),
   };
 }
 
@@ -1014,7 +1089,13 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           signatureToleranceSeconds: configuration.signatureToleranceSeconds,
           limits: presentDeviceLimits(configuration),
           ...(options.chatAttachments
-            ? { attachments: presentDeviceAttachments(configuration, options.chatAttachments()) }
+            ? {
+                attachments: presentDeviceAttachments(
+                  configuration,
+                  options.chatAttachments(),
+                  Boolean(options.chatFiles),
+                ),
+              }
             : {}),
           ...(options.chatModels ? { chatModels: options.chatModels.list() } : {}),
           ...(options.perception
@@ -1775,6 +1856,30 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             throw error;
           }
         }
+        if (segments.length === 6 && segments[3] === "execution" && segments[4] === "images") {
+          const readExecutionImage = options.readExecutionImage ?? options.rejectNotAllowed();
+          const runId = segments[2] ?? "";
+          const sequence = segments[5] ?? "";
+          if (
+            rawQuery(request) !== "" ||
+            !MACHINE_STRING.test(runId) ||
+            !new RegExp(`^${SEQUENCE_SEGMENT}$`, "u").test(sequence)
+          )
+            return options.rejectBody(400);
+          const image = await readExecutionImage({
+            authentication,
+            threadId,
+            runId,
+            sequence: Number(sequence),
+          });
+          return reply
+            .code(200)
+            .header("cache-control", "private, max-age=86400, immutable")
+            .header("referrer-policy", "no-referrer")
+            .header("x-content-type-options", "nosniff")
+            .type(image.mediaType)
+            .send(Buffer.from(image.bytes));
+        }
         const after = new URLSearchParams(rawQuery(request)).get("after") ?? "0";
         if (!/^(0|[1-9][0-9]{0,15})$/u.test(after)) options.rejectBody(400);
         const runId = segments.length === 4 ? segments[2] : undefined;
@@ -2019,6 +2124,101 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           contentType: kind === "image" ? "text/x-himawari-image" : "text/x-himawari-attachment",
         });
         return options.sendJson(reply, 201, { ref });
+      });
+
+      const chatFiles = (): DeviceChatFiles => options.chatFiles ?? options.rejectNotAllowed();
+
+      device.post("/files/begin", async (request, reply) => {
+        const files = chatFiles();
+        const { device: paired, authentication } = await authenticate(request);
+        const body = json(request);
+        only(body, ["requestId", "threadId", "name", "bytes", "sha256"]);
+        const { requestId, threadId, name, bytes, sha256 } = body;
+        if (
+          typeof requestId !== "string" ||
+          !ATTACHMENT_REQUEST_ID.test(requestId) ||
+          typeof threadId !== "string" ||
+          !MACHINE_STRING.test(threadId) ||
+          typeof name !== "string" ||
+          name.trim().length === 0 ||
+          Buffer.byteLength(name) > CHAT_FILE_NAME_BYTES ||
+          !Number.isSafeInteger(bytes) ||
+          (bytes as number) < 0 ||
+          typeof sha256 !== "string" ||
+          !CHAT_FILE_SHA256.test(sha256)
+        )
+          return options.rejectBody(400);
+        const limit = options.configuration().limits["device.upload.file_bytes"];
+        if ((bytes as number) > limit)
+          throw new PairedDeviceError(PAIRED_DEVICE_ERROR_CODES.UPLOAD_TOO_LARGE, 413, {
+            limit,
+            key: "device.upload.file_bytes",
+          });
+        const begun = await files.begin({
+          scope: scope(authentication),
+          deviceId: paired.id,
+          requestId,
+          threadId,
+          name,
+          bytes: bytes as number,
+          sha256,
+        });
+        return options.sendJson(reply, 201, {
+          ...begun,
+          chunkBytes: chatFileChunkBytes(options.configuration()),
+        });
+      });
+
+      device.post("/files/chunk", async (request, reply) => {
+        const files = chatFiles();
+        const { device: paired, authentication } = await authenticate(request);
+        const body = json(request);
+        only(body, ["uploadId", "offset", "data"]);
+        const { uploadId, offset, data } = body;
+        if (
+          typeof uploadId !== "string" ||
+          !CHAT_FILE_UPLOAD_ID.test(uploadId) ||
+          !Number.isSafeInteger(offset) ||
+          (offset as number) < 0 ||
+          typeof data !== "string" ||
+          data.length === 0 ||
+          !BASE64_BODY.test(data)
+        )
+          return options.rejectBody(400);
+        const chunk = Buffer.from(data, "base64");
+        if (chunk.length > chatFileChunkBytes(options.configuration()))
+          return options.rejectBody(413);
+        return options.sendJson(
+          reply,
+          200,
+          await files.chunk({
+            scope: scope(authentication),
+            deviceId: paired.id,
+            uploadId,
+            offset: offset as number,
+            data: chunk,
+          }),
+        );
+      });
+
+      device.post("/files/complete", async (request, reply) => {
+        const files = chatFiles();
+        const { device: paired, authentication } = await authenticate(request);
+        const body = json(request);
+        only(body, ["uploadId"]);
+        const { uploadId } = body;
+        if (typeof uploadId !== "string" || !CHAT_FILE_UPLOAD_ID.test(uploadId))
+          return options.rejectBody(400);
+        return options.sendJson(
+          reply,
+          201,
+          await files.complete({
+            scope: scope(authentication),
+            deviceId: paired.id,
+            authentication,
+            uploadId,
+          }),
+        );
       });
 
       device.post("/payloads/text/new", async (request, reply) => {
@@ -2358,63 +2558,4 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
     },
     { prefix: DEVICE_API_PREFIX },
   );
-
-  const managed = async (request: FastifyRequest) => {
-    const authentication = await options.webAuthenticate(request);
-    await options.webMutationGuard(request, authentication);
-    return authentication;
-  };
-  const emptyBody = (request: FastifyRequest) => {
-    const body = request.body;
-    if (
-      body !== undefined &&
-      body !== null &&
-      (typeof body !== "object" || Array.isArray(body) || Object.keys(body).length > 0)
-    )
-      options.rejectBody(400);
-  };
-  const deviceAction = (request: FastifyRequest, extra: readonly string[] = []) => {
-    const body = request.body as Record<string, unknown> | undefined;
-    if (
-      !body ||
-      typeof body !== "object" ||
-      Object.keys(body).some((key) => !["deviceId", "expectedRevision", ...extra].includes(key)) ||
-      typeof body["deviceId"] !== "string" ||
-      !/^dev_[A-Za-z0-9_-]{22}$/u.test(body["deviceId"]) ||
-      !Number.isSafeInteger(body["expectedRevision"]) ||
-      (body["expectedRevision"] as number) < 0
-    )
-      options.rejectBody(400);
-    return body as { deviceId: string; expectedRevision: number; name?: unknown };
-  };
-
-  app.post(`${DEVICE_MANAGEMENT_PREFIX}/list`, async (request, reply) => {
-    const authentication = await managed(request);
-    emptyBody(request);
-    const devices = await options.devices.list(scope(authentication));
-    return options.sendJson(reply, 200, {
-      devices: devices.map(presentPairedDevice),
-      limits: presentDeviceLimits(options.configuration()),
-    });
-  });
-
-  app.post(`${DEVICE_MANAGEMENT_PREFIX}/rename`, async (request, reply) => {
-    const authentication = await managed(request);
-    const body = deviceAction(request, ["name"]);
-    if (typeof body.name !== "string") options.rejectBody(400);
-    const device = await options.devices.rename({
-      ...scope(authentication),
-      deviceId: body.deviceId,
-      expectedRevision: body.expectedRevision,
-      name: body.name as string,
-    });
-    return options.sendJson(reply, 200, { device: presentPairedDevice(device) });
-  });
-
-  app.post(`${DEVICE_MANAGEMENT_PREFIX}/revoke`, async (request, reply) => {
-    const authentication = await managed(request);
-    const body = deviceAction(request);
-    const device = await options.devices.revoke({ ...scope(authentication), ...body });
-    return options.sendJson(reply, 200, { device: presentPairedDevice(device) });
-  });
 }

@@ -43,6 +43,10 @@ import {
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
+  type ThreadGatewayCommand,
+  threadGatewayMessageSchema,
+} from "@himawari-agent/gateway-contracts";
+import {
   type Embedder,
   prefetchingEmbedder,
   QUERY_PREFETCH_LIMIT_DEFAULTS,
@@ -60,6 +64,7 @@ import {
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
   DeviceActionHub,
+  type DeviceChatFiles,
   type DeviceConnectionsPort,
   DeviceNotificationHub,
   DevicePresence,
@@ -140,6 +145,7 @@ export interface Harness {
   readonly repository: SqliteProductStateRepository;
   readonly clock: ManualClock;
   readonly webHeaders: () => Promise<Record<string, string>>;
+  readonly threadGateway: AgentThreadGatewayService;
   readonly configuration: { current: DeviceConfiguration };
   readonly ownerActive: { current: boolean };
   readonly webAuthentication: GatewayAuthenticationContext;
@@ -220,6 +226,13 @@ export async function harness(
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
     >["speech"];
     readonly chatAttachments?: { readonly images: boolean };
+    readonly chatFiles?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: EnvelopePayloadProtector;
+      readonly admission: ProductionHttpPayloadAdmission;
+      readonly stateRoot: string;
+      readonly now: () => Date;
+    }) => DeviceChatFiles;
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -342,6 +355,13 @@ export async function harness(
     clock,
     authority: () => authority,
   });
+  const execution = new ThreadExecutionProjection({
+    threads,
+    trace: repository.traceStore(),
+    payloads: (owner, agent) => repository.payloadStore(createOwnerId(owner), createAgentId(agent)),
+    protector,
+    ...(options.live ? { live: options.live } : {}),
+  });
   const threadGateway = new AgentThreadGatewayService({
     access: new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions }),
     ...(() => {
@@ -357,14 +377,7 @@ export async function harness(
           authority: () => authority,
           recentAuthentication,
         }),
-        execution: new ThreadExecutionProjection({
-          threads,
-          trace: repository.traceStore(),
-          payloads: (owner, agent) =>
-            repository.payloadStore(createOwnerId(owner), createAgentId(agent)),
-          protector,
-          ...(options.live ? { live: options.live } : {}),
-        }),
+        execution,
         clock,
         ...(options.chatModels
           ? {
@@ -582,7 +595,6 @@ export async function harness(
         };
       },
     },
-    csrf,
     threadGateway,
     gatewayV2,
     ...(options.files ? { files: options.files({ repository, protector }) } : {}),
@@ -600,6 +612,10 @@ export async function harness(
     },
     devices: {
       home: { resolveAction: (input) => home.resolveAction(input) },
+      readExecutionImage: ({ authentication, threadId, runId, sequence }) => {
+        if (authentication.ownerId !== ownerId) throw new Error("EXECUTION_IMAGE_SCOPE_MISMATCH");
+        return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
+      },
       service: new PairedDeviceService({
         store: repository.pairedDevices(),
         sessions,
@@ -687,6 +703,17 @@ export async function harness(
       ...(options.chatAttachments
         ? { chatAttachments: () => options.chatAttachments as { readonly images: boolean } }
         : {}),
+      ...(options.chatFiles
+        ? {
+            chatFiles: options.chatFiles({
+              repository,
+              protector,
+              admission: payloadAdmission,
+              stateRoot,
+              now,
+            }),
+          }
+        : {}),
       ...(() => {
         if (!options.chatModels) return {};
         const models = options.chatModels;
@@ -765,6 +792,7 @@ export async function harness(
         await protector.unprotect({ ownerId, agentId, payload }),
       );
     },
+    threadGateway,
     webHeaders: async () => ({
       host: new URL(publicOrigin).host,
       origin: publicOrigin,
@@ -791,6 +819,29 @@ export interface PairedClient {
   readonly keys: DeviceTestKeyPair;
   readonly confirmKeys: DeviceTestKeyPair;
   readonly revision: number;
+}
+
+export async function manageDevices(
+  h: Harness,
+  client: PairedClient,
+  action: "list" | "rename" | "revoke",
+  body: Record<string, unknown> = {},
+) {
+  const response = await send(
+    h,
+    action === "list"
+      ? signedRequest(h, client, { method: "GET", path: "/api/device/v1/devices" })
+      : signedRequest(h, client, {
+          method: "POST",
+          path: `/api/device/v1/devices/${action}`,
+          body: JSON.stringify(body),
+        }),
+  );
+  return { status: response.statusCode, body: response.json() as Record<string, unknown> };
+}
+
+export function revokeDevice(h: Harness, client: PairedClient, expectedRevision: unknown) {
+  return manageDevices(h, client, "revoke", { deviceId: client.deviceId, expectedRevision });
 }
 
 export async function issueSetupCode(h: Harness, minutes = 15): Promise<string> {
@@ -951,11 +1002,9 @@ export async function threadCommand(
   payload: (resultRef: string) => Record<string, unknown>,
 ) {
   const resultRef = await protectPayload(h, idempotencyKey, `thread-action:${type}`);
-  const response = await h.app.inject({
-    method: "POST",
-    url: "/api/gateway/thread/v3/commands",
-    headers: { ...(await h.webHeaders()), "idempotency-key": idempotencyKey },
-    payload: JSON.stringify({
+  await h.threadGateway.request(
+    h.webAuthentication,
+    threadGatewayMessageSchema.parse({
       schemaVersion: "gateway.thread.v3",
       kind: "command",
       type,
@@ -967,9 +1016,8 @@ export async function threadCommand(
       actor: { actorType: "owner", actorId: ownerId },
       idempotencyKey,
       payload: payload(resultRef),
-    }),
-  });
-  expect(response.statusCode, response.body).toBe(200);
+    }) as ThreadGatewayCommand,
+  );
 }
 
 export async function createThread(h: Harness, threadId: string) {

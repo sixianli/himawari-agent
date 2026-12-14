@@ -194,6 +194,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var writingFile: String? = nil
     public var input: String? = nil
     public var output: String? = nil
+    public var imageSequence: Int? = nil
 }
 
 public struct RunFailure: Sendable, Equatable {
@@ -230,6 +231,7 @@ public enum ProcessLine: Sendable, Equatable {
     public static let unconfirmedRunStatus = "reconciling_external_result"
     public static let terminalRunStatuses: Set<String> = ["completed", "failed", "cancelled"]
     public static let writingRecordName = "runtime.tool_call.writing"
+    public static let imageRecordName = "runtime.tool_image"
     static let modelPreparingRecordNames: Set<String> = ["runtime.turn_started", "runtime.thinking.ended", "runtime.tool_call.started"]
     static let thinkingRecordName = "runtime.thinking.started"
     static let answeringRecordName = "runtime.text.started"
@@ -262,6 +264,10 @@ public enum ProcessLine: Sendable, Equatable {
             guard let bytes = Int(record.text), bytes >= 0 else { continue }
             if let seen = written[record.itemId], seen.sequence > record.sequence { continue }
             written[record.itemId] = (record.sequence, bytes)
+        }
+        var images: [String: Int] = [:]
+        for record in records where record.kind == .status && record.name == imageRecordName {
+            images[record.itemId] = max(images[record.itemId] ?? 0, record.sequence)
         }
         for record in records.sorted(by: { $0.sequence < $1.sequence }) where record.kind == .tool || record.kind == .unrecognized {
             if latest[record.itemId] == nil {
@@ -297,7 +303,8 @@ public enum ProcessLine: Sendable, Equatable {
                 writtenBytes: bytes,
                 writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input),
                 input: last.input,
-                output: last.output
+                output: last.output,
+                imageSequence: images[itemId]
             )
         }
     }

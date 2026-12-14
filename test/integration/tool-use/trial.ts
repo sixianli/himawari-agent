@@ -1,7 +1,7 @@
 import { createMagpieLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
-import type { JarvisCase, JarvisDataset } from "../jarvis-test/cases.ts";
-import type { JudgeRule, ReasoningJudge } from "../jarvis-test/judge.ts";
-import { liveConfiguration, runTrial, type TrialUsage } from "../jarvis-test/live-harness.ts";
+import type { AnswerCase, AnswerDataset } from "../answer-eval/cases.ts";
+import type { JudgeRule, ReasoningJudge } from "../answer-eval/judge.ts";
+import { liveConfiguration, runTrial, type TrialUsage } from "../answer-eval/live-harness.ts";
 import { gradeToolUse, type ToolUseVerdict } from "./grade.ts";
 import { proactiveMails, type ToolUseQuestion, type ToolUseQuestionFile } from "./questions.ts";
 import { openToolUseWorld, TOOL_USE_RUN_ID, type ToolUseWorld } from "./tools.ts";
@@ -13,7 +13,7 @@ export interface ToolUseTrial {
   readonly steps: readonly unknown[];
 }
 
-function asCase(question: ToolUseQuestion): JarvisCase {
+function asCase(question: ToolUseQuestion): AnswerCase {
   return {
     id: question.id,
     scenario: "state_discipline",
@@ -23,7 +23,7 @@ function asCase(question: ToolUseQuestion): JarvisCase {
     ...(question.memories ? { memories: question.memories } : {}),
     ...(question.files ? { files: question.files } : {}),
     ...(question.web ? { toolResults: question.web } : {}),
-    answer: {} as JarvisCase["answer"],
+    answer: {} as AnswerCase["answer"],
     judgeRules: [],
   };
 }
@@ -39,7 +39,7 @@ export function judgeEvidence(question: ToolUseQuestion): string {
   ].join("\n");
 }
 
-function asDataset(file: ToolUseQuestionFile): JarvisDataset {
+function asDataset(file: ToolUseQuestionFile): AnswerDataset {
   return {
     schemaVersion: 1,
     datasetVersion: "tool-use",

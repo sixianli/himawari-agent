@@ -111,6 +111,48 @@ describe("PRD features", () => {
   });
 });
 
+describe("suites named in workflows", () => {
+  const workflow = (line) => ({
+    ".github/workflows/eval-after-deploy.yml": [
+      "jobs:",
+      "  eval:",
+      "    steps:",
+      "      - run: |",
+      line,
+      "",
+    ].join("\n"),
+  });
+
+  it("rejects a workflow loop that names a suite with no directory", () => {
+    const { errors } = readSuites(
+      fixture({ files: workflow("          for suite in recall answer-eval; do") }),
+    );
+    expect(errors).toEqual([
+      "EVAL_WORKFLOW_SUITE_UNKNOWN .github/workflows/eval-after-deploy.yml:5 要跑的题集 answer-eval 不存在或不能重跑（evals/answer-eval/suite.json 要有 run）",
+    ]);
+  });
+
+  it("rejects a direct --suite naming a missing suite", () => {
+    const { errors } = readSuites(
+      fixture({
+        files: workflow("          node scripts/evals/eval.mjs --suite missing --record"),
+      }),
+    );
+    expect(codes(errors)).toEqual(["EVAL_WORKFLOW_SUITE_UNKNOWN"]);
+  });
+
+  it("accepts runnable suites and ignores a shell variable", () => {
+    const { errors } = readSuites(
+      fixture({
+        files: workflow(
+          '          for suite in recall; do node scripts/evals/eval.mjs --suite "$suite"; done',
+        ),
+      }),
+    );
+    expect(errors).toEqual([]);
+  });
+});
+
 describe("suite manifests", () => {
   it("accepts a well-formed suite and derives its id from the directory", () => {
     const { suites, errors } = readSuites(fixture());

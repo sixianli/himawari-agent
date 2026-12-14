@@ -7,7 +7,7 @@ import {
   OPENCODE_GO_COST,
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
-import { calibrateReasoningJudge } from "../../test/integration/jarvis-test/judge.ts";
+import { calibrateReasoningJudge } from "../../test/integration/answer-eval/judge.ts";
 import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
 import {
   loadJudgeCalibration,

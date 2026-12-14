@@ -8,7 +8,7 @@ import Testing
 @Suite struct HandoverTests {
     private let moment = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func configuration(attachments: AttachmentLimits? = AttachmentLimits(textCharacters: 40, imageCharacters: 80, perMessage: 10, messageCharacters: 65536), textLimit: Int? = 12) -> DeviceConfiguration {
+    private func configuration(attachments: AttachmentLimits? = AttachmentLimits(imageCharacters: 80, perMessage: 10, messageCharacters: 65536, fileBytes: 200, chunkBytes: 64), textLimit: Int? = 12) -> DeviceConfiguration {
         let types: [String: PerceptionTypeRule] = [
             "web.page": PerceptionTypeRule(sense: "reading", text: "optional", evidence: [
                 "url": PerceptionFieldRule(kind: "string", maximum: 30, optional: nil),
@@ -36,29 +36,31 @@ import Testing
     }
 
     @Test func aHandedPageJoinsTheRequestInTheWebAttachmentFormat() {
-        let tag = MessageAttachment(name: "a\"b<c>\nd", ref: "payload:1", bytes: 12, kind: .text, truncated: true)
-        #expect(MessageAttachments.compose(text: "帮我挑", attachments: [tag]) == "帮我挑\n\n<file name=\"abcd\" ref=\"payload:1\" bytes=\"12\" kind=\"text\" truncated=\"1\"/>")
+        let tag = MessageAttachment(name: "a\"b<c>\nd", ref: "payload:1", bytes: 12, kind: .text, original: "payload:o")
+        #expect(MessageAttachments.compose(text: "帮我挑", attachments: [tag]) == "帮我挑\n\n<file name=\"abcd\" ref=\"payload:1\" bytes=\"12\" kind=\"text\" original=\"payload:o\"/>")
         #expect(MessageAttachments.compose(text: "", attachments: [tag]) == tag.tag)
-        #expect(MessageAttachment(name: "  ", ref: "r", bytes: 1, kind: .image, truncated: false).name == "file")
+        #expect(MessageAttachment(name: "  ", ref: "r", bytes: 1, kind: .image).name == "file")
+        #expect(MessageAttachment(name: "大", ref: "r", bytes: 1, kind: .file, original: nil).tag == "<file name=\"大\" ref=\"r\" bytes=\"1\" kind=\"file\" original=\"\"/>")
     }
 
-    @Test func truncationCountsUTF16LikeTheServerAndNeverSplitsACharacter() {
-        let (kept, truncated) = MessageAttachments.clip("ab😀c", characters: 3)
-        #expect(kept == "ab")
-        #expect(truncated)
-        #expect(MessageAttachments.clip("ab😀c", characters: 5) == ("ab😀c", false))
+    @Test func recordTextIsCutByUTF16LikeTheServerAndNeverSplitsACharacter() {
+        #expect(TextBudget.utf16Prefix("ab😀c", limit: 3) == "ab")
+        #expect(TextBudget.utf16Prefix("ab😀c", limit: 5) == "ab😀c")
         #expect(TextBudget.scalarPrefix("日本語です", limit: 3) == "日本語")
     }
 
-    @Test func aRequestTurnsThePageIntoOneTextAttachmentCutAtTheServerLimit() throws {
-        let item = handover(.page(url: "https://tabelog.com/a", title: "十选", text: String(repeating: "店", count: 100)), request: "挑一家")
+    @Test func aRequestTurnsTheWholePageIntoOneFileWithNothingCut() throws {
+        let body = String(repeating: "店", count: 40)
+        let item = handover(.page(url: "https://tabelog.com/a", title: "十选", text: body), request: "挑一家")
         let plan = try HandoverPlanner.plan(item, configuration: configuration())
-        guard case let .conversation(attachment, kind, name, truncated) = plan else { Issue.record("not a conversation"); return }
-        #expect(kind == .text)
-        #expect(name == "十选")
-        #expect(truncated)
-        #expect(attachment.utf16.count == 40)
-        #expect(attachment.hasPrefix("十选\nhttps://tabelog.com/a\n\n店"))
+        guard case let .conversation(.file(data, name)) = plan else { Issue.record("not a file"); return }
+        #expect(name == "十选.txt")
+        #expect(String(decoding: data, as: UTF8.self) == "十选\nhttps://tabelog.com/a\n\n" + body)
+    }
+
+    @Test func aSharedTextBiggerThanTheServerFileLimitIsRefusedNotCut() {
+        let item = handover(.text(String(repeating: "店", count: 100)), request: "看看")
+        #expect(throws: HandoverPlanError.self) { try HandoverPlanner.plan(item, configuration: configuration()) }
     }
 
     @Test func withoutARequestThePageBecomesAWebPageRecordWithServerFieldLimits() throws {
@@ -104,7 +106,7 @@ import Testing
     private func configJSON() -> String {
         """
         {"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2,
-         "attachments":{"textCharacters":1000,"imageCharacters":1000,"perMessage":10,"messageCharacters":65536},
+         "attachments":{"imageCharacters":1000,"perMessage":10,"messageCharacters":65536,"fileBytes":1000,"chunkBytes":16},
          "perception":{"recordTextCharacters":1000,"recordTypes":{"share.item":{"sense":"vision","text":"optional","evidence":{"url":{"kind":"string","maximum":2048,"optional":true}}}}}}
         """
     }
@@ -119,24 +121,34 @@ import Testing
         HTTPExchangeResponse(status: 200, body: Data(text.utf8))
     }
 
-    @Test func aRequestStoresTheAttachmentOpensAThreadAndSendsTheJoinedDraft() async throws {
+    @Test func aRequestOpensAThreadUploadsTheWholeTextAsAFileAndSendsTheJoinedDraft() async throws {
         let exchange = RecordingExchange([
             ok(configJSON()),
-            HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:abc"}"#.utf8)),
             ok(#"{"type":"thread.command_result","payload":{"threadId":"thread-device-1","threadRevision":1,"replayed":false}}"#),
+            HTTPExchangeResponse(status: 201, body: Data(#"{"uploadId":"\#(String(repeating: "a", count: 40))","received":0,"chunkBytes":16}"#.utf8)),
+            ok(#"{"received":16}"#),
+            ok(#"{"received":23}"#),
+            HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:card","original":"payload:orig","name":"店.txt","bytes":23,"kind":"text","placed":true}"#.utf8)),
             ok(#"{"type":"thread.command_result","payload":{"threadRevision":2,"replayed":false}}"#),
         ])
         let item = handover(.link(url: "https://a.example/x", title: "店"), request: "挑一家")
         let outcome = await (try courier(exchange)).deliver(item)
         #expect(outcome == .delivered(answered: true))
         let paths = exchange.requests.map { $0.url?.path ?? "" }
-        #expect(paths == ["/api/device/v1/config", "/api/device/v1/attachments", "/api/device/v1/threads", "/api/device/v1/messages"])
-        let stored = try JSONSerialization.jsonObject(with: try #require(exchange.requests[1].httpBody)) as? [String: Any]
-        #expect(stored?["requestId"] as? String == "AAAAAAAAAAAAAAAAAAAAAAAA-attachment")
-        #expect(stored?["as"] as? String == "text")
-        #expect(stored?["content"] as? String == "店\nhttps://a.example/x")
-        let sent = try JSONSerialization.jsonObject(with: try #require(exchange.requests[3].httpBody)) as? [String: Any]
-        #expect(sent?["text"] as? String == "挑一家\n\n<file name=\"店\" ref=\"payload:abc\" bytes=\"23\" kind=\"text\"/>")
+        #expect(paths == ["/api/device/v1/config", "/api/device/v1/threads", "/api/device/v1/files/begin", "/api/device/v1/files/chunk", "/api/device/v1/files/chunk", "/api/device/v1/files/complete", "/api/device/v1/messages"])
+        let begun = try JSONSerialization.jsonObject(with: try #require(exchange.requests[2].httpBody)) as? [String: Any]
+        #expect(begun?["requestId"] as? String == "AAAAAAAAAAAAAAAAAAAAAAAA-attachment")
+        #expect(begun?["threadId"] as? String == "thread-device-1")
+        #expect(begun?["name"] as? String == "店.txt")
+        #expect(begun?["bytes"] as? Int == 23)
+        let chunks = try [3, 4].map { index -> Data in
+            let body = try JSONSerialization.jsonObject(with: try #require(exchange.requests[index].httpBody)) as? [String: Any]
+            let encoded = try #require(body?["data"] as? String)
+            return try #require(Data(base64Encoded: encoded))
+        }
+        #expect(String(decoding: chunks[0] + chunks[1], as: UTF8.self) == "店\nhttps://a.example/x")
+        let sent = try JSONSerialization.jsonObject(with: try #require(exchange.requests[6].httpBody)) as? [String: Any]
+        #expect(sent?["text"] as? String == "挑一家\n\n<file name=\"店.txt\" ref=\"payload:card\" bytes=\"23\" kind=\"text\" original=\"payload:orig\"/>")
         #expect(sent?["threadId"] as? String == "thread-device-1")
         #expect(sent?["messageId"] as? String == "AAAAAAAAAAAAAAAAAAAAAAAA-message")
     }
@@ -167,12 +179,12 @@ import Testing
     }
 
     @Test func aRequestLongerThanAMessageIsRefusedBeforeAThreadIsOpened() async throws {
-        let limited = #"{"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2,"attachments":{"textCharacters":1000,"imageCharacters":1000,"perMessage":10,"messageCharacters":50}}"#
-        let exchange = RecordingExchange([ok(limited), HTTPExchangeResponse(status: 201, body: Data(#"{"ref":"payload:abc"}"#.utf8))])
+        let limited = #"{"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":2,"attachments":{"imageCharacters":1000,"perMessage":10,"messageCharacters":50,"fileBytes":1000,"chunkBytes":16}}"#
+        let exchange = RecordingExchange([ok(limited)])
         let item = handover(.text("短"), request: String(repeating: "问", count: 80))
         let outcome = await (try courier(exchange)).deliver(item)
         #expect(outcome == .failed(.tooLarge))
-        #expect(exchange.requests.map { $0.url?.path ?? "" } == ["/api/device/v1/config", "/api/device/v1/attachments"])
+        #expect(exchange.requests.map { $0.url?.path ?? "" } == ["/api/device/v1/config"])
     }
 
     @Test func theQueueSurvivesTwoWritersThatNeverSawEachOthersIndex() throws {
@@ -272,15 +284,14 @@ import Testing
 
     @Test func aLargeImageIsShrunkToWhatTheServerAcceptsBeforePlanning() throws {
         let item = handover(.image(data: Data(repeating: 7, count: 500), mimeType: "image/png", name: "截图"), request: "这是什么")
-        let config = configuration(attachments: AttachmentLimits(textCharacters: 40, imageCharacters: 123, perMessage: 10, messageCharacters: 65536))
+        let config = configuration(attachments: AttachmentLimits(imageCharacters: 123, perMessage: 10, messageCharacters: 65536, fileBytes: 1000, chunkBytes: 64))
         let http = DeviceHTTPClient(exchange: RecordingExchange([]))
         let fitted = HandoverCourier(api: DeviceAPI(http: http), images: HalvingFitter()).fitted(item, configuration: config)
         guard case let .image(data, mimeType, name) = fitted.content else { Issue.record("not an image"); return }
         #expect(mimeType == "image/jpeg")
         #expect(name == "截图")
         #expect(data.count == (123 - "data:image/jpeg;base64,".count) / 4 * 3)
-        guard case let .conversation(url, kind, _, _) = try HandoverPlanner.plan(fitted, configuration: config) else { Issue.record("no plan"); return }
-        #expect(kind == .image)
+        guard case let .conversation(.image(url, _)) = try HandoverPlanner.plan(fitted, configuration: config) else { Issue.record("no plan"); return }
         #expect(url.utf16.count <= 123)
     }
 

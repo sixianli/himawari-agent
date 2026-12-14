@@ -515,6 +515,7 @@ export interface RuntimeToolSettledResult {
   readonly externalActionId: string | null;
   readonly modelContent: string;
   readonly modelImages?: readonly { readonly mimeType: string; readonly data: string }[];
+  readonly displayImageRef?: PayloadRef;
   readonly contentClassification?: DataClassification;
   readonly refused?: true;
 }

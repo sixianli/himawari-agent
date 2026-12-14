@@ -2,6 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  ApplicationPortError,
+  PORT_ERROR_CODES,
   ThreadCommandService,
   ThreadForkService,
   ThreadQueryService,
@@ -20,12 +22,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import {
-  BrowserThreadSearchPreparer,
-  ScopedThreadSearchTokenizer,
-  ThreadSearchProjector,
-} from "@himawari-agent/platform-node";
-import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
+import { ScopedThreadSearchTokenizer, ThreadSearchProjector } from "@himawari-agent/platform-node";
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -941,16 +938,6 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
         tokenizer,
         reader: { read: slowRead },
       });
-      const preparer = new BrowserThreadSearchPreparer({
-        tokenizer,
-        payloadAdmission: { protect: async () => ({ payloadRef: "payload-query" }) },
-        synchronize: (request) => slowProjector.synchronize(request),
-        synchronizeWaitMs: 150,
-      });
-      const started = Date.now();
-      const prepared = await preparer.prepare({ ...input, query: "海风计划" });
-      expect(Date.now() - started).toBeLessThan(380);
-      expect(prepared.tokenRefs.length).toBeGreaterThan(0);
       await slowProjector.synchronize(input);
       expect(await sourcesPending()).toEqual([]);
 

@@ -465,6 +465,7 @@ export interface BrowserConfiguration {
   readonly maxOutputBytes: number;
   readonly maxTextChars: number;
   readonly responseReserveMs: number;
+  readonly stepImageQuality: number;
 }
 
 export interface RunPolicyConfiguration {

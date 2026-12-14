@@ -431,8 +431,8 @@ public enum DemoChatFixtures {
     }
 
     public static let chosenAttachments: [ChatAttachment] = [
-        ChatAttachment(id: "demo-attach-1", name: "大阪行程.txt", content: .text("第一天 道顿堀\n第二天 环球影城", kind: .text)),
-        ChatAttachment(id: "demo-attach-2", name: "酒店确认.txt", content: .text("入住 12月24日", kind: .text)),
+        ChatAttachment(id: "demo-attach-1", name: "大阪行程.txt", content: .file(ChatFileOnDisk(path: "/demo/大阪行程.txt", count: 41))),
+        ChatAttachment(id: "demo-attach-2", name: "酒店确认.txt", content: .file(ChatFileOnDisk(path: "/demo/酒店确认.txt", count: 18))),
     ]
 
     public static func offline() -> DemoChatState {
@@ -733,7 +733,7 @@ public extension DemoChatFixtures {
     static let liveInterval: Duration = .milliseconds(120)
 
     @MainActor
-    static func liveTurn(_ store: ChatStore, said: String) async {
+    static func liveTurn(_ store: ChatStore, said: String, firstWords: Duration = .milliseconds(600)) async {
         guard let detail = store.details[osakaThreadId] else { return }
         let last = detail.messages.last?.sequence ?? 0
         let turn = last + 1
@@ -742,7 +742,7 @@ public extension DemoChatFixtures {
         let run: ThreadRunSummary = decode(["runId": runId, "revision": 1, "status": "running"] as [String: Any])
         store.texts["text:live-q\(turn)"] = said
         store.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: detail.messages + [owner], runs: detail.runs + [run], nextSequence: nil)
-        try? await Task.sleep(for: .milliseconds(600))
+        try? await Task.sleep(for: firstWords)
         let piece = Array(liveAnswer)
         let size = max(1, piece.count / liveSteps)
         var from = 0
@@ -761,6 +761,25 @@ public extension DemoChatFixtures {
         store.texts["text:live-a\(turn)"] = liveAnswer
         store.details[osakaThreadId] = ThreadDetail(thread: current.thread, messages: current.messages + [agent], runs: current.runs.filter { $0.runId != runId } + [done], nextSequence: nil)
         store.streaming[osakaThreadId] = nil
+    }
+
+    static let arrivalsInterval: Duration = .seconds(2)
+    static let arrivals = 12
+
+    static func arrivalText(_ number: Int) -> String {
+        "新消息 \(number)：" + String(repeating: "这是后台送来的一条回答，说明了做法和原因。", count: 6)
+    }
+
+    @MainActor
+    static func arriveEvery(_ store: ChatStore) async {
+        for number in 1...arrivals {
+            try? await Task.sleep(for: arrivalsInterval)
+            guard let detail = store.details[osakaThreadId] else { return }
+            let sequence = (detail.messages.last?.sequence ?? 0) + 1
+            let agent: ThreadMessage = decode(message("arrival-\(number)", sequence, role: "agent", at: Date()))
+            store.texts["text:arrival-\(number)"] = arrivalText(number)
+            store.details[osakaThreadId] = ThreadDetail(thread: detail.thread, messages: detail.messages + [agent], runs: detail.runs, nextSequence: nil)
+        }
     }
 
     @MainActor

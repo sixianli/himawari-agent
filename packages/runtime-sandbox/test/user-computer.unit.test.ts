@@ -2,10 +2,17 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import * as runtimeSandbox from "../src/index.ts";
+import { BROWSER_PROGRAM } from "../src/user-computer/client.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
 import { CallAllowlist, normalizeAllowedDomains } from "../src/user-computer/egress.ts";
-import { computerOwnerKey } from "../src/user-computer/manager.ts";
+import {
+  computerKey,
+  computerOwnerKey,
+  UserComputerManager,
+} from "../src/user-computer/manager.ts";
 import { decideAdmission, hostAvailableMemoryBytes } from "../src/user-computer/memory.ts";
+import { UserComputerError } from "../src/user-computer/types.ts";
 
 const MIB = 1024 * 1024;
 
@@ -138,5 +145,54 @@ describe("用户键", () => {
     expect(computerOwnerKey("owner-a")).toBe(computerOwnerKey("owner-a"));
     expect(computerOwnerKey("owner-a")).not.toBe(computerOwnerKey("owner-b"));
     expect(computerOwnerKey("owner-a")).toMatch(/^[a-f0-9]{24}$/);
+  });
+});
+
+describe("浏览器电脑", () => {
+  it("同一个人的浏览器电脑和跑命令的电脑不是同一台", () => {
+    expect(computerKey("owner-a")).toBe(computerOwnerKey("owner-a"));
+    expect(computerKey("owner-a", "browser")).not.toBe(computerKey("owner-a"));
+    expect(computerKey("owner-a", "browser")).not.toBe(computerKey("owner-b", "browser"));
+  });
+
+  it("浏览器电脑有自己的磁盘，浏览器路由只调浏览器程序", () => {
+    const state = path.join(tmpdir(), "computers-state");
+    const browserDisk = runtimeSandbox.computerDiskPaths(
+      state,
+      runtimeSandbox.computerKey("owner-a", "browser"),
+    );
+    const mainDisk = runtimeSandbox.computerDiskPaths(state, runtimeSandbox.computerKey("owner-a"));
+    expect(browserDisk.home).not.toBe(mainDisk.home);
+    expect(browserDisk.image).not.toBe(mainDisk.image);
+    expect(BROWSER_PROGRAM).toBe("himawari-browser");
+  });
+
+  it.each([
+    ["跑 shell", { argv: ["sh", "-c", "cat ~/.himawari/browser/profile/Default/Cookies"] }],
+    ["浏览器程序多带参数", { argv: ["himawari-browser", "stop"] }],
+    ["带工作目录", { argv: ["himawari-browser"], cwd: "/home/himawari" }],
+    ["带环境变量", { argv: ["himawari-browser"], env: { NODE_OPTIONS: "--inspect" } }],
+    ["挂程序目录", { argv: ["himawari-browser"], runtime: "/opt/himawari-agent/v1" }],
+    ["不认识的电脑", { argv: ["himawari-browser"], computer: "other" }],
+  ])("反向：%s 在碰 Docker 之前就拒绝", async (_name, change) => {
+    const manager = new UserComputerManager(
+      parseUserComputerConfig({
+        ...validConfig(),
+        docker: { executable: "/nonexistent/docker", host: null },
+      }),
+    );
+    const rejected = await manager
+      .exec({
+        ownerId: "owner-a",
+        allowedDomains: [],
+        deadlineAt: new Date(Date.now() + 60_000).toISOString(),
+        maxOutputBytes: 1024,
+        computer: "browser",
+        ...change,
+      } as never)
+      .catch((error: unknown) => error);
+    expect(rejected).toBeInstanceOf(UserComputerError);
+    expect((rejected as UserComputerError).code).toBe("COMPUTER_REQUEST_INVALID");
+    await manager.close();
   });
 });

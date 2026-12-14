@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerSettledState,
@@ -16,6 +17,7 @@ import {
   type ClockPort,
   type ConsumeCapabilityInvocationInput,
   capabilityLifecycleHasActiveAuthority,
+  classificationRank,
   type DataClassification,
   type ExecutionTransportPort,
   type GovernedCapabilityExecutionHandle,
@@ -37,8 +39,10 @@ import {
   type RuntimeToolInvocation,
   type RuntimeToolPort,
   type RuntimeToolSettledResult,
+  runArtifactKey,
   runtimeToolAuthorizationResult,
   type SandboxExecutionPreparationPort,
+  storedRunArtifactKey,
   type ToolActionRegistry,
   type ToolActionRow,
   WEB_FETCH_MAXIMUM_OFFSET,
@@ -248,6 +252,7 @@ import {
 import { beforeDeadline } from "./production-worker-deadline.js";
 import { ProductionWorkerForwardTransport } from "./production-worker-forward-transport.js";
 import type { ProductionWorkerParentBindingRegistryWriter } from "./production-worker-parent-binding-registry.js";
+import { saveToolDisplayImage } from "./tool-display-images.js";
 import { withToolGuidelines } from "./tool-guidelines.js";
 import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
 
@@ -335,7 +340,6 @@ class OwnerScopeStop extends Error {
 }
 const EVENT_POLL_MS = 50;
 const AUTHORITY_STOP_WAIT_MS = 30_000;
-const RANK = ["public", "private", "sensitive", "restricted"] as const;
 const unknownResult = (): RuntimeToolSettledResult => ({
   dispatchState: "possibly_sent",
   outcome: "result_unknown",
@@ -356,7 +360,7 @@ export function recordedToolOutput(options: {
     const found = await options.artifacts.lookup({
       runId,
       purpose: "trace",
-      operationKey: `runtime-tool-output:${digest([runId, toolCallId])}`,
+      operationKey: runArtifactKey("runtime-tool-output", digest([runId, toolCallId])),
     });
     const payload = found ? await options.payloads.get(found.payloadRef) : undefined;
     if (!payload || payload.contentType !== "application/json") return undefined;
@@ -1120,13 +1124,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           invocation,
           row,
           async (key, value) => {
+            const operationKey = storedRunArtifactKey("trace", key);
             const frozen = await this.#options.artifacts.lookup({
               runId: invocation.runId,
               purpose: "trace",
-              operationKey: key,
+              operationKey,
             });
             return this.#readJson(
-              frozen?.payloadRef ?? (await this.#writeJson(invocation, key, value)).ref,
+              frozen?.payloadRef ?? (await this.#writeJson(invocation, operationKey, value)).ref,
             );
           },
           signal,
@@ -1143,7 +1148,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               : "unknown";
         await this.#writeJson(
           invocation,
-          `runtime-tool-diagnostic:${digest([invocation.runId, invocation.toolCallId, "owner-scope", cause])}`,
+          runArtifactKey(
+            "runtime-tool-diagnostic",
+            `${digest([invocation.runId, invocation.toolCallId, "owner-scope", cause])}`,
+          ),
           { stage: "not_dispatched", reasonCode: "authorization_component_error", cause },
         ).catch(() => undefined);
         signal?.throwIfAborted();
@@ -1225,12 +1233,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 const found = await this.#options.artifacts.lookup({
                   runId: call.runId,
                   purpose: "trace",
-                  operationKey: key,
+                  operationKey: storedRunArtifactKey("trace", key),
                 });
                 return found ? this.#readJson(found.payloadRef) : undefined;
               },
               record: async (key, value) => {
-                await this.#writeJson(call, key, value);
+                await this.#writeJson(call, storedRunArtifactKey("trace", key), value);
               },
               settle: (outcome, step) => this.#settle(call, outcome, step),
             }),
@@ -1678,6 +1686,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           readonly value: unknown;
           readonly contentClassification?: DataClassification;
           readonly images?: RuntimeToolSettledResult["modelImages"];
+          readonly displayImages?: RuntimeToolSettledResult["modelImages"];
         }>)
       | undefined,
     failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
@@ -1722,12 +1731,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       readonly value: unknown;
       readonly contentClassification?: DataClassification;
       readonly images?: RuntimeToolSettledResult["modelImages"];
+      readonly displayImages?: RuntimeToolSettledResult["modelImages"];
     }>,
     failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
   ): Promise<RuntimeToolExecutionResult> {
     const key = digest([invocation.runId, invocation.toolCallId]);
     const fingerprint = digest(executionIdentity(invocation));
-    const claimed = await this.#writeJson(invocation, `runtime-tool-intent:${key}`, {
+    const claimed = await this.#writeJson(invocation, runArtifactKey("runtime-tool-intent", key), {
       fingerprint,
       [marker]: true,
     });
@@ -1736,7 +1746,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     } & Partial<Record<typeof marker, boolean>>;
     if (intent.fingerprint !== fingerprint || intent[marker] !== true)
       throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "Tool call identity changed");
-    const resultKey = `runtime-tool-result:${key}`;
+    const resultKey = runArtifactKey("runtime-tool-result", key);
     const previous = await this.#options.artifacts.lookup({
       runId: invocation.runId,
       purpose: "trace",
@@ -1752,15 +1762,21 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     let result: RuntimeToolExecutionResult;
     let recorded = invocation.dataClassification;
     try {
-      const { value, contentClassification, images } = await run(invocation);
+      const { value, contentClassification, images, displayImages } = await run(invocation);
       recorded = highestClassification(
         invocation.dataClassification,
         contentClassification ? [contentClassification] : [],
       );
       const saved = await this.#writeJson(
         invocation,
-        `runtime-tool-output:${key}`,
+        runArtifactKey("runtime-tool-output", key),
         value,
+        recorded,
+      );
+      const displayImageRef = await saveToolDisplayImage(
+        this.#options,
+        invocation,
+        displayImages?.[0],
         recorded,
       );
       result = {
@@ -1771,6 +1787,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         externalActionId: null,
         modelContent: JSON.stringify(value),
         ...(images && images.length > 0 ? { modelImages: images } : {}),
+        ...(displayImageRef ? { displayImageRef } : {}),
         ...(recorded === invocation.dataClassification ? {} : { contentClassification: recorded }),
       };
     } catch (error) {
@@ -1935,7 +1952,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const hostArtifact = await this.#options.artifacts.lookup({
       runId: invocation.runId,
       purpose: "trace",
-      operationKey: `runtime-file-read:${hostKey}:host-result`,
+      operationKey: runArtifactKey("runtime-file-read", `${hostKey}:host-result`),
     });
     if (hostArtifact) {
       const hostTool = this.#codingTool(invocation);
@@ -1960,7 +1977,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const artifact = await this.#options.artifacts.lookup({
       runId: invocation.runId,
       purpose: "trace",
-      operationKey: `runtime-tool-intent:${recovery.invocationId.slice("runtime-tool:".length)}`,
+      operationKey: runArtifactKey(
+        "runtime-tool-intent",
+        `${recovery.invocationId.slice("runtime-tool:".length)}`,
+      ),
     });
     if (!artifact) reject();
     const saved = (await this.#readJson(artifact.payloadRef)) as {
@@ -2020,7 +2040,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             deadlineAt: recoveryDeadline,
           },
           saveReceipt: async (value) => {
-            await this.#saveRecoveryJson(child, `runtime-sandbox-delivery:${key}`, value);
+            await this.#saveRecoveryJson(
+              child,
+              runArtifactKey("runtime-sandbox-delivery", key),
+              value,
+            );
           },
         },
       );
@@ -2046,7 +2070,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             const payload = await this.#options.payloads.get(ref);
             if (
               !payload ||
-              RANK.indexOf(payload.dataClassification) > RANK.indexOf(child.dataClassification)
+              classificationRank(payload.dataClassification) >
+                classificationRank(child.dataClassification)
             )
               reject();
             const bytes = await this.#options.protector.unprotect({
@@ -2065,7 +2090,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           },
         },
       );
-      await this.#saveRecoveryJson(child, `runtime-tool-recovered-result:${key}`, outcome);
+      await this.#saveRecoveryJson(
+        child,
+        runArtifactKey("runtime-tool-recovered-result", key),
+        outcome,
+      );
       return outcome;
     };
     if (invocation.capabilityHandleRef !== null) {
@@ -2089,7 +2118,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         const previous = await this.#options.artifacts.lookup({
           runId: invocation.runId,
           purpose: "trace",
-          operationKey: `runtime-file-read:${key}:${suffix}`,
+          operationKey: runArtifactKey("runtime-file-read", `${key}:${suffix}`),
         });
         if (!previous) reject();
         return { ref: previous.payloadRef, value: await this.#readJson(previous.payloadRef) };
@@ -2145,7 +2174,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     return result;
   }
 
-  async #saveRecoveryJson(invocation: RuntimeToolInvocation, operationKey: string, value: unknown) {
+  async #saveRecoveryJson(
+    invocation: RuntimeToolInvocation,
+    operationKey: RunArtifactKey,
+    value: unknown,
+  ) {
     const existing = await this.#options.artifacts.lookup({
       runId: invocation.runId,
       purpose: "trace",
@@ -2174,14 +2207,20 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       const dispatched = await this.#options.artifacts.lookup({
         runId: invocation.runId,
         purpose: "trace",
-        operationKey: `runtime-tool-intent:${digest([invocation.runId, invocation.toolCallId])}`,
+        operationKey: runArtifactKey(
+          "runtime-tool-intent",
+          digest([invocation.runId, invocation.toolCallId]),
+        ),
       });
       if (dispatched) throw error;
       await this.#options.assertRunActive(invocation.runId);
       signal?.throwIfAborted();
       await this.#writeJson(
         invocation,
-        `runtime-tool-diagnostic:${digest([invocation.runId, invocation.toolCallId, "external-content-mark"])}`,
+        runArtifactKey(
+          "runtime-tool-diagnostic",
+          `${digest([invocation.runId, invocation.toolCallId, "external-content-mark"])}`,
+        ),
         {
           stage: "not_dispatched",
           reasonCode: "external_content_mark_failed",
@@ -2210,16 +2249,20 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         if (!this.#exposed.has(invocation.runId)) reject();
         const key = digest([invocation.runId, invocation.toolCallId]);
         return this.#background.manage(invocation, (value) =>
-          this.#writeJson(invocation, `runtime-background-management:${key}`, value),
+          this.#writeJson(invocation, runArtifactKey("runtime-background-management", key), value),
         );
       }
       if (!this.#exposed.has(invocation.runId) || !this.#options.managedTasks) reject();
       const key = digest([invocation.runId, invocation.toolCallId]);
       const fingerprint = digest(executionIdentity(invocation));
-      const claimed = await this.#writeJson(invocation, `runtime-tool-intent:${key}`, {
-        fingerprint,
-        management: true,
-      });
+      const claimed = await this.#writeJson(
+        invocation,
+        runArtifactKey("runtime-tool-intent", key),
+        {
+          fingerprint,
+          management: true,
+        },
+      );
       const intent = (await this.#readJson(claimed.ref)) as {
         fingerprint?: string;
         management?: boolean;
@@ -2243,8 +2286,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         command,
         signal,
         (combined) => this.#executeCanonical(command, combined),
-        (value) => this.#writeJson(command, `runtime-background-command:${key}`, value),
-        (text) => this.#writeText(command, `runtime-background-command-label:${key}`, text),
+        (value) =>
+          this.#writeJson(command, runArtifactKey("runtime-background-command", key), value),
+        (text) =>
+          this.#writeText(command, runArtifactKey("runtime-background-command-label", key), text),
         async () => (await this.#queuedPhase(command, key, "bash"))?.status === "queued",
       );
     }
@@ -2256,7 +2301,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     create: boolean,
   ): Promise<RuntimeToolInvocation> {
     if (!this.#background || this.#codingTool(invocation) !== "bash") return invocation;
-    const operationKey = `runtime-command-deadline:${digest([invocation.runId, invocation.toolCallId])}`;
+    const operationKey = runArtifactKey(
+      "runtime-command-deadline",
+      digest([invocation.runId, invocation.toolCallId]),
+    );
     const existing = await this.#options.artifacts.lookup({
       runId: invocation.runId,
       purpose: "trace",
@@ -2331,7 +2379,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     signal?: AbortSignal,
   ): FileReadExecutionContext {
     if (!this.#exposed.has(invocation.runId) || !this.#options.fileRead) reject();
-    const operationKey = (suffix: string) => `runtime-file-read:${key}:${suffix}`;
+    const operationKey = (suffix: string) =>
+      runArtifactKey("runtime-file-read", `${key}:${suffix}`);
     return {
       ...(signal ? { signal } : {}),
       ownerId: this.#options.ownerId,
@@ -2356,7 +2405,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         return false;
       },
       restoreInspection: async (previous) => {
-        const read = async (operationKey: string) => {
+        const read = async (operationKey: RunArtifactKey) => {
           const artifact = await this.#options.artifacts.lookup({
             runId: invocation.runId,
             purpose: "trace",
@@ -2376,12 +2425,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           arguments: { inputRef: saved.inputRef },
         };
         const childKey = digest([child.runId, child.toolCallId]);
-        const intent = (await read(`runtime-tool-intent:${childKey}`)) as
+        const intent = (await read(runArtifactKey("runtime-tool-intent", childKey))) as
           | { fingerprint?: string }
           | undefined;
         if (intent?.fingerprint !== digest(executionIdentity(child, previous))) return undefined;
-        const result = ((await read(`runtime-tool-recovered-result:${childKey}`)) ??
-          (await read(`runtime-tool-result:${childKey}`))) as
+        const result = ((await read(runArtifactKey("runtime-tool-recovered-result", childKey))) ??
+          (await read(runArtifactKey("runtime-tool-result", childKey)))) as
           | RuntimeToolExecutionResult
           | undefined;
         return result?.outcome === "succeeded" ? result : undefined;
@@ -2437,7 +2486,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       fileConflict: async (toolCallId) => {
         if (!toolCallId) return undefined;
         const previousKey = digest([invocation.runId, toolCallId]);
-        const read = async (operationKey: string) => {
+        const read = async (operationKey: RunArtifactKey) => {
           const record = await this.#options.artifacts.lookup({
             runId: invocation.runId,
             purpose: "trace",
@@ -2445,7 +2494,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           });
           return record ? this.#readJson(record.payloadRef) : undefined;
         };
-        const context = (await read(`runtime-file-read:${previousKey}:context`)) as
+        const context = (await read(
+          runArtifactKey("runtime-file-read", `${previousKey}:context`),
+        )) as
           | {
               call?: RuntimeToolInvocation;
               binding?: CodingBinding;
@@ -2467,10 +2518,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           invocation.runId,
           `file-phase:${digest([previousKey, context.tool])}`,
         ]);
-        const result = (await read(`runtime-tool-result:${childKey}`)) as
+        const result = (await read(runArtifactKey("runtime-tool-result", childKey))) as
           | Partial<RuntimeToolSettledResult>
           | undefined;
-        const diagnostic = (await read(`runtime-tool-diagnostic:${childKey}`)) as
+        const diagnostic = (await read(runArtifactKey("runtime-tool-diagnostic", childKey))) as
           | { stage?: string; reasonCode?: string }
           | undefined;
         if (
@@ -2480,9 +2531,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           diagnostic?.reasonCode !== "FILE_VERSION_CONFLICT"
         )
           return undefined;
-        const lineage = (await read(`runtime-file-read:${previousKey}:conflict-lineage`)) as
-          | { depth?: number }
-          | undefined;
+        const lineage = (await read(
+          runArtifactKey("runtime-file-read", `${previousKey}:conflict-lineage`),
+        )) as { depth?: number } | undefined;
         if (context.call.fileConflictOf !== undefined && lineage?.depth === undefined)
           return undefined;
         return {
@@ -2578,7 +2629,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       keys[0] !== "inputRef" ||
       typeof invocation.arguments["inputRef"] !== "string" ||
       !handle.inputRefs.includes(invocation.arguments["inputRef"]) ||
-      RANK.indexOf(invocation.dataClassification) > RANK.indexOf(handle.maxDataClassification)
+      classificationRank(invocation.dataClassification) >
+        classificationRank(handle.maxDataClassification)
     )
       reject();
     return handle;
@@ -2622,7 +2674,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const intentKey = {
       runId: invocation.runId,
       purpose: "trace" as const,
-      operationKey: `runtime-tool-intent:${key}`,
+      operationKey: runArtifactKey("runtime-tool-intent", key),
     };
     const existing = await this.#options.artifacts.lookup(intentKey);
     if (existing) {
@@ -2632,11 +2684,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       };
       const result = await this.#options.artifacts.lookup({
         ...intentKey,
-        operationKey: `runtime-tool-result:${key}`,
+        operationKey: runArtifactKey("runtime-tool-result", key),
       });
       const recovered = await this.#options.artifacts.lookup({
         ...intentKey,
-        operationKey: `runtime-tool-recovered-result:${key}`,
+        operationKey: runArtifactKey("runtime-tool-recovered-result", key),
       });
       const storedResult = recovered ?? result;
       const queued = await this.#options.sandbox?.preparations?.readQueuedByInvocation?.({
@@ -2709,7 +2761,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           {
             assertDisclosure: () => this.#assertDisclosure(invocation, key, internal),
             saveReceipt: async (value) => {
-              await this.#writeJson(invocation, `runtime-sandbox-delivery:${key}`, value);
+              await this.#writeJson(
+                invocation,
+                runArtifactKey("runtime-sandbox-delivery", key),
+                value,
+              );
             },
           },
         );
@@ -2723,7 +2779,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             internal,
           );
           await this.#validate(invocation, internal);
-          await this.#writeJson(invocation, `runtime-tool-recovered-result:${key}`, replay);
+          await this.#writeJson(
+            invocation,
+            runArtifactKey("runtime-tool-recovered-result", key),
+            replay,
+          );
         }
       }
       if (replay.outcome === "succeeded") {
@@ -3013,7 +3073,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                     assertDisclosure: assertResultCurrent,
                     saveReceipt: async (value) => {
                       await assertResultCurrent();
-                      await this.#writeJson(invocation, `runtime-sandbox-delivery:${key}`, value);
+                      await this.#writeJson(
+                        invocation,
+                        runArtifactKey("runtime-sandbox-delivery", key),
+                        value,
+                      );
                     },
                   },
                 ),
@@ -3031,7 +3095,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             }
             timing.mark("complete");
             if (event.type === "work.cancelled")
-              await this.#writeJson(invocation, `runtime-tool-diagnostic:${key}`, {
+              await this.#writeJson(invocation, runArtifactKey("runtime-tool-diagnostic", key), {
                 stage: "accepted",
                 reasonCode: "WORKER_CANCELLATION_OBSERVED",
                 operationId: key,
@@ -3082,7 +3146,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 executionTiming: { startedAt: workerStartedAt, endedAt: workerEndedAt },
               };
             await assertResultCurrent();
-            await this.#writeJson(invocation, `runtime-tool-result:${key}`, outcome);
+            await this.#writeJson(invocation, runArtifactKey("runtime-tool-result", key), outcome);
             await assertResultCurrent();
             timing.finish("result_write");
             return outcome;
@@ -3167,7 +3231,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             withdrawalError instanceof Error ? withdrawalError.message.slice(0, 2048) : "unknown";
         }
       }
-      await this.#writeJson(invocation, `runtime-tool-diagnostic:${key}`, {
+      await this.#writeJson(invocation, runArtifactKey("runtime-tool-diagnostic", key), {
         authorityWithdrawalError,
         authorityWithdrawn,
         stopRequest,
@@ -3188,7 +3252,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       forwardingClosed = true;
     }
     await this.#options.assertRunActive(invocation.runId);
-    await this.#writeJson(invocation, `runtime-tool-result:${key}`, outcome);
+    await this.#writeJson(invocation, runArtifactKey("runtime-tool-result", key), outcome);
     timing.finish("unsettled_result_write");
     console.error(
       JSON.stringify({
@@ -3229,7 +3293,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       const delivered = await this.#options.artifacts.lookup({
         runId: invocation.runId,
         purpose: "trace",
-        operationKey: `runtime-sandbox-delivery:${key}`,
+        operationKey: runArtifactKey("runtime-sandbox-delivery", key),
       });
       const receipt = delivered
         ? ((await this.#readJson(delivered.payloadRef)) as Partial<SandboxToolCompletion>)
@@ -3240,7 +3304,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         receipt.outputRef === completion.outputRef
       ) {
         await (recovered?.assertDisclosure() ?? this.#assertDisclosure(invocation, key, internal));
-        await this.#saveRecoveryJson(invocation, `runtime-tool-diagnostic:${key}`, {
+        await this.#saveRecoveryJson(invocation, runArtifactKey("runtime-tool-diagnostic", key), {
           stage: "verified_no_file_effect",
           reasonCode: "FILE_VERSION_CONFLICT",
           invocationId: `runtime-tool:${key}`,
@@ -3370,7 +3434,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const payload = await this.#options.payloads.get(ref);
     if (
       !payload ||
-      RANK.indexOf(payload.dataClassification) > RANK.indexOf(invocation.dataClassification)
+      classificationRank(payload.dataClassification) >
+        classificationRank(invocation.dataClassification)
     )
       reject();
     const bytes = await this.#options.protector.unprotect({
@@ -3401,7 +3466,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const payload = await this.#options.payloads.get(outputRef);
     if (
       !payload ||
-      RANK.indexOf(payload.dataClassification) > RANK.indexOf(invocation.dataClassification)
+      classificationRank(payload.dataClassification) >
+        classificationRank(invocation.dataClassification)
     )
       reject();
     const bytes = await this.#options.protector.unprotect({
@@ -3429,12 +3495,15 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const recovered = await this.#options.artifacts.lookup({
       runId: invocation.runId,
       purpose: "trace",
-      operationKey: piFileRecoveryOperationKey(`runtime-tool:${key}`),
+      operationKey: storedRunArtifactKey(
+        "trace",
+        piFileRecoveryOperationKey(`runtime-tool:${key}`),
+      ),
     });
     const delivered = await this.#options.artifacts.lookup({
       runId: invocation.runId,
       purpose: "trace",
-      operationKey: `runtime-sandbox-delivery:${key}`,
+      operationKey: runArtifactKey("runtime-sandbox-delivery", key),
     });
     if (recovered?.payloadRef === outputRef && delivered) {
       const receipt = (await this.#readJson(
@@ -3474,7 +3543,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
 
   #writeJson(
     invocation: RuntimeToolInvocation,
-    operationKey: string,
+    operationKey: RunArtifactKey,
     value: unknown,
     dataClassification: DataClassification = invocation.dataClassification,
   ) {
@@ -3489,7 +3558,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
 
   async #writeText(
     invocation: RuntimeToolInvocation,
-    operationKey: string,
+    operationKey: RunArtifactKey,
     text: string,
     contentType: "application/json" | "text/plain" = "text/plain",
     dataClassification: DataClassification = invocation.dataClassification,

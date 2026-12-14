@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0048-vercel-ai-gateway-replaces-openrouter.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0076-no-model-cost-budget-limits.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0109-paid-eval-runs-need-cost-cap-and-preflight.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0117-magpie-routes-models-through-owned-subscriptions.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0124-unknown-model-call-blocks-only-its-own-resend.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0128-record-cache-usage-of-every-model-request.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0148-send-every-model-request-through-one-in-process-egress.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0245-retry-rate-limited-model-requests-at-the-request-layer.md"
 superseded_by: ""
 date: "2026-11-26"
-covers: "packages/platform-node/src/strict-configuration.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/pi-model-transport.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/cache-usage-observation.ts, packages/application/src/services/model-egress.ts, packages/persistence-sqlite/src/sqlite-model-budget-operations.ts, apps/agent-service/src/production-model-composition.ts, scripts/check-expensive-models.mjs, scripts/operations/cache-hit-report.mjs, test/fixtures/jarvis-test/models.json, packages/platform-node/src/speech-synthesis.ts, apps/agent-service/src/production-speech.ts"
+covers: "packages/platform-node/src/strict-configuration.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/pi-model-transport.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/cache-usage-observation.ts, packages/application/src/services/model-egress.ts, packages/persistence-sqlite/src/sqlite-model-budget-operations.ts, apps/agent-service/src/production-model-composition.ts, scripts/check-expensive-models.mjs, scripts/operations/cache-hit-report.mjs, test/fixtures/answer-eval/models.json, packages/platform-node/src/speech-synthesis.ts, apps/agent-service/src/production-speech.ts"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -53,8 +53,8 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ### 用哪些模型、不用哪些
 
 - 任何场景（生产、评测、裁判、测试、后台任务）都不通过按 token 付费的渠道调用 Claude、OpenAI 或同价位的模型。`npm run check:expensive-models` 扫描代码、脚本、测试和配置，出现 `anthropic/…`、`openai/…` 或不带前缀的 `claude-…`、`gpt-<数字>…` 就失败；`docs/` 和评测原始记录不扫。新增任何模型名都写进集中配置，并在 PR 里写出每百万 token 的价格。
-- 评测的裁判模型集中写在 `test/fixtures/jarvis-test/models.json`，被测模型是生产主模型，裁判不能和被测模型同一家。
-- 花钱的评测要先定上限：`npm run eval:jarvis:live` 不带 `--confirm-cost=<美元>` 就不开跑（`JARVIS_LIVE_COST_APPROVAL_REQUIRED`），开跑前先发一个只要 1 个 token 的请求试探网关，被拒就不开跑（`JARVIS_LIVE_GATEWAY_REFUSED`）。评测和生产不共用预算。
+- 评测的裁判模型集中写在 `test/fixtures/answer-eval/models.json`，被测模型是生产主模型，裁判不能和被测模型同一家。
+- 花钱的评测要先定上限：`npm run eval:answer:live` 不带 `--confirm-cost=<美元>` 就不开跑（`ANSWER_EVAL_LIVE_COST_APPROVAL_REQUIRED`），开跑前先发一个只要 1 个 token 的请求试探网关，被拒就不开跑（`ANSWER_EVAL_LIVE_GATEWAY_REFUSED`）。评测和生产不共用预算。
 
 <a id="cost"></a>
 

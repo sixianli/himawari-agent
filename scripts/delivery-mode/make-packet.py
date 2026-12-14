@@ -436,7 +436,7 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs'}
+BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
 
 
@@ -539,7 +539,7 @@ def run_policy_target(target, app_connections=None, apple_push=None, operator=No
     socket_path = json.loads(COMPUTERS_SETTINGS.read_text())['paths']['socket']
     if not isinstance(socket_path, str) or not socket_path.startswith('/'):
         refuse('PACKET_COMPUTERS_SOCKET_INVALID', socket_path)
-    additions = {'userComputers': {'socketPath': socket_path}, 'browser': {key: browser[key] for key in ('maxOutputBytes', 'maxTextChars', 'responseReserveMs')}}
+    additions = {'userComputers': {'socketPath': socket_path}, 'browser': {key: browser[key] for key in sorted(BROWSER_TARGET_KEYS)}}
     if connections is not None:
         additions['appConnections'] = connections
     if push is not None:

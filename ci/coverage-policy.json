@@ -181,50 +181,6 @@
           "pct": 96.141479
         }
       },
-      "packages/integration-github": {
-        "lines": {
-          "total": 297,
-          "covered": 243,
-          "pct": 81.818181
-        },
-        "branches": {
-          "total": 243,
-          "covered": 178,
-          "pct": 73.251028
-        },
-        "functions": {
-          "total": 54,
-          "covered": 47,
-          "pct": 87.037037
-        },
-        "statements": {
-          "total": 315,
-          "covered": 251,
-          "pct": 79.682539
-        }
-      },
-      "packages/integration-web": {
-        "lines": {
-          "total": 145,
-          "covered": 137,
-          "pct": 94.482758
-        },
-        "branches": {
-          "total": 106,
-          "covered": 92,
-          "pct": 86.792452
-        },
-        "functions": {
-          "total": 24,
-          "covered": 22,
-          "pct": 91.666666
-        },
-        "statements": {
-          "total": 170,
-          "covered": 156,
-          "pct": 91.764705
-        }
-      },
       "packages/persistence-sqlite": {
         "lines": {
           "total": 6021,
