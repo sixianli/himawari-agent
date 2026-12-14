@@ -69,6 +69,7 @@ final class AccessibilityAuditTests: XCTestCase {
                     found.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
                     return true
                 }
+                if !found.isEmpty { Self.diagnoseContrast(scene: scene, mode: mode.name, app: app) }
                 let standardHeights = mode.name == "light" && found.contains(where: { $0.key.type == "dynamicType" && $0.identity == nil }) ? Self.heights(in: app) : nil
                 let treeBeforeReverify = app.debugDescription.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("Other,") }.joined(separator: " ⏎ ")
                 found = try Self.reverifiedAfterScrolling(found, scene: scene, mode: mode, app: app)
@@ -83,6 +84,49 @@ final class AccessibilityAuditTests: XCTestCase {
             }
         }
         return (lastFailure.map { [AuditFinding(scene: scene, mode: mode.name, failure: $0)] } ?? [], brightness)
+    }
+
+    private static func diagnoseContrast(scene: String, mode: String, app: XCUIApplication) {
+        let shot = app.windows.firstMatch.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = "diag-\(scene)-\(mode)"
+        attachment.lifetime = .keepAlways
+        XCTContext.runActivity(named: "diag \(scene) \(mode)") { $0.add(attachment) }
+        guard let image = shot.image.cgImage else { return }
+        let window = app.windows.firstMatch.frame
+        let scale = CGFloat(image.width) / window.width
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return }
+        func linear(_ v: UInt8) -> Double { let c = Double(v) / 255; return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        let elements = app.descendants(matching: .any).allElementsBoundByIndex.filter { [.staticText, .button, .textField].contains($0.elementType) && !$0.label.isEmpty }
+        for element in elements {
+            let box = element.frame.intersection(window)
+            guard box.width > 2, box.height > 2 else { continue }
+            var samples: [(Double, String)] = []
+            let x0 = Int(box.minX * scale), x1 = min(width, Int(box.maxX * scale)), y0 = Int(box.minY * scale), y1 = min(height, Int(box.maxY * scale))
+            var y = y0
+            while y < y1 {
+                var x = x0
+                while x < x1 {
+                    let i = (y * width + x) * 4
+                    let l = 0.2126 * linear(pixels[i]) + 0.7152 * linear(pixels[i + 1]) + 0.0722 * linear(pixels[i + 2])
+                    samples.append((l, String(format: "%02x%02x%02x", pixels[i], pixels[i + 1], pixels[i + 2])))
+                    x += 1
+                }
+                y += 1
+            }
+            guard samples.count > 20 else { continue }
+            samples.sort { $0.0 < $1.0 }
+            let dark = samples[samples.count * 3 / 100], light = samples[samples.count * 97 / 100]
+            let ratio = (light.0 + 0.05) / (dark.0 + 0.05)
+            print("A11Y_AUDIT_DIAG \(scene)|\(mode) \(element.elementType.rawValue):\(element.label.prefix(24)) @(\(Int(box.minX)),\(Int(box.minY)),\(Int(box.width)),\(Int(box.height))) dark=#\(dark.1) light=#\(light.1) ratio=\(String(format: "%.2f", ratio))")
+        }
     }
 
     private static let auditAttempts = 2
@@ -128,9 +172,15 @@ final class AccessibilityAuditTests: XCTestCase {
         defer { app.terminate() }
         Thread.sleep(forTimeInterval: 1)
         var grew: Set<String> = []
+        let largeShot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        largeShot.name = "large-\(scene)"
+        largeShot.lifetime = .keepAlways
+        XCTContext.runActivity(named: "large \(scene)") { $0.add(largeShot) }
         for finding in pending {
             guard let identity = finding.identity else { continue }
-            if let height = heightScrollingTo(identity, in: app), height >= finding.standardHeight * largestTextGrowth {
+            let measured = heightScrollingTo(identity, in: app)
+            print("A11Y_AUDIT_DIAG large \(scene) \(finding.element) standard=\(Int(finding.standardHeight)) largest=\(measured.map { String(Int($0)) } ?? "not found")")
+            if let height = measured, height >= finding.standardHeight * largestTextGrowth {
                 grew.insert(finding.element)
                 print("A11Y_AUDIT_SCALES \(scene) \(finding.element) -> \(Int(height))")
             }
