@@ -309,7 +309,7 @@ jobs:
           HIMAWARI_E2E_DERIVED: ${{ runner.temp }}/dd
         run: clients/apple/scripts/e2e.sh
       - name: 保存端到端测试结果包和后端日志
-        if: ${{ failure() && needs.changes.outputs.e2e == 'true' }}
+        if: ${{ (failure() || github.event_name == 'workflow_dispatch') && needs.changes.outputs.e2e == 'true' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: iphone-e2e
