@@ -1,17 +1,5 @@
-import type { GatewayAuthenticationContext } from "@himawari-agent/application";
-import { describe, expect, it, vi } from "vitest";
-import {
-  BrowserThreadSearchPreparer,
-  ScopedThreadSearchTokenizer,
-} from "../src/browser-thread-search.js";
-
-const authentication: GatewayAuthenticationContext = {
-  subjectId: "owner-01",
-  ownerId: "owner-01",
-  deviceId: "device-01",
-  authenticatedAt: "2026-08-28T00:00:00.000Z",
-  authenticationRef: "session-01",
-};
+import { describe, expect, it } from "vitest";
+import { ScopedThreadSearchTokenizer } from "../src/browser-thread-search.js";
 
 function tokenizer() {
   return new ScopedThreadSearchTokenizer({
@@ -60,35 +48,6 @@ describe("browser Thread search boundary", () => {
     const query = await service.tokenize({ ...scope, text: "海风花园" });
     expect(query.every((token) => indexed.includes(token))).toBe(true);
     expect(await service.tokenizeDocument({ ...scope, text: "!!!" })).toHaveLength(1);
-  });
-
-  it("protects the query body and returns only opaque search references to the browser", async () => {
-    const protect = vi.fn(async () => ({ payloadRef: "payload:search-query-01" }));
-    const service = new BrowserThreadSearchPreparer({
-      tokenizer: tokenizer(),
-      payloadAdmission: { protect },
-    });
-    const result = await service.prepare({
-      authentication,
-      agentId: "agent-01",
-      query: "  私人 Thread 查询  ",
-    });
-
-    expect(result).toMatchObject({
-      queryRef: "payload:search-query-01",
-      projectionVersion: "thread-search-v1",
-    });
-    expect(result.tokenRefs.length).toBeGreaterThan(0);
-    expect(JSON.stringify(result)).not.toContain("私人");
-    expect(protect).toHaveBeenCalledWith(
-      expect.objectContaining({
-        authentication,
-        content: "私人 Thread 查询",
-        dataClassification: "private",
-        contentType: "text/plain",
-        idempotencyKey: expect.stringMatching(/^thread-search-query:[a-f0-9]{64}$/),
-      }),
-    );
   });
 
   it("rejects empty, oversized, and weak-key queries", async () => {

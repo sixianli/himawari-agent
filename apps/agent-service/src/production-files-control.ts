@@ -23,7 +23,7 @@ export const PRODUCTION_FILES_OPERATIONS = Object.freeze([
   "files.versions.read",
 ] as const);
 
-export const FILE_CONTENT_PATH_PREFIX = "/api/files/v1/content/";
+export const FILE_CONTENT_PATH_PREFIX = "/api/device/v1/files/content/";
 
 const displayText = (value: string, maximum = 256): string => {
   let text = "";

@@ -107,6 +107,7 @@ import { SqliteMemoryOperations, type SqliteVectorEngine } from "./sqlite-memory
 import { SqliteMemoryReminderOperations } from "./sqlite-memory-reminder-operations.ts";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
+import { SqliteLegacyRunStorageOperations } from "./sqlite-legacy-run-storage-operations.ts";
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
@@ -125,6 +126,7 @@ import { SqliteReviewPrereviewOperations } from "./sqlite-review-prereview-opera
 import { SqliteRunCheckpointOperations } from "./sqlite-run-checkpoint-operations.ts";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
 import { SqliteRunLifecycleOperations } from "./sqlite-run-lifecycle-operations.ts";
+import { SqliteRunLogRetentionOperations } from "./sqlite-run-log-retention-operations.ts";
 import { SqliteRunObservationOperations } from "./sqlite-run-observation-operations.ts";
 import { SqliteRunPayloadArtifactOperations } from "./sqlite-run-payload-artifact-operations.ts";
 import { SqliteSensitiveInterceptionOperations } from "./sqlite-sensitive-interception-operations.ts";
@@ -443,6 +445,8 @@ export class SqliteDurableOperations {
   private readonly modelUsage: SqliteModelUsageOperations;
   private readonly runObservations: SqliteRunObservationOperations;
   private readonly modelRequestTexts: SqliteModelRequestTextOperations;
+  private readonly runLogRetention: SqliteRunLogRetentionOperations;
+  private readonly legacyRunStorage: SqliteLegacyRunStorageOperations;
   private readonly realEval: SqliteRealEvalOperations;
   private readonly webPush: SqliteWebPushOperations;
   private readonly pairedDevices: SqlitePairedDeviceOperations;
@@ -585,6 +589,12 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
+    this.runLogRetention = new SqliteRunLogRetentionOperations(
+      database,
+      fail,
+      (ownerId, agentId, authority) => this.assertBackgroundFence(ownerId, agentId, authority),
+    );
+    this.legacyRunStorage = new SqliteLegacyRunStorageOperations(database, fail);
     this.realEval = new SqliteRealEvalOperations(database, fail, assertDiskHeadroom);
     this.webPush = new SqliteWebPushOperations(database, fail, assertDiskHeadroom);
     this.pairedDevices = new SqlitePairedDeviceOperations(database, fail, assertDiskHeadroom);
@@ -790,6 +800,10 @@ export class SqliteDurableOperations {
       return this.runObservations.execute(operation, payload);
     if (operation.startsWith("modelRequestTexts."))
       return this.modelRequestTexts.execute(operation, payload);
+    if (operation.startsWith("runLogRetention."))
+      return this.runLogRetention.execute(operation, payload);
+    if (operation.startsWith("legacyRunStorage."))
+      return this.legacyRunStorage.execute(operation, payload);
     if (operation.startsWith("realEval.")) return this.realEval.execute(operation, payload);
     if (operation.startsWith("webPush.")) return this.webPush.execute(operation, payload);
     if (operation.startsWith("applePush.")) return this.applePush.execute(operation, payload);

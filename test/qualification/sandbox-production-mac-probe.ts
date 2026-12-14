@@ -1,3 +1,4 @@
+import { type RunArtifactKey, runArtifactKey } from "@himawari-agent/application";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
@@ -236,7 +237,7 @@ export async function qualifyProductionSandbox(
         : {}),
     });
     if (!services) throw new Error("sandbox composition absent");
-    const protectTrace = async (ref: string, value: unknown, operationKey: string) =>
+    const protectTrace = async (ref: string, value: unknown, operationKey: RunArtifactKey) =>
       artifacts.commit({
         runId: RUN_ID,
         purpose: "trace",
@@ -254,7 +255,7 @@ export async function qualifyProductionSandbox(
     await artifacts.commit({
       runId: RUN_ID,
       purpose: "trace",
-      operationKey: "live-scope",
+      operationKey: "live-scope" as RunArtifactKey,
       payload,
     });
     await protectTrace(
@@ -266,14 +267,17 @@ export async function qualifyProductionSandbox(
           payload: { inputRef: plan.inputRef, capabilityHandleRef: plan.handleRef },
         },
       },
-      `runtime-tool-intent:${createHash("sha256")
-        .update(JSON.stringify([RUN_ID, plan.identity.toolCallId]))
-        .digest("hex")}`,
+      runArtifactKey(
+        "runtime-tool-intent",
+        createHash("sha256")
+          .update(JSON.stringify([RUN_ID, plan.identity.toolCallId]))
+          .digest("hex"),
+      ),
     );
     await artifacts.commit({
       runId: RUN_ID,
       purpose: "trace",
-      operationKey: "live-input",
+      operationKey: "live-input" as RunArtifactKey,
       payload: await fixture.protector.protect({
         ownerId: OWNER_ID,
         agentId: AGENT_ID,

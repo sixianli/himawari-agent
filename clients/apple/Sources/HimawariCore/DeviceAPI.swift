@@ -96,6 +96,13 @@ public final class DeviceAPI: Sendable {
         }
     }
 
+    public func executionImage(threadId: String, runId: String, sequence: Int) async throws -> Data {
+        try await http.send(DeviceRequest(
+            method: "GET",
+            path: "threads/\(threadId)/runs/\(runId)/execution/images/\(sequence)"
+        ))
+    }
+
     static func timestamp(_ decoder: Decoder) throws -> Date {
         let value = try decoder.singleValueContainer().decode(String.self)
         let fractional = ISO8601DateFormatter()

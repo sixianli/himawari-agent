@@ -42,7 +42,6 @@
       ],
       "testSources": [
         "test/integration/thread-lifecycle.test.ts",
-        "test/integration/thread-checkpoint-distillation.test.ts",
         "test/integration/context-formation.test.ts",
         "packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts"
       ],

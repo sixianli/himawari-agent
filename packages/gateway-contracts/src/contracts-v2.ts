@@ -1395,7 +1395,6 @@ const dataExportStatusSnapshotObjectSchema = object({
     ),
     result: nullable(
       object({
-        downloadPath: boundedString(256),
         fileName: boundedString(128),
         sizeBytes: integer(1),
         sha256: patternString(/^[0-9a-f]{64}$/u, "expected a SHA-256 hex digest"),
@@ -1424,20 +1423,6 @@ const dataExportStatusSnapshotSchema: Schema<
         throw new ContractValidationError(
           `${path}.payload.progress.textsRead`,
           "expected texts read to be at most the total",
-        );
-    }
-    const result = snapshot.payload.result;
-    if (result) {
-      const url = new URL(result.downloadPath, "http://localhost");
-      if (
-        !result.downloadPath.startsWith("/api/data-export/v1/archive?") ||
-        url.origin !== "http://localhost" ||
-        url.hash !== "" ||
-        url.searchParams.getAll("exportId").join("\n") !== snapshot.payload.exportId
-      )
-        throw new ContractValidationError(
-          `${path}.payload.result.downloadPath`,
-          "expected the download path of this export",
         );
     }
     return snapshot;
@@ -2741,7 +2726,7 @@ const memoryOverviewSnapshotSchema = object({
           proposalId: machineString,
           text: boundedString(2000),
           category: enumeration(MEMORY_EXTERNAL_CATEGORY_NAMES),
-          dataClassification: enumeration(["private", "sensitive"]),
+          dataClassification: enumeration(["private"]),
           client: boundedString(64),
           receivedAt: timestamp,
         }),

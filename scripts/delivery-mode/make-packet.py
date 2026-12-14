@@ -191,7 +191,7 @@ def startup_phase_baseline(instance):
     return json.dumps(baseline, sort_keys=True)
 
 
-ROW_PRESERVING_REBUILDS = {'0083_model_invocation_owner_lost.sql': ('f268bbd8b8999496d5e2eaa50ad8c62e7e671934511a1439d8da700d94aa8acc', ('model_budget_allocations', 'model_invocation_identities'))}
+ROW_PRESERVING_REBUILDS = {'0083_model_invocation_owner_lost.sql': ('f268bbd8b8999496d5e2eaa50ad8c62e7e671934511a1439d8da700d94aa8acc', ('model_budget_allocations', 'model_invocation_identities')), '20261214040056_memory_batch_budget.sql': ('aaea72e0114ab6816250fd995a7a53c69e25dbae389474db60acc1e79bd3d581', ('model_budget_accounts',))}
 
 
 ADDED_COLUMN_BACKFILLS = {'20261115045512_thread_origin.sql': ('817407da2a5be720c26f6a8689af2508cd85d051a9567525dfe1d80b40fcf060', {'threads': 'origin'}), '20261210004401_run_answer_visible.sql': ('b09551ab05af1620912d894c39e1d4760d19716e7cc92ccdb87f4a3cfe51019d', {'runs': 'answer_visible'})}
@@ -436,7 +436,7 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs'}
+BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
 
 
@@ -539,7 +539,7 @@ def run_policy_target(target, app_connections=None, apple_push=None, operator=No
     socket_path = json.loads(COMPUTERS_SETTINGS.read_text())['paths']['socket']
     if not isinstance(socket_path, str) or not socket_path.startswith('/'):
         refuse('PACKET_COMPUTERS_SOCKET_INVALID', socket_path)
-    additions = {'userComputers': {'socketPath': socket_path}, 'browser': {key: browser[key] for key in ('maxOutputBytes', 'maxTextChars', 'responseReserveMs')}}
+    additions = {'userComputers': {'socketPath': socket_path}, 'browser': {key: browser[key] for key in sorted(BROWSER_TARGET_KEYS)}}
     if connections is not None:
         additions['appConnections'] = connections
     if push is not None:

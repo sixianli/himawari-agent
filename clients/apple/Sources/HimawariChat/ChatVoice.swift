@@ -20,6 +20,8 @@ extension EnvironmentValues {
     @Entry public var chatAttachLimits: AttachmentLimits? = nil
     @Entry public var chatFilePreview: (@MainActor @Sendable (_ file: MessageFile) async -> URL?)? = nil
     @Entry public var chatAttachmentImage: (@MainActor @Sendable (_ ref: String) async -> Data?)? = nil
+    @Entry public var chatFileStatus: (@MainActor (_ ref: String) -> ChatFileStatus?)? = nil
+    @Entry public var chatPreparingProblem: (@MainActor (_ messageId: String) -> String?)? = nil
     @Entry public var chatOwnerAwaited = false
     @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void) -> AnyView)? = nil
     @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String, _ run: ThreadRunSummary) async throws -> Void)? = nil

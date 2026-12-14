@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
-import { LIVE_SYSTEM_INSTRUCTION } from "../jarvis-test/live-harness.ts";
+import { LIVE_SYSTEM_INSTRUCTION } from "../answer-eval/live-harness.ts";
 import { relayReasoningJudge } from "./judge.ts";
 import { loadJudgeCalibration, loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
 import { startModelRelay } from "./relay.ts";

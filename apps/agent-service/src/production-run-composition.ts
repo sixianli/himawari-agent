@@ -34,6 +34,7 @@ import {
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
+import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
   historyKeptSince,
@@ -68,6 +69,14 @@ import {
   ProductionMemoryEpisodes,
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
+import {
+  DEFAULT_MEMORY_BACKGROUND_SETTINGS,
+  type MemoryBackgroundSettings,
+  type MemoryBackgroundWork,
+  type MemoryWorkRequest,
+  ProductionMemoryBackground,
+} from "./production-memory-background.js";
+import { memoryBatchAdmission } from "./production-memory-batch-admission.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import { ProductionRecallCitations } from "./production-recall-citations.js";
 import {
@@ -103,9 +112,9 @@ export interface ProductionRunCompositionOptions {
     readonly product: IncrementalMemoryProductPort;
     readonly timeZone?: string;
     readonly generate: (
-      request: RuntimeRequest,
+      request: MemoryWorkRequest,
       prompt: string,
-      admission: ModelInvocationAdmissionPort,
+      admission: TrustedModelAdmissionGate,
       purpose?: string,
       call?: MemoryCaptureCall,
     ) => Promise<string>;
@@ -121,6 +130,11 @@ export interface ProductionRunCompositionOptions {
       ProductionMemoryCascadeOptions,
       "settings" | "writer" | "search" | "onResult" | "onFailure"
     >;
+    readonly background?: {
+      readonly settings: () => MemoryBackgroundSettings;
+      readonly fallbackModelRef: () => Promise<string | undefined>;
+    };
+    readonly onBackgroundFailure?: (work: string, error: unknown) => void;
   };
   readonly recoverMissingToolResult?: (
     record: SandboxExecutionRecord,
@@ -595,6 +609,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
       })
     : undefined;
   const memoryCaptureOptions = options.memoryCapture;
+  const memoryBatchStore = repository.memoryChangeBatches();
+  const memoryBudget = repository.modelBudgetPort(ownerId, agentId, fence, lease);
+  const claimant = () => authority.authorityLease().leaseId;
   const memoryEpisodeOptions = memoryCaptureOptions?.episodes;
   const memoryEpisodes = memoryEpisodeOptions
     ? new ProductionMemoryEpisodes({
@@ -603,9 +620,12 @@ export function createProductionRunComposition(options: ProductionRunComposition
         threads: repository.threadRepository(),
         payloads,
         protector,
+        store: memoryBatchStore,
+        clock,
         assertActive: () => authority.assertActive(),
-        generate: (request, prompt, onAdmitted, purpose) =>
-          auxiliaryMemoryGeneration(request, prompt, onAdmitted, purpose),
+        claimant,
+        generate: (request, prompt, purpose, call) =>
+          backgroundMemoryGeneration(request, prompt, purpose, call),
         ...(memoryEpisodeOptions.embedWithin
           ? { embedWithin: memoryEpisodeOptions.embedWithin }
           : {}),
@@ -617,7 +637,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     memoryCaptureOptions && dreamOptions
       ? new ProductionMemoryDream({
           ...dreamOptions,
-          store: repository.memoryChangeBatches(),
+          store: memoryBatchStore,
           state: repository.productMemoryState(),
           book: repository.memoryBook(),
           ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
@@ -625,9 +645,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
           protector,
           clock,
           assertActive: () => authority.assertActive(),
+          claimant,
           externalTag: () => options.egress.externalTag(),
-          generate: (request, prompt, onAdmitted, call) =>
-            auxiliaryMemoryGeneration(request, prompt, onAdmitted, "memory-consolidation", call),
+          generate: (request, prompt, call) =>
+            backgroundMemoryGeneration(request, prompt, "memory-consolidation", call),
         })
       : undefined;
   const cascadeOptions = memoryCaptureOptions?.cascade;
@@ -635,7 +656,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     memoryCaptureOptions && cascadeOptions
       ? new ProductionMemoryCascade({
           ...cascadeOptions,
-          store: repository.memoryChangeBatches(),
+          store: memoryBatchStore,
           state: repository.productMemoryState(),
           rules: repository.ownerRules(),
           book: repository.memoryBook(),
@@ -644,9 +665,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
           protector,
           clock,
           assertActive: () => authority.assertActive(),
+          claimant,
           externalTag: () => options.egress.externalTag(),
-          generate: (request, prompt, onAdmitted, call) =>
-            auxiliaryMemoryGeneration(request, prompt, onAdmitted, "memory-consolidation", call),
+          generate: (request, prompt, call) =>
+            backgroundMemoryGeneration(request, prompt, "memory-consolidation", call),
         })
       : undefined;
   const memoryPaused = () =>
@@ -654,22 +676,25 @@ export function createProductionRunComposition(options: ProductionRunComposition
       .memoryBook()
       .readSettings({ ownerId, agentId })
       .then(({ capturePaused }) => capturePaused);
-  async function auxiliaryMemoryGeneration(
-    request: RuntimeRequest,
+  async function backgroundMemoryGeneration(
+    request: MemoryWorkRequest,
     prompt: string,
-    onAdmitted: () => void,
     purpose: string,
-    call?: MemoryCaptureCall,
+    call: MemoryCaptureCall,
   ): Promise<string> {
     if (!memoryCaptureOptions) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
-    const gate = await admission(request);
-    if (!gate) throw new Error("MEMORY_CAPTURE_ADMISSION_UNAVAILABLE");
+    if (!call.batchId) throw new Error("MEMORY_BATCH_REQUIRED");
     const watch = watchModelCharge(
-      {
-        context: gate.context,
-        begin: (input) => gate.begin({ ...input, budgetAccount: "thread-title" }),
-      },
-      onAdmitted,
+      memoryBatchAdmission(
+        {
+          ownerId,
+          agentId,
+          budget: memoryBudget,
+          assertActive: () => authority.assertActive(),
+          now: () => clock.now(),
+        },
+        { batchId: call.batchId, claimedBy: claimant() },
+      ),
     );
     try {
       return await memoryCaptureOptions.generate(request, prompt, watch.gate, purpose, call);
@@ -677,6 +702,64 @@ export function createProductionRunComposition(options: ProductionRunComposition
       if (!watch.charged()) throw new MemoryModelNotChargedError(error);
       throw error;
     }
+  }
+  const memoryWork: MemoryBackgroundWork[] = [
+    ...(memoryEpisodes
+      ? [
+          {
+            name: "memory-episode",
+            run: (request: MemoryWorkRequest) => memoryEpisodes.runDue(request),
+            stop: () => memoryEpisodes.stop(),
+          },
+        ]
+      : []),
+    ...(memoryDream
+      ? [
+          {
+            name: "memory-dream",
+            run: (request: MemoryWorkRequest) => memoryDream.runDue(request),
+            stop: () => memoryDream.stop(),
+          },
+        ]
+      : []),
+    ...(memoryCascade
+      ? [
+          {
+            name: "memory-cascade",
+            run: (request: MemoryWorkRequest) => memoryCascade.runPending(request),
+            stop: () => memoryCascade.stop(),
+          },
+        ]
+      : []),
+  ];
+  const memoryBackground =
+    memoryCaptureOptions && memoryWork.length > 0
+      ? new ProductionMemoryBackground({
+          work: memoryWork,
+          settings: () =>
+            memoryCaptureOptions.background?.settings() ?? DEFAULT_MEMORY_BACKGROUND_SETTINGS,
+          clock,
+          paused: memoryPaused,
+          context: (latest) => memoryBackgroundContext(latest),
+          onFailure: (name, error) => memoryCaptureOptions.onBackgroundFailure?.(name, error),
+        })
+      : undefined;
+  async function memoryBackgroundContext(
+    latest: MemoryWorkRequest | undefined,
+  ): Promise<MemoryWorkRequest | undefined> {
+    if (latest) return latest;
+    const modelRef = await memoryCaptureOptions?.background?.fallbackModelRef();
+    if (!modelRef) return undefined;
+    const runId = `memory-background:${lease.leaseId}`;
+    return {
+      ownerId,
+      agentId,
+      runId: runId as MemoryWorkRequest["runId"],
+      threadId: null,
+      modelRef,
+      dataClassification: "private",
+      correlationId: runId as MemoryWorkRequest["correlationId"],
+    };
   }
   const titledRuntime = createProductionTitledRuntime({
     runtime: timings.runtime(runtime, "pi"),
@@ -699,10 +782,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       ids,
       now: () => clock.now(),
     }),
-    ...(memoryEpisodes ? { memoryEpisodes } : {}),
-    ...(memoryDream ? { memoryDream } : {}),
-    ...(memoryCascade ? { memoryCascade } : {}),
-    memoryPaused,
+    ...(memoryBackground ? { memoryBackground } : {}),
     beforeCompleted: (request) => recallCitations.recordUsed(request),
   });
   const runLifecycle = repository.runLifecycle(ownerId, agentId, fence);
@@ -863,7 +943,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatcher,
     loop,
     titles,
-    memoryEpisodes,
+    memoryBackground,
     background,
     inspectToolResultRecovery,
   });

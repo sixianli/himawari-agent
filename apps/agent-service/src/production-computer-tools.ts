@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { open } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -21,6 +22,7 @@ import {
   type UserComputers,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
+import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
 
 export const COMPUTER_TOOLS = ["read", "write", "edit", "bash", "find", "grep", "ls"] as const;
 export type ComputerToolName = (typeof COMPUTER_TOOLS)[number];
@@ -48,8 +50,36 @@ export interface ProductionComputerToolResult {
   readonly errorCode: string | null;
 }
 
+export interface ProductionComputerPlaceInput {
+  readonly ownerId: string;
+  readonly grant: HostDirectoryGrant;
+  readonly uploadId: string;
+  readonly directory: string;
+  readonly name: string;
+  readonly source: string;
+  readonly inlineTokens: number;
+  readonly deadlineAt: string;
+}
+
+export interface ProductionComputerPlacedFile {
+  readonly path: string;
+  readonly textPath: string | null;
+  readonly kind: string;
+  readonly encoding: string | null;
+  readonly unreadable?: "binary" | "old_office_format" | "convert_failed";
+  readonly detail?: string;
+  readonly lines?: number;
+  readonly characters?: number;
+  readonly tokens?: number;
+  readonly head?: string;
+  readonly outline?: readonly (readonly [number, string])[];
+  readonly omittedHeadings?: number;
+  readonly text?: string;
+}
+
 export interface ProductionComputerTools {
   execute(input: ProductionComputerToolInput): Promise<ProductionComputerToolResult>;
+  placeFile?(input: ProductionComputerPlaceInput): Promise<ProductionComputerPlacedFile>;
   computerPath?(hostPath: string): string | null;
   readonly files?: ProductionComputerFiles;
 }
@@ -82,6 +112,11 @@ const CHANGED_FILE_PRUNE = [
 ] as const;
 const CHANGED_FILE_LISTING_BYTES = 256 * 1024;
 
+const PLACE_CHUNK_BYTES = 4 * 1024 * 1024;
+const PLACE_CARD_SHARE = 4;
+const PLACE_OUTPUT_BYTES_PER_TOKEN = 12;
+const PLACE_OUTPUT_OVERHEAD_BYTES = 64 * 1024;
+
 const RESERVED_ROOTS = [COMPUTER_HOME, COMPUTER_RUNTIME, "/proc", "/sys", "/dev"];
 
 export function computerAliasPath(displayPath: string): string | null {
@@ -91,6 +126,14 @@ export function computerAliasPath(displayPath: string): string | null {
   if (RESERVED_ROOTS.some((root) => normalized === root || normalized.startsWith(`${root}/`)))
     return null;
   return normalized;
+}
+
+export class ComputerPlaceError extends Error {
+  readonly code = "COMPUTER_PLACE_FAILED";
+}
+
+function placeFailure(stderr: Uint8Array): ComputerPlaceError {
+  return new ComputerPlaceError(new TextDecoder().decode(stderr).trim().slice(-300));
 }
 
 function computerFailure(error: unknown): ProductionComputerToolResult {
@@ -236,6 +279,65 @@ export function createProductionComputerTools(options: {
         resolved = root;
       }
       return computerRuntimePath(resolved, hostPath);
+    },
+    async placeFile(input) {
+      await seed(input.ownerId, input.grant);
+      const part = path.posix.join(input.directory, `.${input.uploadId}.part`);
+      const exec = (argv: readonly string[], stdin?: Uint8Array, maxOutputBytes = 4096) =>
+        options.computers.exec({
+          ownerId: input.ownerId,
+          argv,
+          ...(stdin ? { stdin } : {}),
+          cwd: COMPUTER_WORKSPACE,
+          allowedDomains: [],
+          deadlineAt: input.deadlineAt,
+          maxOutputBytes,
+        });
+      const handle = await open(input.source, "r");
+      try {
+        const buffer = Buffer.alloc(PLACE_CHUNK_BYTES);
+        let first = true;
+        for (;;) {
+          const { bytesRead } = await handle.read(buffer, 0, PLACE_CHUNK_BYTES, null);
+          if (bytesRead === 0 && !first) break;
+          const appended = await exec(
+            [
+              "sh",
+              "-c",
+              first ? 'mkdir -p "$(dirname "$1")" && cat > "$1"' : 'cat >> "$1"',
+              "himawari-place",
+              part,
+            ],
+            buffer.subarray(0, bytesRead),
+          );
+          if (appended.exitCode !== 0) throw placeFailure(appended.stderr);
+          first = false;
+          if (bytesRead < PLACE_CHUNK_BYTES) break;
+        }
+      } finally {
+        await handle.close();
+      }
+      const card = Math.max(1, Math.floor(input.inlineTokens / PLACE_CARD_SHARE));
+      const placed = await exec(
+        [
+          "python3",
+          "-I",
+          "-c",
+          COMPUTER_PLACE_FILE_SCRIPT,
+          COMPUTER_WORKSPACE,
+          input.directory,
+          input.name,
+          part,
+          String(input.inlineTokens),
+          String(card),
+          String(card),
+        ],
+        undefined,
+        (input.inlineTokens + 2 * card) * PLACE_OUTPUT_BYTES_PER_TOKEN +
+          PLACE_OUTPUT_OVERHEAD_BYTES,
+      );
+      if (placed.exitCode !== 0 || placed.truncated) throw placeFailure(placed.stderr);
+      return JSON.parse(new TextDecoder().decode(placed.stdout)) as ProductionComputerPlacedFile;
     },
     async execute(input) {
       try {

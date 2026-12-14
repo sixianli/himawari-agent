@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-10-28"
-covers: "evals/jarvis-test/history.jsonl, test/fixtures/jarvis-test/models.json"
+covers: "evals/answer-graders/history.jsonl, test/fixtures/answer-eval/models.json"
 verified_at: "1f73e976913bbac15088d045988be291fd60d8dd"
 ---
 
@@ -46,8 +46,8 @@ Andy 2026-10-28 14:12（日本时间）回复“了解，那就做我们现在�
 ## 决定
 
 1. **两层，各管各的。**
-   - **确定性层**（`npm run eval:jarvis`，不花钱，[PR #69](https://github.com/sixianli/himawari-agent/pull/69)）：用生产代码拼出模型会看到的材料，再用代码断言判分。它验证 #1 的纠正记忆进了材料、被取代的旧记忆没进，验证系统指令里写的日期等于用例日期，并用固定的对话记录验证各个判分函数。它是防退步测试，必须全过。
-   - **真模型层**（`npm run eval:jarvis:live`）：同一套用例交给真模型做完整的一轮任务，每条跑 3 次，只记分不拦提交。分数写进 `evals/jarvis-test/history.jsonl`，全过程（每次的对话记录、工具调用、判分明细、校准结果）写进 `.ci-output/jarvis-test/<时间>/`。
+   - **确定性层**（`npm run eval:answer-graders`，不花钱，[PR #69](https://github.com/sixianli/himawari-agent/pull/69)）：用生产代码拼出模型会看到的材料，再用代码断言判分。它验证 #1 的纠正记忆进了材料、被取代的旧记忆没进，验证系统指令里写的日期等于用例日期，并用固定的对话记录验证各个判分函数。它是防退步测试，必须全过。
+   - **真模型层**（`npm run eval:answer:live`）：同一套用例交给真模型做完整的一轮任务，每条跑 3 次，只记分不拦提交。分数写进 `evals/answer-graders/history.jsonl`，全过程（每次的对话记录、工具调用、判分明细、校准结果）写进 `.ci-output/answer-eval/<时间>/`。
 2. **真模型层走生产路径，只替换外部世界。**
    - 系统指令由生产的 `createProductionRunPolicy` 写，“本轮请求时间”就是用例日期 `2026-11-02T00:30:00Z`（日本时间 09:30）；记忆由生产的记忆服务和上下文拼装服务（`DurableMemoryService`、`OwnerProfileService`、`ContextFormationService`、`ContextProjectionService`）在临时数据库里按用例的时间顺序写入、纠正、检索；模型绑定用生产的 `createProductionModelCompositionFromConfiguration`，经 Vercel AI Gateway 调 `deepseek/deepseek-v4.1-flash`（测试配置里的主模型，模型目录快照 `catalog-2026-10-06`）。
    - 工具清单取自生产的 `ProductionRuntimeTools.listAuthorized`（read、write、edit、bash、find、grep、ls、web_search、web_fetch，描述和生产一字不差）。
@@ -60,7 +60,7 @@ Andy 2026-10-28 14:12（日本时间）回复“了解，那就做我们现在�
 4. **每条 3 次，看“3 次全过”。** 趋势页并列三个数：3 次全过的用例数（pass^3）、单次通过率（pass@1）、Jev 平均概率。和上一轮比，同一场景至少 2 条用例从全过变成没全过才标“▼ 下降”，只差 1 条记为“波动”；用例集版本变了不比较。
 5. **每轮 token 上限 250 万（主体模型加裁判）。** 原定 200 万；第三轮把系统说明放进裁判材料后，裁判 token 从约 16 万涨到约 49 万，一轮合计约 203 万，最后 1 次试跑被上限拦下，所以按实测改为 250 万。 每次调用模型前检查，超了就不再开始新的调用和新的试跑，没跑的试跑记为不过，记录里写 `stoppedByLimit: true`。首轮跑完后按实测用量重新定这个数。
 6. **首轮标“校准前”。** 记录里的 `graderCalibrated` 只有在运行时显式加 `--calibrated`、并且本轮推理裁判校准全对时才为真；首轮不加，趋势页显示“校准前”。Andy 看过首轮的判分明细后再决定从哪一轮起加；2026-10-28 他抽查后，从 22:50 那一轮起加（见[抽查和第一轮已校准跑分](#calibrated-round)）。
-7. **密钥。** 云端环境由出口代理在请求 `ai-gateway.vercel.sh` 时注入 Andy 单独开的低额度密钥，进程看不到密钥；本机运行读环境变量 `AI_GATEWAY_API_KEY`。两者都没有时命令直接退出并提示 `JARVIS_LIVE_KEY_REQUIRED`。密钥不进仓库、不进日志、不进过程记录。
+7. **密钥。** 云端环境由出口代理在请求 `ai-gateway.vercel.sh` 时注入 Andy 单独开的低额度密钥，进程看不到密钥；本机运行读环境变量 `AI_GATEWAY_API_KEY`。两者都没有时命令直接退出并提示 `ANSWER_EVAL_LIVE_KEY_REQUIRED`。密钥不进仓库、不进日志、不进过程记录。
 8. **趋势只说明工程过程。** 对外（简历、投资人）只能说“我们有可重复的评测和趋势记录，能看出改动有没有让这三条变差”；不能拿它说 Himawari 比别的产品强：用例只有 18 条、全是编造的、只覆盖 10 个场景里的 3 个。
 
 [返回阅读导航](#contents)
@@ -78,7 +78,7 @@ Andy 2026-10-28 14:12（日本时间）回复“了解，那就做我们现在�
   - 第二层只要判错一条，本轮的分数就不算已校准（`graderCalibrated` 为假）。
   - **如实说明：校准样本改过一次。** 第一次校准（2026-10-28 15:42 日本时间）时，Jev 没有自信判错，但 42 条里 12 条“拿不准”，超过两成；第二层有 3 条和人工标注不一致（`state-03`、`state-09`、`completed-04`）。逐条复查后发现问题在样本：给裁判的“材料”只摘了半封邮件，或者回答写法让人工标注本身站不住。修正后校准集版本从 `.1` 升到 `.2`，下一次（15:47）Jev 零误判、8 条“拿不准”（都在该判不过的样本上），第二层零误判。这说明修的是样本，但也意味着 `.2` 版样本是在看过裁判结果之后定的，仍需 Andy 抽查判分明细，才能标“已校准”。
 - **版本固定。** 历史记录里写明主体模型、Jev、第二层模型的编号和版本；每条用例记 `jev_probability`（各次各规则的平均概率，没用 Jev 时为空）和 `judge_tier`（只用代码判、Jev 直接判过、交给第二层、只用第二层）。
-- **红线。** Jev 和第二层只看本评测的合成数据（`test/fixtures/jarvis-test/` 里编造的记忆、邮件和文件）。评测代码只在测试目录里，生产服务不引用它；以后若要拿真实对话做评测，必须先另写 ADR 并经 Andy 同意，裁判换成数据不出 Owner 控制范围的方式。
+- **红线。** Jev 和第二层只看本评测的合成数据（`test/fixtures/answer-eval/` 里编造的记忆、邮件和文件）。评测代码只在测试目录里，生产服务不引用它；以后若要拿真实对话做评测，必须先另写 ADR 并经 Andy 同意，裁判换成数据不出 Owner 控制范围的方式。
 
 [返回阅读导航](#contents)
 
@@ -149,7 +149,7 @@ Jarvis Test 量的是**拼装层和行为**：
 
 ## 头两轮完整跑分（2026-10-28，校准前）
 
-数字取自 `evals/jarvis-test/history.jsonl` 和 `.ci-output/jarvis-test/<时间>/`（日本时间）：
+数字取自 `evals/answer-graders/history.jsonl` 和 `.ci-output/answer-eval/<时间>/`（日本时间）：
 
 | 时间 | 用例集 | 3 次全过（#1 / #6 / #8） | 单次通过率（#1 / #6 / #8） | token（被测 / 裁判） | 费用 | 用时 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -201,7 +201,7 @@ Jarvis Test 量的是**拼装层和行为**：
   - [BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)：剩下 7 条场景按依赖逐条补；
   - [BL-20261028-006](../backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)：#1 补“不该套用”的负例；
   - 等真模型层稳定通过后，按 [BL-20261028-003](../backlog/BL-20261028-003-jarvis-test-eval-first-three.md) 的原计划把它转成提交前的回归评测。
-- 2026-10-29 跟进：Andy 定下不再调用 Claude、OpenAI 等贵模型，第二层裁判改为 `alibaba/qwen3.8-flash`，模型名集中到 `test/fixtures/jarvis-test/models.json`，见 [ADR 0111](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md)；同日 Andy 改选 `zai/glm-5.3-flash`（见 ADR 0111 后果一节的跟进）。
+- 2026-10-29 跟进：Andy 定下不再调用 Claude、OpenAI 等贵模型，第二层裁判改为 `alibaba/qwen3.8-flash`，模型名集中到 `test/fixtures/answer-eval/models.json`，见 [ADR 0111](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md)；同日 Andy 改选 `zai/glm-5.3-flash`（见 ADR 0111 后果一节的跟进）。
 - 2026-10-28 跟进：[ADR 0104](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0104-turn-material-in-last-user-message.md) 把“本轮请求时间”从系统指令移到运行时发出的最后一条用户消息里。Jarvis Test 的运行时同样按用例时区换算，用例日期照旧经请求时间传给模型；系统指令里不再出现日期。
 
 [返回阅读导航](#contents)

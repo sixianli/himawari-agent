@@ -50,7 +50,7 @@
 "attach.remove" = "%@ を外す";
 "attach.problem.tooMany" = "最大 %d 個";
 "attach.problem.tooLarge" = "大きすぎて受け取れません";
-"attach.problem.fileTooLarge" = "このファイルは大きすぎます（最大 %d MB）";
+"attach.problem.fileTooLarge" = "このファイルは %@ で、1 ファイルの上限 %@ を超えているため追加しませんでした。";
 "attach.problem.images" = "今は画像を読めません。テキストかファイルを送ってください";
 "attach.recent.denied" = "写真へのアクセスを許可すると、最近の写真がここに表示されます";
 "attach.recent.settings" = "設定を開く";
@@ -58,6 +58,7 @@
 "attach.recent.photo" = "写真";
 "attach.problem.outdated" = "サーバーがまだ対応していません。先にサーバーを更新してください";
 "attach.problem.upload" = "送れませんでした。あとでもう一度";
+"attach.problem.refused" = "Himawari が添付を受け取れませんでした。入力欄に戻しました";
 "attach.problem.unreadable" = "このファイルはまだ読めません";
 "attach.problem.location" = "位置を取得できませんでした。位置情報がオンか確認してください";
 "chat.dictate" = "音声入力";
@@ -132,6 +133,9 @@
 "tasks.round.retry" = "再試行";
 "tasks.step.input" = "ツールに渡した内容";
 "tasks.step.output" = "返ってきた結果";
+"tasks.step.picture" = "そのときの画面";
+"tasks.step.pictureGone" = "この画面はもう期限切れで削除されました";
+"tasks.step.pictureUnreadable" = "この画面は今読み込めません";
 "tasks.step.failed" = "この手順はうまくいきませんでした";
 "tasks.step.running" = "実行中";
 "tasks.step.done" = "完了";
@@ -159,3 +163,10 @@
 "held.withdrawSome" = "%d 件を取り消し、残りは送る";
 "held.nonePicked" = "何も選んでいません";
 "held.failed" = "取り消せませんでした。もう送られたかもしれません";
+"attach.problem.fileTooLarge.title" = "ファイルが大きすぎて送れません";
+"chat.file.uploading" = "アップロード中 %@ / %@";
+"chat.file.paused" = "接続が切れました（%@ 送信済み）。つながったら続きから送ります";
+"chat.file.placing" = "送信完了。あなたのコンピュータに置いています…";
+"chat.file.placed" = "%@ · あなたのコンピュータに置きました。Himawari が全部読めます";
+"chat.file.notPlaced" = "%@ · 受け取りましたが、まだコンピュータに置けていないため今回は読めません";
+"chat.file.progress" = "アップロードの進み具合";

@@ -157,9 +157,9 @@ const SERVER_NAME = "himawari";
 const SERVER_VERSION = "1.0.0";
 const CLIENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}/u;
 
-export type McpReadCeiling = Exclude<DataClassification, "restricted">;
+export type McpReadCeiling = "private";
 
-const READ_LIMIT: McpReadCeiling = "sensitive";
+const READ_LIMIT: McpReadCeiling = "private";
 
 type Within = <T>(slot: string, operation: () => Promise<T>) => Promise<T>;
 
@@ -315,7 +315,7 @@ export interface McpMemoryProposals {
     proposalId: string,
     input: { readonly batchId: string; readonly started: number },
     digestCache?: ExternalProposalDigestCache,
-  ) => Promise<"saved" | "existing" | "pending">;
+  ) => Promise<"saved" | "existing">;
 }
 
 export interface McpRuleProposals {
@@ -1257,8 +1257,7 @@ export class ProductionMcpRead {
               { batchId, started: Date.parse(this.#options.clock.now()) },
               digestCache,
             );
-            if (kept === "saved") result["status"] = "saved";
-            else if (kept === "existing") result["status"] = "already_saved";
+            result["status"] = kept === "saved" ? "saved" : "already_saved";
           } catch (error) {
             if (isAlreadyDecided(error)) {
               const decided = await this.#options.write?.proposals?.decided(result["proposalId"]);
@@ -1320,8 +1319,7 @@ export class ProductionMcpRead {
           if (kept === "saved") return proposalReply(MCP_PROPOSE_MEMORY_SAVED_DIRECT.text, false);
           if (kept === "existing")
             return proposalReply(MCP_PROPOSE_MEMORY_ALREADY_SAVED.text, false);
-          if (kept === "settled") return this.#settledReply(proposal.id);
-          return this.#pendingReply(proposal);
+          return this.#settledReply(proposal.id);
         }
         if (!elicitationSupported(context.mcpReq.envelope)) return this.#pendingReply(proposal);
         return await this.#askConfirmation(
@@ -1381,7 +1379,7 @@ export class ProductionMcpRead {
     proposals: McpMemoryProposals,
     proposalId: string,
     started: number,
-  ): Promise<"saved" | "existing" | "pending" | "settled"> {
+  ): Promise<"saved" | "existing" | "settled"> {
     try {
       return await proposals.keepDirect(proposalId, {
         batchId: externalDirectBatchId(randomUUID()),

@@ -110,6 +110,8 @@ struct InputBarView: View {
         case .tooMany: L.text("input.tooMany")
         case .tooLong: L.text("input.tooLong")
         case .attachmentsUnsupported: L.text("input.attachmentsUnsupported")
+        case let .fileTooLarge(bytes, limit): L.format("input.fileTooLarge", ChatFileSize.text(bytes), ChatFileSize.text(limit))
+        case .unreadable: L.text("input.unreadable")
         case .uploadFailed: L.text("input.uploadFailed")
         case .sendFailed: L.text("input.sendFailed")
         }

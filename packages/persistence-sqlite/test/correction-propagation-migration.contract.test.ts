@@ -562,7 +562,13 @@ describe("[P4-1] migration 0095 keeps existing data", () => {
     const { database, run, batch } = await openLatest();
     memory(database, "m:rule", "rule");
     rule(database, "m:rule");
-    batch("memoryChangeBatch.begin", { ...SCOPE, id: "cascade:1", kind: "cascade", startedAt: T1 });
+    batch("memoryChangeBatch.begin", {
+      ...SCOPE,
+      id: "cascade:1",
+      kind: "cascade",
+      startedAt: T1,
+      claimedBy: "lease-correction-propagation",
+    });
     const change = (expectedRevision: number) =>
       batch("memoryChangeBatch.changeRule", {
         batchId: "cascade:1",
@@ -606,7 +612,13 @@ describe("[P4-1] migration 0095 keeps existing data", () => {
     const { database, run, batch } = await openLatest();
     memory(database, "m:rule", "rule");
     rule(database, "m:rule");
-    batch("memoryChangeBatch.begin", { ...SCOPE, id: "cascade:1", kind: "cascade", startedAt: T1 });
+    batch("memoryChangeBatch.begin", {
+      ...SCOPE,
+      id: "cascade:1",
+      kind: "cascade",
+      startedAt: T1,
+      claimedBy: "lease-correction-propagation",
+    });
     batch("memoryChangeBatch.changeRule", {
       batchId: "cascade:1",
       ruleId: RULE,

@@ -568,6 +568,7 @@ export interface MemoryCandidateStoreOptions {
 }
 
 export interface MemoryCaptureCall {
+  readonly batchId?: string;
   readonly invocationId: string;
   readonly retryToolCall: boolean;
   readonly maxOutputTokens?: number;

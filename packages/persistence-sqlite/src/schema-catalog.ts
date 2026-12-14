@@ -304,7 +304,14 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "RunPayloadArtifactPort",
     "immutable Run-owned semantic Payload receipt",
     "payload_reference",
-    "cascade with Run deletion and preserve Payloads referenced by survivors",
+    "cascade with Run deletion and preserve Payloads referenced by survivors; run-log kinds removed after the retention period",
+  ),
+  entry(
+    "run_log_expiries",
+    "RunLogRetentionPort",
+    "which finished Runs already had their run logs removed after the retention period, and when",
+    "metadata_only",
+    "cascade with its Run",
   ),
   entry(
     "conversation_segments",
@@ -451,7 +458,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "TraceStorePort",
     "append-only event",
     "payload_reference",
-    "cascade with governed Run or Thread deletion",
+    "cascade with governed Run or Thread deletion; removed with the Run's logs after the retention period",
   ),
   entry(
     "audit_records",

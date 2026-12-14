@@ -5,8 +5,8 @@ himawari_locked_derived=""
 
 himawari_derived_data() {
   case "$1" in
-    ios|mac|watch) printf '%s/DerivedData/%s\n' "$himawari_apple_cache" "$1" ;;
-    *) echo "XCODE_CACHE_PLATFORM_INVALID $1 (ios, mac or watch)" >&2; return 2 ;;
+    ios|mac) printf '%s/DerivedData/%s\n' "$himawari_apple_cache" "$1" ;;
+    *) echo "XCODE_CACHE_PLATFORM_INVALID $1 (ios or mac)" >&2; return 2 ;;
   esac
 }
 

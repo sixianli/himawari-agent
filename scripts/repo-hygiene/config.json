@@ -7,8 +7,7 @@
     "clients/apple/ui-review/mac-latest/",
     "clients/apple/ui-review/safari-panel/",
     "clients/apple/ui-review/DerivedData/",
-    "clients/apple/ui-review/DerivedData-mac/",
-    "clients/apple/ui-review/DerivedDataWatch/"
+    "clients/apple/ui-review/DerivedData-mac/"
   ],
   "generatedExtensions": [".mp4", ".mov"],
   "mustBeIgnored": [".claude/worktrees/", ".agents/local/", ".cb-delegate/"],

@@ -1,8 +1,10 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostDirectoryGrant } from "@himawari-agent/application";
 import {
+  computerDiskPaths,
+  computerKey,
   computerNames,
   computerOwnerKey,
   parseUserComputerConfig,
@@ -17,6 +19,10 @@ import {
   BrowserToolError,
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
+import {
+  chatFileInlineTokens,
+  renderChatFileCard,
+} from "../../apps/agent-service/src/production-chat-files.ts";
 import {
   type ComputerToolName,
   createProductionComputerTools,
@@ -352,6 +358,95 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     expect((waited as UserComputerError).detail).toContain("等内存");
     roomForOne = false;
   }, 300_000);
+
+  it("浏览器在另一台电脑里：旧的浏览器登录状态搬过去一次，跑命令的电脑里读不到、连不到；反向：浏览器电脑只肯跑浏览器", async () => {
+    const mark = `cookie-${run}`;
+    const seeded = await shell(
+      userA,
+      `mkdir -p ~/.himawari/browser/profile/Default && printf %s ${mark} > ~/.himawari/browser/profile/Default/Cookies && : > ~/.himawari/browser/daemon.pid`,
+    );
+    expect(seeded.exitCode).toBe(0);
+    const browserCall = await client.exec({
+      ownerId: userA,
+      argv: ["himawari-browser"],
+      allowedDomains: [],
+      deadlineAt: deadline(),
+      maxOutputBytes: 1024,
+      computer: "browser",
+    });
+    expect(browserCall.exitCode).not.toBe(0);
+    const browserHome = computerDiskPaths(
+      path.join(root, "state"),
+      computerKey(userA, "browser"),
+    ).home;
+    expect(
+      await readFile(path.join(browserHome, ".himawari/browser/profile/Default/Cookies"), "utf8"),
+    ).toBe(mark);
+    await expect(
+      readFile(path.join(browserHome, ".himawari/browser/daemon.pid"), "utf8"),
+    ).rejects.toThrow();
+    const apart = await shell(
+      userA,
+      `test ! -e ~/.himawari/browser && ! grep -rqsF ${mark} /home /tmp /root /mnt /opt; echo $?`,
+    );
+    expect(decode(apart.stdout)).toBe("0\n");
+    const { execFileSync } = await import("node:child_process");
+    const docker = (args: string[]) =>
+      execFileSync(dockerExecutable, args, { encoding: "utf8" }).trim();
+    const mainNames = computerNames(computerKey(userA));
+    const browserNames = computerNames(computerKey(userA, "browser"));
+    expect(browserNames.container).not.toBe(mainNames.container);
+    expect(
+      docker([
+        "container",
+        "inspect",
+        "--format",
+        "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}",
+        browserNames.container,
+      ]),
+    ).toBe(browserNames.network);
+    expect(
+      docker([
+        "container",
+        "inspect",
+        "--format",
+        "{{range .Mounts}}{{.Source}} {{end}}",
+        mainNames.container,
+      ]),
+    ).not.toContain(browserHome);
+    const shellInBrowser = await client
+      .exec({
+        ownerId: userA,
+        argv: ["sh", "-c", "cat ~/.himawari/browser/profile/Default/Cookies"],
+        allowedDomains: [],
+        deadlineAt: deadline(),
+        maxOutputBytes: 1024,
+        computer: "browser",
+      })
+      .catch((error: unknown) => error);
+    expect((shellInBrowser as UserComputerError).code).toBe("COMPUTER_REQUEST_INVALID");
+    await manager.deleteComputer(userA);
+    expect(
+      docker(["container", "ls", "--all", "--quiet", "--filter", `name=${browserNames.container}`]),
+    ).toBe("");
+  }, 300_000);
+
+  it("反向：浏览器电脑没开着时要看实时画面，直接说没有页面，不去开机", async () => {
+    const channel = client.live({
+      ownerId: userB,
+      profile: "owner",
+      maxWidth: 640,
+      maxHeight: 480,
+      quality: 50,
+    });
+    const messages: Record<string, unknown>[] = [];
+    channel.onMessage((message) => messages.push({ ...message }));
+    await new Promise<void>((resolve) => channel.onClose(resolve));
+    expect(messages).toEqual([{ type: "end", reason: "BROWSER_NO_PAGE" }]);
+    expect(
+      (await manager.status()).some((item) => item.ownerKey === computerKey(userB, "browser")),
+    ).toBe(false);
+  }, 300_000);
 });
 
 const toolsImage = process.env["HIMAWARI_COMPUTER_TOOLS_IMAGE"] ?? "";
@@ -484,6 +579,93 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     ).rejects.toThrow();
   }, 300_000);
 
+  const placeUpload = async (name: string, content: Uint8Array | string) => {
+    const source = path.join(root, `upload-${Math.random().toString(16).slice(2)}`);
+    await writeFile(source, content);
+    return tools.placeFile?.({
+      ownerId: owner,
+      grant: grantA,
+      uploadId: Math.random().toString(16).slice(2).padEnd(40, "0"),
+      directory: "uploads/thread-q",
+      name,
+      source,
+      inlineTokens: chatFileInlineTokens(1_000_000),
+      deadlineAt: new Date(Date.now() + 300_000).toISOString(),
+    });
+  };
+
+  it("用户发来的 2.5 MB 文件完整放进电脑，模型看文件卡，用 read 按行号读到最后一行", async () => {
+    const lines = ["# 记忆导出"];
+    for (let day = 1; lines.join("\n").length < 900_000; day++)
+      lines.push(`## 第 ${day} 天`, `今天的记录 ${day}：`.padEnd(400, "葵"));
+    lines.push("最后一行：12-12 的最后一条记录");
+    const content = `${lines.join("\n")}\n`;
+    expect(Buffer.byteLength(content)).toBeGreaterThan(2_500_000);
+    const placed = await placeUpload("andy-memory-export.md", content);
+    expect(placed?.path).toBe("uploads/thread-q/andy-memory-export.md");
+    expect(placed?.text).toBeUndefined();
+    expect(placed?.lines).toBe(lines.length);
+    const card = renderChatFileCard({
+      grant: grantA,
+      bytes: Buffer.byteLength(content),
+      placed: placed as NonNullable<typeof placed>,
+    });
+    expect(card).toContain(`${grantA.displayPath}/uploads/thread-q/andy-memory-export.md`);
+    expect(card.length).toBeLessThan(chatFileInlineTokens(1_000_000));
+    const last = await call(grantA, "read", {
+      path: placed?.path,
+      offset: placed?.lines,
+      limit: 1,
+    });
+    expect(last.isError).toBe(false);
+    expect(text(last)).toContain("最后一行：12-12 的最后一条记录");
+    const found = await call(grantA, "grep", { pattern: "第 1000 天", path: "uploads" });
+    expect(text(found)).toContain("andy-memory-export.md");
+  }, 300_000);
+
+  it("Word、Excel、PowerPoint、PDF 在电脑里转出文字版；旧版 .doc 照实说读不了", async () => {
+    const made = await new UserComputerClient(socketPath).exec({
+      ownerId: owner,
+      argv: [
+        "python3",
+        "-c",
+        [
+          "import base64, io, json, docx, openpyxl, pptx",
+          "from reportlab.pdfgen import canvas",
+          "out = {}",
+          "d = docx.Document(); d.add_heading('租房合同', 1); d.add_paragraph('租期两年'); f = io.BytesIO(); d.save(f); out['a.docx'] = f.getvalue()",
+          "b = openpyxl.Workbook(); s = b.active; s.title = '账单'; s.append(['日期', '金额']); s.append(['12-01', 30]); f = io.BytesIO(); b.save(f); out['b.xlsx'] = f.getvalue()",
+          "p = pptx.Presentation(); slide = p.slides.add_slide(p.slide_layouts[1]); slide.shapes.title.text = 'Quarterly'; f = io.BytesIO(); p.save(f); out['c.pptx'] = f.getvalue()",
+          "f = io.BytesIO(); c = canvas.Canvas(f); c.drawString(100, 750, 'Invoice total 42'); c.save(); out['d.pdf'] = f.getvalue()",
+          "print(json.dumps({k: base64.b64encode(v).decode() for k, v in out.items()}))",
+        ].join("\n"),
+      ],
+      allowedDomains: [],
+      deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+      maxOutputBytes: 4 * 1024 * 1024,
+    });
+    expect(made.exitCode, new TextDecoder().decode(made.stderr)).toBe(0);
+    const files = new Map(
+      Object.entries(
+        JSON.parse(new TextDecoder().decode(made.stdout)) as Record<string, string>,
+      ).map(([name, data]) => [name, Buffer.from(data, "base64")] as const),
+    );
+    const word = await placeUpload("合同.docx", files.get("a.docx") ?? new Uint8Array());
+    expect(word).toMatchObject({ kind: "word", textPath: "uploads/thread-q/合同.docx.txt" });
+    expect(word?.text).toContain("租期两年");
+    expect(word?.outline).toEqual([[1, "# 租房合同"]]);
+    const sheet = await placeUpload("账单.xlsx", files.get("b.xlsx") ?? new Uint8Array());
+    expect(sheet?.text).toContain("12-01\t30");
+    const slides = await placeUpload("汇报.pptx", files.get("c.pptx") ?? new Uint8Array());
+    expect(slides?.text).toContain("Quarterly");
+    const pdf = await placeUpload("invoice.pdf", files.get("d.pdf") ?? new Uint8Array());
+    expect(pdf?.text).toContain("Invoice total 42");
+    const old = await placeUpload("旧合同.doc", Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 1, 2]));
+    expect(old?.unreadable).toBe("old_office_format");
+    const copy = await call(grantA, "read", { path: "uploads/thread-q/合同.docx.txt" });
+    expect(text(copy)).toContain("租期两年");
+  }, 300_000);
+
   const deployCheck = async (runtimeRoot: string) => {
     const template = await readFile(
       path.resolve("scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs"),
@@ -564,7 +746,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
   }, 300_000);
 });
 
-toolsDescribe("浏览器在主人自己的电脑里跑（真实镜像、gVisor 和出网代理）", () => {
+toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像、gVisor 和出网代理）", () => {
   const owner = `browser-${Math.random().toString(16).slice(2, 10)}`;
   let root = "";
   let manager: UserComputerManager;
@@ -572,6 +754,8 @@ toolsDescribe("浏览器在主人自己的电脑里跑（真实镜像、gVisor �
   let client: UserComputerClient;
   let browser: ProductionBrowserTools;
   const authorized: string[][] = [];
+  const browserHome = () =>
+    computerDiskPaths(path.join(root, "state"), computerKey(owner, "browser")).home;
 
   const use = (toolCallId: string, args: Record<string, unknown>, modelRef = "text-only") =>
     browser.run(
@@ -622,6 +806,7 @@ toolsDescribe("浏览器在主人自己的电脑里跑（真实镜像、gVisor �
       maxOutputBytes: 8 * 1024 * 1024,
       maxTextChars: 20_000,
       responseReserveMs: 5_000,
+      stepImageQuality: 50,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),
     });
@@ -666,36 +851,123 @@ toolsDescribe("浏览器在主人自己的电脑里跑（真实镜像、gVisor �
     const opened = await use("public-open", { action: "open", url: "https://example.com/" });
     expect(authorized.length).toBe(before);
     expect((opened.value as { page: { title: string } }).page.title).toBe("Example Domain");
-    const listed = await client.exec({
+    expect(await readdir(path.join(browserHome(), ".himawari/browser/public"))).toEqual([
+      expect.stringMatching(/^[0-9a-f]{32}$/u),
+    ]);
+  }, 300_000);
+
+  const watch = () => {
+    const channel = client.live({
       ownerId: owner,
-      argv: ["sh", "-c", "ls ~/.himawari/browser/public"],
+      profile: "owner",
+      maxWidth: 640,
+      maxHeight: 480,
+      quality: 50,
+    });
+    const inbox: Record<string, unknown>[] = [];
+    let closed = false;
+    channel.onMessage((message) => inbox.push({ ...message }));
+    channel.onClose(() => {
+      closed = true;
+    });
+    const next = async (type: string) => {
+      const deadline = Date.now() + 60_000;
+      for (;;) {
+        const index = inbox.findIndex((message) => message["type"] === type);
+        if (index >= 0) return inbox.splice(index, 1)[0] as Record<string, unknown>;
+        if (closed || Date.now() > deadline)
+          throw new Error(`no ${type}: ${JSON.stringify(inbox.map((m) => m["type"]))}`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+    const frame = async () => {
+      const found = await next("frame");
+      channel.send({ type: "ack" });
+      return found;
+    };
+    return { channel, next, frame };
+  };
+
+  it("实时画面：看得到页面；接手后点按和中文输入进得去，期间 Himawari 自己的动作被拒绝；反向：没接手时点按不算数", async () => {
+    await use("live-open", { action: "open", browser: "owner", url: "https://www.wikipedia.org/" });
+    const read = await use("live-read", { action: "read", browser: "owner" });
+    const box = /\[((?:f\d+)?e\d+) (?:searchbox|textbox|combobox)/u.exec(
+      (read.value as { text: string }).text,
+    )?.[1];
+    expect(box).toBeDefined();
+    await use("live-focus", { action: "click", browser: "owner", ref: box });
+    const live = watch();
+    expect(await live.next("ready")).toMatchObject({ mode: "view" });
+    const frame = await live.frame();
+    expect(frame["mimeType"]).toBe("image/jpeg");
+    expect(Buffer.from(String(frame["data"]), "base64").subarray(0, 3).toString("hex")).toBe(
+      "ffd8ff",
+    );
+    live.channel.send({ type: "text", text: "没接手" });
+    expect(await live.next("refused")).toMatchObject({ reason: "BROWSER_NOT_IN_CONTROL" });
+    live.channel.send({ type: "control", mode: "takeover" });
+    expect(await live.next("control")).toMatchObject({ mode: "takeover" });
+    const refused = await use("live-during", { action: "read", browser: "owner" }).catch(
+      (error: unknown) => error,
+    );
+    expect((refused as BrowserToolError).code).toBe("BROWSER_USER_IN_CONTROL");
+    live.channel.send({ type: "text", text: "向日葵" });
+    live.channel.send({ type: "control", mode: "view" });
+    expect(await live.next("control")).toMatchObject({ mode: "view" });
+    const after = await use("live-after", { action: "read", browser: "owner" });
+    expect((after.value as { text: string }).text).toContain("向日葵");
+    expect((after.value as { text: string }).text).not.toContain("没接手");
+    live.channel.close();
+  }, 300_000);
+
+  it("接手时可以去别的网站（出网只放行网页端口和公网地址）；交还后又只认放行过的网站", async () => {
+    await use("live-example", { action: "open", browser: "owner", url: "https://example.com/" });
+    const live = watch();
+    await live.next("ready");
+    await live.frame();
+    live.channel.send({ type: "control", mode: "takeover" });
+    await live.next("control");
+    live.channel.send({ type: "key", key: "Tab" });
+    live.channel.send({ type: "key", key: "Enter" });
+    const deadline = Date.now() + 60_000;
+    let url = "";
+    while (!/iana\.org/u.test(url) && Date.now() < deadline)
+      url = String((await live.frame())["url"]);
+    expect(url).toMatch(/iana\.org/u);
+    live.channel.send({ type: "control", mode: "view" });
+    await live.next("control");
+    live.channel.close();
+    const status = await use("live-status", { action: "read", browser: "owner" });
+    expect((status.value as { page: { url: string } }).page.url).toMatch(/iana\.org/u);
+  }, 300_000);
+
+  it("反向：跑命令的电脑里读不到浏览器的资料目录，也连不到它的控制口", async () => {
+    expect(await readdir(path.join(browserHome(), ".himawari/browser"))).toEqual(
+      expect.arrayContaining(["profile", "daemon.pid"]),
+    );
+    const probe = await client.exec({
+      ownerId: owner,
+      argv: [
+        "sh",
+        "-c",
+        "test ! -e ~/.himawari/browser && ! find / -xdev -name control.sock 2>/dev/null | grep -q . && ! find / -xdev -path '*/Default/Cookies' 2>/dev/null | grep -q .; echo $?",
+      ],
       allowedDomains: [],
       deadlineAt: new Date(Date.now() + 120_000).toISOString(),
       maxOutputBytes: 64 * 1024,
     });
-    expect(listed.exitCode).toBe(0);
-    expect(decode(listed.stdout).trim()).toMatch(/^[0-9a-f]{32}$/u);
+    expect(decode(probe.stdout)).toBe("0\n");
   }, 300_000);
 
   it("关机前把浏览器收好，网站数据留在主人自己的磁盘上，公开浏览器的目录删掉", async () => {
-    expect(await manager.stopIdle()).toHaveLength(1);
-    const cleared = await client.exec({
-      ownerId: owner,
-      argv: ["sh", "-c", "test ! -e ~/.himawari/browser/public"],
-      allowedDomains: [],
-      deadlineAt: new Date(Date.now() + 120_000).toISOString(),
-      maxOutputBytes: 64 * 1024,
-    });
-    expect(cleared.exitCode).toBe(0);
-    const listed = await client.exec({
-      ownerId: owner,
-      argv: ["sh", "-c", "ls ~/.himawari/browser/profile/Default"],
-      allowedDomains: [],
-      deadlineAt: new Date(Date.now() + 120_000).toISOString(),
-      maxOutputBytes: 64 * 1024,
-    });
-    expect(listed.exitCode).toBe(0);
-    expect(decode(listed.stdout)).toContain("Preferences");
+    const memory = (await manager.status()).map((item) => [item.ownerKey, item.memoryBytes]);
+    console.log(`COMPUTER_MEMORY_BYTES ${JSON.stringify(memory)}`);
+    expect([...(await manager.stopIdle())].sort()).toEqual(
+      [computerKey(owner), computerKey(owner, "browser")].sort(),
+    );
+    const data = path.join(browserHome(), ".himawari/browser");
+    await expect(readdir(path.join(data, "public"))).rejects.toThrow();
+    expect(await readdir(path.join(data, "profile/Default"))).toContain("Preferences");
     const again = await use("again", { action: "read", browser: "owner" });
     expect((again.value as { page: { url: string } }).page.url).toBe("about:blank");
   }, 300_000);

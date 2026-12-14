@@ -19,7 +19,6 @@ const internalRoots = [
   "packages/domain",
   "packages/execution-contracts",
   "packages/gateway-contracts",
-  "packages/integration-github",
   "packages/memory-engine",
   "packages/persistence-sqlite",
   "packages/prompt-catalog",

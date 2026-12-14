@@ -2,8 +2,11 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
+typealias StepPictureLoader = @Sendable (Int) async -> StepImage
+
 struct StepRow: View {
     let step: ProcessStep
+    var picture: StepPictureLoader?
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
@@ -14,6 +17,9 @@ struct StepRow: View {
                 .foregroundStyle(Color.hmText)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let sequence = step.imageSequence, let picture {
+                StepPicture(sequence: sequence, load: picture, title: step.title, thumbnail: true)
+            }
             Text(StepLook.took(step))
                 .hmType(DesignTokens.TypeScale.caption)
                 .foregroundStyle(Color.hmMuted)
@@ -26,6 +32,7 @@ struct StepRow: View {
 
 struct StepPage: View {
     let step: ProcessStep
+    var picture: StepPictureLoader?
 
     var body: some View {
         List {
@@ -41,6 +48,13 @@ struct StepPage: View {
                 Text([L.text(StepLook.status(step)), L.format("tasks.step.took", StepLook.took(step))].joined(separator: " · "))
                     .hmType(DesignTokens.TypeScale.caption)
                     .foregroundStyle(step.phase == .failed ? Color.hmDanger : Color.hmMuted)
+            }
+            if let sequence = step.imageSequence, let picture {
+                Section {
+                    StepPicture(sequence: sequence, load: picture, title: step.title, thumbnail: false)
+                } header: {
+                    title("tasks.step.picture")
+                }
             }
             let fields = StepInputField.fields(of: step.input)
             if !fields.isEmpty {
@@ -78,6 +92,83 @@ struct StepPage: View {
         Text(L.text(key))
             .hmType(DesignTokens.TypeScale.caption)
             .foregroundStyle(Color.hmMuted)
+    }
+}
+
+struct StepPicture: View {
+    let sequence: Int
+    let load: StepPictureLoader
+    let title: String
+    let thumbnail: Bool
+    @State private var image: Image?
+    @State private var failure: String?
+    @State private var zoomed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                if thumbnail {
+                    framed(image)
+                        .accessibilityHidden(true)
+                } else {
+                    Button { zoomed = true } label: { framed(image) }
+                        .buttonStyle(.pressable)
+                        .accessibilityLabel(Text(L.text("tasks.step.picture")))
+                        .accessibilityIdentifier("tasks.step.picture")
+                        #if os(iOS)
+                        .fullScreenCover(isPresented: $zoomed) { AttachmentViewer(image: image, name: title) }
+                        #endif
+                }
+            } else if let failure {
+                if !thumbnail {
+                    Text(L.text(failure))
+                        .hmType(DesignTokens.TypeScale.secondary)
+                        .foregroundStyle(Color.hmMuted)
+                }
+            } else {
+                RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous)
+                    .fill(Color.hmFill)
+                    .frame(width: thumbnail ? DesignTokens.Chat.stepThumbWidth : nil, height: DesignTokens.Chat.stepThumbHeight)
+            }
+        }
+        .task(id: sequence) {
+            guard image == nil else { return }
+            switch await load(sequence) {
+            case let .shown(data):
+                if let decoded = Self.decode(data) { image = decoded } else { failure = "tasks.step.pictureUnreadable" }
+            case .gone:
+                failure = "tasks.step.pictureGone"
+            case .unreadable:
+                failure = "tasks.step.pictureUnreadable"
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func framed(_ image: Image) -> some View {
+        if thumbnail {
+            image
+                .resizable()
+                .scaledToFill()
+                .frame(width: DesignTokens.Chat.stepThumbWidth, height: DesignTokens.Chat.stepThumbHeight)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius / 2, style: .continuous))
+        } else {
+            image
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous))
+        }
+    }
+
+    private static func decode(_ data: Data) -> Image? {
+        #if canImport(UIKit)
+        UIImage(data: data).map(Image.init(uiImage:))
+        #elseif canImport(AppKit)
+        NSImage(data: data).map(Image.init(nsImage:))
+        #else
+        nil
+        #endif
     }
 }
 

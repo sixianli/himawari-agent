@@ -47,7 +47,7 @@ public final class FileLocalStore: LocalStore, @unchecked Sendable {
                 try? FileManager.default.removeItem(at: url)
                 return
             }
-            #if os(iOS) || os(watchOS)
+            #if os(iOS)
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             #else
             try data.write(to: url, options: [.atomic])

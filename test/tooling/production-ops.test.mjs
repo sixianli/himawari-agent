@@ -114,7 +114,7 @@ function run(action, directory, extra = {}, input = "") {
   return { child, privateKey };
 }
 
-function fakeComputers(directory, { leak = false } = {}) {
+function fakeComputers(directory, { leak = false, browserDataInMain = false } = {}) {
   const socketPath = path.join(directory, "computers.sock");
   const files = new Map();
   const seen = [];
@@ -127,10 +127,12 @@ function fakeComputers(directory, { leak = false } = {}) {
       truncated: false,
     },
   });
-  const handle = ({ ownerId, argv, stdin, allowedDomains, runtime }) => {
-    seen.push({ ownerId, argv, allowedDomains, runtime });
+  const handle = ({ ownerId, argv, stdin, allowedDomains, runtime, computer }) => {
+    seen.push({ ownerId, argv, allowedDomains, runtime, computer });
     const script = argv[2] ?? "";
-    if (argv[0] === "himawari-browser") {
+    if (computer === "browser" && argv[0] !== "himawari-browser")
+      return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: "browser" } };
+    if (argv[0] === "himawari-browser" && computer === "browser") {
       const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
       const host = new URL(request.url).host;
       const permitted = allowedDomains.includes(`${host}:443`);
@@ -154,6 +156,8 @@ function fakeComputers(directory, { leak = false } = {}) {
       return reply({ stdout: "[    0.000000] Starting gVisor...\n4.4.0\n" });
     if (argv[0] === "cat")
       return reply({ stdout: files.get(ownerId) ?? "", exitCode: files.has(ownerId) ? 0 : 1 });
+    if (argv[0] === "sh" && script.includes(".himawari/browser"))
+      return reply({ exitCode: browserDataInMain ? 1 : 0 });
     if (argv[0] === "sh" && script.includes("test ! -e")) {
       const visible = leak ? [...files.values()].includes(argv[4]) : files.has(ownerId);
       return reply({ exitCode: visible ? 1 : 0 });
@@ -353,7 +357,6 @@ db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run
             role: "primary",
             provider: "magpie",
             model: "kimi",
-            allowedDataClassifications: ["public", "private"],
             secretRef: "magpie-token-value-should-not-print",
           },
         ],
@@ -374,7 +377,7 @@ db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain('OPS_OWNER_MODEL [{"model_ref":"kimi-chat"');
     expect(child.stdout).toContain('"model_ref":"kimi-chat","data_classification":"private"');
     expect(child.stdout).toContain(
-      'OPS_MODEL_DESCRIPTORS [{"ref":"kimi-chat","role":"primary","provider":"magpie","model":"kimi","allowedDataClassifications":["public","private"]}]',
+      'OPS_MODEL_DESCRIPTORS [{"ref":"kimi-chat","role":"primary","provider":"magpie","model":"kimi"}]',
     );
     expect(child.stdout).not.toContain("magpie-token-value-should-not-print");
     expect(child.stdout).toContain(
@@ -872,7 +875,15 @@ db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at)
       HIMAWARI_OPS_DATABASE: database,
     });
     expect(child.status, child.stderr).toBe(0);
-    expect(child.stdout).toMatch(/OPS_DB_SIZE file=\d+\.\dMB free=\d+\.\dMB page=\d+/);
+    expect(child.stdout).toMatch(
+      /OPS_DB_SIZE file=\d+\.\dMB free=\d+\.\dMB page=\d+ auto_vacuum=none disk_free=\d+\.\dMB/,
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_CONVERSION snapshots=1 snapshot_runs_without_record=absent recorded_runs=absent old_copies=2 old_fork_pins=absent",
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
+    );
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 7\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=2 5.0MB");
     expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=2 5.0MB`);
@@ -1606,60 +1617,6 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     }
   });
 
-  it("backs up the config, drops the data classification list every model still carries, then restarts", () => {
-    const directory = temporary();
-    const config = path.join(directory, "config.json");
-    const original = {
-      ownerId: "owner:one",
-      modelDescriptors: [
-        {
-          ref: "magpie-primary",
-          role: "primary",
-          allowedDataClassifications: ["public", "private"],
-        },
-        { ref: "search", role: "primary" },
-        {
-          ref: "local-embedding",
-          role: "embedding",
-          allowedDataClassifications: ["public", "private"],
-        },
-      ],
-    };
-    writeFileSync(config, JSON.stringify(original));
-    const { child } = run("drop-classifications", directory, {
-      HIMAWARI_OPS_NODE: process.execPath,
-      HIMAWARI_OPS_CONFIG: config,
-      HIMAWARI_OPS_LOCK: path.join(directory, "deploy.lock"),
-    });
-    expect(child.stderr).toBe("");
-    expect(child.status).toBe(0);
-    expect(child.stdout).toContain(
-      "OPS_CONFIG_CHANGED dropped data classifications for: magpie-primary local-embedding",
-    );
-    const written = JSON.parse(readFileSync(config, "utf8"));
-    expect(written.modelDescriptors).toEqual([
-      { ref: "magpie-primary", role: "primary" },
-      { ref: "search", role: "primary" },
-      { ref: "local-embedding", role: "embedding" },
-    ]);
-    expect(written.ownerId).toBe("owner:one");
-    const backup = child.stdout.match(/OPS_CONFIG_BACKUP (\S+)/)?.[1];
-    expect(JSON.parse(readFileSync(backup, "utf8"))).toEqual(original);
-    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
-      "systemctl restart himawari-prod.service",
-    );
-    expect(child.stdout).toContain("OPS_RESTARTED");
-
-    const again = run("drop-classifications", directory, {
-      HIMAWARI_OPS_NODE: process.execPath,
-      HIMAWARI_OPS_CONFIG: config,
-    }).child;
-    expect(again.status).toBe(0);
-    expect(again.stdout).toContain("OPS_CONFIG_UNCHANGED");
-    expect(again.stdout).not.toContain("OPS_CONFIG_BACKUP");
-    expect(again.stdout).not.toContain("OPS_RESTARTED");
-  });
-
   it("installs the heartbeat from main with the ping address read from standard input and never prints it", () => {
     const directory = temporary();
     const root = path.join(directory, "root");
@@ -1710,6 +1667,16 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     ).toContain("OnCalendar=*-*-* 05:30:00 Asia/Tokyo");
     expect(existsSync(path.join(root, "etc/systemd/system/himawari-testflight-push.path"))).toBe(
       true,
+    );
+  });
+
+  it("starts the daily TestFlight trigger service on request and prints its result", () => {
+    const directory = temporary();
+    const { child } = run("testflight-daily-trigger", directory);
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(/^OPS_TESTFLIGHT_DAILY_TRIGGER result=/m);
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      "systemctl start himawari-testflight-daily-trigger.service",
     );
   });
 
@@ -2044,17 +2011,34 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         runPolicy: {
           coding: { grant: "/var/lib/himawari/workspace" },
           userComputers: { socketPath: "/run/himawari-computers/computers.sock" },
-          browser: { maxOutputBytes: 8388608, maxTextChars: 20000, responseReserveMs: 5000 },
+          browser: {
+            maxOutputBytes: 8388608,
+            maxTextChars: 20000,
+            responseReserveMs: 5000,
+            stepImageQuality: 50,
+          },
         },
       }),
     );
     const computersConfig = path.join(directory, "computers.json");
+    const stateDirectory = path.join(directory, "computers-state");
+    const mainHome = path.join(stateDirectory, "computers", "abc123", "home");
+    const browserHome = path.join(stateDirectory, "computers", "abc123-browser", "home");
+    mkdirSync(mainHome, { recursive: true });
+    mkdirSync(path.join(browserHome, ".himawari", "browser", "profile", "Default"), {
+      recursive: true,
+    });
+    writeFileSync(
+      path.join(browserHome, ".himawari", "browser", "profile", "Default", "Cookies"),
+      "cookie-secret",
+    );
     writeFileSync(
       computersConfig,
       JSON.stringify({
         schemaVersion: "user-computers.v1",
         runtime: "runsc",
         image: { reference: null, digest: `sha256:${"a".repeat(64)}` },
+        stateDirectory,
         disk: { kind: "loop", bytes: 10737418240 },
         idle: { stopAfterMs: 900000 },
       }),
@@ -2079,6 +2063,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).toContain('"maxTextChars":20000');
     expect(child.stdout).toContain(`"digest":"sha256:${"a".repeat(64)}"`);
+    expect(child.stdout).toContain(
+      'OPS_COMPUTERS_BROWSER_DATA abc123 {"mounted":false,"browserData":false,"profile":false}',
+    );
+    expect(child.stdout).toContain(
+      'OPS_COMPUTERS_BROWSER_DATA abc123-browser {"mounted":false,"browserData":true,"profile":true}',
+    );
+    expect(child.stdout).not.toContain("cookie-secret");
     expect(child.stdout).not.toContain("deployment-secret");
     expect(child.stdout).not.toContain("OPS_SEALED_BEGIN");
     expect(child.stdout).toContain("OPS_DONE");
@@ -2522,6 +2513,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         "proxy_allows_listed_site",
         "browser_opens_allowed_site",
         "browser_refuses_other_site",
+        "commands_cannot_see_browser_data",
+        "browser_computer_runs_only_the_browser",
       ])
         expect(child.stdout).toContain(`OPS_PROBE ${name} PASS`);
       expect(child.stdout).toContain("OPS_PROBE_RESULT failed=0");
@@ -2533,6 +2526,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         new Set(["ops-probe-a", "ops-probe-b"]),
       );
       expect(
+        seen.filter((call) => call.argv[0] === "himawari-browser").map((call) => call.computer),
+      ).toEqual(["browser", "browser"]);
+      expect(
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
           .filter((call) => !call.argv.join(" ").includes("http=%{http_code}"))
@@ -2542,6 +2538,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       server.close();
     }
   });
+
+  it("fails the probe when the browser's sign-ins show up in the computer that runs commands", async () => {
+    const directory = temporary();
+    const { socketPath, server } = await fakeComputers(directory, { browserDataInMain: true });
+    try {
+      const child = await runAsync("computers-probe", directory, {
+        HIMAWARI_OPS_COMPUTERS_SOCKET: socketPath,
+      });
+      expect(child.status).toBe(1);
+      expect(child.stdout).toContain("OPS_PROBE commands_cannot_see_browser_data FAIL");
+      expect(child.stdout).toContain("OPS_PROBE_RESULT failed=1");
+    } finally {
+      server.close();
+    }
+  }, 30000);
 
   it("fails the probe when one user's file shows up for the other", async () => {
     const directory = temporary();

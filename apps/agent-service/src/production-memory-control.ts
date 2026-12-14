@@ -709,10 +709,16 @@ export class ProductionMemoryControl {
           rule.action === "unsure" ? null : ruleSummary(rule.beforeParameters, rule.ruleId),
         undone: rule.undoneRevision !== null,
       }));
-      if ((rows.length === 0 && rules.length === 0) || batch.finishedAt === null) continue;
+      const kind = batch.kind;
+      if (
+        (rows.length === 0 && rules.length === 0) ||
+        batch.finishedAt === null ||
+        kind === "episode"
+      )
+        continue;
       views.push({
         batchId: batch.id,
-        kind: batch.kind,
+        kind,
         finishedAt: batch.finishedAt,
         undone: batch.undoneAt !== null,
         items: rows,

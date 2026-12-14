@@ -12,6 +12,8 @@ final class InputBarModel {
         case tooMany
         case tooLong
         case attachmentsUnsupported
+        case fileTooLarge(bytes: Int, limit: Int)
+        case unreadable
         case uploadFailed
         case sendFailed
     }
@@ -49,7 +51,7 @@ final class InputBarModel {
         loading = 0
         var shown = snapshot
         shown.document = nil
-        pieces = ContextGathering.pieces(from: shown, seesFrontmost: seesFrontmost, labels: Self.labels, readFile: ContextReader.read)
+        pieces = ContextGathering.pieces(from: shown, seesFrontmost: seesFrontmost, labels: Self.labels, fileSize: ContextGathering.fileSize)
         if seesFrontmost, let document = snapshot.document, document.isFileURL {
             read([document], source: .document) { [weak self] read in
                 guard let self else { return }
@@ -74,7 +76,7 @@ final class InputBarModel {
         loading += 1
         Task {
             let read = await Task.detached(priority: .userInitiated) {
-                files.map { ContextGathering.filePiece($0, source: source, reading: ContextReader.read($0)) }
+                files.map { ContextGathering.filePiece($0, source: source, bytes: ContextGathering.fileSize($0)) }
             }.value
             guard started == session else { return }
             loading -= 1
@@ -112,6 +114,13 @@ final class InputBarModel {
                 problem = .tooMany
                 return
             }
+            for piece in pieces {
+                let bytes: Int? = piece.fileURL == nil ? Data(piece.content.utf8).count : piece.bytes
+                if let found = ChatAttachmentPlanner.fileProblem(bytes: bytes, limits: limits) {
+                    problem = Self.problem(found)
+                    return
+                }
+            }
         }
         if let limits, !MessageAttachments.fits(text: text, attachments: [], limits: limits) {
             problem = .tooLong
@@ -144,18 +153,9 @@ final class InputBarModel {
     }
 
     private func deliver(text: String, carried: [ContextPiece], requestId: String, limits: AttachmentLimits?, session started: Int) async -> Delivery {
-        var attachments: [MessageAttachment] = []
-        if let limits, !carried.isEmpty {
-            do {
-                attachments = try await api.attach(carried, requestId: requestId, limits: limits)
-            } catch {
-                return .failed(.uploadFailed)
-            }
-            guard MessageAttachments.fits(text: text, attachments: attachments, limits: limits) else { return .failed(.tooMany) }
-        }
         guard started == session, let chat = chat() else { return .failed(.sendFailed) }
+        let thread: String
         do {
-            let thread: String
             if let threadId {
                 thread = threadId
             } else {
@@ -164,10 +164,35 @@ final class InputBarModel {
                 threadId = thread
                 chat.watch(thread)
             }
-            await chat.send(MessageAttachments.compose(text: text, attachments: attachments), in: thread)
-            return .sent
         } catch {
             return .failed(.sendFailed)
+        }
+        var attachments: [MessageAttachment] = []
+        if let limits, !carried.isEmpty {
+            do {
+                attachments = try await api.attach(carried, requestId: requestId, threadId: thread, limits: limits)
+            } catch let found as ChatAttachmentProblem {
+                return .failed(Self.problem(found))
+            } catch ChatFileError.sourceChanged {
+                return .failed(.unreadable)
+            } catch {
+                return .failed(.uploadFailed)
+            }
+            guard MessageAttachments.fits(text: text, attachments: attachments, limits: limits) else { return .failed(.tooMany) }
+        }
+        guard started == session else { return .failed(.sendFailed) }
+        await chat.send(MessageAttachments.compose(text: text, attachments: attachments), in: thread)
+        return .sent
+    }
+
+    static func problem(_ found: ChatAttachmentProblem) -> Problem {
+        switch found {
+        case let .fileTooLarge(bytes, limit): .fileTooLarge(bytes: bytes, limit: limit)
+        case .fileUnreadable: .unreadable
+        case .serverOutdated, .imagesUnsupported: .attachmentsUnsupported
+        case .tooMany: .tooMany
+        case .tooLarge: .tooLong
+        case .uploadFailed, .refused: .uploadFailed
         }
     }
 

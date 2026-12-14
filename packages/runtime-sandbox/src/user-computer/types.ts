@@ -1,3 +1,4 @@
+import type { Duplex } from "node:stream";
 import { PI_COMPUTER_WORKSPACE } from "@himawari-agent/execution-contracts";
 
 export interface UserComputerExecInput {
@@ -10,8 +11,13 @@ export interface UserComputerExecInput {
   readonly deadlineAt: string;
   readonly maxOutputBytes: number;
   readonly runtime?: string;
+  readonly computer?: UserComputerKind;
   readonly signal?: AbortSignal;
 }
+
+export const USER_COMPUTER_KINDS = ["main", "browser"] as const;
+
+export type UserComputerKind = (typeof USER_COMPUTER_KINDS)[number];
 
 export interface UserComputerExecResult {
   readonly exitCode: number;
@@ -31,6 +37,21 @@ export interface UserComputerStatus {
 
 export interface UserComputers {
   exec(input: UserComputerExecInput): Promise<UserComputerExecResult>;
+}
+
+export interface UserComputerLiveInput {
+  readonly ownerId: string;
+  readonly profile: "owner" | "public";
+  readonly session?: string;
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+  readonly quality: number;
+}
+
+export type UserComputerLiveStream = Duplex;
+
+export interface UserComputerLiveViews {
+  live(input: UserComputerLiveInput, stream: UserComputerLiveStream): Promise<void>;
 }
 
 export interface UserComputerSeedInput {
@@ -75,3 +96,6 @@ export class UserComputerError extends Error {
 export const COMPUTER_HOME = "/home/himawari";
 export const COMPUTER_WORKSPACE = PI_COMPUTER_WORKSPACE;
 export const COMPUTER_RUNTIME = "/opt/himawari";
+export const BROWSER_PROGRAM = "himawari-browser";
+export const BROWSER_DATA_DIRECTORY = ".himawari/browser";
+export const BROWSER_PROFILE_DIRECTORY = "profile";

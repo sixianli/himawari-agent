@@ -1705,7 +1705,12 @@ describe("每人一台电脑的配置", () => {
   });
 
   it("读出浏览器的限额，没有电脑时拒绝", () => {
-    const browser = { maxOutputBytes: 8_388_608, maxTextChars: 20_000, responseReserveMs: 5_000 };
+    const browser = {
+      maxOutputBytes: 8_388_608,
+      maxTextChars: 20_000,
+      responseReserveMs: 5_000,
+      stepImageQuality: 50,
+    };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
     expect(parseProductConfiguration(raw, AT).runPolicy?.browser).toEqual(browser);
@@ -1718,9 +1723,26 @@ describe("每人一台电脑的配置", () => {
   });
 
   it.each([
-    ["多出字段", { maxOutputBytes: 8192, maxTextChars: 1000, responseReserveMs: 0, extra: 1 }],
+    [
+      "多出字段",
+      {
+        maxOutputBytes: 8192,
+        maxTextChars: 1000,
+        responseReserveMs: 0,
+        stepImageQuality: 50,
+        extra: 1,
+      },
+    ],
     ["缺字段", { maxOutputBytes: 8192, maxTextChars: 1000 }],
-    ["输出上限太小", { maxOutputBytes: 1, maxTextChars: 1000, responseReserveMs: 0 }],
+    ["缺截图质量", { maxOutputBytes: 8192, maxTextChars: 1000, responseReserveMs: 0 }],
+    [
+      "截图质量超过 100",
+      { maxOutputBytes: 8192, maxTextChars: 1000, responseReserveMs: 0, stepImageQuality: 101 },
+    ],
+    [
+      "输出上限太小",
+      { maxOutputBytes: 1, maxTextChars: 1000, responseReserveMs: 0, stepImageQuality: 50 },
+    ],
   ])("浏览器配置拒绝：%s", (_name, browser) => {
     const raw = withComputers({ socketPath: "/run/computers.sock" });
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
@@ -2212,12 +2234,11 @@ it("[A4] accepts a duplicate-judgement route that names a model-auth secret, fil
   ).toBeUndefined();
 });
 
-it("[P4-5][I-129] accepts a real memory eval on any generation model with a weekly cap of at most 0.5 USD, and ignores an old allowedDataClassifications list", () => {
+it("[P4-5][I-129] accepts a real memory eval on any generation model with a weekly cap of at most 0.5 USD", () => {
   const raw = config("/tmp/himawari-real-eval-config");
   const descriptors = raw["modelDescriptors"] as Record<string, unknown>[];
   const primary = descriptors.find(({ ref }) => ref === "model-primary");
   if (!primary) throw new Error("fixture model missing");
-  primary["allowedDataClassifications"] = ["public", "private", "sensitive"];
   const policy = {
     version: "1",
     memoryLimit: 10,
@@ -2274,10 +2295,21 @@ it("[P4-5][I-129] accepts a real memory eval on any generation model with a week
       details: expect.objectContaining({ field: "configuration.runPolicy.realEval.modelRef" }),
     }),
   );
+});
+
+it("[ADR-0331] refuses a model that still lists data classifications", () => {
+  const raw = config("/tmp/himawari-old-classifications");
+  const descriptors = raw["modelDescriptors"] as Record<string, unknown>[];
+  const primary = descriptors.find(({ ref }) => ref === "model-primary");
+  if (!primary) throw new Error("fixture model missing");
+  expect(() => parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z")).not.toThrow();
   primary["allowedDataClassifications"] = ["public", "private"];
-  raw["runPolicy"] = { ...policy, realEval };
-  expect(parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z").runPolicy?.realEval).toEqual(
-    realEval,
+  expect(() => parseProductConfiguration(raw, "2026-11-11T00:00:00.000Z")).toThrow(
+    expect.objectContaining({
+      details: expect.objectContaining({
+        field: expect.stringContaining("allowedDataClassifications"),
+      }),
+    }),
   );
 });
 

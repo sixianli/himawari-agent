@@ -1,9 +1,5 @@
 import { redactObservation } from "@himawari-agent/sensitive-capture";
-import {
-  TOOL_CALL_OUTCOMES,
-  type ToolResultOutcome,
-  toolResultOutcome,
-} from "../ports/run-observations.js";
+import { TOOL_CALL_OUTCOMES, type ToolResultOutcome } from "../ports/run-observations.js";
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -16,7 +12,6 @@ export interface RunLogTool {
   readonly toolName: string;
   readonly arguments: unknown;
   readonly outcome: ToolResultOutcome | null;
-  readonly result: unknown;
 }
 
 function isOutcome(value: unknown): value is ToolResultOutcome {
@@ -51,18 +46,7 @@ export async function runLogTool(
       toolName: envelope["toolName"],
       arguments: args,
       outcome: ended && isOutcome(envelope["outcome"]) ? envelope["outcome"] : null,
-      result: undefined,
     };
   }
-  if (typeof envelope["payloadRef"] !== "string") return undefined;
-  const stored = record(await read(envelope["payloadRef"]));
-  if (typeof stored["toolCallId"] !== "string" || typeof stored["toolName"] !== "string")
-    return undefined;
-  return {
-    toolCallId: stored["toolCallId"],
-    toolName: stored["toolName"],
-    arguments: stored["arguments"],
-    outcome: ended ? toolResultOutcome(stored) : null,
-    result: stored["result"],
-  };
+  return undefined;
 }

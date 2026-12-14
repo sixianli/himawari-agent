@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0167-sensitive-capture-package.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0183-mask-only-when-data-leaves-and-keep-the-original-inside.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0188-recognize-passwords-without-a-separator.md"
 superseded_by: ""
 date: "2026-11-26"
-covers: "packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/restoration.ts, packages/sensitive-capture/src/web-content.ts"
+covers: "packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/restoration.ts"
 verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 ---
 

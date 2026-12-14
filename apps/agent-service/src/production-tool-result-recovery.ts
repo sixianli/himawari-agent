@@ -12,7 +12,12 @@ import type {
   RuntimeRequest,
   SandboxExecutionRecord,
 } from "@himawari-agent/application";
-import { pausedDeadline, runLogTool } from "@himawari-agent/application";
+import {
+  pausedDeadline,
+  runArtifactKey,
+  runLogTool,
+  storedRunArtifactKey,
+} from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import { isSandboxReservationNeverStarted } from "@himawari-agent/application/sandbox-execution-projection";
 import {
@@ -52,7 +57,10 @@ export function createProductionToolResultRecovery(options: {
   const { ownerId, agentId, repository, artifacts, checkpoints, protector, clock } = options;
   const payloads = repository.payloadStore(ownerId, agentId);
   const markUnrecoverable = async (runId: RunId, record: SandboxExecutionRecord) => {
-    const operationKey = sandboxUnrecoverableResultOperationKey(record.plan.identity.invocationId);
+    const operationKey = storedRunArtifactKey(
+      "trace",
+      sandboxUnrecoverableResultOperationKey(record.plan.identity.invocationId),
+    );
     if (await artifacts.lookup({ runId, purpose: "trace", operationKey })) return;
     const payload = await protector.protect({
       ownerId,
@@ -98,7 +106,7 @@ export function createProductionToolResultRecovery(options: {
     const inputArtifact = await artifacts.lookup({
       runId: candidate.runId,
       purpose: "context",
-      operationKey: "run-execution-input:v1",
+      operationKey: runArtifactKey("run-execution-input", "v1"),
     });
     if (!inputArtifact) return undefined;
     const frozen = await read(inputArtifact.payloadRef);
@@ -191,7 +199,10 @@ export function createProductionToolResultRecovery(options: {
       const intentArtifact = await artifacts.lookup({
         runId: candidate.runId,
         purpose: "trace",
-        operationKey: `runtime-tool-intent:${plan.identity.invocationId.slice("runtime-tool:".length)}`,
+        operationKey: runArtifactKey(
+          "runtime-tool-intent",
+          `${plan.identity.invocationId.slice("runtime-tool:".length)}`,
+        ),
       });
       if (!intentArtifact) continue;
       const intent = await read(intentArtifact.payloadRef);
@@ -223,7 +234,7 @@ export function createProductionToolResultRecovery(options: {
       const continuationArtifact = await artifacts.lookup({
         runId: candidate.runId,
         purpose: "trace",
-        operationKey: `runtime-continuation:${continuationRef}`,
+        operationKey: runArtifactKey("runtime-continuation", continuationRef),
       });
       if (continuationArtifact?.payloadRef !== continuationRef) continue;
       const continuation = await read(continuationRef);

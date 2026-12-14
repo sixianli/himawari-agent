@@ -10,7 +10,7 @@ import {
   calibrateReasoningJudge,
   type JudgeRule,
   type ReasoningJudge,
-} from "../../test/integration/jarvis-test/judge.ts";
+} from "../../test/integration/answer-eval/judge.ts";
 import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
 import { loadJudgeCalibration } from "../../test/integration/tool-use/questions.ts";
 import { openProductPathBench, PRODUCT_PATH_UPSTREAM, spentUsd } from "./product-path-trial.ts";

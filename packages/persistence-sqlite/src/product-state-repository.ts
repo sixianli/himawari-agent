@@ -34,6 +34,7 @@ import type {
   GovernanceMutationReceiptStorePort,
   InboxStorePort,
   LedgerObservationPort,
+  LegacyRunStoragePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
@@ -72,6 +73,7 @@ import type {
   RunDispatchPort,
   RunExecutionSourcePort,
   RunLifecyclePort,
+  RunLogRetentionPort,
   RunPayloadArtifactAuthority,
   RunPayloadArtifactPort,
   RunReconciliationPort,
@@ -784,6 +786,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.modelRequestTexts();
   }
 
+  runLogRetention(): RunLogRetentionPort {
+    return this.durable.runLogRetention();
+  }
+
+  legacyRunStorage(): LegacyRunStoragePort {
+    return this.durable.legacyRunStorage();
+  }
+
   runObservations(): RunObservationStorePort {
     return this.durable.runObservations();
   }
@@ -867,6 +877,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   checkpoint(mode: "passive" | "truncate" = "passive"): Promise<SqliteCheckpointResult> {
     return this.writeRequest("checkpoint", { mode });
+  }
+
+  reclaimFreePages(pages: number): Promise<{ reclaimed: number; remaining: number }> {
+    return this.writeRequest("reclaimFreePages", { pages });
   }
 
   private checkpointInBackground(): void {

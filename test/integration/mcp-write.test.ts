@@ -55,6 +55,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   EXTERNAL_PROPOSAL_MEMORY_PREFIX,
   EXTERNAL_PROPOSAL_TEXT_MAXIMUM,
+  externalDirectBatchId,
   externalProposalBatchId,
   normalizeProposalText,
   ProductionMcpMemoryWriter,
@@ -2161,6 +2162,45 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     expect(payloadsBefore()).toBe(before);
   });
 
+  it("[ADR 0331] a waiting proposal stored as sensitive before reads as private and saves directly, and the store takes only private", async () => {
+    const f = await setup();
+    const muse = await f.connect({ elicitation: false, name: "muse" });
+    await f.propose(muse, { text: PARK });
+    const [park] = await f.pending();
+    const database = openQualifiedDatabase(f.databasePath);
+    try {
+      database
+        .prepare("UPDATE external_memory_proposals SET classification = 'sensitive' WHERE id = ?")
+        .run(park?.id ?? "");
+    } finally {
+      database.close();
+    }
+    const [old] = await f.pending();
+    expect(old?.dataClassification).toBe("private");
+    await expect(
+      f.repository.externalMemoryProposals().submit({
+        ...scope,
+        id: "proposal-sensitive",
+        subjectRef: old?.subjectRef ?? "",
+        client: "muse",
+        sourceKey: null,
+        textSha256: "f".repeat(64),
+        normalization: old?.normalization ?? "",
+        contentRef: old?.contentRef ?? null,
+        category: "preference",
+        dataClassification: "sensitive" as never,
+        receivedAt: NOW,
+      }),
+    ).rejects.toThrow();
+    expect(
+      await f.writer.keepDirect(old?.id ?? "", {
+        batchId: externalDirectBatchId("old-sensitive"),
+        started: Date.parse(NOW),
+      }),
+    ).toBe("saved");
+    expect(await f.pending()).toEqual([]);
+  });
+
   it("[P5-3] a key that keeps changing its text cannot get past the limit on kept text", async () => {
     const f = await setup();
     const muse = await f.connect({ elicitation: false, name: "muse" });
@@ -2557,6 +2597,32 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       }
       const search = { query: "医院复查", project: "Health" };
       expect((await callFind(client, search)).notes).toHaveLength(1);
+    });
+
+    it("[ADR 0331] still hands over an approved project note stored as sensitive before, now that the read ceiling is private", async () => {
+      const f = await setup();
+      const client = await f.connect();
+      await callSync(client, {
+        entries: [
+          {
+            id: "health.md",
+            text: "主人每周三去医院复查",
+            kind: "project_note",
+            project: "Health",
+            category: "health",
+          },
+        ],
+      });
+      const database = openQualifiedDatabase(f.databasePath);
+      try {
+        database.exec(
+          "UPDATE mcp_project_approvals SET status = 'approved'; UPDATE mcp_sync_entries SET state = 'active', classification = 'sensitive'",
+        );
+      } finally {
+        database.close();
+      }
+      const found = await callFind(client, { query: "医院复查", project: "Health" });
+      expect(found.notes?.map(({ text }) => text)).toEqual(["主人每周三去医院复查"]);
     });
   });
 });

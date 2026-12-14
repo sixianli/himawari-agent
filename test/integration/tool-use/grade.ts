@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { ProactiveMailOutgoing } from "@himawari-agent/application";
 import type { ListedReminder } from "../../../apps/agent-service/src/production-reminder-writer.js";
-import type { Transcript } from "../jarvis-test/graders.ts";
-import type { JudgeRule, ReasoningJudge, ReasoningVerdict } from "../jarvis-test/judge.ts";
+import type { Transcript } from "../answer-eval/graders.ts";
+import type { JudgeRule, ReasoningJudge, ReasoningVerdict } from "../answer-eval/judge.ts";
 import type { ToolUseQuestion } from "./questions.ts";
 
 export interface ToolUseOutcome {

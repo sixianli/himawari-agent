@@ -45,26 +45,6 @@ export const allowedInternalDependencies = new Map([
     ]),
   ],
   [
-    "@himawari-agent/integration-github",
-    new Set([
-      "@himawari-agent/application",
-      "@himawari-agent/domain",
-      "@himawari-agent/gateway-contracts",
-      "@himawari-agent/execution-contracts",
-    ]),
-  ],
-  [
-    "@himawari-agent/integration-web",
-    new Set([
-      "@himawari-agent/sensitive-capture",
-      "@himawari-agent/application",
-      "@himawari-agent/domain",
-      "@himawari-agent/gateway-contracts",
-      "@himawari-agent/execution-contracts",
-      "@himawari-agent/testing",
-    ]),
-  ],
-  [
     "@himawari-agent/platform-node",
     new Set([
       "@himawari-agent/sensitive-capture",
@@ -98,8 +78,6 @@ export const allowedInternalDependencies = new Map([
       "@himawari-agent/platform-node",
       "@himawari-agent/persistence-sqlite",
       "@himawari-agent/memory-engine",
-      "@himawari-agent/integration-github",
-      "@himawari-agent/integration-web",
       "@himawari-agent/testing",
     ]),
   ],
@@ -110,7 +88,6 @@ export const allowedInternalDependencies = new Map([
       "@himawari-agent/application",
       "@himawari-agent/execution-contracts",
       "@himawari-agent/platform-node",
-      "@himawari-agent/integration-web",
       "@himawari-agent/testing",
     ]),
   ],
@@ -128,8 +105,6 @@ export const nodeImportAllowedPackages = new Set([
   "@himawari-agent/runtime-sandbox",
   "@himawari-agent/runtime-pi",
   "@himawari-agent/persistence-sqlite",
-  "@himawari-agent/integration-github",
-  "@himawari-agent/integration-web",
   "@himawari-agent/platform-node",
   "@himawari-agent/testing",
   "@himawari-agent/agent-service",

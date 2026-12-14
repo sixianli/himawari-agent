@@ -73,3 +73,5 @@
 "menu.checkForUpdates" = "Check for Updates…";
 "settings.autoUpdate" = "Automatically Check for Updates";
 "settings.autoUpdate.detail" = "Himawari tells you when a new version is ready to install.";
+"input.fileTooLarge" = "This file is %@, over the %@ limit for one file, so it can't be sent";
+"input.unreadable" = "Couldn't read this file. It may have been moved or deleted";
