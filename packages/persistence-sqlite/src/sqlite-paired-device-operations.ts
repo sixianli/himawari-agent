@@ -91,6 +91,12 @@ export class SqlitePairedDeviceOperations {
         return this.recordNonce(payload as Input<"recordNonce">);
       case "pairedDevices.touchDevice":
         return this.touchDevice(payload as Input<"touchDevice">);
+      case "pairedDevices.readSetupCodeLock":
+        return this.readSetupCodeLock(payload as PairedDeviceScope);
+      case "pairedDevices.recordWrongSetupCode":
+        return this.recordWrongSetupCode(payload as Input<"recordWrongSetupCode">);
+      case "pairedDevices.clearWrongSetupCodes":
+        return this.clearWrongSetupCodes(payload as PairedDeviceScope);
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown paired device operation ${operation}`);
     }
@@ -380,6 +386,48 @@ export class SqlitePairedDeviceOperations {
         .get(input.deviceId, input.nonce);
       return seen ? "replayed" : "full";
     })();
+  }
+
+  private readSetupCodeLock(input: PairedDeviceScope): string | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT locked_until AS lockedUntil FROM sign_in_setup_code_attempts
+          WHERE owner_id = ? AND agent_id = ?`,
+      )
+      .get(input.ownerId, input.agentId) as { lockedUntil: string | null } | undefined;
+    return row?.lockedUntil ?? undefined;
+  }
+
+  private recordWrongSetupCode(input: Input<"recordWrongSetupCode">): {
+    readonly lockedUntil?: string;
+  } {
+    const lockedUntil = this.time(input.lockedUntil);
+    if (!Number.isSafeInteger(input.wrongAttemptLimit) || input.wrongAttemptLimit < 1)
+      this.fail("PORT_INVALID_OPERATION", "Setup code attempt limit is invalid");
+    return this.database.transaction(() => {
+      const row = this.database
+        .prepare(
+          `INSERT INTO sign_in_setup_code_attempts (owner_id, agent_id, wrong_attempts, locked_until)
+           VALUES (?, ?, 1, NULL)
+           ON CONFLICT (owner_id, agent_id) DO UPDATE SET wrong_attempts = wrong_attempts + 1
+           RETURNING wrong_attempts AS wrongAttempts`,
+        )
+        .get(input.ownerId, input.agentId) as { wrongAttempts: number };
+      if (row.wrongAttempts < input.wrongAttemptLimit) return Object.freeze({});
+      this.database
+        .prepare(
+          `UPDATE sign_in_setup_code_attempts SET wrong_attempts = 0, locked_until = ?
+            WHERE owner_id = ? AND agent_id = ?`,
+        )
+        .run(lockedUntil, input.ownerId, input.agentId);
+      return Object.freeze({ lockedUntil });
+    })();
+  }
+
+  private clearWrongSetupCodes(input: PairedDeviceScope): void {
+    this.database
+      .prepare("DELETE FROM sign_in_setup_code_attempts WHERE owner_id = ? AND agent_id = ?")
+      .run(input.ownerId, input.agentId);
   }
 
   private touchDevice(input: Input<"touchDevice">): void {
