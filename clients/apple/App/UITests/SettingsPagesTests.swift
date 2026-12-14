@@ -302,7 +302,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line(app, "在跑，没有积压").exists, "a normal upkeep page does not say it runs with no backlog")
         XCTAssertTrue(line(app, "0 条").exists, "the linked changes line does not say none wait")
         XCTAssertFalse(app.staticTexts["等着重试"].exists, "a normal upkeep page lists retries")
-        XCTAssertFalse(line(app, "有积压").exists, "a normal upkeep page calls it a backlog")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "有积压")).firstMatch.exists, "a normal upkeep page calls it a backlog")
         let tidyUps = app.buttons["memory-background-tidy-ups"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(tidyUps, in: app), "the upkeep page has no way to the tidy-ups")
         tidyUps.tap()

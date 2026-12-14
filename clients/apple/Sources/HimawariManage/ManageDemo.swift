@@ -527,8 +527,10 @@ enum ManageDemo {
         return #"{"payload":{"screen":"runs","target":"\#(target)","title":"所有轮次","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"picker","options":[\#(options.joined(separator: ","))]},{"kind":"card","rows":[\#(cards.joined(separator: ","))]}]}}"#
     }
 
+    private static let serverStatusReference = Date()
+
     private static func minutesFromNow(_ minutes: Double) -> String {
-        ISO8601DateFormatter().string(from: Date().addingTimeInterval(minutes * 60))
+        ISO8601DateFormatter().string(from: serverStatusReference.addingTimeInterval(minutes * 60))
     }
 
     static func serverStatus(_ scene: ManageDemoMemoryBackground) -> String {
