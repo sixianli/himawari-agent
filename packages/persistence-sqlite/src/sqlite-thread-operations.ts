@@ -38,12 +38,13 @@ import type {
   ProductAuthorityFence,
   ProductThread,
   ProductThreadMessage,
+  RecordedClassification,
   RunId,
   ThreadForkLineage,
   ThreadId,
   TurnId,
 } from "@himawari-agent/domain";
-import { sameClassification } from "@himawari-agent/domain";
+import { sameClassification, storedClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -2080,13 +2081,16 @@ export class SqliteThreadOperations {
             runId: RunId;
             segmentId: string;
             length: number;
-            dataClassification: "public" | "private" | "sensitive" | "restricted";
+            dataClassification: RecordedClassification;
             status: ProductContextRunState["status"];
           }
         | undefined;
       if (head) {
-        const { status, ...reference } = head;
-        return { reference, runState: { runId: head.runId, status } };
+        const { status, dataClassification, ...rest } = head;
+        return {
+          reference: { ...rest, dataClassification: storedClassification(dataClassification) },
+          runState: { runId: head.runId, status },
+        };
       }
     }
     if (thread.lineage?.sourceContentAvailable) {

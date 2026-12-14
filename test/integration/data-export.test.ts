@@ -331,6 +331,40 @@ describe("data export: round trip", () => {
     );
   });
 
+  it("[ADR 0331] imports a memory text an older export labelled sensitive as a private Payload", async () => {
+    const source = await seeded();
+    const { files } = await exportOf(source, { evidence: true });
+    const older = rehash(files, (path, bytes) =>
+      path === "data/memories.jsonl"
+        ? encoder.encode(
+            decoder
+              .decode(bytes)
+              .split("\n")
+              .map((line) =>
+                line.includes('"m-plain"')
+                  ? line.replaceAll('"classification":"private"', '"classification":"sensitive"')
+                  : line,
+              )
+              .join("\n"),
+          )
+        : bytes,
+    );
+    expect(decoder.decode(older.get("data/memories.jsonl"))).toContain(
+      '"classification":"sensitive"',
+    );
+    const target = await side("target-older-label");
+    await importInto(target, older, { passphrase: PASSPHRASE });
+    expect(
+      target.database
+        .prepare(
+          `SELECT DISTINCT p.classification FROM memory_records m
+          JOIN payloads p ON p.ref = m.content_ref WHERE m.id = 'm-plain'`,
+        )
+        .pluck()
+        .all(),
+    ).toEqual(["private"]);
+  });
+
   it("[P1-6] importing without the passphrase skips withheld memories and reports the count", async () => {
     const source = await seeded();
     const { files, manifest } = await exportOf(source, { evidence: true });

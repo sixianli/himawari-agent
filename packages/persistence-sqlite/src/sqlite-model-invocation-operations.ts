@@ -17,6 +17,7 @@ import type {
   ProductAuthorityFence,
   RunExecutionLeaseClaim,
 } from "@himawari-agent/application";
+import type { StoredClassification } from "@himawari-agent/domain";
 import {
   createAgentId,
   createAuthorityLeaseId,
@@ -24,7 +25,9 @@ import {
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
+  isDataClassification,
   sameClassification,
+  storedClassification,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type {
@@ -33,7 +36,6 @@ import type {
 } from "./sqlite-model-budget-operations.ts";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
 
-const CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
 const SOURCES = ["model-port", "agent-stream", "embedding"] as const;
 const BUDGET_ACCOUNTS = ["run", "thread-title"] as const;
 const STATUSES = ["reserved", "started", "unknown", "settled", "released"] as const;
@@ -62,7 +64,7 @@ interface IdentityRow {
   readonly provider: string;
   readonly model: string;
   readonly modelVersion: string | null;
-  readonly dataClassification: (typeof CLASSIFICATIONS)[number];
+  readonly dataClassification: StoredClassification;
   readonly source: (typeof SOURCES)[number];
   readonly ordinal: number;
   readonly pricingInput: number;
@@ -162,12 +164,11 @@ function isAfter(value: string, boundary: string): boolean {
   );
 }
 
-function classification(value: unknown, name: string): (typeof CLASSIFICATIONS)[number] {
+function classification(value: unknown, name: string): StoredClassification {
   const result = text(value, name, 16);
-  if (!CLASSIFICATIONS.includes(result as (typeof CLASSIFICATIONS)[number])) {
+  if (!isDataClassification(result))
     throw new TypeError(`${name} is not a supported data classification`);
-  }
-  return result as (typeof CLASSIFICATIONS)[number];
+  return storedClassification(result);
 }
 
 function source(value: unknown, name: string): ModelInvocationSource {
