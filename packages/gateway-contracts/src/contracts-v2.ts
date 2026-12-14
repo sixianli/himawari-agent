@@ -2755,7 +2755,7 @@ const memoryOverviewSnapshotSchema = object({
           proposalId: machineString,
           text: boundedString(2000),
           category: enumeration(MEMORY_EXTERNAL_CATEGORY_NAMES),
-          dataClassification: enumeration(["private", "sensitive"]),
+          dataClassification: enumeration(["private"]),
           client: boundedString(64),
           receivedAt: timestamp,
         }),
