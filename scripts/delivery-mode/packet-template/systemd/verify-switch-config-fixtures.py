@@ -26,13 +26,14 @@ original = {
     'deploymentId': 'deployment:one',
     'stateRoot': '/fixture/state',
     'http': {'host': '127.0.0.1', 'port': 8787, 'staticRoot': old_static_root},
+    'identity': {'issuer': 'https://team.cloudflareaccess.com', 'audience': 'audience', 'jwksUrl': 'https://team.cloudflareaccess.com/cdn-cgi/access/certs', 'jwksCacheMilliseconds': 300000, 'jwksTimeoutMilliseconds': 2000, 'jwksMaximumBodyBytes': 65536, 'clockToleranceSeconds': 30, 'identityLookupTimeoutMilliseconds': 2000, 'identityLookupMaximumBodyBytes': 65536, 'recentAuthentication': {'maximumAgeMilliseconds': 900000, 'clockSkewMilliseconds': 30000}, 'bootstrap': {'enabled': False, 'expiresAt': '2026-11-01T00:00:00.000Z', 'tokenSecretRef': 'identity-bootstrap'}, 'csrf': {'keySecretRef': 'identity-csrf', 'ttlMilliseconds': 1800000}},
     'runPolicy': {
         'maxWallTimeMs': 1500,
         'coding': {'hostId': 'host:one', 'workerInstanceId': 'worker:one', 'grantId': 'directory:himawari-prod-workspace-20261015', 'capabilityRef': 'himawari.pi-coding', 'capabilityVersion': '1.0.0', 'maximumBytes': 49152, 'enabledTools': ['read', 'write', 'edit', 'bash', 'find', 'grep', 'ls'], 'approval': 'workspace_auto'},
         'publicSearch': web_route('himawari.public-search', 4096),
         'publicFetch': web_route('himawari.public-fetch', __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__),
     },
-    'secretReferences': [{'ref': 'vercel-gateway', 'version': 'v1', 'purpose': 'model-gateway', 'scope': 'deployment:one'}],
+    'secretReferences': [{'ref': 'vercel-gateway', 'version': 'v1', 'purpose': 'model-gateway', 'scope': 'deployment:one'}, {'ref': 'identity-bootstrap', 'version': 'v1', 'purpose': 'identity-bootstrap', 'scope': 'deployment:one'}, {'ref': 'identity-csrf', 'version': 'v1', 'purpose': 'identity-csrf', 'scope': 'deployment:one'}],
     'modelDescriptors': [{'ref': '__PKT_MODEL_REF__', 'role': 'primary', 'contextWindow': __PKT_ORIGINAL_CONTEXT_WINDOW__, 'maxTokens': __PKT_ORIGINAL_MAX_TOKENS__, 'cost': {'input': 0.45, 'output': 1.8}}, {'ref': 'qwen-embedding', 'role': 'embedding', 'dimensions': 4096}],
     'memory': {'dimensions': 4096, 'minimumSimilarity': 0.6},
     'capabilityDeployment': {'snapshotPath': '/fixture/snapshot', 'sha256': 'sha256:' + '1' * 64},
@@ -44,6 +45,8 @@ accepted = static_root_configuration(copy.deepcopy(original))
 wanted = copy.deepcopy(original)
 del wanted['http']['staticRoot']
 del wanted['capabilityDeployment']
+wanted['identity'] = {'kind': 'built-in', 'recentAuthentication': {'maximumAgeMilliseconds': 900000, 'clockSkewMilliseconds': 30000}}
+wanted['secretReferences'] = [wanted['secretReferences'][0], {'ref': 'identity-csrf', 'version': 'v1', 'purpose': 'thread-search', 'scope': 'deployment:one'}]
 wanted['modelDescriptors'][0].update(contextWindow=__PKT_TARGET_CONTEXT_WINDOW__, maxTokens=__PKT_TARGET_MAX_TOKENS__)
 wanted['runPolicy']['publicFetch']['maximumBytes'] = __PKT_TARGET_PUBLIC_FETCH_BYTES__
 approved_embedding = json.loads('__PKT_TARGET_EMBEDDING_JSON__')
@@ -65,6 +68,18 @@ if static_root_configuration(already_removed) != wanted:
     failures.append('SWITCH_STATIC_ROOT_ALREADY_REMOVED_NOT_ACCEPTED')
 if json.dumps(original, sort_keys=True) != before:
     failures.append('SWITCH_EXPECTED_CONFIG_MUTATED_ORIGINAL')
+already_switched = copy.deepcopy(wanted)
+already_switched['http']['staticRoot'] = old_static_root
+already_switched['capabilityDeployment'] = copy.deepcopy(original['capabilityDeployment'])
+already_switched['modelDescriptors'] = copy.deepcopy(original['modelDescriptors'])
+already_switched['runPolicy']['publicFetch']['maximumBytes'] = __PKT_ORIGINAL_PUBLIC_FETCH_BYTES__
+if static_root_configuration(already_switched) != wanted:
+    failures.append('SWITCH_BUILT_IN_IDENTITY_ALREADY_SWITCHED_NOT_ACCEPTED')
+built_in_with_web_login = copy.deepcopy(original)
+built_in_with_web_login['identity'] = {'kind': 'built-in', 'sessionIdleMilliseconds': 1800000, 'sessionAbsoluteMilliseconds': 28800000, 'recentAuthentication': {'maximumAgeMilliseconds': 900000, 'clockSkewMilliseconds': 30000}, 'csrf': {'keySecretRef': 'identity-csrf', 'ttlMilliseconds': 600000}}
+built_in_with_web_login['secretReferences'] = [entry for entry in built_in_with_web_login['secretReferences'] if entry['purpose'] != 'identity-bootstrap']
+if static_root_configuration(built_in_with_web_login) != wanted:
+    failures.append('SWITCH_BUILT_IN_IDENTITY_FROM_WEB_LOGIN_SHAPE_DIFFERS')
 
 common = (packet / 'maintenance' / 'maintenance-common.mjs').resolve().as_uri()
 script = 'import { staticRootConfigurationBytes } from ' + json.dumps(common) + '; process.stdout.write(staticRootConfigurationBytes(JSON.parse(process.argv[1])));'
@@ -117,6 +132,7 @@ rejects('original output limit old', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_MODEL_
 rejects('original model missing', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_MODEL_DESCRIPTOR_CHANGED', lambda value: value['modelDescriptors'].pop(0))
 rejects('original budgets present', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_BUDGETS_PRESENT', lambda value: value.update(budgets={'global': {'limitUsd': 1}}))
 rejects('original fetch limit old', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED', lambda value: value['runPolicy']['publicFetch'].update(maximumBytes=__PKT_ORIGINAL_PUBLIC_FETCH_BYTES__ - 1))
+rejects('original identity without recent authentication', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_IDENTITY_CHANGED', lambda value: value['identity'].pop('recentAuthentication'))
 rejects('original without fetch route', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_PUBLIC_FETCH_CHANGED', lambda value: value['runPolicy'].pop('publicFetch'))
 if approved_embedding is not None:
     rejects('original embedding missing', '__PKT_LABEL_UPPER___SWITCH_ORIGINAL_EMBEDDING_DESCRIPTOR_CHANGED', lambda value: value['modelDescriptors'].pop(1))

@@ -172,6 +172,21 @@ def static_root_configuration(original):
         if isinstance(section, dict):
             for key in keys:
                 section.pop(key, None)
+    identity = expected.get('identity')
+    if identity is not None:
+        if not isinstance(identity, dict) or not isinstance(identity.get('recentAuthentication'), dict):
+            raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_ORIGINAL_IDENTITY_CHANGED')
+        csrf_ref = (identity.get('csrf') or {}).get('keySecretRef')
+        bootstrap_ref = (identity.get('bootstrap') or {}).get('tokenSecretRef')
+        expected['identity'] = {'kind': 'built-in', 'recentAuthentication': copy.deepcopy(identity['recentAuthentication'])}
+        references = []
+        for entry in expected.get('secretReferences') or []:
+            if isinstance(entry, dict) and entry.get('purpose') == 'identity-bootstrap' and entry.get('ref') == bootstrap_ref:
+                continue
+            if isinstance(entry, dict) and entry.get('purpose') == 'identity-csrf' and entry.get('ref') == csrf_ref:
+                entry = {**entry, 'purpose': 'thread-search'}
+            references.append(entry)
+        expected['secretReferences'] = references
     next(entry for entry in expected['modelDescriptors'] if isinstance(entry, dict) and entry.get('ref') == '__PKT_MODEL_REF__').update(contextWindow=__PKT_TARGET_CONTEXT_WINDOW__, maxTokens=__PKT_TARGET_MAX_TOKENS__)
     expected['runPolicy']['publicFetch']['maximumBytes'] = __PKT_TARGET_PUBLIC_FETCH_BYTES__
     approved_embedding = json.loads('__PKT_TARGET_EMBEDDING_JSON__')
