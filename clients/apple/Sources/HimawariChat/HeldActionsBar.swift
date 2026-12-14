@@ -21,17 +21,20 @@ struct HeldActionsBar: View {
                         .accessibilityIdentifier("held-bar")
                 }
                 Spacer(minLength: 0)
-                Button(open ? L.text("held.collapse") : L.text("held.withdraw")) {
+                Button {
                     if entries.count == 1 {
                         withdraw(entries.map(\.entryId))
                     } else {
                         picked = open ? [] : Set(entries.map(\.entryId))
                         open.toggle()
                     }
+                } label: {
+                    Text(open ? L.text("held.collapse") : L.text("held.withdraw"))
+                        .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
+                        .contentShape(Rectangle())
                 }
                 .hmType(DesignTokens.TypeScale.rowAction)
                 .foregroundStyle(Color.hmLink)
-                .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
                 .buttonStyle(.pressable)
                 .disabled(working)
                 .accessibilityIdentifier("held-withdraw")
@@ -59,13 +62,16 @@ struct HeldActionsBar: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                     .accessibilityIdentifier("held-pick-\(entry.entryId)")
                 }
-                Button(pickedLabel) {
+                Button {
                     withdraw(entries.map(\.entryId).filter { picked.contains($0) })
                     open = false
+                } label: {
+                    Text(pickedLabel)
+                        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
+                        .contentShape(Rectangle())
                 }
                 .hmType(DesignTokens.TypeScale.rowAction)
                 .foregroundStyle(picked.isEmpty ? Color.hmMuted : Color.hmDanger)
-                .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
                 .buttonStyle(.pressable)
                 .disabled(picked.isEmpty || working)
                 .accessibilityIdentifier("held-withdraw-picked")
