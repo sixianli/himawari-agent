@@ -26,18 +26,23 @@ extension DeviceAPI {
         "\(requestId)-\(index)"
     }
 
-    public func attach(_ pieces: [ContextPiece], requestId: String, limits: AttachmentLimits) async throws -> [MessageAttachment] {
+    public func attach(_ pieces: [ContextPiece], requestId: String, threadId: String, limits: AttachmentLimits, progress: @escaping @Sendable (String, ChatFileStage) -> Void = { _, _ in }) async throws -> [MessageAttachment] {
+        let sources = pieces.map { piece -> (piece: ContextPiece, source: any ChatFileBytes) in
+            if let url = piece.fileURL {
+                return (piece, ChatFileOnDisk(path: url.path, count: piece.bytes ?? 0))
+            }
+            return (piece, ChatFileInMemory(Data(piece.content.utf8)))
+        }
+        for (_, source) in sources {
+            if let problem = ChatAttachmentPlanner.fileProblem(bytes: source.count, limits: limits) { throw problem }
+        }
         var attachments: [MessageAttachment] = []
-        for (index, piece) in pieces.enumerated() {
-            let clipped = MessageAttachments.clip(piece.content, characters: limits.textCharacters)
-            let ref = try await uploadAttachment(requestId: Self.attachmentRequestId(requestId, index: index), content: clipped.text, as: .text)
-            attachments.append(MessageAttachment(
-                name: piece.name,
-                ref: ref,
-                bytes: piece.bytes ?? piece.content.utf8.count,
-                kind: piece.kind,
-                truncated: clipped.truncated
-            ))
+        for (index, item) in sources.enumerated() {
+            let id = item.piece.id
+            let done = try await uploadFile(item.source, name: item.piece.uploadName, requestId: Self.attachmentRequestId(requestId, index: index), threadId: threadId) { stage in
+                progress(id, stage)
+            }
+            attachments.append(done.attachment())
         }
         return attachments
     }

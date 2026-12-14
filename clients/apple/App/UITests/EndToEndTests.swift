@@ -544,6 +544,62 @@ final class EndToEndTests: XCTestCase {
         XCTAssertLessThanOrEqual(fileRows.count, shownBefore, "an answer that wrote no file shows an attachment row")
     }
 
+    func testABigFileIsSentWholeAndTheServerKeepsEveryByte() async throws {
+        let bytes = 2_537_652
+        let limit = try await backend.fileLimit()
+        XCTAssertGreaterThan(limit, bytes, "the test server's file limit is too small for the file from the 12-13 report")
+        relaunch(attaching: bytes, named: "andy-memory-export-e2e.md")
+        let text = "whole file \(UUID().uuidString.prefix(6))"
+        send(text)
+        let received = AppStrings.text("chat.file.notPlaced").replacingOccurrences(of: "%@ · ", with: "")
+        XCTAssertTrue(
+            app.waitFor(120) { app.texts(containing: received).firstMatch.exists },
+            "the file card never said the server received the whole file"
+        )
+        attachScreenshot("big file received whole", app: app)
+        let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
+        XCTAssertEqual(stored.count, 1, "the server stored the message with the file \(stored.count) times")
+        let message = try XCTUnwrap(stored.first).text
+        XCTAssertTrue(message.contains("bytes=\"\(bytes)\""), "the stored message does not say the file has all \(bytes) bytes")
+        XCTAssertTrue(message.contains("original=\""), "the stored message has no reference to the original file")
+        XCTAssertFalse(message.contains("original=\"\""), "the server kept no copy of the original file")
+        XCTAssertFalse(message.contains("truncated"), "the stored message still marks the file as cut off")
+    }
+
+    func testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent() async throws {
+        let limit = try await backend.fileLimit()
+        let bytes = limit + limit / 6
+        relaunch(attaching: bytes, named: "too-big-e2e.md")
+        let text = "too big \(UUID().uuidString.prefix(6))"
+        send(text)
+        let alert = app.alerts[AppStrings.text("attach.problem.fileTooLarge.title")].firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 30), "sending a file over the server limit showed no alert")
+        let detail = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        XCTAssertTrue(detail.contains(sizeText(bytes)), "the alert does not say how big the file is: \(detail)")
+        XCTAssertTrue(detail.contains(sizeText(limit)), "the alert does not say the server limit: \(detail)")
+        attachScreenshot("file over the limit refused", app: app)
+        alert.buttons.firstMatch.tap()
+        try await Task.sleep(for: .seconds(3))
+        let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
+        XCTAssertTrue(stored.isEmpty, "a message with a file over the limit reached the server")
+    }
+
+    private func sizeText(_ bytes: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .binary
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        return formatter.string(fromByteCount: Int64(bytes))
+    }
+
+    private func relaunch(attaching bytes: Int, named name: String) {
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_ATTACH_BYTES"] = String(bytes)
+        app.launchEnvironment["HIMAWARI_E2E_ATTACH_NAME"] = name
+        app.launch()
+        XCTAssertTrue(app.waitFor(60) { app.composer.exists }, "the main chat did not open after relaunching with an attachment")
+        XCTAssertTrue(app.waitFor(20) { app.texts(containing: name).firstMatch.exists }, "the composer does not show the attached \(name)")
+    }
+
     private func shownAnswer(to text: String) -> String {
         let answer = answer(to: text)
         guard answer.exists else { return "" }

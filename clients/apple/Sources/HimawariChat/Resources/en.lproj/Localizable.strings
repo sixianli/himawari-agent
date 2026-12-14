@@ -50,7 +50,7 @@
 "attach.remove" = "Remove %@";
 "attach.problem.tooMany" = "Up to %d";
 "attach.problem.tooLarge" = "Too large for Himawari to take";
-"attach.problem.fileTooLarge" = "This file is too large (up to %d MB)";
+"attach.problem.fileTooLarge" = "This file is %@, over the %@ limit for one file, so it wasn't added.";
 "attach.problem.images" = "Himawari can't look at images right now. Send text or a file instead";
 "attach.recent.denied" = "Allow photo access to see your recent photos here";
 "attach.recent.settings" = "Open Settings";
@@ -58,6 +58,7 @@
 "attach.recent.photo" = "Photo";
 "attach.problem.outdated" = "The server can not take attachments yet. Update the server first";
 "attach.problem.upload" = "Not uploaded. Try again later";
+"attach.problem.refused" = "Himawari didn't accept this attachment. It's back in the message box";
 "attach.problem.unreadable" = "Himawari can't read this file yet";
 "attach.problem.location" = "Could not get your location. Check that Location is on";
 "chat.dictate" = "Dictate";
@@ -162,3 +163,10 @@
 "held.withdrawSome" = "Take back %d, send the rest";
 "held.nonePicked" = "Nothing picked";
 "held.failed" = "Couldn't take it back; it may already be sent";
+"attach.problem.fileTooLarge.title" = "File too large to send";
+"chat.file.uploading" = "Uploading %@ of %@";
+"chat.file.paused" = "Connection lost after %@. It picks up from here once you're back online";
+"chat.file.placing" = "Uploaded. Putting it on your computer…";
+"chat.file.placed" = "%@ · On your computer. Himawari can read all of it";
+"chat.file.notPlaced" = "%@ · Received, but not on your computer yet, so Himawari can't read it this time";
+"chat.file.progress" = "Upload progress";
