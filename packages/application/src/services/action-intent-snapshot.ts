@@ -1,3 +1,4 @@
+import { classificationRank } from "@himawari-agent/domain";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type {
@@ -143,7 +144,6 @@ export function governedGrantAuthorityCovers(
   intent: GovernedActionIntent,
   now: string,
 ): boolean {
-  const ranks = { public: 0, private: 1, sensitive: 2, restricted: 3 };
   const scope = grant.scope;
   return (
     grant.ownerId === intent.ownerId &&
@@ -157,7 +157,8 @@ export function governedGrantAuthorityCovers(
     scope.capabilityVersion === intent.capabilityVersion &&
     scope.operations.includes(intent.operation) &&
     scope.disclosure === intent.disclosure &&
-    ranks[intent.dataClassification] <= ranks[scope.maxDataClassification] &&
+    classificationRank(intent.dataClassification) <=
+      classificationRank(scope.maxDataClassification) &&
     scope.sideEffects.includes(intent.sideEffect) &&
     scope.maxCostMicrosPerUse >= intent.estimatedCostMicros &&
     intent.frequency.count <= scope.maxFrequency.count &&

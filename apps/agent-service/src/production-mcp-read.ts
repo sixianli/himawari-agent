@@ -157,9 +157,9 @@ const SERVER_NAME = "himawari";
 const SERVER_VERSION = "1.0.0";
 const CLIENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}/u;
 
-export type McpReadCeiling = Exclude<DataClassification, "restricted">;
+export type McpReadCeiling = "private";
 
-const READ_LIMIT: McpReadCeiling = "sensitive";
+const READ_LIMIT: McpReadCeiling = "private";
 
 type Within = <T>(slot: string, operation: () => Promise<T>) => Promise<T>;
 
