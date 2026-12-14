@@ -43,7 +43,7 @@ describe("apple/iphone 每一步都有自己的时限，加起来不超过作业
       job.steps.push({ name: "再审一遍", "timeout-minutes": 30, run: "true" });
     });
     expect(() => validateAppleStepBudgets(grown)).toThrow(
-      /APPLE_STEP_BUDGET iphone steps may take \d+ minutes but the job stops at 300/u,
+      /APPLE_STEP_BUDGET iphone steps may take \d+ minutes but the job stops at 310/u,
     );
   });
 
