@@ -1204,15 +1204,11 @@ export const governanceMessages = [
       {
         contentRef: "payload-05",
         category: "preference",
-        classification: "private",
-        topic: null,
         failed: false,
       },
       {
         contentRef: "payload-06",
         category: "other",
-        classification: "sensitive",
-        topic: "other",
         failed: true,
       },
     ],

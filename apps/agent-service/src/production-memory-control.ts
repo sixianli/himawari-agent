@@ -1422,8 +1422,6 @@ export class ProductionMemoryControl {
           return {
             contentRef,
             category: result.category,
-            classification: result.classification,
-            topic: result.topic,
             failed: result.failed,
           };
         }),

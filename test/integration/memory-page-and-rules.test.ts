@@ -3664,8 +3664,6 @@ describe("memory page, reminders and rules", () => {
     const sorted = (contentRef: string, category: string, failed = false) => ({
       contentRef,
       category,
-      classification: "private",
-      topic: null,
       failed,
     });
     context.classifyOutputs.push(

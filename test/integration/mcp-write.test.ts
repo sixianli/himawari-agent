@@ -2520,6 +2520,26 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       expect(await f.pending()).toEqual([]);
     });
 
+    it("[ADR 0331] shows a waiting project note stored as sensitive before as private in the Himawari page", async () => {
+      const f = await setup();
+      const client = await f.connect();
+      const web = control(f);
+      const note = "发布之前先跑 npm run check，再合并";
+      await callSync(client, {
+        entries: [{ id: "docs/release.md", text: note, kind: "project_note", project: "Himawari" }],
+      });
+      const database = openQualifiedDatabase(f.databasePath);
+      try {
+        database.exec("UPDATE mcp_sync_entries SET classification = 'sensitive'");
+      } finally {
+        database.close();
+      }
+      const waiting = (await web.overview()).mcpSync;
+      expect(waiting.entries.map(({ text, classification }) => [text, classification])).toEqual([
+        [note, "private"],
+      ]);
+    });
+
     it("hands project notes only to a search that names the project, after the owner approved it", async () => {
       const f = await setup();
       const client = await f.connect();
