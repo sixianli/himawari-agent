@@ -10,9 +10,12 @@ import type {
   RuntimeHistoryState,
 } from "../ports/runtime-history.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
-import { sameClassification } from "./model-visibility.js";
+import {
+  classificationRank,
+  isDataClassification,
+  sameClassification,
+} from "./model-visibility.js";
 
-const rank = { public: 0, private: 1, sensitive: 2, restricted: 3 };
 interface Dependencies {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -42,7 +45,7 @@ interface RunState {
 const LOADED_LIMIT = 64;
 
 function isClassification(value: unknown): value is DataClassification {
-  return typeof value === "string" && Object.hasOwn(rank, value);
+  return isDataClassification(value);
 }
 
 export function isConversationHead(value: unknown): value is ConversationHead {
@@ -188,7 +191,7 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
     classification: DataClassification,
   ): Promise<RuntimeHistoryState> {
     if (!isRuntimeHistoryReference(reference)) throw new Error("RUNTIME_HISTORY_REFERENCE_INVALID");
-    if (rank[reference.dataClassification] > rank[classification])
+    if (classificationRank(reference.dataClassification) > classificationRank(classification))
       throw new Error("RUNTIME_HISTORY_CLASSIFICATION_DENIED");
     const head = isConversationHead(reference) ? reference : await this.recordedHead(reference);
     const loaded = await this.loadConversation(head, classification);
@@ -228,7 +231,7 @@ export class RuntimeHistoryService implements RuntimeHistoryPort {
     const messages: unknown[] = [];
     const entries: Entry[] = [];
     for (const item of list.items) {
-      if (rank[item.dataClassification] > rank[classification])
+      if (classificationRank(item.dataClassification) > classificationRank(classification))
         throw new Error("RUNTIME_HISTORY_CLASSIFICATION_DENIED");
       const message = await this.readPayload(item.payloadRef);
       messages.push(message);
