@@ -1592,7 +1592,6 @@ export async function createProductionHttpComposition(
         configuration,
         state: repository.productMemoryState(),
         jobs: repository.memoryProjectionJobs(),
-        approvals: repository.sensitiveMemoryApprovals(),
         unitOfWork: repository.unitOfWork(),
         memory: options.memory.service,
         profile: new OwnerProfileService({

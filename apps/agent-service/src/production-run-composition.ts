@@ -26,7 +26,6 @@ import {
   type RuntimeRequest,
   type RuntimeToolPort,
   type SandboxExecutionRecord,
-  type SensitiveMemoryApprovalStatePort,
   SessionTraceRecorder,
   ThreadPromptBundleService,
   type ToolRefusalConfiguration,
@@ -118,7 +117,6 @@ export interface ProductionRunCompositionOptions {
   readonly onTitleFailure?: (error: unknown) => void;
   readonly memoryCapture?: {
     readonly product: IncrementalMemoryProductPort;
-    readonly approvals: SensitiveMemoryApprovalStatePort;
     readonly timeZone?: string;
     readonly generate: (
       request: MemoryWorkRequest,

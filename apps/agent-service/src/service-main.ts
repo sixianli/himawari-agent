@@ -3732,7 +3732,6 @@ export async function startTenantRuntime(
           ? {
               memoryCapture: {
                 product: durableMemory,
-                approvals: repository.sensitiveMemoryApprovals(),
                 ...(configuration.runPolicy?.timeZone
                   ? { timeZone: configuration.runPolicy.timeZone }
                   : {}),

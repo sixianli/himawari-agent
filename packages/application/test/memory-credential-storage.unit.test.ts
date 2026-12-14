@@ -54,12 +54,10 @@ async function process(
         return `content:${value.contentKey}`;
       },
     },
-    approvals: {} as never,
     audit: { record: async (record) => void audit.push(record) },
     readSourceText: async () => sourceText,
     now: () => "2026-11-05T00:00:00.000Z",
     memoryIdFor: (generation, ordinal) => `memory:${generation}:${ordinal}` as MemoryId,
-    approvalIdFor: (generation, ordinal) => `approval:${generation}:${ordinal}`,
   });
   const result = await service.processCommittedRun(input);
   return { result, audit, stored };

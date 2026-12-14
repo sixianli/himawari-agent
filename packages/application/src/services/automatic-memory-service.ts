@@ -4,7 +4,14 @@ import {
   type ThresholdGate,
   thresholdFor,
 } from "@himawari-agent/calibration";
-import type { MemoryGenerationId, MemoryId } from "@himawari-agent/domain";
+import type {
+  AgentId,
+  MemoryGenerationId,
+  MemoryId,
+  OwnerId,
+  RunId,
+  ThreadId,
+} from "@himawari-agent/domain";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import {
@@ -20,24 +27,18 @@ import {
   type MemoryExtractionAuditRecord,
   PORT_ERROR_CODES,
   type ProductMemoryProposal,
-  type SensitiveMemoryApprovalRequest,
-  type SensitiveMemoryApprovalStatePort,
-  type SensitiveMemoryCandidatePort,
 } from "../ports/index.js";
 
 export interface AutomaticMemoryServiceOptions {
   readonly extraction: IncrementalMemoryExtractionPort;
   readonly product: IncrementalMemoryProductPort;
   readonly content: ApprovedMemoryContentPort;
-  readonly approvals: SensitiveMemoryApprovalStatePort;
-  readonly candidates?: SensitiveMemoryCandidatePort;
   readonly audit: MemoryExtractionAuditPort;
   readonly ledger?: DecisionLedgerPort;
   readonly readSourceText: (sourceRef: string) => Promise<string>;
   readonly gates?: CaptureGates;
   readonly now: () => string;
   readonly memoryIdFor: (generationId: MemoryGenerationId, candidateOrdinal: number) => MemoryId;
-  readonly approvalIdFor: (generationId: MemoryGenerationId, candidateOrdinal: number) => string;
   readonly onCommitted?: (input: {
     readonly candidate: ExtractedMemoryCandidate;
     readonly memoryId: MemoryId;
@@ -64,13 +65,13 @@ export function autoCommitThreshold(
 }
 
 export interface CommittedRunMemoryInput {
-  readonly ownerId: SensitiveMemoryApprovalRequest["ownerId"];
-  readonly agentId: SensitiveMemoryApprovalRequest["agentId"];
-  readonly runId: SensitiveMemoryApprovalRequest["runId"];
-  readonly threadId: SensitiveMemoryApprovalRequest["threadId"];
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly runId: RunId;
+  readonly threadId: ThreadId;
   readonly generationId: MemoryGenerationId;
   readonly sourceRef: string;
-  readonly sourceClassification: SensitiveMemoryApprovalRequest["sourceClassification"];
+  readonly sourceClassification: ExtractedMemoryCandidate["dataClassification"];
   readonly policyVersion: string;
   readonly modelDescriptorRef: string;
   readonly interactive: boolean;
@@ -82,19 +83,13 @@ export interface AutomaticMemoryResult {
   readonly status: "completed" | "extraction_failed";
   readonly committedMemoryIds: readonly MemoryId[];
   readonly tentativeMemoryIds: readonly MemoryId[];
-  readonly approvalRequestIds: readonly string[];
   readonly excludedCandidateOrdinals: readonly number[];
 }
-
-export type SensitiveMemoryResolution =
-  | { readonly requestId: string; readonly resolution: "approved" | "rejected" | "expired" }
-  | { readonly requestId: string; readonly resolution: "edited"; readonly editedText: string };
 
 type KeptReason =
   | "auto_committed"
   | "tentative_confirmed"
   | "explicitly_approved"
-  | "approval_committed"
   | "kept_tentative";
 
 function canBeKeptTentatively(candidate: ExtractedMemoryCandidate): boolean {
@@ -118,14 +113,6 @@ function confirmedTentativeCategory(
 
 function ledgerId(key: string): string {
   return `ledger:${bytesToHex(sha256(utf8ToBytes(key))).slice(0, 40)}`;
-}
-
-function isSensitive(candidate: ExtractedMemoryCandidate): candidate is ExtractedMemoryCandidate & {
-  readonly dataClassification: "sensitive" | "restricted";
-} {
-  return (
-    candidate.dataClassification === "sensitive" || candidate.dataClassification === "restricted"
-  );
 }
 
 export class AutomaticMemoryService {
@@ -152,14 +139,12 @@ export class AutomaticMemoryService {
         status: "extraction_failed",
         committedMemoryIds: [],
         tentativeMemoryIds: [],
-        approvalRequestIds: [],
         excludedCandidateOrdinals: [],
       };
     }
 
     const committedMemoryIds: MemoryId[] = [];
     const tentativeMemoryIds: MemoryId[] = [];
-    const approvalRequestIds: string[] = [];
     const excludedCandidateOrdinals: number[] = [];
     for (const [candidateOrdinal, candidate] of candidates.entries()) {
       if (candidate.dataClassification === "restricted") {
@@ -195,7 +180,6 @@ export class AutomaticMemoryService {
               input,
               tentativeCandidate,
               candidateOrdinal,
-              undefined,
               "kept_tentative",
             ),
           );
@@ -216,7 +200,6 @@ export class AutomaticMemoryService {
         input,
         candidate,
         candidateOrdinal,
-        undefined,
         explicitlyApproved
           ? "explicitly_approved"
           : confirmsTentative
@@ -245,153 +228,14 @@ export class AutomaticMemoryService {
       status: "completed",
       committedMemoryIds,
       tentativeMemoryIds,
-      approvalRequestIds,
       excludedCandidateOrdinals,
     };
-  }
-
-  async resolveSensitive(input: SensitiveMemoryResolution): Promise<MemoryId | null> {
-    const request = await this.options.approvals.read(input.requestId);
-    if (!request) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.NOT_FOUND,
-        `Sensitive Memory approval ${input.requestId} not found`,
-      );
-    }
-    if (request.status === "committed") return request.productMemoryId;
-    if (input.resolution === "rejected" || input.resolution === "expired") {
-      const resolved = await this.options.approvals.resolve({
-        requestId: request.id,
-        resolution: input.resolution,
-        decidedAt: this.options.now(),
-      });
-      await this.options.audit.record({
-        ownerId: request.ownerId,
-        agentId: request.agentId,
-        threadId: request.threadId,
-        sourceRef: request.sourceRef,
-        generationId: request.generationId,
-        policyVersion: request.policyVersion,
-        modelDescriptorRef: request.modelDescriptorRef,
-        candidateOrdinal: request.candidateOrdinal,
-        classification: request.dataClassification,
-        outcome: resolved.status === "rejected" ? "approval_rejected" : "approval_expired",
-        secretFindings: [],
-        occurredAt: this.options.now(),
-      });
-      const pendingCandidate = this.options.ledger
-        ? await this.options.candidates?.read(request)
-        : undefined;
-      await this.options.ledger?.append(
-        this.candidateLedger(
-          {
-            ownerId: request.ownerId,
-            agentId: request.agentId,
-            generationId: request.generationId,
-          },
-          request.candidateOrdinal,
-          "discarded",
-          resolved.status === "rejected" ? "approval_rejected" : "approval_expired",
-          { subjectRef: request.id, contentRef: null, memoryIds: [], candidate: pendingCandidate },
-        ),
-      );
-      return null;
-    }
-    let resolved = request;
-    if (request.status === "pending") {
-      resolved = await this.options.approvals.resolve({
-        requestId: request.id,
-        resolution: input.resolution,
-        decidedAt: this.options.now(),
-      });
-    } else if (request.status !== "approved" && request.status !== "edited") {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        `Sensitive Memory approval ${request.id} is ${request.status}`,
-      );
-    }
-    const sourceText = await this.options.readSourceText(request.sourceRef);
-    const candidate = this.options.candidates
-      ? await this.options.candidates.read(request)
-      : (
-          await this.options.extraction.extract({
-            sourceText,
-            sourceRef: request.sourceRef,
-            sourceClassification: request.sourceClassification,
-            policyVersion: request.policyVersion,
-            modelDescriptorRef: request.modelDescriptorRef,
-          })
-        )[request.candidateOrdinal];
-    if (!candidate || !isSensitive(candidate)) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.CONFLICT,
-        "Sensitive Memory candidate cannot be deterministically re-extracted",
-      );
-    }
-    const text = input.resolution === "edited" ? input.editedText : candidate.text;
-    if (text.trim().length === 0) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.INVALID_OPERATION,
-        "Approved Memory content is empty",
-      );
-    }
-    const committed = await this.commitCandidate(
-      {
-        ownerId: request.ownerId,
-        agentId: request.agentId,
-        runId: request.runId,
-        threadId: request.threadId,
-        generationId: request.generationId,
-        sourceRef: request.sourceRef,
-        sourceClassification: request.sourceClassification,
-        policyVersion: request.policyVersion,
-        modelDescriptorRef: request.modelDescriptorRef,
-        interactive: resolved.deliveryState === "deliverable",
-        explicitRememberCandidateOrdinal: null,
-      },
-      {
-        ...candidate,
-        text,
-        dataClassification:
-          candidate.dataClassification === "sensitive" &&
-          (request.sourceClassification === "public" || request.sourceClassification === "private")
-            ? "private"
-            : candidate.dataClassification,
-        attributes: {
-          ...(candidate.attributes ?? DEFAULT_MEMORY_ATTRIBUTES),
-          sensitiveTopic: candidate.sensitiveTopic ?? "other",
-        },
-      },
-      request.candidateOrdinal,
-      request.productMemoryId,
-      "approval_committed",
-    );
-    await this.options.approvals.markCommitted({
-      requestId: request.id,
-      committedAt: this.options.now(),
-    });
-    await this.options.audit.record({
-      ownerId: request.ownerId,
-      agentId: request.agentId,
-      threadId: request.threadId,
-      sourceRef: request.sourceRef,
-      generationId: request.generationId,
-      policyVersion: request.policyVersion,
-      modelDescriptorRef: request.modelDescriptorRef,
-      candidateOrdinal: request.candidateOrdinal,
-      classification: request.dataClassification,
-      outcome: "approval_committed",
-      secretFindings: [],
-      occurredAt: this.options.now(),
-    });
-    return committed;
   }
 
   private async commitCandidate(
     input: CommittedRunMemoryInput,
     candidate: ExtractedMemoryCandidate,
     candidateOrdinal: number,
-    forcedMemoryId: MemoryId | undefined,
     keptReason: KeptReason,
   ): Promise<MemoryId> {
     const quoteRef = candidate.quote
@@ -445,7 +289,7 @@ export class AutomaticMemoryService {
       proposal = {
         decision: "create",
         memory: {
-          id: forcedMemoryId ?? this.options.memoryIdFor(input.generationId, candidateOrdinal),
+          id: this.options.memoryIdFor(input.generationId, candidateOrdinal),
           ownerId: input.ownerId,
           agentId: input.agentId,
           contentRef,

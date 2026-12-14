@@ -181,7 +181,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "decision.spoken.read"),
   routine("v2", "decision.spoken.rate"),
   query("v2", "decision.stats.read"),
-  change("v2", "memory.approval.respond"),
   change("v2", "memory.reminder.respond"),
   change("v2", "memory.reminder.create"),
   query("v2", "memory.rules.read"),

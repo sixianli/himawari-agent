@@ -1381,16 +1381,6 @@ export const governanceMessages = [
         ],
       },
     ],
-    pending: [
-      {
-        requestId: "memory-approval-01",
-        threadId: "thread-01",
-        sourceRef: "payload-02",
-        text: "主人对青霉素过敏",
-        topic: "health",
-        requestedAt: "2026-09-11T00:00:00.000Z",
-      },
-    ],
     externalProposals: {
       total: 1,
       items: [
@@ -1780,11 +1770,6 @@ export const governanceMessages = [
   fixture("command", "memory.mcpSync.attentionResolve", {
     attentionId: "attn-0123456789abcdef01234567",
     decision: "keep",
-  }),
-  fixture("command", "memory.approval.respond", {
-    requestId: "memory-approval-01",
-    resolution: "approved",
-    editedText: null,
   }),
   fixture("command", "grant.revoke", {
     grantId: "grant-01",

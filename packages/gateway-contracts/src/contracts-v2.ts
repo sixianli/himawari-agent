@@ -90,7 +90,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "decision.spoken.rate",
   "decision.stats.read",
   "decision.stats.snapshot",
-  "memory.approval.respond",
   "memory.batch.undo",
   "memory.reminder.respond",
   "memory.reminder.create",
@@ -1109,7 +1108,6 @@ export const HOME_TARGET_TYPES = [
   "memory",
   "thread",
   "approval",
-  "memory_request",
   "external_proposal",
   "rule",
   "connection",
@@ -1126,7 +1124,6 @@ export const HOME_SOURCE_NAMES = [
   "mail",
   "reminders",
   "approvals",
-  "memory_requests",
   "external_proposals",
   "rules",
   "done",
@@ -1142,7 +1139,6 @@ export const HOME_ACTIONS = [
   "cancel",
   "approved",
   "denied",
-  "rejected",
   "keep",
   "reject",
   "reconfirm",
@@ -2779,16 +2775,6 @@ const memoryOverviewSnapshotSchema = object({
         ),
       }),
     ),
-    pending: array(
-      object({
-        requestId: machineString,
-        threadId: machineString,
-        sourceRef: boundedString(512),
-        text: boundedString(2000),
-        topic: enumeration(MEMORY_SENSITIVE_TOPICS),
-        requestedAt: timestamp,
-      }),
-    ),
     externalProposals: object({
       total: integer(0),
       items: array(
@@ -3162,14 +3148,6 @@ const memoryMcpSyncAttentionResolveCommandSchema = object({
   payload: object({
     attentionId: machineString,
     decision: enumeration(["release", "keep"]),
-  }),
-});
-const memoryApprovalRespondCommandSchema = object({
-  ...commandEnvelope("memory.approval.respond"),
-  payload: object({
-    requestId: machineString,
-    resolution: enumeration(["approved", "edited", "rejected"]),
-    editedText: nullable(boundedString(500)),
   }),
 });
 
@@ -4035,7 +4013,6 @@ const schemasByType = {
   "decision.spoken.rate": decisionSpokenRateCommandSchema,
   "decision.stats.read": decisionStatsQuerySchema,
   "decision.stats.snapshot": decisionStatsSnapshotSchema,
-  "memory.approval.respond": memoryApprovalRespondCommandSchema,
   "memory.batch.undo": memoryBatchUndoCommandSchema,
   "memory.reminder.respond": memoryReminderRespondCommandSchema,
   "memory.reminder.create": memoryReminderCreateCommandSchema,

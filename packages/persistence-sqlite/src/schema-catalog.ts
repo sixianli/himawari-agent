@@ -1694,8 +1694,8 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   ),
   entry(
     "memory_approval_requests",
-    "SensitiveMemoryApprovalStatePort",
-    "pending to committed or terminal rejection",
+    "none",
+    "no longer written since ADR 0331; old rows stay until the owner decides whether to drop the table",
     "metadata_only",
     "cascade with source Run or generation deletion",
   ),
