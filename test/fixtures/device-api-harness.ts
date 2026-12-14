@@ -95,6 +95,7 @@ import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
+import { deviceBrowserLive } from "../../apps/agent-service/src/production-browser-tools.js";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   type DeviceChatCatalogEntry,
@@ -233,6 +234,7 @@ export async function harness(
       readonly stateRoot: string;
       readonly now: () => Date;
     }) => DeviceChatFiles;
+    readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -612,6 +614,16 @@ export async function harness(
     },
     devices: {
       home: { resolveAction: (input) => home.resolveAction(input) },
+      ...(options.browserComputers
+        ? {
+            openBrowserLive: deviceBrowserLive({
+              ownerId,
+              agentId,
+              threads: execution,
+              computers: options.browserComputers,
+            }),
+          }
+        : {}),
       readExecutionImage: ({ authentication, threadId, runId, sequence }) => {
         if (authentication.ownerId !== ownerId) throw new Error("EXECUTION_IMAGE_SCOPE_MISMATCH");
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });

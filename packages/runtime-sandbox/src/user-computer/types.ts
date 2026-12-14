@@ -1,3 +1,4 @@
+import type { Duplex } from "node:stream";
 import { PI_COMPUTER_WORKSPACE } from "@himawari-agent/execution-contracts";
 
 export interface UserComputerExecInput {
@@ -36,6 +37,21 @@ export interface UserComputerStatus {
 
 export interface UserComputers {
   exec(input: UserComputerExecInput): Promise<UserComputerExecResult>;
+}
+
+export interface UserComputerLiveInput {
+  readonly ownerId: string;
+  readonly profile: "owner" | "public";
+  readonly session?: string;
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+  readonly quality: number;
+}
+
+export type UserComputerLiveStream = Duplex;
+
+export interface UserComputerLiveViews {
+  live(input: UserComputerLiveInput, stream: UserComputerLiveStream): Promise<void>;
 }
 
 export interface UserComputerSeedInput {

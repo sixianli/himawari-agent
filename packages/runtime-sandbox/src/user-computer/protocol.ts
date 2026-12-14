@@ -1,13 +1,15 @@
-import { createServer, type Server } from "node:net";
+import { createServer, type Server, type Socket } from "node:net";
 import {
   type EncodedExecResult,
   type ExecRequest,
+  type LiveRequest,
   type Reply,
   readLine,
   type SeedRequest,
 } from "./client.ts";
 import {
   UserComputerError,
+  type UserComputerLiveViews,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputers,
@@ -48,8 +50,33 @@ async function answer(
   };
 }
 
+function failureOf(error: unknown) {
+  return error instanceof UserComputerError
+    ? { code: error.code, detail: error.detail }
+    : {
+        code: "COMPUTER_UNAVAILABLE" as const,
+        detail: error instanceof Error ? error.message : String(error),
+      };
+}
+
+async function watch(
+  computers: Partial<UserComputerLiveViews>,
+  request: Partial<LiveRequest>,
+  socket: Socket,
+) {
+  try {
+    if (!request.params || typeof request.params !== "object")
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
+    if (!computers.live) throw new UserComputerError("COMPUTER_REQUEST_INVALID", "method");
+    await computers.live(request.params, socket);
+  } catch (error) {
+    if (!socket.destroyed)
+      socket.end(`${JSON.stringify({ type: "end", reason: failureOf(error).code })}\n`);
+  }
+}
+
 export function serveUserComputers(
-  computers: UserComputers & UserComputerWorkspaces,
+  computers: UserComputers & UserComputerWorkspaces & Partial<UserComputerLiveViews>,
   socketPath: string,
 ): Promise<Server> {
   const server = createServer((socket) => {
@@ -59,23 +86,19 @@ export function serveUserComputers(
     void (async () => {
       let reply: Reply;
       try {
-        const result = await answer(
-          computers,
-          JSON.parse(await readLine(socket, MAX_REQUEST_BYTES)),
-          disconnected.signal,
-        );
+        const request: unknown = JSON.parse(await readLine(socket, MAX_REQUEST_BYTES));
+        if (
+          request &&
+          typeof request === "object" &&
+          (request as { method?: unknown }).method === "live"
+        ) {
+          await watch(computers, request as Partial<LiveRequest>, socket);
+          return;
+        }
+        const result = await answer(computers, request, disconnected.signal);
         reply = { ok: true, result };
       } catch (error) {
-        reply = {
-          ok: false,
-          error:
-            error instanceof UserComputerError
-              ? { code: error.code, detail: error.detail }
-              : {
-                  code: "COMPUTER_UNAVAILABLE",
-                  detail: error instanceof Error ? error.message : String(error),
-                },
-        };
+        reply = { ok: false, error: failureOf(error) };
       }
       if (!socket.destroyed) socket.end(`${JSON.stringify(reply)}\n`);
     })();

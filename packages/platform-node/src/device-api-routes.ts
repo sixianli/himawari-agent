@@ -134,6 +134,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
     path: "threads/{threadId}/runs/{runId}/execution/images/{sequence}",
     signed: true,
   },
+  { method: "GET", path: "threads/{threadId}/browser/live", signed: true },
   { method: "POST", path: "payloads/text", signed: true },
   { method: "POST", path: "attachments", signed: true },
   { method: "POST", path: "files/begin", signed: true },
@@ -1815,6 +1816,10 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const segments = requestPath(request)
           .slice(DEVICE_API_PREFIX.length + "/threads/".length)
           .split("/");
+        if (segments.length === 3 && segments[1] === "browser" && segments[2] === "live")
+          return options.sendJson(reply.header("upgrade", "websocket"), 426, {
+            error: "DEVICE_BROWSER_LIVE_NEEDS_WEBSOCKET",
+          });
         if (segments.length === 2 && segments[1] === "execution-stream") {
           if (!options.streamExecution) return options.rejectNotAllowed();
           const configuration = options.configuration();

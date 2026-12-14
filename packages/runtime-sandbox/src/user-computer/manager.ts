@@ -10,7 +10,12 @@ import {
   prepareComputerDisk,
   removeComputerDisk,
 } from "./disk.ts";
-import { type ComputerEgress, normalizeAllowedDomains, openComputerEgress } from "./egress.ts";
+import {
+  ANY_PUBLIC_SITE,
+  type ComputerEgress,
+  normalizeAllowedDomains,
+  openComputerEgress,
+} from "./egress.ts";
 import type { ComputerFirewall } from "./firewall.ts";
 import { computerMemoryBytes, decideAdmission, hostAvailableMemoryBytes } from "./memory.ts";
 import {
@@ -24,6 +29,9 @@ import {
   type UserComputerExecInput,
   type UserComputerExecResult,
   type UserComputerKind,
+  type UserComputerLiveInput,
+  type UserComputerLiveStream,
+  type UserComputerLiveViews,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputerStatus,
@@ -53,6 +61,8 @@ const CAPABILITIES = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SE
 const KILL_AFTER_SECONDS = 2;
 const CLIENT_GRACE_MS = 10_000;
 const BROWSER_STOP_SECONDS = 30;
+const LIVE_LINE_LIMIT = 64 * 1024;
+const LIVE_PROFILES = new Set(["owner", "public"]);
 
 export function computerOwnerKey(ownerId: string): string {
   return createHash("sha256").update(`himawari-computer:${ownerId}`).digest("hex").slice(0, 24);
@@ -119,7 +129,38 @@ export interface UserComputerManagerOptions {
   readonly firewall?: ComputerFirewall;
 }
 
-export class UserComputerManager implements UserComputers, UserComputerWorkspaces {
+function liveRequest(input: UserComputerLiveInput) {
+  if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
+  if (!LIVE_PROFILES.has(input.profile))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "profile");
+  if (input.session !== undefined && typeof input.session !== "string")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "session");
+  for (const name of ["maxWidth", "maxHeight", "quality"] as const)
+    if (!Number.isSafeInteger(input[name]))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
+  return {
+    profile: input.profile,
+    ...(input.session === undefined ? {} : { session: input.session }),
+    maxWidth: input.maxWidth,
+    maxHeight: input.maxHeight,
+    quality: input.quality,
+  };
+}
+
+function controlMode(line: string): "takeover" | "view" | null {
+  try {
+    const message = JSON.parse(line) as { type?: unknown; mode?: unknown };
+    if (message.type !== "control") return null;
+    return message.mode === "takeover" || message.mode === "view" ? message.mode : null;
+  } catch {
+    return null;
+  }
+}
+
+export class UserComputerManager
+  implements UserComputers, UserComputerWorkspaces, UserComputerLiveViews
+{
   private readonly config: UserComputerConfig;
   private readonly docker: DockerCommand;
   private readonly now: () => number;
@@ -215,6 +256,101 @@ export class UserComputerManager implements UserComputers, UserComputerWorkspace
       await this.writeState(ownerKey, { lastActivityAt: new Date(entry.lastActivityMs) }).catch(
         () => undefined,
       );
+    }
+  }
+
+  async live(input: UserComputerLiveInput, stream: UserComputerLiveStream): Promise<void> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    const first = liveRequest(input);
+    const ownerKey = computerKey(input.ownerId, "browser");
+    const names = computerNames(ownerKey);
+    const entry = this.entry(ownerKey);
+    entry.activeCalls++;
+    entry.lastActivityMs = this.now();
+    const opened: { release: (() => void) | null } = { release: null };
+    try {
+      const running = await this.withLock(entry, async () => {
+        const container = await this.inspect(names.container);
+        if (!container?.State.Running) return null;
+        return this.ensureRunning(ownerKey, entry, this.now() + this.config.commandTimeoutMs, null);
+      });
+      const egress = entry.egress;
+      if (!running || !egress) {
+        if (!stream.destroyed)
+          stream.end(`${JSON.stringify({ type: "end", reason: "BROWSER_NO_PAGE" })}\n`);
+        return;
+      }
+      const execId = randomUUID();
+      const environment: Record<string, string> = {
+        [EXEC_ID_VARIABLE]: execId,
+        HOME: COMPUTER_HOME,
+        HTTP_PROXY: egress.proxyUrl,
+        HTTPS_PROXY: egress.proxyUrl,
+      };
+      await new Promise<void>((resolve) => {
+        const child = spawn(
+          this.config.docker.executable,
+          [
+            ...(this.config.docker.host ? ["--host", this.config.docker.host] : []),
+            "exec",
+            "--interactive",
+            ...Object.keys(environment)
+              .sort()
+              .flatMap((name) => ["--env", name]),
+            running.containerId,
+            BROWSER_PROGRAM,
+            "live",
+          ],
+          {
+            env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", ...environment },
+            stdio: ["pipe", "pipe", "ignore"],
+          },
+        );
+        let buffer = "";
+        let stopping: NodeJS.Timeout | null = null;
+        const hangUp = () => {
+          if (stopping) return;
+          child.stdin.end();
+          stopping = setTimeout(() => {
+            void this.stopExec(running.containerId, execId).finally(() => child.kill("SIGKILL"));
+          }, CLIENT_GRACE_MS);
+        };
+        child.stdin.on("error", () => undefined);
+        child.stdin.write(`${JSON.stringify(first)}\n`);
+        child.stdout.on("data", (chunk: Buffer) => {
+          if (!stream.destroyed) stream.write(chunk.toString("utf8"));
+        });
+        stream.on("data", (chunk) => {
+          buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+          for (;;) {
+            const end = buffer.indexOf("\n");
+            if (end < 0) break;
+            const line = buffer.slice(0, end);
+            buffer = buffer.slice(end + 1);
+            const mode = controlMode(line);
+            if (mode === "takeover" && !opened.release)
+              opened.release = egress.allowlist.open([ANY_PUBLIC_SITE]);
+            if (mode === "view") {
+              opened.release?.();
+              opened.release = null;
+            }
+            entry.lastActivityMs = this.now();
+            child.stdin.write(`${line}\n`);
+          }
+          if (buffer.length > LIVE_LINE_LIMIT) hangUp();
+        });
+        stream.on("close", hangUp);
+        child.on("error", () => resolve());
+        child.on("close", () => {
+          if (stopping) clearTimeout(stopping);
+          if (!stream.destroyed) stream.end();
+          resolve();
+        });
+      });
+    } finally {
+      opened.release?.();
+      entry.activeCalls--;
+      entry.lastActivityMs = this.now();
     }
   }
 

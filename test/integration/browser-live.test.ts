@@ -1,0 +1,382 @@
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import path from "node:path";
+import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
+import {
+  CALL_MS,
+  chromiumEnv,
+  liveOnThisMachine,
+  PROGRAM,
+} from "../fixtures/browser-tool-harness.ts";
+import {
+  createThread,
+  type Harness,
+  harness,
+  type PairedClient,
+  pairAndConfirm,
+  removeDeviceHarnessDirectories,
+  send,
+  signedRequest,
+} from "../fixtures/device-api-harness.ts";
+
+const PAGE_URL = "http://live-test.invalid/";
+const PAGE = `<!doctype html><html><head><title>start</title><style>
+body { margin: 0 }
+#field { position: fixed; top: 0; left: 0; width: 100%; height: 200px; font-size: 40px }
+#button { position: fixed; top: 300px; left: 0; width: 100%; height: 200px }
+</style></head><body>
+<input id="field" oninput="document.title = 'typed:' + this.value">
+<button id="button" onclick="document.title = 'clicked'">press</button>
+</body></html>`;
+
+type LiveMessage = {
+  readonly type: string;
+  readonly mode?: string;
+  readonly reason?: string;
+  readonly data?: string;
+  readonly mimeType?: string;
+  readonly width?: number;
+  readonly height?: number;
+};
+
+let home = "";
+let pageServer: Server;
+let proxy = "";
+
+function environment() {
+  return {
+    PATH: process.env["PATH"] ?? "",
+    HOME: home,
+    HTTP_PROXY: proxy,
+    HTTPS_PROXY: proxy,
+    ...chromiumEnv(),
+  };
+}
+
+function act(request: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [PROGRAM], {
+      env: environment(),
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    const chunks: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.once("error", reject);
+    child.once("close", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
+    child.stdin.end(
+      JSON.stringify({ profile: "owner", timeoutMs: 30_000, maxTextChars: 2000, ...request }),
+    );
+  });
+}
+
+class Live {
+  readonly child: ChildProcessWithoutNullStreams;
+  readonly messages: LiveMessage[] = [];
+  #buffer = "";
+  #waiters: (() => void)[] = [];
+
+  constructor(first: Record<string, unknown>) {
+    this.child = spawn(process.execPath, [PROGRAM, "live"], {
+      env: environment(),
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    this.child.stdout.setEncoding("utf8");
+    this.child.stdout.on("data", (chunk: string) => {
+      this.#buffer += chunk;
+      for (;;) {
+        const end = this.#buffer.indexOf("\n");
+        if (end < 0) break;
+        this.messages.push(JSON.parse(this.#buffer.slice(0, end)) as LiveMessage);
+        this.#buffer = this.#buffer.slice(end + 1);
+      }
+      for (const waiter of this.#waiters.splice(0)) waiter();
+    });
+    this.send(first);
+  }
+
+  send(message: Record<string, unknown>) {
+    this.child.stdin.write(`${JSON.stringify(message)}\n`);
+  }
+
+  async next(match: (message: LiveMessage) => boolean): Promise<LiveMessage> {
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      const index = this.messages.findIndex(match);
+      if (index >= 0) return this.messages.splice(index, 1)[0] as LiveMessage;
+      if (Date.now() > deadline)
+        throw new Error(
+          `no matching message in ${JSON.stringify(this.messages.map((m) => m.type))}`,
+        );
+      await new Promise<void>((resolve) => {
+        this.#waiters.push(resolve);
+        setTimeout(resolve, 500);
+      });
+    }
+  }
+
+  async frame(): Promise<LiveMessage> {
+    const frame = await this.next((message) => message.type === "frame");
+    this.send({ type: "ack" });
+    return frame;
+  }
+
+  close(): Promise<void> {
+    return new Promise((resolve) => {
+      this.child.once("close", () => resolve());
+      this.child.stdin.end();
+    });
+  }
+}
+
+async function titleBecomes(expected: string): Promise<string> {
+  const deadline = Date.now() + 15_000;
+  let title = "";
+  while (Date.now() < deadline) {
+    const status = (await act({ action: "status" })) as { page?: { title?: string } };
+    title = status.page?.title ?? "";
+    if (title === expected) return title;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  return title;
+}
+
+beforeAll(async () => {
+  home = await mkdtemp(path.join(testTemporaryRoot(), "browser-live-"));
+  pageServer = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(PAGE);
+  });
+  await new Promise<void>((resolve) => pageServer.listen(0, "127.0.0.1", resolve));
+  const address = pageServer.address();
+  proxy = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+}, CALL_MS);
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => {
+    const child = spawn(process.execPath, [PROGRAM, "stop"], { env: environment() });
+    child.once("close", () => resolve());
+  });
+  await new Promise<void>((resolve) => pageServer.close(() => resolve()));
+  if (home) await rm(home, { recursive: true, force: true });
+}, CALL_MS);
+
+describe("watching and taking over the browser", () => {
+  it(
+    "reports there is nothing to watch before the browser has opened a page",
+    async () => {
+      const live = new Live({ profile: "owner", maxWidth: 640, maxHeight: 480, quality: 50 });
+      const ended = await live.next((message) => message.type === "end");
+      expect(ended.reason).toBe("BROWSER_NO_PAGE");
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "streams the page, takes no input until the owner takes over, then lets their taps and Chinese text into the page while Himawari's own actions are refused",
+    async () => {
+      const opened = (await act({ action: "open", url: PAGE_URL })) as {
+        ok: boolean;
+        page?: { title?: string };
+      };
+      expect(opened).toMatchObject({ ok: true, page: { title: "start" } });
+      const live = new Live({ profile: "owner", maxWidth: 640, maxHeight: 480, quality: 50 });
+      expect(await live.next((message) => message.type === "ready")).toMatchObject({
+        mode: "view",
+      });
+      const frame = await live.frame();
+      expect(frame.mimeType).toBe("image/jpeg");
+      expect(
+        Buffer.from(frame.data ?? "", "base64")
+          .subarray(0, 3)
+          .toString("hex"),
+      ).toBe("ffd8ff");
+      expect(frame.width).toBeGreaterThan(0);
+
+      live.send({ type: "tap", x: 0.5, y: 0.05 });
+      expect(await live.next((message) => message.type === "refused")).toMatchObject({
+        reason: "BROWSER_NOT_IN_CONTROL",
+      });
+      expect(await titleBecomes("start")).toBe("start");
+
+      live.send({ type: "control", mode: "takeover" });
+      expect(await live.next((message) => message.type === "control")).toMatchObject({
+        mode: "takeover",
+      });
+      expect(await act({ action: "read" })).toMatchObject({
+        ok: false,
+        error: { code: "BROWSER_USER_IN_CONTROL" },
+      });
+
+      const height = frame.height ?? 0;
+      live.send({ type: "tap", x: 0.5, y: 100 / height });
+      live.send({ type: "text", text: "你好世界" });
+      live.send({ type: "control", mode: "view" });
+      expect(await live.next((message) => message.type === "control")).toMatchObject({
+        mode: "view",
+      });
+      expect(await titleBecomes("typed:你好世界")).toBe("typed:你好世界");
+
+      live.send({ type: "control", mode: "takeover" });
+      await live.next((message) => message.type === "control");
+      live.send({ type: "tap", x: 0.5, y: 400 / height });
+      live.send({ type: "control", mode: "view" });
+      await live.next((message) => message.type === "control");
+      expect(await titleBecomes("clicked")).toBe("clicked");
+
+      await live.close();
+      expect(await act({ action: "status" })).toMatchObject({ ok: true });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "hands control back when the owner's screen goes away without saying so",
+    async () => {
+      const live = new Live({ profile: "owner", maxWidth: 640, maxHeight: 480, quality: 50 });
+      await live.next((message) => message.type === "ready");
+      live.send({ type: "control", mode: "takeover" });
+      await live.next((message) => message.type === "control");
+      live.child.kill("SIGKILL");
+      const deadline = Date.now() + 15_000;
+      let result = await act({ action: "status" });
+      while (result["ok"] !== true && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        result = await act({ action: "status" });
+      }
+      expect(result).toMatchObject({ ok: true });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "refuses messages it does not understand without touching the page",
+    async () => {
+      const live = new Live({ profile: "owner", maxWidth: 640, maxHeight: 480, quality: 50 });
+      await live.next((message) => message.type === "ready");
+      live.send({ type: "control", mode: "takeover" });
+      await live.next((message) => message.type === "control");
+      live.send({ type: "evaluate", script: "document.title = 'hacked'" });
+      expect(await live.next((message) => message.type === "refused")).toMatchObject({
+        reason: "BROWSER_INPUT_INVALID",
+      });
+      live.send({ type: "key", key: "Meta+A" });
+      expect(await live.next((message) => message.type === "refused")).toMatchObject({
+        reason: "BROWSER_INPUT_INVALID",
+      });
+      live.send({ type: "control", mode: "view" });
+      await live.next((message) => message.type === "control");
+      expect(await titleBecomes("clicked")).toBe("clicked");
+      await live.close();
+    },
+    CALL_MS,
+  );
+});
+
+describe("watching the browser from the owner's signed-in app", () => {
+  const threadId = "thread-browser-live";
+  const query = "browser=owner&maxHeight=480&maxWidth=640&quality=50";
+  const livePath = (thread: string) => `/api/device/v1/threads/${thread}/browser/live`;
+  let h: Harness;
+  let client: PairedClient;
+  let port = 0;
+
+  beforeAll(async () => {
+    h = await harness({ browserComputers: liveOnThisMachine(environment) });
+    client = await pairAndConfirm(h);
+    await createThread(h, threadId);
+    await h.app.listen({ host: "127.0.0.1", port: 0 });
+    const address = h.app.server.address();
+    port = typeof address === "object" && address ? address.port : 0;
+  }, CALL_MS);
+
+  afterAll(async () => {
+    await h?.app.close();
+    await removeDeviceHarnessDirectories();
+  }, CALL_MS);
+
+  const connect = (headers: Record<string, string>, path: string, search: string) =>
+    new WebSocket(`ws://127.0.0.1:${port}${path}?${search}`, { headers });
+
+  const refusedWith = (socket: WebSocket) =>
+    new Promise<number>((resolve) => {
+      socket.once("unexpected-response", (_request, response) => resolve(response.statusCode ?? 0));
+      socket.once("open", () => resolve(101));
+      socket.once("error", () => undefined);
+    });
+
+  const signedHeaders = (thread = threadId, search = query) =>
+    signedRequest(h, client, { method: "GET", path: livePath(thread), query: search }).headers;
+
+  it(
+    "streams frames over one WebSocket and carries the owner's takeover, text and hand-back",
+    async () => {
+      await act({ action: "open", url: PAGE_URL });
+      const socket = connect(signedHeaders(), livePath(threadId), query);
+      const inbox: LiveMessage[] = [];
+      socket.on("message", (data) => inbox.push(JSON.parse(data.toString()) as LiveMessage));
+      const next = async (type: string) => {
+        const deadline = Date.now() + 30_000;
+        for (;;) {
+          const index = inbox.findIndex((message) => message.type === type);
+          if (index >= 0) return inbox.splice(index, 1)[0] as LiveMessage;
+          if (Date.now() > deadline) throw new Error(`no ${type}`);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      };
+      await new Promise((resolve) => socket.once("open", resolve));
+      expect(await next("ready")).toMatchObject({ mode: "view" });
+      const frame = await next("frame");
+      expect(
+        Buffer.from(frame.data ?? "", "base64")
+          .subarray(0, 3)
+          .toString("hex"),
+      ).toBe("ffd8ff");
+      socket.send(JSON.stringify({ type: "ack" }));
+      socket.send(JSON.stringify({ type: "control", mode: "takeover" }));
+      expect(await next("control")).toMatchObject({ mode: "takeover" });
+      socket.send(JSON.stringify({ type: "tap", x: 0.5, y: 100 / (frame.height ?? 1) }));
+      socket.send(JSON.stringify({ type: "text", text: "从手机打的字" }));
+      socket.send(JSON.stringify({ type: "control", mode: "view" }));
+      expect(await next("control")).toMatchObject({ mode: "view" });
+      expect(await titleBecomes("typed:从手机打的字")).toBe("typed:从手机打的字");
+      await new Promise((resolve) => {
+        socket.once("close", resolve);
+        socket.close();
+      });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "refuses an unsigned connection, a wrong host, an unknown thread and an unknown option, and tells a plain request to upgrade",
+    async () => {
+      const unsigned = connect({ host: new URL(h.origin).host }, livePath(threadId), query);
+      expect(await refusedWith(unsigned)).toBe(401);
+      const wrongHost = connect(
+        { ...signedHeaders(), host: "elsewhere.example" },
+        livePath(threadId),
+        query,
+      );
+      expect(await refusedWith(wrongHost)).toBe(403);
+      const unknownThread = connect(
+        signedHeaders("thread-nobody-made"),
+        livePath("thread-nobody-made"),
+        query,
+      );
+      expect(await refusedWith(unknownThread)).toBe(404);
+      const extra = `${query}&script=1`;
+      const unknownOption = connect(signedHeaders(threadId, extra), livePath(threadId), extra);
+      expect(await refusedWith(unknownOption)).toBe(400);
+      const plain = await send(
+        h,
+        signedRequest(h, client, { method: "GET", path: livePath(threadId), query }),
+      );
+      expect(plain.statusCode).toBe(426);
+    },
+    CALL_MS,
+  );
+});

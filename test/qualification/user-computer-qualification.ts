@@ -430,6 +430,23 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
       docker(["container", "ls", "--all", "--quiet", "--filter", `name=${browserNames.container}`]),
     ).toBe("");
   }, 300_000);
+
+  it("反向：浏览器电脑没开着时要看实时画面，直接说没有页面，不去开机", async () => {
+    const channel = client.live({
+      ownerId: userB,
+      profile: "owner",
+      maxWidth: 640,
+      maxHeight: 480,
+      quality: 50,
+    });
+    const messages: Record<string, unknown>[] = [];
+    channel.onMessage((message) => messages.push({ ...message }));
+    await new Promise<void>((resolve) => channel.onClose(resolve));
+    expect(messages).toEqual([{ type: "end", reason: "BROWSER_NO_PAGE" }]);
+    expect(
+      (await manager.status()).some((item) => item.ownerKey === computerKey(userB, "browser")),
+    ).toBe(false);
+  }, 300_000);
 });
 
 const toolsImage = process.env["HIMAWARI_COMPUTER_TOOLS_IMAGE"] ?? "";
@@ -837,6 +854,91 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
     expect(await readdir(path.join(browserHome(), ".himawari/browser/public"))).toEqual([
       expect.stringMatching(/^[0-9a-f]{32}$/u),
     ]);
+  }, 300_000);
+
+  const watch = () => {
+    const channel = client.live({
+      ownerId: owner,
+      profile: "owner",
+      maxWidth: 640,
+      maxHeight: 480,
+      quality: 50,
+    });
+    const inbox: Record<string, unknown>[] = [];
+    let closed = false;
+    channel.onMessage((message) => inbox.push({ ...message }));
+    channel.onClose(() => {
+      closed = true;
+    });
+    const next = async (type: string) => {
+      const deadline = Date.now() + 60_000;
+      for (;;) {
+        const index = inbox.findIndex((message) => message["type"] === type);
+        if (index >= 0) return inbox.splice(index, 1)[0] as Record<string, unknown>;
+        if (closed || Date.now() > deadline)
+          throw new Error(`no ${type}: ${JSON.stringify(inbox.map((m) => m["type"]))}`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+    const frame = async () => {
+      const found = await next("frame");
+      channel.send({ type: "ack" });
+      return found;
+    };
+    return { channel, next, frame };
+  };
+
+  it("实时画面：看得到页面；接手后点按和中文输入进得去，期间 Himawari 自己的动作被拒绝；反向：没接手时点按不算数", async () => {
+    await use("live-open", { action: "open", browser: "owner", url: "https://www.wikipedia.org/" });
+    const read = await use("live-read", { action: "read", browser: "owner" });
+    const box = /\[((?:f\d+)?e\d+) (?:searchbox|textbox|combobox)/u.exec(
+      (read.value as { text: string }).text,
+    )?.[1];
+    expect(box).toBeDefined();
+    await use("live-focus", { action: "click", browser: "owner", ref: box });
+    const live = watch();
+    expect(await live.next("ready")).toMatchObject({ mode: "view" });
+    const frame = await live.frame();
+    expect(frame["mimeType"]).toBe("image/jpeg");
+    expect(Buffer.from(String(frame["data"]), "base64").subarray(0, 3).toString("hex")).toBe(
+      "ffd8ff",
+    );
+    live.channel.send({ type: "text", text: "没接手" });
+    expect(await live.next("refused")).toMatchObject({ reason: "BROWSER_NOT_IN_CONTROL" });
+    live.channel.send({ type: "control", mode: "takeover" });
+    expect(await live.next("control")).toMatchObject({ mode: "takeover" });
+    const refused = await use("live-during", { action: "read", browser: "owner" }).catch(
+      (error: unknown) => error,
+    );
+    expect((refused as BrowserToolError).code).toBe("BROWSER_USER_IN_CONTROL");
+    live.channel.send({ type: "text", text: "向日葵" });
+    live.channel.send({ type: "control", mode: "view" });
+    expect(await live.next("control")).toMatchObject({ mode: "view" });
+    const after = await use("live-after", { action: "read", browser: "owner" });
+    expect((after.value as { text: string }).text).toContain("向日葵");
+    expect((after.value as { text: string }).text).not.toContain("没接手");
+    live.channel.close();
+  }, 300_000);
+
+  it("接手时可以去别的网站（出网只放行网页端口和公网地址）；交还后又只认放行过的网站", async () => {
+    await use("live-example", { action: "open", browser: "owner", url: "https://example.com/" });
+    const live = watch();
+    await live.next("ready");
+    await live.frame();
+    live.channel.send({ type: "control", mode: "takeover" });
+    await live.next("control");
+    live.channel.send({ type: "key", key: "Tab" });
+    live.channel.send({ type: "key", key: "Enter" });
+    const deadline = Date.now() + 60_000;
+    let url = "";
+    while (!/iana\.org/u.test(url) && Date.now() < deadline)
+      url = String((await live.frame())["url"]);
+    expect(url).toMatch(/iana\.org/u);
+    live.channel.send({ type: "control", mode: "view" });
+    await live.next("control");
+    live.channel.close();
+    const status = await use("live-status", { action: "read", browser: "owner" });
+    expect((status.value as { page: { url: string } }).page.url).toMatch(/iana\.org/u);
   }, 300_000);
 
   it("反向：跑命令的电脑里读不到浏览器的资料目录，也连不到它的控制口", async () => {
