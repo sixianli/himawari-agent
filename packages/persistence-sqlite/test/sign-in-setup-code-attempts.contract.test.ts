@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -45,7 +46,7 @@ async function store() {
 describe("[ADR 0334] wrong setup codes kept in the product database", () => {
   it("locks on the limit across reopening, clears on a right code and goes with the agent", async () => {
     const { open, databasePath } = await store();
-    const scope = { ownerId: OWNER, agentId: AGENT };
+    const scope = { ownerId: createOwnerId(OWNER), agentId: createAgentId(AGENT) };
     const wrong = { ...scope, wrongAttemptLimit: 3, lockedUntil: LOCKED_UNTIL };
     let repository = await open();
     try {

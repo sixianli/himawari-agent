@@ -2457,7 +2457,7 @@ describe("[ADR 0334] the owner signs in only the built-in way", () => {
       try {
         await expect(opened.composition.assertIdentityReady()).resolves.toBeUndefined();
         const phone = await signIn(opened.composition.app, paths, "Andy iPhone");
-        const mac = await signIn(opened.composition.app, paths, "Andy Mac");
+        await signIn(opened.composition.app, paths, "Andy Mac");
         const revoked = await revokeWithConfirmation(phone);
         expect(revoked.statusCode, revoked.body).toBe(200);
       } finally {
@@ -2491,7 +2491,6 @@ describe("[ADR 0334] the owner signs in only the built-in way", () => {
         },
       });
       let phone: ProductionDeviceClient;
-      let mac: ProductionDeviceClient;
       try {
         const token = await new SignJWT({})
           .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
@@ -2503,7 +2502,7 @@ describe("[ADR 0334] the owner signs in only the built-in way", () => {
           .sign(keyPair.privateKey);
         await bootstrapOwner(before.composition.app, token);
         phone = await signIn(before.composition.app, paths, "Andy iPhone");
-        mac = await signIn(before.composition.app, paths, "Andy Mac");
+        await signIn(before.composition.app, paths, "Andy Mac");
       } finally {
         await before.close();
       }
