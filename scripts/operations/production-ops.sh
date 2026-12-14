@@ -1241,8 +1241,17 @@ try {
 }
 let evidence = [];
 try {
-  const names = readdirSync(stateRoot).sort();
-  evidence = [...names.filter((name) => /-evidence\.attempt-failed-[0-9TZ]+$/.test(name)).slice(-3), ...names.filter((name) => name.endsWith("-evidence"))];
+  const newestFirst = readdirSync(stateRoot)
+    .map((name) => {
+      try {
+        return { name, modified: statSync(path.join(stateRoot, name)).mtimeMs };
+      } catch {
+        return { name, modified: 0 };
+      }
+    })
+    .sort((left, right) => right.modified - left.modified || left.name.localeCompare(right.name))
+    .map((entry) => entry.name);
+  evidence = [...newestFirst.filter((name) => /-evidence\.attempt-failed-[0-9TZ]+$/.test(name)).slice(0, 3), ...newestFirst.filter((name) => name.endsWith("-evidence"))];
 } catch {}
 if (evidence.length === 0) console.log("OPS_DEPLOY_EVIDENCE none");
 const told = (text) => {
@@ -1269,6 +1278,21 @@ for (const directory of evidence) {
       continue;
     }
     console.log(`OPS_DEPLOY_EVIDENCE_FILE ${directory} ${clean(name)} bytes=${info.size} modified=${info.mtime.toISOString()}`);
+    if (info.isFile() && name.endsWith("-journal.jsonl") && info.size <= 67108864) {
+      const failed = [];
+      for (const line of readFileSync(filename, "utf8").split("\n")) {
+        let message;
+        try {
+          message = JSON.parse(JSON.parse(line).MESSAGE);
+        } catch {
+          continue;
+        }
+        if (message !== null && typeof message === "object" && /failed|failure|error|timeout|lost|quarantined|child_exit|retryable/i.test(String(message.event ?? "")))
+          failed.push(Object.fromEntries(["component", "event", "name", "code", "reasonCode", "diagnosticCode", "errorCode", "phase", "step"].filter((key) => ["string", "number"].includes(typeof message[key])).map((key) => [key, message[key]])));
+      }
+      for (const event of failed.slice(0, 12)) console.log(`OPS_DEPLOY_JOURNAL_FAILURE ${directory} ${clean(name)} ${clean(JSON.stringify(event))}`);
+      console.log(`OPS_DEPLOY_JOURNAL_FAILURES ${directory} ${clean(name)} count=${failed.length}`);
+    }
     if (!info.isFile() || !name.endsWith(".json") || info.size > 4194304) continue;
     let record;
     try {
@@ -1283,8 +1307,9 @@ for (const directory of evidence) {
       for (const holder of Array.isArray(survey?.holders) ? survey.holders.slice(0, 12) : [])
         console.log(`OPS_DEPLOY_STOP_LEFTOVER ${directory} ${clean(name)} ${clean(JSON.stringify({ pid: holder.pid, path: holder.path }))}`);
     const failure = record.failureDetail ?? record.failure ?? null;
-    if (failure !== null || record.status === "failed" || record.passed === false)
-      console.log(`OPS_DEPLOY_STEP_FAILED ${directory} ${clean(name)} ${clean(JSON.stringify({ status: record.status ?? null, action: record.action ?? null, code: record.code ?? record.failureCode ?? null, failure })).slice(0, 300)}`);
+    const errors = Array.isArray(record.errors) && record.errors.length > 0 ? record.errors.slice(0, 5) : null;
+    if (failure !== null || errors !== null || record.status === "failed" || record.passed === false)
+      console.log(`OPS_DEPLOY_STEP_FAILED ${directory} ${clean(name)} ${clean(JSON.stringify({ status: record.status ?? null, action: record.action ?? null, code: record.code ?? record.failureCode ?? null, failure, errors })).slice(0, 300)}`);
   }
 }
 JS

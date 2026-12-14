@@ -54,8 +54,14 @@ def journal_message(entry):
     except json.JSONDecodeError:
         return None
 
+STARTUP_FAILURE_EVENT_FIELDS = ('component', 'event', 'name', 'code', 'reasonCode', 'diagnosticCode', 'errorCode', 'phase', 'step')
+
 def startup_failure_events(messages):
     return [value.get('event', '') for value in messages if isinstance(value, dict) and value.get('event') not in STARTUP_NON_FATAL_EVENTS and any(term in str(value.get('event', '')).lower() for term in STARTUP_FAILURE_TERMS)]
+
+def startup_failure_details(messages):
+    failed = [value for value in messages if isinstance(value, dict) and value.get('event') not in STARTUP_NON_FATAL_EVENTS and any(term in str(value.get('event', '')).lower() for term in STARTUP_FAILURE_TERMS)]
+    return [{key: value[key] for key in STARTUP_FAILURE_EVENT_FIELDS if isinstance(value.get(key), (str, int)) and not isinstance(value.get(key), bool)} for value in failed[:5]]
 
 def both_services_ready(messages):
     return all(any(isinstance(value, dict) and value.get('component') == component and value.get('event') == 'service.ready' for value in messages) for component in ['agent-service', 'execution-worker'])
@@ -316,7 +322,7 @@ try:
                 messages.append(message)
         failure_events = startup_failure_events(messages)
         if failure_events:
-            raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_STARTUP_FAILURE_EVENT')
+            raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_STARTUP_FAILURE_EVENT:' + json.dumps(startup_failure_details(messages), sort_keys=True)[:1000])
         if both_services_ready(messages):
             break
         if time.monotonic() >= deadline:
