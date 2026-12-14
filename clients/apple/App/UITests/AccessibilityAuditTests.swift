@@ -125,7 +125,7 @@ final class AccessibilityAuditTests: XCTestCase {
             samples.sort { $0.0 < $1.0 }
             let dark = samples[samples.count * 3 / 100], light = samples[samples.count * 97 / 100]
             let ratio = (light.0 + 0.05) / (dark.0 + 0.05)
-            print("A11Y_DIAG \(scene)|\(mode) \(element.elementType.rawValue):\(element.label.prefix(24)) @(\(Int(box.minX)),\(Int(box.minY)),\(Int(box.width)),\(Int(box.height))) dark=#\(dark.1) light=#\(light.1) ratio=\(String(format: "%.2f", ratio))")
+            print("A11Y_AUDIT_DIAG \(scene)|\(mode) \(element.elementType.rawValue):\(element.label.prefix(24)) @(\(Int(box.minX)),\(Int(box.minY)),\(Int(box.width)),\(Int(box.height))) dark=#\(dark.1) light=#\(light.1) ratio=\(String(format: "%.2f", ratio))")
         }
     }
 

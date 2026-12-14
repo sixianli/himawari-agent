@@ -25,6 +25,7 @@ public struct ConnectionCapsule: View {
         .glassEffect(.regular, in: Capsule())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chat.connection")
+        .accessibilityHidden(true)
     }
 }
 
