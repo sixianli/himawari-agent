@@ -6,6 +6,9 @@ import {
   ProductionMemoryBackground,
 } from "../src/production-memory-background.js";
 
+const emptyBacklog = async () =>
+  ({ kind: "queue", count: 0, oldestAt: null, more: false }) as const;
+
 const request = {
   ownerId: "owner-background",
   agentId: "agent-background",
@@ -20,7 +23,12 @@ function world(options: { paused?: () => boolean; fallback?: MemoryWorkRequest }
   let now = Date.parse("2026-12-14T03:28:49.000Z");
   const timers: { run: () => void; at: number }[] = [];
   const failures: string[] = [];
-  const settings = { checkEveryMs: 60_000, firstRetryMs: 60_000, longestRetryMs: 240_000 };
+  const settings = {
+    checkEveryMs: 60_000,
+    firstRetryMs: 60_000,
+    longestRetryMs: 240_000,
+    lateAfterChecks: 2,
+  };
   const make = (work: MemoryBackgroundWork[]) =>
     new ProductionMemoryBackground({
       work,
@@ -29,6 +37,10 @@ function world(options: { paused?: () => boolean; fallback?: MemoryWorkRequest }
       paused: async () => options.paused?.() ?? false,
       context: async (latest) => latest ?? options.fallback,
       onFailure: (name, error) => failures.push(`${name}:${(error as Error).message}`),
+      describeFailure: (error) => ({
+        code: (error as Error).message,
+        charged: !(error as Error).message.startsWith("FREE_"),
+      }),
       setTimer: (run, ms) => {
         const timer = { run, at: now + ms };
         timers.push(timer);
@@ -52,7 +64,12 @@ it("runs pending memory work at startup with no chat turn, using the owner's mod
   const seen: (string | null)[] = [];
   const test = world({ fallback: request });
   const background = test.make([
-    { name: "memory-cascade", run: async (used) => void seen.push(used.runId), stop: () => {} },
+    {
+      name: "memory-cascade",
+      run: async (used) => void seen.push(used.runId),
+      backlog: emptyBacklog,
+      stop: () => {},
+    },
   ]);
 
   background.start();
@@ -65,7 +82,12 @@ it("runs after a turn has ended, attributing the work to that turn", async () =>
   const seen: string[] = [];
   const test = world();
   const background = test.make([
-    { name: "memory-cascade", run: async (used) => void seen.push(used.runId), stop: () => {} },
+    {
+      name: "memory-cascade",
+      run: async (used) => void seen.push(used.runId),
+      backlog: emptyBacklog,
+      stop: () => {},
+    },
   ]);
   background.start();
   await background.idle();
@@ -91,6 +113,7 @@ it("retries failed work after a backoff that doubles up to the configured ceilin
           throw new Error("AI_GATEWAY_AUTH_REJECTED");
         }
       },
+      backlog: emptyBacklog,
       stop: () => {},
     },
   ]);
@@ -111,9 +134,15 @@ it("keeps one failing kind of work from holding back the others", async () => {
       run: async () => {
         throw new Error("MEMORY_DREAM_FAILED");
       },
+      backlog: emptyBacklog,
       stop: () => {},
     },
-    { name: "memory-cascade", run: async () => void seen.push("cascade"), stop: () => {} },
+    {
+      name: "memory-cascade",
+      run: async () => void seen.push("cascade"),
+      backlog: emptyBacklog,
+      stop: () => {},
+    },
   ]);
 
   background.start();
@@ -134,6 +163,7 @@ it("does nothing while memory is paused", async () => {
       run: async () => {
         runs += 1;
       },
+      backlog: emptyBacklog,
       stop: () => {},
     },
   ]);
@@ -157,6 +187,7 @@ it("stops every kind of work and waits for the pass in flight when the service s
           running = true;
           release = resolve;
         }),
+      backlog: emptyBacklog,
       stop: () => void stopped.push("cascade"),
     },
   ]);
@@ -176,4 +207,52 @@ it("stops every kind of work and waits for the pass in flight when the service s
 
   expect(finished).toBe(true);
   expect(test.failures).toEqual([]);
+});
+
+it("reports when it last checked, when it checks next, and each retry with its cause and cost", async () => {
+  const test = world({ fallback: request });
+  let failing = true;
+  const background = test.make([
+    {
+      name: "memory-cascade",
+      run: async () => {
+        if (failing) throw new Error("FREE_PORT_CONFLICT");
+      },
+      backlog: emptyBacklog,
+      stop: () => {},
+    },
+  ]);
+  expect(background.state()).toMatchObject({ started: false, lastPassAt: null, retries: [] });
+
+  background.start();
+  await background.idle();
+
+  expect(background.state()).toEqual({
+    started: true,
+    stopping: false,
+    startedAt: "2026-12-14T03:28:49.000Z",
+    passStartedAt: null,
+    working: null,
+    lastPassAt: "2026-12-14T03:28:49.000Z",
+    nextPassAt: "2026-12-14T03:29:49.000Z",
+    retries: [
+      {
+        name: "memory-cascade",
+        failures: 1,
+        failedAt: "2026-12-14T03:28:49.000Z",
+        retryAt: "2026-12-14T03:29:49.000Z",
+        code: "FREE_PORT_CONFLICT",
+        charged: false,
+      },
+    ],
+  });
+
+  failing = false;
+  await test.advance(background, 60_000);
+
+  expect(background.state()).toMatchObject({
+    lastPassAt: "2026-12-14T03:29:49.000Z",
+    nextPassAt: "2026-12-14T03:30:49.000Z",
+    retries: [],
+  });
 });

@@ -10,7 +10,7 @@ implementation: implemented
 supersedes: ""
 superseded_by: ""
 date: "2026-12-14"
-covers: "apps/agent-service/src/production-memory-background.ts, apps/agent-service/src/production-memory-batch-admission.ts, scripts/check-background-memory-budget.mjs, apps/agent-service/src/production-memory-cascade.ts, apps/agent-service/src/production-memory-dream.ts, apps/agent-service/src/production-memory-episodes.ts, apps/agent-service/src/production-titled-runtime.ts, apps/agent-service/src/production-run-composition.ts, packages/persistence-sqlite/src/sqlite-memory-change-batch-operations.ts, packages/persistence-sqlite/src/sqlite-model-budget-operations.ts"
+covers: "apps/agent-service/src/production-memory-background.ts, apps/agent-service/src/production-memory-background-status.ts, apps/agent-service/src/production-memory-batch-admission.ts, scripts/check-background-memory-budget.mjs, apps/agent-service/src/production-memory-cascade.ts, apps/agent-service/src/production-memory-dream.ts, apps/agent-service/src/production-memory-episodes.ts, apps/agent-service/src/production-titled-runtime.ts, apps/agent-service/src/production-run-composition.ts, packages/persistence-sqlite/src/sqlite-memory-change-batch-operations.ts, packages/persistence-sqlite/src/sqlite-model-budget-operations.ts"
 verified_at: "f02b01194e615a77c1cdf5a8044a26edaea17193"
 ---
 
@@ -99,4 +99,4 @@ verified_at: "f02b01194e615a77c1cdf5a8044a26edaea17193"
 - **片段总结也记成批次**（种类 `episode`，编号 `episode:<对话>:<起>:<止>`），用来认领和记账；不在记忆页和对话里显示。片段总结失败不会放弃，按退避一直重试，和改之前一样。
 - **预算账户表不加列。** `model_budget_accounts` 是上线时逐行核对历史的表（`scripts/delivery-mode/make-packet.py` 的 `preserved_tables`），加列会让上线前后的核对对不上。所以 memory-batch 账户不另设批次编号列，批次编号只放在账户编号里（`memory-batch:<批次>`，表的约束检查前缀）；迁移 `20261214040056_memory_batch_budget.sql` 用“整表存到临时表、重建、原样插回”的方式只放宽两条约束，并登记在 `ROW_PRESERVING_REBUILDS`，出包时核对迁移文字一字不差。代价是账户不再用外键连到批次：批次只会随主人一起删，账户本来就随主人删。
 - **停服。** 收到停止就不再开始新的一遍；手上这一遍最多等停服等待时间（`deadlines.providerRequestMs` 加 30 秒），等不完就留给下一个进程，这次不算花钱的尝试。
-- **还没做的：** “后果”一节说的“在服务健康状态里显示后台记忆工作在不在跑、有没有积压”这次没做。它是界面改动，照规矩要先出原型给 Andy 看；现在只有诊断日志 `memory-background.failed`（带工作名和错误码）。
+- **健康显示（第二个 PR）。** “后果”一节说的“在服务健康状态里显示后台记忆工作在不在跑、有没有积压”照 Andy 2026-12-14 同意的原型（https://claude.ai/artifact/PxT5DePGgkdCN5mnTgGmvV ，版本 1797225906-e295）做：服务器自检多一项可选的 `memory-background`，`server.status.snapshot` 多一个 `memoryBackground` 详情（`production-memory-background-status.ts` 的 `MemoryBackgroundMonitor` 算）。积压条数和最早时间每次现查：连带修改数库里没做完的请求，片段总结用和真做时同一段判断（`MemoryEpisodeService.dueBacklog`），做梦用和真做时同一段判断（`ProductionMemoryDream.backlog`）；重试来自后台工作者的退避记录（原因码、是否花了钱、下次时间）；最近 24 小时做完和放弃的批数来自批次表。变黄：排上超过 `lateAfterChecks` 个检查间隔还没开始、在等重试、或 24 小时内有放弃；变红：服务开着但超过同样的时间没检查过一次（刚启动时从启动算起），这时推送提醒一次，恢复后再推一次。检查间隔和变黄的门槛都读配置 `memory.background`（新加 `lateAfterChecks`，默认 2）。iPhone 和 Mac 的服务器状态页“服务”里多一行“记忆后台整理”，点进去是详情页。

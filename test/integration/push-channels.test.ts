@@ -435,6 +435,47 @@ describe("[IOS-4] push channels", () => {
     });
   });
 
+  it("[memory-background-health] tells the iPhone when background memory upkeep stops, with the owner's local time, and when it is back", async () => {
+    const context = await setup({}, {}, {}, false);
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    await context.applePush.announceMemoryBackground({ state: "down", since: T0 }, "Asia/Tokyo");
+    await context.applePush.announceMemoryBackground(
+      { state: "up", since: T0, recoveredAt: at(T0, 25 * 60) },
+      "Asia/Tokyo",
+    );
+
+    const alerts = context.apns.ofType("alert");
+    expect(alerts.map((alert) => alert.headers["apns-collapse-id"])).toEqual([
+      "memory-background",
+      "memory-background",
+    ]);
+    expect(
+      alerts.map((alert) => {
+        const json = alert.json as {
+          aps: { alert: { title: string; body: string } };
+          himawari: { kind: string; state: string };
+        };
+        return { ...json.aps.alert, kind: json.himawari.kind, state: json.himawari.state };
+      }),
+    ).toEqual([
+      {
+        title: "记忆后台整理没在跑",
+        body: "10:00 之后一次都没检查。回答不受影响，但连带修改、做梦和片段总结都停着。恢复后会再通知你",
+        kind: "memory_background",
+        state: "down",
+      },
+      {
+        title: "记忆后台整理恢复了",
+        body: "停了约 25 分钟，停着时排上的会接着做",
+        kind: "memory_background",
+        state: "up",
+      },
+    ]);
+    expect(context.failures).toEqual([]);
+  });
+
   it("tells the iPhone once when the model service starts refusing and once when it is back", async () => {
     const context = await setup({}, {}, {}, false);
     context.device(IPHONE, "iphone");

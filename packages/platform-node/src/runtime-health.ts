@@ -31,6 +31,7 @@ export class RuntimeHealthModel {
     readonly publicMode: boolean;
     readonly now?: () => string;
     readonly additionalRequired?: readonly string[];
+    readonly additionalOptional?: readonly string[];
   }) {
     this.#publicMode = options.publicMode;
     this.#now = options.now ?? (() => new Date().toISOString());
@@ -85,6 +86,13 @@ export class RuntimeHealthModel {
         reasonCode: "NOT_CHECKED",
       }),
     );
+    for (const name of options.additionalOptional ?? []) {
+      if (this.#dependencies.has(name)) throw new TypeError("Duplicate health dependency");
+      this.#dependencies.set(
+        name,
+        Object.freeze({ name, required: false, status: "unavailable", reasonCode: "NOT_CHECKED" }),
+      );
+    }
   }
 
   setLive(live: boolean): void {

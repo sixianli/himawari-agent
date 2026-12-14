@@ -1,9 +1,11 @@
 import type {
   MemoryBatchSourceMessage,
+  MemoryCascadeBacklog,
   MemoryCascadeRequest,
   MemoryChangeBatch,
   MemoryChangeBatchFlagRecord,
   MemoryChangeBatchItem,
+  MemoryChangeBatchOutcomes,
   MemoryChangeBatchPosition,
   MemoryChangeBatchResumable,
   MemoryChangeBatchRule,
@@ -182,6 +184,10 @@ export class SqliteMemoryChangeBatchOperations {
         return this.markUndone(payload as { id: string; undoneAt: string });
       case "memoryChangeBatch.pendingCascades":
         return this.pendingCascades(payload as Scope & { limit: number });
+      case "memoryChangeBatch.cascadeBacklog":
+        return this.cascadeBacklog(payload as Scope);
+      case "memoryChangeBatch.outcomesSince":
+        return this.outcomesSince(payload as Scope & { since: string });
       case "memoryChangeBatch.requestCascadeForNew":
         return this.requestCascadeForNew(
           payload as Scope & { memoryId: string; afterRevision: number; requestedAt: string },
@@ -614,6 +620,43 @@ export class SqliteMemoryChangeBatchOperations {
         "trashed"
       > & { trashed: number })[]
     ).map((row) => Object.freeze({ ...row, trashed: row.trashed === 1 }));
+  }
+
+  private cascadeBacklog(input: Scope): MemoryCascadeBacklog {
+    const row = this.database
+      .prepare(
+        `SELECT count(*) AS count, min(requested_at) AS oldestAt
+        FROM memory_cascade_requests
+        WHERE owner_id = ? AND agent_id = ? AND done_at IS NULL`,
+      )
+      .get(input.ownerId, input.agentId) as { count: number; oldestAt: string | null };
+    return Object.freeze({ count: row.count, oldestAt: row.oldestAt });
+  }
+
+  private outcomesSince(input: Scope & { since: string }): MemoryChangeBatchOutcomes {
+    if (!validTime(input.since))
+      this.fail("PORT_INVALID_OPERATION", "Memory batch outcome window is invalid");
+    const outcomes = this.database
+      .prepare(
+        `SELECT coalesce(sum(status = 'completed'), 0) AS completed,
+          coalesce(sum(status = 'gave_up'), 0) AS gaveUp
+        FROM memory_change_batches
+        WHERE owner_id = ? AND agent_id = ? AND finished_at >= ?
+          AND status IN ('completed', 'gave_up')`,
+      )
+      .get(input.ownerId, input.agentId, input.since) as { completed: number; gaveUp: number };
+    const latest = this.database
+      .prepare(
+        `SELECT kind, max(finished_at) AS at FROM memory_change_batches
+        WHERE owner_id = ? AND agent_id = ? AND status = 'completed'
+        GROUP BY kind`,
+      )
+      .all(input.ownerId, input.agentId) as { kind: MemoryChangeBatch["kind"]; at: string }[];
+    return Object.freeze({
+      completed: outcomes.completed,
+      gaveUp: outcomes.gaveUp,
+      lastCompletedAt: Object.freeze(Object.fromEntries(latest.map(({ kind, at }) => [kind, at]))),
+    });
   }
 
   private requestCascadeForNew(

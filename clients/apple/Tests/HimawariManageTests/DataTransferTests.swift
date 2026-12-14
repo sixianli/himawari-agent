@@ -306,6 +306,58 @@ final class DataTransferTests: XCTestCase {
         XCTAssertEqual(report.summary.level, .good)
     }
 
+    private func memoryBackgroundStatus(_ state: String, dependency: String, reason: String, queue: String, retries: String = "[]", gaveUp: Int = 0) -> String {
+        #"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"worker","required":true,"status":"healthy","reasonCode":null},{"name":"memory-background","required":false,"status":"\#(dependency)","reasonCode":\#(reason),"since":"2026-11-30T03:28:00.000Z","alertedAt":null}],"deployment":null,"host":null,"disk":null,"memoryBackground":{"state":"\#(state)","since":"2026-11-30T03:28:00.000Z","alertedAt":null,"checkEveryMs":60000,"lateAfterMs":120000,"lastPassAt":"2026-11-30T04:59:00.000Z","nextPassAt":"2026-11-30T05:00:30.000Z","working":null,"workingSince":null,"queue":\#(queue),"dream":{"state":"waiting","dueSince":null,"lastCompletedAt":null,"ownerMessagesSince":0,"ownerMessagesNeeded":24,"late":false},"retries":\#(retries),"completedLastDay":6,"gaveUpLastDay":\#(gaveUp),"gaveUpAfterAttempts":3,"checkedAt":"2026-11-30T05:00:00.000Z"},"generatedAt":"2026-11-30T05:00:00.000Z"}"#
+    }
+
+    func testServerStatusShowsBackgroundMemoryUpkeepYellowWhenWorkWaitsTooLongAndRedWhenItIsNotRunning() throws {
+        let now = Date(timeIntervalSince1970: 1_795_237_200)
+        let late = #"[{"name":"memory-cascade","count":3,"oldestAt":"2026-11-30T03:28:00.000Z","more":false,"late":true}]"#
+        let backlog = ServerStatusReport(try decodeStatus(memoryBackgroundStatus("backlog", dependency: "degraded", reason: #""MEMORY_BACKGROUND_BACKLOG""#, queue: late)), now: now)
+        let row = try XCTUnwrap(backlog.services.first { $0.title == M.memoryBackgroundName })
+        XCTAssertTrue(row.opensMemoryBackground)
+        XCTAssertEqual(row.level, .warning)
+        XCTAssertEqual(row.value, M.memoryBackgroundValue("backlog"))
+        XCTAssertTrue(row.detail?.contains("3") == true, "the backlog row does not count what waits: \(row.detail ?? "nil")")
+        XCTAssertEqual(backlog.summary.level, .warning)
+        XCTAssertEqual(backlog.summary.title, M.memoryBackgroundSummary("backlog")?.title)
+
+        let stopped = ServerStatusReport(try decodeStatus(memoryBackgroundStatus("not_running", dependency: "unavailable", reason: #""MEMORY_BACKGROUND_NOT_RUNNING""#, queue: late)), now: now)
+        XCTAssertEqual(stopped.services.first { $0.title == M.memoryBackgroundName }?.level, .bad)
+        XCTAssertEqual(stopped.summary.level, .bad)
+        XCTAssertEqual(stopped.summary.title, M.memoryBackgroundSummary("not_running")?.title)
+
+        let normal = ServerStatusReport(try decodeStatus(memoryBackgroundStatus("normal", dependency: "healthy", reason: "null", queue: #"[{"name":"memory-cascade","count":0,"oldestAt":null,"more":false,"late":false}]"#)), now: now)
+        XCTAssertEqual(normal.services.first { $0.title == M.memoryBackgroundName }?.level, .good)
+        XCTAssertNil(normal.services.first { $0.title == M.memoryBackgroundName }?.detail)
+        XCTAssertEqual(normal.summary.title, M.statusAllNormal)
+    }
+
+    func testTheUpkeepPageListsWhatWaitsAndEachRetryWithItsCauseAndCost() throws {
+        let now = Date(timeIntervalSince1970: 1_795_237_200)
+        let status = try decodeStatus(memoryBackgroundStatus(
+            "retrying",
+            dependency: "degraded",
+            reason: #""MEMORY_BACKGROUND_RETRYING""#,
+            queue: #"[{"name":"memory-episode","count":0,"oldestAt":null,"more":false,"late":false},{"name":"memory-cascade","count":2,"oldestAt":"2026-11-30T03:28:00.000Z","more":false,"late":true}]"#,
+            retries: #"[{"name":"memory-cascade","failures":2,"failedAt":"2026-11-30T04:56:00.000Z","retryAt":"2026-11-30T05:02:00.000Z","code":"AI_GATEWAY_AUTH_REJECTED","charged":false}]"#))
+        let report = MemoryBackgroundReport(try XCTUnwrap(status.memoryBackground), now: now)
+        XCTAssertEqual(report.summary.level, .warning)
+        XCTAssertEqual(report.waiting.map(\.title), ["memory-cascade", "memory-dream", "memory-episode"].map(M.memoryWorkName))
+        XCTAssertEqual(report.waiting.map(\.level), [.warning, nil, nil])
+        XCTAssertEqual(report.waiting.last?.detail, M.memoryNothingToSummarize)
+        XCTAssertEqual(report.retries.count, 1)
+        XCTAssertTrue(report.retries[0].detail?.contains(M.memoryFailureReason("AI_GATEWAY_AUTH_REJECTED")) == true)
+        XCTAssertNotEqual(M.memoryFailureReason("AI_GATEWAY_AUTH_REJECTED"), "AI_GATEWAY_AUTH_REJECTED")
+        XCTAssertEqual(report.lastDay.map(\.value), [M.memoryBatches(6), M.memoryBatches(0)])
+        XCTAssertEqual(report.lastDay.map(\.level), [nil, nil])
+
+        let gaveUp = MemoryBackgroundReport(try XCTUnwrap(try decodeStatus(memoryBackgroundStatus("gave_up", dependency: "degraded", reason: #""MEMORY_BACKGROUND_GAVE_UP""#, queue: "[]", gaveUp: 1)).memoryBackground), now: now)
+        XCTAssertTrue(gaveUp.retries.isEmpty)
+        XCTAssertEqual(gaveUp.lastDay.last?.level, .warning)
+        XCTAssertEqual(gaveUp.lastDay.last?.title, M.memoryGaveUp(3))
+    }
+
     func testServerStatusTurnsYellowThenRedAsDiskOrMemoryRunsOut() {
         XCTAssertEqual(ServerStatusReport.level(free: 50, total: 100), .good)
         XCTAssertEqual(ServerStatusReport.level(free: 9, total: 100), .warning)
