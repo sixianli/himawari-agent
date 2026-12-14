@@ -27,7 +27,11 @@ verified_at: "b36550c4774b414c9ee5996dd52a7da33e117f83"
 
 ## 两个问题的回答
 
-**大厂遇到同样情况怎么做、用户看到什么。** 一个产品只留一种主人登录方式，换登录方式时老设备的登录状态原样保留，用户无感。Cloudflare 官方把 Access 定位成挡在服务前面的“边缘访问控制”（<https://developers.cloudflare.com/cloudflare-one/policies/access/>），服务端自己的账号体系和它是两层；本方案只换服务端这一层，边缘那层（域名前面的 Access 和 App 带的服务令牌）不动。用户看到的：什么都不变，App 不用重新登录。
+**大厂遇到同样情况怎么做、用户看到什么。**
+
+- **Cloudflare 自己的说法。** Access 是挡在服务前面的边缘访问控制（<https://developers.cloudflare.com/cloudflare-one/policies/access/>）。用了它，源站要自己校验每个请求头里的 `Cf-Access-Jwt-Assertion` 令牌，因为光看到请求头不能证明请求真的经过了 Access（<https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/>）。我们的服务端现在只在网页登录那几个地址校验这个令牌；App 走的 `/api/device/v1` 在边缘是“所有人放行”（`scripts/delivery-mode/cloudflare-public-paths.json`），本来就没有这个令牌，靠的是设备签名。网页地址删光以后，服务端已经没有任何要它校验的请求，所以这条分支是可以整个删掉的死代码，删掉不会降低安全性。
+- **怎么安全地换。** 不兼容的接口或格式改动，通行做法是“先扩展、再迁移、最后收缩”：先让新旧两种都能用，切过去，确认没问题再删旧的（Martin Fowler，Parallel Change：<https://martinfowler.com/bliki/ParallelChange.html>）。本方案上线顺序就是这个做法：第 1 步新版本两种配置形状都认、上线时切换、回滚能恢复；第 2 步才删旧代码。
+- **用户看到什么。** 什么都不变，App 不用重新登录。
 
 **这是根因还是表面修补。** 根因。网页 11 月 26 日删了，可生产服务端认主人的方式还是给网页设计的 Cloudflare Access 登录（网页先在 Cloudflare 登录，再拿 Cloudflare 的身份令牌换服务端会话）。App 从来不走这条路，它用设置码和通行密钥登录。只删网页地址、留着 Cloudflare 身份分支，就是把半套没人用的登录永远留在生产里。
 
