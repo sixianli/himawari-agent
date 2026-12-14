@@ -18,6 +18,10 @@ import {
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
 import {
+  chatFileInlineTokens,
+  renderChatFileCard,
+} from "../../apps/agent-service/src/production-chat-files.ts";
+import {
   type ComputerToolName,
   createProductionComputerTools,
   type ProductionComputerTools,
@@ -482,6 +486,93 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     await expect(
       readFile(path.join(grantA.displayPath, "notes", "today.md"), "utf8"),
     ).rejects.toThrow();
+  }, 300_000);
+
+  const placeUpload = async (name: string, content: Uint8Array | string) => {
+    const source = path.join(root, `upload-${Math.random().toString(16).slice(2)}`);
+    await writeFile(source, content);
+    return tools.placeFile?.({
+      ownerId: owner,
+      grant: grantA,
+      uploadId: Math.random().toString(16).slice(2).padEnd(40, "0"),
+      directory: "uploads/thread-q",
+      name,
+      source,
+      inlineTokens: chatFileInlineTokens(1_000_000),
+      deadlineAt: new Date(Date.now() + 300_000).toISOString(),
+    });
+  };
+
+  it("用户发来的 2.5 MB 文件完整放进电脑，模型看文件卡，用 read 按行号读到最后一行", async () => {
+    const lines = ["# 记忆导出"];
+    for (let day = 1; lines.join("\n").length < 900_000; day++)
+      lines.push(`## 第 ${day} 天`, `今天的记录 ${day}：`.padEnd(400, "葵"));
+    lines.push("最后一行：12-12 的最后一条记录");
+    const content = `${lines.join("\n")}\n`;
+    expect(Buffer.byteLength(content)).toBeGreaterThan(2_500_000);
+    const placed = await placeUpload("andy-memory-export.md", content);
+    expect(placed?.path).toBe("uploads/thread-q/andy-memory-export.md");
+    expect(placed?.text).toBeUndefined();
+    expect(placed?.lines).toBe(lines.length);
+    const card = renderChatFileCard({
+      grant: grantA,
+      bytes: Buffer.byteLength(content),
+      placed: placed as NonNullable<typeof placed>,
+    });
+    expect(card).toContain(`${grantA.displayPath}/uploads/thread-q/andy-memory-export.md`);
+    expect(card.length).toBeLessThan(chatFileInlineTokens(1_000_000));
+    const last = await call(grantA, "read", {
+      path: placed?.path,
+      offset: placed?.lines,
+      limit: 1,
+    });
+    expect(last.isError).toBe(false);
+    expect(text(last)).toContain("最后一行：12-12 的最后一条记录");
+    const found = await call(grantA, "grep", { pattern: "第 1000 天", path: "uploads" });
+    expect(text(found)).toContain("andy-memory-export.md");
+  }, 300_000);
+
+  it("Word、Excel、PowerPoint、PDF 在电脑里转出文字版；旧版 .doc 照实说读不了", async () => {
+    const made = await new UserComputerClient(socketPath).exec({
+      ownerId: owner,
+      argv: [
+        "python3",
+        "-c",
+        [
+          "import base64, io, json, docx, openpyxl, pptx",
+          "from reportlab.pdfgen import canvas",
+          "out = {}",
+          "d = docx.Document(); d.add_heading('租房合同', 1); d.add_paragraph('租期两年'); f = io.BytesIO(); d.save(f); out['a.docx'] = f.getvalue()",
+          "b = openpyxl.Workbook(); s = b.active; s.title = '账单'; s.append(['日期', '金额']); s.append(['12-01', 30]); f = io.BytesIO(); b.save(f); out['b.xlsx'] = f.getvalue()",
+          "p = pptx.Presentation(); slide = p.slides.add_slide(p.slide_layouts[1]); slide.shapes.title.text = 'Quarterly'; f = io.BytesIO(); p.save(f); out['c.pptx'] = f.getvalue()",
+          "f = io.BytesIO(); c = canvas.Canvas(f); c.drawString(100, 750, 'Invoice total 42'); c.save(); out['d.pdf'] = f.getvalue()",
+          "print(json.dumps({k: base64.b64encode(v).decode() for k, v in out.items()}))",
+        ].join("\n"),
+      ],
+      allowedDomains: [],
+      deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+      maxOutputBytes: 4 * 1024 * 1024,
+    });
+    expect(made.exitCode, new TextDecoder().decode(made.stderr)).toBe(0);
+    const files = new Map(
+      Object.entries(
+        JSON.parse(new TextDecoder().decode(made.stdout)) as Record<string, string>,
+      ).map(([name, data]) => [name, Buffer.from(data, "base64")] as const),
+    );
+    const word = await placeUpload("合同.docx", files.get("a.docx") ?? new Uint8Array());
+    expect(word).toMatchObject({ kind: "word", textPath: "uploads/thread-q/合同.docx.txt" });
+    expect(word?.text).toContain("租期两年");
+    expect(word?.outline).toEqual([[1, "# 租房合同"]]);
+    const sheet = await placeUpload("账单.xlsx", files.get("b.xlsx") ?? new Uint8Array());
+    expect(sheet?.text).toContain("12-01\t30");
+    const slides = await placeUpload("汇报.pptx", files.get("c.pptx") ?? new Uint8Array());
+    expect(slides?.text).toContain("Quarterly");
+    const pdf = await placeUpload("invoice.pdf", files.get("d.pdf") ?? new Uint8Array());
+    expect(pdf?.text).toContain("Invoice total 42");
+    const old = await placeUpload("旧合同.doc", Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 1, 2]));
+    expect(old?.unreadable).toBe("old_office_format");
+    const copy = await call(grantA, "read", { path: "uploads/thread-q/合同.docx.txt" });
+    expect(text(copy)).toContain("租期两年");
   }, 300_000);
 
   const deployCheck = async (runtimeRoot: string) => {

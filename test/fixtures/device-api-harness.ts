@@ -60,6 +60,7 @@ import {
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
   DeviceActionHub,
+  type DeviceChatFiles,
   type DeviceConnectionsPort,
   DeviceNotificationHub,
   DevicePresence,
@@ -220,6 +221,13 @@ export async function harness(
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
     >["speech"];
     readonly chatAttachments?: { readonly images: boolean };
+    readonly chatFiles?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: EnvelopePayloadProtector;
+      readonly admission: ProductionHttpPayloadAdmission;
+      readonly stateRoot: string;
+      readonly now: () => Date;
+    }) => DeviceChatFiles;
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -690,6 +698,17 @@ export async function harness(
       ...(options.speech ? { speech: options.speech } : {}),
       ...(options.chatAttachments
         ? { chatAttachments: () => options.chatAttachments as { readonly images: boolean } }
+        : {}),
+      ...(options.chatFiles
+        ? {
+            chatFiles: options.chatFiles({
+              repository,
+              protector,
+              admission: payloadAdmission,
+              stateRoot,
+              now,
+            }),
+          }
         : {}),
       ...(() => {
         if (!options.chatModels) return {};

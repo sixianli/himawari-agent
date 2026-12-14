@@ -404,6 +404,56 @@
     "changedIn": "ADR 0219",
     "reason": "新增：真实记忆回忆评测的出题、作答、判分提示词"
   },
+  "files.attached.card": {
+    "sha256": "f76402ca0febf3cca1b6b3e920972871942ee89f4a6c6b5fdbd699039c97b732",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.more-headings": {
+    "sha256": "e011c211b1e34582e2f355ff13ba6ce0e8cb4335fa3a824b851ca0cdd7593665",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.no-headings": {
+    "sha256": "a805085edcc7d2ec07ecf3939620d48bc613f5c26c41a6d1007e7b1da8e8fd19",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.not-placed": {
+    "sha256": "dd52ad537a725bc60cd7f736fb1132116d5d2000323eb892223f17a2a9f80dd3",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.reason.binary": {
+    "sha256": "b58ba1183b5e3956a374e8417f42dc16d63576e85b7eaad9ff124e769bc13d7d",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.reason.convert-failed": {
+    "sha256": "f9be920a97635d2a3c9fafabfe6648ff4ae6db180aabcc7ad5c13db6d0487085",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.reason.old-office": {
+    "sha256": "4d55778181ff971d6071e56d410cd5f88a70d53a110f828764992f3ff976cb80",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.text-copy": {
+    "sha256": "328e414b29ca4abf2e8a3a0f853a520d248dfb344003e45a900169a5b6fc8fc7",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.unreadable": {
+    "sha256": "61f9239ef0dcaf020f9a5505ed226b44e15bc00c1d2ed3723028c1076c1d8f16",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
+  "files.attached.whole": {
+    "sha256": "7ee3ac75db7698d9a2f3a3d503e96899883a7a58cc758ac36bb9ddef9539c344",
+    "changedIn": "ADR 0332",
+    "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
+  },
   "inbox.action-try-undo": {
     "sha256": "adaff742ac9b8c21f2cb414135545e970dc886039a3105ff586234f5a9aa1717",
     "changedIn": "ADR 0322 第 5 步",

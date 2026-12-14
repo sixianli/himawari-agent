@@ -494,6 +494,15 @@
       ]
     },
     {
+      "feature": "长对话里跟到最新和看历史不跳：发完马上开始回答、收起键盘后回答结尾仍在输入框上方；往上看旧消息时后面来新消息，正在看的那行不动",
+      "scenes": ["next-17-chat-live-long", "next-17-chat-arrivals"],
+      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses",
+        "HimawariUITests/ChatComposerTests/testReadingEarlierMessagesStaysStillWhileNewMessagesArrive"
+      ]
+    },
+    {
       "feature": "长按回答里的一个词选字：选中的就是手指下的那个词",
       "scenes": ["next-17-chat-fruits"],
       "checks": "一列水果，长按第 9 行“菠萝”、最后一行“桃子”、第 2 行“香蕉”再点“选择”，拷贝后粘进输入框的正好是那个词",

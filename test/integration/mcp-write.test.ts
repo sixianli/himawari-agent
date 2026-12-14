@@ -55,6 +55,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   EXTERNAL_PROPOSAL_MEMORY_PREFIX,
   EXTERNAL_PROPOSAL_TEXT_MAXIMUM,
+  externalDirectBatchId,
   externalProposalBatchId,
   normalizeProposalText,
   ProductionMcpMemoryWriter,
@@ -2160,6 +2161,45 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     const sent = await batch(muse, [{ text: RAIN }, { text: PARK }]);
     expect(sent.parsed.results.map(({ status }) => status)).toEqual(["full", "pending"]);
     expect(payloadsBefore()).toBe(before);
+  });
+
+  it("[ADR 0331] a waiting proposal stored as sensitive before reads as private and saves directly, and the store takes only private", async () => {
+    const f = await setup();
+    const muse = await f.connect({ elicitation: false, name: "muse" });
+    await f.propose(muse, { text: PARK });
+    const [park] = await f.pending();
+    const database = openQualifiedDatabase(f.databasePath);
+    try {
+      database
+        .prepare("UPDATE external_memory_proposals SET classification = 'sensitive' WHERE id = ?")
+        .run(park?.id ?? "");
+    } finally {
+      database.close();
+    }
+    const [old] = await f.pending();
+    expect(old?.dataClassification).toBe("private");
+    await expect(
+      f.repository.externalMemoryProposals().submit({
+        ...scope,
+        id: "proposal-sensitive",
+        subjectRef: old?.subjectRef ?? "",
+        client: "muse",
+        sourceKey: null,
+        textSha256: "f".repeat(64),
+        normalization: old?.normalization ?? "",
+        contentRef: old?.contentRef ?? null,
+        category: "preference",
+        dataClassification: "sensitive" as never,
+        receivedAt: NOW,
+      }),
+    ).rejects.toThrow();
+    expect(
+      await f.writer.keepDirect(old?.id ?? "", {
+        batchId: externalDirectBatchId("old-sensitive"),
+        started: Date.parse(NOW),
+      }),
+    ).toBe("saved");
+    expect(await f.pending()).toEqual([]);
   });
 
   it("[P5-3] a key that keeps changing its text cannot get past the limit on kept text", async () => {

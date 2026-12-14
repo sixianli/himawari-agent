@@ -161,6 +161,7 @@ export interface HttpGatewayServerOptions {
     readonly exportArchive?: DeviceApiRouteOptions["exportArchive"];
     readonly readExecutionImage?: DeviceApiRouteOptions["readExecutionImage"];
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
+    readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
     readonly chatModels?: DeviceApiRouteOptions["chatModels"];
     readonly recordVoiceTiming?: DeviceApiRouteOptions["recordVoiceTiming"];
     readonly listVoiceTiming?: DeviceApiRouteOptions["listVoiceTiming"];
@@ -1363,6 +1364,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.chatAttachments
         ? { chatAttachments: options.devices.chatAttachments }
         : {}),
+      ...(options.devices.chatFiles ? { chatFiles: options.devices.chatFiles } : {}),
       ...(options.devices.chatModels ? { chatModels: options.devices.chatModels } : {}),
       streamThreadEvents: streamThreadGatewayEvents,
       ...(options.payloadRead
