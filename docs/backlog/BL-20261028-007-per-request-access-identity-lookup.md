@@ -29,5 +29,5 @@ superseded_by: ""
 
 - 代码位置：`packages/platform-node/src/identity-gateway.ts` 的 `ProductSessionAuthenticationService.authenticate()`，每次都调用 `recentAuthenticationProvider.read()`；同一个函数每次还会写一次会话的 `lastActiveAt`（一次等硬盘确认的数据库写入）。
 - 本地实测（`apps/agent-service/test/production-http-composition.unit.test.ts` 的临时计时副本，身份接口换成本地假接口）：每个请求 `identityCalls=1`，服务端耗时 2.7–7.5 毫秒。
-- 用这个“最近登录时间”的地方：`RecentAuthenticationService.assertRecentAuthentication()`（删除对话、工作区授权、治理设置）和 `/api/control-center/v1/config` 返回的 `recentAuthenticationRef`。
+- 用这个“最近登录时间”的地方：`RecentAuthenticationService.assertRecentAuthentication()`（删除对话、工作区授权、治理设置）和设备接口代填的 `recentAuthenticationRef`。
 - 先量再改：生产服务没有请求日志（`logger: false`），需要先加一行按请求的计时（或 `Server-Timing` 响应头）。

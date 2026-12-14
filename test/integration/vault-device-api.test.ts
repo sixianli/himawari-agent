@@ -6,13 +6,13 @@ import {
   agentId,
   type Harness,
   harness,
+  manageDevices,
   ownerId,
   type PairedClient,
   pairAndConfirm,
   removeDeviceHarnessDirectories,
   send,
   signedRequest,
-  web,
 } from "../fixtures/device-api-harness.ts";
 
 const bankPw = `pw-${randomBytes(6).toString("hex")}`;
@@ -199,8 +199,12 @@ describe("[vault-recovery] device API", () => {
     const { outcome, request } = await requestWithItem(h, client, phone);
     const body = await phone.approval({ request, deviceId: client.deviceId });
     expect(
-      (await web(h, "revoke", { deviceId: client.deviceId, expectedRevision: client.revision }))
-        .status,
+      (
+        await manageDevices(h, client, "revoke", {
+          deviceId: client.deviceId,
+          expectedRevision: client.revision,
+        })
+      ).status,
     ).toBe(200);
     const refused = await post(h, client, "vault/approve", body, true);
     expect(refused.status).toBe(403);

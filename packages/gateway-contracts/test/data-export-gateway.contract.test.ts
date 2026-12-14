@@ -5,7 +5,6 @@ import { fixture } from "./gateway-v2.fixture.ts";
 
 const exportId = "data-export:AAAAAAAAAAAAAAAAAAAAAA";
 const result = {
-  downloadPath: `/api/data-export/v1/archive?exportId=${encodeURIComponent(exportId)}`,
   fileName: "himawari-export-2026-11-12.zip",
   sizeBytes: 22,
   sha256: "0".repeat(64),
@@ -96,25 +95,8 @@ describe("data export gateway messages", () => {
     ["a result without expiry", { result: { ...result, expiresAt: undefined } }],
     ["an extra field", { extra: true }],
     [
-      "a download path for another export",
-      {
-        result: {
-          ...result,
-          downloadPath: `/api/data-export/v1/archive?exportId=${encodeURIComponent("data-export:BAAAAAAAAAAAAAAAAAAAAA")}`,
-        },
-      },
-    ],
-    [
-      "an absolute download url",
-      { result: { ...result, downloadPath: `https://evil.example${result.downloadPath}` } },
-    ],
-    [
-      "a download path with the id only in a fragment",
-      { result: { ...result, downloadPath: `/api/data-export/v1/archive#?exportId=${exportId}` } },
-    ],
-    [
-      "a download path without the export id",
-      { result: { ...result, downloadPath: "/api/data-export/v1/archive" } },
+      "the removed web download path",
+      { result: { ...result, downloadPath: `/api/data-export/v1/archive?exportId=${exportId}` } },
     ],
   ])("rejects a snapshot with %s", (_name, overrides) => {
     rejects(snapshot(overrides));

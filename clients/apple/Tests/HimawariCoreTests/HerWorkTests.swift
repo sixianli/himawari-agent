@@ -59,8 +59,8 @@ import Testing
     @Test func decodesTheVersionsOfOneFileNewestFirst() throws {
         let json = """
         {"payload":{"fileId":"thread-artifact:1","versions":[
-          {"fileId":"thread-artifact:2","threadId":"t1","threadTitle":null,"name":"a.py","kind":"code","origin":"generated","mediaType":"text/x-python","sizeBytes":9,"version":2,"createdAt":"2026-11-24T01:00:00.000Z","deleted":false,"contentPath":"/api/files/v1/content/y"},
-          {"fileId":"thread-artifact:1","threadId":"t1","threadTitle":null,"name":"a.py","kind":"code","origin":"generated","mediaType":"text/x-python","sizeBytes":5,"version":1,"createdAt":"2026-11-24T00:00:00.000Z","deleted":false,"contentPath":"/api/files/v1/content/x"}
+          {"fileId":"thread-artifact:2","threadId":"t1","threadTitle":null,"name":"a.py","kind":"code","origin":"generated","mediaType":"text/x-python","sizeBytes":9,"version":2,"createdAt":"2026-11-24T01:00:00.000Z","deleted":false,"contentPath":"/api/device/v1/files/content/y"},
+          {"fileId":"thread-artifact:1","threadId":"t1","threadTitle":null,"name":"a.py","kind":"code","origin":"generated","mediaType":"text/x-python","sizeBytes":5,"version":1,"createdAt":"2026-11-24T00:00:00.000Z","deleted":false,"contentPath":"/api/device/v1/files/content/x"}
         ],"generatedAt":"2026-11-26T00:00:00.000Z"}}
         """
         let lineage = try OwnerFileVersions.decode(Data(json.utf8))
@@ -71,7 +71,7 @@ import Testing
     @Test func decodesAFilePageAndTreatsUnknownKindsAsOther() throws {
         let json = """
         {"payload":{"files":[
-          {"fileId":"thread-artifact:1","threadId":"t1","threadTitle":"周五去大阪","name":"行程.md","kind":"document","origin":"generated","mediaType":"text/markdown","sizeBytes":12,"version":2,"createdAt":"2026-11-24T00:00:00.000Z","deleted":false,"contentPath":"/api/files/v1/content/x"},
+          {"fileId":"thread-artifact:1","threadId":"t1","threadTitle":"周五去大阪","name":"行程.md","kind":"document","origin":"generated","mediaType":"text/markdown","sizeBytes":12,"version":2,"createdAt":"2026-11-24T00:00:00.000Z","deleted":false,"contentPath":"/api/device/v1/files/content/x"},
           {"fileId":"thread-artifact:2","threadId":"t1","threadTitle":null,"name":"clip.mov","kind":"video","origin":"uploaded","mediaType":"video/quicktime","sizeBytes":1,"version":1,"createdAt":"2026-11-24T00:00:00.000Z","deleted":true,"contentPath":null}
         ],"nextCursor":"abc","generatedAt":"2026-11-26T00:00:00.000Z"}}
         """

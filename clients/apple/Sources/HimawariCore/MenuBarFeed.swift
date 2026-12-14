@@ -91,11 +91,6 @@ extension DeviceAPI {
         return try decode(HomeSnapshot.self, data)
     }
 
-    public func watchHome(locale: String) async throws -> WatchHome {
-        let data = try await http.send(DeviceRequest(method: "GET", path: "home", query: [URLQueryItem(name: "locale", value: locale)]))
-        return try decode(WatchHome.self, data)
-    }
-
     public static func newActionRequestId() -> String {
         "act_" + OutgoingMessage.newId()
     }

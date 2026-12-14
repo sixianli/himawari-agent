@@ -94,7 +94,6 @@ const NOTIFICATION_ID = /^[A-Za-z0-9_-]{1,64}$/u;
 const SETTLED_MAXIMUM_IDS = 200;
 
 export const DEVICE_API_PREFIX = "/api/device/v1" as const;
-export const DEVICE_MANAGEMENT_PREFIX = "/api/devices/v1" as const;
 
 const THREAD_ID_SEGMENT = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
 const FILE_ID_SEGMENT = "[A-Za-z0-9](?:[A-Za-z0-9._:-]|%3[Aa]){0,127}";
@@ -474,11 +473,6 @@ export interface DeviceApiRouteOptions {
     readonly heartbeatMilliseconds: number;
     readonly revalidate: () => Promise<void>;
   }) => AsyncGenerator<string>;
-  readonly webAuthenticate: (request: FastifyRequest) => Promise<GatewayAuthenticationContext>;
-  readonly webMutationGuard: (
-    request: FastifyRequest,
-    authentication: GatewayAuthenticationContext,
-  ) => Promise<void>;
   readonly setStreamHeaders: (reply: FastifyReply) => void;
   readonly sendJson: (reply: FastifyReply, statusCode: number, body: unknown) => FastifyReply;
   readonly rejectNotAllowed: () => never;
@@ -2528,63 +2522,4 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
     },
     { prefix: DEVICE_API_PREFIX },
   );
-
-  const managed = async (request: FastifyRequest) => {
-    const authentication = await options.webAuthenticate(request);
-    await options.webMutationGuard(request, authentication);
-    return authentication;
-  };
-  const emptyBody = (request: FastifyRequest) => {
-    const body = request.body;
-    if (
-      body !== undefined &&
-      body !== null &&
-      (typeof body !== "object" || Array.isArray(body) || Object.keys(body).length > 0)
-    )
-      options.rejectBody(400);
-  };
-  const deviceAction = (request: FastifyRequest, extra: readonly string[] = []) => {
-    const body = request.body as Record<string, unknown> | undefined;
-    if (
-      !body ||
-      typeof body !== "object" ||
-      Object.keys(body).some((key) => !["deviceId", "expectedRevision", ...extra].includes(key)) ||
-      typeof body["deviceId"] !== "string" ||
-      !/^dev_[A-Za-z0-9_-]{22}$/u.test(body["deviceId"]) ||
-      !Number.isSafeInteger(body["expectedRevision"]) ||
-      (body["expectedRevision"] as number) < 0
-    )
-      options.rejectBody(400);
-    return body as { deviceId: string; expectedRevision: number; name?: unknown };
-  };
-
-  app.post(`${DEVICE_MANAGEMENT_PREFIX}/list`, async (request, reply) => {
-    const authentication = await managed(request);
-    emptyBody(request);
-    const devices = await options.devices.list(scope(authentication));
-    return options.sendJson(reply, 200, {
-      devices: devices.map(presentPairedDevice),
-      limits: presentDeviceLimits(options.configuration()),
-    });
-  });
-
-  app.post(`${DEVICE_MANAGEMENT_PREFIX}/rename`, async (request, reply) => {
-    const authentication = await managed(request);
-    const body = deviceAction(request, ["name"]);
-    if (typeof body.name !== "string") options.rejectBody(400);
-    const device = await options.devices.rename({
-      ...scope(authentication),
-      deviceId: body.deviceId,
-      expectedRevision: body.expectedRevision,
-      name: body.name as string,
-    });
-    return options.sendJson(reply, 200, { device: presentPairedDevice(device) });
-  });
-
-  app.post(`${DEVICE_MANAGEMENT_PREFIX}/revoke`, async (request, reply) => {
-    const authentication = await managed(request);
-    const body = deviceAction(request);
-    const device = await options.devices.revoke({ ...scope(authentication), ...body });
-    return options.sendJson(reply, 200, { device: presentPairedDevice(device) });
-  });
 }

@@ -1,6 +1,6 @@
 import path from "node:path";
-import { BrowserThreadFiles } from "@himawari-agent/platform-node";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { BrowserThreadFiles } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DataExportJobs,
@@ -10,13 +10,13 @@ import {
   agentId,
   type Harness,
   harness,
+  manageDevices,
   ownerId,
   type PairedClient,
   pairAndConfirm,
   removeDeviceHarnessDirectories,
   send,
   signedRequest,
-  web,
 } from "../fixtures/device-api-harness.ts";
 
 afterEach(removeDeviceHarnessDirectories);
@@ -58,8 +58,6 @@ async function withDownloads() {
         store: repository.threadArtifacts(),
         payloads: () => repository.payloadStore(ownerId, agentId),
         protector,
-        ticketKey: new Uint8Array(32).fill(7),
-        now: () => NOW,
       }),
   });
   const client = await pairAndConfirm(h);
@@ -206,7 +204,7 @@ describe("[iOS-11] device-signed downloads of an export archive and a stored fil
       (await get(h, client, "/api/device/v1/files/content/file-1?download=1")).statusCode,
     ).toBe(400);
 
-    const revoked = await web(h, "revoke", {
+    const revoked = await manageDevices(h, client, "revoke", {
       deviceId: client.deviceId,
       expectedRevision: client.revision,
     });
