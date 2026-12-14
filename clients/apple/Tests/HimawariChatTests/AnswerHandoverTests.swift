@@ -6,6 +6,9 @@ import FoundationNetworking
 import Testing
 @testable import HimawariChat
 
+private let answerRef = "text:a1"
+private let answer = "好的，我排好了。第一步先订票。"
+
 @MainActor
 struct AnswerHandoverTests {
     final class FinishedServer: HTTPExchange, @unchecked Sendable {
@@ -31,7 +34,7 @@ struct AnswerHandoverTests {
                         textsAsked = nil
                     }
                 }
-                let body: [String: Any] = ["items": [AnswerHandoverTests.answerRef: ["text": AnswerHandoverTests.answer]]]
+                let body: [String: Any] = ["items": [answerRef: ["text": answer]]]
                 return HTTPExchangeResponse(status: 200, body: try JSONSerialization.data(withJSONObject: body))
             }
             if path.hasSuffix("/threads/t") {
@@ -63,9 +66,6 @@ struct AnswerHandoverTests {
         }
     }
 
-    static let answerRef = "text:a1"
-    static let answer = "好的，我排好了。第一步先订票。"
-
     private func message(_ id: String, _ sequence: Int, role: String, ref: String) throws -> ThreadMessage {
         let json = #"{"messageId":"\#(id)","sequence":\#(sequence),"role":"\#(role)","contentRef":"\#(ref)","status":"committed","committedAt":"2026-12-14T01:00:0\#(sequence)Z","runId":"r1"}"#
         return try JSONDecoder().decode(ThreadMessage.self, from: Data(json.utf8))
@@ -92,17 +92,17 @@ struct AnswerHandoverTests {
 
     @Test func theAnswerBeingWrittenStaysUntilTheFinishedAnswerAndItsTextReplaceItInOneStep() async throws {
         let asked = try message("q1", 1, role: "owner", ref: "text:q1")
-        let finished = try detail("completed", messages: [asked, try message("a1", 2, role: "agent", ref: Self.answerRef)])
+        let finished = try detail("completed", messages: [asked, try message("a1", 2, role: "agent", ref: answerRef)])
         let server = try FinishedServer(detail: finished)
         let chat = try chat(server)
         chat.texts["text:q1"] = "帮我排一下"
         chat.details["t"] = try detail("running", messages: [asked])
-        chat.streaming["t"] = try written(Self.answer)
+        chat.streaming["t"] = try written(answer)
         #expect(chat.showsStreaming(in: "t"))
 
         chat.details["t"] = try detail("completed", messages: [asked])
         #expect(chat.showsStreaming(in: "t"), "the answer being written disappeared as soon as its round ended, before the finished answer was in the chat")
-        #expect(chat.streamingText(in: "t") == Self.answer)
+        #expect(chat.streamingText(in: "t") == answer)
 
         let loading = Task { await chat.load("t") }
         await server.untilTextsAreAsked()
@@ -112,7 +112,7 @@ struct AnswerHandoverTests {
         #expect(await loading.value)
 
         #expect(chat.messages(in: "t").map(\.messageId) == ["q1", "a1"])
-        #expect(chat.texts[Self.answerRef] == Self.answer)
+        #expect(chat.texts[answerRef] == answer)
         #expect(!chat.showsStreaming(in: "t"))
         #expect(chat.streaming["t"] == nil)
     }
