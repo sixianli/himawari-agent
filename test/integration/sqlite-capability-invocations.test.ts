@@ -749,6 +749,43 @@ describe("SQLite capability invocation authority", () => {
     }
   });
 
+  it("[ADR 0331] consumes an old sensitive invocation label under a private Handle and still refuses restricted", async () => {
+    const resource = await openRepository();
+    let database: ReturnType<typeof openQualifiedDatabase> | undefined;
+    try {
+      await seed(resource.repository);
+      const opened = await openOperations(resource);
+      database = opened.database;
+      await expect(
+        Promise.resolve(
+          callOperation(opened.operations, "capabilityInvocation.consume", {
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            input: invocation({
+              receiptRef: "receipt-capability-invocation-restricted",
+              invocationId: "invocation-capability-invocation-restricted",
+              idempotencyKey: "capability-invocation-restricted",
+              dataClassification: "restricted",
+            }),
+          }),
+        ),
+      ).rejects.toMatchObject({ code: PORT_ERROR_CODES.NOT_AUTHORITATIVE });
+      await expect(
+        Promise.resolve(
+          callOperation(opened.operations, "capabilityInvocation.consume", {
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            input: invocation({ dataClassification: "sensitive" }),
+          }),
+        ),
+      ).resolves.toMatchObject({ replayed: false, receipt: { handleRevision: 2 } });
+    } finally {
+      database?.close();
+      await resource.repository.close();
+      await rm(resource.stateRoot, { recursive: true });
+    }
+  });
+
   it("rejects a first invalid semantic consume without recording its key", async () => {
     const resource = await openRepository();
     let database: ReturnType<typeof openQualifiedDatabase> | undefined;

@@ -427,7 +427,7 @@ describe("[FD-1] thread artifact storage", () => {
           version: 1,
           createdAt: "2026-10-28T05:02:00.000Z",
           deleted: true,
-          contentPath: "/api/files/v1/content/d1",
+          contentPath: "/api/device/v1/files/content/d1",
         },
         {
           fileId: "u1",
@@ -458,28 +458,6 @@ describe("[FD-1] thread artifact storage", () => {
         ["d1"],
       );
       expect((await read({ search: "tokyo", limit: 10 })).files).toEqual([]);
-      const web = new BrowserThreadFiles({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        store,
-        payloads: () => ({}) as PayloadStorePort,
-        protector: {} as PayloadProtectorPort,
-        ticketKey: new Uint8Array(32).fill(7),
-        now: () => T0,
-      });
-      const webPage = await web.list({
-        authentication: { ownerId: OWNER_ID } as unknown as GatewayAuthenticationContext,
-        agentId: AGENT_ID,
-        threadId: null,
-        kind: null,
-        origin: null,
-        search: null,
-        before: null,
-        limit: 10,
-      });
-      expect((await read({ limit: 10 })).files.map(({ fileId }) => fileId)).toEqual(
-        webPage.items.map(({ id }) => id),
-      );
       await expect(
         control.query(query({}, "someone-else") as never, signedIn),
       ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
@@ -678,8 +656,6 @@ describe("[FD-1] thread artifact storage", () => {
         store,
         payloads: () => payloadStore,
         protector,
-        ticketKey: new Uint8Array(32).fill(7),
-        now: () => T0,
       });
       const image = uploaded.find(({ kind }) => kind === "image");
       if (!image) throw new Error("missing uploaded image");
@@ -687,9 +663,8 @@ describe("[FD-1] thread artifact storage", () => {
         authentication: null as unknown as GatewayAuthenticationContext,
         agentId: AGENT_ID,
         fileId: image.id,
-        download: false,
       });
-      expect(content).toMatchObject({ mediaType: "image/png", disposition: "inline" });
+      expect(content).toMatchObject({ mediaType: "image/png" });
       expect(Buffer.from(content.bytes)).toEqual(png);
     } finally {
       await repository.close();

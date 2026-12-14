@@ -296,6 +296,14 @@
       ]
     },
     {
+      "feature": "Himawari 页“任务”：浏览器的每一步带当时的画面，点开看大图",
+      "scenes": [],
+      "checks": "用了浏览器的那一轮，点进那一步看到“当时的画面”，点画面放大、点“好”关上能回来；没截图的那一步（查资料）没有画面，也没有“当时的画面”这一组",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture"
+      ]
+    },
+    {
       "feature": "对话底部发出前的倒计时和撤回",
       "scenes": ["next-16-chat-held"],
       "checks": "三封在等的信在输入框上面显示“N 秒后发出 3 件”；点撤回能挑哪几封，默认全选，撤回一封后剩两封；没有在等的对话不显示（倒计时走完自动消失要连真实服务器，还没测）",
@@ -477,12 +485,29 @@
       "uncovered": "只是动画，没有可操作的东西"
     },
     {
+      "feature": "回答像生产一样几个字几个字写出时，气泡不盖住上面的消息，最新一行一直在输入框上方；写完换成正式消息时原地不动",
+      "scenes": ["next-17-chat-live-tokens"],
+      "checks": "120 条的对话里发一条，回答每 16 毫秒来 4 个字、共 24 段，后台每次排版人为放慢到 64 毫秒（像较慢的手机，新字永远在排队），每 0.2 秒看一次：写的过程中屏幕上的回答要一段段长出来（最后一段之前至少看到 6 个不同的段号，24 段的四分之一）；回答第一段的顶边不高于你的消息底边；最新写出的那段连续两次都被输入框挡住或跑出屏幕就算失败。写完后照服务器的顺序收尾（先推这一轮结束，0.3 秒后读到正式消息，再过 0.25 秒文字才到），之后 2.5 秒里第 24 段不能消失、不能被输入框挡住、整段写完后上下移动不超过 2 点",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAnAnswerWrittenAFewCharactersAtATimeNeverCoversTheMessageAboveAndItsNewestLineStaysInView"
+      ]
+    },
+    {
       "feature": "聊天跟到最新：发送后新消息上屏、回答一行行写出时屏幕跟着往上走",
       "scenes": ["next-17-chat-live"],
       "checks": "往上翻看历史时发一条，2 秒内这条出现在输入框上方，发送前后输入框不动；Himawari 一行行写回答时，每次看最新写出的那一行都在输入框上方、没被输入框挡住，直到写完",
       "tests": [
         "HimawariUITests/ChatComposerTests/testSendingWhileReadingHistoryBringsTheMessageIntoViewAndTheInputStaysStill",
         "HimawariUITests/ChatComposerTests/testTheChatFollowsTheAnswerLineByLineWhileItIsWritten"
+      ]
+    },
+    {
+      "feature": "长对话里跟到最新和看历史不跳：发完马上开始回答、收起键盘后回答结尾仍在输入框上方；往上看旧消息时后面来新消息，正在看的那行不动",
+      "scenes": ["next-17-chat-live-long", "next-17-chat-arrivals"],
+      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses",
+        "HimawariUITests/ChatComposerTests/testReadingEarlierMessagesStaysStillWhileNewMessagesArrive"
       ]
     },
     {

@@ -30,6 +30,19 @@ const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
 const PROFILES = new Set(["owner", "public"]);
 const PUBLIC_SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
 const PUBLIC_IDLE_MS = 15 * 60 * 1000;
+const LIVE_SIZE_RANGE = [64, 4096];
+const LIVE_TEXT_LIMIT = 4096;
+const LIVE_KEYS = new Set([
+  "Enter",
+  "Backspace",
+  "Tab",
+  "Escape",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+]);
+const LIVE_MESSAGE_LIMIT = 64 * 1024;
 const BLOCKED_ERRORS = [
   "net::ERR_TUNNEL_CONNECTION_FAILED",
   "net::ERR_PROXY_CONNECTION_FAILED",
@@ -112,6 +125,15 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
   if (request.linkOnly !== undefined && (action !== "click" || request.linkOnly !== true))
     throw new BrowserError("BROWSER_INPUT_INVALID", "linkOnly");
+  if (
+    request.stepImageQuality !== undefined &&
+    (!Number.isSafeInteger(request.stepImageQuality) ||
+      request.stepImageQuality < 1 ||
+      request.stepImageQuality > 100 ||
+      action === "vault_check" ||
+      action === "vault_fill")
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "stepImageQuality");
   if (action === "vault_check" || action === "vault_fill") validateVaultRequest(request);
   return request;
 }
@@ -161,6 +183,74 @@ function secretVariants(value) {
     JSON.stringify(value).slice(1, -1),
   ]);
   return [...variants].filter((variant) => variant.length > 0).sort((a, b) => b.length - a.length);
+}
+
+function wholeIn(value, [low, high]) {
+  return Number.isSafeInteger(value) && value >= low && value <= high;
+}
+
+export function validateLiveRequest(live) {
+  if (!live || typeof live !== "object" || Array.isArray(live))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "live");
+  const profile = live.profile ?? "owner";
+  if (!PROFILES.has(profile)) throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
+  if (profile === "public" && !PUBLIC_SESSION_PATTERN.test(String(live.session)))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "session");
+  validateLiveFrame(live);
+  return live;
+}
+
+function validateLiveFrame(frame) {
+  if (!wholeIn(frame.maxWidth, LIVE_SIZE_RANGE))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "maxWidth");
+  if (!wholeIn(frame.maxHeight, LIVE_SIZE_RANGE))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "maxHeight");
+  if (!wholeIn(frame.quality, [1, 100])) throw new BrowserError("BROWSER_INPUT_INVALID", "quality");
+}
+
+function share(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+}
+
+function shift(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= -10 && value <= 10;
+}
+
+export function validateLiveInput(message) {
+  if (!message || typeof message !== "object" || Array.isArray(message))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "message");
+  switch (message.type) {
+    case "ack":
+      return message;
+    case "control":
+      if (message.mode !== "takeover" && message.mode !== "view")
+        throw new BrowserError("BROWSER_INPUT_INVALID", "mode");
+      return message;
+    case "frame":
+      validateLiveFrame(message);
+      return message;
+    case "tap":
+      if (!share(message.x) || !share(message.y))
+        throw new BrowserError("BROWSER_INPUT_INVALID", "point");
+      return message;
+    case "scroll":
+      if (!share(message.x) || !share(message.y) || !shift(message.dx) || !shift(message.dy))
+        throw new BrowserError("BROWSER_INPUT_INVALID", "scroll");
+      return message;
+    case "text":
+      if (
+        typeof message.text !== "string" ||
+        message.text.length === 0 ||
+        message.text.length > LIVE_TEXT_LIMIT
+      )
+        throw new BrowserError("BROWSER_INPUT_INVALID", "text");
+      return message;
+    case "key":
+      if (!LIVE_KEYS.has(message.key)) throw new BrowserError("BROWSER_INPUT_INVALID", "key");
+      return message;
+    default:
+      throw new BrowserError("BROWSER_INPUT_INVALID", "type");
+  }
 }
 
 export function maskSecrets(text, values) {
@@ -340,6 +430,9 @@ class BrowserSession {
   #page = null;
   #blocked = new Set();
   #deniedNavigation = null;
+  #userInControl = false;
+  #busy = Promise.resolve();
+  #watchers = new Set();
 
   #deny(request) {
     let host;
@@ -394,6 +487,7 @@ class BrowserSession {
     });
     this.#context.on("page", (page) => {
       this.#page = page;
+      for (const watcher of this.#watchers) watcher.follow(page);
     });
     const pages = this.#context.pages();
     this.#page = pages[pages.length - 1] ?? (await this.#context.newPage());
@@ -404,7 +498,32 @@ class BrowserSession {
     this.#context = null;
     this.#page = null;
     this.#proxyKey = null;
+    for (const watcher of [...this.#watchers]) watcher.end("browser_closed");
     if (context) await context.close().catch(() => undefined);
+  }
+
+  watched() {
+    return this.#watchers.size > 0;
+  }
+
+  watch(watcher) {
+    const page = this.page();
+    this.#watchers.add(watcher);
+    return page;
+  }
+
+  unwatch(watcher) {
+    this.#watchers.delete(watcher);
+    if (this.#watchers.size === 0) this.#userInControl = false;
+  }
+
+  async takeOver() {
+    this.#userInControl = true;
+    await this.#busy;
+  }
+
+  giveBack() {
+    this.#userInControl = false;
   }
 
   async discard() {
@@ -424,6 +543,25 @@ class BrowserSession {
   }
 
   async run(request, proxy) {
+    if (this.#userInControl) throw new BrowserError("BROWSER_USER_IN_CONTROL");
+    const acting = this.#run(request, proxy);
+    this.#busy = acting.catch(() => undefined);
+    return acting;
+  }
+
+  async #run(request, proxy) {
+    const result = await this.#act(request, proxy);
+    if (request.stepImageQuality === undefined) return result;
+    const page = this.#page;
+    if (!page || page.isClosed()) return result;
+    const image = await page
+      .screenshot({ type: "jpeg", quality: request.stepImageQuality, timeout: request.timeoutMs })
+      .catch(() => null);
+    if (!image) return result;
+    return { ...result, stepImage: { mimeType: "image/jpeg", data: image.toString("base64") } };
+  }
+
+  async #act(request, proxy) {
     validateRequest(request);
     await this.ensure(proxy);
     this.#blocked = new Set();
@@ -664,6 +802,188 @@ async function claimDaemon(files) {
   return false;
 }
 
+class LiveView {
+  #session;
+  #socket;
+  #frame;
+  #cdp = null;
+  #page = null;
+  #unacked = null;
+  #size = null;
+  #mode = "view";
+  #ended = false;
+  #buffer = "";
+  #inbox = Promise.resolve();
+
+  constructor(session, socket, frame) {
+    this.#session = session;
+    this.#socket = socket;
+    this.#frame = { maxWidth: frame.maxWidth, maxHeight: frame.maxHeight, quality: frame.quality };
+    socket.on("data", (chunk) => this.feed(chunk));
+    socket.on("close", () => this.end("closed"));
+  }
+
+  async start() {
+    const page = this.#session.watch(this);
+    await this.#attach(page);
+    this.#send({ type: "ready", mode: this.#mode, page: { url: page.url() } });
+  }
+
+  feed(chunk) {
+    this.#buffer += chunk;
+    if (this.#buffer.length > LIVE_MESSAGE_LIMIT && !this.#buffer.includes("\n")) {
+      this.end("message_too_large");
+      return;
+    }
+    for (;;) {
+      const end = this.#buffer.indexOf("\n");
+      if (end < 0) return;
+      const line = this.#buffer.slice(0, end);
+      this.#buffer = this.#buffer.slice(end + 1);
+      if (!line.trim()) continue;
+      this.#inbox = this.#inbox.then(() => this.#handle(line)).catch(() => undefined);
+    }
+  }
+
+  follow(page) {
+    if (this.#ended || page === this.#page) return;
+    this.#attach(page).catch(() => this.end("page_lost"));
+  }
+
+  end(reason) {
+    if (this.#ended) return;
+    this.#ended = true;
+    this.#session.unwatch(this);
+    const cdp = this.#cdp;
+    this.#cdp = null;
+    if (cdp) cdp.detach().catch(() => undefined);
+    if (!this.#socket.destroyed) this.#socket.end(`${JSON.stringify({ type: "end", reason })}\n`);
+  }
+
+  #send(message) {
+    if (!this.#ended && !this.#socket.destroyed) this.#socket.write(`${JSON.stringify(message)}\n`);
+  }
+
+  async #attach(page) {
+    const previous = this.#cdp;
+    this.#cdp = null;
+    this.#unacked = null;
+    if (previous) await previous.detach().catch(() => undefined);
+    this.#page = page;
+    const cdp = await page.context().newCDPSession(page);
+    if (this.#ended) {
+      await cdp.detach().catch(() => undefined);
+      return;
+    }
+    this.#cdp = cdp;
+    cdp.on("Page.screencastFrame", (event) => {
+      if (cdp !== this.#cdp) return;
+      this.#unacked = event.sessionId;
+      this.#size = { width: event.metadata.deviceWidth, height: event.metadata.deviceHeight };
+      this.#send({
+        type: "frame",
+        mimeType: "image/jpeg",
+        data: event.data,
+        width: event.metadata.deviceWidth,
+        height: event.metadata.deviceHeight,
+        url: page.url(),
+      });
+    });
+    page.once("close", () => {
+      if (page !== this.#page) return;
+      try {
+        this.follow(this.#session.page());
+      } catch {
+        this.end("page_closed");
+      }
+    });
+    await cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame });
+  }
+
+  async #handle(line) {
+    let message;
+    try {
+      message = validateLiveInput(JSON.parse(line));
+    } catch (error) {
+      this.#send({ type: "refused", reason: error.code ?? "BROWSER_INPUT_INVALID" });
+      return;
+    }
+    const cdp = this.#cdp;
+    if (message.type === "ack") {
+      const sessionId = this.#unacked;
+      this.#unacked = null;
+      if (cdp && sessionId !== null)
+        await cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
+      return;
+    }
+    if (message.type === "frame") {
+      this.#frame = {
+        maxWidth: message.maxWidth,
+        maxHeight: message.maxHeight,
+        quality: message.quality,
+      };
+      if (cdp) {
+        await cdp.send("Page.stopScreencast").catch(() => undefined);
+        this.#unacked = null;
+        await cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame });
+      }
+      return;
+    }
+    if (message.type === "control") {
+      if (message.mode === "takeover") await this.#session.takeOver();
+      else this.#session.giveBack();
+      this.#mode = message.mode;
+      this.#send({ type: "control", mode: this.#mode });
+      return;
+    }
+    if (this.#mode !== "takeover") {
+      this.#send({ type: "refused", reason: "BROWSER_NOT_IN_CONTROL" });
+      return;
+    }
+    if (!cdp || !this.#size) return;
+    const x = (message.x ?? 0) * this.#size.width;
+    const y = (message.y ?? 0) * this.#size.height;
+    if (message.type === "tap") {
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      for (const type of ["mousePressed", "mouseReleased"])
+        await cdp.send("Input.dispatchMouseEvent", {
+          type,
+          x,
+          y,
+          button: "left",
+          clickCount: 1,
+        });
+      return;
+    }
+    if (message.type === "scroll") {
+      await cdp.send("Input.dispatchMouseEvent", {
+        type: "mouseWheel",
+        x,
+        y,
+        deltaX: message.dx * this.#size.width,
+        deltaY: message.dy * this.#size.height,
+      });
+      return;
+    }
+    if (message.type === "text") {
+      await cdp.send("Input.insertText", { text: message.text });
+      return;
+    }
+    await this.#page.keyboard.press(message.key);
+  }
+}
+
+async function startLive(sessions, socket, live, rest) {
+  try {
+    const view = new LiveView(sessions.find(live), socket, validateLiveRequest(live));
+    if (rest) view.feed(rest);
+    await view.start();
+  } catch (error) {
+    const reason = error instanceof BrowserError ? error.code : "BROWSER_FAILED";
+    if (!socket.destroyed) socket.end(`${JSON.stringify({ type: "end", reason })}\n`);
+  }
+}
+
 class BrowserSessions {
   #files;
   #owner;
@@ -676,7 +996,7 @@ class BrowserSessions {
 
   async sweep(now = Date.now(), keep = null) {
     for (const [key, entry] of this.#public)
-      if (key !== keep && now - entry.usedAt > PUBLIC_IDLE_MS) {
+      if (key !== keep && !entry.session.watched() && now - entry.usedAt > PUBLIC_IDLE_MS) {
         this.#public.delete(key);
         await entry.session.discard();
       }
@@ -697,6 +1017,15 @@ class BrowserSessions {
     }
     entry.usedAt = now;
     return entry.session.run(request, proxy);
+  }
+
+  find(live, now = Date.now()) {
+    validateLiveRequest(live);
+    if ((live.profile ?? "owner") === "owner") return this.#owner;
+    const entry = this.#public.get(live.session);
+    if (!entry) throw new BrowserError("BROWSER_NO_PAGE");
+    entry.usedAt = now;
+    return entry.session;
   }
 
   async close() {
@@ -723,23 +1052,34 @@ async function serve() {
     let buffer = "";
     socket.setEncoding("utf8");
     socket.on("error", () => undefined);
-    socket.on("data", (chunk) => {
+    const onData = (chunk) => {
       buffer += chunk;
       const end = buffer.indexOf("\n");
       if (end < 0) return;
       const line = buffer.slice(0, end);
+      const rest = buffer.slice(end + 1);
       buffer = "";
+      socket.off("data", onData);
+      let message = null;
+      try {
+        message = JSON.parse(line);
+      } catch {}
+      if (message && message.live !== undefined) {
+        void startLive(session, socket, message.live, rest);
+        return;
+      }
       queue = queue.then(async () => {
         let response;
         try {
-          const message = JSON.parse(line);
+          if (!message) throw new BrowserError("BROWSER_INPUT_INVALID");
           response = await session.run(message.request, message.proxy ?? null);
         } catch (error) {
           response = failure(error);
         }
         socket.end(`${JSON.stringify(response)}\n`);
       });
-    });
+    };
+    socket.on("data", onData);
   });
   const stop = () => {
     clearInterval(sweeper);
@@ -823,6 +1163,53 @@ async function client() {
   process.exitCode = response.ok ? 0 : 1;
 }
 
+function endLive(reason) {
+  process.stdout.write(`${JSON.stringify({ type: "end", reason })}\n`);
+  process.exitCode = 1;
+}
+
+function readHead(stream) {
+  return new Promise((resolve) => {
+    let head = "";
+    const finish = (value) => {
+      stream.off("data", onData);
+      stream.off("end", onEnd);
+      stream.pause();
+      resolve(value);
+    };
+    const onData = (chunk) => {
+      head += chunk.toString("utf8");
+      const end = head.indexOf("\n");
+      if (end >= 0) finish({ head: head.slice(0, end), rest: head.slice(end + 1) });
+      else if (head.length > LIVE_MESSAGE_LIMIT) finish(null);
+    };
+    const onEnd = () => finish(null);
+    stream.on("data", onData);
+    stream.on("end", onEnd);
+  });
+}
+
+async function liveClient() {
+  const first = await readHead(process.stdin);
+  if (!first) return endLive("BROWSER_INPUT_INVALID");
+  let live;
+  try {
+    live = validateLiveRequest(JSON.parse(first.head));
+  } catch (error) {
+    return endLive(error instanceof BrowserError ? error.code : "BROWSER_INPUT_INVALID");
+  }
+  const socket = connect(paths().socket);
+  socket.once("error", () => endLive("BROWSER_NO_PAGE"));
+  socket.once("connect", () => {
+    socket.write(
+      `${JSON.stringify({ live, proxy: proxyFromEnvironment(process.env) })}\n${first.rest}`,
+    );
+    socket.pipe(process.stdout);
+    process.stdin.pipe(socket);
+  });
+  socket.once("close", () => process.stdin.destroy());
+}
+
 async function stopDaemon() {
   const files = paths();
   const owner = Number(await readFile(path.join(files.root, "daemon.pid"), "utf8").catch(() => ""));
@@ -834,5 +1221,6 @@ async function stopDaemon() {
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   if (process.argv[2] === "serve") await serve();
   else if (process.argv[2] === "stop") await stopDaemon();
+  else if (process.argv[2] === "live") await liveClient();
   else await client();
 }

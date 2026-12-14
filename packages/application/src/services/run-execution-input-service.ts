@@ -19,6 +19,7 @@ import {
   claimFromRunExecutionLease,
   PORT_ERROR_CODES,
 } from "../ports/index.js";
+import { runArtifactKey } from "../ports/run-artifact-registry.js";
 import type { ExecuteCoordinatedRunInput, RunCoordinatorCommands } from "./run-coordinator.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 
@@ -68,7 +69,7 @@ export function ownerMessagesPrompt(
   return blocks.join("\n\n");
 }
 
-const OPERATION_KEY = "run-execution-input:v1";
+const OPERATION_KEY = runArtifactKey("run-execution-input", "v1");
 
 export interface RunExecutionInputServiceOptions {
   readonly maximumRunDurationMs: number;

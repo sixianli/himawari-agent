@@ -3,7 +3,6 @@ import AppKit
 import ApplicationServices
 import Foundation
 import HimawariCore
-import PDFKit
 
 enum ContextReader {
     @MainActor
@@ -39,24 +38,6 @@ enum ContextReader {
 
     private static func text(_ element: AXUIElement, _ name: String) -> String? {
         value(element, name) as? String
-    }
-
-    static func read(_ url: URL) -> FileReading {
-        let plain = PlainTextFile.read(url)
-        if case .text = plain { return plain }
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-        guard let size, size <= PlainTextFile.readLimitBytes else { return .unreadable(bytes: size) }
-        let type = url.pathExtension.lowercased()
-        if type == "pdf", let document = PDFDocument(url: url), let text = document.string, !text.isEmpty {
-            return .text(text, kind: .pdf, bytes: size)
-        }
-        let rich: [String: NSAttributedString.DocumentType] = ["rtf": .rtf, "rtfd": .rtfd, "docx": .officeOpenXML, "doc": .docFormat, "odt": .openDocument, "html": .html, "htm": .html, "webarchive": .webArchive]
-        if let documentType = rich[type],
-           let text = try? NSAttributedString(url: url, options: [.documentType: documentType], documentAttributes: nil).string,
-           !text.isEmpty {
-            return .text(text, kind: documentType == .officeOpenXML || documentType == .docFormat ? .word : .text, bytes: size)
-        }
-        return .unreadable(bytes: size)
     }
 }
 #endif

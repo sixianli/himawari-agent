@@ -210,7 +210,13 @@ describe("product runtime event and tool contracts", () => {
       capabilityRef: descriptor.capabilityRef,
       toolCallId: "call-one",
       toolName: "search",
-      outcome: { outcome: "succeeded", productOutcome: "", errorCode: "", execution: null },
+      outcome: {
+        outcome: "succeeded",
+        productOutcome: "",
+        errorCode: "",
+        execution: null,
+        displayImageRef: null,
+      },
       occurredAt: now,
     });
     expect(JSON.stringify(events)).not.toContain("fixture");

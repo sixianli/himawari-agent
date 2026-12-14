@@ -14,6 +14,8 @@ import type {
 } from "@himawari-agent/application";
 import {
   APPROVAL_WAIT_DEFAULT_MS,
+  classificationRank,
+  isDataClassification,
   resolveHostFileReadPath,
   runtimeToolAuthorizationResult,
 } from "@himawari-agent/application";
@@ -199,14 +201,14 @@ export class ProductionFileReadWorkflow {
     const binding = await this.services.binding(call);
     if (!binding || binding.grant === null) return failure("FILE_READ_BINDING_UNAVAILABLE");
     const now = ctx.now();
-    const ranks = ["public", "private", "sensitive", "restricted"];
     if (
       !call.context ||
       call.context.threadId !== binding.threadId ||
       call.context.modelRef !== binding.modelRef ||
       ctx.workerInstanceId() !== binding.workerInstanceId ||
-      ranks.indexOf(binding.grant.dataClassification) < 0 ||
-      ranks.indexOf(binding.grant.dataClassification) > ranks.indexOf(call.dataClassification)
+      !isDataClassification(binding.grant.dataClassification) ||
+      classificationRank(binding.grant.dataClassification) >
+        classificationRank(call.dataClassification)
     )
       return failure("FILE_READ_SCOPE_INVALID");
     let relativePath: string;

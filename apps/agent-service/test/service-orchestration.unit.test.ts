@@ -311,6 +311,31 @@ beforeEach(() => {
     readStart: vi.fn(async () => null),
     listChecks: vi.fn(async () => []),
   }));
+  repository["runLogRetention"] = vi.fn(() => ({
+    expire: vi.fn(async () => ({
+      runs: 0,
+      traceEvents: 0,
+      artifacts: 0,
+      payloads: 0,
+      payloadsStillReferenced: 0,
+      unregisteredArtifacts: 0,
+      more: false,
+    })),
+    purgeLegacy: vi.fn(async () => ({
+      runs: 0,
+      artifacts: 0,
+      payloads: 0,
+      payloadsStillReferenced: 0,
+      nextRunId: null,
+    })),
+  }));
+  repository["legacyRunStorage"] = vi.fn(() => ({
+    unrecordedSnapshots: vi.fn(async () => []),
+    openContinuations: vi.fn(async () => []),
+    legacyForkPins: vi.fn(async () => []),
+    repointForkPin: vi.fn(async () => false),
+  }));
+  repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
   boundary.open.mockResolvedValue(repository);
   lease = {
     start: vi.fn(async () => {
@@ -1095,7 +1120,7 @@ describe("service request readiness and runtime callbacks", () => {
     if (state === "authority-lost") lease.assertActive.mockRejectedValue(new Error("lease lost"));
     const reply = { code: vi.fn(), send: vi.fn() };
     reply.code.mockReturnValue(reply);
-    await hook({ url: "/api/control-center/v1/config" }, reply);
+    await hook({ url: "/api/device/v1/config" }, reply);
     if (state === "ready") expect(reply.send).not.toHaveBeenCalled();
     else {
       expect(reply.code).toHaveBeenCalledWith(503);
@@ -1105,8 +1130,7 @@ describe("service request readiness and runtime callbacks", () => {
     }
   });
   it.each([
-    "/api/gateway/v2/queries",
-    "/preview/ticket-1",
+    "/api/device/v1/gateway",
     "/c/thread-1",
     "/files/new-route",
     "/",

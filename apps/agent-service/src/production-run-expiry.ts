@@ -8,6 +8,7 @@ import type {
 import {
   createApplicationServiceIdentityFactory,
   pausedDeadline,
+  runArtifactKey,
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
@@ -42,7 +43,7 @@ export function createProductionRunExpiry(options: {
     const artifact = await artifacts.lookup({
       runId: candidate.runId,
       purpose: "context",
-      operationKey: "run-execution-input:v1",
+      operationKey: runArtifactKey("run-execution-input", "v1"),
     });
     if (!artifact) {
       const failed = await recovery.failUnstarted({

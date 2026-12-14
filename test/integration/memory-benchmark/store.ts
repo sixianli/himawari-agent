@@ -263,11 +263,9 @@ export async function ingestStore(input: {
     clock: { now },
     timeZone: BENCHMARK_TIME_ZONE,
     assertActive: async () => {},
+    claimant: () => "lease:memory-benchmark",
     externalTag: async () => captureTag,
-    generate: async (_request, prompt, onAdmitted, call) => {
-      onAdmitted();
-      return timed("model", () => input.generate(prompt, call));
-    },
+    generate: async (_request, prompt, call) => timed("model", () => input.generate(prompt, call)),
     onFailure: (error) => failures.push(stableErrorCode(error)),
   });
   const dreamDue = async (runId: string) => {

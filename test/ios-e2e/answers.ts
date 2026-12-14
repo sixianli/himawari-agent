@@ -1,6 +1,7 @@
 export const ANSWER_OPENING = "好的，我收到了";
 export const ANSWER_ENDING = "这就是全部回答。";
 export const LONG_REQUEST = "请写长回答";
+export const LONG_ANSWER_LINES = 40;
 export const TOOL_REQUEST = "请先查一下";
 export const TOOL_NAME = "e2e_lookup";
 export const TOOL_ACTIVITY = "在查资料";
@@ -14,6 +15,11 @@ export const FILE_REQUEST = "请写个文件";
 export const FILE_TOOL = "e2e_write_file";
 export const WRITE_FILE_ACTIVITY = "在写文件";
 export const FILE_BODY = "这是 Himawari 在端到端测试里写的文件。";
+export const BROWSE_REQUEST = "请打开网页看看";
+export const BROWSE_TOOL = "e2e_browse";
+export const BROWSE_ACTIVITY = "在看网页";
+export const BROWSE_PAGE_JPEG =
+  "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAGAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwB9FFFeseef/9k=";
 
 const DEFAULT_BODY = [
   "我先把要点说清楚。",
@@ -27,7 +33,7 @@ export type ToolOutcome = "none" | "succeeded" | "failed";
 export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none"): string {
   const text = ownerText.trim();
   if (text.startsWith(LONG_REQUEST)) {
-    const lines = Array.from({ length: 40 }, (_, index) => `- 第 ${index + 1} 行`);
+    const lines = Array.from({ length: LONG_ANSWER_LINES }, (_, index) => `- 第 ${index + 1} 行`);
     return [`${ANSWER_OPENING}“${text}”。`, "", ...lines, "", `${ANSWER_ENDING}（${text}）`].join(
       "\n",
     );

@@ -154,7 +154,7 @@ function unknownSettlement(current: BackgroundOccurrence): BackgroundOccurrenceS
   };
 }
 
-async function fixture() {
+async function fixture(triggerClassification = "private") {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-model-budget-"));
   temporaryDirectories.push(directory);
   const databasePath = path.join(directory, "product.sqlite");
@@ -184,10 +184,10 @@ async function fixture() {
       `INSERT INTO payloads (
         ref, owner_id, agent_id, classification, storage_kind, ciphertext,
         content_digest, lifecycle_state, created_at, content_type
-      ) VALUES ('payload-model-budget', ?, ?, 'private', 'sqlite_blob', X'00',
+      ) VALUES ('payload-model-budget', ?, ?, ?, 'sqlite_blob', X'00',
         'sha256:model-budget', 'active', ?, 'application/octet-stream')`,
     )
-    .run(OWNER_ID, AGENT_ID, NOW);
+    .run(OWNER_ID, AGENT_ID, triggerClassification, NOW);
   database
     .prepare(
       `INSERT INTO triggers (
@@ -865,6 +865,59 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
+    it.each([
+      ["sensitive", "resolves"],
+      ["restricted", "rejects"],
+    ] as const)(
+      "[ADR 0331] reserves a private Run allocation over an old %s Run input only when it folds to private",
+      async (triggerClassification, outcome) => {
+        const resource = await fixture(triggerClassification);
+        try {
+          const claimed = await resource.repository
+            .runDispatch(
+              OWNER_ID,
+              AGENT_ID,
+              AUTHORITY,
+              { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
+              "model-budget-folded-input",
+            )
+            .claim({
+              runId: RUN_ID,
+              expectedRunRevision: 1,
+              expectedLeaseRevision: 0,
+              executionLeaseId: createRunExecutionLeaseId("execution-model-budget-folded-input"),
+              claimedAt: NOW,
+              expiresAt: FAR_FUTURE,
+            });
+          const reserved = resource.repository
+            .modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, {
+              leaseId: AUTHORITY_LEASE_ID,
+              fencingToken: 1,
+            })
+            .reserve({
+              parent: {
+                kind: "run",
+                runId: RUN_ID,
+                executionLease: claimFromRunExecutionLease(claimed),
+              },
+              operationKey: "run-folded-input",
+              modelRef: "approved-model-v1",
+              dataClassification: "private",
+              estimatedCostMicros: 1,
+              reservedAt: NOW,
+            });
+          if (outcome === "resolves") await expect(reserved).resolves.toBeDefined();
+          else
+            await expect(reserved).rejects.toMatchObject({
+              code: "PORT_NOT_AUTHORITATIVE",
+              message: "Model allocation classification is below Run input classification",
+            });
+        } finally {
+          await resource.repository.close();
+        }
+      },
+    );
+
     it("never caps Run allocations by cost and keeps an overrun account usable", async () => {
       const resource = await fixture();
       try {
@@ -1230,14 +1283,6 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         await expect(
           budget.reserve({ ...reserveInput, estimatedCostMicros: 101 }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
-        await expect(
-          budget.reserve({
-            ...reserveInput,
-            operationKey: "model-call-lower-classification",
-            dataClassification: "public",
-            estimatedCostMicros: 1,
-          }),
-        ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
         await expect(
           budget.settle({
             parent: { kind: "run", runId: RUN_ID },
@@ -2279,20 +2324,20 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
     it("[I-94] lets a Run account take a higher-classification call such as an embedding", async () => {
       const fixtureState = await identityFixture();
       try {
-        const run = (slot: string, dataClassification: "private" | "sensitive") =>
+        const run = (slot: string, dataClassification: "private" | "restricted") =>
           fixtureState.identity.begin(
             identityInput(fixtureState.claim, { logicalSlot: slot, dataClassification }),
           );
         expect((await run("chat-stream", "private")).disposition).toBe("fresh");
-        expect((await run("embedding:memory-episode", "sensitive")).disposition).toBe("fresh");
+        expect((await run("embedding:memory-episode", "restricted")).disposition).toBe("fresh");
         const snapshot = await fixtureState.budget.read({
           parent: { kind: "run", runId: RUN_ID },
           limit: 10,
         });
-        expect(snapshot?.account.dataClassification).toBe("sensitive");
+        expect(snapshot?.account.dataClassification).toBe("restricted");
         expect(snapshot?.allocations.map((item) => item.dataClassification).sort()).toEqual([
           "private",
-          "sensitive",
+          "restricted",
         ]);
       } finally {
         await fixtureState.resource.repository.close();
@@ -2304,7 +2349,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       try {
         const auxiliary = (
           slot: string,
-          dataClassification: "private" | "sensitive",
+          dataClassification: "private" | "restricted",
           overrides: Partial<ModelInvocationIdentityBeginInput> = {},
         ) =>
           identityInput(fixtureState.claim, {
@@ -2319,7 +2364,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         );
         expect(capture.disposition).toBe("fresh");
         const episode = await fixtureState.identity.begin(
-          auxiliary(`memory-episode-0:${RUN_ID}`, "sensitive"),
+          auxiliary(`memory-episode-0:${RUN_ID}`, "restricted"),
         );
         expect(episode.disposition).toBe("fresh");
         const lowerAgain = await fixtureState.identity.begin(
@@ -2333,9 +2378,9 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         expect(snapshot?.allocations.map((item) => item.dataClassification).sort()).toEqual([
           "private",
           "private",
-          "sensitive",
+          "restricted",
         ]);
-        expect(snapshot?.account.dataClassification).toBe("sensitive");
+        expect(snapshot?.account.dataClassification).toBe("restricted");
       } finally {
         await fixtureState.resource.repository.close();
       }
@@ -2631,8 +2676,22 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       const migration = (await loadBundledMigrations()).find(({ sequence }) => sequence === 49);
       if (!migration) throw new Error("MIGRATION_MISSING");
       database.transaction(() => database.exec(migration.sql))();
+      const columnsAfter = tables.map(
+        (table) =>
+          new Set(
+            (database.pragma(`table_info(${table})`) as { name: string }[]).map(({ name }) => name),
+          ),
+      );
       expect(tables.map((table) => database.prepare(`SELECT * FROM ${table}`).all())).toEqual(
-        before,
+        before.map((rows, index) =>
+          rows.map((row) =>
+            Object.fromEntries(
+              Object.entries(row as Record<string, unknown>).filter(([column]) =>
+                columnsAfter[index]?.has(column),
+              ),
+            ),
+          ),
+        ),
       );
       expect(database.pragma("foreign_key_check")).toEqual([]);
     } finally {

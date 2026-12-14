@@ -1,12 +1,12 @@
 import Foundation
 
-public enum ChatAttachmentContent: Sendable, Equatable {
-    case image(data: Data, mimeType: String)
-    case text(String, kind: AttachmentKind)
+public enum ChatAttachmentContent: Sendable, Equatable, Codable {
+    case image(data: Data, mimeType: String, original: ChatFileOnDisk? = nil)
+    case file(ChatFileOnDisk)
     case place(SharedPlace)
 }
 
-public struct ChatAttachment: Sendable, Equatable, Identifiable {
+public struct ChatAttachment: Sendable, Equatable, Identifiable, Codable {
     public let id: String
     public let name: String
     public let content: ChatAttachmentContent
@@ -26,25 +26,40 @@ public struct ChatAttachment: Sendable, Equatable, Identifiable {
     public var place: SharedPlace? {
         if case let .place(place) = content { place } else { nil }
     }
+
+    public var file: ChatFileOnDisk? {
+        if case let .file(file) = content { file } else { nil }
+    }
+
+    public var keptOriginal: Bool {
+        if case .image(_, _, .some) = content { true } else { false }
+    }
 }
 
 public enum ChatAttachmentProblem: Error, Equatable, Sendable {
     case serverOutdated
     case tooMany(limit: Int)
     case tooLarge
+    case fileTooLarge(bytes: Int, limit: Int)
+    case fileUnreadable
     case uploadFailed
+    case refused
     case imagesUnsupported
+
+    public var retriesByItself: Bool { self == .uploadFailed }
 }
 
 public struct ShownAttachment: Sendable, Equatable {
     public let name: String
     public let kind: AttachmentKind
     public let ref: String
+    public let bytes: Int?
 
-    public init(name: String, kind: AttachmentKind, ref: String = "") {
+    public init(name: String, kind: AttachmentKind, ref: String = "", bytes: Int? = nil) {
         self.name = name
         self.kind = kind
         self.ref = ref
+        self.bytes = bytes
     }
 }
 
@@ -89,7 +104,7 @@ extension MessageAttachments {
               let name = fields["name"], fields["ref"] != nil,
               let kind = fields["kind"].flatMap(AttachmentKind.init(rawValue:))
         else { return nil }
-        return ShownAttachment(name: name, kind: kind, ref: fields["ref"] ?? "")
+        return ShownAttachment(name: name, kind: kind, ref: fields["ref"] ?? "", bytes: fields["bytes"].flatMap { Int($0) })
     }
 
     static func attributes(of element: String, in part: String) -> [String: String]? {
@@ -118,11 +133,11 @@ extension MessageAttachments {
         let tags = chosen.compactMap { attachment -> MessageAttachment? in
             let ref = localRefPrefix + attachment.id
             switch attachment.content {
-            case let .image(data, _):
+            case let .image(data, _, original):
                 images[ref] = data
-                return MessageAttachment(name: attachment.name, ref: ref, bytes: attachment.originalBytes ?? data.count, kind: .image, truncated: false)
-            case let .text(body, kind):
-                return MessageAttachment(name: attachment.name, ref: ref, bytes: attachment.originalBytes ?? Data(body.utf8).count, kind: kind, truncated: false)
+                return MessageAttachment(name: attachment.name, ref: ref, bytes: original?.count ?? attachment.originalBytes ?? data.count, kind: .image)
+            case let .file(file):
+                return MessageAttachment(name: attachment.name, ref: ref, bytes: file.count, kind: .file)
             case .place:
                 return nil
             }
@@ -140,13 +155,12 @@ extension MessageAttachments {
 
 public enum ChatAttachmentPlanner {
     static let dataURLPrefix = "data:image/jpeg;base64,".utf16.count
-    public static let bytesPerMegabyte = 1024 * 1024
-    public static let maxFileBytes = 20 * bytesPerMegabyte
     public static let maxImagePixels = 4096
 
-    public static func fileFits(bytes: Int?) -> Bool {
-        guard let bytes else { return false }
-        return bytes <= maxFileBytes
+    public static func fileProblem(bytes: Int?, limits: AttachmentLimits) -> ChatAttachmentProblem? {
+        guard let limit = limits.fileBytes else { return .serverOutdated }
+        guard let bytes else { return .fileUnreadable }
+        return bytes > limit ? .fileTooLarge(bytes: bytes, limit: limit) : nil
     }
 
     public static func imageBudget(_ limits: AttachmentLimits) -> Int {
@@ -155,7 +169,14 @@ public enum ChatAttachmentPlanner {
 }
 
 extension DeviceAPI {
-    public func compose(text: String, attachments chosen: [ChatAttachment], requestId: String, images: ImageFitting?) async throws -> String {
+    public func compose(
+        text: String,
+        attachments chosen: [ChatAttachment],
+        requestId: String,
+        threadId: String,
+        images: ImageFitting?,
+        progress: @escaping @Sendable (String, ChatFileStage) -> Void = { _, _ in }
+    ) async throws -> String {
         let places = chosen.compactMap(\.place)
         let attachments = chosen.filter { $0.place == nil }
         guard !attachments.isEmpty else { return MessageAttachments.compose(text: text, attachments: [], places: places) }
@@ -169,47 +190,84 @@ extension DeviceAPI {
         guard chosen.count <= limits.perMessage else { throw ChatAttachmentProblem.tooMany(limit: limits.perMessage) }
         guard limits.imageCharacters > 0 || !attachments.contains(where: \.isImage) else { throw ChatAttachmentProblem.imagesUnsupported }
         guard MessageAttachments.fits(text: text, attachments: [], limits: limits) else { throw ChatAttachmentProblem.tooLarge }
+        for file in attachments.compactMap(\.file) {
+            if let problem = ChatAttachmentPlanner.fileProblem(bytes: file.count, limits: limits) { throw problem }
+        }
         var tags: [MessageAttachment] = []
         for (index, attachment) in attachments.enumerated() {
-            let content: String
-            let upload: AttachmentUpload
-            let kind: AttachmentKind
-            let bytes: Int
-            var truncated = false
-            switch attachment.content {
-            case let .image(data, mimeType):
-                var payload = (data: data, mimeType: mimeType)
-                let budget = ChatAttachmentPlanner.imageBudget(limits)
-                if data.count > budget {
-                    guard let fitted = images?.fit(data, maxBytes: budget) else { throw ChatAttachmentProblem.tooLarge }
-                    payload = fitted
-                }
-                content = "data:\(payload.mimeType);base64,\(payload.data.base64EncodedString())"
-                guard content.utf16.count <= limits.imageCharacters else { throw ChatAttachmentProblem.tooLarge }
-                upload = .image
-                kind = .image
-                bytes = attachment.originalBytes ?? data.count
-            case let .text(body, textKind):
-                let clipped = MessageAttachments.clip(body, characters: limits.textCharacters)
-                content = clipped.text
-                truncated = clipped.truncated
-                upload = .text
-                kind = textKind
-                bytes = attachment.originalBytes ?? Data(body.utf8).count
-            case .place:
-                continue
-            }
-            let ref: String
+            let fileRequestId = Self.attachmentRequestId(requestId, index: index)
             do {
-                ref = try await uploadAttachment(requestId: Self.attachmentRequestId(requestId, index: index), content: content, as: upload)
+                switch attachment.content {
+                case let .image(data, mimeType, original):
+                    tags.append(try await composeImage(
+                        attachment,
+                        data: data,
+                        mimeType: mimeType,
+                        original: original,
+                        requestId: fileRequestId,
+                        threadId: threadId,
+                        limits: limits,
+                        images: images
+                    ))
+                case let .file(file):
+                    let id = attachment.id
+                    let done = try await uploadFile(file, name: attachment.name, requestId: fileRequestId, threadId: threadId) { stage in
+                        progress(id, stage)
+                    }
+                    tags.append(done.attachment())
+                case .place:
+                    continue
+                }
+            } catch let problem as ChatAttachmentProblem {
+                throw problem
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch ChatFileError.sourceChanged {
+                throw ChatAttachmentProblem.fileUnreadable
+            } catch ChatFileError.rejected {
+                throw ChatAttachmentProblem.refused
             } catch let DeviceAPIError.server(status, _, _, _) where status == 415 {
                 throw ChatAttachmentProblem.imagesUnsupported
+            } catch let DeviceAPIError.server(status, _, _, _) where status == 413 {
+                throw ChatAttachmentProblem.fileTooLarge(bytes: attachment.file?.count ?? 0, limit: limits.fileBytes ?? 0)
+            } catch let DeviceAPIError.server(status, _, _, _) where Self.refusesForGood(status) {
+                throw ChatAttachmentProblem.refused
             } catch {
                 throw ChatAttachmentProblem.uploadFailed
             }
-            tags.append(MessageAttachment(name: attachment.name, ref: ref, bytes: bytes, kind: kind, truncated: truncated))
         }
         guard MessageAttachments.fits(text: text, attachments: tags, places: places, limits: limits) else { throw ChatAttachmentProblem.tooLarge }
         return MessageAttachments.compose(text: text, attachments: tags, places: places)
+    }
+
+    static func refusesForGood(_ status: Int) -> Bool {
+        (400..<500).contains(status) && status != 408 && status != 429
+    }
+
+    private func composeImage(
+        _ attachment: ChatAttachment,
+        data: Data,
+        mimeType: String,
+        original: ChatFileOnDisk?,
+        requestId: String,
+        threadId: String,
+        limits: AttachmentLimits,
+        images: ImageFitting?
+    ) async throws -> MessageAttachment {
+        var payload = (data: data, mimeType: mimeType)
+        let budget = ChatAttachmentPlanner.imageBudget(limits)
+        if data.count > budget {
+            guard let fitted = images?.fit(data, maxBytes: budget) else { throw ChatAttachmentProblem.tooLarge }
+            payload = fitted
+        }
+        let content = "data:\(payload.mimeType);base64,\(payload.data.base64EncodedString())"
+        guard content.utf16.count <= limits.imageCharacters else { throw ChatAttachmentProblem.tooLarge }
+        let ref = try await uploadAttachment(requestId: requestId, content: content, as: .image)
+        guard let original, let limit = limits.fileBytes, original.count <= limit else {
+            return MessageAttachment(name: attachment.name, ref: ref, bytes: attachment.originalBytes ?? data.count, kind: .image)
+        }
+        let name = URL(fileURLWithPath: original.path).lastPathComponent
+        let saved = try await uploadFile(original, name: name, requestId: "\(requestId)-original", threadId: threadId)
+        return MessageAttachment(name: attachment.name, ref: ref, bytes: original.count, kind: .image, original: saved.original)
     }
 }

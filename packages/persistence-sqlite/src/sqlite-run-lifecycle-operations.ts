@@ -1,50 +1,52 @@
 import { createHash } from "node:crypto";
 import type {
-  RunTransitionReceipt,
-  StoredRun,
-  TransitionRunStateInput,
-  RunCompletionInput,
-  RunCancellationInput,
-  RuntimeSuccessfulOutput,
+  BackgroundRunRecord,
   DataClassification,
-  RunExecutionLeaseClaim,
-  RunExecutionLeaseTransactionGuard,
   FinishBackgroundRunInput,
   FinishBackgroundRunResult,
-  BackgroundRunRecord,
+  RunCancellationInput,
+  RunCompletionInput,
+  RunExecutionLeaseClaim,
+  RunExecutionLeaseTransactionGuard,
+  RunTransitionReceipt,
+  RuntimeSuccessfulOutput,
+  StoredRun,
+  TransitionRunStateInput,
   UnattendedRunRecord,
 } from "@himawari-agent/application";
 import {
+  type AgentId,
+  classificationRank,
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
   createIdempotencyKey,
+  createMessageId,
   createOwnerId,
-  createRunId,
   createRunExecutionLeaseId,
+  createRunId,
   createSessionId,
   createThreadId,
   createTriggerId,
-  createMessageId,
   createTurnId,
   DomainError,
-  RUN_STATUSES,
-  transitionRun,
-  type AgentId,
+  isDataClassification,
   type OwnerId,
   type ProductAuthorityFence,
+  RUN_STATUSES,
   type RunId,
+  transitionRun,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import {
-  appendThreadGatewayEventInTransaction,
-  type SqliteThreadOperations,
-} from "./sqlite-thread-operations.ts";
-import {
   RUN_COMPLETION_RECOVERY_SQL,
   RUN_RESOURCES_RELEASED_SQL,
 } from "./sqlite-run-resource-guard.ts";
+import {
+  appendThreadGatewayEventInTransaction,
+  type SqliteThreadOperations,
+} from "./sqlite-thread-operations.ts";
 
 type RunMutationInput = TransitionRunStateInput | RunCompletionInput;
 type RunAuthorityInput = RunMutationInput | RunCancellationInput;
@@ -60,12 +62,9 @@ type ExecutionLeaseGuardFactory = (input: {
   readonly authorityFencingToken: number;
   readonly consumerId: string;
 }) => ExecutionLeaseGuard;
-const CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
-
 function classification(value: unknown): DataClassification {
-  const found = CLASSIFICATIONS.find((candidate) => candidate === value);
-  if (!found) throw new TypeError("Run completion classification is invalid");
-  return found;
+  if (!isDataClassification(value)) throw new TypeError("Run completion classification is invalid");
+  return value;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -790,10 +789,10 @@ export class SqliteRunLifecycleOperations {
           const inputClassification = classification(record(triggerValue)["classification"]);
           if (
             answer["content_type"] !== "text/plain" ||
-            CLASSIFICATIONS.indexOf(dataClassification) <
+            classificationRank(dataClassification) <
               Math.max(
-                CLASSIFICATIONS.indexOf(inputClassification),
-                CLASSIFICATIONS.indexOf(input.dataClassification),
+                classificationRank(inputClassification),
+                classificationRank(input.dataClassification),
               )
           )
             return this.fail(

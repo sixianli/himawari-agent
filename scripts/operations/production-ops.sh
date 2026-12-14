@@ -52,7 +52,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == drop-classifications || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, drop-classifications, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, action-ledger, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, action-ledger, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -104,7 +104,7 @@ console.log(`OPS_MODEL_INVOCATIONS ${JSON.stringify(all("SELECT model_ref, data_
 let descriptors;
 try {
   descriptors = (JSON.parse(readFileSync(process.argv[3], "utf8")).modelDescriptors ?? []).map(
-    ({ ref, role, provider, model, routingClass, allowedDataClassifications }) => ({ ref, role, provider, model, routingClass, allowedDataClassifications }),
+    ({ ref, role, provider, model, routingClass }) => ({ ref, role, provider, model, routingClass }),
   );
 } catch (error) {
   descriptors = `ERROR ${error.message}`;
@@ -296,50 +296,12 @@ restart_service() {
   service_line "$unit"
 }
 
-drop_classifications() {
-  [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin" 70
-  [[ -f "$config" ]] || refuse CONFIG_MISSING "$config" 70
-  local backup="$config.before-drop-classifications-$(date -u +%Y%m%dT%H%M%SZ)" next="$config.drop-classifications-next"
-  local changed
-  changed="$("$node_bin" --no-warnings - "$config" "$next" <<'JS'
-const { readFileSync, writeFileSync } = require("node:fs");
-const [source, target] = process.argv.slice(2);
-const configuration = JSON.parse(readFileSync(source, "utf8"));
-const changed = [];
-for (const descriptor of configuration.modelDescriptors ?? []) {
-  if (!Object.hasOwn(descriptor, "allowedDataClassifications")) continue;
-  delete descriptor.allowedDataClassifications;
-  changed.push(descriptor.ref);
-}
-if (changed.length > 0) writeFileSync(target, `${JSON.stringify(configuration, null, 2)}\n`);
-process.stdout.write(changed.join(" "));
-JS
-  )" || refuse CONFIG_UNREADABLE "$config" 70
-  if [[ -z "$changed" ]]; then
-    echo "OPS_CONFIG_UNCHANGED no model lists data classifications"
-    return 1
-  fi
-  cp -p "$config" "$backup" || refuse BACKUP_FAILED "$backup" 70
-  echo "OPS_CONFIG_BACKUP $backup"
-  chown --reference="$config" "$next" && chmod --reference="$config" "$next" && mv -f "$next" "$config" || refuse CONFIG_WRITE_FAILED "$config" 70
-  echo "OPS_CONFIG_CHANGED dropped data classifications for: $changed"
-}
-
 if [[ "$action" == restart ]]; then
   take_lock
   echo "OPS_BEFORE_RESTART"
   summary
   sealed
   restart_service
-  exit 0
-fi
-
-if [[ "$action" == drop-classifications ]]; then
-  take_lock
-  if drop_classifications; then
-    restart_service
-    summary
-  fi
   exit 0
 fi
 
@@ -359,6 +321,14 @@ if [[ "$action" == testflight-daily-install ]]; then
   git -C "$mirror" archive main scripts/operations/testflight-daily scripts/operations/heartbeat "scripts/delivery-mode/instances/$instance.json" 2> /dev/null | tar -x -C "$daily" 2> /dev/null || refuse TESTFLIGHT_DAILY_SCRIPT_MISSING "main in $mirror has no scripts/operations/testflight-daily or instance $instance" 70
   TESTFLIGHT_DAILY_SYSTEMCTL="$systemctl_bin" bash "$daily/scripts/operations/testflight-daily/install-testflight-daily.sh" install --instance "$daily/scripts/delivery-mode/instances/$instance.json" > /dev/null || refuse TESTFLIGHT_DAILY_INSTALL_FAILED "the GitHub token read from standard input was refused or the units could not be installed; see the TESTFLIGHT_DAILY_ line above" 70
   echo "OPS_TESTFLIGHT_DAILY_INSTALLED trigger=$("$systemctl_bin" is-active himawari-testflight-daily-trigger.timer 2>&1) verify=$("$systemctl_bin" is-active himawari-testflight-daily-verify.timer 2>&1) push=$("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == testflight-daily-trigger ]]; then
+  "$systemctl_bin" start himawari-testflight-daily-trigger.service > /dev/null 2>&1 || true
+  echo "OPS_TESTFLIGHT_DAILY_TRIGGER result=$("$systemctl_bin" show himawari-testflight-daily-trigger.service -p Result --value 2>&1)"
+  "$journalctl_bin" -u himawari-testflight-daily-trigger.service -n 5 --no-pager -o cat 2>&1 | grep -oE 'TESTFLIGHT_DAILY_[A-Z0-9_]+' | tail -1 | sed 's/^/OPS_TESTFLIGHT_DAILY_LOG trigger /'
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -711,6 +681,26 @@ const policy = main.runPolicy ?? {};
 console.log(`OPS_COMPUTERS_RUN_POLICY ${JSON.stringify(main.error ? { error: main.error } : { capabilityDeployment: Boolean(main.capabilityDeployment), coding: Boolean(policy.coding), userComputers: policy.userComputers ?? null, browser: policy.browser ?? null })}`);
 const computers = read(process.argv[3]);
 console.log(`OPS_COMPUTERS_CONFIG ${JSON.stringify(computers.error ? { error: computers.error } : { schemaVersion: computers.schemaVersion ?? null, image: computers.image ?? null, runtime: computers.runtime ?? null, disk: computers.disk ?? null, idle: computers.idle ?? null })}`);
+if (typeof computers.stateDirectory === "string") {
+  const { existsSync, readdirSync, statSync } = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(computers.stateDirectory, "computers");
+  let keys = [];
+  try {
+    keys = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  } catch (error) {
+    console.log(`OPS_COMPUTERS_BROWSER_DATA unavailable ${error.code ?? error.message}`);
+  }
+  for (const key of keys) {
+    const home = path.join(root, key, "home");
+    let mounted = null;
+    try {
+      mounted = statSync(home).dev !== statSync(path.dirname(home)).dev;
+    } catch {}
+    const data = path.join(home, ".himawari", "browser");
+    console.log(`OPS_COMPUTERS_BROWSER_DATA ${key} ${JSON.stringify({ mounted, browserData: existsSync(data), profile: existsSync(path.join(data, "profile")) })}`);
+  }
+}
 JS
     ) 2>&1 | cut -c1-4000
   else
@@ -759,7 +749,7 @@ const call = (request) =>
     });
     socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
   });
-const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime } = {}) => {
+const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime, computer } = {}) => {
   const started = Date.now();
   const reply = await call({
     method: "exec",
@@ -769,6 +759,7 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime } = {})
       ...(stdin === undefined ? {} : { stdin: Buffer.from(stdin).toString("base64") }),
       allowedDomains,
       ...(runtime ? { runtime } : {}),
+      ...(computer ? { computer } : {}),
       deadlineAt: new Date(Date.now() + deadlineMs).toISOString(),
       maxOutputBytes: 1048576,
     },
@@ -786,6 +777,7 @@ const browser = (allowedHosts, url) =>
   exec(owners.a, ["himawari-browser"], {
     stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, maxTextChars: 2000 }),
     allowedDomains: allowedHosts.flatMap((host) => [`${host}:443`, `${host}:80`]),
+    computer: "browser",
   }).then((result) => {
     if (result.error) return { ...result, response: null };
     try {
@@ -817,6 +809,10 @@ const main = async () => {
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
+  const apart = await exec(owners.a, ["sh", "-c", 'test ! -e "$HOME/.himawari/browser" && ! ls /home/himawari/.himawari/browser 2>/dev/null']);
+  verdict("commands_cannot_see_browser_data", apart.exitCode === 0, { exitCode: apart.exitCode, error: apart.error });
+  const shellInBrowser = await exec(owners.a, ["sh", "-c", "ls -a /home/himawari"], { computer: "browser" });
+  verdict("browser_computer_runs_only_the_browser", shellInBrowser.error === "COMPUTER_REQUEST_INVALID", { exitCode: shellInBrowser.exitCode, error: shellInBrowser.error });
   const timings = [];
   for (const [label, argv] of [["true", ["true"]], ["true", ["true"]], ["true", ["true"]], ["node", ["node", "-e", "0"]], ["node", ["node", "-e", "0"]]]) {
     const timed = await exec(owners.a, argv);
@@ -1583,7 +1579,18 @@ const mb = (bytes) => (Number(bytes ?? 0) / 1048576).toFixed(1);
 const pageSize = Number(one("PRAGMA page_size").page_size);
 const pageCount = Number(one("PRAGMA page_count").page_count);
 const freePages = Number(one("PRAGMA freelist_count").freelist_count);
-console.log(`OPS_DB_SIZE file=${mb(pageSize * pageCount)}MB free=${mb(pageSize * freePages)}MB page=${pageSize}`);
+const autoVacuum = ["none", "full", "incremental"][Number(one("PRAGMA auto_vacuum").auto_vacuum)] ?? "unknown";
+const disk = require("node:fs").statfsSync(require("node:path").dirname(process.argv[2]));
+console.log(`OPS_DB_SIZE file=${mb(pageSize * pageCount)}MB free=${mb(pageSize * freePages)}MB page=${pageSize} auto_vacuum=${autoVacuum} disk_free=${mb(disk.bavail * disk.bsize)}MB`);
+const counted = (sql) => {
+  try {
+    return Number(Object.values(one(sql))[0] ?? 0);
+  } catch {
+    return "absent";
+  }
+};
+console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'runtime_history' AND substr(operation_key, 1, 9) = 'snapshot:'")} snapshot_runs_without_record=${counted("SELECT count(DISTINCT a.run_id) FROM run_payload_artifacts a WHERE a.purpose = 'runtime_history' AND substr(a.operation_key, 1, 9) = 'snapshot:' AND NOT EXISTS (SELECT 1 FROM conversation_heads h WHERE h.run_id = a.run_id)")} recorded_runs=${counted("SELECT count(*) FROM conversation_heads")} old_copies=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'trace' AND substr(operation_key, 1, 8) = 'runtime:'")} old_fork_pins=${counted("SELECT count(*) FROM thread_fork_lineage WHERE json_extract(runtime_history_json, '$.reference.operationKey') IS NOT NULL")}`);
+console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
 for (const row of database.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 25").all()) {
   console.log(`OPS_DB_OBJECT ${row.name} ${mb(row.bytes)}MB`);
 }

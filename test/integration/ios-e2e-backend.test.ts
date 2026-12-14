@@ -15,6 +15,9 @@ import {
   ANSWER_ENDING,
   ANSWER_OPENING,
   APPROVAL_REQUEST,
+  BROWSE_ACTIVITY,
+  BROWSE_PAGE_JPEG,
+  BROWSE_REQUEST,
   FILE_BODY,
   FILE_REQUEST,
   LONG_REQUEST,
@@ -61,6 +64,29 @@ function call(
     );
     request.on("error", reject);
     if (init.body) request.write(init.body);
+    request.end();
+  });
+}
+
+function callBytes(
+  url: string,
+  init: { headers?: Record<string, string> } = {},
+): Promise<{ status: number; contentType: string; bytes: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const send = url.startsWith("https:") ? httpsRequest : httpRequest;
+    const request = send(url, { method: "GET", headers: init.headers, ca }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk: Buffer) => chunks.push(chunk));
+      response.on("end", () =>
+        resolve({
+          status: response.statusCode ?? 0,
+          contentType: String(response.headers["content-type"] ?? ""),
+          bytes: Buffer.concat(chunks),
+        }),
+      );
+      response.on("error", reject);
+    });
+    request.on("error", reject);
     request.end();
   });
 }
@@ -443,6 +469,91 @@ describe("iPhone end-to-end backend", () => {
           record.kind === "tool" && record.phase === "completed" && record.output === "查到了。",
       ),
     ).toBe(true);
+  }, 120_000);
+
+  it("shows the page Himawari saw at each browser step and nothing for steps without one", async () => {
+    const device = await signIn();
+    const finishedRun = async (messageId: string, text: string) => {
+      const thread = await mainThread(device);
+      const message = signed(device, "POST", "/api/device/v1/messages", {
+        messageId,
+        threadId: thread.threadId,
+        expectedRevision: thread.revision,
+        text,
+      });
+      const sent = await call(message.url, message.init);
+      expect(sent.status, sent.text).toBe(200);
+      for (let attempt = 0; attempt < 600; attempt += 1) {
+        const detail = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}?after=0`);
+        const reply = JSON.parse((await call(detail.url, detail.init)).text) as {
+          payload: {
+            messages: { role: string; runId: string | null }[];
+            runs: { runId: string; status: string }[];
+          };
+        };
+        const owner = reply.payload.messages.findLast((entry) => entry.role === "owner");
+        const run = reply.payload.runs.find((entry) => entry.runId === owner?.runId);
+        if (run?.status === "completed") return { threadId: thread.threadId, runId: run.runId };
+        await delay(100);
+      }
+      throw new Error("IOS_E2E_BROWSE_RUN_NOT_FINISHED");
+    };
+    const steps = async (threadId: string, runId: string) => {
+      const execution = signed(
+        device,
+        "GET",
+        `/api/device/v1/threads/${threadId}/runs/${runId}/execution?after=0`,
+      );
+      const reply = await call(execution.url, execution.init);
+      expect(reply.status, reply.text).toBe(200);
+      return (
+        JSON.parse(reply.text) as {
+          payload: {
+            records: {
+              sequence: number;
+              itemId: string;
+              kind: string;
+              name: string;
+              activity: string;
+            }[];
+          };
+        }
+      ).payload.records;
+    };
+    const image = (threadId: string, runId: string, sequence: number) => {
+      const request = signed(
+        device,
+        "GET",
+        `/api/device/v1/threads/${threadId}/runs/${runId}/execution/images/${sequence}`,
+      );
+      return callBytes(request.url, request.init);
+    };
+
+    const browsed = await finishedRun("device-message-e2e-browse", `${BROWSE_REQUEST} 一页`);
+    const browseSteps = await steps(browsed.threadId, browsed.runId);
+    const tool = browseSteps.find(
+      (record) => record.kind === "tool" && record.activity === BROWSE_ACTIVITY,
+    );
+    const picture = browseSteps.find(
+      (record) => record.name === "runtime.tool_image" && record.itemId === tool?.itemId,
+    );
+    expect(picture).toBeDefined();
+    const shown = await image(browsed.threadId, browsed.runId, picture?.sequence ?? 0);
+    expect(shown.status).toBe(200);
+    expect(shown.contentType).toBe("image/jpeg");
+    expect(shown.bytes.equals(Buffer.from(BROWSE_PAGE_JPEG, "base64"))).toBe(true);
+
+    const looked = await finishedRun("device-message-e2e-no-picture", `${TOOL_REQUEST} 天气`);
+    const lookSteps = await steps(looked.threadId, looked.runId);
+    expect(lookSteps.some((record) => record.name === "runtime.tool_image")).toBe(false);
+    const ended = lookSteps.findLast(
+      (record) => record.kind === "tool" && record.activity === TOOL_ACTIVITY,
+    );
+    expect(ended).toBeDefined();
+    const missing = await image(looked.threadId, looked.runId, ended?.sequence ?? 1);
+    expect(missing.status).toBe(404);
+    const elsewhere = await image(looked.threadId, looked.runId, picture?.sequence ?? 1);
+    expect(elsewhere.status).toBe(404);
   }, 120_000);
 
   it("refuses connections while offline and accepts them again once back online", async () => {

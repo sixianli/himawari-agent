@@ -2,7 +2,7 @@
 import CoreLocation
 import Foundation
 import HimawariCore
-import PDFKit
+import ImageIO
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 enum AttachFailure: Error, Equatable {
     case unreadable
     case noLocation
-    case tooLarge
+    case problem(ChatAttachmentProblem)
     case imagesUnsupported
 }
 
@@ -22,30 +22,35 @@ enum AttachReader {
         return ChatAttachment(name: name, content: .image(data: data, mimeType: "image/jpeg"))
     }
 
-    static func image(data: Data, name: String) -> ChatAttachment? {
+    static func image(data: Data, name: String, id: String = OutgoingMessage.newId()) -> ChatAttachment? {
         guard let jpeg = ImageDownsampling.jpeg(data, quality: jpegQuality) else { return nil }
-        return ChatAttachment(name: name, content: .image(data: jpeg, mimeType: "image/jpeg"), originalBytes: data.count)
+        let original = try? ChatFileShelf.applicationSupport().keep(data, named: originalName(data, base: name), id: id)
+        return ChatAttachment(id: id, name: name, content: .image(data: jpeg, mimeType: "image/jpeg", original: original), originalBytes: data.count)
     }
 
-    static func file(at url: URL) throws -> ChatAttachment {
+    static func originalName(_ data: Data, base: String) -> String {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let identifier = CGImageSourceGetType(source) as String?,
+              let ext = UTType(identifier)?.preferredFilenameExtension
+        else { return base }
+        return "\(base).\(ext)"
+    }
+
+    static func file(at url: URL, limits: AttachmentLimits) throws -> ChatAttachment {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let name = url.lastPathComponent
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-        guard ChatAttachmentPlanner.fileFits(bytes: size) else { throw size == nil ? AttachFailure.unreadable : AttachFailure.tooLarge }
+        if let problem = ChatAttachmentPlanner.fileProblem(bytes: size, limits: limits) {
+            throw problem == .fileUnreadable ? AttachFailure.unreadable : AttachFailure.problem(problem)
+        }
         let type = UTType(filenameExtension: url.pathExtension) ?? .data
-        if type.conforms(to: .image) {
-            guard let data = try? Data(contentsOf: url), let attachment = image(data: data, name: name) else { throw AttachFailure.unreadable }
+        if type.conforms(to: .image), let data = try? Data(contentsOf: url), let attachment = image(data: data, name: name) {
             return attachment
         }
-        if type.conforms(to: .pdf) {
-            guard let document = PDFDocument(url: url), let text = document.string, !text.isEmpty else { throw AttachFailure.unreadable }
-            return ChatAttachment(name: name, content: .text(text, kind: .pdf), originalBytes: size)
-        }
-        guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8), !text.isEmpty else {
-            throw AttachFailure.unreadable
-        }
-        return ChatAttachment(name: name, content: .text(text, kind: .text), originalBytes: size)
+        let id = OutgoingMessage.newId()
+        guard let kept = try? ChatFileShelf.applicationSupport().keep(copyOf: url, id: id) else { throw AttachFailure.unreadable }
+        return ChatAttachment(id: id, name: name, content: .file(kept), originalBytes: kept.count)
     }
 }
 

@@ -3,6 +3,7 @@ import type {
   ConversationList,
   ConversationListItem,
   PayloadRecord,
+  RunArtifactKey,
   RunPayloadArtifact,
   RunPayloadArtifactAuthority,
   RunPayloadArtifactCommitResult,
@@ -13,6 +14,7 @@ import {
   createAuthorityLeaseId,
   createDeploymentId,
   createRunId,
+  isDataClassification,
   sameClassification,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -42,7 +44,7 @@ interface OperationInput {
   readonly agentId: string;
   readonly runId: RunId;
   readonly purpose: RunPayloadArtifactPurpose;
-  readonly operationKey: string;
+  readonly operationKey: RunArtifactKey;
   readonly authority: AuthorityInput;
   readonly now: string;
 }
@@ -61,8 +63,8 @@ export interface SqliteCapabilityInvocationObservationInput {
   readonly payload: PayloadRecord;
 }
 
-export function capabilityInvocationOutputOperationKey(invocationId: string): string {
-  return `capability-output:${invocationId}`;
+export function capabilityInvocationOutputOperationKey(invocationId: string): RunArtifactKey {
+  return `capability-output:${invocationId}` as RunArtifactKey;
 }
 
 const RUN_PAYLOAD_ARTIFACT_PURPOSES: readonly RunPayloadArtifactPurpose[] = [
@@ -119,14 +121,7 @@ function purpose(value: unknown): RunPayloadArtifactPurpose {
 }
 
 function classification(value: unknown): RunPayloadArtifact["dataClassification"] {
-  if (
-    value !== "public" &&
-    value !== "private" &&
-    value !== "sensitive" &&
-    value !== "restricted"
-  ) {
-    throw new TypeError("payload classification is not supported");
-  }
+  if (!isDataClassification(value)) throw new TypeError("payload classification is not supported");
   return value;
 }
 
@@ -257,7 +252,7 @@ function artifactFromRow(row: ArtifactRow): RunPayloadArtifact {
     agentId: row.agentId as RunPayloadArtifact["agentId"],
     runId: row.runId as RunPayloadArtifact["runId"],
     purpose: row.purpose,
-    operationKey: row.operationKey,
+    operationKey: row.operationKey as RunArtifactKey,
     payloadRef: row.payloadRef,
     contentDigest: row.contentDigest,
     contentType: row.contentType,
@@ -314,6 +309,7 @@ export class SqliteRunPayloadArtifactOperations {
       }
       return this.appendConversation(parsed, append);
     }
+    if (operation === "runPayloadArtifact.conversationHead") return this.conversationHead(parsed);
     if (operation === "runPayloadArtifact.readConversation") {
       let head: ConversationHead;
       try {
@@ -349,7 +345,7 @@ export class SqliteRunPayloadArtifactOperations {
       agentId: text(input["agentId"], "agentId"),
       runId: createRunId(text(input["runId"], "runId")),
       purpose: purpose(input["purpose"]),
-      operationKey: text(input["operationKey"], "operationKey"),
+      operationKey: text(input["operationKey"], "operationKey") as RunArtifactKey,
       authority: {
         product: {
           deploymentId: createDeploymentId(
@@ -485,6 +481,20 @@ export class SqliteRunPayloadArtifactOperations {
         });
       })
       .immediate();
+  }
+
+  private conversationHead(input: OperationInput): ConversationHead | undefined {
+    this.assertAuthority(input);
+    this.assertRun(input, false);
+    return (
+      (this.database
+        .prepare(
+          `SELECT run_id AS runId, segment_id AS segmentId, length, classification AS dataClassification
+          FROM conversation_heads WHERE owner_id = ? AND agent_id = ? AND run_id = ?`,
+        )
+        .get(input.ownerId, input.agentId, input.runId) as ConversationHead | undefined) ??
+      undefined
+    );
   }
 
   private readConversation(input: OperationInput, head: ConversationHead): ConversationList {

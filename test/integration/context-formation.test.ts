@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import type { DecisionLedgerWrite, ThreadDistillationStatePort } from "@himawari-agent/application";
 import {
   ContextFormationService,
@@ -226,7 +227,7 @@ describe("Task 9 Memory and context formation", () => {
     const contextArtifact = await adapters.runPayloadArtifacts.lookup({
       runId: RUN_ID,
       purpose: "context",
-      operationKey: `context:${RUN_ID}`,
+      operationKey: `context:${RUN_ID}` as RunArtifactKey,
     });
     expect(contextArtifact).toBeDefined();
     expect(replayed.contextEnvelopeRef).toBe(contextArtifact?.payloadRef);

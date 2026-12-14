@@ -82,6 +82,13 @@ export interface ConfiguredMemoryDescriptor {
   readonly write?: ConfiguredMemoryWrite;
   readonly dream?: ConfiguredMemoryDream;
   readonly cascade?: ConfiguredMemoryCascade;
+  readonly background?: ConfiguredMemoryBackground;
+}
+
+export interface ConfiguredMemoryBackground {
+  readonly checkEveryMs?: number;
+  readonly firstRetryMs?: number;
+  readonly longestRetryMs?: number;
 }
 
 export interface ConfiguredMemoryCascade {
@@ -465,6 +472,7 @@ export interface BrowserConfiguration {
   readonly maxOutputBytes: number;
   readonly maxTextChars: number;
   readonly responseReserveMs: number;
+  readonly stepImageQuality: number;
 }
 
 export interface RunPolicyConfiguration {

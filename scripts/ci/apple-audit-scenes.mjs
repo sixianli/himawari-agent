@@ -10,11 +10,11 @@ export const BASELINE = "clients/apple/App/UITests/accessibility-baseline.json";
 const PRIMARY = new Set(["struct", "class", "enum", "actor", "protocol"]);
 const DECLARATION =
   /^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t]+)*(?:(?:public|private|fileprivate|internal|package|final|open|indirect|nonisolated)[ \t]+)*(struct|class|enum|actor|protocol|extension)[ \t]+(\w+)/u;
-const ALL_SCENES_FILES = [
+export const ALL_SCENES_FILES = [
   /^clients\/apple\/App\/Himawari\.xcodeproj\//u,
   /Package\.(swift|resolved)$/u,
 ];
-const AUDIT_NEUTRAL = [
+export const AUDIT_NEUTRAL = [
   /^clients\/apple\/App\/UITests\//u,
   /^clients\/apple\/scripts\//u,
   /^clients\/apple\/ui-test-map\.json$/u,
@@ -25,9 +25,12 @@ const AUDIT_NEUTRAL = [
   /^clients\/apple\/Sources\/[^/]+Tests?\//u,
 ];
 
+export function demoSceneNames(source) {
+  return [...source.matchAll(/^ *case [a-zA-Z]+ = "([^"]+)"$/gmu)].map((match) => match[1]);
+}
+
 export function auditSceneNames(source) {
-  const pattern = /^ *case [a-zA-Z]+ = "([^"]+)"$/gmu;
-  const names = [...source.matchAll(pattern)].map((match) => match[1]);
+  const names = demoSceneNames(source);
   return names.filter((name) => !name.startsWith("motion-") && !name.includes("system-prompt"));
 }
 
@@ -194,8 +197,7 @@ export function buildSceneGraph(files, read) {
   return { swift, blocks, lookup };
 }
 
-export function sceneFileSets(files, read) {
-  const names = auditSceneNames(read(DEMO_SCENES));
+export function sceneFileSets(files, read, names = auditSceneNames(read(DEMO_SCENES))) {
   const graph = buildSceneGraph(files, read);
   const demoFiles = graph.swift.filter((file) => /Demo/u.test(path.posix.basename(file)));
   const armsByScene = new Map();

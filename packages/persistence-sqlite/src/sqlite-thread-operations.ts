@@ -2068,14 +2068,6 @@ export class SqliteThreadOperations {
       WHERE owner_id = ? AND agent_id = ? AND thread_id = ? AND message_status = 'committed'
         AND sequence <= ? AND run_id IS NOT NULL GROUP BY run_id ORDER BY MAX(sequence) DESC`)
       .all(ownerId, agentId, thread.id, watermark) as { runId: RunId }[];
-    const readNative = this.database.prepare(`SELECT artifact.run_id AS runId,
-      artifact.operation_key AS operationKey, artifact.payload_ref AS payloadRef,
-      artifact.classification AS dataClassification, runs.status
-      FROM run_payload_artifacts artifact JOIN runs ON runs.id = artifact.run_id
-        AND runs.owner_id = artifact.owner_id AND runs.agent_id = artifact.agent_id
-      WHERE artifact.owner_id = ? AND artifact.agent_id = ? AND artifact.run_id = ?
-        AND artifact.purpose = 'runtime_history' AND artifact.history_sequence > 0
-      ORDER BY artifact.history_sequence DESC LIMIT 1`);
     const readHead = this.database.prepare(`SELECT head.run_id AS runId,
       head.segment_id AS segmentId, head.length, head.classification AS dataClassification,
       runs.status
@@ -2095,15 +2087,6 @@ export class SqliteThreadOperations {
       if (head) {
         const { status, ...reference } = head;
         return { reference, runState: { runId: head.runId, status } };
-      }
-      const saved = readNative.get(ownerId, agentId, candidate.runId) as
-        | (NonNullable<ThreadContextSnapshot["runtimeHistory"]>["reference"] & {
-            status: ProductContextRunState["status"];
-          })
-        | undefined;
-      if (saved) {
-        const { status, ...reference } = saved;
-        return { reference, runState: { runId: saved.runId, status } };
       }
     }
     if (thread.lineage?.sourceContentAvailable) {

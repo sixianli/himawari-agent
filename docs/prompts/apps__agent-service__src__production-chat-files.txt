@@ -1,0 +1,77 @@
+调用点：apps/agent-service/src/production-chat-files.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== files.attached.card ==
+用途：用户发来的文件太长，只给文件卡（位置、大小、行数、开头、标题目录），让模型按需去电脑里读
+位置：last-user-message　输出：free-text
+运行时填入：path、textCopy、size、lines、tokens、head、outline（下面用 ⟦名字⟧ 标出）
+----
+这个文件太长，没有整份放进这条消息；它完整放在你的电脑里：⟦path⟧⟦textCopy⟧。大小 ⟦size⟧，共 ⟦lines⟧ 行（约 ⟦tokens⟧ token）。需要哪部分就用 read 按行号分段读（offset 是起始行号，limit 是读几行），或用 grep 搜关键词；下面只有开头和标题目录，其余内容没读到之前不要猜。
+
+文件开头：
+⟦head⟧
+
+标题目录（行号：标题）：
+⟦outline⟧
+
+== files.attached.more-headings ==
+用途：文件卡里标题目录放不下时说还有多少个
+位置：last-user-message　输出：free-text
+运行时填入：count（下面用 ⟦名字⟧ 标出）
+----
+……还有 ⟦count⟧ 个标题没列出，可以用 grep 搜 ^# 找
+
+== files.attached.no-headings ==
+用途：文件卡里文件没有 Markdown 标题时的说明
+位置：last-user-message　输出：free-text
+----
+（没有 Markdown 标题）
+
+== files.attached.not-placed ==
+用途：文件收下了但电脑没准备好、没能放进去，照实告诉模型这一轮读不到
+位置：last-user-message　输出：free-text
+运行时填入：size、reason（下面用 ⟦名字⟧ 标出）
+----
+用户发来了这个文件（⟦size⟧），但你的电脑现在没准备好（⟦reason⟧），文件没能放进去，这一轮读不到它的内容。照实告诉用户，请用户稍后重新发送。
+
+== files.attached.reason.binary ==
+用途：转不出文字的原因：不是文字文件
+位置：last-user-message　输出：free-text
+----
+它不是文字文件
+
+== files.attached.reason.convert-failed ==
+用途：转不出文字的原因：转换工具出错
+位置：last-user-message　输出：free-text
+运行时填入：detail（下面用 ⟦名字⟧ 标出）
+----
+转文字时出错（⟦detail⟧）
+
+== files.attached.reason.old-office ==
+用途：转不出文字的原因：旧版 Office 格式
+位置：last-user-message　输出：free-text
+----
+它是旧版 Office 格式（.doc、.xls、.ppt），电脑里的工具读不了
+
+== files.attached.text-copy ==
+用途：PDF、Office 或非 UTF-8 文本在电脑里转出的文字版位置
+位置：last-user-message　输出：free-text
+运行时填入：path（下面用 ⟦名字⟧ 标出）
+----
+，转出的文字版在 ⟦path⟧（行号按文字版算）
+
+== files.attached.unreadable ==
+用途：文件放进了电脑但转不出文字，照实告诉模型
+位置：last-user-message　输出：free-text
+运行时填入：path、size、reason（下面用 ⟦名字⟧ 标出）
+----
+这个文件完整放在你的电脑里：⟦path⟧，大小 ⟦size⟧，但⟦reason⟧，没有转出文字，所以这里没有它的内容。需要的话可以在电脑里用 bash 处理它。
+
+== files.attached.whole ==
+用途：用户发来的文件够小，全文直接放进消息，同时告诉模型它在电脑里的位置
+位置：last-user-message　输出：free-text
+运行时填入：path、textCopy、text（下面用 ⟦名字⟧ 标出）
+----
+这个文件完整放在你的电脑里：⟦path⟧⟦textCopy⟧。全文如下：
+
+⟦text⟧

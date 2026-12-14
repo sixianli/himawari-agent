@@ -1,6 +1,7 @@
 #if os(iOS)
 import HimawariCore
 import HimawariDesign
+import os
 import SwiftUI
 import UIKit
 
@@ -77,7 +78,14 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var actions: ChatRowActions?
     private var environment = EnvironmentValues()
     private var timeReveal: TimeReveal?
-    private var pinned = true
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "transcript")
+    private var pinned = true {
+        didSet {
+            guard pinned != oldValue, let view else { return }
+            let gap = Int(latestOffset(in: view) - view.contentOffset.y)
+            Self.logger.info("pinned=\(self.pinned) gap=\(gap) touched=\(self.userTouched) tracking=\(view.isTracking) decelerating=\(view.isDecelerating) settling=\(self.settling) rows=\(self.order.count)")
+        }
+    }
     private var landed = false
     private var userHasScrolled = false
     private var lastJump: TranscriptJump?
@@ -90,7 +98,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var sizeWatch: NSKeyValueObservation?
     private var nearTopHeight: CGFloat?
     private var userTouched = false
-    private var settling = false
+    private var settling = false {
+        didSet {
+            guard settling != oldValue, let view else { return }
+            Self.logger.info("settling=\(self.settling) gap=\(Int(self.latestOffset(in: view) - view.contentOffset.y)) pinned=\(self.pinned)")
+        }
+    }
     private var topScrollScheduled = false
     private var threadId: String?
     private var look: Look?
@@ -160,6 +173,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 .environment(\.listClock, environment.listClock)
                 .environment(\.timeRevealWidth, environment.timeRevealWidth)
                 .environment(\.chatAttachmentImage, environment.chatAttachmentImage)
+                .environment(\.chatFileStatus, environment.chatFileStatus)
+                .environment(\.chatPreparingProblem, environment.chatPreparingProblem)
                 .environment(\.chatFilePreview, environment.chatFilePreview)
                 .environment(\.fileViewerMarkdown, environment.fileViewerMarkdown)
                 .environment(\.liftAnswer, environment.liftAnswer)
@@ -204,8 +219,8 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         for model in transcript.models { newModels[model.row.id] = model }
         let changed = newOrder.filter { id in models[id].map { $0 != newModels[id] } ?? false }
         let prepended = !order.isEmpty && newOrder.count > order.count && Array(newOrder.suffix(order.count)) == order
-        let keepFromBottom = prepended ? view.contentSize.height - view.contentOffset.y : nil
         let stayPinned = pinned || !landed
+        let anchor = landed && (prepended || !stayPinned) && (newOrder != order || !changed.isEmpty) ? readingAnchor(in: view, keeping: Set(newOrder)) : nil
         models = newModels
         useAnswerStyle(transcript.models, environment: environment)
         if lookChanged { restyle() }
@@ -217,7 +232,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             snapshot.appendSections([0])
             snapshot.appendItems(newOrder)
             snapshot.reconfigureItems(changed.filter(newOrder.contains))
-            if let arriving, landed, stayPinned, !reduceMotion, keepFromBottom == nil, let layout = view.collectionViewLayout as? RisingLayout {
+            if let arriving, landed, stayPinned, !reduceMotion, anchor == nil, let layout = view.collectionViewLayout as? RisingLayout {
                 layout.rising = Set(arriving.map { IndexPath(item: $0, section: 0) })
                 settling = true
                 UIView.animate(.smooth) {
@@ -238,13 +253,35 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             source.apply(snapshot, animatingDifferences: false)
         }
 
-        if let keepFromBottom {
-            view.layoutIfNeeded()
-            view.contentOffset.y = view.contentSize.height - keepFromBottom
+        if let anchor {
+            keep(anchor, in: view)
         } else if stayPinned, !settling, !userMoving {
             followLatest()
         }
         finishUpdate(transcript)
+    }
+
+    private struct ReadingAnchor {
+        let id: String
+        let top: CGFloat
+    }
+
+    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>) -> ReadingAnchor? {
+        let visibleTop = view.contentOffset.y + view.adjustedContentInset.top
+        let candidates = view.indexPathsForVisibleItems.sorted().compactMap { path -> (id: String, frame: CGRect)? in
+            guard path.item < order.count, ids.contains(order[path.item]), let frame = view.layoutAttributesForItem(at: path)?.frame else { return nil }
+            return (order[path.item], frame)
+        }
+        guard let held = candidates.first(where: { $0.frame.maxY > visibleTop }) ?? candidates.last else { return nil }
+        return ReadingAnchor(id: held.id, top: held.frame.minY - view.contentOffset.y)
+    }
+
+    private func keep(_ anchor: ReadingAnchor, in view: UICollectionView) {
+        guard let index = order.firstIndex(of: anchor.id) else { return }
+        view.layoutIfNeeded()
+        guard let frame = view.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else { return }
+        let target = frame.minY - anchor.top
+        if abs(view.contentOffset.y - target) > 0.5 { view.contentOffset.y = target }
     }
 
     private func finishUpdate(_ transcript: TranscriptCollection) {
@@ -411,7 +448,11 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         guard let view else { return }
-        pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+        if pinned {
+            if !settling, !userMoving { followLatest() }
+        } else {
+            pinned = latestOffset(in: view) - view.contentOffset.y <= 1
+        }
     }
 }
 

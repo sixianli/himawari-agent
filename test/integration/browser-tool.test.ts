@@ -137,6 +137,26 @@ describe("browser tool in the owner's own computer", () => {
     CALL_MS * 2,
   );
 
+  it(
+    "keeps a picture of the page after each step for the steps page without giving it to the model",
+    async () => {
+      const step = await use(call("call:step-picture", { action: "read" }));
+      expect(step.images).toBeUndefined();
+      expect(step.displayImages?.[0]?.mimeType).toBe("image/jpeg");
+      expect(
+        Buffer.from(step.displayImages?.[0]?.data ?? "", "base64")
+          .subarray(0, 3)
+          .toString("hex"),
+      ).toBe("ffd8ff");
+      expect(JSON.stringify(step.value)).not.toContain(step.displayImages?.[0]?.data ?? "");
+      const sent = JSON.parse(new TextDecoder().decode(computer.calls.at(-1)?.stdin)) as {
+        stepImageQuality?: number;
+      };
+      expect(sent.stepImageQuality).toBe(50);
+    },
+    CALL_MS,
+  );
+
   it("rejects arguments that do not belong to the action without touching the computer", async () => {
     const before = computer.calls.length;
     for (const args of [
@@ -208,5 +228,14 @@ describe("browser tool in the owner's own computer", () => {
     const text = description && "description" in description ? description.description : "";
     expect(text).toContain("只是查资料、读网页文字时先用 web_fetch");
     expect(text).toContain("web_fetch 读不到");
+  });
+
+  it("tells the model the browser runs in the user's cloud computer, where sites the user signed in to on the phone or Mac are not signed in (ADR 0330)", () => {
+    const descriptor = browserToolDescriptors().find(({ name }) => name === "browser");
+    const text = descriptor && "description" in descriptor ? descriptor.description : "";
+    expect(text).toContain("不是用户的 iPhone 或 Mac");
+    expect(text).toContain("这里都没有登录");
+    expect(text).not.toContain("用户自己的电脑");
+    expect(JSON.stringify(descriptor)).toContain("owner 是云端电脑里专给用户用的浏览器");
   });
 });

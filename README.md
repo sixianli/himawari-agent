@@ -73,12 +73,11 @@ TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 
 | `packages/prompt-catalog` | 所有发给模型的提示词 |
 | `packages/sensitive-capture` | 发给外部模型前遮盖密码、密钥、验证码 |
 | `packages/calibration` | 决策记录的校准统计 |
-| `packages/integration-github`、`packages/integration-web` | GitHub App 只读接入、网页出口的公网地址校验 |
 | `packages/testing` | 测试用的确定性适配器和夹具 |
 | `clients/apple` | iPhone App（SwiftUI），见[它的说明](clients/apple/README.md) |
 | `scripts/delivery-mode` | 生成上线包、上线和回滚脚本 |
 | `test` | 集成、端到端和工具脚本测试 |
-| `evals` | 评测集：记忆检索、记忆抽取、Jarvis Test 等 |
+| `evals` | 评测集：记忆检索、记忆抽取、单轮回答题等 |
 
 包之间允许的依赖方向由 `npm run check:boundaries` 检查。
 

@@ -974,6 +974,18 @@ function checkpoint(mode: "passive" | "truncate") {
   return (database.pragma(pragma) as Array<{ busy: number; log: number; checkpointed: number }>)[0];
 }
 
+function reclaimFreePages(pages: unknown) {
+  if (!Number.isSafeInteger(pages) || Number(pages) < 1 || Number(pages) > 65_536)
+    applicationFailure("PORT_INVALID_OPERATION", "Free page reclaim size is invalid");
+  const free = () => Number(database.pragma("freelist_count", { simple: true }));
+  const before = free();
+  if (Number(database.pragma("auto_vacuum", { simple: true })) !== 2)
+    return { reclaimed: 0, remaining: 0 };
+  database.pragma(`incremental_vacuum(${Number(pages)})`);
+  const remaining = free();
+  return { reclaimed: before - remaining, remaining };
+}
+
 function failureResponse(error: unknown) {
   if (
     typeof error === "object" &&
@@ -1101,6 +1113,9 @@ channel.on("message", (request: WorkerRequest) => {
         break;
       case "checkpoint":
         value = checkpoint((request.payload as { mode: "passive" | "truncate" }).mode);
+        break;
+      case "reclaimFreePages":
+        value = reclaimFreePages((request.payload as { pages: unknown }).pages);
         break;
       case "close":
         database.close();

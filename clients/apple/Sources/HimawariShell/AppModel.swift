@@ -311,7 +311,7 @@ public final class AppModel {
 
     private static let demoConfiguration = try? JSONDecoder().decode(DeviceConfiguration.self, from: Data("""
     {"heartbeatSeconds":25,"connectionMaxSeconds":3600,"signatureToleranceSeconds":300,"limits":[],"streamConnections":4,
-     "attachments":{"textCharacters":200000,"imageCharacters":4000000,"perMessage":4,"messageCharacters":4000000}}
+     "attachments":{"imageCharacters":4000000,"perMessage":4,"messageCharacters":4000000,"fileBytes":209715200,"chunkBytes":786048}}
     """.utf8))
 
     public func useDemoDeviceStore(_ store: FileLocalStore?) {

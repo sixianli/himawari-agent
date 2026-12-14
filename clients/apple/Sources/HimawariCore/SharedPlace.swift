@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SharedPlace: Sendable, Equatable {
+public struct SharedPlace: Sendable, Equatable, Codable {
     public let latitude: Double
     public let longitude: Double
     public let accuracy: Double?
