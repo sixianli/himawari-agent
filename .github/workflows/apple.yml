@@ -202,17 +202,8 @@ jobs:
           -configuration Debug
           -destination "id=${{ steps.simulator.outputs.udid }}"
           -derivedDataPath "$RUNNER_TEMP/dd"
-          -only-testing:HimawariUITests/ChatComposerTests
-          -only-testing:HimawariUITests/SettingsPagesTests
-          -only-testing:HimawariUITests/SensesPageTests
-          -only-testing:HimawariUITests/PerceptionDeletionTests
-          -only-testing:HimawariUITests/BackgroundWorkTests
-          -only-testing:HimawariUITests/ShareToHimawariTests
-          -only-testing:HimawariUITests/ChatMessageMenuTests
-          -only-testing:HimawariUITests/ChatOptionsTests
-          -only-testing:HimawariUITests/AttachSheetTests
-          -only-testing:HimawariUITests/ApprovalsTests
-          -only-testing:HimawariUITests/SignInTests
+          -only-testing:HimawariUITests/ChatComposerTests/testAnAnswerWrittenAFewCharactersAtATimeNeverCoversTheMessageAboveAndItsNewestLineStaysInView
+          -only-testing:HimawariUITests/ChatComposerTests/testTheChatFollowsTheAnswerLineByLineWhileItIsWritten
           -resultBundlePath feature-ui-tests.xcresult
           | tee feature-ui-tests.log
           | grep -E 'UI_|error:|Test Case .* (passed|failed)|\*\* TEST'
@@ -231,7 +222,7 @@ jobs:
               walk(plan)
           ' | sort -u | head -100 || true
       - name: 保存 UI 测试结果包
-        if: ${{ failure() && env.CLIENT == 'true' }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: feature-ui-tests

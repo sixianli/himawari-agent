@@ -36,6 +36,9 @@ enum DemoScene: String, CaseIterable {
     case chatMemoryNotice = "next-13-chat-memory-notice"
     case chatHeld = "next-16-chat-held"
     case chatLive = "next-17-chat-live"
+    case chatLiveLong = "next-17-chat-live-long"
+    case chatLiveTokens = "next-17-chat-live-tokens"
+    case chatArrivals = "next-17-chat-arrivals"
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
     case herAbout = "next-6-her-about"
@@ -227,6 +230,12 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.held())
         case .chatLive:
             DemoLiveChat()
+        case .chatLiveLong:
+            DemoLiveChat(turns: 60, firstWords: .milliseconds(80))
+        case .chatLiveTokens:
+            DemoLiveChat(answer: DemoChatFixtures.tokenAnswer, characters: DemoChatFixtures.tokenCharacters, interval: DemoChatFixtures.tokenInterval)
+        case .chatArrivals:
+            DemoArrivingChat()
         case .chatFruits:
             chat(DemoChatFixtures.fruitList())
         case .chatLongAnswer:
@@ -384,17 +393,28 @@ struct DemoSceneView: View {
 }
 
 struct DemoLiveChat: View {
-    @State private var store: ChatStore = {
-        let store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic, turns: 12))
+    @State private var store: ChatStore
+
+    init(turns: Int = 12, firstWords: Duration = .milliseconds(600), answer: String = DemoChatFixtures.liveAnswer, characters: Int? = nil, interval: Duration = DemoChatFixtures.liveInterval) {
+        let store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic, turns: turns))
         store.demoSend = { [weak store] said in
             guard let store else { return }
-            await DemoChatFixtures.liveTurn(store, said: said)
+            await DemoChatFixtures.liveTurn(store, said: said, firstWords: firstWords, answer: answer, characters: characters, interval: interval)
         }
-        return store
-    }()
+        _store = State(initialValue: store)
+    }
 
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+    }
+}
+
+struct DemoArrivingChat: View {
+    @State private var store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic, turns: 60))
+
+    var body: some View {
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+            .task { await DemoChatFixtures.arriveEvery(store) }
     }
 }
 
