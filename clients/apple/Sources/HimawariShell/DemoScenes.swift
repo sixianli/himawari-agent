@@ -233,7 +233,7 @@ struct DemoSceneView: View {
         case .chatLiveLong:
             DemoLiveChat(turns: 60, firstWords: .milliseconds(80))
         case .chatLiveTokens:
-            DemoLiveChat(answer: DemoChatFixtures.tokenAnswer, characters: DemoChatFixtures.tokenCharacters, interval: DemoChatFixtures.tokenInterval)
+            DemoLiveChat(turns: 60, answer: DemoChatFixtures.tokenAnswer, characters: DemoChatFixtures.tokenCharacters, interval: DemoChatFixtures.tokenInterval, finishesLikeTheServer: true)
         case .chatArrivals:
             DemoArrivingChat()
         case .chatFruits:
@@ -395,11 +395,11 @@ struct DemoSceneView: View {
 struct DemoLiveChat: View {
     @State private var store: ChatStore
 
-    init(turns: Int = 12, firstWords: Duration = .milliseconds(600), answer: String = DemoChatFixtures.liveAnswer, characters: Int? = nil, interval: Duration = DemoChatFixtures.liveInterval) {
+    init(turns: Int = 12, firstWords: Duration = .milliseconds(600), answer: String = DemoChatFixtures.liveAnswer, characters: Int? = nil, interval: Duration = DemoChatFixtures.liveInterval, finishesLikeTheServer: Bool = false) {
         let store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic, turns: turns))
         store.demoSend = { [weak store] said in
             guard let store else { return }
-            await DemoChatFixtures.liveTurn(store, said: said, firstWords: firstWords, answer: answer, characters: characters, interval: interval)
+            await DemoChatFixtures.liveTurn(store, said: said, firstWords: firstWords, answer: answer, characters: characters, interval: interval, finishesLikeTheServer: finishesLikeTheServer)
         }
         _store = State(initialValue: store)
     }

@@ -731,12 +731,14 @@ public extension DemoChatFixtures {
     static let liveAnswer = (1...liveLines).map { "- 第\($0)步：把这一步的时间再核对一遍" }.joined(separator: "\n")
     static let liveSteps = 72
     static let liveInterval: Duration = .milliseconds(120)
-    static let tokenAnswer = (1...liveLines).map { "第\($0)步：**先确认**这一步要用的时间、地点和人，再把可能出问题的地方逐条写下来，最后核对一遍再往下走。" }.joined(separator: "\n\n")
-    static let tokenCharacters = 3
-    static let tokenInterval: Duration = .milliseconds(20)
+    static let tokenAnswer = (1...liveLines).map { "第\($0)步：**先确认**这一步要用的时间、地点和人，再把可能出问题的地方逐条写下来，最后核对一遍再往下走。如果其中有一项定不下来，就先记成待定，写明在等谁、等到什么时候。" }.joined(separator: "\n\n")
+    static let tokenCharacters = 4
+    static let tokenInterval: Duration = .milliseconds(16)
+    static let roundEndToReload: Duration = .milliseconds(300)
+    static let reloadToText: Duration = .milliseconds(250)
 
     @MainActor
-    static func liveTurn(_ store: ChatStore, said: String, firstWords: Duration = .milliseconds(600), answer: String = liveAnswer, characters: Int? = nil, interval: Duration = liveInterval) async {
+    static func liveTurn(_ store: ChatStore, said: String, firstWords: Duration = .milliseconds(600), answer: String = liveAnswer, characters: Int? = nil, interval: Duration = liveInterval, finishesLikeTheServer: Bool = false) async {
         guard let detail = store.details[osakaThreadId] else { return }
         let last = detail.messages.last?.sequence ?? 0
         let turn = last + 1
@@ -761,6 +763,18 @@ public extension DemoChatFixtures {
         guard let current = store.details[osakaThreadId] else { return }
         let agent: ThreadMessage = decode(message("live-a\(turn)", turn + 1, role: "agent", runId: runId, at: Date()))
         let done: ThreadRunSummary = decode(["runId": runId, "revision": 2, "status": "completed"] as [String: Any])
+        if finishesLikeTheServer {
+            let runs = current.runs.filter { $0.runId != runId } + [done]
+            store.details[osakaThreadId] = ThreadDetail(thread: current.thread, messages: current.messages, runs: runs, nextSequence: nil)
+            try? await Task.sleep(for: roundEndToReload)
+            let fetched = ThreadDetail(thread: current.thread, messages: current.messages + [agent], runs: runs, nextSequence: nil)
+            await store.take(fetched, in: osakaThreadId, acceptedBefore: []) { refs in
+                guard refs.contains(agent.contentRef), store.texts[agent.contentRef] == nil else { return }
+                try? await Task.sleep(for: reloadToText)
+                store.texts[agent.contentRef] = answer
+            }
+            return
+        }
         store.texts["text:live-a\(turn)"] = answer
         store.details[osakaThreadId] = ThreadDetail(thread: current.thread, messages: current.messages + [agent], runs: current.runs.filter { $0.runId != runId } + [done], nextSequence: nil)
         store.streaming[osakaThreadId] = nil
