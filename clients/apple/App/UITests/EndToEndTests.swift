@@ -606,9 +606,9 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(username.waitForExistence(timeout: 10), "tapping the card did not open the login form")
         username.tap()
         username.typeText(login.username)
-        let password = app.secureTextFields.matching(identifier: "browserSignIn.password").firstMatch
-        password.tap()
-        password.typeText(login.password)
+        let passwordField = app.secureTextFields.matching(identifier: "browserSignIn.password").firstMatch
+        passwordField.tap()
+        passwordField.typeText(login.password)
         attachScreenshot("login form filled", app: app)
         app.buttons.matching(identifier: "browserSignIn.fill").firstMatch.tap()
         XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after filling the login from the phone")

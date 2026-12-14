@@ -351,6 +351,7 @@ function handOverCalls(
   const page = loginPage(contentText(results[0]?.content));
   if (!page) return [open];
   appSignInLogin = page.login;
+  const { username, password } = page;
   return [
     open,
     {
@@ -359,7 +360,7 @@ function handOverCalls(
         action: "hand_over",
         browser: "owner",
         reason: APP_SIGN_IN_REASON,
-        fields: { username: page.username, password: page.password },
+        fields: { username, password },
       },
     },
   ];
