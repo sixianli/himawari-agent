@@ -24,7 +24,7 @@ export interface ExternalMemoryProposalRecord extends ExternalMemoryProposalScop
   readonly normalization: string;
   readonly contentRef: string | null;
   readonly category: Exclude<MemoryCategory, "rule">;
-  readonly dataClassification: "private" | "sensitive";
+  readonly dataClassification: "private";
   readonly status: ExternalMemoryProposalStatus;
   readonly receivedAt: string;
   readonly decidedAt: string | null;
