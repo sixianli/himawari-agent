@@ -2446,8 +2446,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         line({ component: "agent-service", event: "startup.step", step: "memory" }),
         line({
           component: "agent-service",
-          event: "service.boot_failed",
-          code: "STARTUP_X_FAILED",
+          event: "memory-background.failed",
+          work: "memory-cascade",
+          code: "PORT_NOT_AUTHORITATIVE",
+          site: "modelBudget.reserve",
           text: "JOURNAL-HIDDEN-TEXT",
         }),
         JSON.stringify({ MESSAGE: "plain text failed" }),
@@ -2476,7 +2478,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       .map((entry) => entry.split(" ")[1]);
     expect(listed).toEqual([attempts[3][0], attempts[1][0], attempts[2][0]]);
     expect(child.stdout).toContain(
-      `OPS_DEPLOY_JOURNAL_FAILURE ${attempts[3][0]} s7-final-journal.jsonl {"component":"agent-service","event":"service.boot_failed","code":"STARTUP_X_FAILED"}`,
+      `OPS_DEPLOY_JOURNAL_FAILURE ${attempts[3][0]} s7-final-journal.jsonl {"component":"agent-service","event":"memory-background.failed","work":"memory-cascade","code":"PORT_NOT_AUTHORITATIVE","site":"modelBudget.reserve"}`,
     );
     expect(child.stdout).toContain(
       `OPS_DEPLOY_JOURNAL_FAILURES ${attempts[3][0]} s7-final-journal.jsonl count=1`,
