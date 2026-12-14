@@ -607,7 +607,6 @@ export class ThreadExecutionProjection {
                   tool.toolName || text(envelope["capabilityRef"]),
                   thread.answerLocale,
                 )),
-            output: ended ? text(visibleText(object(tool.result)["content"])) : "",
           });
         } else if (
           [

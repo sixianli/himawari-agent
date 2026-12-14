@@ -13,6 +13,7 @@ import type {
   TraceEvent,
   TraceStorePort,
 } from "../ports/observability.js";
+import { runArtifactKey } from "../ports/run-artifact-registry.js";
 import type { RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import { redactTracePayload } from "./trace-redaction.js";
@@ -94,7 +95,7 @@ export class SessionTraceRecorder {
           const receipt = await this.dependencies.artifacts.commit({
             runId: input.runId,
             purpose: "trace",
-            operationKey: eventId,
+            operationKey: runArtifactKey("trace-event", eventId),
             payload: protectedPayload,
           });
           payloadRef = receipt.ref;

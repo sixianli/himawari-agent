@@ -1,4 +1,3 @@
-import type { MemoryDates } from "./memory-dates.js";
 import type {
   AgentId,
   MessageId,
@@ -10,6 +9,8 @@ import type {
 } from "@himawari-agent/domain";
 import { RUN_STATUSES } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
+import type { MemoryDates } from "./memory-dates.js";
+import { type RunArtifactKey, runArtifactKey } from "./run-artifact-registry.js";
 import type { RuntimeHistoryReference } from "./runtime-history.js";
 
 export type ProductContextTriggerSource = "user_message" | "schedule" | "external_event";
@@ -98,6 +99,6 @@ export interface ProductContextEnvelopeV1 {
   readonly contextBlocks: readonly ProductContextBlock[];
 }
 
-export function contextArtifactOperationKey(runId: RunId): string {
-  return `context:${runId}`;
+export function contextArtifactOperationKey(runId: RunId): RunArtifactKey {
+  return runArtifactKey("context", runId);
 }

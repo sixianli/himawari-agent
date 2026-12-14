@@ -1,3 +1,4 @@
+import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
 import { mkdir, rename } from "node:fs/promises";
 import path from "node:path";
@@ -426,7 +427,8 @@ it.each([false, true])(
     const diagnostic = await f.artifacts().lookup({
       runId: f.call.runId,
       purpose: "trace",
-      operationKey: `runtime-tool-diagnostic:${f.input.invocationId.slice("runtime-tool:".length)}`,
+      operationKey:
+        `runtime-tool-diagnostic:${f.input.invocationId.slice("runtime-tool:".length)}` as RunArtifactKey,
     });
     const payload =
       diagnostic &&
