@@ -46,7 +46,7 @@ export function highestClassification(
   return highest;
 }
 
-export function storedValuesAtMost(ceiling: string): readonly string[] {
+export function storedValuesAtMost(ceiling: string): readonly KnownClassification[] {
   return (Object.keys(STORED) as KnownClassification[]).filter(
     (value) => classificationRank(value) <= classificationRank(ceiling),
   );

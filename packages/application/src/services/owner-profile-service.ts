@@ -1,4 +1,5 @@
 import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
+import { storedValuesAtMost } from "@himawari-agent/domain";
 import {
   MEMORY_SNAPSHOT_CONVERSATIONS,
   MEMORY_SNAPSHOT_HEADER,
@@ -515,7 +516,7 @@ export class OwnerProfileService implements OwnerProfilePort {
         line: `${number}${/^\d/u.test(text) ? " " : ""}${text}`,
       });
     }
-    const allowed = (["public", "private", "sensitive", "restricted"] as const).filter(
+    const allowed = storedValuesAtMost("restricted").filter(
       (classification) => classificationRank(classification) <= ceiling,
     );
     const span = await this.#options.conversations?.span({

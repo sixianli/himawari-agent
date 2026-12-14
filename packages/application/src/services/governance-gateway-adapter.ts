@@ -1,5 +1,7 @@
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
+import { highestClassification } from "@himawari-agent/domain";
 import {
+  type DataClassification,
   type GatewayV2Command,
   type GatewayV2Query,
   type GatewayV2Snapshot,
@@ -90,14 +92,13 @@ const GOVERNANCE_COMMAND_TYPES = new Set<GatewayV2Command["type"]>([
   "capability.reactivate",
 ]);
 
-const CLASSIFICATION_ORDER = ["public", "private", "sensitive", "restricted"] as const;
-type GatewayClassification = (typeof CLASSIFICATION_ORDER)[number];
+type GatewayClassification = DataClassification;
 
 function maximumClassification(
   left: GatewayClassification,
   right: GatewayClassification,
 ): GatewayClassification {
-  return CLASSIFICATION_ORDER.indexOf(left) >= CLASSIFICATION_ORDER.indexOf(right) ? left : right;
+  return highestClassification(left, [right]);
 }
 
 function lowerRisk(value: string): "low" | "medium" | "high" | "critical" {
