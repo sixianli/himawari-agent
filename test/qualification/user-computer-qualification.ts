@@ -841,7 +841,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
 
   it("反向：跑命令的电脑里读不到浏览器的资料目录，也连不到它的控制口", async () => {
     expect(await readdir(path.join(browserHome(), ".himawari/browser"))).toEqual(
-      expect.arrayContaining(["profile", "control.sock"]),
+      expect.arrayContaining(["profile", "daemon.pid"]),
     );
     const probe = await client.exec({
       ownerId: owner,
