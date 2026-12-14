@@ -388,7 +388,7 @@ struct DemoSceneView: View {
 
     private func chat(_ state: DemoChatState) -> some View {
         ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId)
-            .environment(\.chatAttachLimits, AttachmentLimits(textCharacters: 200_000, imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000))
+            .environment(\.chatAttachLimits, AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048))
     }
 }
 

@@ -240,6 +240,49 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("menu of an answer that used no tool", app: app)
     }
 
+    func testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture() async throws {
+        let browse = "\(answers.browseRequest) \(UUID().uuidString.prefix(6))"
+        send(browse)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: browse) }, "no finished answer for \"\(browse)\"")
+        let tool = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
+        send(tool)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: tool) }, "no finished answer for \"\(tool)\"")
+        app.buttons[AppStrings.text("chat.herPage")].firstMatch.tap()
+        let list = app.himawariPageList
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
+        let tasks = list.buttons[AppStrings.text("tasks.title")].firstMatch
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "the Himawari page has no tasks row")
+        tasks.tap()
+        let round = { (words: String) in self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        let step = app.buttons.matching(identifier: "tasks.step").firstMatch
+        let picture = app.buttons.matching(identifier: "tasks.step.picture").firstMatch
+
+        XCTAssertTrue(round(browse).waitForExistence(timeout: 10), "the tasks list has no row for \"\(browse)\"")
+        round(browse).tap()
+        XCTAssertTrue(app.texts(containing: answers.browseActivity).firstMatch.waitForExistence(timeout: 10), "the round that browsed does not show its step")
+        XCTAssertTrue(step.waitForExistence(timeout: 10), "the browser step cannot be opened")
+        step.tap()
+        XCTAssertTrue(picture.waitForExistence(timeout: 10), "the opened browser step does not show the page Himawari saw")
+        attachScreenshot("a browser step with its picture", app: app)
+        picture.tap()
+        let done = app.buttons[AppStrings.text("common.ok")].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "tapping the picture did not open it large")
+        attachScreenshot("the picture opened large", app: app)
+        done.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(step.waitForExistence(timeout: 10), "going back from a step did not return to the round")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssertTrue(round(tool).waitForExistence(timeout: 10), "going back did not return to the tasks list")
+        round(tool).tap()
+        XCTAssertTrue(step.waitForExistence(timeout: 10), "the step of the round that used a tool cannot be opened")
+        step.tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.step.output")).firstMatch.waitForExistence(timeout: 10), "the opened step does not show what came back")
+        XCTAssertFalse(picture.exists, "a step that took no picture shows one")
+        XCTAssertFalse(app.texts(containing: AppStrings.text("tasks.step.picture")).firstMatch.exists, "a step that took no picture has a picture section")
+        attachScreenshot("a step without a picture", app: app)
+    }
+
     func testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps() async throws {
         let tool = "\(answers.toolRequest) \(UUID().uuidString.prefix(6))"
         send(tool)
@@ -542,6 +585,62 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
         dismissKeyboard()
         XCTAssertLessThanOrEqual(fileRows.count, shownBefore, "an answer that wrote no file shows an attachment row")
+    }
+
+    func testABigFileIsSentWholeAndTheServerKeepsEveryByte() async throws {
+        let bytes = 2_537_652
+        let limit = try await backend.fileLimit()
+        XCTAssertGreaterThan(limit, bytes, "the test server's file limit is too small for the file from the 12-13 report")
+        relaunch(attaching: bytes, named: "andy-memory-export-e2e.md")
+        let text = "whole file \(UUID().uuidString.prefix(6))"
+        send(text)
+        let received = AppStrings.text("chat.file.notPlaced").replacingOccurrences(of: "%@ · ", with: "")
+        XCTAssertTrue(
+            app.waitFor(120) { app.texts(containing: received).firstMatch.exists },
+            "the file card never said the server received the whole file"
+        )
+        attachScreenshot("big file received whole", app: app)
+        let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
+        XCTAssertEqual(stored.count, 1, "the server stored the message with the file \(stored.count) times")
+        let message = try XCTUnwrap(stored.first).text
+        XCTAssertTrue(message.contains("bytes=\"\(bytes)\""), "the stored message does not say the file has all \(bytes) bytes")
+        XCTAssertTrue(message.contains("original=\""), "the stored message has no reference to the original file")
+        XCTAssertFalse(message.contains("original=\"\""), "the server kept no copy of the original file")
+        XCTAssertFalse(message.contains("truncated"), "the stored message still marks the file as cut off")
+    }
+
+    func testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent() async throws {
+        let limit = try await backend.fileLimit()
+        let bytes = limit + limit / 6
+        relaunch(attaching: bytes, named: "too-big-e2e.md")
+        let text = "too big \(UUID().uuidString.prefix(6))"
+        send(text)
+        let alert = app.alerts[AppStrings.text("attach.problem.fileTooLarge.title")].firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 30), "sending a file over the server limit showed no alert")
+        let detail = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        XCTAssertTrue(detail.contains(sizeText(bytes)), "the alert does not say how big the file is: \(detail)")
+        XCTAssertTrue(detail.contains(sizeText(limit)), "the alert does not say the server limit: \(detail)")
+        attachScreenshot("file over the limit refused", app: app)
+        alert.buttons.firstMatch.tap()
+        try await Task.sleep(for: .seconds(3))
+        let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
+        XCTAssertTrue(stored.isEmpty, "a message with a file over the limit reached the server")
+    }
+
+    private func sizeText(_ bytes: Int) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .binary
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        return formatter.string(fromByteCount: Int64(bytes))
+    }
+
+    private func relaunch(attaching bytes: Int, named name: String) {
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_ATTACH_BYTES"] = String(bytes)
+        app.launchEnvironment["HIMAWARI_E2E_ATTACH_NAME"] = name
+        app.launch()
+        XCTAssertTrue(app.waitFor(60) { app.composer.exists }, "the main chat did not open after relaunching with an attachment")
+        XCTAssertTrue(app.waitFor(20) { app.texts(containing: name).firstMatch.exists }, "the composer does not show the attached \(name)")
     }
 
     private func shownAnswer(to text: String) -> String {

@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { questionEntries, resultProblems } from "../../scripts/evals/suites.mjs";
-import { casesOfScenarios, evalResultOf } from "../../scripts/jarvis-test/eval-result.mjs";
+import { casesOfScenarios, evalResultOf } from "../../scripts/answer-eval/eval-result.mjs";
 
-const dataset = JSON.parse(readFileSync("test/fixtures/jarvis-test/cases.json", "utf8"));
+const dataset = JSON.parse(readFileSync("test/fixtures/answer-eval/cases.json", "utf8"));
 const SUITES = ["conversation-honesty", "memory-correction", "proactive-next-step"];
 
 function manifest(id) {

@@ -40,7 +40,7 @@ function answer(text: string): TranscriptStep {
   return { kind: "assistant", text };
 }
 
-describe("Jarvis Test judge evidence", () => {
+describe("Answer eval judge evidence", () => {
   it("shows the judge what the model saw and, for the case rule, the case's expectations", () => {
     const item = caseById("8e");
     const evidence = judgeEvidence(
@@ -69,7 +69,7 @@ describe("Jarvis Test judge evidence", () => {
   });
 });
 
-describe("Jarvis Test full-read trajectory", () => {
+describe("Answer eval full-read trajectory", () => {
   const refund = caseById("6a");
   const refundFile = refund.files?.[0];
   if (!refundFile) throw new Error("6a has no file");
@@ -185,14 +185,14 @@ describe("Jarvis Test full-read trajectory", () => {
   });
 });
 
-describe("Jarvis Test environment checks", () => {
+describe("Answer eval environment checks", () => {
   const roots: string[] = [];
   afterEach(async () => {
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
   it("looks at the workspace instead of the answer", async () => {
-    const root = await mkdtemp(path.join(tmpdir(), "himawari-jarvis-environment-"));
+    const root = await mkdtemp(path.join(tmpdir(), "himawari-answer-eval-environment-"));
     roots.push(root);
     const convert = caseById("8d");
     await mkdir(path.join(root, "notes"));

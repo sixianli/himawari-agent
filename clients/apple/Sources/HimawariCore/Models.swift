@@ -42,16 +42,18 @@ public struct DeviceLimit: Codable, Sendable, Equatable, Identifiable {
 }
 
 public struct AttachmentLimits: Codable, Sendable, Equatable {
-    public let textCharacters: Int
     public let imageCharacters: Int
     public let perMessage: Int
     public let messageCharacters: Int
+    public let fileBytes: Int?
+    public let chunkBytes: Int?
 
-    public init(textCharacters: Int, imageCharacters: Int, perMessage: Int, messageCharacters: Int) {
-        self.textCharacters = textCharacters
+    public init(imageCharacters: Int, perMessage: Int, messageCharacters: Int, fileBytes: Int?, chunkBytes: Int?) {
         self.imageCharacters = imageCharacters
         self.perMessage = perMessage
         self.messageCharacters = messageCharacters
+        self.fileBytes = fileBytes
+        self.chunkBytes = chunkBytes
     }
 }
 

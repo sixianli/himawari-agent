@@ -2,7 +2,7 @@ import type { AgentId, OwnerId, ProductAuthorityFence, RunId } from "@himawari-a
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { PayloadRecord } from "./observability.js";
 import type { AuthorityFence } from "./persistence.js";
-import type { RunArtifactKey } from "./run-artifact-registry.js";
+import { type RunArtifactKey, runArtifactKey } from "./run-artifact-registry.js";
 
 export const RUN_PAYLOAD_ARTIFACT_PURPOSES = [
   "trace",
@@ -13,6 +13,12 @@ export const RUN_PAYLOAD_ARTIFACT_PURPOSES = [
 ] as const;
 
 export type RunPayloadArtifactPurpose = (typeof RUN_PAYLOAD_ARTIFACT_PURPOSES)[number];
+
+export const TOOL_DISPLAY_IMAGE_MEDIA_TYPES = ["image/jpeg", "image/png"] as const;
+
+export function toolDisplayImageKey(runId: string, toolCallId: string): RunArtifactKey {
+  return runArtifactKey("runtime-tool-display-image", JSON.stringify([runId, toolCallId]));
+}
 
 export interface RunPayloadArtifactAuthority {
   readonly product: ProductAuthorityFence;

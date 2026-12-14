@@ -1,5 +1,5 @@
 {
-  "source": "clients/apple/scripts/draft-attachments.ts joinDraft",
+  "source": "apps/agent-service/src/production-uploaded-files.ts uploadedFiles",
   "vectors": [
     {
       "text": "这段为什么配对超时后会崩",
@@ -13,31 +13,30 @@
           "name": "报价单 11 月.xlsx",
           "ref": "pay_01",
           "bytes": 18234,
-          "kind": "text",
-          "truncated": false
+          "kind": "excel",
+          "original": "payload:chat-file:01"
         }
       ],
-      "joined": "和上个月的差在哪\n\n<file name=\"报价单 11 月.xlsx\" ref=\"pay_01\" bytes=\"18234\" kind=\"text\"/>"
+      "joined": "和上个月的差在哪\n\n<file name=\"报价单 11 月.xlsx\" ref=\"pay_01\" bytes=\"18234\" kind=\"excel\" original=\"payload:chat-file:01\"/>"
     },
     {
       "text": "",
       "files": [
         {
-          "name": "正在用：Xcode",
+          "name": "录像.mov",
           "ref": "pay_02",
-          "bytes": 28,
-          "kind": "text",
-          "truncated": false
+          "bytes": 41943040,
+          "kind": "file",
+          "original": null
         },
         {
-          "name": "PairingView.swift",
+          "name": "照片",
           "ref": "pay_03",
-          "bytes": 262144,
-          "kind": "text",
-          "truncated": true
+          "bytes": 3,
+          "kind": "image"
         }
       ],
-      "joined": "<file name=\"正在用：Xcode\" ref=\"pay_02\" bytes=\"28\" kind=\"text\"/>\n\n<file name=\"PairingView.swift\" ref=\"pay_03\" bytes=\"262144\" kind=\"text\" truncated=\"1\"/>"
+      "joined": "<file name=\"录像.mov\" ref=\"pay_02\" bytes=\"41943040\" kind=\"file\" original=\"\"/>\n\n<file name=\"照片\" ref=\"pay_03\" bytes=\"3\" kind=\"image\"/>"
     }
   ]
 }

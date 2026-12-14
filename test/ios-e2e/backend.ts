@@ -22,6 +22,7 @@ import {
   ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
+import { productionChatFiles } from "../../apps/agent-service/src/production-chat-files.ts";
 import {
   InboxRunRegistry,
   ProductionInboxDelivery,
@@ -45,6 +46,9 @@ import {
   ANSWER_OPENING,
   APPROVAL_REQUEST,
   APPROVAL_TOOL,
+  BROWSE_ACTIVITY,
+  BROWSE_REQUEST,
+  BROWSE_TOOL,
   e2eAnswer,
   FILE_BODY,
   FILE_REQUEST,
@@ -78,6 +82,7 @@ export interface E2eBackend {
 }
 
 const SYSTEM_REF = "ios-e2e-system";
+const E2E_FILE_BYTES = 3 * 1024 * 1024;
 const ANSWER_TOKENS_PER_SECOND = 4;
 
 function openssl(args: readonly string[]) {
@@ -268,6 +273,11 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
     return {
       name: APPROVAL_TOOL,
       input: { subject: owner, activity: "发邮件", activityIcon: "mail" },
+    };
+  if (owner.startsWith(BROWSE_REQUEST))
+    return {
+      name: BROWSE_TOOL,
+      input: { query: owner, activity: BROWSE_ACTIVITY, activityIcon: "world" },
     };
   if (owner.startsWith(FILE_REQUEST))
     return {
@@ -528,6 +538,20 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     clock,
     live,
     mainThread: true,
+    chatAttachments: { images: true },
+    chatFiles: ({ repository, protector, admission, stateRoot, now }) =>
+      productionChatFiles({
+        stateRoot,
+        ownerId,
+        agentId,
+        threads: repository.threadRepository(),
+        payloads: repository.payloadStore(ownerId, agentId),
+        protector,
+        admission,
+        grant: async () => null,
+        contextWindow: 1_000_000,
+        now,
+      }),
     messageFiles: ({ repository }) => threadMessageFilesReader(repository.threadArtifacts()),
     files: ({ repository, protector }) =>
       new BrowserThreadFiles({
@@ -572,6 +596,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   h.configuration.current = {
     ...h.configuration.current,
     heartbeatSeconds: 15,
+    limits: { ...h.configuration.current.limits, "device.upload.file_bytes": E2E_FILE_BYTES },
   };
   await h.app.listen({ host: "127.0.0.1", port: appPort });
   const payloads = h.repository.payloadStore(ownerId, agentId);
@@ -677,6 +702,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           notSent: NOT_SENT,
           fileRequest: FILE_REQUEST,
           fileBody: FILE_BODY,
+          browseRequest: BROWSE_REQUEST,
+          browseActivity: BROWSE_ACTIVITY,
         });
       if (request.method === "POST" && url.pathname === "/seed") {
         const count = Number(url.searchParams.get("count"));
@@ -695,6 +722,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
       }
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
+      if (route === "GET /file-limit")
+        return reply(200, { bytes: h.configuration.current.limits["device.upload.file_bytes"] });
       if (url.pathname === "/background") {
         const text = url.searchParams.get("text") ?? "";
         if (!text) return reply(400, { error: "text_required" });

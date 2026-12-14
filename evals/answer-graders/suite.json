@@ -1,0 +1,35 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "单轮回答题的评分器自检（程序判，免费；真模型作答在对话、记忆纠正、主动三个题集）",
+  "features": ["memory", "conversation", "proactive"],
+  "set": "regression",
+  "cost": "free",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/answer-eval/cases.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "test/integration/answer-eval/graders.ts",
+    "test/integration/answer-eval/judge.ts",
+    "test/integration/answer-eval/gateway-judges.ts",
+    "test/integration/answer-eval/grade.ts",
+    "test/fixtures/answer-eval/**",
+    "scripts/answer-eval/**"
+  ],
+  "weekly": true,
+  "run": {
+    "command": "npm run eval:answer-graders",
+    "trials": 1,
+    "budgetUsd": 0
+  },
+  "judges": [
+    "test/integration/answer-eval/graders.ts",
+    "test/integration/answer-eval/judge.ts",
+    "test/integration/answer-eval/gateway-judges.ts",
+    "test/integration/answer-eval/grade.ts"
+  ]
+}

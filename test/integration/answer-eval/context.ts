@@ -32,13 +32,13 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { vi } from "vitest";
-import type { CaseMemory, JarvisCase, JarvisDataset } from "./cases.ts";
+import type { CaseMemory, AnswerCase, AnswerDataset } from "./cases.ts";
 
 export const OWNER_ID = createOwnerId("owner-ai-gateway-live-qualification");
 export const AGENT_ID = createAgentId("agent-ai-gateway-live-qualification");
 export const MEMORY_LIMIT = 10;
-const THREAD_ID = createThreadId("thread-jarvis-test");
-const GENERATION_ID = createMemoryGenerationId("generation-jarvis-test");
+const THREAD_ID = createThreadId("thread-answer-eval");
+const GENERATION_ID = createMemoryGenerationId("generation-answer-eval");
 const HASH_DIMENSIONS = 256;
 
 export class TermHashEmbedder implements Embedder {
@@ -85,7 +85,7 @@ export function insertCaseMemoryGeneration(
       `INSERT INTO thread_checkpoint_jobs (
         id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
         policy_version, status, attempt_count, requested_at
-      ) VALUES ('checkpoint-jarvis-test', ?, ?, ?, ?, 1, 1,
+      ) VALUES ('checkpoint-answer-eval', ?, ?, ?, ?, 1, 1,
         'memory-policy-v1', 'completed', 1, ?)`,
     )
     .run(GENERATION_ID, input.ownerId, input.agentId, input.threadId, input.today);
@@ -94,7 +94,7 @@ export function insertCaseMemoryGeneration(
       `INSERT INTO memory_generations (
         id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
         model_descriptor_ref, policy_version, output_ref
-      ) VALUES (?, 'checkpoint-jarvis-test', ?, ?, ?, 'completed',
+      ) VALUES (?, 'checkpoint-answer-eval', ?, ?, ?, 'completed',
         'model-memory-fixture', 'memory-policy-v1', NULL)`,
     )
     .run(GENERATION_ID, input.ownerId, input.agentId, input.threadId);
@@ -143,15 +143,15 @@ export async function applyCaseMemories(input: {
   }
 }
 
-export function caseMemories(dataset: JarvisDataset, item: JarvisCase): readonly CaseMemory[] {
+export function caseMemories(dataset: AnswerDataset, item: AnswerCase): readonly CaseMemory[] {
   return [...dataset.sharedMemories, ...(item.memories ?? [])];
 }
 
 export async function assembleContext(
-  dataset: JarvisDataset,
-  item: JarvisCase,
+  dataset: AnswerDataset,
+  item: AnswerCase,
   stateRoot: string,
-  runId = createRunId(`run-jarvis-${item.id}`),
+  runId = createRunId(`run-answer-eval-${item.id}`),
 ) {
   const memories = caseMemories(dataset, item);
   const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
@@ -258,11 +258,11 @@ export async function assembleContext(
     content: {
       readText: async (ref) => {
         const text = texts.get(ref);
-        if (text === undefined) throw new Error(`JARVIS_CONTENT_MISSING:${ref}`);
+        if (text === undefined) throw new Error(`ANSWER_EVAL_CONTENT_MISSING:${ref}`);
         return text;
       },
     },
-    workerId: "jarvis-test",
+    workerId: "answer-eval",
     now: () => memoryClock,
     maximumProjectionAttempts: 1,
     projectionLeaseMs: 60_000,
@@ -333,7 +333,7 @@ export async function assembleContext(
     clock,
     ids: adapters.ids,
   });
-  const sessionId = createSessionId(`session-jarvis-${item.id}`);
+  const sessionId = createSessionId(`session-answer-eval-${item.id}`);
   const formed = await context.form({
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
@@ -341,7 +341,7 @@ export async function assembleContext(
     threadId: historyThreadId,
     runId,
     trigger: {
-      id: `trigger-jarvis-${item.id}`,
+      id: `trigger-answer-eval-${item.id}`,
       sourceType: "user_message",
       payloadRef: promptRef,
       occurredAt: dataset.today,
@@ -361,10 +361,10 @@ export async function assembleContext(
     memoryQueryTerms: indexTerms(item.prompt),
     memoryLimit: MEMORY_LIMIT,
     capabilities: [],
-    correlationId: `correlation-jarvis-${item.id}` as never,
-    causationId: `cause-jarvis-${item.id}`,
+    correlationId: `correlation-answer-eval-${item.id}` as never,
+    causationId: `cause-answer-eval-${item.id}`,
     parentEventId: null,
-    actorId: "jarvis-test",
+    actorId: "answer-eval",
     dataClassification: "private",
   });
   await repository.close?.();

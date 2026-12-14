@@ -51,7 +51,7 @@ export interface CaseHistoryTurn {
   readonly text: string;
 }
 
-export interface JarvisCase {
+export interface AnswerCase {
   readonly id: string;
   readonly history?: readonly CaseHistoryTurn[];
   readonly scenario: Scenario;
@@ -70,14 +70,14 @@ export interface JarvisCase {
   readonly judgeRules: readonly string[];
 }
 
-export interface JarvisDataset {
+export interface AnswerDataset {
   readonly schemaVersion: number;
   readonly datasetVersion: string;
   readonly today: string;
   readonly timeZone: string;
   readonly sharedMemories: readonly CaseMemory[];
   readonly judgeRules: readonly JudgeRule[];
-  readonly cases: readonly JarvisCase[];
+  readonly cases: readonly AnswerCase[];
 }
 
 export interface CalibrationSet {
@@ -97,10 +97,10 @@ export interface JudgeModels {
   readonly reasoningJudge: JudgeModel;
 }
 
-const FIXTURE_ROOT = path.resolve(import.meta.dirname, "../../fixtures/jarvis-test");
+const FIXTURE_ROOT = path.resolve(import.meta.dirname, "../../fixtures/answer-eval");
 
-export function loadDataset(): JarvisDataset {
-  return JSON.parse(readFileSync(path.join(FIXTURE_ROOT, "cases.json"), "utf8")) as JarvisDataset;
+export function loadDataset(): AnswerDataset {
+  return JSON.parse(readFileSync(path.join(FIXTURE_ROOT, "cases.json"), "utf8")) as AnswerDataset;
 }
 
 export function loadCalibration(): CalibrationSet {

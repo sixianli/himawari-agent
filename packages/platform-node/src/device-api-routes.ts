@@ -97,6 +97,7 @@ export const DEVICE_API_PREFIX = "/api/device/v1" as const;
 
 const THREAD_ID_SEGMENT = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
 const FILE_ID_SEGMENT = "[A-Za-z0-9](?:[A-Za-z0-9._:-]|%3[Aa]){0,127}";
+const SEQUENCE_SEGMENT = "[1-9][0-9]{0,14}";
 
 export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "sign-in", signed: false },
@@ -128,6 +129,11 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "threads/{threadId}", signed: true },
   { method: "GET", path: "threads/{threadId}/execution-stream", signed: true },
   { method: "GET", path: "threads/{threadId}/runs/{runId}/execution", signed: true },
+  {
+    method: "GET",
+    path: "threads/{threadId}/runs/{runId}/execution/images/{sequence}",
+    signed: true,
+  },
   { method: "POST", path: "payloads/text", signed: true },
   { method: "POST", path: "attachments", signed: true },
   { method: "POST", path: "files/begin", signed: true },
@@ -184,7 +190,7 @@ const DEVICE_UPLOAD_PURPOSES: ReadonlyMap<string, UploadGrantPurpose> = new Map(
 const DEVICE_ROUTE_PATTERNS = DEVICE_API_ROUTES.map((route) => ({
   method: route.method,
   pattern: new RegExp(
-    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT)}$`,
+    `^${route.path.replace("{threadId}", THREAD_ID_SEGMENT).replace("{runId}", THREAD_ID_SEGMENT).replace("{fileId}", FILE_ID_SEGMENT).replace("{sequence}", SEQUENCE_SEGMENT)}$`,
     "u",
   ),
 }));
@@ -467,6 +473,12 @@ export interface DeviceApiRouteOptions {
     readonly authentication: GatewayAuthenticationContext;
     readonly fileId: string;
   }) => Promise<DeviceDownload>;
+  readonly readExecutionImage?: (input: {
+    readonly authentication: GatewayAuthenticationContext;
+    readonly threadId: string;
+    readonly runId: string;
+    readonly sequence: number;
+  }) => Promise<{ readonly bytes: Uint8Array; readonly mediaType: string }>;
   readonly streamExecution?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly subscription: ThreadExecutionEventsSubscription;
@@ -623,6 +635,7 @@ export interface DeviceChatFile {
   readonly name: string;
   readonly bytes: number;
   readonly kind: string;
+  readonly placed: boolean;
 }
 
 export interface DeviceChatFiles {
@@ -635,7 +648,6 @@ export interface DeviceChatFiles {
 
 const CHAT_FILE_UPLOAD_ID = /^[a-f0-9]{40}$/u;
 const CHAT_FILE_SHA256 = /^[a-f0-9]{64}$/u;
-const CHAT_FILE_THREAD_ID = /^[A-Za-z0-9_-]{1,128}$/u;
 const CHAT_FILE_NAME_BYTES = 255;
 const CHAT_FILE_CHUNK_ENVELOPE_BYTES = 512;
 const BASE64_GROUP_BYTES = 3;
@@ -1844,6 +1856,30 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             throw error;
           }
         }
+        if (segments.length === 6 && segments[3] === "execution" && segments[4] === "images") {
+          const readExecutionImage = options.readExecutionImage ?? options.rejectNotAllowed();
+          const runId = segments[2] ?? "";
+          const sequence = segments[5] ?? "";
+          if (
+            rawQuery(request) !== "" ||
+            !MACHINE_STRING.test(runId) ||
+            !new RegExp(`^${SEQUENCE_SEGMENT}$`, "u").test(sequence)
+          )
+            return options.rejectBody(400);
+          const image = await readExecutionImage({
+            authentication,
+            threadId,
+            runId,
+            sequence: Number(sequence),
+          });
+          return reply
+            .code(200)
+            .header("cache-control", "private, max-age=86400, immutable")
+            .header("referrer-policy", "no-referrer")
+            .header("x-content-type-options", "nosniff")
+            .type(image.mediaType)
+            .send(Buffer.from(image.bytes));
+        }
         const after = new URLSearchParams(rawQuery(request)).get("after") ?? "0";
         if (!/^(0|[1-9][0-9]{0,15})$/u.test(after)) options.rejectBody(400);
         const runId = segments.length === 4 ? segments[2] : undefined;
@@ -2102,7 +2138,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           typeof requestId !== "string" ||
           !ATTACHMENT_REQUEST_ID.test(requestId) ||
           typeof threadId !== "string" ||
-          !CHAT_FILE_THREAD_ID.test(threadId) ||
+          !MACHINE_STRING.test(threadId) ||
           typeof name !== "string" ||
           name.trim().length === 0 ||
           Buffer.byteLength(name) > CHAT_FILE_NAME_BYTES ||

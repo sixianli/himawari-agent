@@ -548,7 +548,13 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
           capabilityRef: "restaurant-search",
           toolCallId: "call-restaurant",
           toolName: "restaurant_search",
-          outcome: { outcome: "succeeded", productOutcome: "", errorCode: "", execution: null },
+          outcome: {
+            outcome: "succeeded",
+            productOutcome: "",
+            errorCode: "",
+            execution: null,
+            displayImageRef: null,
+          },
           occurredAt: T1,
         },
         {
@@ -833,7 +839,13 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
           capabilityRef: invocation.capabilityRef,
           toolCallId: "call-booking",
           toolName: "booking",
-          outcome: { outcome: "succeeded", productOutcome: "", errorCode: "", execution: null },
+          outcome: {
+            outcome: "succeeded",
+            productOutcome: "",
+            errorCode: "",
+            execution: null,
+            displayImageRef: null,
+          },
           occurredAt: T1,
         };
         yield {

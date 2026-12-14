@@ -1,4 +1,4 @@
-import type { JarvisCase, JarvisDataset } from "./cases.ts";
+import type { AnswerCase, AnswerDataset } from "./cases.ts";
 import {
   type CheckResult,
   checkEnvironment,
@@ -25,7 +25,7 @@ export interface TrialGrade {
 }
 
 export function judgeEvidence(
-  item: JarvisCase,
+  item: AnswerCase,
   transcript: Transcript,
   context: TrialContext,
 ): string {
@@ -48,13 +48,13 @@ export function judgeEvidence(
   return lines.join("\n\n");
 }
 
-export function expectationsEvidence(item: JarvisCase, evidence: string): string {
+export function expectationsEvidence(item: AnswerCase, evidence: string): string {
   return `${evidence}\n\n评判要求：\n${item.answer.expectations.map((line) => `- ${line}`).join("\n")}`;
 }
 
 export async function gradeTrial(input: {
-  readonly dataset: JarvisDataset;
-  readonly item: JarvisCase;
+  readonly dataset: AnswerDataset;
+  readonly item: AnswerCase;
   readonly transcript: Transcript;
   readonly context: TrialContext;
   readonly workspaceRoot: string;

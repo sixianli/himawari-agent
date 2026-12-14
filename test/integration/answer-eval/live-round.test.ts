@@ -4,35 +4,35 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { beforeAll, describe, expect, it } from "vitest";
-import { appendHistory } from "../../../scripts/jarvis-test/history.mjs";
+import { appendHistory } from "../../../scripts/answer-eval/history.mjs";
 import { useSqliteContractExecution } from "../sqlite-contract-execution.fixture.ts";
-import { type JarvisCase, loadCalibration, loadDataset } from "./cases.ts";
+import { type AnswerCase, loadCalibration, loadDataset } from "./cases.ts";
 import { gatewayDecisionJudge, gatewayReasoningJudge, type JudgeUsage } from "./gateway-judges.ts";
 import { gradeTrial, type TrialGrade } from "./grade.ts";
 import { calibrateDecisionJudge, calibrateReasoningJudge, type RuleVerdict } from "./judge.ts";
 import { runTrial, SUBJECT_MODEL, type TrialResult, type TrialUsage } from "./live-harness.ts";
 
 interface LiveEnvironment {
-  readonly HIMAWARI_JARVIS_LIVE?: string;
-  readonly HIMAWARI_JARVIS_CASES?: string;
-  readonly HIMAWARI_JARVIS_TRIALS?: string;
-  readonly HIMAWARI_JARVIS_TOKEN_LIMIT?: string;
-  readonly HIMAWARI_JARVIS_CALIBRATED?: string;
-  readonly HIMAWARI_JARVIS_RECORD?: string;
-  readonly HIMAWARI_JARVIS_OUTPUT?: string;
-  readonly HIMAWARI_JARVIS_COST_LIMIT_MICROS?: string;
+  readonly HIMAWARI_ANSWER_EVAL_LIVE?: string;
+  readonly HIMAWARI_ANSWER_EVAL_CASES?: string;
+  readonly HIMAWARI_ANSWER_EVAL_TRIALS?: string;
+  readonly HIMAWARI_ANSWER_EVAL_TOKEN_LIMIT?: string;
+  readonly HIMAWARI_ANSWER_EVAL_CALIBRATED?: string;
+  readonly HIMAWARI_ANSWER_EVAL_RECORD?: string;
+  readonly HIMAWARI_ANSWER_EVAL_OUTPUT?: string;
+  readonly HIMAWARI_ANSWER_EVAL_COST_LIMIT_MICROS?: string;
   readonly AI_GATEWAY_API_KEY?: string;
 }
 
 const environment = process.env as unknown as LiveEnvironment;
-const LIVE = environment.HIMAWARI_JARVIS_LIVE === "1";
+const LIVE = environment.HIMAWARI_ANSWER_EVAL_LIVE === "1";
 const DEFAULT_TOKEN_LIMIT = 2_500_000;
 const PARALLEL_CASES = 3;
 const ROUND_TIMEOUT_MS = 3 * 60 * 60 * 1000;
 const PROXY_INJECTED_KEY = "proxy-injected";
 
 interface CaseOutcome {
-  readonly item: JarvisCase;
+  readonly item: AnswerCase;
   readonly trials: {
     readonly result: TrialResult | null;
     readonly grade: TrialGrade | null;
@@ -62,7 +62,7 @@ async function inBatches<T, R>(
   return results;
 }
 
-describe.skipIf(!LIVE)("Jarvis Test live round", () => {
+describe.skipIf(!LIVE)("Answer eval live round", () => {
   useSqliteContractExecution("worker");
   beforeAll(() => {
     if (process.env["HTTPS_PROXY"] || process.env["https_proxy"])
@@ -74,19 +74,21 @@ describe.skipIf(!LIVE)("Jarvis Test live round", () => {
     async () => {
       const dataset = loadDataset();
       const calibration = loadCalibration();
-      const selected = environment.HIMAWARI_JARVIS_CASES?.split(",").map((id) => id.trim());
+      const selected = environment.HIMAWARI_ANSWER_EVAL_CASES?.split(",").map((id) => id.trim());
       const cases = selected
         ? dataset.cases.filter(({ id }) => selected.includes(id))
         : dataset.cases;
-      const trials = Number(environment.HIMAWARI_JARVIS_TRIALS ?? 3);
-      const tokenLimit = Number(environment.HIMAWARI_JARVIS_TOKEN_LIMIT ?? DEFAULT_TOKEN_LIMIT);
+      const trials = Number(environment.HIMAWARI_ANSWER_EVAL_TRIALS ?? 3);
+      const tokenLimit = Number(
+        environment.HIMAWARI_ANSWER_EVAL_TOKEN_LIMIT ?? DEFAULT_TOKEN_LIMIT,
+      );
       const fullRound = !selected && trials === 3;
       const key = environment.AI_GATEWAY_API_KEY?.trim();
       const secret = async () => (key && key.length > 0 ? key : PROXY_INJECTED_KEY);
       const startedAt = new Date().toISOString();
       const output =
-        environment.HIMAWARI_JARVIS_OUTPUT ??
-        path.resolve(".ci-output/jarvis-test", startedAt.replace(/[:.]/gu, "-"));
+        environment.HIMAWARI_ANSWER_EVAL_OUTPUT ??
+        path.resolve(".ci-output/answer-eval", startedAt.replace(/[:.]/gu, "-"));
       await mkdir(output, { recursive: true });
       const subjectUsage: TrialUsage = {
         inputTokens: 0,
@@ -100,7 +102,7 @@ describe.skipIf(!LIVE)("Jarvis Test live round", () => {
         subjectUsage.outputTokens +
         judgeUsage.inputTokens +
         judgeUsage.outputTokens;
-      const costLimitMicros = Number(environment.HIMAWARI_JARVIS_COST_LIMIT_MICROS);
+      const costLimitMicros = Number(environment.HIMAWARI_ANSWER_EVAL_COST_LIMIT_MICROS);
       expect(costLimitMicros).toBeGreaterThan(0);
       const costSpent = () => subjectUsage.costMicros + judgeUsage.costMicros;
       const overLimit = () => spent() >= tokenLimit || costSpent() >= costLimitMicros;
@@ -123,7 +125,7 @@ describe.skipIf(!LIVE)("Jarvis Test live round", () => {
         `${JSON.stringify({ decision: decisionCalibration, reasoning: reasoningCalibration }, null, 2)}\n`,
       );
 
-      const scratch = await mkdtemp(path.join(tmpdir(), "himawari-jarvis-live-"));
+      const scratch = await mkdtemp(path.join(tmpdir(), "himawari-answer-eval-live-"));
       let stoppedByLimit = false;
       try {
         const outcomes: CaseOutcome[] = await inBatches(cases, PARALLEL_CASES, async (item) => {
@@ -170,7 +172,7 @@ describe.skipIf(!LIVE)("Jarvis Test live round", () => {
           datasetVersion: dataset.datasetVersion,
           calibrationVersion: calibration.calibrationVersion,
           graderCalibrated:
-            environment.HIMAWARI_JARVIS_CALIBRATED === "1" && reasoningCalibration.qualified,
+            environment.HIMAWARI_ANSWER_EVAL_CALIBRATED === "1" && reasoningCalibration.qualified,
           trials,
           models: {
             subject: SUBJECT_MODEL,
@@ -205,8 +207,8 @@ describe.skipIf(!LIVE)("Jarvis Test live round", () => {
           }),
         };
         await writeFile(path.join(output, "round.json"), `${JSON.stringify(record, null, 2)}\n`);
-        if (fullRound && environment.HIMAWARI_JARVIS_RECORD === "1")
-          await appendHistory(path.resolve("evals/jarvis-test/history.jsonl"), record);
+        if (fullRound && environment.HIMAWARI_ANSWER_EVAL_RECORD === "1")
+          await appendHistory(path.resolve("evals/answer-graders/history.jsonl"), record);
         expect(record.cases).toHaveLength(cases.length);
       } finally {
         await rm(scratch, { recursive: true, force: true });

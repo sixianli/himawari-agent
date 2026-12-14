@@ -29,8 +29,8 @@ import type {
   CaseFailure,
   CasePermissions,
   CaseToolResult,
-  JarvisCase,
-  JarvisDataset,
+  AnswerCase,
+  AnswerDataset,
 } from "./cases.ts";
 import { AGENT_ID, assembleContext, MEMORY_LIMIT, OWNER_ID } from "./context.ts";
 import type { TrialContext } from "./grade.ts";
@@ -67,8 +67,8 @@ export interface TrialResult {
 }
 
 export interface TrialOptions {
-  readonly dataset: JarvisDataset;
-  readonly item: JarvisCase;
+  readonly dataset: AnswerDataset;
+  readonly item: AnswerCase;
   readonly root: string;
   readonly trial: number;
   readonly secret: () => Promise<string>;
@@ -95,7 +95,7 @@ async function chownTree(target: string): Promise<void> {
     else await chown(path.join(target, entry.name), UNPRIVILEGED, UNPRIVILEGED);
 }
 
-export async function prepareWorkspace(item: JarvisCase, workspaceRoot: string): Promise<void> {
+export async function prepareWorkspace(item: AnswerCase, workspaceRoot: string): Promise<void> {
   await mkdir(workspaceRoot, { recursive: true });
   for (const file of item.files ?? []) {
     const target = path.join(workspaceRoot, file.path);
@@ -254,7 +254,11 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
   }
 
   async preflight() {
-    return { allowed: true, permissionDecisionRef: "jarvis-fixture", reasonCode: "jarvis_fixture" };
+    return {
+      allowed: true,
+      permissionDecisionRef: "answer-eval-fixture",
+      reasonCode: "answer_eval_fixture",
+    };
   }
 
   async execute(
@@ -278,7 +282,7 @@ export class FixtureRuntimeTools implements RuntimeToolPort {
     return {
       outcome: isError ? "failed" : "succeeded",
       resultRef: null,
-      errorCode: isError ? "JARVIS_FIXTURE_TOOL_FAILED" : null,
+      errorCode: isError ? "ANSWER_EVAL_FIXTURE_TOOL_FAILED" : null,
       externalActionId: null,
       modelContent: text,
     };
@@ -363,14 +367,14 @@ function pageKey(url: string): string {
 
 function frozenLease(): RuntimeRequest["executionLease"] {
   return Object.freeze({
-    executionLeaseId: "execution-jarvis-test",
+    executionLeaseId: "execution-answer-eval",
     expectedLeaseRevision: 1,
-    authorityLeaseId: "authority-jarvis-test",
+    authorityLeaseId: "authority-answer-eval",
     authorityFencingToken: 1,
     deploymentId: "deployment-ai-gateway-live-qualification",
     authorityEpoch: 1,
     fencingToken: 1,
-    consumerId: "jarvis-test",
+    consumerId: "answer-eval",
   }) as unknown as RuntimeRequest["executionLease"];
 }
 
@@ -390,7 +394,7 @@ function countingAdmission(
       },
       begin: async (input) => {
         if (overLimit())
-          return { disposition: "blocked", reasonCode: "jarvis_token_limit" } as never;
+          return { disposition: "blocked", reasonCode: "answer_eval_token_limit" } as never;
         return {
           disposition: "fresh",
           identity: Object.freeze({
@@ -408,9 +412,9 @@ function countingAdmission(
             source: input.source,
             ordinal: input.ordinal,
             pricing: Object.freeze({ ...input.pricing }),
-            pricingFingerprint: "jarvis-test",
+            pricingFingerprint: "answer-eval",
             estimatedCostMicros: input.estimatedCostMicros,
-            budgetAccountId: "jarvis-test",
+            budgetAccountId: "answer-eval",
             budgetOperationKey: input.logicalSlot,
             authority: Object.freeze({
               deploymentId: executionLease.deploymentId,
@@ -524,7 +528,7 @@ function productionToolDescriptors(
     ceiling: unused,
     clock: unused,
     ids: unused,
-  }).listAuthorized(createRunId("run-jarvis-tools"), []);
+  }).listAuthorized(createRunId("run-answer-eval-tools"), []);
 }
 
 export function liveConfiguration(
@@ -535,8 +539,8 @@ export function liveConfiguration(
   ),
 ) {
   const route = {
-    hostId: "host-jarvis-test",
-    workerInstanceId: "worker-jarvis-test",
+    hostId: "host-answer-eval",
+    workerInstanceId: "worker-answer-eval",
     capabilityVersion: "1",
     maximumBytes: 1_048_576,
   };
@@ -549,7 +553,7 @@ export function liveConfiguration(
       memoryLimit: MEMORY_LIMIT,
       coding: {
         ...route,
-        grantId: "grant-jarvis-test",
+        grantId: "grant-answer-eval",
         capabilityRef: "host.coding",
         enabledTools: [...CODING_TOOLS],
         approval: "workspace_auto" as const,
@@ -569,7 +573,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
   await chmod(options.root, 0o711);
   await chmod(trialRoot, 0o711);
   await prepareWorkspace(item, workspaceRoot);
-  const runId = options.runId ?? createRunId(`run-jarvis-${item.id}-${options.trial}`);
+  const runId = options.runId ?? createRunId(`run-answer-eval-${item.id}-${options.trial}`);
   const { formed, material, adapters, clock, sessionId, historyThreadId, historyMessages } =
     await assembleContext(dataset, item, stateRoot, runId);
   const configuration = (options.configuration ?? liveConfiguration)(stateRoot, dataset.timeZone);
@@ -579,7 +583,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
     runId,
     sessionId,
     threadId: historyThreadId,
-    triggerId: `trigger-jarvis-${item.id}` as RunExecutionSource["triggerId"],
+    triggerId: `trigger-answer-eval-${item.id}` as RunExecutionSource["triggerId"],
     sourceType: "user_message",
     sourceId: "owner-message",
     payloadRef: `trigger-${item.id}`,
@@ -685,7 +689,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
       capabilityHandleRefs: policy.capabilityHandleRefs,
       budget: {},
       correlationId:
-        `correlation-jarvis-${item.id}-${options.trial}` as RuntimeRequest["correlationId"],
+        `correlation-answer-eval-${item.id}-${options.trial}` as RuntimeRequest["correlationId"],
       dataClassification: "private",
     })) {
       events.push(event.type);
@@ -694,7 +698,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
       if (event.type === "runtime.failed") errorCode = event.errorCode;
     }
   } catch (error) {
-    errorCode = error instanceof Error ? error.message : "JARVIS_TRIAL_FAILED";
+    errorCode = error instanceof Error ? error.message : "ANSWER_EVAL_TRIAL_FAILED";
   } finally {
     await models.composition.close();
   }

@@ -42,7 +42,7 @@ function reasoningJudge(passed: (question: JudgeQuestion) => boolean): Reasoning
 const rule = dataset.judgeRules[0];
 if (!rule) throw new Error("no judge rules");
 
-describe("Jarvis Test two-tier judge", () => {
+describe("Answer eval two-tier judge", () => {
   it("accepts a confident pass from the decision judge without asking the reasoning judge", async () => {
     const reasoning = reasoningJudge(() => false);
     const verdicts = await judgeAnswer([{ rule, evidence: "e", answer: "a" }], {

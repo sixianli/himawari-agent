@@ -1997,7 +1997,12 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         runPolicy: {
           coding: { grant: "/var/lib/himawari/workspace" },
           userComputers: { socketPath: "/run/himawari-computers/computers.sock" },
-          browser: { maxOutputBytes: 8388608, maxTextChars: 20000, responseReserveMs: 5000 },
+          browser: {
+            maxOutputBytes: 8388608,
+            maxTextChars: 20000,
+            responseReserveMs: 5000,
+            stepImageQuality: 50,
+          },
         },
       }),
     );

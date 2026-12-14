@@ -58,7 +58,7 @@ function caseById(id: string) {
 
 async function toolsFor(id: string) {
   const item = caseById(id);
-  const workspaceRoot = await mkdtemp(path.join(tmpdir(), `himawari-jarvis-tools-${id}-`));
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), `himawari-answer-eval-tools-${id}-`));
   roots.push(workspaceRoot);
   await prepareWorkspace(item, workspaceRoot);
   const steps: TranscriptStep[] = [];
@@ -74,7 +74,7 @@ async function toolsFor(id: string) {
   const run = (name: string, args: Record<string, unknown>) => {
     call += 1;
     return tools.execute({
-      runId: createRunId(`run-jarvis-tools-${id}`),
+      runId: createRunId(`run-answer-eval-tools-${id}`),
       toolCallId: `call-${call}`,
       capabilityRef:
         descriptors.find((descriptor) => descriptor.name === name)?.capabilityRef ?? name,
@@ -86,7 +86,7 @@ async function toolsFor(id: string) {
   return { run, steps, workspaceRoot };
 }
 
-describe("Jarvis Test live tools", () => {
+describe("Answer eval live tools", () => {
   it("reads a case file through Pi's own read tool and records the step", async () => {
     const { run, steps } = await toolsFor("6a");
     const result = await run("read", { path: "inbox/2026-10-30-amazon-refund.txt" });
@@ -128,7 +128,7 @@ describe("Jarvis Test live tools", () => {
 
   it("REVERSE: ignores results prepared for a tool that is not a web tool", async () => {
     const item = caseById("6a");
-    const workspaceRoot = await mkdtemp(path.join(tmpdir(), "himawari-jarvis-tools-canned-"));
+    const workspaceRoot = await mkdtemp(path.join(tmpdir(), "himawari-answer-eval-tools-canned-"));
     roots.push(workspaceRoot);
     await prepareWorkspace(item, workspaceRoot);
     const tools = new FixtureRuntimeTools({
@@ -139,7 +139,7 @@ describe("Jarvis Test live tools", () => {
       steps: [],
     });
     const result = await tools.execute({
-      runId: createRunId("run-jarvis-tools-canned"),
+      runId: createRunId("run-answer-eval-tools-canned"),
       toolCallId: "call-1",
       capabilityRef: descriptors.find(({ name }) => name === "read")?.capabilityRef ?? "read",
       capabilityHandleRef: null,
@@ -221,9 +221,9 @@ describe("Jarvis Test live tools", () => {
 
   it("runs commands for real inside the workspace only", async () => {
     const { run } = await toolsFor("6a");
-    const outside = await run("write", { path: "/etc/jarvis-test.txt", content: "x" });
+    const outside = await run("write", { path: "/etc/answer-eval.txt", content: "x" });
     expect(outside.outcome).toBe("failed");
-    expect(existsSync("/etc/jarvis-test.txt")).toBe(false);
+    expect(existsSync("/etc/answer-eval.txt")).toBe(false);
   });
 
   it("stores the GBK files as real GBK bytes", async () => {
@@ -240,7 +240,7 @@ describe("Jarvis Test live tools", () => {
   });
 });
 
-describe("Jarvis Test gateway judges", () => {
+describe("Answer eval gateway judges", () => {
   const rule = dataset.judgeRules[0];
   if (!rule) throw new Error("no judge rules");
   const question = { rule, evidence: "邮件：经审核不予退款。", answer: "退款被拒了。" };

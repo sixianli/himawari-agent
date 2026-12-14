@@ -24,6 +24,8 @@ struct EndToEndBackend: Sendable {
         let notSent: String
         let fileRequest: String
         let fileBody: String
+        let browseRequest: String
+        let browseActivity: String
     }
 
     struct Approval: Decodable, Sendable {
@@ -57,6 +59,12 @@ struct EndToEndBackend: Sendable {
         struct Listed: Decodable { let messages: [StoredMessage] }
         let listed: Listed = try await call("GET", "messages")
         return listed.messages
+    }
+
+    func fileLimit() async throws -> Int {
+        struct Limit: Decodable { let bytes: Int }
+        let limit: Limit = try await call("GET", "file-limit")
+        return limit.bytes
     }
 
     func seedMainThread(messages count: Int) async throws -> Int {

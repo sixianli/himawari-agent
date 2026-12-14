@@ -17,6 +17,7 @@ import {
   type ClockPort,
   type ConsumeCapabilityInvocationInput,
   capabilityLifecycleHasActiveAuthority,
+  classificationRank,
   type DataClassification,
   type ExecutionTransportPort,
   type GovernedCapabilityExecutionHandle,
@@ -251,6 +252,7 @@ import {
 import { beforeDeadline } from "./production-worker-deadline.js";
 import { ProductionWorkerForwardTransport } from "./production-worker-forward-transport.js";
 import type { ProductionWorkerParentBindingRegistryWriter } from "./production-worker-parent-binding-registry.js";
+import { saveToolDisplayImage } from "./tool-display-images.js";
 import { withToolGuidelines } from "./tool-guidelines.js";
 import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
 
@@ -338,7 +340,6 @@ class OwnerScopeStop extends Error {
 }
 const EVENT_POLL_MS = 50;
 const AUTHORITY_STOP_WAIT_MS = 30_000;
-const RANK = ["public", "private", "sensitive", "restricted"] as const;
 const unknownResult = (): RuntimeToolSettledResult => ({
   dispatchState: "possibly_sent",
   outcome: "result_unknown",
@@ -1685,6 +1686,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           readonly value: unknown;
           readonly contentClassification?: DataClassification;
           readonly images?: RuntimeToolSettledResult["modelImages"];
+          readonly displayImages?: RuntimeToolSettledResult["modelImages"];
         }>)
       | undefined,
     failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
@@ -1729,6 +1731,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       readonly value: unknown;
       readonly contentClassification?: DataClassification;
       readonly images?: RuntimeToolSettledResult["modelImages"];
+      readonly displayImages?: RuntimeToolSettledResult["modelImages"];
     }>,
     failure: (error: unknown) => { readonly errorCode: string; readonly note: string },
   ): Promise<RuntimeToolExecutionResult> {
@@ -1759,7 +1762,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     let result: RuntimeToolExecutionResult;
     let recorded = invocation.dataClassification;
     try {
-      const { value, contentClassification, images } = await run(invocation);
+      const { value, contentClassification, images, displayImages } = await run(invocation);
       recorded = highestClassification(
         invocation.dataClassification,
         contentClassification ? [contentClassification] : [],
@@ -1770,6 +1773,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         value,
         recorded,
       );
+      const displayImageRef = await saveToolDisplayImage(
+        this.#options,
+        invocation,
+        displayImages?.[0],
+        recorded,
+      );
       result = {
         dispatchState: "accepted",
         outcome: "succeeded",
@@ -1778,6 +1787,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         externalActionId: null,
         modelContent: JSON.stringify(value),
         ...(images && images.length > 0 ? { modelImages: images } : {}),
+        ...(displayImageRef ? { displayImageRef } : {}),
         ...(recorded === invocation.dataClassification ? {} : { contentClassification: recorded }),
       };
     } catch (error) {
@@ -2060,7 +2070,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
             const payload = await this.#options.payloads.get(ref);
             if (
               !payload ||
-              RANK.indexOf(payload.dataClassification) > RANK.indexOf(child.dataClassification)
+              classificationRank(payload.dataClassification) >
+                classificationRank(child.dataClassification)
             )
               reject();
             const bytes = await this.#options.protector.unprotect({
@@ -2618,7 +2629,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       keys[0] !== "inputRef" ||
       typeof invocation.arguments["inputRef"] !== "string" ||
       !handle.inputRefs.includes(invocation.arguments["inputRef"]) ||
-      RANK.indexOf(invocation.dataClassification) > RANK.indexOf(handle.maxDataClassification)
+      classificationRank(invocation.dataClassification) >
+        classificationRank(handle.maxDataClassification)
     )
       reject();
     return handle;
@@ -3422,7 +3434,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const payload = await this.#options.payloads.get(ref);
     if (
       !payload ||
-      RANK.indexOf(payload.dataClassification) > RANK.indexOf(invocation.dataClassification)
+      classificationRank(payload.dataClassification) >
+        classificationRank(invocation.dataClassification)
     )
       reject();
     const bytes = await this.#options.protector.unprotect({
@@ -3453,7 +3466,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const payload = await this.#options.payloads.get(outputRef);
     if (
       !payload ||
-      RANK.indexOf(payload.dataClassification) > RANK.indexOf(invocation.dataClassification)
+      classificationRank(payload.dataClassification) >
+        classificationRank(invocation.dataClassification)
     )
       reject();
     const bytes = await this.#options.protector.unprotect({
