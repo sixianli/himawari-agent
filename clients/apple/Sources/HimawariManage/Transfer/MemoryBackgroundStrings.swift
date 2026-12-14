@@ -64,8 +64,8 @@ extension M {
         default:
             let left = max(1, dream.ownerMessagesNeeded - dream.ownerMessagesSince)
             let next = dream.ownerMessagesSince == 0
-                ? text("下次在主人再聊以后", ja: "次はオーナーがまた話してから", en: "Next after the owner chats again")
-                : text("下次在主人再聊 \(left) 句以后，或者明天", ja: "次はオーナーがあと \(left) 回話したあと、または明日", en: "Next after \(left) more owner messages, or tomorrow")
+                ? text("下次在你再聊以后", ja: "次はあなたがまた話してから", en: "Next after you chat again")
+                : text("下次在你再聊 \(left) 句以后，或者明天", ja: "次はあなたがあと \(left) 回話したあと、または明日", en: "Next after \(left) more messages from you, or tomorrow")
             guard let done else { return next }
             return text("\(done) 做过，\(next)", ja: "\(done) に実施。\(next)", en: "Done \(done). \(next)")
         }
@@ -187,9 +187,9 @@ extension M {
             let late = memoryInterval(detail.lateAfterMs)
             if let item = detail.queue.first(where: \.late) {
                 let count = memoryWorkCount(item.name, count: item.count, more: item.more)
-                return text("\(count)\(memoryWorkName(item.name))等着做，最早 \(moment(item.oldestAt)) 排上，已经超过 \(late)。\(working)", ja: "\(memoryWorkName(item.name)) \(count) が待機中で、最も古いものは \(moment(item.oldestAt)) から \(late) 以上経っています。\(working)", en: "\(count) \(memoryWorkName(item.name).lowercased()) waiting; the oldest has waited since \(moment(item.oldestAt)), over \(late). \(working)")
+                return text("\(count)\(memoryWorkName(item.name))等着做，最早 \(moment(item.oldestAt)) 排上，已经超过\(late)。\(working)", ja: "\(memoryWorkName(item.name)) \(count) が待機中で、最も古いものは \(moment(item.oldestAt)) から \(late) 以上経っています。\(working)", en: "\(count) \(memoryWorkName(item.name).lowercased()) waiting; the oldest has waited since \(moment(item.oldestAt)), over \(late). \(working)")
             }
-            return text("做梦从 \(moment(detail.dream?.dueSince)) 起该做了，已经超过 \(late)。\(working)", ja: "夢は \(moment(detail.dream?.dueSince)) から実行待ちで、\(late) 以上経っています。\(working)", en: "Dreaming has been due since \(moment(detail.dream?.dueSince)), over \(late). \(working)")
+            return text("做梦从 \(moment(detail.dream?.dueSince)) 起该做了，已经超过\(late)。\(working)", ja: "夢は \(moment(detail.dream?.dueSince)) から実行待ちで、\(late) 以上経っています。\(working)", en: "Dreaming has been due since \(moment(detail.dream?.dueSince)), over \(late). \(working)")
         case "retrying":
             guard let retry = detail.retries.first else { return "" }
             return text("\(memoryWorkName(retry.name)) \(moment(retry.failedAt)) 没做成：\(memoryFailureReason(retry.code))，\(memoryCost(charged: retry.charged))。\(moment(retry.retryAt)) 再试，再失败就把间隔翻倍。", ja: "\(memoryWorkName(retry.name))は \(moment(retry.failedAt)) に失敗しました：\(memoryFailureReason(retry.code))。\(memoryCost(charged: retry.charged))。\(moment(retry.retryAt)) に再試行し、また失敗したら間隔を倍にします。", en: "\(memoryWorkName(retry.name)) failed at \(moment(retry.failedAt)): \(memoryFailureReason(retry.code)); \(memoryCost(charged: retry.charged)). It retries at \(moment(retry.retryAt)) and doubles the wait after each failure.")
@@ -197,7 +197,7 @@ extension M {
             return text("最近 24 小时有 \(detail.gaveUpLastDay) 批试了 \(detail.gaveUpAfterAttempts) 次都没成，已经放弃，不会再做。", ja: "直近 24 時間で \(detail.gaveUpLastDay) 件が \(detail.gaveUpAfterAttempts) 回試しても成功せず、断念しました。再実行はしません。", en: "In the last 24 hours, \(detail.gaveUpLastDay) failed \(detail.gaveUpAfterAttempts) paid tries and were given up; they won't be retried.")
         case "not_running":
             let alerted = detail.alertedAt == nil ? "" : text("已推送提醒。", ja: "通知済みです。", en: "An alert was sent.")
-            return text("服务开着，后台整理 \(moment(detail.since)) 之后一次都没检查（应该每 \(interval) 一次）。\(alerted)", ja: "サービスは動いていますが、\(moment(detail.since)) 以降一度も確認していません（\(interval) ごとのはずです）。\(alerted)", en: "The service is up, but there's been no check since \(moment(detail.since)) (it should check every \(interval)). \(alerted)")
+            return text("服务开着，后台整理 \(moment(detail.since)) 之后一次都没检查（应该每\(interval)一次）。\(alerted)", ja: "サービスは動いていますが、\(moment(detail.since)) 以降一度も確認していません（\(interval) ごとのはずです）。\(alerted)", en: "The service is up, but there's been no check since \(moment(detail.since)) (it should check every \(interval)). \(alerted)")
         case "paused":
             return text("你在记忆页关了“\(rememberNew)”，后台整理也停着，打开后接着做。", ja: "記憶ページで「\(rememberNew)」をオフにしたため止まっています。オンにすると再開します。", en: "You turned off “\(rememberNew)” on the Memory page, so upkeep is paused. It resumes when you turn it back on.")
         default:
@@ -222,7 +222,7 @@ extension M {
         let interval = memoryInterval(detail.checkEveryMs)
         let late = memoryInterval(detail.lateAfterMs)
         return text(
-            "每 \(interval) 检查一次。排上超过 \(late) 还没开始做、在等重试，或最近 24 小时有放弃的，会变黄；服务开着但后台整理没在跑，会变红。“\(memoryOpenTidyUps)”打开记忆页的“\(recentTidyUps)”，可以撤回。",
+            "每\(interval)检查一次。排上超过\(late)还没开始做、在等重试，或最近 24 小时有放弃的，会变黄；服务开着但后台整理没在跑，会变红。“\(memoryOpenTidyUps)”打开记忆页的“\(recentTidyUps)”，可以撤回。",
             ja: "\(interval) ごとに確認します。待機が \(late) を超えて始まらない、再試行待ち、または直近 24 時間に断念があると黄色、サービスは動いているのに整理が止まっていると赤になります。「\(memoryOpenTidyUps)」は記憶ページの「\(recentTidyUps)」を開き、取り消しもできます。",
             en: "Checks every \(interval). Turns yellow when something has waited over \(late) without starting, is waiting to retry, or was given up in the last 24 hours; red when the service is up but upkeep isn't running. “\(memoryOpenTidyUps)” opens “\(recentTidyUps)” on the Memory page, where you can undo."
         )
