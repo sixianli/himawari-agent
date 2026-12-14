@@ -38,7 +38,6 @@ struct BrowserLiveView: View {
             Task { await model.resize(size(DesignTokens.Chat.liveQuality)) }
         }
         .onDisappear { model.close() }
-        .accessibilityIdentifier("browser.live")
     }
 
     private func size(_ quality: CGFloat) -> BrowserLiveSize {

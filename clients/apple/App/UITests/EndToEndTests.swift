@@ -581,7 +581,7 @@ final class EndToEndTests: XCTestCase {
         }
         decline.tap()
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after not now")
-        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "browser.live").firstMatch.exists, "not now opened the live browser")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "browser.live.close").firstMatch.exists, "not now opened the live browser")
         XCTAssertTrue(shownAnswer(to: text).contains(answers.handOverDeclined), "after not now the answer does not say it stopped")
         XCTAssertFalse(shownAnswer(to: text).contains(answers.handedBack), "after not now the answer says the owner gave the browser back")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
