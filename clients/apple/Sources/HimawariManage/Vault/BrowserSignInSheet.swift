@@ -57,7 +57,6 @@ struct BrowserSignInSheet: View {
                 .outsideRowCard()
             VaultNote(M.browserSignInAfter)
         }
-        .accessibilityIdentifier("browserSignIn")
     }
 
     private func fill() {

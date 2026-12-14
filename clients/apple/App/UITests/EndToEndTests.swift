@@ -603,7 +603,7 @@ final class EndToEndTests: XCTestCase {
         typeLogin.tap()
         let login = try await backend.appSignInLogin()
         let username = app.textFields.matching(identifier: "browserSignIn.username").firstMatch
-        XCTAssertTrue(username.waitForExistence(timeout: 10), "tapping the card did not open the login form")
+        guard username.waitForExistence(timeout: 10) else { return XCTFail("tapping the card did not open the login form") }
         username.tap()
         username.typeText(login.username)
         let passwordField = app.secureTextFields.matching(identifier: "browserSignIn.password").firstMatch
@@ -631,7 +631,9 @@ final class EndToEndTests: XCTestCase {
         }
         takeOver.tap()
         let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
-        XCTAssertTrue(giveBack.waitForExistence(timeout: 60), "taking over did not put the owner in control of the live browser")
+        guard giveBack.waitForExistence(timeout: 60) else {
+            return XCTFail("taking over did not put the owner in control of the live browser")
+        }
         giveBack.tap()
         app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
         XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
@@ -642,10 +644,12 @@ final class EndToEndTests: XCTestCase {
         let passwords = app.himawariPageList.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultTitle"))
         ).firstMatch
-        XCTAssertTrue(passwords.waitForExistence(timeout: 10), "the Himawari page has no passwords row")
+        guard passwords.waitForExistence(timeout: 10) else { return XCTFail("the Himawari page has no passwords row") }
         passwords.tap()
         let site = app.texts(containing: answers.signedInHost).firstMatch
-        XCTAssertTrue(app.waitFor(20) { reveal(site) }, "the passwords page does not list the site the owner signed into in the cloud browser")
+        guard app.waitFor(20, { reveal(site) }) else {
+            return XCTFail("the passwords page does not list the site the owner signed into in the cloud browser")
+        }
         XCTAssertTrue(app.texts(containing: AppStrings.manage("browserSitesTitle")).firstMatch.exists, "the signed-in site is not under the browser sites heading")
         attachScreenshot("passwords page listing a site signed in to in the cloud browser", app: app)
         app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch.tap()

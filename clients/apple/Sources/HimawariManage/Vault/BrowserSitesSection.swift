@@ -69,7 +69,6 @@ struct BrowserSitesSection: View {
                 } footer: {
                     Text(M.browserSitesFooter).foregroundStyle(Color.hmMuted)
                 }
-                .accessibilityIdentifier("vault.browserSites")
             }
         }
     }
