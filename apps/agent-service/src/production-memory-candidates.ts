@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   AutomaticMemoryService,
   type ClockPort,
+  classificationRank,
   type DataClassification,
   type DecisionLedgerPort,
   type ExtractedMemoryCandidate,
@@ -17,10 +18,6 @@ import {
   type PayloadProtectorPort,
   type PayloadStorePort,
   type RuntimeRequest,
-  type SensitiveMemoryApprovalRequest,
-  type SensitiveMemoryApprovalStatePort,
-  type SensitiveMemoryCandidatePort,
-  classificationRank,
 } from "@himawari-agent/application";
 import { localDayStart } from "@himawari-agent/memory-engine";
 import { MEMORY_CONFIRMATION_JUDGE } from "@himawari-agent/prompt-catalog";
@@ -495,46 +492,10 @@ function protectedText(
   });
 }
 
-export function memoryCandidateRef(request: Pick<SensitiveMemoryApprovalRequest, "id">): string {
-  return `memory-candidate:${request.id}`;
-}
-
-export function protectedMemoryCandidates(
-  options: Pick<MemoryCandidateStoreOptions, "payloads" | "protector" | "clock">,
-): SensitiveMemoryCandidatePort {
-  return {
-    store: async ({ request, candidate }) => {
-      const ref = memoryCandidateRef(request);
-      await putPayloadOnce(options.payloads, ref, () =>
-        protectedText(options, {
-          ref,
-          ownerId: request.ownerId,
-          agentId: request.agentId,
-          text: JSON.stringify(candidate),
-          dataClassification: request.dataClassification,
-          createdAt: options.clock.now(),
-        }),
-      );
-    },
-    read: async (request) => {
-      const payload = await options.payloads.get(memoryCandidateRef(request));
-      if (!payload) return undefined;
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(
-        await options.protector.unprotect({
-          ownerId: request.ownerId,
-          agentId: request.agentId,
-          payload,
-        }),
-      );
-      return JSON.parse(text) as ExtractedMemoryCandidate;
-    },
-  };
-}
-
 export function createProductionAutomaticMemory(
   options: Pick<
     MemoryCandidateStoreOptions,
-    "product" | "approvals" | "payloads" | "protector" | "clock" | "reminders" | "book" | "ledger"
+    "product" | "payloads" | "protector" | "clock" | "reminders" | "book" | "ledger"
   > & {
     readonly extract: () => Promise<readonly ExtractedMemoryCandidate[]>;
     readonly readSourceText: (sourceRef: string) => Promise<string>;
@@ -560,14 +521,11 @@ export function createProductionAutomaticMemory(
         return ref;
       },
     },
-    approvals: options.approvals,
-    candidates: protectedMemoryCandidates(options),
     audit: { record: async (record) => options.onAudit(record) },
     ...(options.ledger ? { ledger: options.ledger } : {}),
     readSourceText: options.readSourceText,
     now: () => options.clock.now(),
     memoryIdFor: (generation, ordinal) => createMemoryId(`memory:${generation}:${ordinal}`),
-    approvalIdFor: (generation, ordinal) => `memory-approval:${generation}:${ordinal}`,
     ...(options.reminders || options.book
       ? {
           onCommitted: async ({ candidate, memoryId, ownerId, agentId }) => {
@@ -601,7 +559,6 @@ export function createProductionAutomaticMemory(
 
 export interface MemoryCandidateStoreOptions {
   readonly product: IncrementalMemoryProductPort;
-  readonly approvals: SensitiveMemoryApprovalStatePort;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;

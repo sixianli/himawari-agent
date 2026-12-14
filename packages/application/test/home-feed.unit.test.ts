@@ -72,10 +72,10 @@ describe("home feed ordering", () => {
     candidate("approval:soon", { kind: "approval", deadline: at(20) }),
     candidate("reminder:overdue", { deadline: at(-10) }),
     candidate("approval:later", { kind: "approval", deadline: at(3 * 1440) }),
-    candidate("memory_request:new", { kind: "memory_confirm", createdAt: at(-5) }),
-    candidate("memory_request:old", { kind: "memory_confirm", createdAt: at(-500) }),
-    candidate("memory_request:tie-b", { kind: "memory_confirm", createdAt: at(-90) }),
-    candidate("memory_request:tie-a", { kind: "memory_confirm", createdAt: at(-90) }),
+    candidate("external_proposal:new", { kind: "memory_confirm", createdAt: at(-5) }),
+    candidate("external_proposal:old", { kind: "memory_confirm", createdAt: at(-500) }),
+    candidate("external_proposal:tie-b", { kind: "memory_confirm", createdAt: at(-90) }),
+    candidate("external_proposal:tie-a", { kind: "memory_confirm", createdAt: at(-90) }),
     candidate("tidy:new", { kind: "done", awaitsOwner: false, createdAt: at(-1) }),
     candidate("run:old", { kind: "running", awaitsOwner: false, createdAt: at(-300) }),
   ];
@@ -85,10 +85,10 @@ describe("home feed ordering", () => {
     ["reminder:overdue", "deadline"],
     ["approval:soon", "deadline"],
     ["approval:later", "awaiting"],
-    ["memory_request:new", "awaiting"],
-    ["memory_request:tie-a", "awaiting"],
-    ["memory_request:tie-b", "awaiting"],
-    ["memory_request:old", "awaiting"],
+    ["external_proposal:new", "awaiting"],
+    ["external_proposal:tie-a", "awaiting"],
+    ["external_proposal:tie-b", "awaiting"],
+    ["external_proposal:old", "awaiting"],
     ["tidy:new", "recency"],
     ["run:old", "recency"],
   ];
@@ -120,12 +120,12 @@ describe("home feed ordering", () => {
     const ordered = orderHomeItems(
       [
         candidate("run:newest", { kind: "running", awaitsOwner: false, createdAt: at(0) }),
-        candidate("memory_request:ancient", { kind: "memory_confirm", createdAt: at(-99_999) }),
+        candidate("external_proposal:ancient", { kind: "memory_confirm", createdAt: at(-99_999) }),
       ],
       NOW,
       DEFAULT_HOME_FEED.deadlineLeadMinutes,
     );
-    expect(ordered.map(({ key }) => key)).toEqual(["memory_request:ancient", "run:newest"]);
+    expect(ordered.map(({ key }) => key)).toEqual(["external_proposal:ancient", "run:newest"]);
   });
 });
 
@@ -133,7 +133,7 @@ describe("home feed count", () => {
   const awaiting = [
     candidate("insight:1"),
     candidate("approval:1", { kind: "approval" }),
-    candidate("memory_request:1", { kind: "memory_confirm" }),
+    candidate("external_proposal:1", { kind: "memory_confirm" }),
   ];
   const others = [
     candidate("tidy:1", { kind: "done", awaitsOwner: false }),

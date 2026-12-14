@@ -356,7 +356,6 @@ describe("memory page, reminders and rules", () => {
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       state: repository.productMemoryState(),
       jobs: repository.memoryProjectionJobs(),
-      approvals: repository.sensitiveMemoryApprovals(),
       actionRules,
       unitOfWork: repository.unitOfWork(),
       memory,

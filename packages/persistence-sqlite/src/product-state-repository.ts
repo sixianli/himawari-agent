@@ -82,7 +82,6 @@ import type {
   SandboxJobJournalPort,
   SchedulerPort,
   SensitiveInterceptionStorePort,
-  SensitiveMemoryApprovalStatePort,
   SessionDeletionStatePort,
   SessionDeviceStatePort,
   StateRecord,
@@ -825,10 +824,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   memoryProjectionJobs(): MemoryProjectionJobStatePort {
     return this.durable.memoryProjectionJobs();
-  }
-
-  sensitiveMemoryApprovals(): SensitiveMemoryApprovalStatePort {
-    return this.durable.sensitiveMemoryApprovals();
   }
 
   threadDistillationState(): ThreadDistillationStatePort {
