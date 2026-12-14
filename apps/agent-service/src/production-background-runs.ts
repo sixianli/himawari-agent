@@ -6,6 +6,7 @@ import {
   claimFromRunExecutionLease,
   type DataClassification,
   type FinishBackgroundRunInput,
+  highestClassification,
   type RunBackgroundOutcome,
   type RunDispatchPort,
   type RunExecutionLease,
@@ -29,7 +30,6 @@ import type {
 
 type RunId = RunExecutionLease["runId"];
 
-const CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
 const RENEWAL_INTERVAL_MS = 10_000;
 const LEASE_DURATION_MS = 30_000;
 const FINISH_ATTEMPTS = 5;
@@ -204,9 +204,10 @@ export class ProductionBackgroundRuns {
       .update(JSON.stringify(["background-notice", runId]))
       .digest("hex")
       .slice(0, 32);
-    const dataClassification = CLASSIFICATIONS[
-      Math.max(1, ...results.map((result) => CLASSIFICATIONS.indexOf(result.dataClassification)))
-    ] as DataClassification;
+    const dataClassification = highestClassification(
+      "private",
+      results.map((result) => result.dataClassification),
+    );
     const contentRef = `background-notice:${identity}`;
     await this.#options.storeNotice({
       ref: contentRef,

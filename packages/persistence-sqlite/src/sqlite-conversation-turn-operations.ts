@@ -7,7 +7,13 @@ import type {
   ConversationTurnWatermark,
   MemoryIndexEmbedding,
 } from "@himawari-agent/application";
-import type { AgentId, OwnerId, ThreadId } from "@himawari-agent/domain";
+import {
+  type AgentId,
+  highestClassification,
+  isDataClassification,
+  type OwnerId,
+  type ThreadId,
+} from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import {
@@ -17,7 +23,6 @@ import {
   vectorBlob,
 } from "./sqlite-memory-operations.ts";
 
-const CLASSIFICATIONS = new Set(["public", "private", "sensitive", "restricted"]);
 const MODEL_VISIBLE = new Set(["public", "private", "sensitive"]);
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
@@ -151,7 +156,7 @@ export class SqliteConversationTurnOperations {
       document.firstSequence < 1 ||
       !Number.isSafeInteger(document.lastSequence) ||
       document.lastSequence < document.firstSequence ||
-      !CLASSIFICATIONS.has(document.dataClassification) ||
+      !isDataClassification(document.dataClassification) ||
       !validTime(document.startedAt) ||
       !validTime(document.endedAt) ||
       !validTime(document.indexedAt) ||
@@ -372,10 +377,7 @@ export class SqliteConversationTurnOperations {
       ).map(({ value }) => value),
     );
     return Object.freeze({
-      dataClassification:
-        (["restricted", "sensitive", "private", "public"] as const).find((level) =>
-          seen.has(level),
-        ) ?? "public",
+      dataClassification: highestClassification("private", seen),
       firstDay: first.firstDay,
       lastDay: last.lastDay,
       days: months.reduce((sum, { days }) => sum + days, 0),

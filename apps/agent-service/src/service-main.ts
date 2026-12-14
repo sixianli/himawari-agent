@@ -22,6 +22,7 @@ import {
   enforceableOwnerRule,
   type IdGeneratorPort,
   INBOX_LOOP_DEFAULTS,
+  LegacyRunStorageConversion,
   MemoryCheckupService,
   MODEL_REQUEST_TEXT_RETENTION_DAYS,
   modelUsagePurpose,
@@ -32,7 +33,6 @@ import {
   type ProductConfiguration,
   prereviewPromptId,
   RemoteExecutionBackend,
-  LegacyRunStorageConversion,
   RuleReviewService,
   RunLogRetentionService,
   type RuntimeRequest,
@@ -4001,6 +4001,7 @@ export async function startTenantRuntime(
       });
       http = await createProductionHttpComposition({
         actionControl,
+        ...(computer?.placeFile ? { computer } : {}),
         actionHolds: actionHoldHub,
         actionTryUndo,
         ...(capabilityReactivation ? { capabilityReactivation } : {}),

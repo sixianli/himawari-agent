@@ -89,7 +89,7 @@ public final class FileVoiceprintStore: VoiceprintStore, @unchecked Sendable {
         try lock.withLock {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             var options: Data.WritingOptions = [.atomic]
-            #if os(iOS) || os(watchOS)
+            #if os(iOS)
             options.insert(.completeFileProtectionUntilFirstUserAuthentication)
             #endif
             try JSONEncoder().encode(voiceprint).write(to: url, options: options)

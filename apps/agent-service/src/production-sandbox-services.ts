@@ -4,6 +4,7 @@ import {
   type CapabilityInvocationAuthority,
   type ClockPort,
   type ConsumeCapabilityInvocationInput,
+  classificationRank,
   createSandboxExecutionPlanCandidate,
   type GovernedCapabilityExecutionHandle,
   type HostDirectoryGrant,
@@ -2072,10 +2073,9 @@ export async function createProductionSandboxServices(options: {
         authority: options.authority(),
         now: clock.now(),
       });
-    const rank = ["public", "private", "sensitive", "restricted"];
     if (
       !receipt ||
-      rank.indexOf(receipt.dataClassification) > rank.indexOf(call.dataClassification)
+      classificationRank(receipt.dataClassification) > classificationRank(call.dataClassification)
     )
       throw new Error("MANAGED_TASK_DISCLOSURE_DENIED");
     return record;

@@ -33,6 +33,12 @@ public enum ChatConnection: Sendable, Equatable {
     case online
 }
 
+public enum StepImage: Sendable, Equatable {
+    case shown(Data)
+    case gone
+    case unreadable
+}
+
 @MainActor
 @Observable
 public final class ChatStore {
@@ -68,6 +74,7 @@ public final class ChatStore {
     public private(set) var pendingReveal: MessageReveal?
 
     @ObservationIgnored private let api: DeviceAPI
+    @ObservationIgnored private var stepImages: [String: Data] = [:]
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private let cache: ThreadCache
     @ObservationIgnored private let cacheWriter: ThreadCacheWriter
@@ -429,6 +436,20 @@ public final class ChatStore {
             case let .message(message): .message(message)
             case let .process(runId): .process(runId: runId)
             }
+        }
+    }
+
+    public func stepImage(threadId: String, runId: String, sequence: Int) async -> StepImage {
+        let key = "\(runId)#\(sequence)"
+        if let cached = stepImages[key] { return .shown(cached) }
+        do {
+            let data = try await api.executionImage(threadId: threadId, runId: runId, sequence: sequence)
+            stepImages[key] = data
+            return .shown(data)
+        } catch let DeviceAPIError.server(status, _, _, _) where status == 404 {
+            return .gone
+        } catch {
+            return .unreadable
         }
     }
 

@@ -90,6 +90,15 @@ describe("[PROMPT-PI-TEXT] Himawari replaces only the Pi built-in tool text that
     ).toEqual([]);
   });
 
+  it("tells the model bash runs in the user's cloud computer, not on the user's iPhone or Mac (ADR 0330)", () => {
+    const bash = himawariBuiltinToolText(createBashToolDefinition("/workspace"), {
+      toolsRunInComputer: true,
+    });
+    expect(bash.description).toContain("在用户的云端电脑");
+    expect(bash.description).toContain("不是用户的 iPhone 或 Mac");
+    expect(bash.description).not.toContain("用户自己的电脑");
+  });
+
   it("keeps the Pi text that is right and appends the Himawari boundary", () => {
     const grep = createGrepToolDefinition("/workspace");
     expect(himawariBuiltinToolText(grep)).toMatchObject({

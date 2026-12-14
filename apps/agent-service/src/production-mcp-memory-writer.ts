@@ -8,7 +8,6 @@ import {
   EXTERNAL_PROPOSAL_REASON_CODES,
   type ExternalMemoryProposalRecord,
   type ExternalMemoryProposalStorePort,
-  isModelVisible,
   type MemoryBookStorePort,
   type MemoryCategory,
   type PayloadProtectorPort,
@@ -260,11 +259,8 @@ export class ProductionMcpMemoryWriter {
     proposalId: string,
     input: { readonly batchId: string; readonly started: number },
     digestCache?: ExternalProposalDigestCache,
-  ): Promise<"saved" | "existing" | "pending"> {
+  ): Promise<"saved" | "existing"> {
     return this.#serially(async () => {
-      const proposal = await this.#pending(proposalId);
-      if (proposal.status === "pending" && !isModelVisible(proposal.dataClassification))
-        return "pending";
       const memoryId = await this.#keep(proposalId, { ...input, direct: true }, digestCache);
       return memoryId === externalProposalMemoryId(proposalId, input.batchId)
         ? "saved"

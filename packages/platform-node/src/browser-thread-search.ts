@@ -1,9 +1,4 @@
 import { createHmac } from "node:crypto";
-import type { GatewayAuthenticationContext } from "@himawari-agent/application";
-import type {
-  HttpGatewayPayloadAdmissionPort,
-  HttpGatewayThreadSearchPort,
-} from "./http-gateway-server.js";
 
 const SEARCH_TOKEN_CONTEXT = "himawari.thread-search.token.v1";
 const SEARCH_QUERY_CONTEXT = "himawari.thread-search.query.v1";
@@ -133,79 +128,5 @@ export class ScopedThreadSearchTokenizer {
       this.#options.projectionVersion,
       normalized,
     )}`;
-  }
-}
-
-export interface BrowserThreadSearchPreparerOptions {
-  readonly tokenizer: ScopedThreadSearchTokenizer;
-  readonly payloadAdmission: HttpGatewayPayloadAdmissionPort;
-  readonly synchronize?: (input: {
-    authentication: GatewayAuthenticationContext;
-    agentId: string;
-  }) => Promise<void>;
-  readonly synchronizeWaitMs?: number;
-  readonly onSynchronizeError?: (error: unknown) => void;
-}
-
-const DEFAULT_SYNCHRONIZE_WAIT_MS = 1_500;
-
-export class BrowserThreadSearchPreparer implements HttpGatewayThreadSearchPort {
-  readonly #options: BrowserThreadSearchPreparerOptions;
-
-  constructor(options: BrowserThreadSearchPreparerOptions) {
-    this.#options = options;
-  }
-
-  async prepare(input: {
-    readonly authentication: GatewayAuthenticationContext;
-    readonly agentId: string;
-    readonly query: string;
-  }): Promise<{
-    readonly queryRef: string;
-    readonly tokenRefs: readonly string[];
-    readonly projectionVersion: string;
-  }> {
-    const scope = {
-      ownerId: input.authentication.ownerId,
-      agentId: input.agentId,
-      text: input.query,
-    };
-    const [tokenRefs, idempotencyKey] = await Promise.all([
-      this.#options.tokenizer.tokenize(scope),
-      this.#options.tokenizer.queryIdempotencyKey(scope),
-    ]);
-    await this.#awaitSynchronization(input);
-    const protectedQuery = await this.#options.payloadAdmission.protect({
-      authentication: input.authentication,
-      idempotencyKey,
-      content: input.query.normalize("NFKC").trim(),
-      dataClassification: "private",
-      contentType: "text/plain",
-    });
-    return Object.freeze({
-      queryRef: protectedQuery.payloadRef,
-      tokenRefs,
-      projectionVersion: this.#options.tokenizer.projectionVersion,
-    });
-  }
-
-  async #awaitSynchronization(input: {
-    readonly authentication: GatewayAuthenticationContext;
-    readonly agentId: string;
-  }): Promise<void> {
-    if (!this.#options.synchronize) return;
-    const waitMs = this.#options.synchronizeWaitMs ?? DEFAULT_SYNCHRONIZE_WAIT_MS;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const synchronization = this.#options
-      .synchronize(input)
-      .catch((error) => this.#options.onSynchronizeError?.(error));
-    const deadline = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, waitMs);
-    });
-    try {
-      await Promise.race([synchronization, deadline]);
-    } finally {
-      clearTimeout(timer);
-    }
   }
 }

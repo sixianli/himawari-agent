@@ -132,6 +132,9 @@
 "tasks.round.retry" = "Try Again";
 "tasks.step.input" = "What the tool was given";
 "tasks.step.output" = "What came back";
+"tasks.step.picture" = "What the page looked like";
+"tasks.step.pictureGone" = "This picture has expired";
+"tasks.step.pictureUnreadable" = "This picture could not be loaded right now";
 "tasks.step.failed" = "This step didn’t work";
 "tasks.step.running" = "Still working";
 "tasks.step.done" = "Done";

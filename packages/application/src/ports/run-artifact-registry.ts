@@ -76,6 +76,12 @@ export const RUN_ARTIFACT_KINDS = {
     retention: "run_log",
     reader: `${SAME_RUN_TOOLS}；运维 diagnose（sqlite-run-diagnostics）`,
   },
+  "runtime-tool-display-image": {
+    purpose: "trace",
+    prefix: "runtime-tool-display-image:",
+    retention: "run_log",
+    reader: "手机步骤页每一步的截图（工具结果的 displayImageRef，ThreadExecutionProjection）",
+  },
   "runtime-sandbox-delivery": {
     purpose: "trace",
     prefix: "runtime-sandbox-delivery:",

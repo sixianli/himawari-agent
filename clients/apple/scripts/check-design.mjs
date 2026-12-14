@@ -16,7 +16,6 @@ export const PAGE_DIRECTORIES = [
   "Sources/HimawariListen",
   "Sources/HimawariListenUI",
   "Sources/HimawariMacUI",
-  "Sources/HimawariWatchUI",
   "App",
 ];
 
