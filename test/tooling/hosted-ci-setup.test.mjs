@@ -174,7 +174,7 @@ describe("Mac 安装包发布工作流", () => {
     expect(releaseScript).toMatch(/server_settings\(\) \{\n\s+need HIMAWARI_SERVER_ORIGIN/u);
     expect(releaseScript).toContain('HIMAWARI_SERVER_ORIGIN="$server_origin"');
     expect(releaseScript).toContain('HIMAWARI_SERVER_HOST="$server_host"');
-    expect(releaseScript).toContain("CODE_SIGN_ENTITLEMENTS=macOS/HimawariMac.entitlements");
+    expect(releaseScript).toContain("HIMAWARI_MAC_ENTITLEMENTS=macOS/HimawariMac.entitlements");
     expect(releaseScript).toContain("MAC_RELEASE_SERVER_MISMATCH");
     expect(releaseScript).toContain('check_passkey_domain "$export_dir/$app_name"');
     const entitlements = readFileSync(

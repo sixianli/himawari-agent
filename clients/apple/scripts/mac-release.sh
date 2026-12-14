@@ -55,7 +55,7 @@ archive_app() {
     HIMAWARI_UPDATE_KEY="$HIMAWARI_UPDATE_KEY" \
     HIMAWARI_SERVER_ORIGIN="$server_origin" \
     HIMAWARI_SERVER_HOST="$server_host" \
-    CODE_SIGN_ENTITLEMENTS=macOS/HimawariMac.entitlements
+    HIMAWARI_MAC_ENTITLEMENTS=macOS/HimawariMac.entitlements
   check_archive
 }
 
