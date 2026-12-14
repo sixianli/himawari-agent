@@ -1221,9 +1221,9 @@ export class SqliteModelBudgetOperations {
       .prepare(
         `INSERT INTO model_budget_accounts (
           owner_id, agent_id, account_id, parent_kind, run_id, occurrence_id, projection_job_id,
-          title_run_id, memory_batch_id, data_classification, reserved_cost_micros,
+          title_run_id, data_classification, reserved_cost_micros,
           spent_cost_micros, status, revision
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'active', 0)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'active', 0)`,
       )
       .run(
         ownerId,
@@ -1234,7 +1234,6 @@ export class SqliteModelBudgetOperations {
         parent.kind === "occurrence" ? parent.occurrenceId : null,
         parent.kind === "memory-projection" ? parent.jobId : null,
         parent.kind === "thread-title" ? parent.runId : null,
-        parent.kind === "memory-batch" ? parent.batchId : null,
         dataClassification,
       );
     const account = this.readAccount(ownerId, agentId, id);
@@ -1281,7 +1280,8 @@ export class SqliteModelBudgetOperations {
       .prepare(
         `SELECT owner_id AS ownerId, agent_id AS agentId, account_id AS accountId,
           parent_kind AS parentKind, run_id AS runId, occurrence_id AS occurrenceId, projection_job_id AS projectionJobId,
-          title_run_id AS titleRunId, memory_batch_id AS memoryBatchId,
+          title_run_id AS titleRunId,
+          CASE WHEN parent_kind = 'memory-batch' THEN substr(account_id, 14) END AS memoryBatchId,
           data_classification AS dataClassification,
           reserved_cost_micros AS reservedCostMicros,
           spent_cost_micros AS spentCostMicros, status, revision
