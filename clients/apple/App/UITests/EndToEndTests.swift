@@ -540,21 +540,27 @@ final class EndToEndTests: XCTestCase {
         send(text)
         let takeOver = app.buttons.matching(identifier: "handOver.takeOver").firstMatch
         dismissKeyboard()
-        XCTAssertTrue(app.waitFor(90) { reveal(takeOver) }, "no hand-over card in the chat while Himawari waits for the owner")
+        guard app.waitFor(90, { reveal(takeOver) }) else {
+            return XCTFail("no hand-over card in the chat while Himawari waits for the owner")
+        }
         XCTAssertTrue(app.texts(containing: AppStrings.text("handOver.caption")).firstMatch.exists, "the hand-over card does not say Himawari needs the owner")
         attachScreenshot("hand-over card in the chat", app: app)
         takeOver.tap()
         let driving = app.descendants(matching: .any).matching(identifier: "browser.live.driving").firstMatch
-        XCTAssertTrue(driving.waitForExistence(timeout: 60), "tapping the card did not open the live browser in the owner's control")
+        guard driving.waitForExistence(timeout: 60) else {
+            return XCTFail("tapping the card did not open the live browser in the owner's control")
+        }
         let page = app.descendants(matching: .any).matching(identifier: "browser.live.page").firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 60), "the live browser shows no page")
+        guard page.waitForExistence(timeout: 60) else { return XCTFail("the live browser shows no page") }
         attachScreenshot("the owner in control of the live browser", app: app)
         let approvalsWhileDriving = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvalsWhileDriving.map(\.status), ["pending"], "taking over approved the card before the owner gave the browser back")
         page.tap()
         try await Task.sleep(for: .seconds(2))
         let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
-        XCTAssertTrue(giveBack.waitForExistence(timeout: 10), "no give-back button while the owner is in control")
+        guard giveBack.waitForExistence(timeout: 10) else {
+            return XCTFail("no give-back button while the owner is in control")
+        }
         giveBack.tap()
         app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
         XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
@@ -570,7 +576,9 @@ final class EndToEndTests: XCTestCase {
         send(text)
         let decline = app.buttons.matching(identifier: "handOver.decline").firstMatch
         dismissKeyboard()
-        XCTAssertTrue(app.waitFor(90) { reveal(decline) }, "no hand-over card with a not-now button in the chat")
+        guard app.waitFor(90, { reveal(decline) }) else {
+            return XCTFail("no hand-over card with a not-now button in the chat")
+        }
         decline.tap()
         XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after not now")
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "browser.live").firstMatch.exists, "not now opened the live browser")
