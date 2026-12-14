@@ -233,7 +233,7 @@ struct DemoSceneView: View {
         case .chatLiveLong:
             DemoLiveChat(turns: 60, firstWords: .milliseconds(80))
         case .chatLiveTokens:
-            DemoLiveChat(turns: 60, answer: DemoChatFixtures.tokenAnswer, characters: DemoChatFixtures.tokenCharacters, interval: DemoChatFixtures.tokenInterval, finishesLikeTheServer: true)
+            DemoLiveChat(turns: 60, answer: DemoChatFixtures.tokenAnswer, characters: DemoChatFixtures.tokenCharacters, interval: DemoChatFixtures.tokenInterval, finishesLikeTheServer: true, layoutTakes: DemoChatFixtures.tokenLayoutOnASlowerPhone)
         case .chatArrivals:
             DemoArrivingChat()
         case .chatFruits:
@@ -395,7 +395,8 @@ struct DemoSceneView: View {
 struct DemoLiveChat: View {
     @State private var store: ChatStore
 
-    init(turns: Int = 12, firstWords: Duration = .milliseconds(600), answer: String = DemoChatFixtures.liveAnswer, characters: Int? = nil, interval: Duration = DemoChatFixtures.liveInterval, finishesLikeTheServer: Bool = false) {
+    init(turns: Int = 12, firstWords: Duration = .milliseconds(600), answer: String = DemoChatFixtures.liveAnswer, characters: Int? = nil, interval: Duration = DemoChatFixtures.liveInterval, finishesLikeTheServer: Bool = false, layoutTakes: Duration = .zero) {
+        AnswerLayoutBench.streamingLayoutTakes = layoutTakes
         let store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic, turns: turns))
         store.demoSend = { [weak store] said in
             guard let store else { return }
