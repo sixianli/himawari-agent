@@ -95,6 +95,11 @@
     "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛"
   },
   {
+    "key": "16-chat-states-12-thinking|light|dynamicType",
+    "count": 3,
+    "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛；本场景见夜间运行 49081849612（3 项全是无元素项）"
+  },
+  {
     "key": "16-chat-states-3-sending|light|dynamicType",
     "count": 6,
     "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛"
@@ -113,6 +118,11 @@
     "key": "16-chat-states-7-answering-offline|light|contrast",
     "count": 1,
     "why": "同 16-chat-states-4-offline：离线才出现的“(no element)”1 项，截图实测可见文字都过 4.5:1（实验运行 49160650494）；夜间运行 49081849612 同样 1 项"
+  },
+  {
+    "key": "16-chat-states-8-writing-file|light|dynamicType",
+    "count": 4,
+    "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛；本场景见夜间运行 49081849612（4 项全是无元素项）"
   },
   {
     "key": "16-chat-states-9-result-unconfirmed|light|dynamicType",
@@ -508,6 +518,11 @@
     "key": "next-16-chat-held|light|contrast",
     "count": 1,
     "why": "审计误报，按截图实测：这个字放在 iOS 26 的玻璃（Liquid Glass）上，Apple 的对比度审计按玻璃下面的层算底色，没按屏幕上实际合成的像素算。被拦下的那条（held-bar）深色字放在玻璃条上，截图实测 14.55:1（实验运行 49160650494）；夜间运行 49081849612 同样 1 项"
+  },
+  {
+    "key": "next-16-chat-held|light|dynamicType",
+    "count": 2,
+    "why": "审计误报，已查清（PR 1231）：Apple 的动态字体审计每调一档字号就自己对聊天列表调一次 -[UICollectionView reloadData]（调用栈 _axAuditCheckDynamicTextSupport → _axAuditUpdateRowHeightForTableAndCollectionViewsOfElements → reloadData，运行 48969502431），格子里 UIHostingConfiguration 的读屏元素随之失效，于是报“不支持”且元素为空；最小复现（运行 48973593092）：空集合视图放 2 格，UIHostingConfiguration 报 2 项、系统 UIListContentConfiguration 报 0 项；同样的行放进普通 SwiftUI ScrollView 报 0 项（运行 48966596645）。字其实跟着放大，由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测（每行字在最大字号下面积大于默认的 1.5 倍）。Andy 2026-12-12 选定：保留登记写明证据，另加这道真门槛；本场景见夜间运行 49081849612（2 项全是无元素项）"
   },
   {
     "key": "next-2-chat-attach|dark|contrast",
