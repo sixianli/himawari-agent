@@ -1551,14 +1551,23 @@ async function waitForRunToLeaveExecution(
   }
 }
 
-function turnIndexEmbeddings(runId: string) {
+function indexedTurns(threadId: string) {
   const database = openQualifiedDatabase(databasePath);
   try {
-    return database
-      .prepare(
-        "SELECT logical_slot AS logicalSlot, status FROM model_invocation_identities WHERE run_id = ? AND source = 'embedding' AND logical_slot LIKE 'conversation-turn-%' ORDER BY logical_slot",
-      )
-      .all(runId) as { logicalSlot: string; status: string }[];
+    return {
+      turns: database
+        .prepare(
+          "SELECT first_sequence AS firstSequence, embedding IS NOT NULL AS embedded FROM conversation_turns WHERE thread_id = ? ORDER BY first_sequence",
+        )
+        .all(threadId) as { firstSequence: number; embedded: number }[],
+      chargedToTurns: (
+        database
+          .prepare(
+            "SELECT count(*) AS count FROM model_invocation_identities WHERE source = 'embedding' AND logical_slot LIKE 'conversation-turn-%'",
+          )
+          .get() as { count: number }
+      ).count,
+    };
   } finally {
     database.close();
   }
@@ -1686,8 +1695,12 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     expect(providerRequests.some(({ path: route }) => route === "/v1/embeddings")).toBe(true);
     expect(providerRequests.some(({ path: route }) => route === "/v1/chat/completions")).toBe(true);
     await expect
-      .poll(() => turnIndexEmbeddings("run:installed-main"), { timeout: 30_000 })
-      .toEqual([{ logicalSlot: "conversation-turn-1:run:installed-main", status: "settled" }]);
+      .poll(() => indexedTurns("thread-production-main").turns.length, { timeout: 30_000 })
+      .toBe(1);
+    expect(indexedTurns("thread-production-main")).toEqual({
+      turns: [{ firstSequence: expect.any(Number), embedded: 0 }],
+      chargedToTurns: 0,
+    });
     await expect
       .poll(
         () => {
@@ -1924,12 +1937,14 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
             )
             .all("run:memory-fallback-recall"),
         ).toEqual([{ source: "embedding", status: "settled" }]);
-        await expect
-          .poll(() => turnIndexEmbeddings("run:memory-fallback-recall"), { timeout: 30_000 })
-          .toEqual([
-            { logicalSlot: "conversation-turn-1:run:memory-fallback-recall", status: "settled" },
-            { logicalSlot: "conversation-turn-2:run:memory-fallback-recall", status: "settled" },
-          ]);
+        await expect.poll(() => indexedTurns(threadId).turns.length, { timeout: 30_000 }).toBe(2);
+        expect(indexedTurns(threadId)).toEqual({
+          turns: [
+            { firstSequence: expect.any(Number), embedded: 0 },
+            { firstSequence: expect.any(Number), embedded: 0 },
+          ],
+          chargedToTurns: 0,
+        });
         expect(
           database
             .prepare("SELECT status FROM model_budget_accounts WHERE account_id = ?")
