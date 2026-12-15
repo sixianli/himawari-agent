@@ -141,7 +141,9 @@ if [ -n "$peer" ]; then
 fi
 set -e
 echo "IOS_E2E_BACKEND_LOG"
-grep -E 'IOS_E2E_|Error|error' "$log" | grep -vE 'IOS_E2E_(REQUEST|LIVE_TEXT|CONTROL|STREAM_OPEN) ' | head -120 || true
+grep -E 'IOS_E2E_|Error|error' "$log" | grep -vE 'IOS_E2E_(REQUEST|LIVE_TEXT|CONTROL|STREAM_OPEN|BROWSER_DAEMON) ' | head -120 || true
+echo "IOS_E2E_BROWSER_TIMELINE"
+grep -E 'IOS_E2E_BROWSER_DAEMON |IOS_E2E_REQUEST_(START|ABORTED) |IOS_E2E_REQUEST [A-Z]+ /api/device/v1/browser/' "$log" | tail -200 || true
 echo "IOS_E2E_CONTROL_TAIL"
 grep -E 'IOS_E2E_(CONTROL|STREAM_OPEN) ' "$log" | tail -60 || true
 echo "IOS_E2E_LIVE_TEXT_EVENTS $(grep -c 'IOS_E2E_LIVE_TEXT ' "$log" || true)"
