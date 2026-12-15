@@ -1565,9 +1565,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.mail-read": {
-    "sha256": "b26194652f23eef52e5a6f34efcebef4fe7e49b04f35ea690a39c94e8763f6df",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "5cfdbb5fa24c35ca0917b364719be60d6cd329a5af419e1ccc3283b0ce05922d",
+    "changedIn": "I-261215-gshp",
+    "reason": "邮件时间改给当地时间、按时间找改用 after/before 由程序换算时区、结果写明搜了哪些邮箱和还有没有下一批"
   },
   "tools.mail-send": {
     "sha256": "4174fa119f0e49321917af61b23c5d39f9d2214558f782ded607f2ad8e9606f3",

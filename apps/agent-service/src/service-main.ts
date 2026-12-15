@@ -2275,7 +2275,10 @@ export async function startTenantRuntime(
         tellOwner,
         subthreads,
         threadTasks,
-        mailRead: new ProductionMailRead(() => proactive),
+        mailRead: new ProductionMailRead(
+          () => proactive,
+          configuration.runPolicy?.timeZone ?? "UTC",
+        ),
         mailSend: new ProductionMailSend(
           () => proactive,
           productionMailAttachmentFiles({

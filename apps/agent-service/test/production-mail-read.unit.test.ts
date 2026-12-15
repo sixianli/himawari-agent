@@ -41,24 +41,53 @@ const call = (args: Record<string, unknown>) =>
     dataClassification: "private",
   }) as unknown as RuntimeToolInvocation;
 
+const found = (
+  mails: readonly ProactiveMail[],
+  extra: Partial<Extract<MailSearch, { kind: "found" }>> = {},
+): MailSearch => ({
+  kind: "found",
+  mails,
+  mailAccounts: mails.map(() => "andy@gmail.com"),
+  searchedAccounts: ["andy@gmail.com"],
+  unavailableAccounts: [],
+  more: [],
+  ...extra,
+});
+
 const reading = (
   result: MailThreadRead,
-  found: MailSearch = { kind: "found", mails: [], mailAccounts: [], unavailableAccounts: [] },
+  searchResult: MailSearch = found([]),
+  timeZone = "UTC",
 ) => {
   const asked: string[] = [];
-  const searched: { query: string; limit: number }[] = [];
-  const tool = new ProductionMailRead(() => ({
-    async readMailThread(threadId) {
-      asked.push(threadId);
-      return result;
-    },
-    async searchMail(query, limit) {
-      searched.push({ query, limit });
-      return found;
-    },
-  }));
+  const searched: {
+    query: string;
+    limit: number;
+    account?: string | undefined;
+    pageToken?: string | undefined;
+  }[] = [];
+  const tool = new ProductionMailRead(
+    () => ({
+      async readMailThread(threadId) {
+        asked.push(threadId);
+        return result;
+      },
+      async searchMail(query, limit, _signal, account, pageToken) {
+        searched.push({
+          query,
+          limit,
+          ...(account ? { account } : {}),
+          ...(pageToken ? { pageToken } : {}),
+        });
+        return searchResult;
+      },
+    }),
+    timeZone,
+  );
   return { tool, asked, searched };
 };
+
+const NO_THREAD: MailThreadRead = { kind: "thread", mails: [], account: "andy@gmail.com" };
 
 describe("mail_read reads one whole mail thread for her", () => {
   it("returns every mail of the thread from earliest to latest, with the owner's own replies and what was not read in full", async () => {
@@ -116,7 +145,9 @@ describe("mail_read reads one whole mail thread for her", () => {
       expect(await reading({ kind }).tool.run(call({ threadId: "thread-1" }))).toEqual({
         status: kind,
       });
-    expect(await new ProductionMailRead(() => undefined).run(call({ threadId: "t" }))).toEqual({
+    expect(
+      await new ProductionMailRead(() => undefined, "UTC").run(call({ threadId: "t" })),
+    ).toEqual({
       status: "unsupported",
     });
   });
@@ -130,6 +161,14 @@ describe("mail_read reads one whole mail thread for her", () => {
       { threadId: "t", limit: 5 },
       { query: "  " },
       { query: "x", threadId: "t" },
+      { after: "2026-12-15", threadId: "t" },
+      { after: "yesterday" },
+      { after: "2026-02-30" },
+      { after: "2026-12-15T24:00" },
+      { after: "2026-12-15", before: "2026-12-15" },
+      { after: "2026-12-16", before: "2026-12-15" },
+      { query: "x", pageToken: "page-2" },
+      { query: "x", pageToken: "  ", account: "andy@gmail.com" },
     ])
       await expect(tool.run(call(args))).rejects.toBeInstanceOf(MailReadInputError);
     expect(asked).toEqual([]);
@@ -137,16 +176,11 @@ describe("mail_read reads one whole mail thread for her", () => {
 
   it("searches the mailbox by a Gmail query and lists the newest matches with their thread ids", async () => {
     const { tool, searched } = reading(
-      { kind: "thread", mails: [], account: "andy@gmail.com" },
-      {
-        kind: "found",
-        mails: [
-          mail("m-1", "2026-11-01T00:00:00.000Z"),
-          mail("m-2", "2026-11-05T00:00:00.000Z", { threadId: "thread-2" }),
-        ],
-        mailAccounts: ["andy@gmail.com", "andy@gmail.com"],
-        unavailableAccounts: [],
-      },
+      NO_THREAD,
+      found([
+        mail("m-1", "2026-11-01T00:00:00.000Z"),
+        mail("m-2", "2026-11-05T00:00:00.000Z", { threadId: "thread-2" }),
+      ]),
     );
     const result = (await tool.run(call({ query: " from:tanaka@example.com " }))) as {
       status: string;
@@ -163,17 +197,83 @@ describe("mail_read reads one whole mail thread for her", () => {
   });
 
   it("[reverse] a search that matches nothing returns an empty list, and a mailbox that is not connected says so", async () => {
-    expect(
-      await reading({ kind: "thread", mails: [], account: "andy@gmail.com" }).tool.run(
-        call({ query: "nothing" }),
-      ),
-    ).toEqual({ status: "found", query: "nothing", mails: [] });
+    expect(await reading(NO_THREAD).tool.run(call({ query: "nothing" }))).toEqual({
+      status: "found",
+      query: "nothing",
+      timeZone: "UTC",
+      searchedAccounts: ["andy@gmail.com"],
+      mails: [],
+    });
     for (const kind of ["not_connected", "failed", "unsupported"] as const)
       expect(
         await reading({ kind: "thread", mails: [], account: "andy@gmail.com" }, { kind }).tool.run(
           call({ query: "x" }),
         ),
       ).toEqual({ status: kind });
+  });
+
+  it("[I-261215-gshp] gives each mail's time in the owner's time zone, so the three Tokyo-morning mails of 12-15 all read as that morning", async () => {
+    const { tool } = reading(
+      NO_THREAD,
+      found([
+        mail("testflight-494", "2026-12-15T00:07:53.000Z"),
+        mail("apple-developer", "2026-12-14T19:05:04.000Z"),
+        mail("testflight-493", "2026-12-14T16:45:49.000Z"),
+        mail("github", "2026-12-14T12:36:59.000Z"),
+      ]),
+      "Asia/Tokyo",
+    );
+    const result = (await tool.run(call({ query: "in:inbox" }))) as {
+      timeZone: string;
+      mails: { id: string; receivedAt: string }[];
+    };
+    expect(result.timeZone).toBe("Asia/Tokyo");
+    expect(result.mails.map(({ id, receivedAt }) => [id, receivedAt])).toEqual([
+      ["testflight-494", "2026-12-15T09:07:53+09:00"],
+      ["apple-developer", "2026-12-15T04:05:04+09:00"],
+      ["testflight-493", "2026-12-15T01:45:49+09:00"],
+      ["github", "2026-12-14T21:36:59+09:00"],
+    ]);
+  });
+
+  it("[I-261215-gshp] turns a time window in the owner's local time into exact Gmail seconds, never a date Gmail reads as Pacific time", async () => {
+    const { tool, searched } = reading(NO_THREAD, found([]), "Asia/Tokyo");
+    const result = await tool.run(call({ after: "2026-12-15", before: "2026-12-16" }));
+    expect(searched).toEqual([{ query: "after:1797260400 before:1797346800", limit: 20 }]);
+    expect(result).toMatchObject({ after: "2026-12-15", before: "2026-12-16" });
+    await tool.run(call({ query: "from:apple.com", after: "2026-12-15T09:00" }));
+    expect(searched[1]).toEqual({ query: "from:apple.com after:1797292800", limit: 20 });
+  });
+
+  it("[I-261215-gshp] says which mailboxes it searched and hands back where to continue when a mailbox has more matches", async () => {
+    const { tool, searched } = reading(
+      NO_THREAD,
+      found([mail("m-1", "2026-12-15T00:00:00.000Z")], {
+        searchedAccounts: ["andy@gmail.com", "andy@work.example"],
+        more: [{ account: "andy@work.example", pageToken: "page-2" }],
+      }),
+    );
+    expect(await tool.run(call({ query: "newer_than:1d" }))).toMatchObject({
+      searchedAccounts: ["andy@gmail.com", "andy@work.example"],
+      more: [{ account: "andy@work.example", pageToken: "page-2" }],
+    });
+    await tool.run(
+      call({ query: "newer_than:1d", account: "andy@work.example", pageToken: "page-2" }),
+    );
+    expect(searched[1]).toEqual({
+      query: "newer_than:1d",
+      limit: 20,
+      account: "andy@work.example",
+      pageToken: "page-2",
+    });
+  });
+
+  it("[I-261215-gshp][reverse] a search that got everything has no more field", async () => {
+    const result = await reading(
+      NO_THREAD,
+      found([mail("m-1", "2026-12-15T00:00:00.000Z")]),
+    ).tool.run(call({ query: "x" }));
+    expect(result).not.toHaveProperty("more");
   });
 
   it("is a read whose result counts as outside content", () => {
