@@ -1,0 +1,663 @@
+import type { DeveloperRunFact } from "@himawari-agent/application/developer-metrics";
+import type { ModelRequestPart } from "@himawari-agent/application/model-usage";
+import type {
+  DEVELOPER_CONTEXT_MARKS,
+  DEVELOPER_SWATCHES,
+  DeveloperBlock,
+  DeveloperRow,
+} from "@himawari-agent/gateway-contracts";
+import { runVersion, type ScreenContext } from "./context.js";
+import { causeOf } from "./failed.js";
+import { row, stamp } from "./format.js";
+import { commitOfRelease } from "./release-history.js";
+import { activeAt, type RunView, type Span, waitInside } from "./run-spans.js";
+
+export interface ContextLimits {
+  readonly compaction: number;
+  readonly clearing: number;
+}
+
+export interface RunScreenInput {
+  readonly view: RunView;
+  readonly fact: DeveloperRunFact | null;
+  readonly question: string | null;
+  readonly answer: string | null;
+  readonly texts: ReadonlyMap<string, string>;
+  readonly limits: (provider: string, model: string) => ContextLimits;
+}
+
+export const TARGET_SEPARATOR = "|";
+const TARGET_LIMIT = 200;
+const WAIT_GAP_SHARE = 0.04;
+const MIN_BAR_SHARE = 0.008;
+const CONTEXT_ITEMS = 600;
+const TEXT_JOINER = "\n\n———\n\n";
+
+type Swatch = (typeof DEVELOPER_SWATCHES)[number];
+type Mark = (typeof DEVELOPER_CONTEXT_MARKS)[number];
+
+const SECTIONS: Readonly<
+  Record<ModelRequestPart["section"], { readonly name: string; readonly swatch: Swatch }>
+> = {
+  tools: { name: "工具定义", swatch: "tools" },
+  system: { name: "系统提示", swatch: "system" },
+  summary: { name: "压缩摘要", swatch: "summary" },
+  history: { name: "以前的对话", swatch: "history" },
+  material: { name: "这一轮附上的资料", swatch: "materials" },
+  message: { name: "这一轮说的话", swatch: "message" },
+  steps: { name: "这一轮里前几步", swatch: "steps" },
+};
+
+const MATERIALS: Readonly<Record<string, string>> = {
+  time: "时间",
+  "memory-snapshot": "记忆清单",
+  "memory-changes": "记忆变化",
+  memory: "找到的记忆",
+  "owner-rules": "你定的规则",
+  "owner-profile": "用户概况",
+  "runtime-environment": "运行环境说明",
+  "conversation-recall": "以前对话里找到的",
+  material: "资料",
+};
+
+const HISTORY: Readonly<Record<string, string>> = {
+  owner: "你说的话",
+  assistant: "Himawari 回的话",
+  tool_call: "Himawari 调的工具",
+  tool_result: "工具的结果",
+  material: "以前各轮附的资料",
+};
+
+const RESULTS: Readonly<Record<string, string>> = {
+  completed: "完成",
+  failed: "失败了",
+  cancelled: "你按了停止",
+};
+
+const SWATCH: Readonly<Record<Span["kind"], Swatch>> = {
+  model: "model",
+  tool: "tool",
+  prep: "prep",
+  wait: "wait",
+};
+
+export function runTarget(...parts: readonly (string | number)[]): string | null {
+  const target = parts.join(TARGET_SEPARATOR);
+  return target.length <= TARGET_LIMIT ? target : null;
+}
+
+export function targetParts(target: string | null): string[] {
+  return (target ?? "").split(TARGET_SEPARATOR);
+}
+
+export function duration(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} 毫秒`;
+  return ms < 60_000 ? `${(ms / 1000).toFixed(1)} 秒` : `${(ms / 60_000).toFixed(1)} 分钟`;
+}
+
+function tokens(count: number): string {
+  return count >= 10_000
+    ? `${(count / 1e4).toFixed(1).replace(/\.0$/u, "")} 万`
+    : count.toLocaleString("en-US");
+}
+
+function share(count: number, of: number): string {
+  const value = of > 0 ? (100 * count) / of : 0;
+  return `${value >= 10 ? Math.round(value) : value >= 0.1 ? value.toFixed(1) : "<0.1"}%`;
+}
+
+function usd(micros: number): string {
+  return `$${(micros / 1e6).toFixed(4)}`;
+}
+
+function spanMs(span: Span, view: RunView): number {
+  return Math.max(0, span.end - span.start - waitInside(span, view.waits));
+}
+
+function spanWait(span: Span): number {
+  return span.waits.reduce((sum, wait) => sum + wait[1] - wait[0], 0);
+}
+
+function hitShare(span: Span): number | null {
+  const input = span.call?.inputTokens;
+  const read = span.call?.cacheReadTokens;
+  return input && read !== null && read !== undefined ? read / input : null;
+}
+
+function notFound(): DeveloperBlock[] {
+  return [{ kind: "card", rows: [row({ title: "找不到这一轮的记录", titleTone: "sub" })] }];
+}
+
+function compressor(view: RunView) {
+  const active = Math.max(1, activeAt(view, view.end));
+  const gap = Math.max(1, active * WAIT_GAP_SHARE);
+  const total = active + gap * view.waits.length;
+  const x = (at: number) => {
+    let out = at - view.created;
+    for (const [start, stop] of view.waits) {
+      if (at <= start) break;
+      const inside = Math.min(at, stop) - start;
+      out += (gap * inside) / (stop - start) - inside;
+    }
+    return Math.min(1, Math.max(0, out / total));
+  };
+  return { x, active, total, gap };
+}
+
+function ticks(active: number, total: number): { at: number; label: string }[] {
+  const raw = active / 3;
+  const power = 10 ** Math.floor(Math.log10(Math.max(raw, 1)));
+  const step = [1, 2, 5, 10].map((factor) => factor * power).find((value) => value >= raw) ?? raw;
+  const out: { at: number; label: string }[] = [];
+  for (let t = 0; t <= active && out.length < 6; t += step)
+    out.push({ at: Math.min(1, t / total), label: `${Number((t / 1000).toFixed(3))}s` });
+  return out;
+}
+
+function waterfall(view: RunView): DeveloperBlock {
+  const { x, active, total, gap } = compressor(view);
+  const runId = view.detail.id;
+  return {
+    kind: "waterfall",
+    ticks: ticks(active, total),
+    rows: view.spans.map((span) => {
+      const left = x(span.start);
+      const width = Math.max(MIN_BAR_SHARE, x(span.end) - left);
+      const hit = hitShare(span);
+      const waited = spanWait(span);
+      const target = runTarget(runId, span.index);
+      return {
+        name: span.name,
+        sub: span.sub,
+        depth: span.depth,
+        bars: [
+          {
+            left,
+            width: Math.min(width, 1 - left),
+            swatch: span.failed ? ("fail" as const) : SWATCH[span.kind],
+            hatched: span.kind === "wait",
+          },
+          ...(span.kind === "wait"
+            ? []
+            : span.waits.map((wait) => ({
+                left: x(wait[0]),
+                width: Math.min(gap / total, 1 - x(wait[0])),
+                swatch: "wait" as const,
+                hatched: true,
+              }))),
+        ],
+        marks: span.firstChunk === null ? [] : [x(span.firstChunk)],
+        label:
+          span.kind === "wait"
+            ? `等你 ${duration(span.end - span.start)}`
+            : waited > 0
+              ? `${duration(spanMs(span, view))} · 等你 ${duration(waited)}`
+              : [
+                  duration(spanMs(span, view)),
+                  ...(span.call?.inputTokens ? [`${tokens(span.call.inputTokens)} token`] : []),
+                  ...(hit === null ? [] : [`命中 ${Math.round(hit * 100)}%`]),
+                ].join(" · "),
+        open: target === null ? null : { screen: "step" as const, target },
+      };
+    }),
+    legend: [],
+  };
+}
+
+interface ContextItem {
+  readonly name: string;
+  readonly key: string;
+  readonly parts: readonly ModelRequestPart[];
+}
+
+function itemsOf(section: ModelRequestPart["section"], parts: readonly ModelRequestPart[]) {
+  const indexed = parts.map((part, index) => ({ part, index }));
+  if (section === "history") {
+    const kinds = [...new Set(parts.map((part) => part.kind))];
+    return kinds.map((kind) => ({
+      name: HISTORY[kind] ?? kind,
+      key: `h.${kind}`,
+      parts: parts.filter((part) => part.kind === kind),
+    }));
+  }
+  return indexed.map(({ part }): ContextItem => {
+    const name =
+      section === "material"
+        ? (MATERIALS[part.kind] ?? part.name)
+        : section === "message"
+          ? part.kind === "outside"
+            ? "外面来的事"
+            : "你这一轮说的话"
+          : section === "summary"
+            ? "压缩摘要"
+            : section === "steps"
+              ? part.kind === "tool_call"
+                ? `调用 ${part.name}`
+                : part.kind === "tool_result"
+                  ? `${part.name} 的结果`
+                  : "模型写的话"
+              : section === "system" && part.name === "preface"
+                ? "开头"
+                : part.name;
+    return { name, key: `p.${part.digest}`, parts: [part] };
+  });
+}
+
+function contextBlock(input: RunScreenInput, span: Span, timeZone: string): DeveloperBlock[] {
+  const call = span.call;
+  if (!call?.parts?.length) return [];
+  const parts = call.parts;
+  const weight = parts.reduce((sum, part) => sum + part.weight, 0);
+  const scale = call.inputTokens && weight > 0 ? call.inputTokens / weight : 1;
+  const size = (list: readonly ModelRequestPart[]) =>
+    Math.round(list.reduce((sum, part) => sum + part.weight, 0) * scale);
+  const used = size(parts);
+  const limits = input.limits(call.provider, call.model);
+  const limit = Math.max(limits.compaction, 1);
+  const hit = call.cacheReadTokens;
+  const mark = (from: number, to: number): Mark | null =>
+    hit === null ? null : to <= hit ? "hit" : from >= hit ? "full" : "partial";
+  const sections = [...new Set(parts.map((part) => part.section))];
+  let before = 0;
+  const groups = sections.map((section) => {
+    const own = parts.filter((part) => part.section === section);
+    const tokensOf = size(own);
+    const from = before;
+    before += tokensOf;
+    const partMark = mark(from, before);
+    let inner = from;
+    const items = itemsOf(section, own);
+    const shown = items.slice(0, CONTEXT_ITEMS);
+    return {
+      swatch: SECTIONS[section].swatch,
+      name: SECTIONS[section].name,
+      count:
+        section === "tools" ? `${own.length} 个` : section === "system" ? `${own.length} 节` : null,
+      tokens: tokens(tokensOf),
+      share: share(tokensOf, limit),
+      width: Math.min(1, tokensOf / limit),
+      mark: partMark,
+      items: shown.map((item) => {
+        const itemTokens = size(item.parts);
+        const itemFrom = inner;
+        inner += itemTokens;
+        const target = runTarget(input.view.detail.id, span.index, item.key);
+        return {
+          name: item.name,
+          tokens: tokens(itemTokens),
+          share: share(itemTokens, limit),
+          mark: partMark === "partial" ? mark(itemFrom, inner) : null,
+          open: target === null ? null : { screen: "text" as const, target },
+        };
+      }),
+    };
+  });
+  const free = Math.max(0, limit - used);
+  const summary = parts.filter((part) => part.section === "summary").at(-1);
+  const compacted = summary
+    ? input.view.detail.summariesFirstSeen.find((entry) => entry.digest === summary.digest)
+    : undefined;
+  return [
+    {
+      kind: "context",
+      used: `${Math.round((100 * used) / limit)}%`,
+      total: `已用 · ${tokens(used)} / ${tokens(limit)}`,
+      parts: groups,
+      free: { tokens: tokens(free), share: share(free, limit) },
+      lines: [
+        { key: "超过这个数，先清掉较早的工具结果", value: tokens(limits.clearing) },
+        { key: "到这个数，自动压缩成摘要", value: tokens(limits.compaction) },
+        {
+          key: "这个对话上次压缩",
+          value: compacted
+            ? stamp(Date.parse(compacted.at), timeZone)
+            : summary
+              ? "时间没记下"
+              : "还没压缩过",
+        },
+      ],
+    },
+  ];
+}
+
+function resultLabel(input: RunScreenInput): { label: string; body: string } {
+  const status = input.fact?.status ?? "";
+  if (input.view.active) return { label: "结果 · 还在跑", body: input.answer ?? "—" };
+  if (status === "failed")
+    return { label: "结果 · 失败了", body: causeOf(input.fact?.failureCode ?? null).name };
+  return {
+    label: `结果 · ${RESULTS[status] ?? status}`,
+    body: input.answer ?? "—",
+  };
+}
+
+function split(input: RunScreenInput) {
+  const top = input.view.spans.filter((span) => span.depth === 0);
+  const of = (kind: Span["kind"]) =>
+    top
+      .filter((span) => span.kind === kind)
+      .reduce((sum, span) => sum + spanMs(span, input.view), 0);
+  return [
+    { swatch: "model" as const, name: "模型", ms: of("model") },
+    { swatch: "tool" as const, name: "工具", ms: of("tool") },
+    { swatch: "prep" as const, name: "准备", ms: of("prep") },
+  ];
+}
+
+export function runScreen(context: ScreenContext): DeveloperBlock[] {
+  const input = context.run;
+  if (!input) return notFound();
+  const runView = input.view;
+  const active = Math.max(0, activeAt(runView, runView.end));
+  const waited = runView.waits.reduce((sum, wait) => sum + wait[1] - wait[0], 0);
+  const parts = split(input);
+  const denominator = Math.max(
+    active,
+    parts.reduce((sum, part) => sum + part.ms, 0),
+    1,
+  );
+  const cost = runView.detail.calls.reduce((sum, call) => sum + call.costMicros, 0);
+  const models = runView.spans.filter((span) => span.kind === "model");
+  const result = resultLabel(input);
+  const firstText = input.fact?.firstTextAt ? Date.parse(input.fact.firstTextAt) : null;
+  const startedAt = input.fact?.createdAt;
+  const release = startedAt
+    ? context.facts.releases.filter((entry) => entry.startedAt <= startedAt).at(-1)
+    : undefined;
+  const commit = release ? commitOfRelease(context.history, release.release) : null;
+  const lastChat = [...models]
+    .reverse()
+    .find((span) => span.chatNumber !== null && span.call?.parts?.length);
+  const usage = runView.detail.calls.filter((call) => call.inputTokens !== null);
+  const inputAll = usage.reduce((sum, call) => sum + (call.inputTokens ?? 0), 0);
+  const hitAll = usage.reduce((sum, call) => sum + (call.cacheReadTokens ?? 0), 0);
+  return [
+    { kind: "text", label: "问题", body: input.question ?? "—", style: "answer" },
+    { kind: "text", label: result.label, body: result.body, style: "answer" },
+    {
+      kind: "stack",
+      head: { left: `用时 ${duration(active)}`, right: `花费 ${usd(cost)}` },
+      bars: [
+        {
+          label: null,
+          total: null,
+          spoken: `用时 ${duration(active)}：${parts.map((part) => `${part.name} ${duration(part.ms)}`).join("，")}`,
+          scale: 1,
+          segments: parts.map((part) => ({ swatch: part.swatch, share: part.ms / denominator })),
+        },
+      ],
+      legend: parts.map((part) => ({
+        swatch: part.swatch,
+        label: `${part.name} ${duration(part.ms)}`,
+      })),
+      caption: waited > 0 ? `另外等你批准 ${duration(waited)}，不算进用时` : null,
+    },
+    {
+      kind: "pairs",
+      pairs: [
+        {
+          key: "开始",
+          value: stamp(runView.created, context.timeZone, true),
+          valueTone: "ink",
+        },
+        {
+          key: "模型调用",
+          value: [
+            `${models.length} 次`,
+            ...(firstText === null
+              ? []
+              : [`第 ${duration(activeAt(runView, firstText))} 开始出回答`]),
+          ].join(" · "),
+          valueTone: "ink",
+        },
+        {
+          key: "版本",
+          value: input.fact ? runVersion(context, input.fact) : "版本没记下",
+          valueTone: "ink",
+        },
+      ],
+    },
+    ...(commit?.pr
+      ? [
+          {
+            kind: "text" as const,
+            label: null,
+            body: `#${commit.pr} ${commit.title}`,
+            style: "body" as const,
+          },
+        ]
+      : []),
+    { kind: "section", title: "瀑布图 · 点任一行看详情" },
+    waterfall(runView),
+    ...(inputAll > 0
+      ? [
+          { kind: "section" as const, title: "这一轮的钱花在哪" },
+          {
+            kind: "pairs" as const,
+            pairs: [
+              {
+                key: "输入一共",
+                value: `${inputAll.toLocaleString("en-US")} token`,
+                valueTone: "ink" as const,
+              },
+              {
+                key: "其中缓存命中",
+                value: `${Math.round((100 * hitAll) / inputAll)}%`,
+                valueTone: "ink" as const,
+              },
+              {
+                key: "白算（全价重算）",
+                value: `${(inputAll - hitAll).toLocaleString("en-US")} token`,
+                valueTone: "ink" as const,
+              },
+            ],
+          },
+        ]
+      : []),
+    ...(lastChat
+      ? [
+          { kind: "section" as const, title: `上下文占用 · ${lastChat.name}` },
+          ...contextBlock(input, lastChat, context.timeZone),
+        ]
+      : []),
+  ];
+}
+
+function spanOf(context: ScreenContext): Span | null {
+  const index = Number(targetParts(context.target)[1]);
+  return Number.isSafeInteger(index) ? (context.run?.view.spans[index] ?? null) : null;
+}
+
+export function stepTitle(context: ScreenContext): string | null {
+  return spanOf(context)?.name ?? null;
+}
+
+function textOf(input: RunScreenInput, parts: readonly ModelRequestPart[]): string | null {
+  const texts = parts.map((part) => input.texts.get(part.digest));
+  return texts.every((text) => text !== undefined) && texts.length ? texts.join(TEXT_JOINER) : null;
+}
+
+const GONE = "原文只留 30 天，这一段已经删了，或这一轮还没记下。";
+
+function mono(title: string, body: string | null): DeveloperBlock[] {
+  return [
+    { kind: "section", title },
+    { kind: "text", label: null, body: body ?? GONE, style: "mono" },
+  ];
+}
+
+export function stepScreen(context: ScreenContext): DeveloperBlock[] {
+  const input = context.run;
+  const span = spanOf(context);
+  if (!input || !span) return notFound();
+  const runView = input.view;
+  const pairs: { key: string; value: string; valueTone: "ink" | "red" | "sub" }[] = [
+    {
+      key: "类型",
+      value:
+        span.kind === "model"
+          ? "模型调用"
+          : span.kind === "tool"
+            ? "工具调用"
+            : span.kind === "wait"
+              ? "等你批准"
+              : "准备",
+      valueTone: "ink",
+    },
+    { key: "开始于", value: `第 ${duration(activeAt(runView, span.start))}`, valueTone: "ink" },
+    {
+      key: "用时",
+      value: duration(span.kind === "wait" ? span.end - span.start : spanMs(span, runView)),
+      valueTone: "ink",
+    },
+  ];
+  const call = span.call;
+  if (call) {
+    pairs.push(
+      ...(span.firstChunk === null
+        ? []
+        : [
+            {
+              key: "出第一个字",
+              value: duration(span.firstChunk - span.start),
+              valueTone: "ink" as const,
+            },
+          ]),
+      { key: "模型", value: call.model, valueTone: "ink" },
+      ...(call.inputTokens === null
+        ? []
+        : [
+            {
+              key: "输入 token",
+              value: call.inputTokens.toLocaleString("en-US"),
+              valueTone: "ink" as const,
+            },
+            ...(call.cacheReadTokens === null
+              ? []
+              : [
+                  {
+                    key: "其中缓存命中",
+                    value: `${call.cacheReadTokens.toLocaleString("en-US")}（${call.inputTokens ? Math.round((100 * call.cacheReadTokens) / call.inputTokens) : 0}%）`,
+                    valueTone: "ink" as const,
+                  },
+                ]),
+            {
+              key: "输出 token",
+              value: (call.outputTokens ?? 0).toLocaleString("en-US"),
+              valueTone: "ink" as const,
+            },
+          ]),
+      { key: "花费", value: usd(call.costMicros), valueTone: "ink" },
+    );
+    if (span.failed) pairs.push({ key: "结果", value: "出错", valueTone: "red" });
+  }
+  if (span.tool)
+    pairs.push({
+      key: "结果",
+      value: span.failed ? (span.sub ?? "出错") : "成功",
+      valueTone: span.failed ? "red" : "ink",
+    });
+  if (span.kind !== "wait" && spanWait(span) > 0)
+    pairs.push({ key: "另外等你批准", value: duration(spanWait(span)), valueTone: "ink" });
+  const blocks: DeveloperBlock[] = [{ kind: "pairs", pairs }];
+  if (span.kind === "model") {
+    blocks.push(
+      ...(call?.parts?.length
+        ? [
+            { kind: "section" as const, title: "上下文占用 · 按发送顺序" },
+            ...contextBlock(input, span, context.timeZone),
+          ]
+        : []),
+      ...mono(
+        "模型回的",
+        span.output?.kind === "answer"
+          ? input.answer
+          : span.output
+            ? textOf(input, span.output.parts)
+            : span.failed
+              ? "这一次调用出错，没有回。"
+              : null,
+      ),
+    );
+  } else if (span.kind === "tool") {
+    blocks.push(
+      ...mono("输入", span.input ? textOf(input, [span.input]) : null),
+      ...mono(span.failed ? "错误" : "输出", span.result ? textOf(input, [span.result]) : null),
+    );
+  } else if (span.children.length) {
+    blocks.push(
+      { kind: "section", title: "里面的步骤" },
+      {
+        kind: "card",
+        rows: span.children.flatMap((index): DeveloperRow[] => {
+          const inner = runView.spans[index];
+          if (!inner) return [];
+          const target = runTarget(runView.detail.id, inner.index);
+          return [
+            row({
+              title: inner.name,
+              detail: inner.sub,
+              value: duration(spanMs(inner, runView)),
+              valueTone: "ink",
+              open: target === null ? null : { screen: "step", target },
+            }),
+          ];
+        }),
+      },
+    );
+  }
+  return blocks;
+}
+
+function itemOf(context: ScreenContext): ContextItem | null {
+  const span = spanOf(context);
+  const key = targetParts(context.target)[2];
+  const parts = span?.call?.parts;
+  if (!parts || !key) return null;
+  const sections = [...new Set(parts.map((part) => part.section))];
+  for (const section of sections) {
+    const found = itemsOf(
+      section,
+      parts.filter((part) => part.section === section),
+    ).find((item) => item.key === key);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function textTitle(context: ScreenContext): string | null {
+  return itemOf(context)?.name ?? null;
+}
+
+export function textScreen(context: ScreenContext): DeveloperBlock[] {
+  const input = context.run;
+  const item = itemOf(context);
+  if (!input || !item) return notFound();
+  return [{ kind: "text", label: null, body: textOf(input, item.parts) ?? GONE, style: "mono" }];
+}
+
+export function digestsFor(
+  screen: string,
+  target: string | null,
+  runView: RunView,
+): readonly string[] {
+  const parts = targetParts(target);
+  const span = runView.spans[Number(parts[1])];
+  if (!span) return [];
+  if (screen === "step") {
+    if (span.output?.kind === "parts") return span.output.parts.map((part) => part.digest);
+    return [span.input, span.result].flatMap((part) => (part ? [part.digest] : []));
+  }
+  if (screen === "text") {
+    const key = parts[2];
+    const own = span.call?.parts ?? [];
+    if (key?.startsWith("h.")) {
+      const kind = key.slice(2);
+      return own
+        .filter((part) => part.section === "history" && part.kind === kind)
+        .map((part) => part.digest);
+    }
+    if (key?.startsWith("p.")) return [key.slice(2)];
+  }
+  return [];
+}

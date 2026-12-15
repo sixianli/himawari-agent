@@ -50,6 +50,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperHang = "next-14-her-developer-hang"
     case herDeveloperMemory = "next-14-her-developer-memory"
     case herDeveloperMemoryClean = "next-14-her-developer-memory-clean"
+    case herDeveloperRun = "next-14-her-developer-run"
+    case herDeveloperStep = "next-14-her-developer-step"
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
@@ -182,6 +184,10 @@ public struct ManageDemoView: View {
             her([.developer, .developerScreen(DeveloperRoute(screen: "memory"))])
         case .herDeveloperMemoryClean:
             her([.developer, .developerScreen(DeveloperRoute(screen: "memory"))], skippedMessages: false)
+        case .herDeveloperRun:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "runs", target: "all")), .developerScreen(DeveloperRoute(screen: "run", target: "run:weather"))])
+        case .herDeveloperStep:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "run", target: "run:weather")), .developerScreen(DeveloperRoute(screen: "step", target: "run:weather|3"))])
         case .herAppearance:
             her([.personalization, .appearance], personal: true)
         case .herBubbleColor:
@@ -447,6 +453,9 @@ enum ManageDemo {
         case "appbuild": developerAppBuild
         case "hangs": developerHangs
         case "hang": developerHang
+        case "run": developerRun
+        case "step": target?.hasSuffix("|4") == true ? developerToolStep : developerModelStep
+        case "text": developerText(target ?? "")
         default: developerHome
         }
     }
@@ -523,8 +532,24 @@ enum ManageDemo {
         let shown = rows.filter { target == "all" || $0.4.contains(target) }
         let cards = shown.isEmpty
             ? [demoRow("这段时间没有", detail: nil, value: nil, red: false, open: nil)]
-            : shown.map { demoRow($0.0, detail: $0.1, value: $0.2, red: $0.3, open: nil) }
+            : shown.map { demoRow($0.0, detail: $0.1, value: $0.2, red: $0.3, open: #"{"screen":"run","target":"run:weather"}"#) }
         return #"{"payload":{"screen":"runs","target":"\#(target)","title":"所有轮次","range":{"from":1764658800000,"to":1765263600000},"blocks":[{"kind":"picker","options":[\#(options.joined(separator: ","))]},{"kind":"card","rows":[\#(cards.joined(separator: ","))]}]}}"#
+    }
+
+    static let developerRun = #"""
+    {"payload":{"screen":"run","target":"run:weather","title":"这一轮","range":null,"blocks":[{"kind":"text","label":"问题","body":"明天适合去镰仓吗？\n顺便记到日历","style":"answer"},{"kind":"text","label":"结果 · 完成","body":"明天晴，适合去。已经记到日历。","style":"answer"},{"kind":"stack","head":{"left":"用时 9.0 秒","right":"花费 $0.0013"},"bars":[{"label":null,"total":null,"spoken":"用时 9.0 秒：模型 5.0 秒，工具 1.5 秒，准备 1.0 秒","scale":1,"segments":[{"swatch":"model","share":0.5555555555555556},{"swatch":"tool","share":0.16666666666666666},{"swatch":"prep","share":0.1111111111111111}]}],"legend":[{"swatch":"model","label":"模型 5.0 秒"},{"swatch":"tool","label":"工具 1.5 秒"},{"swatch":"prep","label":"准备 1.0 秒"}],"caption":"另外等你批准 1.0 秒，不算进用时"},{"kind":"pairs","pairs":[{"key":"开始","value":"12-14 10:00:00","valueTone":"ink"},{"key":"模型调用","value":"2 次 · 第 6.0 秒 开始出回答","valueTone":"ink"},{"key":"版本","value":"版本没记下","valueTone":"ink"}]},{"kind":"section","title":"瀑布图 · 点任一行看详情"},{"kind":"waterfall","ticks":[{"at":0,"label":"0s"},{"at":0.5341880341880342,"label":"5s"}],"rows":[{"name":"准备","sub":null,"depth":0,"bars":[{"left":0,"width":0.10683760683760683,"swatch":"prep","hatched":false}],"marks":[],"label":"1.0 秒","open":{"screen":"step","target":"run:weather|0"}},{"name":"找记忆和以前的对话","sub":null,"depth":1,"bars":[{"left":0.010683760683760684,"width":0.042735042735042736,"swatch":"prep","hatched":false}],"marks":[],"label":"400 毫秒","open":{"screen":"step","target":"run:weather|1"}},{"name":"挑记忆、拼上下文","sub":null,"depth":1,"bars":[{"left":0.053418803418803416,"width":0.032051282051282055,"swatch":"prep","hatched":false}],"marks":[],"label":"300 毫秒","open":{"screen":"step","target":"run:weather|2"}},{"name":"模型 第 1 次","sub":"调用 web_search","depth":0,"bars":[{"left":0.10683760683760683,"width":0.2136752136752137,"swatch":"model","hatched":false}],"marks":[0.19230769230769232],"label":"2.0 秒 · 1 万 token · 命中 90%","open":{"screen":"step","target":"run:weather|3"}},{"name":"web_search","sub":null,"depth":0,"bars":[{"left":0.32051282051282054,"width":0.19871794871794873,"swatch":"tool","hatched":false},{"left":0.37393162393162394,"width":0.038461538461538464,"swatch":"wait","hatched":true}],"marks":[],"label":"1.5 秒 · 等你 1.0 秒","open":{"screen":"step","target":"run:weather|4"}},{"name":"模型 第 2 次","sub":"写回答","depth":0,"bars":[{"left":0.5726495726495726,"width":0.3205128205128206,"swatch":"model","hatched":false}],"marks":[0.6794871794871795],"label":"3.0 秒 · 1 万 token · 命中 99%","open":{"screen":"step","target":"run:weather|5"}}],"legend":[]},{"kind":"section","title":"这一轮的钱花在哪"},{"kind":"pairs","pairs":[{"key":"输入一共","value":"20,000 token","valueTone":"ink"},{"key":"其中缓存命中","value":"95%","valueTone":"ink"},{"key":"白算（全价重算）","value":"1,100 token","valueTone":"ink"}]},{"kind":"section","title":"上下文占用 · 模型 第 2 次"},{"kind":"context","used":"9%","total":"已用 · 1 万 / 11.5 万","parts":[{"swatch":"tools","name":"工具定义","count":"1 个","tokens":"5,742","share":"5.0%","width":0.05006626674107143,"mark":"hit","items":[{"name":"web_search","tokens":"5,742","share":"5.0%","mark":null,"open":{"screen":"text","target":"run:weather|5|p.b71d677d71daccad6738482c1590ed28"}}]},{"swatch":"system","name":"系统提示","count":"1 节","tokens":"3,691","share":"3.2%","width":0.03218296595982143,"mark":"hit","items":[{"name":"你是谁","tokens":"3,691","share":"3.2%","mark":null,"open":{"screen":"text","target":"run:weather|5|p.a166fd86d5777335f9ee9dd6eef84aad"}}]},{"swatch":"history","name":"以前的对话","count":null,"tokens":"82","share":"<0.1%","width":0.0007149832589285714,"mark":"hit","items":[{"name":"你说的话","tokens":"48","share":"<0.1%","mark":null,"open":{"screen":"text","target":"run:weather|5|h.owner"}},{"name":"Himawari 回的话","tokens":"34","share":"<0.1%","mark":null,"open":{"screen":"text","target":"run:weather|5|h.assistant"}}]},{"swatch":"materials","name":"这一轮附上的资料","count":null,"tokens":"137","share":"0.1%","width":0.0011945452008928572,"mark":"hit","items":[{"name":"时间","tokens":"137","share":"0.1%","mark":null,"open":{"screen":"text","target":"run:weather|5|p.ec0cca4d419bfe110b7f77b61a400ace"}}]},{"swatch":"message","name":"这一轮说的话","count":null,"tokens":"109","share":"<0.1%","width":0.0009504045758928571,"mark":"hit","items":[{"name":"你这一轮说的话","tokens":"109","share":"<0.1%","mark":null,"open":{"screen":"text","target":"run:weather|5|p.2cb720c974e1989b44e9a9659029131d"}}]},{"swatch":"steps","name":"这一轮里前几步","count":null,"tokens":"239","share":"0.2%","width":0.0020839146205357145,"mark":"partial","items":[{"name":"调用 web_search","tokens":"137","share":"0.1%","mark":"hit","open":{"screen":"text","target":"run:weather|5|p.1d83e27e2be07eaabceaa7d2cba79ed5"}},{"name":"web_search 的结果","tokens":"103","share":"<0.1%","mark":"partial","open":{"screen":"text","target":"run:weather|5|p.a780c92b5ee3e16681b7ae168c2234d4"}}]}],"free":{"tokens":"10.5 万","share":"91%"},"lines":[{"key":"超过这个数，先清掉较早的工具结果","value":"7.6 万"},{"key":"到这个数，自动压缩成摘要","value":"11.5 万"},{"key":"这个对话上次压缩","value":"还没压缩过"}]}]}}
+    """#
+
+    static let developerModelStep = #"""
+    {"payload":{"screen":"step","target":"run:weather|3","title":"模型 第 1 次","range":null,"blocks":[{"kind":"pairs","pairs":[{"key":"类型","value":"模型调用","valueTone":"ink"},{"key":"开始于","value":"第 1.0 秒","valueTone":"ink"},{"key":"用时","value":"2.0 秒","valueTone":"ink"},{"key":"出第一个字","value":"800 毫秒","valueTone":"ink"},{"key":"模型","value":"deepseek","valueTone":"ink"},{"key":"输入 token","value":"10,000","valueTone":"ink"},{"key":"其中缓存命中","value":"9,000（90%）","valueTone":"ink"},{"key":"输出 token","value":"80","valueTone":"ink"},{"key":"花费","value":"$0.0006","valueTone":"ink"}]},{"kind":"section","title":"上下文占用 · 按发送顺序"},{"kind":"context","used":"9%","total":"已用 · 1 万 / 11.5 万","parts":[{"swatch":"tools","name":"工具定义","count":"1 个","tokens":"5,882","share":"5.1%","width":0.05128696986607143,"mark":"hit","items":[{"name":"web_search","tokens":"5,882","share":"5.1%","mark":null,"open":{"screen":"text","target":"run:weather|3|p.b71d677d71daccad6738482c1590ed28"}}]},{"swatch":"system","name":"系统提示","count":"1 节","tokens":"3,782","share":"3.3%","width":0.03297642299107143,"mark":"partial","items":[{"name":"你是谁","tokens":"3,782","share":"3.3%","mark":"partial","open":{"screen":"text","target":"run:weather|3|p.a166fd86d5777335f9ee9dd6eef84aad"}}]},{"swatch":"history","name":"以前的对话","count":null,"tokens":"84","share":"<0.1%","width":0.000732421875,"mark":"full","items":[{"name":"你说的话","tokens":"49","share":"<0.1%","mark":null,"open":{"screen":"text","target":"run:weather|3|h.owner"}},{"name":"Himawari 回的话","tokens":"35","share":"<0.1%","mark":null,"open":{"screen":"text","target":"run:weather|3|h.assistant"}}]},{"swatch":"materials","name":"这一轮附上的资料","count":null,"tokens":"140","share":"0.1%","width":0.001220703125,"mark":"full","items":[{"name":"时间","tokens":"140","share":"0.1%","mark":null,"open":{"screen":"text","target":"run:weather|3|p.ec0cca4d419bfe110b7f77b61a400ace"}}]},{"swatch":"message","name":"这一轮说的话","count":null,"tokens":"112","share":"<0.1%","width":0.0009765625,"mark":"full","items":[{"name":"你这一轮说的话","tokens":"112","share":"<0.1%","mark":null,"open":{"screen":"text","target":"run:weather|3|p.2cb720c974e1989b44e9a9659029131d"}}]}],"free":{"tokens":"10.5 万","share":"91%"},"lines":[{"key":"超过这个数，先清掉较早的工具结果","value":"7.6 万"},{"key":"到这个数，自动压缩成摘要","value":"11.5 万"},{"key":"这个对话上次压缩","value":"还没压缩过"}]},{"kind":"section","title":"模型回的"},{"kind":"text","label":null,"body":"{\"query\":\"鎌倉 天気 明日\"}","style":"mono"}]}}
+    """#
+
+    static let developerToolStep = #"""
+    {"payload":{"screen":"step","target":"run:weather|4","title":"web_search","range":null,"blocks":[{"kind":"pairs","pairs":[{"key":"类型","value":"工具调用","valueTone":"ink"},{"key":"开始于","value":"第 3.0 秒","valueTone":"ink"},{"key":"用时","value":"1.5 秒","valueTone":"ink"},{"key":"结果","value":"成功","valueTone":"ink"},{"key":"另外等你批准","value":"1.0 秒","valueTone":"ink"}]},{"kind":"section","title":"输入"},{"kind":"text","label":null,"body":"{\"query\":\"鎌倉 天気 明日\"}","style":"mono"},{"kind":"section","title":"输出"},{"kind":"text","label":null,"body":"鎌倉 明日 晴れ 最高 14℃","style":"mono"}]}}
+    """#
+
+    static func developerText(_ target: String) -> String {
+        #"{"payload":{"screen":"text","target":"\#(target)","title":"原文","range":null,"blocks":[{"kind":"text","label":null,"body":"明天晴，适合去。已经记到日历。","style":"mono"}]}}"#
     }
 
     private static let serverStatusReference = Date()

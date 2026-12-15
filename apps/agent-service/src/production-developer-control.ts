@@ -5,7 +5,11 @@ import {
   type PayloadProtectorPort,
   type PayloadStorePort,
 } from "@himawari-agent/application";
-import type { DeveloperMetricsPort } from "@himawari-agent/application/developer-metrics";
+import type {
+  DeveloperFacts,
+  DeveloperMetricsPort,
+  DeveloperRunDetail,
+} from "@himawari-agent/application/developer-metrics";
 import {
   ContractValidationError,
   type DeveloperBlock,
@@ -15,6 +19,10 @@ import {
   type GatewayV2Query,
   type GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
+import {
+  compactionTriggerTokens,
+  toolResultClearingTriggerTokens,
+} from "@himawari-agent/runtime-pi";
 import { appBuildScreen, appScreen, hangScreen, hangsScreen } from "./developer-screens/app.js";
 import {
   type FrameResolver,
@@ -26,7 +34,20 @@ import { causeScreen, failedScreen } from "./developer-screens/failed.js";
 import { DAY_MS } from "./developer-screens/format.js";
 import { homeScreen } from "./developer-screens/home.js";
 import { memoryScreen } from "./developer-screens/memory.js";
+import { NOT_BUILT_YET } from "./developer-screens/not-built.js";
 import { type ReleaseHistory, readReleaseHistory } from "./developer-screens/release-history.js";
+import {
+  type ContextLimits,
+  digestsFor,
+  type RunScreenInput,
+  runScreen,
+  stepScreen,
+  stepTitle,
+  targetParts,
+  textScreen,
+  textTitle,
+} from "./developer-screens/run.js";
+import { runView } from "./developer-screens/run-spans.js";
 import { runsScreen } from "./developer-screens/runs.js";
 import { ttftScreen } from "./developer-screens/ttft.js";
 
@@ -49,6 +70,8 @@ const SCREENS: Partial<
       build: (context: ScreenContext) => DeveloperBlock[];
       questions?: boolean;
       stacks?: boolean;
+      run?: boolean;
+      named?: (context: ScreenContext) => string | null;
     }
   >
 > = {
@@ -62,19 +85,24 @@ const SCREENS: Partial<
   hangs: { title: "卡死", build: hangsScreen, stacks: true },
   hang: { title: "这一次卡死", build: hangScreen, stacks: true },
   memory: { title: "记忆整理", build: memoryScreen },
+  run: { title: "这一轮", build: runScreen, run: true },
+  step: { title: "这一步", build: stepScreen, run: true, named: stepTitle },
+  text: { title: "原文", build: textScreen, run: true, named: textTitle },
 };
 
 export interface ProductionDeveloperControlOptions {
   readonly ownerId: string;
   readonly agentId: string;
   readonly timeZone: string;
-  readonly metrics: Pick<DeveloperMetricsPort, "readFacts">;
+  readonly metrics: Pick<DeveloperMetricsPort, "readFacts" | "readRun">;
   readonly releaseHistory: () => Promise<ReleaseHistory>;
   readonly clock: ClockPort;
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly dailySpendBudgetMicros?: number;
   readonly question?: (ref: string) => Promise<string | null>;
   readonly symbols?: (uuids: readonly string[]) => Promise<FrameResolver>;
+  readonly requestText?: (digest: string) => Promise<string | null>;
+  readonly contextLimits: (provider: string, model: string) => ContextLimits;
 }
 
 export function firstLine(text: string): string | null {
@@ -89,8 +117,12 @@ export function firstLine(text: string): string | null {
     : line;
 }
 
+export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set(
+  Object.keys(SCREENS) as DeveloperScreenName[],
+);
+
 function reachable(row: DeveloperRow): DeveloperRow {
-  return row.open && !SCREENS[row.open.screen] ? { ...row, open: null } : row;
+  return row.open && NOT_BUILT_YET.has(row.open.screen) ? { ...row, open: null } : row;
 }
 
 function onlyReachable(block: DeveloperBlock): DeveloperBlock {
@@ -116,6 +148,8 @@ export class ProductionDeveloperControl {
     const { screen, target } = query.payload;
     const page = SCREENS[screen];
     if (!page) throw new ContractValidationError("payload.screen", "screen is not built yet");
+    if (page.run && !target)
+      throw new ContractValidationError("payload.target", "this screen shows one run");
     const now = Date.parse(this.#options.clock.now());
     const to = Math.min(query.payload.to ?? now, now);
     const from = query.payload.from ?? to - DEVELOPER_DEFAULT_RANGE_MS;
@@ -125,13 +159,23 @@ export class ProductionDeveloperControl {
         "range must be forward and at most 400 days",
       );
     const spendSince = Math.min(from, monthStart(now, this.#options.timeZone));
+    const run = page.run ? await this.#runDetail(target) : null;
+    const window = run
+      ? {
+          since: run.createdAt,
+          until: new Date(Date.parse(run.createdAt) + 1).toISOString(),
+          spendSince: run.createdAt,
+        }
+      : {
+          since: new Date(from).toISOString(),
+          until: new Date(Math.max(to, now) + 1).toISOString(),
+          spendSince: new Date(spendSince).toISOString(),
+        };
     const [facts, history] = await Promise.all([
       this.#options.metrics.readFacts({
         ownerId: this.#options.ownerId,
         agentId: this.#options.agentId,
-        since: new Date(from).toISOString(),
-        until: new Date(Math.max(to, now) + 1).toISOString(),
-        spendSince: new Date(spendSince).toISOString(),
+        ...window,
       }),
       this.#options.releaseHistory(),
     ]);
@@ -147,17 +191,19 @@ export class ProductionDeveloperControl {
       target,
       questions: new Map(),
       resolveFrame: NO_SYMBOLS,
+      run: null,
     };
-    const [questions, resolveFrame] = await Promise.all([
+    const [questions, resolveFrame, runInput] = await Promise.all([
       page.questions ? this.#questions(base) : base.questions,
       page.stacks ? this.#symbols(base) : NO_SYMBOLS,
+      run ? this.#runInput(screen, target, run, facts, now) : null,
     ]);
-    const context = { ...base, questions, resolveFrame };
+    const context = { ...base, questions, resolveFrame, run: runInput };
     const payload: DeveloperScreen = {
       screen,
       target,
-      title: page.title,
-      range: { from, to },
+      title: page.named?.(context) ?? page.title,
+      range: page.run ? null : { from, to },
       blocks: page.build(context).map(onlyReachable),
     };
     return {
@@ -166,6 +212,52 @@ export class ProductionDeveloperControl {
       type: "developer.screen.snapshot",
       actor: { actorType: "system", actorId: "agent-service" },
       payload,
+    };
+  }
+
+  async #runDetail(target: string | null): Promise<DeveloperRunDetail | null> {
+    const runId = targetParts(target)[0];
+    if (!runId) return null;
+    return this.#options.metrics.readRun({
+      ownerId: this.#options.ownerId,
+      agentId: this.#options.agentId,
+      runId,
+    });
+  }
+
+  async #runInput(
+    screen: DeveloperScreenName,
+    target: string | null,
+    detail: DeveloperRunDetail,
+    facts: DeveloperFacts,
+    now: number,
+  ): Promise<RunScreenInput> {
+    const fact = facts.runs.find((run) => run.id === detail.id) ?? null;
+    const view = runView(detail, fact?.status ?? "completed", now);
+    const read = this.#options.question;
+    const textOf = async (ref: string | null | undefined) =>
+      ref && read ? read(ref).catch(() => null) : null;
+    const readText = this.#options.requestText;
+    const digests = [...new Set(digestsFor(screen, target, view))];
+    const [question, answer, texts] = await Promise.all([
+      screen === "run" ? textOf(fact?.questionRef) : null,
+      screen === "run" || screen === "step" ? textOf(detail.answerRef) : null,
+      Promise.all(
+        digests.map(
+          async (digest) =>
+            [digest, readText ? await readText(digest).catch(() => null) : null] as const,
+        ),
+      ),
+    ]);
+    return {
+      view,
+      fact,
+      question,
+      answer,
+      texts: new Map(
+        texts.filter((entry): entry is readonly [string, string] => entry[1] !== null),
+      ),
+      limits: this.#options.contextLimits,
     };
   }
 
@@ -195,6 +287,29 @@ export class ProductionDeveloperControl {
 }
 
 export { appSymbolsReader } from "./developer-screens/app-symbols.js";
+
+export function contextLimitsOf(
+  models: readonly {
+    readonly provider: string;
+    readonly model: string;
+    readonly contextWindow?: number;
+  }[],
+): (provider: string, model: string) => ContextLimits {
+  return (provider, model) => {
+    const window =
+      models.find((entry) => entry.provider === provider && entry.model === model)?.contextWindow ??
+      Number.MAX_SAFE_INTEGER;
+    const compaction =
+      compactionTriggerTokens(window) ?? compactionTriggerTokens(Number.MAX_SAFE_INTEGER) ?? 0;
+    return {
+      compaction,
+      clearing:
+        toolResultClearingTriggerTokens(window) ??
+        toolResultClearingTriggerTokens(Number.MAX_SAFE_INTEGER) ??
+        0,
+    };
+  };
+}
 
 export function releaseHistoryReader(directory: string, timeZone: string) {
   return () => readReleaseHistory(directory, timeZone);

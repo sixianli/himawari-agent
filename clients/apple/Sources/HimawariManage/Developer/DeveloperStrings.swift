@@ -12,6 +12,16 @@ extension M {
         case .custom: text("自定义", ja: "指定", en: "Custom")
         }
     }
+    static var developerExpanded: String { text("已展开", ja: "展開中", en: "Expanded") }
+    static var developerCollapsed: String { text("已收起", ja: "折りたたみ中", en: "Collapsed") }
+    static var developerContextFree: String { text("离自动压缩还剩", ja: "自動圧縮まで残り", en: "Left before auto-compaction") }
+    static func developerContextMark(_ mark: String) -> String {
+        switch mark {
+        case "hit": text("命中", ja: "ヒット", en: "Cached")
+        case "partial": text("部分命中", ja: "一部ヒット", en: "Partly cached")
+        default: text("全价", ja: "全額", en: "Full price")
+        }
+    }
     static var developerRangeTitle: String { text("时间范围", ja: "期間", en: "Time range") }
     static var developerRangeStart: String { text("开始", ja: "開始", en: "Start") }
     static var developerRangeEnd: String { text("结束", ja: "終了", en: "End") }

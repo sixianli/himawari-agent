@@ -266,12 +266,15 @@
         "next-14-her-developer-memory",
         "next-14-her-developer-memory-clean",
         "next-14-her-developer-app",
-        "next-14-her-developer-hang"
+        "next-14-her-developer-hang",
+        "next-14-her-developer-run",
+        "next-14-her-developer-step"
       ],
-      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），记忆整理页列出最近几次整理和跳过的消息（有跳过时每条可点、带箭头；没有时写“没有跳过的消息”），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；首字时间页有大数、每轮一个点的散点图，点图选一段列出那段的轮次，“慢在哪”拿全部轮次和最慢 10% 比三段；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行；App 页有最新一版的滚动掉帧和目标、苹果每天交的掉帧曲线、按版本和上一版比（变差的那版才标红），卡死一行点进去按卡在哪列出，再点进去是主线程调用栈（系统库灰字、我们自己的代码带文件行号）",
+      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），记忆整理页列出最近几次整理和跳过的消息（有跳过时每条可点、带箭头；没有时写“没有跳过的消息”），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；首字时间页有大数、每轮一个点的散点图，点图选一段列出那段的轮次，“慢在哪”拿全部轮次和最慢 10% 比三段；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行；App 页有最新一版的滚动掉帧和目标、苹果每天交的掉帧曲线、按版本和上一版比（变差的那版才标红），卡死一行点进去按卡在哪列出，再点进去是主线程调用栈（系统库灰字、我们自己的代码带文件行号）；所有轮次每一行都能点进这一轮：问题、结果、用时拆成模型/工具/准备、瀑布图（等你批准画斜线、不算用时）、钱花在哪、上下文占用（每部分点开看每一项，再点看原文）；瀑布图每一行点进这一步，模型调用有 token 和模型回的话，工具调用有输入和输出",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames",
+        "HimawariUITests/SettingsPagesTests/testARunPageShowsItsTimeWaterfallAndContextAndEachRowOpensItsStep",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },

@@ -1,3 +1,5 @@
+import type { ModelRequestPart } from "./model-usage.js";
+
 export interface ServiceReleaseStart {
   readonly ownerId: string;
   readonly agentId: string;
@@ -221,8 +223,63 @@ export interface DeveloperFacts {
   };
 }
 
+export interface DeveloperRunInput {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly runId: string;
+}
+
+export interface DeveloperRunCall {
+  readonly invocationId: string;
+  readonly purpose: string | null;
+  readonly provider: string;
+  readonly model: string;
+  readonly status: string;
+  readonly reasonCode: string | null;
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+  readonly firstChunkAt: string | null;
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly cacheReadTokens: number | null;
+  readonly costMicros: number;
+  readonly parts: readonly ModelRequestPart[] | null;
+}
+
+export interface DeveloperRunTool {
+  readonly toolCallId: string;
+  readonly tool: string;
+  readonly outcome: string;
+  readonly durationMs: number | null;
+  readonly occurredAt: string;
+}
+
+export interface DeveloperRunApproval {
+  readonly status: string;
+  readonly requestedAt: string;
+  readonly decidedAt: string | null;
+}
+
+export interface DeveloperRunEvent {
+  readonly eventType: string;
+  readonly occurredAt: string;
+}
+
+export interface DeveloperRunDetail {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly answerRef: string | null;
+  readonly calls: readonly DeveloperRunCall[];
+  readonly tools: readonly DeveloperRunTool[];
+  readonly approvals: readonly DeveloperRunApproval[];
+  readonly events: readonly DeveloperRunEvent[];
+  readonly summariesFirstSeen: readonly { readonly digest: string; readonly at: string }[];
+}
+
 export interface DeveloperMetricsPort {
   readFacts(input: DeveloperFactsInput): Promise<DeveloperFacts>;
+  readRun(input: DeveloperRunInput): Promise<DeveloperRunDetail | null>;
   recordReleaseStart(input: ServiceReleaseStart): Promise<void>;
   recordOwnerStop(input: OwnerRunStop): Promise<void>;
   recordMachineSample(input: MachineSample): Promise<void>;

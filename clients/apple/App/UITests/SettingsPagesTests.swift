@@ -228,6 +228,30 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("BubbleLayout.swift:88").exists, "our own frame has no file and line")
     }
 
+    func testARunPageShowsItsTimeWaterfallAndContextAndEachRowOpensItsStep() {
+        let app = DemoApp.launch("next-14-her-developer-run")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("明天适合去镰仓吗").waitForExistence(timeout: 10), "the run page does not show its question")
+        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single run shows a time range it does not use")
+        XCTAssertTrue(line("明天晴，适合去").exists, "the run page does not show its answer")
+        XCTAssertTrue(line("用时 9.0 秒").exists, "the run page does not say how long it took")
+        XCTAssertTrue(line("另外等你批准 1.0 秒").exists, "the time waiting for approval is not set apart")
+        let tool = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "web_search")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tool, in: app), "the waterfall has no tool row")
+        let history = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "以前的对话")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(history, in: app), "the context has no part for earlier messages")
+        history.tap()
+        let owner = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "你说的话")).firstMatch
+        XCTAssertTrue(owner.waitForExistence(timeout: 5), "a context part does not open to its items")
+        history.tap()
+        XCTAssertFalse(owner.waitForExistence(timeout: 2), "a context part does not close again")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tool, in: app), "the tool row is gone after closing a context part")
+        tool.tap()
+        XCTAssertTrue(app.staticTexts["输入"].firstMatch.waitForExistence(timeout: 10), "a tool row does not open its input")
+        XCTAssertTrue(app.staticTexts["输出"].firstMatch.exists, "a tool step does not show its output")
+        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
+    }
+
     func testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus() {
         let app = DemoApp.launch("next-3-her")
         let page = app.collectionViews.firstMatch

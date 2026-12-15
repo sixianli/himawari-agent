@@ -154,6 +154,7 @@ import {
 } from "./production-data-export.js";
 import {
   appSymbolsReader,
+  contextLimitsOf,
   PRODUCTION_DEVELOPER_OPERATIONS,
   ProductionDeveloperControl,
   payloadTextReader,
@@ -198,6 +199,7 @@ import {
 } from "./production-memory-search.js";
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
+import { modelRequestTextReader } from "./production-model-request-texts.js";
 import {
   PRODUCTION_OBSERVATION_OPERATIONS,
   type ProductionObservation,
@@ -2030,6 +2032,22 @@ export async function createProductionHttpComposition(
               protector: payloadProtector,
             }),
             symbols: appSymbolsReader(path.join(configuration.stateRoot, "app-symbols")),
+            requestText: modelRequestTextReader({
+              ownerId,
+              agentId,
+              index: repository.modelRequestTexts(),
+              payloads: memoryPayloads,
+              protector: payloadProtector,
+            }),
+            contextLimits: contextLimitsOf(
+              configuration.modelDescriptors.map((descriptor) => ({
+                provider: descriptor.provider,
+                model: descriptor.model,
+                ...("contextWindow" in descriptor
+                  ? { contextWindow: descriptor.contextWindow }
+                  : {}),
+              })),
+            ),
           }),
         }
       : {}),

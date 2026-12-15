@@ -162,15 +162,15 @@ final class DeveloperStoreTests: XCTestCase {
          {"kind":"card","rows":[\#(row),\#(row)]}]}
         """#
         let screen = try JSONDecoder().decode(DeveloperScreen.self, from: Data(json.utf8))
-        guard case .scatter(let scatter) = screen.blocks[1], case .stack(let bars) = screen.blocks[3],
+        guard case .scatter(let scatter) = screen.blocks[1], case .stack(let stack) = screen.blocks[3],
               case .card(let rows) = screen.blocks[4] else {
             return XCTFail("expected a scatter, a stack and a card")
         }
         XCTAssertEqual(scatter.points.first?.lead, "tool")
         XCTAssertEqual(scatter.points.first?.parts.map(\.swatch), ["prep", "tool", "model"])
         XCTAssertEqual(scatter.thresholdMs, 10_000)
-        XCTAssertEqual(bars.first?.total, "15.5s")
-        XCTAssertEqual(bars.first?.spoken, "全部轮次平均 15.5 秒出第一个字：先调工具 6.2 秒")
+        XCTAssertEqual(stack.bars.first?.total, "15.5s")
+        XCTAssertEqual(stack.bars.first?.spoken, "全部轮次平均 15.5 秒出第一个字：先调工具 6.2 秒")
         XCTAssertEqual(rows.first?.compare, "→ 41.5s")
         XCTAssertEqual(rows.first?.swatch, "tool")
         let groups = DeveloperBlocks.groups(screen.blocks)
@@ -200,6 +200,29 @@ final class DeveloperStoreTests: XCTestCase {
         let groups = DeveloperBlocks.groups(screen.blocks)
         XCTAssertEqual(groups.map(\.items.count), [2, 2])
         XCTAssertEqual(groups.map(\.header), [nil, "卡住时主线程在做什么"])
+    }
+
+    func testTheRunScreenKeepsQuestionAnswerAndTimeTogetherAndOpensEveryWaterfallRowAndContextItem() throws {
+        struct Envelope: Decodable { let payload: DeveloperScreen }
+        let screen = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerRun.utf8)).payload
+        XCTAssertNil(screen.range)
+        let groups = DeveloperBlocks.groups(screen.blocks)
+        XCTAssertEqual(groups.map(\.items.count), [6, 7, 3, 1])
+        XCTAssertEqual(groups.map(\.header), [nil, "瀑布图 · 点任一行看详情", "这一轮的钱花在哪", "上下文占用 · 模型 第 2 次"])
+        guard let waterfall = screen.blocks.lazy.compactMap({ block -> DeveloperWaterfall? in
+            if case .waterfall(let waterfall) = block { return waterfall }
+            return nil
+        }).first, let context = screen.blocks.lazy.compactMap({ block -> DeveloperContext? in
+            if case .context(let context) = block { return context }
+            return nil
+        }).first else {
+            return XCTFail("expected a waterfall and a context")
+        }
+        XCTAssertEqual(waterfall.rows.compactMap(\.open).map(\.screen), Array(repeating: "step", count: waterfall.rows.count))
+        XCTAssertEqual(waterfall.rows.first(where: { $0.name == "web_search" })?.bars.map(\.hatched), [false, true])
+        let items = context.parts.flatMap(\.items)
+        XCTAssertFalse(items.isEmpty)
+        XCTAssertEqual(Set(items.compactMap(\.open).map(\.screen)), ["text"])
     }
 
     func testTheMemoryScreenKeepsAWayBackToEachSkippedMessageAndPutsItsNoteUnderTheList() throws {

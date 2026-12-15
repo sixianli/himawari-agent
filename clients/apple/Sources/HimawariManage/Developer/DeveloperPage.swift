@@ -42,13 +42,20 @@ struct DeveloperPage: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            DeveloperRangeBar(store: store, chooseCustom: { choosingRange = true })
+            if showsRange {
+                DeveloperRangeBar(store: store, chooseCustom: { choosingRange = true })
+            }
         }
         .sheet(isPresented: $choosingRange) {
             DeveloperRangeSheet(store: store) { choosingRange = false }
         }
         .refreshable { await store.load(current) }
         .task(id: Reload(revision: store.revision, route: current)) { await store.load(current) }
+    }
+
+    private var showsRange: Bool {
+        if case .loaded(let screen) = store.phase(current) { return screen.range != nil }
+        return false
     }
 
     private var title: String {
@@ -77,9 +84,13 @@ struct DeveloperBlocks: View {
         case pair(DeveloperPair)
         case picker([DeveloperPickerOption])
         case scatter(DeveloperScatter)
-        case stack([DeveloperStackBar])
+        case stack(DeveloperStack)
         case timeline(DeveloperTimeline)
         case frame(DeveloperFrame)
+        case text(DeveloperText)
+        case ticks([DeveloperTick])
+        case waterfall(DeveloperWaterfallRow)
+        case context(DeveloperContext)
     }
 
     struct Group: Identifiable {
@@ -102,6 +113,8 @@ struct DeveloperBlocks: View {
         }
         let afterHeadline = { (item: Item) in if case .headline = item { true } else { false } }
         let afterStack = { (item: Item) in if case .stack = item { true } else { false } }
+        let afterLabel = { (item: Item) in if case .text(let text) = item { text.label != nil && text.style != "mono" } else { false } }
+        let afterHead = { (item: Item) in afterStack(item) || afterLabel(item) }
         for (index, block) in blocks.enumerated() {
             switch block {
             case .section(let title):
@@ -126,8 +139,12 @@ struct DeveloperBlocks: View {
                 } else {
                     start(index, [.scatter(scatter)])
                 }
-            case .stack(let bars):
-                start(index, [.stack(bars)])
+            case .stack(let stack):
+                if let last = joins(afterLabel) {
+                    groups[last].items.append(.stack(stack))
+                } else {
+                    start(index, [.stack(stack)])
+                }
             case .timeline(let timeline):
                 if let last = joins(afterHeadline) {
                     groups[last].items.append(.timeline(timeline))
@@ -137,12 +154,26 @@ struct DeveloperBlocks: View {
             case .frames(let frames):
                 start(index, frames.map(Item.frame))
             case .pairs(let pairs):
-                start(index, pairs.map(Item.pair))
+                if let last = joins(afterHead) {
+                    groups[last].items += pairs.map(Item.pair)
+                } else {
+                    start(index, pairs.map(Item.pair))
+                }
             case .picker(let options):
                 start(index, [.picker(options)])
             case .text(let text):
-                guard text.style == "body", text.label == nil, header == nil, let last = groups.indices.last, groups[last].footer == nil else { continue }
-                groups[last].footer = text.body
+                if text.style == "body", text.label == nil {
+                    guard header == nil, let last = groups.indices.last, groups[last].footer == nil else { continue }
+                    groups[last].footer = text.body
+                } else if text.style != "mono", let last = joins(afterLabel) {
+                    groups[last].items.append(.text(text))
+                } else {
+                    start(index, [.text(text)])
+                }
+            case .waterfall(let waterfall):
+                start(index, [.ticks(waterfall.ticks)] + waterfall.rows.map(Item.waterfall))
+            case .context(let context):
+                start(index, [.context(context)])
             case .unknown:
                 continue
             }
@@ -188,8 +219,21 @@ struct DeveloperBlocks: View {
             }
         case .scatter(let scatter):
             DeveloperScatterView(scatter: scatter, open: open)
-        case .stack(let bars):
-            DeveloperStackView(bars: bars)
+        case .stack(let stack):
+            DeveloperStackView(stack: stack)
+        case .text(let text):
+            DeveloperTextView(text: text)
+        case .ticks(let ticks):
+            DeveloperTicksView(ticks: ticks)
+        case .waterfall(let row):
+            if let route = row.open {
+                Button { open(route) } label: { DeveloperWaterfallRowView(row: row, opens: true) }
+                    .buttonStyle(.pressable)
+            } else {
+                DeveloperWaterfallRowView(row: row, opens: false)
+            }
+        case .context(let context):
+            DeveloperContextRows(context: context, open: open)
         case .timeline(let timeline):
             DeveloperTimelineView(timeline: timeline)
         case .frame(let frame):
@@ -371,6 +415,15 @@ enum DeveloperSwatch {
         case "model": Color.hmText
         case "tool": DesignTokens.Colors.chartTool.color
         case "prep": DesignTokens.Colors.chartPrep.color
+        case "wait": DesignTokens.Colors.chartWait.color
+        case "fail": Color.hmDanger
+        case "tools": DesignTokens.Colors.chartTools.color
+        case "system": DesignTokens.Colors.chartSystem.color
+        case "summary": DesignTokens.Colors.chartSummary.color
+        case "history": DesignTokens.Colors.chartHistory.color
+        case "materials": DesignTokens.Colors.chartMaterials.color
+        case "message": DesignTokens.Colors.chartMessage.color
+        case "steps": DesignTokens.Colors.chartSteps.color
         default: Color.hmSeparator
         }
     }
@@ -397,14 +450,79 @@ struct DeveloperSegments: View {
 }
 
 struct DeveloperStackView: View {
-    let bars: [DeveloperStackBar]
+    let stack: DeveloperStack
 
     var body: some View {
         VStack(alignment: .leading, spacing: SL.rowTextGap) {
-            ForEach(Array(bars.enumerated()), id: \.offset) { _, bar in
+            if let head = stack.head {
+                HStack {
+                    Text(head.left)
+                    Spacer()
+                    if let right = head.right { Text(right) }
+                }
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Color.hmText)
+            }
+            ForEach(Array(stack.bars.enumerated()), id: \.offset) { _, bar in
                 DeveloperStackRow(bar: bar)
             }
+            if !stack.legend.isEmpty {
+                DeveloperLegendView(legend: stack.legend)
+            }
+            if let caption = stack.caption {
+                Text(caption).font(.footnote).foregroundStyle(Color.hmMuted)
+            }
         }
+    }
+}
+
+struct DeveloperLegendView: View {
+    let legend: [DeveloperLegend]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: SL.rowGap) { entries }
+            VStack(alignment: .leading, spacing: SL.rowTextGap) { entries }
+        }
+        .font(.footnote)
+        .foregroundStyle(Color.hmMuted)
+    }
+
+    private var entries: some View {
+        ForEach(Array(legend.enumerated()), id: \.offset) { _, entry in
+            HStack(spacing: SL.rowTextGap) {
+                RoundedRectangle(cornerRadius: DesignTokens.Size.barRadius)
+                    .fill(DeveloperSwatch.color(entry.swatch))
+                    .frame(width: DesignTokens.Size.swatchDot, height: DesignTokens.Size.swatchDot)
+                    .accessibilityHidden(true)
+                Text(entry.label).monospacedDigit()
+            }
+        }
+    }
+}
+
+struct DeveloperTextView: View {
+    let text: DeveloperText
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            if let label = text.label {
+                Text(label).font(.footnote).foregroundStyle(Color.hmMuted)
+            }
+            if text.style == "mono" {
+                Text(text.body)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(Color.hmText)
+                    .textSelection(.enabled)
+            } else {
+                Text(text.body)
+                    .foregroundStyle(Color.hmText)
+                    .textSelection(.enabled)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -822,6 +940,8 @@ struct DeveloperRangeBar: View {
         .padding(.horizontal, DesignTokens.Size.pagePaddingX)
         .padding(.vertical, SL.rowTextGap)
         .background(Color.hmBackground)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("developer.range")
     }
 }
 
@@ -889,5 +1009,221 @@ extension DeveloperTone {
         case .sub: Color.hmMuted
         case .red: Color.hmDanger
         }
+    }
+}
+
+struct DeveloperTicksView: View {
+    let ticks: [DeveloperTick]
+
+    var body: some View {
+        HStack(spacing: SL.rowGap) {
+            Color.clear.frame(width: DesignTokens.Size.waterfallName)
+            GeometryReader { box in
+                ForEach(Array(ticks.enumerated()), id: \.offset) { _, tick in
+                    Text(tick.label)
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.hmMuted)
+                        .fixedSize()
+                        .offset(x: box.size.width * tick.at)
+                }
+            }
+            .frame(height: DesignTokens.Size.swatchDot * 2)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct DeveloperHatch: View {
+    let color: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let stripe = DesignTokens.Size.hatchStripe
+            var path = Path()
+            var x = -size.height
+            while x < size.width {
+                path.move(to: CGPoint(x: x, y: size.height))
+                path.addLine(to: CGPoint(x: x + size.height, y: 0))
+                x += stripe * 2
+            }
+            context.stroke(path, with: .color(color), lineWidth: stripe)
+        }
+    }
+}
+
+struct DeveloperWaterfallRowView: View {
+    let row: DeveloperWaterfallRow
+    let opens: Bool
+
+    var body: some View {
+        HStack(spacing: SL.rowGap) {
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                Text(row.name).font(.subheadline).foregroundStyle(Color.hmText)
+                if let sub = row.sub {
+                    Text(sub).font(.caption).foregroundStyle(Color.hmMuted)
+                }
+            }
+            .padding(.leading, DesignTokens.Size.swatchDot * CGFloat(row.depth))
+            .frame(width: DesignTokens.Size.waterfallName, alignment: .leading)
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                GeometryReader { box in
+                    ZStack(alignment: .leading) {
+                        ForEach(Array(row.bars.enumerated()), id: \.offset) { _, bar in
+                            Group {
+                                if bar.hatched {
+                                    DeveloperHatch(color: DeveloperSwatch.color(bar.swatch))
+                                } else {
+                                    DeveloperSwatch.color(bar.swatch)
+                                }
+                            }
+                            .frame(width: max(box.size.width * bar.width, DesignTokens.Size.waterfallMark), height: DesignTokens.Size.waterfallBar)
+                            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Size.barRadius))
+                            .offset(x: box.size.width * bar.left)
+                        }
+                        ForEach(Array(row.marks.enumerated()), id: \.offset) { _, mark in
+                            Color.hmBackground
+                                .opacity(DesignTokens.Opacity.waterfallMark)
+                                .frame(width: DesignTokens.Size.waterfallMark, height: DesignTokens.Size.waterfallBar)
+                                .offset(x: box.size.width * mark)
+                        }
+                    }
+                }
+                .frame(height: DesignTokens.Size.waterfallBar)
+                if let label = row.label {
+                    Text(label)
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.hmMuted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if opens {
+                Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
+            }
+        }
+        .frame(minHeight: DesignTokens.Size.waterfallTrack)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text([row.name, row.sub, row.label].compactMap { $0 }.joined(separator: "，")))
+        .accessibilityAddTraits(opens ? .isButton : [])
+    }
+}
+
+struct DeveloperContextRows: View {
+    let context: DeveloperContext
+    let open: (DeveloperRoute) -> Void
+    @State private var expanded: Set<Int> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            HStack(alignment: .firstTextBaseline, spacing: SL.rowGap) {
+                Text(context.used).font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(Color.hmText)
+                Text(context.total).font(.footnote).monospacedDigit().foregroundStyle(Color.hmMuted)
+            }
+            GeometryReader { box in
+                HStack(spacing: 0) {
+                    ForEach(Array(context.parts.enumerated()), id: \.offset) { _, part in
+                        DeveloperSwatch.color(part.swatch).frame(width: box.size.width * part.width)
+                    }
+                }
+            }
+            .frame(height: DesignTokens.Size.contextBar)
+            .background(Color.hmSeparator)
+            .clipShape(Capsule())
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
+        ForEach(Array(context.parts.enumerated()), id: \.offset) { index, part in
+            Button {
+                if expanded.contains(index) { expanded.remove(index) } else { expanded.insert(index) }
+            } label: {
+                DeveloperContextLine(
+                    swatch: part.swatch, name: part.name, count: part.count, mark: part.mark,
+                    tokens: part.tokens, share: part.share,
+                    chevron: .chevronDown, flipped: expanded.contains(index))
+            }
+            .buttonStyle(.pressable)
+            .accessibilityValue(expanded.contains(index) ? M.developerExpanded : M.developerCollapsed)
+            if expanded.contains(index) {
+                ForEach(Array(part.items.enumerated()), id: \.offset) { _, item in
+                    if let route = item.open {
+                        Button { open(route) } label: {
+                            DeveloperContextLine(
+                                swatch: nil, name: item.name, count: nil, mark: item.mark,
+                                tokens: item.tokens, share: item.share, chevron: .chevronRight, flipped: false)
+                        }
+                        .buttonStyle(.pressable)
+                    } else {
+                        DeveloperContextLine(
+                            swatch: nil, name: item.name, count: nil, mark: item.mark,
+                            tokens: item.tokens, share: item.share, chevron: nil, flipped: false)
+                    }
+                }
+            }
+        }
+        DeveloperContextLine(
+            swatch: "free", name: M.developerContextFree, count: nil, mark: nil,
+            tokens: context.free.tokens, share: context.free.share, chevron: nil, flipped: false)
+        ForEach(Array(context.lines.enumerated()), id: \.offset) { _, line in
+            LabeledContent(line.key) {
+                Text(line.value).monospacedDigit().foregroundStyle(Color.hmText)
+            }
+            .font(.footnote)
+        }
+    }
+}
+
+struct DeveloperContextLine: View {
+    let swatch: String?
+    let name: String
+    let count: String?
+    let mark: String?
+    let tokens: String
+    let share: String
+    let chevron: IconName?
+    let flipped: Bool
+
+    var body: some View {
+        HStack(spacing: SL.rowGap) {
+            if let swatch {
+                if swatch == "free" {
+                    RoundedRectangle(cornerRadius: DesignTokens.Size.barRadius)
+                        .strokeBorder(Color.hmSeparator)
+                        .frame(width: DesignTokens.Size.swatchDot, height: DesignTokens.Size.swatchDot)
+                        .accessibilityHidden(true)
+                } else {
+                    RoundedRectangle(cornerRadius: DesignTokens.Size.barRadius)
+                        .fill(DeveloperSwatch.color(swatch))
+                        .frame(width: DesignTokens.Size.swatchDot, height: DesignTokens.Size.swatchDot)
+                        .accessibilityHidden(true)
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: SL.rowTextGap) {
+                Text(name).foregroundStyle(Color.hmText)
+                if let count {
+                    Text(count).font(.footnote).foregroundStyle(Color.hmMuted)
+                }
+            }
+            .padding(.leading, swatch == nil ? DesignTokens.Size.swatchDot + SL.rowGap : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let mark {
+                Text(M.developerContextMark(mark))
+                    .font(.footnote)
+                    .fontWeight(mark == "full" ? .semibold : .regular)
+                    .foregroundStyle(mark == "full" ? Color.hmText : Color.hmMuted)
+            }
+            Text(tokens).monospacedDigit().foregroundStyle(Color.hmText)
+            Text(share).font(.footnote).monospacedDigit().foregroundStyle(Color.hmMuted)
+            if let chevron {
+                Icon(chevron, size: DesignTokens.IconSize.chevron)
+                    .foregroundStyle(Color.hmMuted)
+                    .rotationEffect(flipped ? .degrees(180) : .zero)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }

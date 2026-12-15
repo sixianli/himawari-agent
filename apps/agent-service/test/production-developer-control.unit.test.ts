@@ -18,6 +18,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import type { FrameResolver } from "../src/developer-screens/call-stack.js";
 import {
+  contextLimitsOf,
   ProductionDeveloperControl,
   payloadTextReader,
   releaseHistoryReader,
@@ -232,6 +233,7 @@ async function developer(
       protector,
     }),
     ...(resolveFrame ? { symbols: async () => resolveFrame } : {}),
+    contextLimits: contextLimitsOf([]),
   });
   const read = async (
     screen: DeveloperScreenName,
@@ -440,6 +442,7 @@ describe("[ADR-0327] developer home screen", () => {
         ContractValidationError,
       );
       await expect(read("step")).rejects.toThrow(ContractValidationError);
+      await expect(read("cache")).rejects.toThrow(ContractValidationError);
     } finally {
       await close();
     }
@@ -595,9 +598,18 @@ describe("[ADR-0327] developer failure screens", () => {
         {
           kind: "card",
           rows: [
-            row("12-07 12:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
-            row("12-06 11:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
-            row("12-05 09:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
+            row("12-07 12:00", "2026-12-04-c333333333333", {
+              valueTone: "sub",
+              open: { screen: "run", target: "unexplained" },
+            }),
+            row("12-06 11:00", "2026-12-04-c333333333333", {
+              valueTone: "sub",
+              open: { screen: "run", target: "limited-chat" },
+            }),
+            row("12-05 09:00", "2026-12-04-c333333333333", {
+              valueTone: "sub",
+              open: { screen: "run", target: "limited-inbox" },
+            }),
           ],
         },
       ]);
@@ -641,10 +653,12 @@ describe("[ADR-0327] developer failure screens", () => {
           kind: "card",
           rows: [
             row("对话", "失败", {
+              open: { screen: "run", target: "limited-chat" },
               detail: "12-06 11:00 · 1.5 分钟 · 工具 0 次 · 2026-12-04-c333333333333",
               valueTone: "red",
             }),
             row("收件箱", "失败", {
+              open: { screen: "run", target: "limited-inbox" },
               detail: "12-05 09:00 · 30.0 秒 · 工具 0 次 · 2026-12-04-c333333333333",
               valueTone: "red",
             }),
@@ -656,6 +670,7 @@ describe("[ADR-0327] developer failure screens", () => {
         kind: "card",
         rows: [
           row("帮我把周报发给老板", "失败", {
+            open: { screen: "run", target: "unexplained" },
             detail: "12-07 12:00 · 5.0 秒 · 工具 0 次 · 2026-12-04-c333333333333",
             valueTone: "red",
           }),
@@ -764,7 +779,10 @@ describe("[ADR-0327] developer first-text screen", () => {
               scale: 0.2,
               lead: null,
               parts: [],
-              row: row("对话", "3.0 秒", { detail: "12-01 14:00 · 对话" }),
+              row: row("对话", "3.0 秒", {
+                detail: "12-01 14:00 · 对话",
+                open: { screen: "run", target: "chat-fast" },
+              }),
             },
             {
               t: Date.parse("2026-12-03T01:00:00.000Z"),
@@ -777,6 +795,7 @@ describe("[ADR-0327] developer first-text screen", () => {
                 { swatch: "model", share: 5 / 15 },
               ],
               row: row("先调工具 6.0 秒 · web_search ×2", "15.0 秒", {
+                open: { screen: "run", target: "chat-slow" },
                 detail: "12-03 10:00 · 对话",
                 valueTone: "red",
               }),
@@ -840,8 +859,15 @@ describe("[ADR-0327] developer first-text screen", () => {
         {
           kind: "card",
           rows: [
-            row("对话", "15.0 秒", { detail: "12-03 10:00", valueTone: "red" }),
-            row("对话", "3.0 秒", { detail: "12-01 14:00" }),
+            row("对话", "15.0 秒", {
+              detail: "12-03 10:00",
+              valueTone: "red",
+              open: { screen: "run", target: "chat-slow" },
+            }),
+            row("对话", "3.0 秒", {
+              detail: "12-01 14:00",
+              open: { screen: "run", target: "chat-fast" },
+            }),
           ],
         },
       ]);

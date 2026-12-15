@@ -509,6 +509,93 @@ describe("[ADR-0327] developer facts read from the product database", () => {
   });
 });
 
+describe("[ADR-0327] one run read for the developer run page", () => {
+  it("reads one run's calls in order with their tokens and parts, its tools, approvals and when each summary first appeared", async () => {
+    const { repository, databasePath } = await openSeeded();
+    try {
+      const database = openQualifiedDatabase(databasePath);
+      try {
+        database
+          .prepare(
+            `UPDATE model_request_parts SET parts = ?
+              WHERE owner_id = 'o' AND invocation_id = 'call-in'`,
+          )
+          .run(
+            JSON.stringify([
+              ["tools", "tool", "web_search", 40, "d-tool"],
+              ["summary", "summary", "压缩摘要", 30, "d-summary"],
+              ["nowhere", "x", "x", 1, "d-bad"],
+            ]),
+          );
+      } finally {
+        database.close();
+      }
+      await repository.runObservations().recordToolCall({
+        ownerId: "o" as never,
+        agentId: "a" as never,
+        runId: "r-first" as never,
+        toolCallId: "c1",
+        tool: "web_search",
+        outcome: "succeeded",
+        durationMs: 700,
+        occurredAt: "2026-12-01T00:00:04.000Z",
+      });
+      const metrics = repository.developerMetrics();
+      const run = await metrics.readRun({ ownerId: "o", agentId: "a", runId: "r-first" });
+      expect(run).toMatchObject({ id: "r-first", createdAt: SINCE, answerRef: null });
+      expect(run?.calls.map((call) => [call.invocationId, call.status, call.startedAt])).toEqual([
+        ["call-in", "settled", "2026-12-01T00:00:01.000Z"],
+        ["call-lost", "unknown", "2026-12-01T00:00:05.000Z"],
+      ]);
+      expect(run?.calls[0]).toMatchObject({
+        purpose: "chat",
+        firstChunkAt: "2026-12-01T00:00:03.500Z",
+        inputTokens: 2000,
+        outputTokens: 50,
+        cacheReadTokens: 1500,
+        costMicros: 10,
+        parts: [
+          { section: "tools", kind: "tool", name: "web_search", weight: 40, digest: "d-tool" },
+          {
+            section: "summary",
+            kind: "summary",
+            name: "压缩摘要",
+            weight: 30,
+            digest: "d-summary",
+          },
+        ],
+      });
+      expect(run?.calls[1]).toMatchObject({
+        inputTokens: null,
+        reasonCode: "provider_unresolved",
+        parts: null,
+      });
+      expect(run?.tools).toEqual([
+        {
+          toolCallId: "c1",
+          tool: "web_search",
+          outcome: "succeeded",
+          durationMs: 700,
+          occurredAt: "2026-12-01T00:00:04.000Z",
+        },
+      ]);
+      expect(run?.approvals.map((approval) => approval.status).sort()).toEqual([
+        "approved",
+        "denied",
+      ]);
+      expect(run?.summariesFirstSeen).toEqual([
+        { digest: "d-summary", at: "2026-12-01T00:00:01.000Z" },
+      ]);
+      await expect(
+        metrics.readRun({ ownerId: "o", agentId: "a", runId: "r-other" }),
+      ).resolves.toBeNull();
+      await expect(metrics.readRun({ ownerId: "o", agentId: "a", runId: "" })).rejects.toThrow();
+    } finally {
+      await repository.close();
+    }
+  });
+});
+
 describe("scroll hitches the owner's App reported", () => {
   const report = (entries: unknown[]) => ({
     ownerId: "o",

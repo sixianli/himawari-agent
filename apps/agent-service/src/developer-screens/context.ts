@@ -7,6 +7,7 @@ import type {
 import type { FrameResolver } from "./call-stack.js";
 import { localParts } from "./format.js";
 import { commitOfRelease, type ReleaseHistory } from "./release-history.js";
+import type { RunScreenInput } from "./run.js";
 
 export const FIRST_TEXT_TARGET_MS = 10_000;
 export const FIRST_TEXT_TARGET_SHARE = 0.9;
@@ -28,6 +29,7 @@ export interface ScreenContext {
   readonly target: string | null;
   readonly questions: ReadonlyMap<string, string>;
   readonly resolveFrame: FrameResolver;
+  readonly run: RunScreenInput | null;
 }
 
 export interface LocalDay {

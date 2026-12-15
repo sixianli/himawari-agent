@@ -1,6 +1,9 @@
 import type {
   DeveloperFacts,
   DeveloperFactsInput,
+  DeveloperRunCall,
+  DeveloperRunDetail,
+  DeveloperRunInput,
   MachineSample,
   MachineSampleExpiry,
   OwnerRunStop,
@@ -13,6 +16,10 @@ import {
   type AppReport,
   type AppScrollReport,
 } from "@himawari-agent/application/developer-metrics";
+import {
+  MODEL_REQUEST_PART_SECTIONS,
+  type ModelRequestPart,
+} from "@himawari-agent/application/model-usage";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -79,6 +86,41 @@ function factsInput(value: unknown, fail: SqliteApplicationFailure): DeveloperFa
   return input as DeveloperFactsInput;
 }
 
+function runInput(value: unknown, fail: SqliteApplicationFailure): DeveloperRunInput {
+  const input = value as Partial<DeveloperRunInput> | null;
+  if (!scoped(input) || typeof input?.runId !== "string" || input.runId.length === 0)
+    fail("INVALID_INPUT", "A developer run read needs an owner, an agent and a run");
+  return input as DeveloperRunInput;
+}
+
+const SECTIONS: ReadonlySet<string> = new Set(MODEL_REQUEST_PART_SECTIONS);
+
+function storedParts(value: string | null): ModelRequestPart[] | null {
+  if (value === null) return null;
+  const parsed: unknown = JSON.parse(value);
+  if (!Array.isArray(parsed)) return null;
+  return parsed.flatMap((entry: unknown) => {
+    if (!Array.isArray(entry)) return [];
+    const [section, kind, name, weight, digest] = entry as unknown[];
+    return typeof section === "string" &&
+      SECTIONS.has(section) &&
+      typeof kind === "string" &&
+      typeof name === "string" &&
+      count(weight) &&
+      typeof digest === "string"
+      ? [
+          {
+            section: section as ModelRequestPart["section"],
+            kind,
+            name,
+            weight: weight as number,
+            digest,
+          },
+        ]
+      : [];
+  });
+}
+
 export class SqliteDeveloperMetricsOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -91,6 +133,7 @@ export class SqliteDeveloperMetricsOperations {
   execute(operation: string, payload: unknown): unknown {
     if (operation === "developerMetrics.readFacts")
       return this.readFacts(factsInput(payload, this.fail));
+    if (operation === "developerMetrics.readRun") return this.readRun(runInput(payload, this.fail));
     if (operation === "developerMetrics.recordReleaseStart")
       return this.recordReleaseStart(payload as ServiceReleaseStart);
     if (operation === "developerMetrics.recordOwnerStop")
@@ -106,6 +149,115 @@ export class SqliteDeveloperMetricsOperations {
     if (operation === "developerMetrics.recordAppScroll")
       return this.recordAppScroll(payload as AppScrollReport);
     this.fail("INVALID_INPUT", `Unknown developer metrics operation ${operation}`);
+  }
+
+  private readRun(input: DeveloperRunInput): DeveloperRunDetail | null {
+    const run = this.database
+      .prepare(
+        `SELECT r.id, r.created_at AS createdAt, r.updated_at AS updatedAt, r.thread_id AS threadId,
+                (SELECT m.content_ref FROM thread_messages m
+                  WHERE m.owner_id = r.owner_id AND m.agent_id = r.agent_id AND m.run_id = r.id
+                    AND m.role = 'agent' AND m.message_status = 'committed'
+                  ORDER BY m.sequence DESC LIMIT 1) AS answerRef
+           FROM runs r
+          WHERE r.owner_id = @ownerId AND r.agent_id = @agentId AND r.id = @runId`,
+      )
+      .get(input) as
+      | {
+          id: string;
+          createdAt: string;
+          updatedAt: string;
+          threadId: string | null;
+          answerRef: string | null;
+        }
+      | undefined;
+    if (!run) return null;
+    const calls = (
+      this.database
+        .prepare(
+          `SELECT i.invocation_id AS invocationId, u.purpose, i.provider, i.model, i.status,
+                  i.reason_code AS reasonCode, i.started_at AS startedAt,
+                  coalesce(i.settled_at, i.observed_at, i.released_at) AS endedAt,
+                  p.first_chunk_at AS firstChunkAt, u.input_tokens AS inputTokens,
+                  u.output_tokens AS outputTokens,
+                  CASE WHEN u.cache_reported = 1 THEN u.cache_read_tokens END AS cacheReadTokens,
+                  coalesce(i.actual_cost_micros, i.estimated_cost_micros) AS costMicros,
+                  p.parts AS parts
+             FROM model_invocation_identities i
+             LEFT JOIN model_usage_observations u
+               ON u.owner_id = i.owner_id AND u.agent_id = i.agent_id AND u.run_id = i.run_id
+              AND u.invocation_id = i.invocation_id
+             LEFT JOIN model_request_parts p
+               ON p.owner_id = i.owner_id AND p.agent_id = i.agent_id AND p.run_id = i.run_id
+              AND p.invocation_id = i.invocation_id
+            WHERE i.owner_id = @ownerId AND i.agent_id = @agentId AND i.run_id = @runId
+              AND i.started_at IS NOT NULL AND i.source <> 'embedding'
+            ORDER BY i.started_at, i.ordinal, i.invocation_id`,
+        )
+        .all(input) as (Omit<DeveloperRunCall, "parts"> & { parts: string | null })[]
+    ).map((call) => ({ ...call, parts: storedParts(call.parts) }));
+    const tools = this.database
+      .prepare(
+        `SELECT tool_call_id AS toolCallId, tool, outcome, duration_ms AS durationMs,
+                occurred_at AS occurredAt
+           FROM tool_call_observations
+          WHERE owner_id = @ownerId AND agent_id = @agentId AND run_id = @runId
+          ORDER BY occurred_at, tool_call_id`,
+      )
+      .all(input) as DeveloperRunDetail["tools"][number][];
+    const approvals = this.database
+      .prepare(
+        `SELECT status, requested_at AS requestedAt, decided_at AS decidedAt
+           FROM approval_requests
+          WHERE owner_id = @ownerId AND agent_id = @agentId AND run_id = @runId
+          ORDER BY requested_at, id`,
+      )
+      .all(input) as DeveloperRunDetail["approvals"][number][];
+    const events = this.database
+      .prepare(
+        `SELECT event_type AS eventType, occurred_at AS occurredAt
+           FROM trace_events
+          WHERE owner_id = @ownerId AND agent_id = @agentId AND run_id = @runId
+            AND event_type IN ('memory.query', 'memory.candidates', 'memory.selection', 'context.formed')
+          ORDER BY sequence`,
+      )
+      .all(input) as DeveloperRunDetail["events"][number][];
+    const summaries = [
+      ...new Set(
+        calls.flatMap((call) =>
+          (call.parts ?? [])
+            .filter((part) => part.section === "summary")
+            .map((part) => part.digest),
+        ),
+      ),
+    ];
+    const firstSeen = this.database.prepare(
+      `SELECT min(i.started_at) AS at
+         FROM model_request_parts p
+         JOIN runs r ON r.owner_id = p.owner_id AND r.agent_id = p.agent_id AND r.id = p.run_id
+         JOIN model_invocation_identities i
+           ON i.owner_id = p.owner_id AND i.agent_id = p.agent_id AND i.run_id = p.run_id
+          AND i.invocation_id = p.invocation_id
+        WHERE p.owner_id = @ownerId AND p.agent_id = @agentId
+          AND r.thread_id IS @threadId AND instr(p.parts, @digest) > 0`,
+    );
+    const summariesFirstSeen = summaries.flatMap((digest) => {
+      const seen = firstSeen.get({ ...input, threadId: run.threadId, digest }) as
+        | { at: string | null }
+        | undefined;
+      return seen?.at ? [{ digest, at: seen.at }] : [];
+    });
+    return {
+      id: run.id,
+      createdAt: run.createdAt,
+      updatedAt: run.updatedAt,
+      answerRef: run.answerRef,
+      calls,
+      tools,
+      approvals,
+      events,
+      summariesFirstSeen,
+    };
   }
 
   private readFacts(input: DeveloperFactsInput): DeveloperFacts {

@@ -108,6 +108,83 @@ public struct DeveloperStackBar: Decodable, Sendable, Equatable {
     public let segments: [DeveloperShare]
 }
 
+public struct DeveloperStackHead: Decodable, Sendable, Equatable {
+    public let left: String
+    public let right: String?
+}
+
+public struct DeveloperStack: Decodable, Sendable, Equatable {
+    public let head: DeveloperStackHead?
+    public let bars: [DeveloperStackBar]
+    public let legend: [DeveloperLegend]
+    public let caption: String?
+}
+
+public struct DeveloperTick: Decodable, Sendable, Equatable {
+    public let at: Double
+    public let label: String
+}
+
+public struct DeveloperWaterfallBar: Decodable, Sendable, Equatable {
+    public let left: Double
+    public let width: Double
+    public let swatch: String
+    public let hatched: Bool
+}
+
+public struct DeveloperWaterfallRow: Decodable, Sendable, Equatable {
+    public let name: String
+    public let sub: String?
+    public let depth: Int
+    public let bars: [DeveloperWaterfallBar]
+    public let marks: [Double]
+    public let label: String?
+    public let open: DeveloperRoute?
+}
+
+public struct DeveloperWaterfall: Decodable, Sendable, Equatable {
+    public let ticks: [DeveloperTick]
+    public let rows: [DeveloperWaterfallRow]
+    public let legend: [DeveloperLegend]
+}
+
+public struct DeveloperContextItem: Decodable, Sendable, Equatable {
+    public let name: String
+    public let tokens: String
+    public let share: String
+    public let mark: String?
+    public let open: DeveloperRoute?
+}
+
+public struct DeveloperContextPart: Decodable, Sendable, Equatable {
+    public let swatch: String
+    public let name: String
+    public let count: String?
+    public let tokens: String
+    public let share: String
+    public let width: Double
+    public let mark: String?
+    public let items: [DeveloperContextItem]
+}
+
+public struct DeveloperContextFree: Decodable, Sendable, Equatable {
+    public let tokens: String
+    public let share: String
+}
+
+public struct DeveloperContextLine: Decodable, Sendable, Equatable {
+    public let key: String
+    public let value: String
+}
+
+public struct DeveloperContext: Decodable, Sendable, Equatable {
+    public let used: String
+    public let total: String
+    public let parts: [DeveloperContextPart]
+    public let free: DeveloperContextFree
+    public let lines: [DeveloperContextLine]
+}
+
 public struct DeveloperPair: Decodable, Sendable, Equatable {
     public let key: String
     public let value: String
@@ -161,10 +238,12 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
     case pairs([DeveloperPair])
     case picker([DeveloperPickerOption])
     case scatter(DeveloperScatter)
-    case stack([DeveloperStackBar])
+    case stack(DeveloperStack)
     case timeline(DeveloperTimeline)
     case frames([DeveloperFrame])
     case text(DeveloperText)
+    case waterfall(DeveloperWaterfall)
+    case context(DeveloperContext)
     case unknown(String)
 
     private enum Keys: String, CodingKey {
@@ -182,10 +261,12 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
         case "pairs": self = .pairs(try container.decode([DeveloperPair].self, forKey: .pairs))
         case "picker": self = .picker(try container.decode([DeveloperPickerOption].self, forKey: .options))
         case "scatter": self = .scatter(try DeveloperScatter(from: decoder))
-        case "stack": self = .stack(try container.decode([DeveloperStackBar].self, forKey: .bars))
+        case "stack": self = .stack(try DeveloperStack(from: decoder))
         case "timeline": self = .timeline(try DeveloperTimeline(from: decoder))
         case "frames": self = .frames(try container.decode([DeveloperFrame].self, forKey: .frames))
         case "text": self = .text(try DeveloperText(from: decoder))
+        case "waterfall": self = .waterfall(try DeveloperWaterfall(from: decoder))
+        case "context": self = .context(try DeveloperContext(from: decoder))
         default: self = .unknown(kind)
         }
     }
