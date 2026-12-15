@@ -34,6 +34,12 @@ body { margin: 0 }
 export const HANDED_BACK = "你交还了，我接着办。页面标题：";
 export const HAND_OVER_DECLINED = "好，这次先不登录。";
 export const HAND_OVER_NOT_TAKEN = "你没有接手，这件事先停在登录页。";
+export const OWNER_HAND_OVER_REQUEST = "请在我自己的浏览器里接手这个网页";
+export const SIGNED_IN_HOST = "hand-over-e2e.invalid";
+export const APP_SIGN_IN_REQUEST = "请用手机帮我登录测试站";
+export const APP_SIGN_IN_SITE = "https://the-internet.herokuapp.com";
+export const APP_SIGN_IN_REASON = "保险箱里没有这个网站，请你在手机上输入账号密码。";
+export const SIGNED_IN_FROM_APP = "你在手机上填好了，我接着办。页面地址：";
 
 const DEFAULT_BODY = [
   "我先把要点说清楚。",
@@ -45,6 +51,8 @@ const DEFAULT_BODY = [
 export type ToolOutcome = "none" | "succeeded" | "failed";
 
 export function handOverAnswer(result: string): string {
+  if (result.includes('"filledFromApp"'))
+    return `${SIGNED_IN_FROM_APP}${/"url":"([^"]*)"/u.exec(result)?.[1] ?? ""}。`;
   if (result.includes('"handed_back"'))
     return `${HANDED_BACK}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。`;
   if (result.includes('"declined"')) return HAND_OVER_DECLINED;
@@ -53,7 +61,11 @@ export function handOverAnswer(result: string): string {
 
 export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result = ""): string {
   const text = ownerText.trim();
-  if (text.startsWith(HAND_OVER_REQUEST))
+  if (
+    text.startsWith(HAND_OVER_REQUEST) ||
+    text.startsWith(OWNER_HAND_OVER_REQUEST) ||
+    text.startsWith(APP_SIGN_IN_REQUEST)
+  )
     return `${ANSWER_OPENING}“${text}”。${handOverAnswer(result)}${ANSWER_ENDING}`;
   if (text.startsWith(LONG_REQUEST)) {
     const lines = Array.from({ length: LONG_ANSWER_LINES }, (_, index) => `- 第 ${index + 1} 行`);

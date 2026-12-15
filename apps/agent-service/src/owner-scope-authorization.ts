@@ -88,6 +88,7 @@ export interface OwnerScopeIntentExtras {
 export interface OwnerScopeHandOver {
   readonly browser: ApprovalHandOver["browser"];
   readonly waitMs: number;
+  readonly signIn?: ApprovalHandOver["signIn"];
 }
 
 function handOverDisplay(
@@ -96,7 +97,12 @@ function handOverDisplay(
 ): () => Promise<ApprovalDisplayInput> {
   return async () => ({
     ...((await build?.()) ?? { displayTitle: null, bodyPreview: null, origin: null }),
-    handOver: { browser: handOver.browser },
+    handOver: {
+      browser: handOver.browser,
+      ...(handOver.signIn
+        ? { signIn: { host: handOver.signIn.host, fields: [...handOver.signIn.fields] } }
+        : {}),
+    },
   });
 }
 
