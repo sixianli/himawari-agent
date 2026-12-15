@@ -6,6 +6,7 @@ import { connect, createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { describeVaultTarget, isPlainLink, snapshotScript } from "./browser-page-scripts.mjs";
 
 const ACTIONS = new Set([
   "open",
@@ -19,7 +20,12 @@ const ACTIONS = new Set([
   "hand_back",
   "vault_check",
   "vault_fill",
+  "sites",
+  "sign_out",
 ]);
+const SITE_ACTIONS = new Set(["sites", "sign_out"]);
+const HOST_PATTERN =
+  /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const VAULT_FIELDS = ["username", "password", "code"];
 const VAULT_VALUE_LIMIT = 4096;
 const TEXT_INPUT_TYPES = new Set(["", "text", "email", "tel", "number", "search", "url"]);
@@ -64,6 +70,7 @@ function paths() {
     profile: path.join(root, "profile"),
     publicRoot: path.join(root, "public"),
     socket: path.join(root, "control.sock"),
+    signIns: path.join(root, "signed-in.json"),
     log: path.join(root, "daemon.log"),
   };
 }
@@ -123,8 +130,13 @@ export function validateRequest(request) {
   if (!PROFILES.has(profile)) throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
   if (profile === "public" && !PUBLIC_SESSION_PATTERN.test(String(request.session)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "session");
-  if (profile === "public" && (action === "vault_check" || action === "vault_fill"))
+  if (
+    profile === "public" &&
+    (action === "vault_check" || action === "vault_fill" || SITE_ACTIONS.has(action))
+  )
     throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
+  if (action === "sign_out" && !HOST_PATTERN.test(String(request.host)))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "host");
   if (request.linkOnly !== undefined && (action !== "click" || request.linkOnly !== true))
     throw new BrowserError("BROWSER_INPUT_INVALID", "linkOnly");
   if (
@@ -270,171 +282,74 @@ export function maskSecrets(text, values) {
   return masked;
 }
 
-function describeVaultTarget(element) {
-  const style = getComputedStyle(element);
-  const box = element.getBoundingClientRect();
-  const visible =
-    style.display !== "none" &&
-    style.visibility !== "hidden" &&
-    Number(style.opacity) > 0 &&
-    box.width > 0 &&
-    box.height > 0;
-  const form = element.form ?? null;
-  let formOrigin = location.origin;
-  if (form) {
-    try {
-      formOrigin = new URL(form.action, location.href).origin;
-    } catch {
-      formOrigin = "";
-    }
-  }
-  return {
-    tag: element.tagName,
-    type: (element.getAttribute("type") || "").toLowerCase(),
-    inDocument: element.getRootNode() === document,
-    visible,
-    disabled: Boolean(element.disabled || element.readOnly),
-    formOrigin,
-    formIndex: form ? [...document.forms].indexOf(form) : -1,
-  };
+function cookieDomain(cookie) {
+  return cookie.domain.replace(/^\./, "").toLowerCase();
 }
 
-function snapshotScript({ attribute, prefix }) {
-  const INTERACTIVE_ROLES = new Set([
-    "button",
-    "link",
-    "checkbox",
-    "radio",
-    "tab",
-    "menuitem",
-    "option",
-    "switch",
-    "textbox",
-    "combobox",
-    "searchbox",
-  ]);
-  const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "HEAD"]);
-  for (const old of document.querySelectorAll(`[${attribute}]`)) old.removeAttribute(attribute);
-  const lines = [];
-  let current = "";
-  let counter = 0;
-  const flush = () => {
-    const text = current.replace(/\s+/g, " ").trim();
-    if (text) lines.push(text);
-    current = "";
-  };
-  const hidden = (element) => {
-    if (element.getAttribute("aria-hidden") === "true" || element.hidden) return true;
-    const style = getComputedStyle(element);
-    return style.display === "none" || style.visibility === "hidden";
-  };
-  const roleOf = (element) => {
-    const explicit = element.getAttribute("role");
-    if (explicit && INTERACTIVE_ROLES.has(explicit)) return explicit;
-    const tag = element.tagName;
-    if (tag === "A" && element.hasAttribute("href")) return "link";
-    if (tag === "BUTTON" || tag === "SUMMARY") return "button";
-    if (tag === "SELECT") return "combobox";
-    if (tag === "TEXTAREA") return "textbox";
-    if (tag === "INPUT") {
-      const type = (element.getAttribute("type") || "text").toLowerCase();
-      if (type === "hidden") return null;
-      if (["button", "submit", "reset", "image"].includes(type)) return "button";
-      if (type === "checkbox" || type === "radio") return type;
-      if (type === "search") return "searchbox";
-      return "textbox";
-    }
-    if (element.isContentEditable && element.getAttribute("contenteditable") !== null)
-      return "textbox";
-    return null;
-  };
-  const nameOf = (element) => {
-    const label =
-      element.getAttribute("aria-label") ||
-      element.labels?.[0]?.innerText ||
-      (element.tagName === "INPUT" ? "" : element.innerText) ||
-      element.getAttribute("placeholder") ||
-      element.getAttribute("title") ||
-      element.getAttribute("alt") ||
-      (element.tagName === "INPUT" &&
-      ["button", "submit", "reset"].includes((element.getAttribute("type") || "").toLowerCase())
-        ? element.value
-        : "") ||
-      "";
-    const text = label.replace(/\s+/g, " ").trim();
-    return text.length > 100 ? `${text.slice(0, 100)}…` : text;
-  };
-  const stateOf = (element, role) => {
-    const parts = [];
-    if (role === "textbox" || role === "searchbox" || role === "combobox") {
-      const type = (element.getAttribute("type") || "").toLowerCase();
-      const value =
-        element.tagName === "SELECT"
-          ? element.options[element.selectedIndex]?.text || ""
-          : element.isContentEditable
-            ? element.innerText
-            : element.value || "";
-      if (type === "password") parts.push(value ? "value hidden" : "empty");
-      else parts.push(value ? `value "${value.replace(/\s+/g, " ").slice(0, 100)}"` : "empty");
-    }
-    if (role === "checkbox" || role === "radio" || role === "switch")
-      parts.push(
-        element.checked || element.getAttribute("aria-checked") === "true"
-          ? "checked"
-          : "unchecked",
-      );
-    if (element.disabled || element.getAttribute("aria-disabled") === "true")
-      parts.push("disabled");
-    return parts.length ? ` (${parts.join(", ")})` : "";
-  };
-  const BLOCK = /^(block|flex|grid|list-item|table|table-row|table-caption)$/;
-  const walk = (node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      current += ` ${node.textContent}`;
-      return;
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) return;
-    const element = node;
-    if (SKIP.has(element.tagName.toUpperCase()) || hidden(element)) return;
-    const role = roleOf(element);
-    if (role) {
-      counter += 1;
-      const ref = `${prefix}e${counter}`;
-      element.setAttribute(attribute, ref);
-      current += ` [${ref} ${role} "${nameOf(element)}"${stateOf(element, role)}]`;
-      if (element.tagName !== "SELECT") return;
-      return;
-    }
-    if (element.tagName === "IFRAME") {
-      current += " [frame]";
-      return;
-    }
-    const block = BLOCK.test(getComputedStyle(element).display) || element.tagName === "BR";
-    if (block) flush();
-    for (const child of element.childNodes) walk(child);
-    if (block) flush();
-  };
-  if (document.body) walk(document.body);
-  flush();
-  return lines.join("\n");
+function underDomain(host, domain) {
+  return host === domain || host.endsWith(`.${domain}`);
 }
 
-function isPlainLink(element) {
-  const anchor = element.closest("a[href]");
-  if (!anchor || anchor.hasAttribute("download")) return false;
-  if (element.closest("button, input, select, textarea, [role=button]")) return false;
-  let url;
+function cookieApplies(cookie, host) {
+  return underDomain(host, cookieDomain(cookie));
+}
+
+function hostOfPage(page) {
+  if (!page || page.isClosed()) return null;
   try {
-    url = new URL(anchor.href, document.baseURI);
+    const host = new URL(page.url()).hostname.toLowerCase();
+    return HOST_PATTERN.test(host) ? host : null;
   } catch {
-    return false;
+    return null;
   }
-  return url.protocol === "https:" || url.protocol === "http:";
+}
+
+class SignInRecord {
+  #file;
+
+  constructor(file) {
+    this.#file = file;
+  }
+
+  async read() {
+    let parsed;
+    try {
+      parsed = JSON.parse(await readFile(this.#file, "utf8"));
+    } catch {
+      return {};
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        ([host, at]) =>
+          HOST_PATTERN.test(host) && typeof at === "string" && !Number.isNaN(Date.parse(at)),
+      ),
+    );
+  }
+
+  async write(record) {
+    await writeFile(this.#file, JSON.stringify(record), { mode: 0o600 });
+  }
+
+  async remember(host) {
+    if (!host) return;
+    const record = await this.read();
+    record[host] = new Date().toISOString();
+    await this.write(record);
+  }
+}
+
+const TRUSTED_SPKI = /^[A-Za-z0-9+/]{43}=$/u;
+
+function trustedSpkiArgs() {
+  const spki = process.env["HIMAWARI_BROWSER_TRUSTED_SPKI"] ?? "";
+  return TRUSTED_SPKI.test(spki) ? [`--ignore-certificate-errors-spki-list=${spki}`] : [];
 }
 
 class BrowserSession {
   #directory;
   #ephemeral;
+  #signIns;
   #context = null;
   #proxyKey = null;
   #page = null;
@@ -465,9 +380,10 @@ class BrowserSession {
     if (host !== null) throw new BrowserError("BROWSER_SITE_NOT_ALLOWED", host);
   }
 
-  constructor(directory, ephemeral) {
+  constructor(directory, ephemeral, signIns = null) {
     this.#directory = directory;
     this.#ephemeral = ephemeral;
+    this.#signIns = signIns;
   }
 
   async ensure(proxy) {
@@ -488,7 +404,7 @@ class BrowserSession {
       ...(executablePath ? { executablePath } : {}),
       chromiumSandbox: process.env["HIMAWARI_BROWSER_CHROMIUM_SANDBOX"] === "1",
       proxy: effective,
-      args: ["--proxy-bypass-list=<-loopback>", "--disable-dev-shm-usage"],
+      args: ["--proxy-bypass-list=<-loopback>", "--disable-dev-shm-usage", ...trustedSpkiArgs()],
     });
     this.#proxyKey = key;
     this.#context.on("requestfailed", (request) => {
@@ -542,6 +458,7 @@ class BrowserSession {
     if (this.#controller === null || this.#controller !== watcher) return;
     this.#controlledMs += Date.now() - this.#controlStartedAt;
     this.#controller = null;
+    void this.#signIns?.remember(hostOfPage(this.#page)).catch(() => undefined);
     const released = this.#released;
     this.#released = [];
     for (const resolve of released) resolve();
@@ -590,11 +507,68 @@ class BrowserSession {
 
   async run(request, proxy) {
     if (request.action === "hand_back") return this.#handBack(validateRequest(request));
+    if (SITE_ACTIONS.has(request.action)) return this.#siteAction(validateRequest(request), proxy);
     if (this.#controller !== null) throw new BrowserError("BROWSER_USER_IN_CONTROL");
     this.#controlledMs = 0;
     const acting = this.#run(request, proxy);
     this.#busy = acting.catch(() => undefined);
     return acting;
+  }
+
+  async #siteAction(request, proxy) {
+    if (!this.#signIns) throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
+    if (!this.#context) await this.ensure(proxy);
+    const context = this.#context;
+    if (request.action === "sign_out") await this.#signOut(context, request.host);
+    return { ok: true, sites: await this.#sites(context) };
+  }
+
+  async #sites(context) {
+    const record = await this.#signIns.read();
+    const now = Date.now() / 1000;
+    const alive = (await context.cookies()).filter(
+      (cookie) => cookie.expires === -1 || cookie.expires > now,
+    );
+    const kept = Object.fromEntries(
+      Object.entries(record).filter(([host]) =>
+        alive.some((cookie) => cookieApplies(cookie, host)),
+      ),
+    );
+    if (Object.keys(kept).length !== Object.keys(record).length) await this.#signIns.write(kept);
+    return Object.entries(kept)
+      .map(([host, signedInAt]) => ({ host, signedInAt }))
+      .sort((a, b) => b.signedInAt.localeCompare(a.signedInAt));
+  }
+
+  async #signOut(context, host) {
+    const cookies = await context.cookies();
+    const site = cookies
+      .filter((cookie) => cookieApplies(cookie, host))
+      .map(cookieDomain)
+      .reduce((shortest, domain) => (domain.length < shortest.length ? domain : shortest), host);
+    const clearing = cookies.filter((cookie) => underDomain(cookieDomain(cookie), site));
+    for (const cookie of clearing)
+      await context.clearCookies({ name: cookie.name, domain: cookie.domain, path: cookie.path });
+    const origins = new Set([host, site, ...clearing.map(cookieDomain)]);
+    const page =
+      this.#page && !this.#page.isClosed()
+        ? this.#page
+        : (context.pages()[0] ?? (await context.newPage()));
+    const cdp = await context.newCDPSession(page);
+    try {
+      for (const origin of origins)
+        for (const scheme of ["https", "http"])
+          await cdp.send("Storage.clearDataForOrigin", {
+            origin: `${scheme}://${origin}`,
+            storageTypes: "all",
+          });
+    } finally {
+      await cdp.detach().catch(() => undefined);
+    }
+    const record = await this.#signIns.read();
+    for (const recorded of Object.keys(record))
+      if (recorded === host || underDomain(recorded, site)) delete record[recorded];
+    await this.#signIns.write(record);
   }
 
   async #run(request, proxy) {
@@ -730,6 +704,9 @@ class BrowserSession {
         error instanceof BrowserError ? error.detail : firstLine(error),
       );
     }
+    await this.#signIns
+      ?.remember(new URL(request.origin).hostname.toLowerCase())
+      .catch(() => undefined);
     const result = await this.#result(request, true);
     return {
       ...result,
@@ -1089,7 +1066,7 @@ class BrowserSessions {
 
   constructor(files) {
     this.#files = files;
-    this.#owner = new BrowserSession(files.profile, false);
+    this.#owner = new BrowserSession(files.profile, false, new SignInRecord(files.signIns));
   }
 
   async sweep(now = Date.now(), keep = null) {

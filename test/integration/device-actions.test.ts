@@ -38,6 +38,7 @@ import {
   TOOL_RESULT_DEVICE_ACTION_USAGE_DEVICE_REMINDER,
   TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ,
 } from "@himawari-agent/prompt-catalog";
+import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.ts";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
@@ -503,6 +504,39 @@ describe("[iOS-9A] an action goes from the model to the device and its result co
     expect(replay.body).toEqual({ state: "succeeded", replayed: true });
     await device.close();
     await h.repository.close();
+  });
+
+  it("[ADR 0331] reads an action stored as sensitive before as private and saves its result as private", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    await supports(h, client, ["home.read"]);
+    await mirror(h, client, "home_accessory", [LAMP]);
+    const database = new Database(path.join(h.stateRoot, "product.sqlite"));
+    const device = await connectDevice(h, client, () => {
+      database.prepare("UPDATE device_actions SET data_classification = 'sensitive'").run();
+      return { outcome: "succeeded", readBack: false, evidence: { on: true } };
+    });
+    try {
+      const { act } = setup(h);
+      await addRun(h, "run-1");
+      const result = await act("run-1", {
+        action: "home.read",
+        arguments: { accessoryId: "lamp-1" },
+      });
+      expect(result).toMatchObject({ done: true, state: "succeeded" });
+      const [record] = await rows(h);
+      expect(record?.dataClassification).toBe("private");
+      expect(
+        database
+          .prepare("SELECT classification FROM payloads WHERE ref LIKE 'device-action:%:result:%'")
+          .pluck()
+          .all(),
+      ).toEqual(["private"]);
+    } finally {
+      database.close();
+      await device.close();
+      await h.repository.close();
+    }
   });
 
   it("[reverse] until approval is connected, every action that is not a low-risk read is refused with the reason and never reaches the device", async () => {

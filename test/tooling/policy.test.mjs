@@ -341,7 +341,9 @@ function workflow() {
               with: { "persist-credentials": false },
             },
             shareRoot(),
-            ...(["tests", "tooling"].includes(check.id) ? [{ run: chromiumInstall }] : []),
+            ...(["static", "tests", "tooling"].includes(check.id)
+              ? [{ run: chromiumInstall }]
+              : []),
             {
               run:
                 check.id === "tests"
@@ -993,7 +995,7 @@ describe("CI policy contract", () => {
     value.jobs.required.permissions = { contents: "read", actions: "read" };
     expect(() => validateWorkflow(policy, stringify(value), lock)).not.toThrow();
   });
-  it.each(["tests", "tooling"])(
+  it.each(["static", "tests", "tooling"])(
     "rejects a %s job that runs browser tests without installing Chromium",
     (id) => {
       const value = workflow();

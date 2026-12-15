@@ -1,0 +1,10 @@
+{
+  "name": { "message": "Himawari" },
+  "description": { "message": "让 Himawari 在你自己的 Chrome 里用一组它自己的标签页办事。" },
+  "groupTitle": { "message": "Himawari" },
+  "working": {
+    "message": "Himawari 在这组标签页里办事，用的是你已经登录的账号。点一下页面或按 Esc 就停。"
+  },
+  "stop": { "message": "停下" },
+  "stopped": { "message": "你停下了。这个标签页现在归你，Himawari 不再动它。" }
+}

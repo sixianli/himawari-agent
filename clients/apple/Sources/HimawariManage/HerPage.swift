@@ -203,7 +203,15 @@ public struct HerPage: View {
         #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
         let vaultModel = VaultAssembly.model(api: api, confirmKey: confirmKey)
         let vaultSettings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
-        vault = { route, nav in AnyView(VaultRouteView(route: route, model: vaultModel, settings: vaultSettings, nav: nav, close: nil).task { if route == .list { await vaultModel.load() } }) }
+        let browserSites = BrowserSitesModel(api: api)
+        vault = { route, nav in
+            AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, nav: nav, close: nil).task {
+                if route == .list {
+                    await vaultModel.load()
+                    await browserSites.load()
+                }
+            })
+        }
         #else
         vault = nil
         #endif

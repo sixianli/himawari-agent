@@ -30,6 +30,7 @@ protocol MacWorkControl: AnyObject {
 final class MenuBarModel {
     let app: AppModel
     let settings: MacSettingsStore
+    let chrome: MacChromeModel
     private(set) var home: HomeSnapshot?
     private(set) var running: [RunningWork] = []
     private(set) var shortcutState: GlobalShortcut.State?
@@ -46,12 +47,14 @@ final class MenuBarModel {
     init(app: AppModel, settings: MacSettingsStore) {
         self.app = app
         self.settings = settings
+        chrome = MacChromeModel(api: app.api)
         followDeviceStore()
     }
 
-    init(demo app: AppModel, settings: MacSettingsStore, home: HomeSnapshot?, running: [RunningWork], shortcut: GlobalShortcut.State?, notices: [DeviceNotification] = []) {
+    init(demo app: AppModel, settings: MacSettingsStore, chrome: MacChromeModel? = nil, home: HomeSnapshot?, running: [RunningWork], shortcut: GlobalShortcut.State?, notices: [DeviceNotification] = []) {
         self.app = app
         self.settings = settings
+        self.chrome = chrome ?? MacChromeModel(demo: .notInstalled)
         self.home = home
         self.running = running
         shortcutState = shortcut

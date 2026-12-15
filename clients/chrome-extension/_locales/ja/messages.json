@@ -1,0 +1,12 @@
+{
+  "name": { "message": "Himawari" },
+  "description": {
+    "message": "Himawari があなたの Chrome の中で、自分専用のタブグループを使って作業します。"
+  },
+  "groupTitle": { "message": "Himawari" },
+  "working": {
+    "message": "Himawari がこのタブグループで、あなたがログイン済みのアカウントを使って作業中です。ページをクリックするか Esc を押すと止まります。"
+  },
+  "stop": { "message": "止める" },
+  "stopped": { "message": "止めました。このタブはあなたのものになり、Himawari はもう触りません。" }
+}

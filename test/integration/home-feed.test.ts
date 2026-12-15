@@ -1056,7 +1056,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     expect(f.sender.requests[0]?.payload).not.toContain("app_badge");
   });
 
-  it("carries the classification the mail check stored and the one of an upcoming reminder's memory", async () => {
+  it("[ADR 0331] carries the classification the mail check stored and the one of an upcoming reminder's memory, an old sensitive memory read as private", async () => {
     const f = await fixture();
     await f.recordMail([
       { id: "health", summary: "体检结果出来了", dataClassification: "sensitive" },
@@ -1080,7 +1080,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       Object.fromEntries(snapshot.items.map((item) => [item.key, item.dataClassification])),
     ).toEqual({ "insight:insight-health": "sensitive", "insight:insight-plain": "private" });
     expect(snapshot.upcoming).toMatchObject([
-      { reminderId: "reminder-clinic", dataClassification: "sensitive" },
+      { reminderId: "reminder-clinic", dataClassification: "private" },
     ]);
   });
 

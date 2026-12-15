@@ -15,6 +15,8 @@ enum MacDemoScene: String, CaseIterable {
     case settingsShortcutTaken = "mac-6b-settings-shortcut-taken"
     case settingsMessagesOn = "mac-6c-settings-messages-on"
     case settingsMessagesNoAccess = "mac-6d-settings-messages-no-access"
+    case settingsChromeSteps = "mac-6e-settings-chrome-steps"
+    case settingsChromeConnected = "mac-6f-settings-chrome-connected"
     case pairing = "mac-7-pairing"
 
     static let argument = "-HimawariMacDemo"
@@ -78,9 +80,15 @@ enum MacDemo {
         let messagesOn = scene == .settingsMessagesOn || scene == .settingsMessagesNoAccess
         let store = MacSettingsStore(demo: settings(seesMessages: messagesOn), messagesReadable: scene != .settingsMessagesNoAccess)
         let shortcut: GlobalShortcut.State = scene == .settingsShortcutTaken ? .taken(.optionSpace) : .active(.optionSpace)
+        let chrome = switch scene {
+        case .settingsChromeSteps: MacChromeModel(demo: .notInstalled, showingSteps: true)
+        case .settingsChromeConnected: MacChromeModel(demo: .connected)
+        default: MacChromeModel(demo: .notInstalled)
+        }
         let menu = MenuBarModel(
             demo: app,
             settings: store,
+            chrome: chrome,
             home: home(),
             running: [RunningWork(id: "w", title: "整理“下载”文件夹", progress: DeviceProgress(done: 21, total: 38), progressLabel: "已移动 21 / 38")],
             shortcut: shortcut
@@ -103,8 +111,8 @@ enum MacDemo {
             return AnyView(InputBarView(model: input, shortcutLabel: nil, submit: {}))
         case .checklist, .checklistOpen:
             return AnyView(ChecklistView(list: checklist, expanded: scene == .checklistOpen, decline: {}, approve: {}))
-        case .settings, .settingsShortcutTaken, .settingsMessagesOn, .settingsMessagesNoAccess:
-            return AnyView(MacSettingsView(store: store, shortcutState: shortcut, scrolls: false))
+        case .settings, .settingsShortcutTaken, .settingsMessagesOn, .settingsMessagesNoAccess, .settingsChromeSteps, .settingsChromeConnected:
+            return AnyView(MacSettingsView(store: store, chrome: chrome, shortcutState: shortcut, scrolls: false))
         case .pairing:
             return AnyView(MacSignInWindow(model: app))
         }
