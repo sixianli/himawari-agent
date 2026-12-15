@@ -16,6 +16,7 @@ import {
   pendingCount,
   respond,
   Stopped,
+  tools,
   use,
 } from "../fixtures/browser-tool-harness.ts";
 
@@ -100,7 +101,10 @@ async function openPage() {
 
 beforeAll(async () => {
   pageServer = createServer((_request, response) => {
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "set-cookie": "session=signed-in; Max-Age=3600; Path=/",
+    });
     response.end(PAGE);
   });
   await new Promise<void>((resolve) => pageServer.listen(0, "127.0.0.1", resolve));
@@ -134,6 +138,7 @@ describe("Himawari asks the owner to take over the browser", () => {
     "puts a card in front of the owner every time, waits while they operate the browser, and tells the model how long they had it once they hand it back",
     async () => {
       expect((await openPage()).value).toMatchObject({ page: { title: "slider" } });
+      expect(await tools.signedInSites()).toEqual([]);
       const asking = call("call:hand-over", {
         action: "hand_over",
         browser: "owner",
@@ -177,6 +182,9 @@ describe("Himawari asks the owner to take over the browser", () => {
       });
       expect(handedBack.operatedSeconds).toBeGreaterThanOrEqual(1);
       await screen.close();
+      expect((await tools.signedInSites()).map(({ host }) => host)).toEqual([
+        "hand-over-test.invalid",
+      ]);
 
       const again = call("call:hand-over-again", {
         action: "hand_over",

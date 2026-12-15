@@ -1366,6 +1366,30 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     },
   );
 
+  it("[ADR 0331] commits an answer whose Payload was stored as sensitive before as a private message", async () => {
+    const setup = await runningFixture();
+    const database = openQualifiedDatabase(setup.databasePath);
+    database
+      .prepare(
+        "UPDATE payloads SET classification = 'sensitive' WHERE ref = 'payload-final-answer'",
+      )
+      .run();
+    database.close();
+    await expect(setup.runs.completeRun(completionInput(setup))).resolves.toMatchObject({
+      replayed: false,
+    });
+    const reopened = openQualifiedDatabase(setup.databasePath);
+    try {
+      expect(
+        reopened
+          .prepare("SELECT classification FROM thread_messages WHERE run_id = ? AND role = 'agent'")
+          .all(setup.runId),
+      ).toEqual([{ classification: "private" }]);
+    } finally {
+      reopened.close();
+    }
+  });
+
   it("replays completion receipts after outbox cleanup and rejects changed completion semantics", async () => {
     const setup = await runningFixture();
     const input = completionInput(setup);

@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { PayloadRecord } from "@himawari-agent/application";
 import { PROACTIVE_SOURCE_NAMES } from "@himawari-agent/application/proactive-sources";
+import { storedClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { proposalTextDigest } from "../external-proposal-text.js";
+import { isKnownMemorySourceType, PERCEPTION_MEMORY_SOURCE_ID } from "../memory-source-types.ts";
 import type { JsonValue } from "./canonical.js";
 import {
   assertRuleHistory,
@@ -14,8 +16,8 @@ import {
 } from "./rules.js";
 import { validateAgainst } from "./schema.js";
 import {
-  externalProposalDigestKey,
   EMPTY_PERCEPTION_COUNTS,
+  externalProposalDigestKey,
   externalProposalTextKey,
   RULE_PARAMETERS_MAXIMUM_LENGTH,
   SEALED_FILE,
@@ -30,7 +32,6 @@ import {
   type PortableFiles,
   type PortableTextDependencies,
 } from "./types.js";
-import { isKnownMemorySourceType, PERCEPTION_MEMORY_SOURCE_ID } from "../memory-source-types.ts";
 import {
   type ParsedExternalProposal,
   type ParsedMemory,
@@ -171,7 +172,7 @@ export async function importPortableExport(
         ownerId: options.scope.ownerId,
         agentId: options.scope.agentId,
         ref,
-        dataClassification: text.classification as PayloadRecord["dataClassification"],
+        dataClassification: storedClassification(text.classification),
         contentType: text.contentType,
         plaintext: encoder.encode(plaintext),
         createdAt: now,

@@ -18,4 +18,5 @@ enum DeviceActionsText {
     static var needsFace: String { L.text("actions.needsFace") }
     static var policyReason: String { L.text("actions.policyReason") }
     static var allowanceNotSaved: String { L.text("allowance.notSaved") }
+    static var loginNotSaved: String { L.text("handOver.loginNotSaved") }
 }

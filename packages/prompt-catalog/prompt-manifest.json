@@ -1174,6 +1174,11 @@
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
   },
+  "tool-result.browser-signed-in-from-app": {
+    "sha256": "ed4cd44224ee304ede4b666083012b2a67176662c0ee8c89427069a2ff1c2d75",
+    "changedIn": "ADR 0330",
+    "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
+  },
   "tool-result.browser-site-not-allowed": {
     "sha256": "aa265e8ce56320e470f5eee07afb5599db544e5d42e9c4abbfaad772f76f296a",
     "changedIn": "提示词改版 PR②",
@@ -1380,9 +1385,9 @@
     "reason": "ADR 0330 第 4 条：加 hand_over 动作"
   },
   "tools.browser.fields": {
-    "sha256": "c7ec424f7c6ae725ccfb87d445778656f71c1ddaf878118241f279810a6defad",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "c1566c8ca05a29f5cc337119e277c04dd0acefda2132cdc46543f7c010cacfd4",
+    "changedIn": "ADR 0330",
+    "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
   },
   "tools.browser.hosts": {
     "sha256": "f3e9752c7512c6d882c915a216d247e66b9813661509ca28043d800e893966db",

@@ -1,4 +1,5 @@
 import type { PayloadRecord } from "@himawari-agent/application";
+import { storedClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { canonicalJson, type JsonValue, jsonLines, sha256Hex } from "./canonical.js";
 import {
@@ -392,7 +393,7 @@ export async function buildChatExport(options: ChatExportOptions): Promise<ChatE
         sequence: Number(message["sequence"]),
         role: str(message["role"]),
         status: str(message["message_status"]),
-        classification: str(message["classification"]),
+        classification: storedClassification(str(message["classification"])),
         committedAt: str(message["committed_at"]),
         text: exported.text,
         ...(exported.withheld === true ? { withheld: true as const } : {}),

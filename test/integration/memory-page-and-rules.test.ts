@@ -3386,7 +3386,7 @@ describe("memory page, reminders and rules", () => {
       ({ importBatchId }) => importBatchId === "memory-import-sensitive-1",
     );
     expect(imported.map(({ text, dataClassification }) => [text, dataClassification])).toEqual([
-      ["pwd: hunter2abc", "sensitive"],
+      ["pwd: hunter2abc", "private"],
     ]);
   });
 

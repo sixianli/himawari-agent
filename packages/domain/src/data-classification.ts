@@ -7,6 +7,8 @@ const STORED = Object.freeze({
 
 type KnownClassification = keyof typeof STORED;
 
+export type RecordedClassification = KnownClassification;
+
 export type StoredClassification = (typeof STORED)[KnownClassification];
 
 function known(value: string): value is KnownClassification {

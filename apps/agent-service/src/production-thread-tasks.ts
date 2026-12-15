@@ -374,9 +374,7 @@ export class ProductionThreadTasks {
     const rows = [];
     const classification = highestClassification(
       "private",
-      tasks
-        .filter((task) => task.status !== "deleted")
-        .map((task) => task.classification as DataClassification),
+      tasks.filter((task) => task.status !== "deleted").map((task) => task.classification),
     );
     for (const task of tasks) {
       if (task.status === "deleted") continue;
@@ -413,7 +411,7 @@ export class ProductionThreadTasks {
         ...(task.assigneeThreadId ? { assignee: task.assigneeThreadId } : {}),
         revision: task.revision,
       },
-      contentClassification: task.classification as DataClassification,
+      contentClassification: task.classification,
     };
   }
 }
