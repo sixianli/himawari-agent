@@ -95,7 +95,10 @@ import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
-import { deviceBrowserLive } from "../../apps/agent-service/src/production-browser-tools.js";
+import {
+  deviceBrowser,
+  deviceBrowserLive,
+} from "../../apps/agent-service/src/production-browser-tools.js";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   type DeviceChatCatalogEntry,
@@ -236,6 +239,7 @@ export async function harness(
     }) => DeviceChatFiles;
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
     readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
+    readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -676,6 +680,20 @@ export async function harness(
       perception,
       vault: (scope) =>
         scope.ownerId === ownerId && scope.agentId === agentId ? vault : undefined,
+      ...(options.browserTools
+        ? (() => {
+            const port = deviceBrowser({
+              ownerId,
+              agentId,
+              threads: execution,
+              tools: options.browserTools,
+            });
+            return {
+              browser: (scope: { ownerId: string; agentId: string }) =>
+                scope.ownerId === ownerId && scope.agentId === agentId ? port : undefined,
+            };
+          })()
+        : {}),
       ...(options.connections
         ? {
             connections: (scope) =>

@@ -4072,6 +4072,7 @@ export async function startTenantRuntime(
           ? { deviceActions: { service: deviceActions.service, hub: deviceActionHub } }
           : {}),
         ...(vault ? { vault } : {}),
+        ...(browser ? { browserTools: browser } : {}),
         deviceNotifications: {
           hub: deviceNotificationHub,
           presence: devicePresence,

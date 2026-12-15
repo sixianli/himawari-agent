@@ -553,6 +553,7 @@ final class EndToEndTests: XCTestCase {
             return XCTFail("no hand-over card in the chat while Himawari waits for the owner")
         }
         XCTAssertTrue(app.texts(containing: AppStrings.text("handOver.caption")).firstMatch.exists, "the hand-over card does not say Himawari needs the owner")
+        XCTAssertFalse(app.buttons.matching(identifier: "handOver.signIn").firstMatch.exists, "a hand-over in the public browser offers to type a login, which only the owner's browser can take")
         attachScreenshot("hand-over card in the chat", app: app)
         takeOver.tap()
         let driving = app.descendants(matching: .any).matching(identifier: "browser.live.driving").firstMatch
@@ -595,6 +596,84 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(shownAnswer(to: text).contains(answers.handedBack), "after not now the answer says the owner gave the browser back")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one declined hand-over for this step")
+    }
+
+    func testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver() async throws {
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.appSignInRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        dismissKeyboard()
+        let typeLogin = app.buttons.matching(identifier: "handOver.signIn").firstMatch
+        guard agreeToSites(until: typeLogin) else {
+            return XCTFail("no hand-over card offering to type the login after agreeing to open the site in the owner's browser")
+        }
+        attachScreenshot("hand-over card offering to type the login", app: app)
+        typeLogin.tap()
+        let login = try await backend.appSignInLogin()
+        let username = app.textFields.matching(identifier: "browserSignIn.username").firstMatch
+        guard username.waitForExistence(timeout: 10) else { return XCTFail("tapping the card did not open the login form") }
+        username.tap()
+        username.typeText(login.username)
+        let passwordField = app.secureTextFields.matching(identifier: "browserSignIn.password").firstMatch
+        passwordField.tap()
+        passwordField.typeText(login.password)
+        attachScreenshot("login form filled", app: app)
+        app.buttons.matching(identifier: "browserSignIn.fill").firstMatch.tap()
+        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after filling the login from the phone")
+        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.signedInFromApp)"), "after filling from the phone the answer does not say the owner filled it")
+        XCTAssertTrue(shownAnswer(to: text).contains("/secure"), "after filling from the phone the cloud browser is not on the signed-in page")
+        XCTAssertFalse(shownAnswer(to: text).contains(login.password), "the password the owner typed reached the answer")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "browser.live.driving").firstMatch.exists, "typing the login opened the live browser in the owner's control")
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(approvals.last?.status, "approved", "the server did not record the hand-over as done after the login was filled")
+        XCTAssertFalse(approvals.contains { $0.status == "denied" }, "filling the login from the phone recorded a declined step")
+    }
+
+    func testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut() async throws {
+        let text = "\(answers.ownerHandOverRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        dismissKeyboard()
+        let takeOver = app.buttons.matching(identifier: "handOver.takeOver").firstMatch
+        guard agreeToSites(until: takeOver) else {
+            return XCTFail("no hand-over card after agreeing to open the page in the owner's browser")
+        }
+        takeOver.tap()
+        let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
+        guard giveBack.waitForExistence(timeout: 60) else {
+            return XCTFail("taking over did not put the owner in control of the live browser")
+        }
+        giveBack.tap()
+        app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
+        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
+
+        let himawariPage = AppStrings.text("chat.herPage")
+        app.buttons[himawariPage].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
+        let passwords = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultTitle"))
+        ).firstMatch
+        guard passwords.waitForExistence(timeout: 10) else { return XCTFail("the Himawari page has no passwords row") }
+        passwords.tap()
+        let site = app.texts(containing: answers.signedInHost).firstMatch
+        guard app.waitFor(20, { reveal(site) }) else {
+            return XCTFail("the passwords page does not list the site the owner signed into in the cloud browser")
+        }
+        XCTAssertTrue(app.texts(containing: AppStrings.manage("browserSitesTitle")).firstMatch.exists, "the signed-in site is not under the browser sites heading")
+        attachScreenshot("passwords page listing a site signed in to in the cloud browser", app: app)
+        app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch.tap()
+        XCTAssertTrue(app.waitFor(30) { !app.texts(containing: answers.signedInHost).firstMatch.exists }, "signing out did not take the site off the passwords page")
+    }
+
+    private func agreeToSites(until target: XCUIElement) -> Bool {
+        let agree = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.confirm"))).firstMatch
+        let deadline = Date().addingTimeInterval(120)
+        while Date() < deadline {
+            if reveal(target) { return true }
+            if agree.exists, agree.isHittable { agree.tap() }
+            _ = app.waitFor(2) { target.exists }
+        }
+        return false
     }
 
     func testWhatABackgroundRoundWritesStaysOutOfTheMainConversation() async throws {

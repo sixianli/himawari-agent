@@ -416,7 +416,15 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                   }
                 : null,
               handOver: approval.display.handOver
-                ? { browser: approval.display.handOver.browser }
+                ? {
+                    browser: approval.display.handOver.browser,
+                    signIn: approval.display.handOver.signIn
+                      ? {
+                          host: approval.display.handOver.signIn.host,
+                          fields: [...approval.display.handOver.signIn.fields],
+                        }
+                      : null,
+                  }
                 : null,
             }
           : null,

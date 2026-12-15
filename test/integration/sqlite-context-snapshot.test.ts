@@ -215,7 +215,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
     });
   });
 
-  it("pins a native snapshot independently of timestamps and excludes future Runs", async () => {
+  it("[ADR 0331] pins a native snapshot independently of timestamps, reads an old sensitive history head as private and excludes future Runs", async () => {
     const setup = await fixture();
     const [first, second, third] = setup.admissions;
     if (!first?.message.runId || !second?.message.runId || !third?.message.runId)
@@ -271,6 +271,16 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
     expect(latest).toMatchObject({ runId: first.message.runId, segmentId: expect.any(String) });
     expect(latest).not.toHaveProperty("payloadRef");
     expect(snapshot?.runtimeHistory?.reference).toEqual(latest);
+    const marked = openQualifiedDatabase(setup.databasePath);
+    marked.prepare("UPDATE conversation_heads SET classification = 'sensitive'").run();
+    marked.close();
+    expect(
+      (
+        await setup.repository
+          .threadRepository()
+          .readContextSnapshot(query(setup.threadId, second.message.runId))
+      )?.runtimeHistory?.reference,
+    ).toEqual(latest);
     expect((await history.load(older, "private")).messages).toHaveLength(1);
     expect(JSON.stringify(await history.load(latest, "private"))).not.toContain("FUTURE");
     const db = openQualifiedDatabase(setup.databasePath);

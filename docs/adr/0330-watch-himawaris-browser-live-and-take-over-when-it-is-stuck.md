@@ -10,7 +10,7 @@ implementation: in_progress
 supersedes: ""
 superseded_by: ""
 date: "2026-12-13"
-covers: "apps/agent-service/src/production-browser-tools.ts, packages/platform-node/src/device-browser-live.ts, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Sources/HimawariChat/BrowserLiveModel.swift, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/src/user-computer/client.ts, packages/gateway-contracts/src/process-step.ts, packages/prompt-catalog/src/tools.ts"
+covers: "apps/agent-service/src/production-browser-tools.ts, packages/platform-node/src/device-browser-live.ts, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Sources/HimawariChat/BrowserLiveModel.swift, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/src/user-computer/client.ts, packages/gateway-contracts/src/process-step.ts, packages/prompt-catalog/src/tools.ts, packages/platform-node/src/device-api-routes.ts, clients/apple/Sources/HimawariManage/Vault/BrowserSitesSection.swift, clients/apple/Sources/HimawariManage/Vault/BrowserSignInSheet.swift"
 verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 ---
 
@@ -95,15 +95,17 @@ verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 
 ## 实现说明
 
-这一节记第 1 到 4、8、9 条落到代码里的做法，不改上面的决定。
+这一节记第 1 到 5、8 到 10 条落到代码里的做法，不改上面的决定。
 
 - **浏览器电脑（第 9 条）。** 电脑管理程序（`packages/runtime-sandbox/src/user-computer/manager.ts`）给每人多起一台只跑浏览器的电脑，名字是跑命令那台加 `-browser`；owner 和公开浏览器都在里面，跑命令的电脑里没有浏览器资料目录。browser 工具的调用只发到浏览器电脑。
 - **画面通道（第 1、8 条）。** App 连 `GET /api/device/v1/threads/{线程}/browser/live`，参数只有 `browser`、`maxWidth`、`maxHeight`、`quality`，尺寸由 App 按屏幕现算（64 到 4096），清晰度 1 到 100。连接要设备签名，Host 必须是对外地址，线程必须是本人能看到的。服务器经电脑管理的长连接 `live` 接到电脑里浏览器程序（`packages/runtime-sandbox/computer-image/himawari-browser.mjs`）的画面推送；App 每收一帧回一个确认，浏览器才送下一帧，网络慢就自然变慢。还没打开过页面时直接告诉 App“没有页面”。画面不落盘。
 - **接手（第 2 条）。** App 发 `control takeover` 接手、`control view` 交回；接手期间浏览器程序拒绝 Himawari 的所有动作（不截图、不读页面），只收 App 送来的点按、滚动、文字和几个按键。同一时刻只有一个画面能接手，另一台设备接手时这边变成只看。接手的画面断开就自动交回。时限是配置 `browser.handOver.controlSeconds`（生产 600 秒），提前 `warnSeconds`（生产 60 秒）提醒，到时浏览器程序自己收回，App 同时替你交还。
 - **请你接手卡（第 4 条）。** browser 工具的 `hand_over` 动作要写原因，没打开页面时拒绝。卡片沿用同意卡的存储和推送，目标类型 `browser-hand-over`，每次都问、只批这一次，不给“以后都行”。等多久是配置 `browser.handOver.waitSeconds`（生产 600 秒），比电脑闲置关机的 15 分钟（`scripts/operations/computers/settings.json` 的 `idle.stopAfterMs`）短，等的时候页面不会被关掉。“我来”只打开全屏画面并接手，不批卡；“交还给 Himawari”先交回控制再批卡，运行接着走，工具让浏览器程序等你交回后读一次页面，结果里带你操作了多少秒。“先不登录”拒卡，到期算没接手，两种都停在那一页、告诉模型原因，不重试。
 - **记录。** `hand_over` 这一步按做过的事清单（ADR 0322）的规矩记一条“请你接手浏览器：原因”，撤不回；你操作了多少秒写在这一轮的过程记录里。你不经卡片、在画面里自己点“我来接手”不进清单，因为清单只记 Himawari 做的事；那段时间 Himawari 的浏览器动作都会被拒绝。
+- **浏览器里登录着的网站（第 5 条）。** 网页的 cookie（网站存在浏览器里的小段数据，登录凭据就在其中）分不出哪条是登录、哪条只是统计，全部列出来会混进大量没登录过的网站。所以浏览器程序在你接手后交还时记下当前页的网站、在保险箱填好登录时记下那个网站（存在浏览器电脑的 `$HOME/.himawari/browser/signed-in.json`），列表只显示其中现在还留着有效 cookie 的，过期的自动去掉。“退出登录”清掉这个网站所在域名下的全部 cookie 和站点存储。两个动作都只对你自己的浏览器，设备接口是 `GET browser/sites` 和 `POST browser/sites/sign-out`。
+- **App 里的登录表单（第 10 条）。** 模型请你接手时可以带上用户名、密码两个输入框的编号（只限你自己的浏览器，不收验证码框），服务器先确认页面是 https，卡片上才出现“输入账号密码”。你在手机上填好，经 `POST browser/sign-in` 直接走保险箱填表那条路填进页面并提交；模型只知道填了哪几格，看不到值，记录里也没有。一次有效，填失败可以再填。等卡片时这一轮会挂起，你同意后同一个工具调用会再跑一次，所以填好的状态按线程记在服务器内存里，同一调用再跑时接着用；卡片有了结果就删，过了接手等待时间也作废。勾“存进保险箱”才另存一条登录项。
 - **对话里的小画面（第 3 条）。** 正在用浏览器的那一行（包括等你接手时）右边有一个小画面，它自己开一条低清晰度的画面连接，点开是全屏画面。
-- **测试。** 浏览器程序和通道：`test/integration/browser-live.test.ts`；请你接手：`test/integration/browser-hand-over.test.ts`（含到期没接手）；接真 Chromium 的端到端后端：`test/integration/ios-e2e-backend.test.ts`；iPhone 界面：`clients/apple/App/UITests/EndToEndTests.swift` 的接手正向和“先不登录”反向。
+- **测试。** 浏览器程序和通道：`test/integration/browser-live.test.ts`；请你接手：`test/integration/browser-hand-over.test.ts`（含到期没接手）；接真 Chromium 的端到端后端：`test/integration/ios-e2e-backend.test.ts`；iPhone 界面：`clients/apple/App/UITests/EndToEndTests.swift` 的接手正向和“先不登录”反向；登录表单和登录着的网站：`test/integration/browser-app-sign-in.test.ts`（真 Chromium、公开演示站）和同一个界面测试文件里的手机填登录、密码页退出登录。
 
 <a id="options"></a>
 

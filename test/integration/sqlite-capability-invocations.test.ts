@@ -15,11 +15,11 @@ import {
   PORT_ERROR_CODES,
   type PortErrorCode,
   type RuntimeToolInvocation,
+  readSandboxScopeSnapshot,
   recoverSandboxJobsAtStartup,
   type SandboxHostObservation,
   SandboxJobLifecycleService,
   SandboxScopeService,
-  readSandboxScopeSnapshot,
   WorkerDelegationService,
 } from "@himawari-agent/application";
 import {
@@ -36,6 +36,7 @@ import {
   SqliteRunPayloadArtifactOperations,
 } from "@himawari-agent/persistence-sqlite";
 import { PayloadUdsClient, PayloadUdsServer } from "@himawari-agent/platform-node";
+import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { ProductionPayloadBrokerHandler } from "../../apps/agent-service/src/production-payload-broker-handler.js";
@@ -43,33 +44,32 @@ import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-
 import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.js";
 import { createBrokerSandboxExecution } from "../../apps/execution-worker/src/broker-sandbox-execution.js";
 import {
-  OWNER_ID,
   AGENT_ID,
-  OTHER_OWNER_ID,
+  callOperation,
+  capability,
+  grant,
+  grantApproval,
+  grantHandle,
+  handle,
+  invocation,
   OTHER_AGENT_ID,
+  OTHER_OWNER_ID,
+  OWNER_ID,
+  openOperations,
+  openRepository,
+  openSandboxJournal,
+  operationsForDatabase,
+  outputObservation,
+  outputPayload,
   RUN_ID,
+  readInvocation,
+  SERVICE_AUTHORITY,
+  seed,
+  serviceRequest,
   T0,
   T1,
   T2,
-  SERVICE_AUTHORITY,
-  serviceRequest,
-  openRepository,
-  capability,
-  handle,
-  grantApproval,
-  grant,
-  grantHandle,
-  invocation,
-  readInvocation,
-  outputPayload,
-  outputObservation,
-  operationsForDatabase,
-  openOperations,
-  callOperation,
-  seed,
-  openSandboxJournal,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
-import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 
 class RecordingServiceTransport implements ExecutionTransportPort {
   readonly requests: ExecutionV2Request[] = [];
@@ -749,7 +749,7 @@ describe("SQLite capability invocation authority", () => {
     }
   });
 
-  it("[ADR 0331] consumes an old sensitive invocation label under a private Handle and still refuses restricted", async () => {
+  it("[ADR 0331] consumes an old sensitive invocation label under a private Handle as private and still refuses restricted", async () => {
     const resource = await openRepository();
     let database: ReturnType<typeof openQualifiedDatabase> | undefined;
     try {
@@ -778,7 +778,10 @@ describe("SQLite capability invocation authority", () => {
             input: invocation({ dataClassification: "sensitive" }),
           }),
         ),
-      ).resolves.toMatchObject({ replayed: false, receipt: { handleRevision: 2 } });
+      ).resolves.toMatchObject({
+        replayed: false,
+        receipt: { handleRevision: 2, dataClassification: "private" },
+      });
     } finally {
       database?.close();
       await resource.repository.close();

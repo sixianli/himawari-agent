@@ -18,6 +18,11 @@ import type {
   ThreadTaskRecord,
   ThreadTaskWrite,
 } from "@himawari-agent/application";
+import {
+  isDataClassification,
+  type RecordedClassification,
+  storedClassification,
+} from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -72,13 +77,29 @@ const noticeColumns = `id, receiver_thread_id AS receiverThreadId, kind,
   writer_thread_id AS writerThreadId, name, version, reason,
   external_content AS externalContent, created_at AS createdAt`;
 
-type EntryRow = Omit<ResultEntryRecord, "externalContent"> & { readonly externalContent: number };
+type Recorded<T extends { readonly classification: unknown }> = Omit<T, "classification"> & {
+  readonly classification: RecordedClassification;
+};
+
+type SubthreadRow = Recorded<SubthreadRecord>;
+
+function subthread(row: SubthreadRow): SubthreadRecord {
+  return Object.freeze({ ...row, classification: storedClassification(row.classification) });
+}
+
+type EntryRow = Omit<Recorded<ResultEntryRecord>, "externalContent"> & {
+  readonly externalContent: number;
+};
 type NoticeRow = Omit<ResultNoticeRecord, "externalContent"> & {
   readonly externalContent: number;
 };
 
 function entry(row: EntryRow): ResultEntryRecord {
-  return Object.freeze({ ...row, externalContent: row.externalContent === 1 });
+  return Object.freeze({
+    ...row,
+    classification: storedClassification(row.classification),
+    externalContent: row.externalContent === 1,
+  });
 }
 
 function noticeId(parts: readonly unknown[]): string {
@@ -89,11 +110,12 @@ const taskColumns = `thread_id AS threadId, task_number AS number, status,
   blocked_by AS blockedBy, assignee_thread_id AS assigneeThreadId, content_ref AS contentRef,
   classification, revision, created_at AS createdAt, updated_at AS updatedAt`;
 
-type TaskRow = Omit<ThreadTaskRecord, "blockedBy"> & { readonly blockedBy: string };
+type TaskRow = Omit<Recorded<ThreadTaskRecord>, "blockedBy"> & { readonly blockedBy: string };
 
 function task(row: TaskRow): ThreadTaskRecord {
   return Object.freeze({
     ...row,
+    classification: storedClassification(row.classification),
     blockedBy: Object.freeze(JSON.parse(row.blockedBy) as number[]),
   });
 }
@@ -233,7 +255,7 @@ export class SqliteSubthreadOperations {
       !text(input.openKey, 128) ||
       !text(input.openedByRunId, 256) ||
       !text(input.briefRef, 256) ||
-      !text(input.classification, 32) ||
+      !isDataClassification(input.classification) ||
       !validTime(input.now)
     )
       this.invalid("Subthread is invalid");
@@ -290,8 +312,8 @@ export class SqliteSubthreadOperations {
         `SELECT ${subthreadColumns} FROM subthreads
          WHERE owner_id = ? AND agent_id = ? AND thread_id = ?`,
       )
-      .get(input.ownerId, input.agentId, input.threadId) as SubthreadRecord | undefined;
-    return row ? Object.freeze({ ...row }) : undefined;
+      .get(input.ownerId, input.agentId, input.threadId) as SubthreadRow | undefined;
+    return row ? subthread(row) : undefined;
   }
 
   private readByOpenKey(input: Input<"readByOpenKey">): SubthreadRecord | undefined {
@@ -300,8 +322,8 @@ export class SqliteSubthreadOperations {
         `SELECT ${subthreadColumns} FROM subthreads
          WHERE owner_id = ? AND agent_id = ? AND open_key = ?`,
       )
-      .get(input.ownerId, input.agentId, input.openKey) as SubthreadRecord | undefined;
-    return row ? Object.freeze({ ...row }) : undefined;
+      .get(input.ownerId, input.agentId, input.openKey) as SubthreadRow | undefined;
+    return row ? subthread(row) : undefined;
   }
 
   private list(input: Input<"list">): readonly SubthreadRecord[] {
@@ -313,8 +335,8 @@ export class SqliteSubthreadOperations {
              WHERE owner_id = ? AND agent_id = ? AND parent_thread_id = ?
              ORDER BY created_at, thread_id`,
           )
-          .all(input.ownerId, input.agentId, input.parentThreadId) as SubthreadRecord[]
-      ).map((row) => Object.freeze({ ...row })),
+          .all(input.ownerId, input.agentId, input.parentThreadId) as SubthreadRow[]
+      ).map(subthread),
     );
   }
 
@@ -631,8 +653,8 @@ export class SqliteSubthreadOperations {
              WHERE owner_id = ? AND agent_id = ? AND approval_run_id IS NOT NULL
              ORDER BY thread_id LIMIT 200`,
           )
-          .all(input.ownerId, input.agentId) as SubthreadRecord[]
-      ).map((row) => Object.freeze({ ...row })),
+          .all(input.ownerId, input.agentId) as SubthreadRow[]
+      ).map(subthread),
     );
   }
 
@@ -1124,7 +1146,7 @@ export class SqliteSubthreadOperations {
       !text(input.name, 128) ||
       !text(input.summaryRef, 256) ||
       !text(input.bodyRef, 256) ||
-      !text(input.classification, 32) ||
+      !isDataClassification(input.classification) ||
       typeof input.externalContent !== "boolean" ||
       !Number.isSafeInteger(input.maxNames) ||
       input.maxNames < 1 ||
@@ -1392,7 +1414,7 @@ export class SqliteSubthreadOperations {
       !numbers(write.blockedBy) ||
       (write.assigneeThreadId !== null && !text(write.assigneeThreadId, 256)) ||
       !text(write.contentRef, 256) ||
-      !text(write.classification, 32)
+      !isDataClassification(write.classification)
     )
       this.invalid("Thread task is invalid");
   }
@@ -1591,8 +1613,15 @@ export class SqliteSubthreadOperations {
                ORDER BY changed_at DESC, task_number DESC, revision DESC LIMIT ?
              ) ORDER BY changed_at, task_number, revision`,
           )
-          .all(input.ownerId, input.agentId, input.threadId, limit) as ThreadTaskChangeRecord[]
-      ).map((row) => Object.freeze({ ...row })),
+          .all(
+            input.ownerId,
+            input.agentId,
+            input.threadId,
+            limit,
+          ) as Recorded<ThreadTaskChangeRecord>[]
+      ).map((row) =>
+        Object.freeze({ ...row, classification: storedClassification(row.classification) }),
+      ),
     );
   }
 }

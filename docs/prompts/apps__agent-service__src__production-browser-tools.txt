@@ -31,6 +31,12 @@
 ----
 截图已经拍了，但现在用的模型看不了图片。改用 read 读页面文字。
 
+== tool-result.browser-signed-in-from-app ==
+用途：browser 的 hand_over：主人在手机上输入账号密码，填进页面并提交了
+位置：tool-result　输出：free-text
+----
+用户在手机上输入了账号密码，已经填进 filledFromApp 列出的输入框并提交，你看不到填的内容。登录可能还没成功（例如还要拖滑块或输验证码），先用 read 读一次页面再接着做。
+
 == tool-result.browser-site-not-allowed ==
 用途：browser 工具：要去的网址没有被允许，页面没打开
 位置：tool-result　输出：free-text
@@ -74,10 +80,10 @@
 要做什么：open 打开 url；read 重新读当前页面；click 点击 ref；type 在 ref 里填 text（下拉框填选项的文字）；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；hand_over 请用户接手这个浏览器，reason 写为什么。read 和 screenshot 只看当前页面，不会联网。
 
 == tools.browser.fields ==
-用途：browser 的 fields 参数说明：sign_in 把哪个值填进哪个输入框
+用途：browser 的 fields 参数说明：sign_in 和 hand_over 把哪个值填进哪个输入框
 位置：tools　输出：free-text
 ----
-sign_in 要填的输入框：username、password、code 各填最近一次结果里对应输入框的 ref，页面上没有的就不填。password 只能填密码框；code 是两步验证码的输入框，只有这一项存了两步验证密钥时才能填。
+sign_in 要填的输入框：username、password、code 各填最近一次结果里对应输入框的 ref，页面上没有的就不填。password 只能填密码框；code 是两步验证码的输入框，只有这一项存了两步验证密钥时才能填。hand_over 请用户登录、而保险箱里没有这个网站时，也填 username、password 的 ref（不填 code）：用户手机的卡片上会多一个“输入账号密码”，用户在手机上输入后直接填进这两个框并提交，你看不到用户输入的内容。
 
 == tools.browser.hosts ==
 用途：browser 的 hosts 参数说明

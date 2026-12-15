@@ -586,7 +586,21 @@ export class ActionPolicyService {
       bodyPreview: input.bodyPreview,
       origin: input.origin,
       askedBecause: Object.freeze(askedBecause ?? { kind: "no_rule_allows" as const }),
-      ...(input.handOver ? { handOver: Object.freeze({ browser: input.handOver.browser }) } : {}),
+      ...(input.handOver
+        ? {
+            handOver: Object.freeze({
+              browser: input.handOver.browser,
+              ...(input.handOver.signIn
+                ? {
+                    signIn: Object.freeze({
+                      host: input.handOver.signIn.host,
+                      fields: Object.freeze([...input.handOver.signIn.fields]),
+                    }),
+                  }
+                : {}),
+            }),
+          }
+        : {}),
     });
   }
 

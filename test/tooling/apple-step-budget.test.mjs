@@ -49,7 +49,7 @@ describe("apple/iphone 每一步都有自己的时限，加起来不超过作业
       job.steps.push({ name: "再审一遍", "timeout-minutes": 30, run: "true" });
     });
     expect(() => validateAppleStepBudgets(grown)).toThrow(
-      /APPLE_STEP_BUDGET iphone steps may take \d+ minutes but the job stops at 330/u,
+      /APPLE_STEP_BUDGET iphone steps may take \d+ minutes but the job stops at 335/u,
     );
   });
 
@@ -115,7 +115,7 @@ describe("端到端那一步的时限按实测定，用例多了会在 PR 上被
       largest += 1;
     expect(() => validateAppleE2eBudget(text, withCases(largest), e2eMeasured)).not.toThrow();
     expect(() => validateAppleE2eBudget(text, withCases(largest + 1), e2eMeasured)).toThrow(
-      /APPLE_E2E_BUDGET \d+ end-to-end cases on the slowest runner measured so far .* need \d+ minutes, more than 85% of the step's 55-minute limit/u,
+      /APPLE_E2E_BUDGET \d+ end-to-end cases on the slowest runner measured so far .* need \d+ minutes, more than 85% of the step's 60-minute limit/u,
     );
   });
 

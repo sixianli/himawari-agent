@@ -717,6 +717,17 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       expect(await store.span({ ...scope, allowedClassifications: ALL })).toMatchObject({
         dataClassification: "private",
       });
+      const listed = await store.listUnembedded({
+        ...scope,
+        model: "model-not-used-yet",
+        dimensions: 3,
+        classifications: ALL,
+        limit: 50,
+      });
+      expect(listed.length).toBeGreaterThan(0);
+      expect(new Set(listed.map(({ dataClassification }) => dataClassification))).toEqual(
+        new Set(["private"]),
+      );
       expect(
         await store.span({
           ownerId: OWNER_ID,

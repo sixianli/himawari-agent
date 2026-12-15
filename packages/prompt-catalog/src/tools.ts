@@ -926,11 +926,11 @@ export const TOOL_BROWSER_ITEM = fixedPrompt({
 
 export const TOOL_BROWSER_FIELDS = fixedPrompt({
   id: "tools.browser.fields",
-  purpose: "browser 的 fields 参数说明：sign_in 把哪个值填进哪个输入框",
+  purpose: "browser 的 fields 参数说明：sign_in 和 hand_over 把哪个值填进哪个输入框",
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "sign_in 要填的输入框：username、password、code 各填最近一次结果里对应输入框的 ref，页面上没有的就不填。password 只能填密码框；code 是两步验证码的输入框，只有这一项存了两步验证密钥时才能填。",
+  text: "sign_in 要填的输入框：username、password、code 各填最近一次结果里对应输入框的 ref，页面上没有的就不填。password 只能填密码框；code 是两步验证码的输入框，只有这一项存了两步验证密钥时才能填。hand_over 请用户登录、而保险箱里没有这个网站时，也填 username、password 的 ref（不填 code）：用户手机的卡片上会多一个“输入账号密码”，用户在手机上输入后直接填进这两个框并提交，你看不到用户输入的内容。",
 });
 
 export const TOOL_BROWSER_PURPOSE = fixedPrompt({
@@ -1021,6 +1021,15 @@ export const TOOL_RESULT_BROWSER_HANDED_BACK = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "用户接手操作过这个浏览器，已经交还给你（操作了多少秒见 operatedSeconds）。你看不到用户刚才做了什么，页面可能变了，先用 read 读一次再接着做。",
+});
+
+export const TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP = fixedPrompt({
+  id: "tool-result.browser-signed-in-from-app",
+  purpose: "browser 的 hand_over：主人在手机上输入账号密码，填进页面并提交了",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "用户在手机上输入了账号密码，已经填进 filledFromApp 列出的输入框并提交，你看不到填的内容。登录可能还没成功（例如还要拖滑块或输验证码），先用 read 读一次页面再接着做。",
 });
 
 export const TOOL_RESULT_BROWSER_HAND_OVER_DECLINED = fixedPrompt({
