@@ -178,7 +178,7 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
       expect(done.answer).toContain("mac_chrome:/secure");
       expect(done.answer).toContain("mac_chrome:ask_owner");
       expect(done.answer).not.toContain("cloud:");
-      expect(done.answer).not.toContain("SuperSecretPassword");
+      expect(done.answer).not.toMatch(/Pass-[0-9a-f]{12}!/u);
 
       const records = await phone.execution(threadId, done.run.runId);
       expect(records.some((record) => record.name === "runtime.tool_image")).toBe(true);

@@ -1,6 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -40,8 +39,8 @@ import {
   type Harness,
   ownerId,
 } from "../fixtures/device-api-harness.ts";
+import { startSignInSite } from "../fixtures/sign-in-site.ts";
 import {
-  APP_SIGN_IN_SITE,
   APPROVAL_TOOL,
   BROWSE_PAGE_JPEG,
   BROWSE_TOOL,
@@ -76,6 +75,7 @@ export interface E2eBrowser {
 
 export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
+  const site = await startSignInSite();
   const pages: Server = createServer((_request, response) => {
     response.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
@@ -83,32 +83,20 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     });
     response.end(HAND_OVER_PAGE);
   });
-  const signInHost = new URL(APP_SIGN_IN_SITE).host;
-  pages.on("connect", (request, client, head) => {
-    if (request.url !== `${signInHost}:443`) {
-      client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
-      return;
-    }
-    const upstream = connect(443, signInHost, () => {
-      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      upstream.write(head);
-      upstream.pipe(client);
-      client.pipe(upstream);
-    });
-    upstream.on("error", () => client.destroy());
-    client.on("error", () => upstream.destroy());
-  });
+  pages.on("connect", site.tunnel);
   await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
   const address = pages.address();
   const proxy = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
   const computer = new ComputerOnThisMachine(home, await freePort());
   computer.pageProxy = proxy;
+  computer.trustedSpki = site.trustedSpki;
   const live = liveOnThisMachine(() => ({
     PATH: process.env["PATH"] ?? "",
     HOME: home,
     HTTP_PROXY: proxy,
     HTTPS_PROXY: proxy,
     ...chromiumEnv(),
+    HIMAWARI_BROWSER_TRUSTED_SPKI: site.trustedSpki,
   }));
   const macChrome = new MacChromeBridge({ ownerId, agentId, now: () => clock.now() });
   const tools = new ProductionBrowserTools({
@@ -135,6 +123,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
         .catch(() => undefined);
       pages.closeAllConnections();
       await new Promise<void>((resolve) => pages.close(() => resolve()));
+      await site.close();
       await rm(home, { recursive: true, force: true });
     },
   };

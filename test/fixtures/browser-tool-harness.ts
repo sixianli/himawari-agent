@@ -138,6 +138,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
   readonly #port: number;
   readonly #token = "a".repeat(64);
   pageProxy: string | null = null;
+  trustedSpki: string | null = null;
 
   constructor(home: string, port: number) {
     this.home = home;
@@ -154,6 +155,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
           HTTP_PROXY: proxy,
           HTTPS_PROXY: proxy,
           ...chromiumEnv(),
+          ...(this.trustedSpki ? { HIMAWARI_BROWSER_TRUSTED_SPKI: this.trustedSpki } : {}),
         },
         stdio: ["pipe", "pipe", "pipe"],
       });

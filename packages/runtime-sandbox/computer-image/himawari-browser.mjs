@@ -339,6 +339,13 @@ class SignInRecord {
   }
 }
 
+const TRUSTED_SPKI = /^[A-Za-z0-9+/]{43}=$/u;
+
+function trustedSpkiArgs() {
+  const spki = process.env["HIMAWARI_BROWSER_TRUSTED_SPKI"] ?? "";
+  return TRUSTED_SPKI.test(spki) ? [`--ignore-certificate-errors-spki-list=${spki}`] : [];
+}
+
 class BrowserSession {
   #directory;
   #ephemeral;
@@ -397,7 +404,7 @@ class BrowserSession {
       ...(executablePath ? { executablePath } : {}),
       chromiumSandbox: process.env["HIMAWARI_BROWSER_CHROMIUM_SANDBOX"] === "1",
       proxy: effective,
-      args: ["--proxy-bypass-list=<-loopback>", "--disable-dev-shm-usage"],
+      args: ["--proxy-bypass-list=<-loopback>", "--disable-dev-shm-usage", ...trustedSpkiArgs()],
     });
     this.#proxyKey = key;
     this.#context.on("requestfailed", (request) => {
