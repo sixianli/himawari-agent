@@ -609,7 +609,7 @@ describe.each(["worker", "direct"] as const)("decision chain through %s", (execu
     }
   });
 
-  it("[P1-3] shows a sensitive-tier memory with its text and original words, because the model sees it too", async () => {
+  it("[P1-3][ADR 0331] shows a sensitive-tier memory with its text and original words, because the model sees it too, and reads its label as private", async () => {
     const f = await fixture();
     try {
       await seedMemories(f, { sensitive: true });
@@ -631,6 +631,10 @@ describe.each(["worker", "direct"] as const)("decision chain through %s", (execu
         text: TEXTS["payload-sensitive"],
         source: { quote: SENTINEL },
       });
+      expect(
+        (await f.repository.productMemoryState().read("memory-sensitive" as never))
+          ?.dataClassification,
+      ).toBe("private");
     } finally {
       await f.repository.close();
     }

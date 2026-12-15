@@ -14,10 +14,12 @@ import {
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import {
   BROWSER_CAPABILITY_REF,
+  BrowserToolError,
   browserHandOverOutcome,
   browserToolDescriptors,
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
+import { MacChromeBridge } from "../../apps/agent-service/src/production-mac-chrome.ts";
 import { ProductionThreadArtifacts } from "../../apps/agent-service/src/production-thread-artifacts.ts";
 import {
   browserHandOverRow,
@@ -37,6 +39,7 @@ import {
   type Harness,
   ownerId,
 } from "../fixtures/device-api-harness.ts";
+import { startSignInSite } from "../fixtures/sign-in-site.ts";
 import {
   APPROVAL_TOOL,
   BROWSE_PAGE_JPEG,
@@ -63,30 +66,56 @@ export const E2E_HAND_OVER_WAIT_MS = 180_000;
 
 export interface E2eBrowser {
   readonly computer: ComputerOnThisMachine;
+  readonly tools: ProductionBrowserTools;
+  readonly macChrome: MacChromeBridge;
+  readonly pageProxy: string;
   readonly live: ReturnType<typeof liveOnThisMachine>;
   readonly close: () => Promise<void>;
 }
 
-export async function startE2eBrowser(): Promise<E2eBrowser> {
+export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
+  const site = await startSignInSite();
   const pages: Server = createServer((_request, response) => {
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "set-cookie": "session=e2e; Max-Age=3600; Path=/",
+    });
     response.end(HAND_OVER_PAGE);
   });
+  pages.on("connect", site.tunnel);
   await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
   const address = pages.address();
   const proxy = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
   const computer = new ComputerOnThisMachine(home, await freePort());
   computer.pageProxy = proxy;
+  computer.trustedSpki = site.trustedSpki;
   const live = liveOnThisMachine(() => ({
     PATH: process.env["PATH"] ?? "",
     HOME: home,
     HTTP_PROXY: proxy,
     HTTPS_PROXY: proxy,
     ...chromiumEnv(),
+    HIMAWARI_BROWSER_TRUSTED_SPKI: site.trustedSpki,
   }));
+  const macChrome = new MacChromeBridge({ ownerId, agentId, now: () => clock.now() });
+  const tools = new ProductionBrowserTools({
+    ownerId,
+    computer,
+    macChrome,
+    maxOutputBytes: 8 * 1024 * 1024,
+    maxTextChars: 20_000,
+    responseReserveMs: 5_000,
+    stepImageQuality: 50,
+    handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
+    acceptsImages: () => false,
+    now: () => Date.parse(clock.now()),
+  });
   return {
     computer,
+    tools,
+    macChrome,
+    pageProxy: proxy,
     live,
     close: async () => {
       await computer
@@ -94,6 +123,7 @@ export async function startE2eBrowser(): Promise<E2eBrowser> {
         .catch(() => undefined);
       pages.closeAllConnections();
       await new Promise<void>((resolve) => pages.close(() => resolve()));
+      await site.close();
       await rm(home, { recursive: true, force: true });
     },
   };
@@ -120,17 +150,7 @@ export function e2eTools(input: {
   if (!approvalRow?.capabilityRef) throw new Error("IOS_E2E_APPROVAL_TOOL_NOT_REGISTERED");
   const browserRow = registry.forCapability(BROWSER_CAPABILITY_REF);
   if (!browserRow) throw new Error("IOS_E2E_BROWSER_TOOL_NOT_REGISTERED");
-  const browserTools = new ProductionBrowserTools({
-    ownerId,
-    computer: input.browser.computer,
-    maxOutputBytes: 8 * 1024 * 1024,
-    maxTextChars: 20_000,
-    responseReserveMs: 5_000,
-    stepImageQuality: 50,
-    handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
-    acceptsImages: () => false,
-    now: () => Date.parse(clock.now()),
-  });
+  const browserTools = input.browser.tools;
   const approvalCapability = approvalRow.capabilityRef;
   const ownerScope = new OwnerScopeAuthorization({
     configuration: { ownerId, agentId },
@@ -223,6 +243,26 @@ export function e2eTools(input: {
     if (permission.decision !== "ALLOW") return runtimeToolAuthorizationResult(permission);
     return succeeded("邮件已经发出。");
   };
+  const saveImage = (
+    invocation: RuntimeToolInvocation,
+    image: { readonly mimeType: string; readonly data: string },
+  ) =>
+    saveToolDisplayImage(
+      {
+        ownerId,
+        agentId,
+        protector: h.protector,
+        artifacts: h.repository.runPayloadArtifactPort(ownerId, agentId, {
+          product: authority,
+          lease: authorityLease,
+        }),
+        ids,
+        clock,
+      },
+      invocation,
+      image,
+      invocation.dataClassification,
+    );
   const browse = async (
     invocation: RuntimeToolInvocation,
     signal?: AbortSignal,
@@ -254,9 +294,22 @@ export function e2eTools(input: {
         },
         markExternalContent: async () => undefined,
       });
-      return succeeded(JSON.stringify(outcome.value));
+      const shown = outcome.displayImages?.[0];
+      const displayImageRef = shown ? await saveImage(invocation, shown) : null;
+      return {
+        ...succeeded(JSON.stringify(outcome.value)),
+        ...(displayImageRef ? { displayImageRef } : {}),
+      };
     } catch (error) {
       if (error instanceof GateStopped) return error.result;
+      if (error instanceof BrowserToolError)
+        return {
+          outcome: "failed",
+          resultRef: null,
+          errorCode: error.code,
+          externalActionId: null,
+          modelContent: JSON.stringify({ errorCode: error.code, note: error.note }),
+        };
       throw error;
     }
   };
@@ -321,22 +374,10 @@ export function e2eTools(input: {
         if (invocation.capabilityRef === BROWSER_CAPABILITY_REF)
           return browse(invocation, options?.signal);
         if (invocation.capabilityRef === BROWSE_CAPABILITY) {
-          const displayImageRef = await saveToolDisplayImage(
-            {
-              ownerId,
-              agentId,
-              protector: h.protector,
-              artifacts: h.repository.runPayloadArtifactPort(ownerId, agentId, {
-                product: authority,
-                lease: authorityLease,
-              }),
-              ids,
-              clock,
-            },
-            invocation,
-            { mimeType: "image/jpeg", data: BROWSE_PAGE_JPEG },
-            invocation.dataClassification,
-          );
+          const displayImageRef = await saveImage(invocation, {
+            mimeType: "image/jpeg",
+            data: BROWSE_PAGE_JPEG,
+          });
           return { ...succeeded("网页打开了。"), ...(displayImageRef ? { displayImageRef } : {}) };
         }
         if (String(invocation.arguments["query"] ?? "").startsWith(VAULT_REQUEST))

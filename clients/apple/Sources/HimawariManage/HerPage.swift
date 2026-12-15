@@ -46,6 +46,7 @@ public struct HerPage: View {
         case appearance
         case bubbleColor
         case serverStatus
+        case memoryBackground
         case developer
         case developerScreen(DeveloperRoute)
         case yourData
@@ -86,6 +87,7 @@ public struct HerPage: View {
             case .appearance: "appearance"
             case .bubbleColor: "bubble-color"
             case .serverStatus: "server-status"
+            case .memoryBackground: "memory-background"
             case .developer: "developer"
             case .developerScreen: "developer-screen"
             case .yourData: "your-data"
@@ -201,7 +203,15 @@ public struct HerPage: View {
         #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
         let vaultModel = VaultAssembly.model(api: api, confirmKey: confirmKey)
         let vaultSettings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
-        vault = { route, nav in AnyView(VaultRouteView(route: route, model: vaultModel, settings: vaultSettings, nav: nav, close: nil).task { if route == .list { await vaultModel.load() } }) }
+        let browserSites = BrowserSitesModel(api: api)
+        vault = { route, nav in
+            AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, nav: nav, close: nil).task {
+                if route == .list {
+                    await vaultModel.load()
+                    await browserSites.load()
+                }
+            })
+        }
         #else
         vault = nil
         #endif
@@ -397,7 +407,9 @@ public struct HerPage: View {
         case .developerScreen(let route):
             DeveloperPage(store: developer, route: route, open: { path.append(.developerScreen($0)) }, messageOpener: messageOpener)
         case .serverStatus:
-            ServerStatusPage(store: serverStatus) { path.removeLast() }
+            ServerStatusPage(store: serverStatus, openMemoryBackground: { path.append(.memoryBackground) }) { path.removeLast() }
+        case .memoryBackground:
+            MemoryBackgroundPage(store: serverStatus, openTidyUps: { path.append(.memory) }) { path.removeLast() }
         case .exportData:
             DataTransferPage(export: dataExport, importer: memoryImport, part: .export, openPaste: {}, openPreview: {}) { path.removeLast() }
         case .importData:

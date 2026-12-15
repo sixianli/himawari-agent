@@ -15,6 +15,8 @@ import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
+  APP_SIGN_IN_REQUEST,
+  APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
   BROWSE_ACTIVITY,
   BROWSE_PAGE_JPEG,
@@ -28,6 +30,7 @@ import {
   LONG_REQUEST,
   NOT_SENT,
   SENT,
+  SIGNED_IN_FROM_APP,
   TOOL_ACTIVITY,
   TOOL_REQUEST,
   VAULT_ACTIVITY,
@@ -754,6 +757,66 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(answerOf(done).text).toContain(HAND_OVER_DECLINED);
     expect(answerOf(done).text).not.toContain(HANDED_BACK);
   }, 180_000);
+
+  async function handOverCardAfterSites(runId: string) {
+    const seen = new Set<string>();
+    for (let attempt = 0; attempt < 600; attempt += 1) {
+      const found = (await device.approvals()).find(
+        (approval) => approval.intent.runId === runId && !seen.has(approval.approvalRequestId),
+      );
+      if (found && (found.display as { handOver?: unknown }).handOver) return found;
+      if (found) {
+        seen.add(found.approvalRequestId);
+        await device.approve(found);
+      }
+      await delay(100);
+    }
+    throw new Error("IOS_E2E_NO_HAND_OVER_CARD");
+  }
+
+  it("[ADR-0330] the owner types the login on the phone: it signs the cloud browser in, Himawari goes on, and the site can be signed out from the vault", async () => {
+    const text = `${APP_SIGN_IN_REQUEST} 正向`;
+    const host = new URL(APP_SIGN_IN_SITE).host;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const card = await handOverCardAfterSites(waiting.run.runId);
+    expect(card.display).toMatchObject({
+      handOver: { browser: "owner", signIn: { host, fields: ["username", "password"] } },
+    });
+    const login = (await control<{ username: string; password: string }>("GET", "/app-sign-in"))
+      .body;
+    expect(
+      (await device.post("browser/sign-in", { threadId, values: { username: "" } })).status,
+    ).toBe(400);
+    const elsewhere = await device.post("browser/sign-in", {
+      threadId: `${threadId}-other`,
+      values: login,
+    });
+    expect(elsewhere.status).toBe(409);
+    const filled = await device.post("browser/sign-in", { threadId, values: login });
+    expect(filled.status).toBe(200);
+    expect(filled.json<{ page: { url: string }; filled: string[] }>()).toMatchObject({
+      page: { url: `${APP_SIGN_IN_SITE}/secure` },
+      filled: ["username", "password"],
+    });
+    expect(filled.body.toString("utf8")).not.toContain(login.password);
+    await device.approve(card);
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(`${SIGNED_IN_FROM_APP}${APP_SIGN_IN_SITE}/secure`);
+    expect(answerOf(done).text).not.toContain(login.password);
+    const again = await device.post("browser/sign-in", { threadId, values: login });
+    expect(again.status).toBe(409);
+    const listed = await device.get("browser/sites");
+    expect(listed.json<{ sites: { host: string }[] }>().sites.map((site) => site.host)).toContain(
+      host,
+    );
+    expect((await device.post("browser/sites/sign-out", { host: "not a host" })).status).toBe(400);
+    const signedOut = await device.post("browser/sites/sign-out", { host });
+    expect(signedOut.status).toBe(200);
+    expect(
+      signedOut.json<{ sites: { host: string }[] }>().sites.map((site) => site.host),
+    ).not.toContain(host);
+  }, 240_000);
 
   it("runs a background inbox round whose words never reach the main conversation", async () => {
     const marker = `后台记号 ${randomUUID().slice(0, 6)}`;

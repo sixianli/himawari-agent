@@ -122,6 +122,7 @@ import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
+import { MEMORY_BACKGROUND_DEPENDENCY } from "./production-memory-background-status.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
@@ -162,6 +163,7 @@ import {
   type ProductionHttpCompositionOptions,
 } from "./production-http-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
+import { MacChromeBridge } from "./production-mac-chrome.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
 import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
@@ -916,6 +918,7 @@ export async function startTenantRuntime(
     stopAccepting: () => {
       health?.setAuthorityActive(false);
       runs?.dispatcher.stopAccepting();
+      runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
       runDrain = runs?.loop.stop(runStopTimeoutMs);
       void runDrain?.catch(() => undefined);
@@ -933,6 +936,7 @@ export async function startTenantRuntime(
         await runDrain;
       } finally {
         await runs?.titles?.stop();
+        runs?.memoryBackgroundStatus?.close();
         await stopWithin(runs?.memoryBackground?.stop(), runStopTimeoutMs);
         await webPush?.stop();
         modelRoute?.close();
@@ -1716,6 +1720,7 @@ export async function startTenantRuntime(
       health = new RuntimeHealthModel({
         publicMode: true,
         additionalRequired: ["run-dispatch", "memory-consumer"],
+        additionalOptional: [MEMORY_BACKGROUND_DEPENDENCY],
       });
       const conversationTurnFailure = (error: unknown) =>
         writeServiceDiagnostic(errorOutput, {
@@ -2249,8 +2254,16 @@ export async function startTenantRuntime(
           }),
       });
       const appCode = configuredAppCode(configuration);
+      const macChrome = configuration.runPolicy?.browser
+        ? new MacChromeBridge({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            now: () => clock.now(),
+          })
+        : undefined;
       const browser = createConfiguredBrowserTools(configuration, {
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
+        ...(macChrome ? { macChrome } : {}),
         now: () => Date.parse(clock.now()),
         acceptsImages: async (modelRef) => {
           const models = modelComposition?.composition.piModels;
@@ -3700,6 +3713,7 @@ export async function startTenantRuntime(
             runId,
             code: stableErrorCode(error),
           }),
+        ...(browser ? { onRunSettled: (runId, status) => browser.settled(runId, status) } : {}),
         onRunTiming: (diagnostic) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -3863,6 +3877,22 @@ export async function startTenantRuntime(
                       generation.find((descriptor) => descriptor.role === "primary")
                     )?.ref;
                   },
+                  observe: (dependency) => health?.observe(dependency),
+                  ...(applePush
+                    ? {
+                        announce: (announcement) =>
+                          requireValue(applePush).announceMemoryBackground(
+                            announcement,
+                            configuration.runPolicy?.timeZone ?? "UTC",
+                          ),
+                      }
+                    : {}),
+                  onStatusFailure: (error) =>
+                    writeServiceDiagnostic(errorOutput, {
+                      component: "agent-service",
+                      event: "memory-background.status_failed",
+                      code: stableErrorCode(error),
+                    }),
                 },
                 onBackgroundFailure: (work, error) =>
                   writeServiceDiagnostic(errorOutput, {
@@ -4052,6 +4082,8 @@ export async function startTenantRuntime(
           ? { deviceActions: { service: deviceActions.service, hub: deviceActionHub } }
           : {}),
         ...(vault ? { vault } : {}),
+        ...(browser ? { browserTools: browser } : {}),
+        ...(browser && macChrome ? { macChrome } : {}),
         deviceNotifications: {
           hub: deviceNotificationHub,
           presence: devicePresence,
@@ -4233,6 +4265,9 @@ export async function startTenantRuntime(
         ...dependencies.httpOptions,
         health,
         ...(modelRoute ? { modelRoute } : {}),
+        ...(runs?.memoryBackgroundStatus
+          ? { memoryBackgroundStatus: runs.memoryBackgroundStatus }
+          : {}),
       });
       http.app.addHook("onRequest", async (request, reply) => {
         const requestPath = request.url.split("?", 1)[0] ?? "";
@@ -4291,6 +4326,7 @@ export async function startTenantRuntime(
       await memoryWorker?.start();
       await runs.loop.start();
       runs.memoryBackground?.start();
+      runs.memoryBackgroundStatus?.start();
       if (authorityLost) throw authorityLossError;
       await http.listen();
       if (input.listen?.kind === "unix") {

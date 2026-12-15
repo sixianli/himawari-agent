@@ -1,4 +1,4 @@
-import type { MemoryWorkRequest } from "./production-memory-background.js";
+import type { MemoryWorkBacklog, MemoryWorkRequest } from "./production-memory-background.js";
 import type {
   ClockPort,
   MemoryChangeBatchStorePort,
@@ -21,9 +21,13 @@ export const EPISODE_KIND = "episode" as const;
 
 const MAXIMUM_EPISODES_PER_RUN = 1;
 const MAXIMUM_TURNS_PER_RUN = 20;
+const EPISODE_BACKLOG_COUNT_LIMIT = 99;
 
 export interface ProductionMemoryEpisodesOptions {
-  readonly service: Pick<MemoryEpisodeService, "dueSegments" | "summarize" | "backfillEmbeddings">;
+  readonly service: Pick<
+    MemoryEpisodeService,
+    "dueSegments" | "dueBacklog" | "summarize" | "backfillEmbeddings"
+  >;
   readonly turns?: Pick<ConversationTurnService, "indexDue" | "backfillEmbeddings">;
   readonly threads: Pick<ThreadRepositoryPort, "read">;
   readonly payloads: PayloadStorePort;
@@ -57,6 +61,22 @@ export class ProductionMemoryEpisodes {
 
   stop(): void {
     this.#stopping = true;
+  }
+
+  async backlog(scope: {
+    readonly ownerId: MemoryWorkRequest["ownerId"];
+    readonly agentId: MemoryWorkRequest["agentId"];
+  }): Promise<MemoryWorkBacklog> {
+    const due = await this.#options.service.dueBacklog({
+      ...scope,
+      limit: EPISODE_BACKLOG_COUNT_LIMIT,
+    });
+    return Object.freeze({
+      kind: "queue",
+      count: due.count,
+      oldestAt: due.oldestEndedAt,
+      more: due.more,
+    });
   }
 
   async runDue(request: MemoryWorkRequest): Promise<void> {

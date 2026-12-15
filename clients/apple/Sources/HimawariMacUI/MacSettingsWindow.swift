@@ -24,7 +24,7 @@ struct MacSettingsWindow: View {
                 }
             }
             Tab(L.text("settings.tab.mac"), systemImage: "laptopcomputer") {
-                MacSettingsView(store: menu.settings, shortcutState: menu.shortcutState)
+                MacSettingsView(store: menu.settings, chrome: menu.chrome, shortcutState: menu.shortcutState)
             }
         }
         .frame(width: DesignTokens.Mac.settingsWindowWidth)

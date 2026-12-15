@@ -142,7 +142,11 @@ import {
   PRODUCTION_CAPABILITY_OPERATIONS,
   PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS,
 } from "./production-approval-gateway.js";
-import { deviceBrowserLive } from "./production-browser-tools.js";
+import {
+  deviceBrowser,
+  deviceBrowserLive,
+  type ProductionBrowserTools,
+} from "./production-browser-tools.js";
 import { productionChatFiles } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
@@ -153,6 +157,8 @@ import {
 } from "./production-data-export.js";
 import {
   appSymbolsReader,
+  contextLimitsOf,
+  evalRoundsReader,
   PRODUCTION_DEVELOPER_OPERATIONS,
   ProductionDeveloperControl,
   payloadTextReader,
@@ -172,6 +178,7 @@ import {
   PRODUCTION_LOGIN_DEVICE_OPERATIONS,
   ProductionLoginDevicesControl,
 } from "./production-login-devices-control.js";
+import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
 import { ProductionMainThread } from "./production-main-thread.js";
 import type { ProductionMcpAuthorization } from "./production-mcp-authorization.js";
 import { registerMcpAuthorizationRoutes } from "./production-mcp-authorization-routes.js";
@@ -181,6 +188,7 @@ import {
 } from "./production-mcp-connections-control.js";
 import type { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { type ProductionMcpRead, registerMcpReadRoute } from "./production-mcp-read.js";
+import type { MemoryBackgroundMonitor } from "./production-memory-background-status.js";
 import type { ProductionMemoryClassifier } from "./production-memory-classification.js";
 import type { ProductionQueryPrefetch } from "./production-memory-composition.js";
 import {
@@ -197,6 +205,7 @@ import {
 } from "./production-memory-search.js";
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
+import { modelRequestTextReader } from "./production-model-request-texts.js";
 import {
   PRODUCTION_OBSERVATION_OPERATIONS,
   type ProductionObservation,
@@ -339,6 +348,11 @@ export interface ProductionHttpCompositionOptions {
   readonly actionHolds?: ActionHoldHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
+  readonly browserTools?: Pick<
+    ProductionBrowserTools,
+    "signedInSites" | "signOutSite" | "signInFromApp" | "ownerOnMac"
+  >;
+  readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -350,6 +364,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onPerceptionLimitWarning?: (warning: PerceptionLimitWarning) => void;
   readonly health?: RuntimeHealthModel;
   readonly modelRoute?: Pick<ModelRouteMonitor, "probe">;
+  readonly memoryBackgroundStatus?: Pick<MemoryBackgroundMonitor, "refresh">;
   readonly executionEnvironment?: {
     readonly mode: ThreadExecutionEnvironment["mode"];
     readonly unavailableTools: () => Promise<ThreadExecutionEnvironment["unavailableTools"]>;
@@ -1989,6 +2004,13 @@ export async function createProductionHttpComposition(
         if (options.modelRoute) options.modelRoute.probe(probed);
         else health.observe(probed);
       },
+      ...(options.memoryBackgroundStatus
+        ? {
+            memoryBackground: options.memoryBackgroundStatus.refresh.bind(
+              options.memoryBackgroundStatus,
+            ),
+          }
+        : {}),
     }),
     appReportControl: new ProductionAppReportControl({
       ownerId,
@@ -2007,6 +2029,9 @@ export async function createProductionHttpComposition(
               path.join(configuration.stateRoot, "releases"),
               configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
             ),
+            evalRounds: evalRoundsReader(
+              path.join(configuration.stateRoot, "evals", "rounds.jsonl"),
+            ),
             clock: { now: clock },
             ...(configuration.runPolicy?.cacheAlert
               ? { cacheAlert: configuration.runPolicy.cacheAlert }
@@ -2021,6 +2046,22 @@ export async function createProductionHttpComposition(
               protector: payloadProtector,
             }),
             symbols: appSymbolsReader(path.join(configuration.stateRoot, "app-symbols")),
+            requestText: modelRequestTextReader({
+              ownerId,
+              agentId,
+              index: repository.modelRequestTexts(),
+              payloads: memoryPayloads,
+              protector: payloadProtector,
+            }),
+            contextLimits: contextLimitsOf(
+              configuration.modelDescriptors.map((descriptor) => ({
+                provider: descriptor.provider,
+                model: descriptor.model,
+                ...("contextWindow" in descriptor
+                  ? { contextWindow: descriptor.contextWindow }
+                  : {}),
+              })),
+            ),
           }),
         }
       : {}),
@@ -2125,6 +2166,12 @@ export async function createProductionHttpComposition(
       },
       ...(configuration.runPolicy?.userComputers && configuration.runPolicy.browser
         ? {
+            ...(options.macChrome
+              ? {
+                  openBrowserChrome: (identity: MacChromeIdentity) =>
+                    (options.macChrome as MacChromeBridge).open(identity),
+                }
+              : {}),
             openBrowserLive: deviceBrowserLive({
               ownerId,
               agentId,
@@ -2134,6 +2181,9 @@ export async function createProductionHttpComposition(
                 limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
               },
+              ...(options.browserTools
+                ? { ownerOnMac: () => options.browserTools?.ownerOnMac() === true }
+                : {}),
             }),
           }
         : {}),
@@ -2167,6 +2217,23 @@ export async function createProductionHttpComposition(
             vault: (scope: PairedDeviceScope) =>
               scope.ownerId === ownerId && scope.agentId === agentId ? options.vault : undefined,
           }
+        : {}),
+      ...(options.browserTools
+        ? (() => {
+            const port = deviceBrowser({
+              ownerId,
+              agentId,
+              threads: execution,
+              tools: options.browserTools,
+              ...(options.macChrome
+                ? { chrome: () => (options.macChrome as MacChromeBridge).status() }
+                : {}),
+            });
+            return {
+              browser: (scope: PairedDeviceScope) =>
+                scope.ownerId === ownerId && scope.agentId === agentId ? port : undefined,
+            };
+          })()
         : {}),
       ...(options.proactive || options.appConnections
         ? {

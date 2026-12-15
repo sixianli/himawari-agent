@@ -6,6 +6,11 @@ import {
   PORT_ERROR_CODES,
 } from "@himawari-agent/application";
 import { type WebSocket, WebSocketServer } from "ws";
+import {
+  DEVICE_BROWSER_CHROME_SOCKET_PATH,
+  type DeviceBrowserChromeOptions,
+  deviceBrowserChromeUpgrade,
+} from "./device-browser-chrome.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { PairedDeviceService } from "./paired-device-service.js";
 
@@ -36,7 +41,8 @@ export interface DeviceBrowserLiveRequest {
 export interface DeviceBrowserLiveOptions {
   readonly publicOrigin: URL;
   readonly devices: Pick<PairedDeviceService, "authenticate">;
-  readonly open: (request: DeviceBrowserLiveRequest) => Promise<DeviceBrowserLive>;
+  readonly open?: (request: DeviceBrowserLiveRequest) => Promise<DeviceBrowserLive>;
+  readonly chrome?: DeviceBrowserChromeOptions;
 }
 
 class LiveRefused extends Error {
@@ -141,6 +147,7 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
     maxPayload: DEVICE_BROWSER_LIVE_MESSAGE_BYTES,
     perMessageDeflate: false,
   });
+  const chrome = options.chrome ? deviceBrowserChromeUpgrade(options.chrome) : null;
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", () => undefined);
     void (async () => {
@@ -151,8 +158,14 @@ export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLi
       try {
         const authority = header(request, "host") ?? "";
         if (authority !== options.publicOrigin.host) throw new LiveRefused(403);
+        if (path === DEVICE_BROWSER_CHROME_SOCKET_PATH && chrome) {
+          if (rawQuery !== "") throw new LiveRefused(400);
+          const refused = chrome(request, socket, head);
+          if (refused !== null) throw new LiveRefused(refused);
+          return;
+        }
         const threadId = DEVICE_BROWSER_LIVE_PATH.exec(path)?.[1];
-        if (!threadId || request.method !== "GET") throw new LiveRefused(404);
+        if (!threadId || request.method !== "GET" || !options.open) throw new LiveRefused(404);
         const query = readBrowserLiveQuery(rawQuery);
         const authenticated = await options.devices.authenticate({
           request: {

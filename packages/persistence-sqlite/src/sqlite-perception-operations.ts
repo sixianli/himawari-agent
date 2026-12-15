@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
 import type {
   DeviceMirrorItem,
+  LimitUsageRow,
+  PerceptionDayPage,
+  PerceptionDayRow,
   PerceptionDeletion,
   PerceptionDeletionCounts,
   PerceptionDeletionScope,
   PerceptionDeletionTarget,
-  LimitUsageRow,
-  PerceptionDayPage,
-  PerceptionDayRow,
-  PerceptionExtractionState,
   PerceptionEpisode,
+  PerceptionEpisodeOverview,
+  PerceptionExtractionState,
   PerceptionIngestOutcome,
   PerceptionIngestResult,
   PerceptionMediaItem,
@@ -20,9 +21,9 @@ import type {
   PerceptionSettings,
   PerceptionStorePort,
   PerceptionUse,
-  PerceptionEpisodeOverview,
   UploadGrant,
 } from "@himawari-agent/application";
+import { type RecordedClassification, storedClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { insertLedgerRow, validateLedgerWrite } from "./sqlite-decision-ledger-operations.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.ts";
@@ -43,9 +44,16 @@ const grantColumns = `token_hash AS tokenHash, device_id AS deviceId, purpose, s
   media_kind AS mediaKind, media_ms AS mediaMilliseconds, created_at AS createdAt,
   expires_at AS expiresAt, used_at AS usedAt, result`;
 
-type RecordRow = Omit<PerceptionRecord, "evidence"> & { readonly evidence: string };
+type RecordRow = Omit<PerceptionRecord, "evidence" | "dataClassification"> & {
+  readonly evidence: string;
+  readonly dataClassification: RecordedClassification;
+};
 function toRecord(row: RecordRow): PerceptionRecord {
-  return Object.freeze({ ...row, evidence: Object.freeze(JSON.parse(row.evidence)) });
+  return Object.freeze({
+    ...row,
+    dataClassification: storedClassification(row.dataClassification),
+    evidence: Object.freeze(JSON.parse(row.evidence)),
+  });
 }
 
 function validTime(value: string): boolean {

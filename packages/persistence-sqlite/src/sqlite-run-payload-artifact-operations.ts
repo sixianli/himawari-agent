@@ -9,13 +9,20 @@ import type {
   RunPayloadArtifactCommitResult,
   RunPayloadArtifactPurpose,
 } from "@himawari-agent/application";
-import type { AgentId, OwnerId, ProductAuthorityFence, RunId } from "@himawari-agent/domain";
+import type {
+  AgentId,
+  OwnerId,
+  ProductAuthorityFence,
+  RecordedClassification,
+  RunId,
+} from "@himawari-agent/domain";
 import {
   createAuthorityLeaseId,
   createDeploymentId,
   createRunId,
   isDataClassification,
   sameClassification,
+  storedClassification,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -120,9 +127,13 @@ function purpose(value: unknown): RunPayloadArtifactPurpose {
   return value as RunPayloadArtifactPurpose;
 }
 
-function classification(value: unknown): RunPayloadArtifact["dataClassification"] {
+function recordedClassification(value: unknown): RecordedClassification {
   if (!isDataClassification(value)) throw new TypeError("payload classification is not supported");
   return value;
+}
+
+function classification(value: unknown): RunPayloadArtifact["dataClassification"] {
+  return storedClassification(recordedClassification(value));
 }
 
 interface ConversationAppend {
@@ -205,7 +216,7 @@ export function parseRunPayloadArtifactPayload(value: unknown): PayloadRecord {
   if (!(ciphertext instanceof Uint8Array)) throw new TypeError("payload.ciphertext must be bytes");
   return {
     ref: text(input["ref"], "payload.ref"),
-    dataClassification: classification(input["dataClassification"]),
+    dataClassification: recordedClassification(input["dataClassification"]),
     contentType: text(input["contentType"], "payload.contentType"),
     ciphertext: new Uint8Array(ciphertext),
     encryption: {
@@ -649,7 +660,7 @@ export class SqliteRunPayloadArtifactOperations {
       payloadRef: protectedPayload.ref,
       contentDigest: protectedPayload.contentDigest,
       contentType: protectedPayload.contentType,
-      dataClassification: protectedPayload.dataClassification,
+      dataClassification: storedClassification(protectedPayload.dataClassification),
       createdAt: protectedPayload.createdAt,
     });
     this.database

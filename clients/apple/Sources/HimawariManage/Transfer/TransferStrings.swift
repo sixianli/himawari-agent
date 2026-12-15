@@ -137,6 +137,7 @@ extension M {
         case "worker": text("后台执行程序", ja: "バックグラウンド実行プログラム", en: "Background runner")
         case "memory-embedding": text("记忆检索", ja: "記憶の検索", en: "Memory search")
         case "memory-persistence": text("记忆存储", ja: "記憶の保存", en: "Memory storage")
+        case "memory-background": memoryBackgroundName
         case "sqlite": text("数据库", ja: "データベース", en: "Database")
         case "schema": text("数据库结构", ja: "データベースの構造", en: "Database structure")
         case "payload-keyring": text("加密钥匙", ja: "暗号鍵", en: "Encryption keys")

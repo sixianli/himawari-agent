@@ -226,6 +226,7 @@ const MEMORY_BACKGROUND_LIMITS: Readonly<Record<string, readonly [number, number
     checkEveryMs: [1000, 86400000],
     firstRetryMs: [1000, 86400000],
     longestRetryMs: [1000, 86400000],
+    lateAfterChecks: [1, 1000],
   },
 );
 

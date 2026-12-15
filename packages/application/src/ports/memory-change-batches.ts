@@ -99,6 +99,17 @@ export interface MemoryChangeBatchScope {
   readonly agentId: AgentId;
 }
 
+export interface MemoryCascadeBacklog {
+  readonly count: number;
+  readonly oldestAt: string | null;
+}
+
+export interface MemoryChangeBatchOutcomes {
+  readonly completed: number;
+  readonly gaveUp: number;
+  readonly lastCompletedAt: Readonly<Partial<Record<MemoryChangeBatchKind, string>>>;
+}
+
 export interface MemoryChangeBatchStorePort {
   position(
     input: MemoryChangeBatchScope & { readonly kind: MemoryChangeBatchKind },
@@ -158,6 +169,10 @@ export interface MemoryChangeBatchStorePort {
   pendingCascades(
     input: MemoryChangeBatchScope & { readonly limit: number },
   ): Promise<readonly MemoryCascadeRequest[]>;
+  cascadeBacklog(input: MemoryChangeBatchScope): Promise<MemoryCascadeBacklog>;
+  outcomesSince(
+    input: MemoryChangeBatchScope & { readonly since: string },
+  ): Promise<MemoryChangeBatchOutcomes>;
   requestCascadeForNew(
     input: MemoryChangeBatchScope & {
       readonly memoryId: MemoryId;

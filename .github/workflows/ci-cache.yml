@@ -79,7 +79,7 @@ jobs:
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
       - name: 下载测试用的 Chromium
         if: ${{ steps.deps.outputs.cache-hit != 'true' }}
-        run: .ci-output/tools/bin/node node_modules/playwright/cli.js install --only-shell chromium
+        run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
       - name: 存工具缓存
         if: ${{ steps.tools.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830

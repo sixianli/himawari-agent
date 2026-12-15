@@ -1,4 +1,5 @@
 import type {
+  DeviceActionInsertResult,
   DeviceActionRecord,
   DeviceActionRecordState,
   DeviceActionReopening,
@@ -7,9 +8,9 @@ import type {
   DeviceActionStorePort,
   DevicePolicy,
   DevicePolicyWriteResult,
-  DeviceActionInsertResult,
   PairedDeviceScope,
 } from "@himawari-agent/application";
+import { type RecordedClassification, storedClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -37,10 +38,17 @@ const columns = `id, owner_id AS ownerId, agent_id AS agentId, revision, device_
   expires_at AS expiresAt, delivered_at AS deliveredAt, finished_at AS finishedAt,
   updated_at AS updatedAt`;
 
-type Row = Omit<DeviceActionRecord, "ownerPresence"> & { readonly ownerPresence: number };
+type Row = Omit<DeviceActionRecord, "ownerPresence" | "dataClassification"> & {
+  readonly ownerPresence: number;
+  readonly dataClassification: RecordedClassification;
+};
 
 function toRecord(row: Row): DeviceActionRecord {
-  return Object.freeze({ ...row, ownerPresence: row.ownerPresence === 1 });
+  return Object.freeze({
+    ...row,
+    ownerPresence: row.ownerPresence === 1,
+    dataClassification: storedClassification(row.dataClassification),
+  });
 }
 
 function validTime(value: string): boolean {

@@ -32,6 +32,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         #endif
+        MacChromeInstaller.live?.refreshIfInstalled()
         let controller = MenuBarController(model: menu)
         controller.openMain = { [weak self] in self?.showMainWindow() }
         controller.openSettingsWindow = { [weak self] in self?.showSettings() }

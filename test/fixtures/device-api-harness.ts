@@ -95,7 +95,10 @@ import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
-import { deviceBrowserLive } from "../../apps/agent-service/src/production-browser-tools.js";
+import {
+  deviceBrowser,
+  deviceBrowserLive,
+} from "../../apps/agent-service/src/production-browser-tools.js";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   type DeviceChatCatalogEntry,
@@ -107,6 +110,10 @@ import {
   ProductionThreadGatewayAccessPolicy,
   utterancePrefetch,
 } from "../../apps/agent-service/src/production-http-composition.ts";
+import type {
+  MacChromeBridge,
+  MacChromeIdentity,
+} from "../../apps/agent-service/src/production-mac-chrome.js";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import { WebPushPresence } from "../../apps/agent-service/src/production-web-push.ts";
@@ -236,6 +243,9 @@ export async function harness(
     }) => DeviceChatFiles;
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
     readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
+    readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
+    readonly macChrome?: MacChromeBridge;
+    readonly browserOwnerOnMac?: () => boolean;
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -623,7 +633,14 @@ export async function harness(
               threads: execution,
               computers: options.browserComputers,
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
+              ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
             }),
+          }
+        : {}),
+      ...(options.macChrome
+        ? {
+            openBrowserChrome: (identity: MacChromeIdentity) =>
+              (options.macChrome as MacChromeBridge).open(identity),
           }
         : {}),
       readExecutionImage: ({ authentication, threadId, runId, sequence }) => {
@@ -676,6 +693,23 @@ export async function harness(
       perception,
       vault: (scope) =>
         scope.ownerId === ownerId && scope.agentId === agentId ? vault : undefined,
+      ...(options.browserTools
+        ? (() => {
+            const port = deviceBrowser({
+              ownerId,
+              agentId,
+              threads: execution,
+              tools: options.browserTools,
+              ...(options.macChrome
+                ? { chrome: () => (options.macChrome as MacChromeBridge).status() }
+                : {}),
+            });
+            return {
+              browser: (scope: { ownerId: string; agentId: string }) =>
+                scope.ownerId === ownerId && scope.agentId === agentId ? port : undefined,
+            };
+          })()
+        : {}),
       ...(options.connections
         ? {
             connections: (scope) =>

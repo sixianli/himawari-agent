@@ -17,7 +17,7 @@ import {
   storedRunArtifactKey,
 } from "@himawari-agent/application";
 import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
-import { sameClassification } from "@himawari-agent/domain";
+import { sameClassification, storedClassification } from "@himawari-agent/domain";
 import { type FailureScheduler, NO_FAILURES } from "../deterministic.js";
 import { frozenCopy } from "./helpers.js";
 
@@ -107,7 +107,7 @@ export class InMemoryRunPayloadArtifactStore implements RunPayloadArtifactPort {
       payloadRef: input.payload.ref,
       contentDigest: input.payload.contentDigest,
       contentType: input.payload.contentType,
-      dataClassification: input.payload.dataClassification,
+      dataClassification: storedClassification(input.payload.dataClassification),
       createdAt: input.payload.createdAt,
     });
     this.records.set(identity, artifact);

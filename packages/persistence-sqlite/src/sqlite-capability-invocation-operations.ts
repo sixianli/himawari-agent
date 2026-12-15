@@ -23,6 +23,7 @@ import {
   createDeploymentId,
   isDataClassification,
   sameClassification,
+  storedClassification,
 } from "@himawari-agent/domain";
 import {
   ContractValidationError,
@@ -180,7 +181,7 @@ function list(value: unknown, label: string): readonly unknown[] {
 function classification(value: unknown, label: string): DataClassification {
   if (!isDataClassification(value))
     throw new TypeError(`${label} is not a supported data classification`);
-  return value;
+  return storedClassification(value);
 }
 
 function stringList(value: unknown, label: string): readonly string[] {
