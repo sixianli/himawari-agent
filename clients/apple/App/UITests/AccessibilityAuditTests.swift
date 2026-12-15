@@ -100,10 +100,11 @@ final class AccessibilityAuditTests: XCTestCase {
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
         guard header.exists else { return }
         let headerBottom = header.frame.maxY
-        guard let cut = textFrames(in: transcript, window: app.windows.firstMatch.frame)
-            .filter({ $0.minY < headerBottom })
-            .min(by: { $0.minY < $1.minY })
+        guard let cutLine = textLines(in: transcript, window: app.windows.firstMatch.frame)
+            .filter({ $0.frame.minY < headerBottom })
+            .min(by: { $0.frame.minY < $1.frame.minY })
         else { return }
+        let cut = cutLine.frame
         var line = cut
         var lost: CGFloat = 0
         for _ in 0..<chatAlignAttempts {
@@ -114,8 +115,9 @@ final class AccessibilityAuditTests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: shift)), withVelocity: .slow, thenHoldForDuration: 0.6)
             XCTAssertTrue(waitUntilStill(transcript), "I-121 \(scene): the chat did not come to rest after its top line was moved toward the header")
             let expected = line.minY + wanted
-            guard let found = textFrames(in: transcript, window: app.windows.firstMatch.frame)
-                .filter({ abs($0.minX - cut.minX) <= 1 && abs($0.width - cut.width) <= 1 && abs($0.height - cut.height) <= 1 })
+            guard let found = textLines(in: transcript, window: app.windows.firstMatch.frame)
+                .filter({ $0.label == cutLine.label && abs($0.frame.minX - cut.minX) <= 1 && abs($0.frame.width - cut.width) <= 1 })
+                .map(\.frame)
                 .min(by: { abs($0.minY - expected) < abs($1.minY - expected) })
             else { break }
             lost = max(0, abs(shift) - abs(found.minY - line.minY))
@@ -125,9 +127,10 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6, "I-121 \(scene): the line the header cut (\(cut)) ended at \(line), not just below the header at \(headerBottom), so the audit would read the chat at a position that depends on launch timing")
     }
 
-    private static func textFrames(in transcript: XCUIElement, window: CGRect) -> [CGRect] {
-        let frames = ((try? DemoApp.nodes(of: .staticText, in: transcript)) ?? []).map(\.frame)
-        return frames.filter { $0.height > 0 && $0.width > 0 && $0.maxY > 0 && $0.minX < window.maxX && $0.maxX > window.minX }
+    private static func textLines(in transcript: XCUIElement, window: CGRect) -> [(label: String, frame: CGRect)] {
+        ((try? DemoApp.nodes(of: .staticText, in: transcript)) ?? []).filter {
+            $0.frame.height > 0 && $0.frame.width > 0 && $0.frame.maxY > 0 && $0.frame.minX < window.maxX && $0.frame.maxX > window.minX
+        }
     }
 
     private static func waitUntilStill(_ transcript: XCUIElement) -> Bool {
