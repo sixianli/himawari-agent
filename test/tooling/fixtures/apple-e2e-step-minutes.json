@@ -253,6 +253,14 @@
       "tests": 25,
       "stepMinutes": 35.2,
       "stoppedAt": 35
+    },
+    {
+      "run": 49521618158,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-15T11:46:34Z",
+      "tests": 27,
+      "stepMinutes": 33.9
     }
   ]
 }
