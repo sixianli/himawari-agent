@@ -109,7 +109,7 @@ final class AccessibilityAuditTests: XCTestCase {
         var lost: CGFloat = 0
         for _ in 0..<chatAlignAttempts {
             if line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6 { return }
-            let wanted = headerBottom + chatAlignMargin - line.minY
+            let wanted = headerBottom + chatAlignMargin * 3 - line.minY
             let shift = wanted + (wanted < 0 ? -lost : lost)
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: shift)), withVelocity: .slow, thenHoldForDuration: 0.6)
