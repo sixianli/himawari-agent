@@ -67,14 +67,12 @@ import type {
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
 import {
-  localizeUtcInstants,
-  ownerLocalTimestamp,
-} from "@himawari-agent/application/owner-local-time";
-import {
   isModelVisible,
+  localizeUtcInstants,
   ModelEgressRefusedError,
   memoryDateNote,
   modelVisibleCeiling,
+  ownerLocalTimestamp,
   storedClassification,
   toolResultOutcome,
 } from "@himawari-agent/application/runtime-port";
