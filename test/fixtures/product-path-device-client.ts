@@ -191,9 +191,13 @@ export class ProductPathDevice {
     });
   }
 
-  async signIn(setupCode: string, name = "Release acceptance iPhone") {
+  async signIn(
+    setupCode: string,
+    name = "Release acceptance iPhone",
+    kind: "iphone" | "mac" = "iphone",
+  ) {
     const device = {
-      kind: "iphone",
+      kind,
       name,
       releaseChannel: "direct",
       devicePublicKey: this.#keys.publicKeySpkiBase64,

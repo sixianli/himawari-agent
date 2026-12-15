@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 struct MacSettingsView: View {
     let store: MacSettingsStore
+    let chrome: MacChromeModel
     let shortcutState: GlobalShortcut.State?
     @State private var recording = false
     @State private var recordingProblem = false
@@ -27,6 +28,7 @@ struct MacSettingsView: View {
         .onAppear { store.refreshPermissions() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in store.refreshPermissions() }
         .onDisappear(perform: stopRecording)
+        .task { await chrome.watch() }
     }
 
     private var content: some View {
@@ -61,6 +63,8 @@ struct MacSettingsView: View {
                     tag(store.settings.apps.isEmpty ? L.text("settings.apps.none") : L.format("settings.apps.count", store.settings.apps.count))
                 }
             }
+            header("settings.chrome")
+            chromeRow
             header("settings.sees")
             VStack(spacing: 0) {
                 row(icon: .eye) {
@@ -163,6 +167,56 @@ struct MacSettingsView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+        }
+    }
+
+    private var chromeRow: some View {
+        row(icon: chrome.state == .connected ? .circleCheck : .world, alignment: chrome.showingSteps ? .top : .center) {
+            VStack(alignment: .leading, spacing: DesignTokens.Mac.statusBadgeGap) {
+                Text(L.text("settings.chrome.title")).foregroundStyle(Color.hmText)
+                small(L.text(Self.chromeLine(chrome.state)), color: Color.hmMuted)
+                switch chrome.state {
+                case .connected, .chromeClosed:
+                    small(L.text("settings.chrome.how"), color: Color.hmMuted)
+                case .notInstalled:
+                    if chrome.showingSteps {
+                        chromeSteps
+                    } else {
+                        small(L.text("settings.chrome.why"), color: Color.hmMuted)
+                    }
+                case .noChrome:
+                    EmptyView()
+                }
+            }
+        } trailing: {
+            if chrome.state == .notInstalled && !chrome.showingSteps {
+                Button(L.text("settings.chrome.install")) { chrome.startInstall() }
+                    .buttonStyle(MacButtonStyle(role: .primary, height: DesignTokens.Mac.smallButtonHeight, small: true))
+            }
+        }
+    }
+
+    private var chromeSteps: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Mac.statusBadgeGap) {
+            small(L.text("settings.chrome.step1"), color: Color.hmText)
+            small(L.text("settings.chrome.step2"), color: Color.hmText)
+            small(L.text("settings.chrome.step3"), color: Color.hmText)
+            small(L.text("settings.chrome.step4"), color: Color.hmText)
+            Button(L.text("settings.chrome.open")) { chrome.openChrome() }
+                .buttonStyle(MacButtonStyle(role: .primary, height: DesignTokens.Mac.smallButtonHeight, small: true))
+            if chrome.installFailed {
+                small(L.text("settings.chrome.failed"), color: Color.hmDanger)
+            }
+            small(L.text("settings.chrome.updates"), color: Color.hmMuted)
+        }
+    }
+
+    static func chromeLine(_ state: MacChromeState) -> String {
+        switch state {
+        case .noChrome: "settings.chrome.noChrome"
+        case .notInstalled: "settings.chrome.notInstalled"
+        case .connected: "settings.chrome.connected"
+        case .chromeClosed: "settings.chrome.closed"
         }
     }
 

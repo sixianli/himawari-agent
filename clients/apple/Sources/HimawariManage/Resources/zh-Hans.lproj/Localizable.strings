@@ -63,3 +63,5 @@
 "handOver.caption" = "需要你来一下";
 "handOver.takeOver" = "我来";
 "handOver.decline" = "先不登录";
+"handOver.signIn" = "输入账号密码";
+"handOver.loginNotSaved" = "账号密码已经填进网页，但没存进保险箱。";

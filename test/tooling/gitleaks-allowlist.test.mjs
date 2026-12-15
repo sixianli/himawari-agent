@@ -27,6 +27,15 @@ const VAULT_CIPHERTEXTS = [
   ["XGIcgad/HQpwhhB3ypIea5eB2sEm5ufB", "GncMjFIZKSwR44rKumK8mSkH"],
   ["uZP0fC70wm4e+scCIDFNsUTSMXyWlwzXpo70DxbK", "9KJ6kd4XjfSuZN9OQSvjdn9coV0ImLS4JBvMBl2U"],
 ].map((parts) => parts.join(""));
+const CHROME_EXTENSION_PUBLIC_KEY = [
+  "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6oR26AehBfp4rwV9",
+  "HFSB3WZm/gJVJ1iLGhL55UQqtMViu+8J72Z4iG0FoS05XQ7IHIs8/U0t+2hD",
+  "JkPsp4TZxXpo6Hix2ZtCXGWEv2C9kH/GTqcMdRoMtmcjHfw4vfFNG2MENDV7",
+  "LMDzoG50isFgE8LJOTUHOAiBrgQZ4Lh+Tw+1g0Q0IAU3G7xEadhD6hMHutLI",
+  "zgaKZHoBTPd7ZNWkrHKTglQuNq64NCuC2GWY0mSnt/5Ue5siUODfA3fHgT4h",
+  "Q1sjfsmBZ2dT+iggiwjX0Zd66jN1bHlnNQJ8AyNaHzDY4u4BRxvmym2kmbf4",
+  "Zl3S6FkhDulkZ6lzTlvn+icuywIDAQAB",
+].join("");
 const matches = (patterns, value) => patterns.some((pattern) => pattern.test(value));
 
 describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式", () => {
@@ -70,7 +79,7 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
   });
 
   it("其余每条白名单都同时限定规则、文件路径和值的形状", () => {
-    expect(scoped).toHaveLength(21);
+    expect(scoped).toHaveLength(22);
     for (const block of scoped) {
       expect(block.condition).toBe("AND");
       expect(block.regexTarget).toBe("secret");
@@ -162,6 +171,18 @@ describe("[I-gitleaks-allowlist] Gitleaks 白名单只放行已审阅的形式",
     expect(matches(block.regexes, tag)).toBe(true);
     expect(matches(block.regexes, `${tag}A`)).toBe(false);
     expect(matches(block.regexes, tag.replace("Go", "Gp"))).toBe(false);
+  });
+
+  it("Chrome 扩展清单里的公钥只在那个清单文件里按精确值放行", () => {
+    const block = scoped[21];
+    expect(block.target).toBe('"generic-api-key"');
+    expect(matches(block.paths, "clients/chrome-extension/manifest.json")).toBe(true);
+    expect(matches(block.paths, "clients/chrome-extension/background.js")).toBe(false);
+    expect(matches(block.paths, "clients/other-extension/manifest.json")).toBe(false);
+    expect(matches(block.regexes, CHROME_EXTENSION_PUBLIC_KEY)).toBe(true);
+    expect(matches(block.regexes, `${CHROME_EXTENSION_PUBLIC_KEY}A`)).toBe(false);
+    expect(matches(block.regexes, `${CHROME_EXTENSION_PUBLIC_KEY.slice(0, -1)}C`)).toBe(false);
+    expect(matches(block.regexes, CHROME_EXTENSION_PUBLIC_KEY.replace("MIIB", "MIIC"))).toBe(false);
   });
 
   it("PR 273 复核记录里的合成令牌只在第 1、4 轮的 DeepSeek 记录里被放行", () => {

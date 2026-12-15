@@ -1,3 +1,4 @@
+import type { DataClassification } from "./common.js";
 import type { OwnerRuleScope } from "./owner-rules.js";
 
 export type SubthreadStatus = "open" | "returned" | "stopped";
@@ -28,7 +29,7 @@ export interface SubthreadRecord {
   readonly openedByRunId: string;
   readonly briefRef: string;
   readonly resultRef: string | null;
-  readonly classification: string;
+  readonly classification: DataClassification;
   readonly status: SubthreadStatus;
   readonly stuckAt: string | null;
   readonly progressRef: string | null;
@@ -126,7 +127,7 @@ export interface ResultEntryRecord {
   readonly version: number;
   readonly summaryRef: string;
   readonly bodyRef: string;
-  readonly classification: string;
+  readonly classification: DataClassification;
   readonly externalContent: boolean;
   readonly createdAt: string;
 }
@@ -163,7 +164,7 @@ export interface ThreadTaskRecord {
   readonly blockedBy: readonly number[];
   readonly assigneeThreadId: string | null;
   readonly contentRef: string;
-  readonly classification: string;
+  readonly classification: DataClassification;
   readonly revision: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -175,7 +176,7 @@ export interface ThreadTaskChangeRecord {
   readonly revision: number;
   readonly runId: string | null;
   readonly contentRef: string;
-  readonly classification: string;
+  readonly classification: DataClassification;
   readonly changedAt: string;
 }
 
@@ -184,7 +185,7 @@ export interface ThreadTaskWrite {
   readonly blockedBy: readonly number[];
   readonly assigneeThreadId: string | null;
   readonly contentRef: string;
-  readonly classification: string;
+  readonly classification: DataClassification;
 }
 
 export type ThreadTaskChangeOutcome =
@@ -205,7 +206,7 @@ export interface SubthreadStorePort {
       readonly openKey: string;
       readonly openedByRunId: string;
       readonly briefRef: string;
-      readonly classification: string;
+      readonly classification: DataClassification;
       readonly now: string;
     },
   ): Promise<{ readonly subthread: SubthreadRecord; readonly created: boolean }>;
@@ -383,7 +384,7 @@ export interface SubthreadStorePort {
       readonly name: string;
       readonly summaryRef: string;
       readonly bodyRef: string;
-      readonly classification: string;
+      readonly classification: DataClassification;
       readonly externalContent: boolean;
       readonly maxNames: number;
       readonly maxVersions: number;

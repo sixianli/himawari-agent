@@ -103,7 +103,11 @@ struct BrowserLiveView: View {
         default: break
         }
         if case let .ended(reason) = model.phase {
-            return L.text(reason == "BROWSER_NO_PAGE" ? "browser.live.noPage" : "browser.live.ended")
+            switch reason {
+            case "BROWSER_NO_PAGE": return L.text("browser.live.noPage")
+            case BrowserLiveModel.onMacReason: return L.text("browser.live.onMac")
+            default: return L.text("browser.live.ended")
+            }
         }
         if model.phase == .connecting { return L.text("browser.live.connecting") }
         return L.text(model.mode == .takeover ? "browser.live.driving" : "browser.live.watching")
@@ -221,6 +225,26 @@ struct BrowserLivePreview: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
+        Group {
+            if model?.onMac == true {
+                Text(L.text("browser.live.onMac"))
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("browser.live.onMac")
+            } else {
+                thumbnail
+            }
+        }
+        .task(id: opening.id) {
+            let preview = BrowserLiveModel(opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, browser: opening.browser, takeOver: false), connect: connect, handBack: nil)
+            model = preview
+            await preview.run(size: BrowserLiveSize(width: DesignTokens.Chat.liveThumbWidth, height: DesignTokens.Chat.liveThumbHeight, scale: displayScale, quality: Int(DesignTokens.Chat.liveThumbQuality)))
+        }
+        .onDisappear { model?.close() }
+    }
+
+    private var thumbnail: some View {
         Button(action: open) {
             ZStack(alignment: .bottomTrailing) {
                 RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius / 2, style: .continuous)
@@ -244,11 +268,5 @@ struct BrowserLivePreview: View {
         .buttonStyle(.pressable)
         .accessibilityLabel(Text(L.text("browser.live.open")))
         .accessibilityIdentifier("browser.live.preview")
-        .task(id: opening.id) {
-            let preview = BrowserLiveModel(opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, browser: opening.browser, takeOver: false), connect: connect, handBack: nil)
-            model = preview
-            await preview.run(size: BrowserLiveSize(width: DesignTokens.Chat.liveThumbWidth, height: DesignTokens.Chat.liveThumbHeight, scale: displayScale, quality: Int(DesignTokens.Chat.liveThumbQuality)))
-        }
-        .onDisappear { model?.close() }
     }
 }

@@ -108,6 +108,29 @@ describe("perception deletion", () => {
     expect(again.receipt).toEqual(done.receipt);
   });
 
+  it("[ADR 0331] lists a record stored as sensitive before as private", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const old = utterance(h, "以前记成敏感的话", { seconds: 0 });
+    await ingest(h, client, [old]);
+    const database = new Database(path.join(h.stateRoot, "product.sqlite"));
+    try {
+      database
+        .prepare("UPDATE perception_records SET data_classification = 'sensitive' WHERE id = ?")
+        .run(old.id);
+    } finally {
+      database.close();
+    }
+    const records = await h.repository.perception().listStaleSearchRecords({
+      ...perceptionScope,
+      version: "search-version-not-used-yet",
+      limit: 10,
+    });
+    expect(records.map(({ id, dataClassification }) => ({ id, dataClassification }))).toEqual([
+      { id: old.id, dataClassification: "private" },
+    ]);
+  });
+
   it("removes the text of deleted records and counts an episode down to nothing", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);

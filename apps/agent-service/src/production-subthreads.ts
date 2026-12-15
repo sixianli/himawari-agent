@@ -1094,8 +1094,8 @@ export class ProductionSubthreads {
       .slice(-BOARD_SUBTHREADS);
     if (open.length === 0) return undefined;
     const queues = await this.#queues(threadId);
-    const visible = (classification: string) =>
-      classificationRank(classification as DataClassification) <= classificationRank(ceiling);
+    const visible = (classification: DataClassification) =>
+      classificationRank(classification) <= classificationRank(ceiling);
     const lines = [SUBTHREAD_STATUS_BOARD_HEADER.text];
     for (const subthread of open) {
       const { activity: status } = await this.#activity(subthread, queues);
@@ -2221,10 +2221,10 @@ export class ProductionSubthreads {
     const subthread = await this.#child(main, args["subthread"]);
     const tasks = await this.#options.tasks.tasks(subthread.threadId);
     const rows = [];
-    const classifications: DataClassification[] = [subthread.classification as DataClassification];
+    const classifications: DataClassification[] = [subthread.classification];
     for (const task of tasks) {
       const content = await this.#options.tasks.content(task);
-      classifications.push(task.classification as DataClassification);
+      classifications.push(task.classification);
       rows.push({
         task: task.number,
         subject: content?.subject ?? null,
@@ -2261,7 +2261,7 @@ export class ProductionSubthreads {
     const rows = [];
     for (const change of changes) {
       const content = await this.#options.tasks.content(change);
-      classifications.push(change.classification as DataClassification);
+      classifications.push(change.classification);
       rows.push({
         task: change.number,
         revision: change.revision,
@@ -2524,7 +2524,7 @@ export class ProductionSubthreads {
           summary: (await this.#text(found.summaryRef)) ?? null,
           body: (await this.#text(found.bodyRef)) ?? null,
         },
-        contentClassification: found.classification as DataClassification,
+        contentClassification: found.classification,
       };
     }
     const entries = await this.#options.store.listResults({
@@ -2551,7 +2551,7 @@ export class ProductionSubthreads {
       },
       contentClassification: highestClassification(
         "private",
-        listed.map((entry) => entry.classification as DataClassification),
+        listed.map((entry) => entry.classification),
       ),
     };
   }

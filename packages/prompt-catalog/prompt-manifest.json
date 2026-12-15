@@ -1169,6 +1169,21 @@
     "changedIn": "ADR 0330",
     "reason": "ADR 0330 第 2 条：用户交还后只告诉模型操作了多少秒，不给画面，要求先 read"
   },
+  "tool-result.browser-mac-chrome-gone": {
+    "sha256": "9df212f9c806bb181f393326e2d5535f925f3856c46b3e6b17d3e7d951fb85d8",
+    "changedIn": "work-step6",
+    "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
+  },
+  "tool-result.browser-mac-sign-in": {
+    "sha256": "d2cb605ee3d7efe7120579304eddc493078602417bee4109ae5fffe10624c0a1",
+    "changedIn": "work-step6",
+    "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
+  },
+  "tool-result.browser-mac-stopped": {
+    "sha256": "18e7708be44f52597e0c8c2ed12533fdc72166e7c019f362dc3a2ab6ef3e8660",
+    "changedIn": "work-step6",
+    "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
+  },
   "tool-result.browser-no-page": {
     "sha256": "965e09677b87a9d0e89b999f8868c6217ad90121a8edcd5af4aac7cf41ab7662",
     "changedIn": "浏览器工具",
@@ -1178,6 +1193,11 @@
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tool-result.browser-signed-in-from-app": {
+    "sha256": "ed4cd44224ee304ede4b666083012b2a67176662c0ee8c89427069a2ff1c2d75",
+    "changedIn": "ADR 0330",
+    "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
   },
   "tool-result.browser-site-not-allowed": {
     "sha256": "aa265e8ce56320e470f5eee07afb5599db544e5d42e9c4abbfaad772f76f296a",
@@ -1375,9 +1395,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "9c2a764c297777b9305eaaca9147d76fad1f5186ed06fb8567d1345b7ed23891",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 4、7 条：没有登录项或遇到人机验证、扫码登录、要用户本人确认的页面时用 hand_over 请用户接手，不再停下告诉用户；人机验证不许自己过或绕开"
+    "sha256": "9baeb78308c27b38d20d21179a01fa33bd30ecc61e6e7d76804d1268bd74bd86",
+    "changedIn": "work-step6",
+    "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
   },
   "tools.browser.action": {
     "sha256": "b1c5f7aeb76a677aeef64e7bb4b8db4ee2a8e0a5a9f2e092315c7cf550b7499a",
@@ -1385,9 +1405,9 @@
     "reason": "ADR 0330 第 4 条：加 hand_over 动作"
   },
   "tools.browser.fields": {
-    "sha256": "c7ec424f7c6ae725ccfb87d445778656f71c1ddaf878118241f279810a6defad",
-    "changedIn": "ADR 0288",
-    "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
+    "sha256": "c1566c8ca05a29f5cc337119e277c04dd0acefda2132cdc46543f7c010cacfd4",
+    "changedIn": "ADR 0330",
+    "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
   },
   "tools.browser.hosts": {
     "sha256": "f3e9752c7512c6d882c915a216d247e66b9813661509ca28043d800e893966db",
@@ -1405,9 +1425,9 @@
     "reason": "新增浏览器工具的定义和结果文字"
   },
   "tools.browser.profile": {
-    "sha256": "6d7f4bf9d77013dc7a8c646d913233a2b8db1e46364f83f6568720c56b2f3aa8",
-    "changedIn": "ADR 0330",
-    "reason": "写明浏览器和命令跑在用户的云端电脑里，不是用户的 iPhone 或 Mac，手机和电脑上的登录这里没有；模型曾据旧说法让用户在 iPhone Safari 登录再用 owner 浏览器看"
+    "sha256": "d37d22f4d280de507278f3b95810ca32ba52af20f1324e07696f926021eed4dc",
+    "changedIn": "work-step6",
+    "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
   },
   "tools.browser.purpose": {
     "sha256": "049bd7057669d8d2ff8b576ee826ec28fb0b93120fc4b5d1cea24e49586fb88a",

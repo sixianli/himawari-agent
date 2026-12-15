@@ -1,4 +1,5 @@
 import type { PayloadRecord } from "@himawari-agent/application";
+import { storedClassification } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { proposalTextDigest } from "../external-proposal-text.js";
 import { canonicalJson, type JsonValue, jsonLines, sha256Hex } from "./canonical.js";
@@ -155,7 +156,7 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
     const text = texts.get(ref);
     if (payload === undefined || "unavailable" in payload || text === undefined) return null;
     const base = {
-      classification: payload.dataClassification,
+      classification: storedClassification(payload.dataClassification),
       contentType: payload.contentType,
     };
     if (!options.policy.hasSecret(text)) return { ...base, text };
@@ -278,7 +279,7 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
       id,
       status: str(row["status"]),
       revision: num(row["revision"]),
-      classification: str(row["classification"]),
+      classification: storedClassification(str(row["classification"])),
       inference: flag(row["inference"]),
       confidencePermille: num(row["confidence_permille"]),
       policyVersion: str(row["policy_version"]),
@@ -379,7 +380,7 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
         speakerKind: optionalString(row["speaker_kind"]),
         speakerRef: safeOptional(optionalString(row["speaker_ref"])),
         episodeId: optionalString(row["episode_id"]),
-        classification: str(row["data_classification"]),
+        classification: storedClassification(str(row["data_classification"])),
         evidence: stored(row["evidence"]),
         content: contentRef === null ? null : exportedText(contentRef, `perception/${id}/content`),
       };
@@ -438,7 +439,7 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
         risk: str(row["risk"]),
         ownerPresence: num(row["owner_presence"]) === 1,
         approvalId: optionalString(row["approval_id"]),
-        classification: str(row["data_classification"]),
+        classification: storedClassification(str(row["data_classification"])),
         state: str(row["state"]),
         reasonCode: optionalString(row["reason_code"]),
         createdAt: str(row["created_at"]),
@@ -675,7 +676,7 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
       textSha256: withheld ? null : digest,
       normalization: str(row["normalization"]),
       category: str(row["category"]),
-      classification: str(row["classification"]),
+      classification: storedClassification(str(row["classification"])),
       status: str(row["status"]),
       receivedAt: str(row["received_at"]),
       decidedAt: optionalString(row["decided_at"]),
@@ -899,7 +900,11 @@ function buildEvidence(
     const text = texts.get(ref);
     if (record === undefined || "unavailable" in record || text === undefined)
       throw new DataExportError(DATA_EXPORT_ERROR_CODES.PAYLOAD_UNAVAILABLE, ref);
-    return { classification: record.dataClassification, contentType: record.contentType, text };
+    return {
+      classification: storedClassification(record.dataClassification),
+      contentType: record.contentType,
+      text,
+    };
   };
   const optionalPayload = (value: unknown): JsonValue => {
     if (value === null) return null;
@@ -959,7 +964,7 @@ function buildEvidence(
       modelRef: str(row["model_ref"]),
       promptId: str(row["prompt_id"]),
       textDigest: str(row["text_digest"]),
-      dataClassification: str(row["data_classification"]),
+      dataClassification: storedClassification(str(row["data_classification"])),
       costMicros: num(row["cost_micros"]),
       durationMs: num(row["duration_ms"]),
       createdAt: str(row["created_at"]),
