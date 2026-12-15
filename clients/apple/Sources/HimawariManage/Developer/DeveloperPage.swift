@@ -301,6 +301,12 @@ struct DeveloperTimelineView: View {
         return result
     }
 
+    private func yLabelAnchor(_ number: Double?) -> UnitPoint {
+        if number == timeline.maximum { return .topTrailing }
+        if number == timeline.minimum { return .bottomTrailing }
+        return .trailing
+    }
+
     private var targetColor: Color {
         if let target = timeline.target, target == timeline.redAbove || target == timeline.redBelow {
             return Color.hmDanger
@@ -357,7 +363,7 @@ struct DeveloperTimelineView: View {
         .chartYAxis {
             AxisMarks(position: .leading, values: [timeline.minimum, timeline.target, timeline.maximum].compactMap { $0 }) { value in
                 AxisGridLine()
-                AxisValueLabel {
+                AxisValueLabel(anchor: yLabelAnchor(value.as(Double.self))) {
                     if let number = value.as(Double.self) { Text(DeveloperFormat.text(number, timeline.format)) }
                 }
             }
