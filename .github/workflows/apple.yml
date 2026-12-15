@@ -120,7 +120,7 @@ jobs:
     needs: changes
     if: ${{ github.event_name != 'schedule' && inputs.only != 'scroll' && inputs.only != 'audit' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
     runs-on: macos-26
-    timeout-minutes: 335
+    timeout-minutes: 355
     env:
       CLIENT: ${{ needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
       MAC: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.mac == 'true' && inputs.only != 'iphone-e2e' }}
@@ -335,6 +335,10 @@ jobs:
           -configuration Debug
           -destination 'generic/platform=macOS'
           CODE_SIGNING_ALLOWED=NO
+      - name: 等机器安静下来再开端到端测试：模拟器第一次开机和编译留下的后台活没干完时，App 主线程会被拖住 20 秒以上（事故 I-261130-ltnr）
+        timeout-minutes: 20
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.e2e == 'true' }}
+        run: clients/apple/scripts/wait-host-settled.sh
       - name: 起真后端，在同一台模拟器上跑端到端测试（真登录、真发消息、真审批）
         timeout-minutes: 60
         if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.e2e == 'true' }}

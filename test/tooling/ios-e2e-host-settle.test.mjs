@@ -1,0 +1,165 @@
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { parseDocument } from "yaml";
+import { describe, expect, it } from "vitest";
+import { canaryAgainstStalls } from "../../clients/apple/scripts/stall-diagnosis.mjs";
+import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
+
+const scripts = path.join(repositoryRoot, "clients/apple/scripts");
+const settle = path.join(scripts, "wait-host-settled.sh");
+
+const busyAtE2eStart = "117 3.3";
+const busyLater = "80 0";
+const justBusy = "26 41.3";
+const calm = "1 85.1";
+
+function runSettle(scenario, extra = {}) {
+  const directory = mkdtempSync(path.join(tmpdir(), "host-settle-"));
+  const bin = path.join(directory, "bin");
+  mkdirSync(bin);
+  writeFileSync(path.join(directory, "scenario"), `${scenario.join("\n")}\n`);
+  writeFileSync(path.join(directory, "cursor"), "0\n");
+  writeFileSync(
+    path.join(bin, "top"),
+    [
+      "#!/usr/bin/env bash",
+      `cursor=$(cat ${directory}/cursor)`,
+      `echo $((cursor + 1)) >${directory}/cursor`,
+      `row=$(sed -n "$((cursor + 1))p" ${directory}/scenario)`,
+      `[ -n "$row" ] || row=$(tail -1 ${directory}/scenario)`,
+      `echo "$row" >${directory}/row`,
+      `idle=$(echo "$row" | cut -d' ' -f2)`,
+      'case "$*" in',
+      '  *"-o cpu"*)',
+      '    for _ in 1 2; do echo "Processes: 700 total"; echo "PID    PPID COMMAND          %CPU MEM"; echo "1306   1    diskimagesiod    28.1 48M"; echo "114    1    mds              7.1  27M+"; done;;',
+      `  *) echo "CPU usage: 50.0% user, 40.0% sys, 99.9% idle"; echo "CPU usage: 1.0% user, 1.0% sys, \${idle}% idle";;`,
+      "esac",
+    ].join("\n"),
+  );
+  writeFileSync(
+    path.join(bin, "ps"),
+    [
+      "#!/usr/bin/env bash",
+      `running=$(cut -d' ' -f1 ${directory}/row)`,
+      'for _ in $(seq 1 "$running"); do echo "R"; done',
+      "echo S; echo S",
+    ].join("\n"),
+  );
+  chmodSync(path.join(bin, "top"), 0o755);
+  chmodSync(path.join(bin, "ps"), 0o755);
+  const result = spawnSync("bash", [settle], {
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_ACTIONS: "true", ...extra },
+  });
+  return {
+    status: result.status,
+    output: result.stdout + result.stderr,
+    samples: Number(readFileSync(path.join(directory, "cursor"), "utf8")),
+  };
+}
+
+describe("端到端开始前等机器安静下来", () => {
+  it("运行 49632065185 开测时的状态（117 个进程在跑、CPU 空闲 3.3%）不放行，要连续 5 次安静才放行", () => {
+    const result = runSettle([busyAtE2eStart, busyLater, justBusy, calm, calm, calm, calm, calm]);
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(
+      /IOS_E2E_HOST_SETTLED waited_seconds=\d+ running=1 cpu_idle_percent=85\.1/u,
+    );
+    expect(result.samples).toBe(8);
+  });
+
+  it("中间又忙起来就重新数：安静三次、忙一次、再安静五次，一共看 9 次", () => {
+    const result = runSettle([calm, calm, calm, justBusy, calm, calm, calm, calm, calm]);
+    expect(result.output).toContain("IOS_E2E_HOST_SETTLED");
+    expect(result.samples).toBe(9);
+  });
+
+  it("进程不多但 CPU 空闲只有 12%（真实那次是 0%~31% 来回）不算安静", () => {
+    const result = runSettle(["2 12.0", "2 12.0", "2 12.0", "2 12.0", "2 12.0"], {
+      HOST_SETTLE_LIMIT_SECONDS: "0",
+    });
+    expect(result.output).toContain("IOS_E2E_HOST_NOT_SETTLED");
+  });
+
+  it("等到上限还没安静：不拦下运行，打印最占 CPU 的进程，并写明这次卡顿可能来自机器", () => {
+    const result = runSettle([busyAtE2eStart], { HOST_SETTLE_LIMIT_SECONDS: "0" });
+    expect(result.status).toBe(0);
+    expect(result.output).toContain(
+      "IOS_E2E_HOST_NOT_SETTLED waited_seconds=0 running=117 cpu_idle_percent=3.3",
+    );
+    expect(result.output).toContain("the machine did not go quiet");
+    expect(result.output).toContain("IOS_E2E_HOST_BUSIEST");
+    expect(result.output).toContain("diskimagesiod");
+  });
+
+  it("不在 GitHub Actions 里什么都不做", () => {
+    const result = spawnSync("bash", [settle], {
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_ACTIONS: "" },
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("");
+  });
+});
+
+describe("apple.yml 把等机器安静放在端到端之前", () => {
+  const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
+  const steps = parseDocument(workflow).toJS().jobs.iphone.steps;
+  const e2eIndex = steps.findIndex((step) => step.run === "clients/apple/scripts/e2e.sh");
+
+  it("紧挨着端到端那一步，条件一样，超时比脚本的 900 秒上限长", () => {
+    const waiting = steps[e2eIndex - 1];
+    expect(waiting.run).toBe("clients/apple/scripts/wait-host-settled.sh");
+    expect(waiting.if).toBe(steps[e2eIndex].if);
+    expect(waiting["timeout-minutes"] * 60).toBeGreaterThan(900);
+  });
+
+  it("e2e.sh 起会占 CPU 和内存的金丝雀，收尾停掉", () => {
+    const e2e = readFileSync(path.join(scripts, "e2e.sh"), "utf8");
+    expect(e2e).toContain('python3 -I "$here/host-canary.py" "$work/host-canary.log" "$stop"');
+    expect(e2e).toContain('kill "$canary_pid"');
+  });
+});
+
+describe("卡顿同一时段金丝雀有没有变慢", () => {
+  const stall =
+    "2026-12-15 21:34:56.824 E  Himawari[34363:77943] [win.siyi.himawari.app:main-thread-stall] main thread was busy for 36.5 s; rows=0/0";
+  const reading = (second, cpu, touch, fsync) =>
+    `2026-12-15 21:34:${String(second).padStart(2, "0")}.100 cpu_ms=${cpu} touch_ms=${touch} fsync_ms=${fsync}`;
+
+  it("金丝雀照常每 2 秒一条：卡顿那段里数字和平时一样、没有空档", () => {
+    const readings = [];
+    for (let second = 0; second <= 58; second += 2) readings.push(reading(second, 30, 1, 2));
+    const [row] = canaryAgainstStalls(stall, readings.join("\n"));
+    expect(row).toMatchObject({
+      pid: "34363",
+      seconds: 36.5,
+      cpu: 30,
+      touch: 1,
+      fsync: 2,
+      silent: 0,
+    });
+    expect(row.typical).toEqual({ cpu: 30, touch: 1, fsync: 2 });
+  });
+
+  it("金丝雀自己在卡顿那段里隔了 20 秒没出声、读内存和写盘变慢：并排给出和平时的比", () => {
+    const readings = [];
+    for (let second = 0; second <= 58; second += 2) {
+      if (second > 28 && second < 52) continue;
+      readings.push(
+        reading(
+          second,
+          second === 52 ? 900 : 30,
+          second === 52 ? 4000 : 1,
+          second === 52 ? 2500 : 2,
+        ),
+      );
+    }
+    const [row] = canaryAgainstStalls(stall, readings.join("\n"));
+    expect(row.silent).toBeGreaterThan(18);
+    expect(row).toMatchObject({ touch: 4000, fsync: 2500, cpu: 900 });
+    expect(row.typical).toEqual({ cpu: 30, touch: 1, fsync: 2 });
+  });
+});

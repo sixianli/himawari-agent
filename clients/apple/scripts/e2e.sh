@@ -64,6 +64,9 @@ cleanup() {
   if [ -n "${heartbeat_pid:-}" ]; then
     kill "$heartbeat_pid" 2>/dev/null || true
   fi
+  if [ -n "${canary_pid:-}" ]; then
+    kill "$canary_pid" 2>/dev/null || true
+  fi
   if [ -n "${timeline_pid:-}" ]; then
     kill "$timeline_pid" 2>/dev/null || true
   fi
@@ -104,6 +107,8 @@ echo "IOS_E2E_BACKEND $control"
 timeline_pid=$!
 "$here/host-heartbeat.sh" "$work/host-heartbeat.log" "$stop" &
 heartbeat_pid=$!
+python3 -I "$here/host-canary.py" "$work/host-canary.log" "$stop" &
+canary_pid=$!
 
 (
   taken=0
