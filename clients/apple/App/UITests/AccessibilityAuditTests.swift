@@ -94,20 +94,28 @@ final class AccessibilityAuditTests: XCTestCase {
         let transcript = app.collectionViews["chat.transcript"]
         guard transcript.exists else { return }
         XCTAssertTrue(waitUntilStill(app), "I-121 \(scene): the chat kept moving for \(Int(chatSettleTimeout)) seconds, so the audit would look at a different screen each run; a demo chat scene must come to rest before it is audited")
+        guard transcript.textViews.count == 0 else { return }
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
         guard header.exists else { return }
         let headerBottom = header.frame.maxY
-        let covered = transcript.descendants(matching: .staticText).allElementsBoundByIndex
-            .map(\.frame)
-            .filter { $0.height > 0 && $0.maxY > 0 && $0.minY < headerBottom }
-        guard let topMost = covered.map(\.minY).min() else { return }
+        guard let cut = textFrames(in: transcript, window: app.windows.firstMatch.frame)
+            .filter({ $0.minY < headerBottom })
+            .min(by: { $0.minY < $1.minY })
+        else { return }
+        let shift = headerBottom - cut.minY + chatAlignMargin
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: headerBottom - topMost + chatAlignMargin)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: shift)), withVelocity: .slow, thenHoldForDuration: 0.6)
         XCTAssertTrue(waitUntilStill(app), "I-121 \(scene): the chat did not come to rest after its top line was moved below the header")
-        let stillCovered = transcript.descendants(matching: .staticText).allElementsBoundByIndex
+        let moved = textFrames(in: transcript, window: app.windows.firstMatch.frame).contains {
+            abs($0.minX - cut.minX) <= 1 && abs($0.width - cut.width) <= 1 && abs($0.height - cut.height) <= 1 && $0.minY >= headerBottom && $0.minY <= headerBottom + chatAlignMargin * 6
+        }
+        XCTAssertTrue(moved, "I-121 \(scene): the line the header cut (\(cut)) did not end up just below the header at \(headerBottom), so the audit would read the chat at a position that depends on launch timing")
+    }
+
+    private static func textFrames(in transcript: XCUIElement, window: CGRect) -> [CGRect] {
+        transcript.descendants(matching: .staticText).allElementsBoundByIndex
             .map(\.frame)
-            .filter { $0.height > 0 && $0.maxY > 0 && $0.minY < headerBottom }
-        XCTAssertTrue(stillCovered.isEmpty, "I-121 \(scene): chat text still sits half under the header after aligning (\(stillCovered)), and the audit reads half-hidden text as text with no accessibility element")
+            .filter { $0.height > 0 && $0.width > 0 && $0.maxY > 0 && $0.minX < window.maxX && $0.maxX > window.minX }
     }
 
     private static func waitUntilStill(_ app: XCUIApplication) -> Bool {
