@@ -135,6 +135,34 @@ describe("端到端里主线程卡住时的现场判断", () => {
 describe("e2e.sh 接上现场记录", () => {
   const e2e = readFileSync(script("e2e.sh"), "utf8");
 
+  it("计时的用例开跑前先单独跑一遍热身用例，计时那一遍跳过它，热身用例在测试文件里存在", () => {
+    const swift = readFileSync(
+      path.join(repositoryRoot, "clients/apple/App/UITests/EndToEndTests.swift"),
+      "utf8",
+    );
+    const name = /warm_up_test="(\w+)"/u.exec(e2e)?.[1];
+    expect(name).toBe("testWarmUpTheSimulatorBeforeTheTimedTests");
+    expect(swift).toMatch(new RegExp(`^ {4}func ${name}\\(`, "mu"));
+    expect(e2e.indexOf('-only-testing:"$only/$warm_up_test"')).toBeGreaterThan(0);
+    expect(e2e.indexOf('-only-testing:"$only/$warm_up_test"')).toBeLessThan(
+      e2e.indexOf("tests_started=$SECONDS"),
+    );
+    expect(e2e).toContain('skip_warm_up=(-skip-testing:"$only/$warm_up_test")');
+    expect(e2e).toMatch(/\$\{skip_warm_up\[@\]\+"\$\{skip_warm_up\[@\]\}"\}/u);
+  });
+
+  it("卡顿自检只读热身之后的日志，热身那一段的卡顿照样打印出来，热身没过就失败", () => {
+    expect(e2e).toMatch(
+      /log show --start "\$warmed_at"[^\n]*\n\s+--predicate "\$stall_predicate"[^\n]*\n\s+>"\$work\/app\.log"/u,
+    );
+    expect(e2e).toMatch(/--start "\$paused_at" --end "\$warmed_at"/u);
+    expect(e2e).toContain("IOS_E2E_WARMUP_PHASE");
+    expect(e2e).toContain("IOS_E2E_WARMUP_FAILED");
+    expect(readFileSync(script("main-thread-stalls.mjs"), "utf8")).toContain(
+      "STALL_LIMIT_SECONDS = 20",
+    );
+  });
+
   it("看门狗每次对 App 进程采样，都同时记下采样期间和采样后的机器与进程现场", () => {
     expect(e2e).toMatch(/stall-snapshot\.sh" "\$pid" during >"\$load"/u);
     expect(e2e).toMatch(/stall-snapshot\.sh" "\$pid" after >>"\$load"/u);

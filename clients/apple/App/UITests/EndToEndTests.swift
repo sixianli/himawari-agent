@@ -35,6 +35,10 @@ final class EndToEndTests: XCTestCase {
         try? await backend?.goOnline()
     }
 
+    func testWarmUpTheSimulatorBeforeTheTimedTests() {
+        XCTAssertTrue(app.exists)
+    }
+
     func testSendingShowsTheAnswerWhileItIsStillArriving() async throws {
         let text = "stream \(UUID().uuidString.prefix(6))"
         send(text)

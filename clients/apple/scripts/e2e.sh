@@ -125,6 +125,31 @@ timeline_pid=$!
 stall_watch_pid=$!
 
 set +e
+warm_up_test="testWarmUpTheSimulatorBeforeTheTimedTests"
+warmed_at="$paused_at"
+warm_status=0
+warm_seconds=0
+skip_warm_up=()
+if [ "$only" = "HimawariUITests/EndToEndTests" ]; then
+  warm_started=$SECONDS
+  TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
+    -project "$project" \
+    -scheme Himawari \
+    -configuration Debug \
+    -destination "id=$udid" \
+    -derivedDataPath "$derived" \
+    -only-testing:"$only/$warm_up_test" \
+    -resultBundlePath "$work/WarmUp.xcresult" \
+    -test-timeouts-enabled YES \
+    -default-test-execution-time-allowance 600 \
+    >"$work/warm-up.log" 2>&1
+  warm_status=$?
+  warm_seconds=$((SECONDS - warm_started))
+  warmed_at="$(date '+%Y-%m-%d %H:%M:%S')"
+  skip_warm_up=(-skip-testing:"$only/$warm_up_test")
+  grep -E 'error:|Test Case .* (passed|failed|skipped)|\*\* TEST|E2E_[A-Z_]+_MS|UI_QUERY_SLOW|UI_WAIT_TIMEOUT' "$work/warm-up.log"
+  echo "IOS_E2E_WARMUP seconds=$warm_seconds status=$warm_status"
+fi
 tests_started=$SECONDS
 TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
   -project "$project" \
@@ -133,6 +158,7 @@ TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
   -destination "id=$udid" \
   -derivedDataPath "$derived" \
   -only-testing:"$only" \
+  ${skip_warm_up[@]+"${skip_warm_up[@]}"} \
   -resultBundlePath "$result" \
   -test-timeouts-enabled YES \
   -default-test-execution-time-allowance 300 \
@@ -141,10 +167,17 @@ status=$?
 tests_seconds=$((SECONDS - tests_started))
 grep -E 'error:|Test Case .* (passed|failed|skipped)|\*\* TEST|E2E_[A-Z_]+_MS|UI_QUERY_SLOW|UI_WAIT_TIMEOUT' "$work/test.log"
 log_jobs=()
-xcrun simctl spawn "$udid" log show --start "$paused_at" --style compact \
-  --predicate 'process == "Himawari" AND (eventMessage CONTAINS "main thread busy for" OR eventMessage CONTAINS "main thread was busy for" OR eventMessage CONTAINS "Keyboard queue task timeout detected")' \
+stall_predicate='process == "Himawari" AND (eventMessage CONTAINS "main thread busy for" OR eventMessage CONTAINS "main thread was busy for" OR eventMessage CONTAINS "Keyboard queue task timeout detected")'
+xcrun simctl spawn "$udid" log show --start "$warmed_at" --style compact \
+  --predicate "$stall_predicate" \
   >"$work/app.log" 2>&1 &
 log_jobs+=($!)
+if [ "$warmed_at" != "$paused_at" ]; then
+  xcrun simctl spawn "$udid" log show --start "$paused_at" --end "$warmed_at" --style compact \
+    --predicate "$stall_predicate" \
+    >"$work/app-warm-up.log" 2>&1 &
+  log_jobs+=($!)
+fi
 xcrun simctl spawn "$udid" log show --start "$paused_at" --style compact --info --debug \
   --predicate 'subsystem BEGINSWITH "win.siyi.himawari"' \
   >"$work/app-own.log" 2>&1 &
@@ -177,6 +210,9 @@ echo "IOS_E2E_LIVE_TEXT_EVENTS $(grep -c 'IOS_E2E_LIVE_TEXT ' "$log" || true)"
 echo "IOS_E2E_APP_STALLS"
 grep 'main-thread-stall' "$work/app-own.log" || true
 stalled=0
+if [ -f "$work/app-warm-up.log" ]; then
+  node "$here/main-thread-stalls.mjs" "$work/app-warm-up.log" | sed 's/^/IOS_E2E_WARMUP_PHASE /' || true
+fi
 node "$here/main-thread-stalls.mjs" "$work/app.log" || stalled=$?
 ls "$work"/stall-*[0-9].log 2>/dev/null | sed 's/^/IOS_E2E_STALL_SAMPLE /' || true
 echo "IOS_E2E_LOAD_START"
@@ -184,11 +220,12 @@ cat "$work/load-start.log" || true
 node "$here/stall-diagnosis.mjs" "$work" || true
 echo "IOS_E2E_APP_LOG"
 tail -60 "$work/app-own.log" || true
-echo "IOS_E2E_PHASE_SECONDS tests=$tests_seconds after_tests=$((SECONDS - tests_started - tests_seconds))"
+echo "IOS_E2E_PHASE_SECONDS warm_up=$warm_seconds tests=$tests_seconds after_tests=$((SECONDS - tests_started - tests_seconds))"
 if grep -q "skipped" "$work/test.log" && ! grep -q "passed" "$work/test.log"; then
   echo "IOS_E2E_ALL_SKIPPED the end-to-end tests did not find the backend"
   exit 1
 fi
+[ "$warm_status" -ne 0 ] && { echo "IOS_E2E_WARMUP_FAILED the warm-up test did not pass: the app did not start and sign in on this simulator"; exit "$warm_status"; }
 [ "$status" -ne 0 ] && exit "$status"
 [ "$stalled" -ne 0 ] && exit "$stalled"
 exit "$trust"
