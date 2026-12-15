@@ -24,6 +24,8 @@ import {
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { peakLiveBufferGrowth } from "../fixtures/live-buffer-growth.ts";
+
 const OWNER_ID = createOwnerId("owner-recovery-point");
 const AGENT_ID = createAgentId("agent-recovery-point");
 const DEPLOYMENT_ID = createDeploymentId("deployment-recovery-point");
@@ -478,18 +480,11 @@ describe("encrypted same-host SQLite recovery points", () => {
       for (let index = 0; index < 96; index += 1) insert.run();
     })();
     filler.close();
-    const baseline = process.memoryUsage().arrayBuffers;
-    let peak = baseline;
-    const sampler = setInterval(() => {
-      peak = Math.max(peak, process.memoryUsage().arrayBuffers);
-    }, 2);
-    try {
+    const growth = await peakLiveBufferGrowth(async () => {
       const created = await source.adapter.create(recoveryState(createBackupId("backup-large")));
       expect(created).toMatchObject({ fullIntegrityCheck: "ok" });
-    } finally {
-      clearInterval(sampler);
-    }
-    expect(peak - baseline).toBeLessThan(48 * 1024 * 1024);
+    });
+    expect(growth).toBeLessThan(48 * 1024 * 1024);
   }, 60_000);
 
   it("[I-261210-stnr] finishes the snapshot while the service keeps writing to the database from another connection", async () => {

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  certificateWithSerialIn,
   grantsAssociatedDomains,
   profilePlist,
   sameSerial,
@@ -85,5 +86,18 @@ describe("[I-261214-kokt] Developer ID 描述文件：要带关联域名、要�
     );
     expect(relationships.length).toBe(3);
     for (const path of relationships) expect(path).not.toContain("?");
+  });
+
+  it("Developer ID 证书新旧两种类型（G2 是 2019 年后签发的）都认，出包 49544436408 只查旧类型找不到", () => {
+    const cert = (id, certificateType, serialNumber) => ({
+      id,
+      attributes: { certificateType, serialNumber },
+    });
+    const team = [
+      cert("dist", "DISTRIBUTION", "36584C15A6DB0510104EB8D63558E026"),
+      cert("g2", "DEVELOPER_ID_APPLICATION_G2", "36584C15A6DB0510104EB8D63558E026"),
+    ];
+    expect(certificateWithSerialIn(team, "36584c15a6db0510104eb8d63558e026").id).toBe("g2");
+    expect(certificateWithSerialIn([team[0]], "36584C15A6DB0510104EB8D63558E026")).toBe(null);
   });
 });
