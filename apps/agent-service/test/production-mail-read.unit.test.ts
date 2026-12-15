@@ -4,6 +4,7 @@ import {
   MailReadInputError,
   type MailSearch,
   type MailThreadRead,
+  mailReadDescriptor,
   ProductionMailRead,
 } from "../src/production-mail-read.js";
 import { productionToolActionRegistry } from "../src/production-tool-actions.js";
@@ -266,6 +267,25 @@ describe("mail_read reads one whole mail thread for her", () => {
       account: "andy@work.example",
       pageToken: "page-2",
     });
+  });
+
+  it("[I-261215-gshp] the tool description explains every argument it takes and every field a search result carries", async () => {
+    const descriptor = mailReadDescriptor();
+    const result = await reading(
+      NO_THREAD,
+      found([mail("m-1", "2026-12-14T19:05:04.000Z")], {
+        searchedAccounts: ["andy@gmail.com"],
+        unavailableAccounts: ["andy@work.example"],
+        more: [{ account: "andy@gmail.com", pageToken: "page-2" }],
+      }),
+      "Asia/Tokyo",
+    ).tool.run(call({ after: "2026-12-15", before: "2026-12-16", query: "in:inbox" }));
+    const named = [
+      ...Object.keys((descriptor.parameters as { properties: object }).properties),
+      ...Object.keys(result),
+      ...Object.keys((result as { more: object[] }).more[0] ?? {}),
+    ];
+    expect(named.filter((name) => !descriptor.description.includes(name))).toEqual([]);
   });
 
   it("[I-261215-gshp][reverse] a search that got everything has no more field", async () => {
