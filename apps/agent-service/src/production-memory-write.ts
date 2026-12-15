@@ -19,7 +19,7 @@ import {
   type RuntimeToolInvocation,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import { storedClassification } from "@himawari-agent/domain";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   TOOL_MEMORY_FORGET,
   TOOL_MEMORY_SAVE,

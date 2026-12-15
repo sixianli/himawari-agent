@@ -425,7 +425,9 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     const database = openQualifiedDatabase(path.join(s.h.stateRoot, "product.sqlite"));
     try {
       expect(
-        database.prepare("SELECT classification FROM memory_records WHERE id = ?").get(created.memoryId),
+        database
+          .prepare("SELECT classification FROM memory_records WHERE id = ?")
+          .get(created.memoryId),
       ).toEqual({ classification: "private" });
     } finally {
       database.close();

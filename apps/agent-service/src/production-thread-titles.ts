@@ -7,8 +7,7 @@ import {
   type ThreadRepositoryPort,
   type ThreadUpdateInput,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
-import { storedClassification } from "@himawari-agent/domain";
+import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
 import { THREAD_TITLE, TRUSTED_PROMPT_TEXTS } from "@himawari-agent/prompt-catalog";
 import {
   type EgressPlaceholderKind,

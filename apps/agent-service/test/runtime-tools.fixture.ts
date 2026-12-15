@@ -12,7 +12,7 @@ import {
   createApplicationServiceIdentityFactory,
   runArtifactKey,
 } from "@himawari-agent/application";
-import { storedClassification } from "@himawari-agent/domain";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import type { ExecutionV2Event, ExecutionV2Request } from "@himawari-agent/execution-contracts";
 import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
 import { expect, vi } from "vitest";

@@ -12,7 +12,7 @@ import type {
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import { threadCommandFingerprint } from "@himawari-agent/application";
-import { storedClassification } from "@himawari-agent/domain";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   INBOX_EVENT_ENTRY,
   INBOX_EVENTS_PREFACE,

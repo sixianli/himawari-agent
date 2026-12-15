@@ -1,6 +1,7 @@
 import { type RecordedClassification, storedValuesAtMost } from "@himawari-agent/domain";
 import type { DataClassification } from "../ports/common.js";
 
+export type { RecordedClassification } from "@himawari-agent/domain";
 export {
   classificationRank,
   highestClassification,

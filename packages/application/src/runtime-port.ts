@@ -110,8 +110,8 @@ export type {
   PayloadStorePort,
   PayloadUnprotectionRequest,
 } from "./ports/observability.js";
-export type { ConversationHead } from "./ports/run-payload-artifacts.js";
 export { toolResultOutcome } from "./ports/run-observations.js";
+export type { ConversationHead } from "./ports/run-payload-artifacts.js";
 export type {
   RuntimeHistoryPort,
   RuntimeHistoryReference,
@@ -146,6 +146,7 @@ export {
   isModelVisible,
   modelVisibleCeiling,
   modelVisibleClassifications,
+  type RecordedClassification,
   sameClassification,
   storedClassification,
 } from "./services/model-visibility.js";

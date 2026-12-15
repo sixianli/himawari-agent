@@ -14,7 +14,7 @@ import type {
   SandboxExecutionRecord,
 } from "@himawari-agent/application";
 import { createApplicationServiceIdentityFactory } from "@himawari-agent/application";
-import { storedClassification } from "@himawari-agent/domain";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   type PayloadBrokerInputReadRequest,
   type PayloadBrokerOutputWriteRequest,

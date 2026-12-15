@@ -13,7 +13,7 @@ import {
   runArtifactKey,
   storedRunArtifactKey,
 } from "@himawari-agent/application";
-import { storedClassification } from "@himawari-agent/domain";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   type SandboxResourceOutputQuery,
   sandboxResourceOutputPageSchema,

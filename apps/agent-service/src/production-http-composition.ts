@@ -55,8 +55,7 @@ import {
   ThreadQueryService,
   type VaultService,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
-import { storedClassification } from "@himawari-agent/domain";
+import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
 import {
   SqliteGovernedDeletionAdapter,

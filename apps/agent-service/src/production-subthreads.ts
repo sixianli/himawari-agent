@@ -42,7 +42,7 @@ import {
   subthreadLayer,
   threadCommandFingerprint,
 } from "@himawari-agent/application";
-import type { RecordedClassification } from "@himawari-agent/domain";
+import type { RecordedClassification } from "@himawari-agent/application/runtime-port";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import {
   RESULT_BOARD_CHANGED,

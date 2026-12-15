@@ -47,7 +47,7 @@ import {
   WorkerDelegationAdmissionService,
 } from "@himawari-agent/application";
 import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
-import { storedClassification } from "@himawari-agent/domain";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   type ExecutionAdmissionPeerBinding,
   payloadBrokerV1BodyBytes,

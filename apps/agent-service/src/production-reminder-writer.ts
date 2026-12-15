@@ -16,7 +16,7 @@ import type {
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { classificationRank } from "@himawari-agent/application";
-import { storedClassification } from "@himawari-agent/domain";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import { MACHINE_STRING_MAX_LENGTH } from "@himawari-agent/gateway-contracts";
 import {
   TOOL_REMINDER_CANCEL,

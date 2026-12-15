@@ -35,8 +35,7 @@ import {
   type SensitiveMemoryTopic,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
-import { storedClassification } from "@himawari-agent/domain";
+import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   APPROVAL_ALLOWANCE_DAYS_DEFAULT,
   type GatewayV2Command,
