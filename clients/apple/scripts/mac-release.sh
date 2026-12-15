@@ -110,7 +110,23 @@ write_key() {
   (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$key")
 }
 
+install_profile() {
+  mac_bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$archive/Products/Applications/$app_name/Contents/Info.plist")"
+  local serial
+  serial="$(security find-certificate -c "Developer ID Application" -p "$keychain" | openssl x509 -noout -serial | cut -d= -f2)"
+  [ -n "$serial" ] || { echo "MAC_RELEASE_NO_DEVELOPER_ID no Developer ID Application certificate in the keychain" >&2; exit 1; }
+  local profile="$work/HimawariMac.provisionprofile"
+  profile_uuid="$(node "$here/mac-profile.mjs" "$mac_bundle_id" "$serial" "$profile")"
+  local folder
+  for folder in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+    mkdir -p "$folder"
+    cp "$profile" "$folder/$profile_uuid.provisionprofile"
+  done
+  echo "MAC_RELEASE_PROFILE $profile_uuid"
+}
+
 export_app() {
+  install_profile
   local options="$work/ExportOptions.plist"
   cat > "$options" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -122,7 +138,14 @@ export_app() {
 	<key>destination</key>
 	<string>export</string>
 	<key>signingStyle</key>
-	<string>automatic</string>
+	<string>manual</string>
+	<key>signingCertificate</key>
+	<string>Developer ID Application</string>
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>$mac_bundle_id</key>
+		<string>$profile_uuid</string>
+	</dict>
 	<key>teamID</key>
 	<string>$APPLE_TEAM_ID</string>
 </dict>

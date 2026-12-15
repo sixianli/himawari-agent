@@ -1,0 +1,14 @@
+{
+  "name": { "message": "Himawari" },
+  "description": {
+    "message": "Lets Himawari work in your own Chrome, in a group of tabs of its own."
+  },
+  "groupTitle": { "message": "Himawari" },
+  "working": {
+    "message": "Himawari is working in this tab group with the accounts you are signed in to. Click the page or press Esc to stop it."
+  },
+  "stop": { "message": "Stop" },
+  "stopped": {
+    "message": "You stopped Himawari. This tab is yours now and Himawari will not touch it."
+  }
+}
