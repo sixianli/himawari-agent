@@ -123,7 +123,6 @@ import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
-import type { MemoryBackgroundMonitor } from "./production-memory-background-status.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
 import {
@@ -158,6 +157,8 @@ import {
 } from "./production-data-export.js";
 import {
   appSymbolsReader,
+  contextLimitsOf,
+  evalRoundsReader,
   PRODUCTION_DEVELOPER_OPERATIONS,
   ProductionDeveloperControl,
   payloadTextReader,
@@ -187,6 +188,7 @@ import {
 } from "./production-mcp-connections-control.js";
 import type { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { type ProductionMcpRead, registerMcpReadRoute } from "./production-mcp-read.js";
+import type { MemoryBackgroundMonitor } from "./production-memory-background-status.js";
 import type { ProductionMemoryClassifier } from "./production-memory-classification.js";
 import type { ProductionQueryPrefetch } from "./production-memory-composition.js";
 import {
@@ -203,6 +205,7 @@ import {
 } from "./production-memory-search.js";
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
+import { modelRequestTextReader } from "./production-model-request-texts.js";
 import {
   PRODUCTION_OBSERVATION_OPERATIONS,
   type ProductionObservation,
@@ -2026,6 +2029,9 @@ export async function createProductionHttpComposition(
               path.join(configuration.stateRoot, "releases"),
               configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
             ),
+            evalRounds: evalRoundsReader(
+              path.join(configuration.stateRoot, "evals", "rounds.jsonl"),
+            ),
             clock: { now: clock },
             ...(configuration.runPolicy?.cacheAlert
               ? { cacheAlert: configuration.runPolicy.cacheAlert }
@@ -2040,6 +2046,22 @@ export async function createProductionHttpComposition(
               protector: payloadProtector,
             }),
             symbols: appSymbolsReader(path.join(configuration.stateRoot, "app-symbols")),
+            requestText: modelRequestTextReader({
+              ownerId,
+              agentId,
+              index: repository.modelRequestTexts(),
+              payloads: memoryPayloads,
+              protector: payloadProtector,
+            }),
+            contextLimits: contextLimitsOf(
+              configuration.modelDescriptors.map((descriptor) => ({
+                provider: descriptor.provider,
+                model: descriptor.model,
+                ...("contextWindow" in descriptor
+                  ? { contextWindow: descriptor.contextWindow }
+                  : {}),
+              })),
+            ),
           }),
         }
       : {}),

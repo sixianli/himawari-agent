@@ -6,8 +6,16 @@ public enum DesignTokens {
         public static let bubble = PaletteToken(light: RGBA(red: 239 / 255, green: 239 / 255, blue: 236 / 255, alpha: 1), dark: RGBA(red: 44 / 255, green: 44 / 255, blue: 43 / 255, alpha: 1))
         public static let bubbleCode = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.06))
         public static let bubbleOwner = PaletteToken(light: RGBA(red: 236 / 255, green: 233 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 51 / 255, green: 48 / 255, blue: 45 / 255, alpha: 1))
+        public static let chartHistory = PaletteToken(light: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1))
+        public static let chartMaterials = PaletteToken(light: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1), dark: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1))
+        public static let chartMessage = PaletteToken(light: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1))
         public static let chartPrep = PaletteToken(light: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1), dark: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1))
+        public static let chartSteps = PaletteToken(light: RGBA(red: 106 / 255, green: 76 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 106 / 255, green: 76 / 255, blue: 226 / 255, alpha: 1))
+        public static let chartSummary = PaletteToken(light: RGBA(red: 0 / 255, green: 184 / 255, blue: 148 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 184 / 255, blue: 148 / 255, alpha: 1))
+        public static let chartSystem = PaletteToken(light: RGBA(red: 244 / 255, green: 114 / 255, blue: 48 / 255, alpha: 1), dark: RGBA(red: 244 / 255, green: 114 / 255, blue: 48 / 255, alpha: 1))
         public static let chartTool = PaletteToken(light: RGBA(red: 201 / 255, green: 162 / 255, blue: 39 / 255, alpha: 1), dark: RGBA(red: 212 / 255, green: 176 / 255, blue: 60 / 255, alpha: 1))
+        public static let chartTools = PaletteToken(light: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1), dark: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1))
+        public static let chartWait = PaletteToken(light: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1), dark: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1))
         public static let danger = PaletteToken(light: RGBA(red: 167 / 255, green: 60 / 255, blue: 48 / 255, alpha: 1), dark: RGBA(red: 239 / 255, green: 160 / 255, blue: 149 / 255, alpha: 1))
         public static let doneFill = PaletteToken(light: RGBA(red: 122 / 255, green: 75 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 242 / 255, green: 187 / 255, blue: 79 / 255, alpha: 1))
         public static let fill = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.06), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.08))
@@ -71,6 +79,8 @@ public enum DesignTokens {
         public static let barChartHeight: CGFloat = 104
         public static let barRadius: CGFloat = 2
         public static let bubbleMaxWidth: CGFloat = 290
+        public static let budgetChartHeight: CGFloat = 172
+        public static let budgetHeadroom: CGFloat = 1.08
         public static let cardPaddingX: CGFloat = 20
         public static let chartHeight: CGFloat = 160
         public static let chatPaddingX: CGFloat = 20
@@ -81,12 +91,14 @@ public enum DesignTokens {
         public static let composerInsetX: CGFloat = 12
         public static let composerPadding: CGFloat = 8
         public static let composerWidth: CGFloat = 366
+        public static let contextBar: CGFloat = 10
         public static let emptyMark: CGFloat = 92
         public static let emptyMinHeight: CGFloat = 300
         public static let fadeComposer: CGFloat = 130
         public static let fadeTop: CGFloat = 134
         public static let fadeTopSolid: CGFloat = 102
         public static let glassButton: CGFloat = 48
+        public static let hatchStripe: CGFloat = 3
         public static let markDiscRatio: CGFloat = 0.92
         public static let minTapTarget: CGFloat = 44
         public static let navBarHeight: CGFloat = 64
@@ -119,6 +131,10 @@ public enum DesignTokens {
         public static let switchHeight: CGFloat = 32
         public static let switchKnob: CGFloat = 28
         public static let usageBar: CGFloat = 6
+        public static let waterfallBar: CGFloat = 14
+        public static let waterfallMark: CGFloat = 2
+        public static let waterfallName: CGFloat = 118
+        public static let waterfallTrack: CGFloat = 30
     }
 
     public enum IconSize {
@@ -158,6 +174,7 @@ public enum DesignTokens {
         public static let emptyMark: Double = 0.55
         public static let watchHalo: Double = 0.3
         public static let watchPressed: Double = 0.7
+        public static let waterfallMark: Double = 0.9
     }
 
     public enum Home {
