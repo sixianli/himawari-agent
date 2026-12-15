@@ -109,6 +109,7 @@ echo "IOS_E2E_BACKEND $control"
 stall_watch_pid=$!
 
 set +e
+tests_started=$SECONDS
 TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
   -project "$project" \
   -scheme Himawari \
@@ -121,16 +122,28 @@ TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
   -default-test-execution-time-allowance 300 \
   >"$work/test.log" 2>&1
 status=$?
+tests_seconds=$((SECONDS - tests_started))
 grep -E 'error:|Test Case .* (passed|failed|skipped)|\*\* TEST|E2E_[A-Z_]+_MS|UI_QUERY_SLOW|UI_WAIT_TIMEOUT' "$work/test.log"
-xcrun simctl spawn "$udid" log show --last 60m --style compact \
-  --predicate 'process == "Himawari" AND (messageType == error OR messageType == fault OR eventMessage CONTAINS[c] "error" OR eventMessage CONTAINS[c] "fail")' \
-  >"$work/app.log" 2>&1
-xcrun simctl spawn "$udid" log show --last 60m --style compact --info --debug \
+log_jobs=()
+xcrun simctl spawn "$udid" log show --start "$paused_at" --style compact \
+  --predicate 'process == "Himawari" AND (eventMessage CONTAINS "main thread busy for" OR eventMessage CONTAINS "main thread was busy for" OR eventMessage CONTAINS "Keyboard queue task timeout detected")' \
+  >"$work/app.log" 2>&1 &
+log_jobs+=($!)
+xcrun simctl spawn "$udid" log show --start "$paused_at" --style compact --info --debug \
   --predicate 'subsystem BEGINSWITH "win.siyi.himawari"' \
-  >"$work/app-own.log" 2>&1
+  >"$work/app-own.log" 2>&1 &
+log_jobs+=($!)
 xcrun simctl spawn "$udid" log show --start "$paused_at" --style compact --info \
   --predicate '(process == "Himawari" AND subsystem == "com.apple.network") OR process == "trustd"' \
-  >"$work/network.log" 2>&1
+  >"$work/network.log" 2>&1 &
+log_jobs+=($!)
+if [ "$status" -ne 0 ]; then
+  xcrun simctl spawn "$udid" log show --start "$paused_at" --style compact \
+    --predicate 'process == "Himawari" AND (messageType == error OR messageType == fault OR eventMessage CONTAINS[c] "error" OR eventMessage CONTAINS[c] "fail")' \
+    >"$work/app-errors.log" 2>&1 &
+  log_jobs+=($!)
+fi
+wait "${log_jobs[@]}"
 node "$here/trust-stalls.mjs" "$work/network.log" | tee "$work/trust.txt"
 trust=${PIPESTATUS[0]}
 peer="$(sed -n 's/^IOS_E2E_TRUST_BUSIEST_PEER pid=\([0-9]*\) .*/\1/p' "$work/trust.txt")"
@@ -152,6 +165,7 @@ node "$here/main-thread-stalls.mjs" "$work/app.log" || stalled=$?
 ls "$work"/stall-*.log 2>/dev/null | sed 's/^/IOS_E2E_STALL_SAMPLE /' || true
 echo "IOS_E2E_APP_LOG"
 tail -60 "$work/app-own.log" || true
+echo "IOS_E2E_PHASE_SECONDS tests=$tests_seconds after_tests=$((SECONDS - tests_started - tests_seconds))"
 if grep -q "skipped" "$work/test.log" && ! grep -q "passed" "$work/test.log"; then
   echo "IOS_E2E_ALL_SKIPPED the end-to-end tests did not find the backend"
   exit 1

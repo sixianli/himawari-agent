@@ -22,8 +22,11 @@ final class EndToEndTests: XCTestCase {
         app = XCUIApplication.himawari(passkeyOrigin: origin)
         app.launch()
         try await signInIfNeeded()
-        SystemAlerts.allow(within: 5)
+        SystemAlerts.allow(within: Self.systemAlertsSeen ? 1 : 5)
+        Self.systemAlertsSeen = true
     }
+
+    private static var systemAlertsSeen = false
 
     override func tearDown() async throws {
         if let app, app.state != .notRunning {

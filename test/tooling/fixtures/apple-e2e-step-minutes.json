@@ -1,0 +1,258 @@
+{
+  "about": "clients/apple/scripts/e2e.sh 这一步（apple.yml 里 apple/iphone 作业的“起真后端，在同一台模拟器上跑端到端测试”）在 apple.yml 的 2026-12-14 当天实际用时。每条是一次尝试的这一步总用时（xcodebuild 跑测试加上跑完后收日志）、当时的用例数（该运行里通过或失败的 Test Case 行数；两条被时限截断的按提交 EndToEndTests.swift 里的 func test 数），stoppedAt 是被截断时的时限分钟数，真实用时只会更长。读法：gh api repos/{owner}/{repo}/actions/runs/{run}/attempts/{attempt}/jobs 里该步的 completed_at 减 started_at。",
+  "measuredOn": "2026-12-14",
+  "fixedMinutes": 2,
+  "runs": [
+    {
+      "run": 49229842413,
+      "attempt": 1,
+      "event": "workflow_dispatch",
+      "startedAt": "2026-12-14T06:47:32Z",
+      "tests": 19,
+      "stepMinutes": 23.8
+    },
+    {
+      "run": 49230460402,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T06:52:07Z",
+      "tests": 19,
+      "stepMinutes": 29.6
+    },
+    {
+      "run": 49235042153,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T07:25:16Z",
+      "tests": 20,
+      "stepMinutes": 35.2,
+      "stoppedAt": 35
+    },
+    {
+      "run": 49235042153,
+      "attempt": 2,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T07:25:16Z",
+      "tests": 20,
+      "stepMinutes": 28.2
+    },
+    {
+      "run": 49239169268,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T07:53:59Z",
+      "tests": 20,
+      "stepMinutes": 22.7
+    },
+    {
+      "run": 49239945894,
+      "attempt": 1,
+      "event": "workflow_dispatch",
+      "startedAt": "2026-12-14T07:59:23Z",
+      "tests": 21,
+      "stepMinutes": 26.2
+    },
+    {
+      "run": 49240134159,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T08:00:37Z",
+      "tests": 20,
+      "stepMinutes": 28.1
+    },
+    {
+      "run": 49242049800,
+      "attempt": 1,
+      "event": "push",
+      "startedAt": "2026-12-14T08:13:14Z",
+      "tests": 20,
+      "stepMinutes": 21.0
+    },
+    {
+      "run": 49249792213,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T09:01:11Z",
+      "tests": 22,
+      "stepMinutes": 27.8
+    },
+    {
+      "run": 49258270405,
+      "attempt": 2,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T09:49:21Z",
+      "tests": 23,
+      "stepMinutes": 23.4
+    },
+    {
+      "run": 49258291440,
+      "attempt": 1,
+      "event": "workflow_dispatch",
+      "startedAt": "2026-12-14T09:49:27Z",
+      "tests": 19,
+      "stepMinutes": 20.4
+    },
+    {
+      "run": 49264144498,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T10:22:02Z",
+      "tests": 22,
+      "stepMinutes": 29.7
+    },
+    {
+      "run": 49271557590,
+      "attempt": 1,
+      "event": "push",
+      "startedAt": "2026-12-14T11:04:21Z",
+      "tests": 22,
+      "stepMinutes": 23.5
+    },
+    {
+      "run": 49281566527,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T12:02:08Z",
+      "tests": 22,
+      "stepMinutes": 29.5
+    },
+    {
+      "run": 49301024526,
+      "attempt": 1,
+      "event": "push",
+      "startedAt": "2026-12-14T13:47:42Z",
+      "tests": 22,
+      "stepMinutes": 26.4
+    },
+    {
+      "run": 49304457527,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T14:05:10Z",
+      "tests": 22,
+      "stepMinutes": 27.2
+    },
+    {
+      "run": 49309108914,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T14:27:45Z",
+      "tests": 25,
+      "stepMinutes": 35.2,
+      "stoppedAt": 35
+    },
+    {
+      "run": 49310954557,
+      "attempt": 2,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T14:36:30Z",
+      "tests": 23,
+      "stepMinutes": 30.6
+    },
+    {
+      "run": 49315351468,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T14:57:26Z",
+      "tests": 23,
+      "stepMinutes": 28.6
+    },
+    {
+      "run": 49321055442,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T15:23:47Z",
+      "tests": 23,
+      "stepMinutes": 23.4
+    },
+    {
+      "run": 49321126765,
+      "attempt": 3,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T15:24:07Z",
+      "tests": 23,
+      "stepMinutes": 24.0
+    },
+    {
+      "run": 49327825501,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T15:54:44Z",
+      "tests": 23,
+      "stepMinutes": 23.2
+    },
+    {
+      "run": 49334496251,
+      "attempt": 1,
+      "event": "push",
+      "startedAt": "2026-12-14T16:25:21Z",
+      "tests": 23,
+      "stepMinutes": 29.2
+    },
+    {
+      "run": 49348610531,
+      "attempt": 1,
+      "event": "push",
+      "startedAt": "2026-12-14T17:30:48Z",
+      "tests": 23,
+      "stepMinutes": 23.1
+    },
+    {
+      "run": 49349638437,
+      "attempt": 2,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T17:35:41Z",
+      "tests": 23,
+      "stepMinutes": 26.7
+    },
+    {
+      "run": 49355078063,
+      "attempt": 2,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T18:01:55Z",
+      "tests": 25,
+      "stepMinutes": 26.7
+    },
+    {
+      "run": 49362386197,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T18:37:09Z",
+      "tests": 23,
+      "stepMinutes": 24.5
+    },
+    {
+      "run": 49374184366,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T19:34:27Z",
+      "tests": 23,
+      "stepMinutes": 28.6
+    },
+    {
+      "run": 49383739266,
+      "attempt": 1,
+      "event": "push",
+      "startedAt": "2026-12-14T20:21:21Z",
+      "tests": 23,
+      "stepMinutes": 25.6
+    },
+    {
+      "run": 49388074499,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T20:42:49Z",
+      "tests": 23,
+      "stepMinutes": 24.2
+    },
+    {
+      "run": 49399527189,
+      "attempt": 3,
+      "event": "pull_request",
+      "startedAt": "2026-12-14T22:11:16Z",
+      "tests": 25,
+      "stepMinutes": 35.2,
+      "stoppedAt": 35
+    }
+  ]
+}
