@@ -32,3 +32,17 @@ describe("端到端用例读服务器上存了几条消息之前要先等它存�
     expect(swift).toMatch(/waitForStored\(text, seconds: 60\)/u);
   });
 });
+
+const support = readFileSync(
+  path.join(repositoryRoot, "clients/apple/App/UITests/EndToEndSupport.swift"),
+  "utf8",
+);
+
+describe("端到端用例找发送按钮只发一次按标识查询，不逐个按钮取快照", () => {
+  it("Apple 运行里 apple/iphone 作业 152527894264：找发送按钮的查询在满载的 Mac 上停了 103 秒，期间测试进程一分钟发出 3 万多条无障碍元素查询，用例没把消息发出去", () => {
+    const body = /var sendButton: XCUIElement \{([\s\S]*?)\n {4}\}/u.exec(support)?.[1] ?? "";
+    expect(body).toContain('buttons["chat.send"]');
+    expect(body).not.toContain("allElementsBoundByIndex");
+    expect(body).not.toContain("snapshot()");
+  });
+});

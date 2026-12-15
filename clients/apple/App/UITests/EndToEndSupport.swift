@@ -276,11 +276,7 @@ extension XCUIApplication {
     }
 
     var sendButton: XCUIElement {
-        let label = AppStrings.text("chat.send")
-        let keyboard = keyboards.firstMatch
-        let keyboardFrame = (try? keyboard.snapshot().frame) ?? .null
-        let matches = buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
-        return matches.first { !keyboardFrame.intersects((try? $0.snapshot().frame) ?? .null) } ?? buttons[label].firstMatch
+        buttons["chat.send"].firstMatch
     }
 
     var himawariPageList: XCUIElement {
