@@ -11,6 +11,7 @@ import {
   ThreadForkService,
   ThreadQueryService,
 } from "@himawari-agent/application";
+import { toolResultOutcome } from "@himawari-agent/application/run-observations";
 import {
   createAgentId,
   createAuthorityLeaseId,
@@ -39,7 +40,6 @@ import {
   TOOL_ACTIVITY_PARAMETER_NAME,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { toolResultOutcome } from "@himawari-agent/application/run-observations";
 import { afterEach, describe, expect, it } from "vitest";
 import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
@@ -3367,6 +3367,78 @@ describe("subthreads opened by the main conversation", () => {
       stop: null,
     });
     expect(await f.subthreads.taskTreeSummary("run:missing")).toBeUndefined();
+  });
+
+  it("[ADR 0331] reads subthreads, tasks and results stored as sensitive before as private", async () => {
+    const { f, child } = await threeLayers();
+    const now = new Date().toISOString();
+    const created = await f.store.createTask({
+      ...scope,
+      threadId: child,
+      task: {
+        status: "pending",
+        blockedBy: [],
+        assigneeThreadId: null,
+        contentRef: "payload-task-old",
+        classification: "private",
+      },
+      runId: null,
+      now,
+    });
+    expect(created.outcome).toBe("changed");
+    const recorded = await f.store.recordResult({
+      ...scope,
+      writerThreadId: child,
+      name: "老结果",
+      summaryRef: "payload-result-summary-old",
+      bodyRef: "payload-result-body-old",
+      classification: "private",
+      externalContent: false,
+      maxNames: 10,
+      maxVersions: 10,
+      now,
+    });
+    expect(recorded.outcome).toBe("recorded");
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      for (const table of [
+        "subthreads",
+        "thread_tasks",
+        "thread_task_changes",
+        "result_board_entries",
+      ])
+        handle.prepare(`UPDATE ${table} SET classification = 'sensitive'`).run();
+    } finally {
+      handle.close();
+    }
+    const record = await f.store.read({ ...scope, threadId: child });
+    expect(record?.classification).toBe("private");
+    if (!record?.parentThreadId) throw new Error("EXPECTED_PARENT");
+    expect(
+      (await f.store.list({ ...scope, parentThreadId: record.parentThreadId })).map(
+        ({ classification }) => classification,
+      ),
+    ).toEqual(["private"]);
+    expect(
+      (await f.store.listTasks({ ...scope, threadId: child })).map(
+        ({ classification }) => classification,
+      ),
+    ).toEqual(["private"]);
+    expect(
+      (await f.store.listTaskChanges({ ...scope, threadId: child, limit: 10 })).map(
+        ({ classification }) => classification,
+      ),
+    ).toEqual(["private"]);
+    expect(
+      (
+        await f.store.listResults({
+          ...scope,
+          parentThreadId: record.parentThreadId,
+          matter: record.matter,
+          writerThreadId: child,
+        })
+      ).map(({ classification }) => classification),
+    ).toEqual(["private"]);
   });
 
   it("[ADR-0320] finds subthreads left going under a finished one and stops them, and the patrol leaves a healthy tree alone", async () => {
