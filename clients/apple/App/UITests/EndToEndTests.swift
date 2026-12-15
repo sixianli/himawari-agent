@@ -36,7 +36,9 @@ final class EndToEndTests: XCTestCase {
     }
 
     func testWarmUpTheSimulatorBeforeTheTimedTests() {
-        XCTAssertTrue(app.exists)
+        let composer = focusedComposer()
+        composer.typeText("warm")
+        composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
     }
 
     func testSendingShowsTheAnswerWhileItIsStillArriving() async throws {

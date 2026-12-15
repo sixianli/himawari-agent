@@ -143,6 +143,9 @@ describe("e2e.sh 接上现场记录", () => {
     const name = /warm_up_test="(\w+)"/u.exec(e2e)?.[1];
     expect(name).toBe("testWarmUpTheSimulatorBeforeTheTimedTests");
     expect(swift).toMatch(new RegExp(`^ {4}func ${name}\\(`, "mu"));
+    const body = swift.slice(swift.indexOf(`func ${name}(`)).split(/\n {4}func /u)[0];
+    expect(body).toContain("focusedComposer()");
+    expect(body).toContain("typeText");
     expect(e2e.indexOf('-only-testing:"$only/$warm_up_test"')).toBeGreaterThan(0);
     expect(e2e.indexOf('-only-testing:"$only/$warm_up_test"')).toBeLessThan(
       e2e.indexOf("tests_started=$SECONDS"),
