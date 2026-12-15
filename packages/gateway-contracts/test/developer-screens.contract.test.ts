@@ -88,7 +88,13 @@ describe("developer screen contract", () => {
         legend: [{ swatch: "tool", label: "先调工具" }],
       },
       { kind: "pairs", pairs: [{ key: "开始", value: "12-09 09:41:07", valueTone: "ink" }] },
-      { kind: "text", label: "问题", body: "第一行\n第二行", style: "body" },
+      {
+        kind: "text",
+        label: "问题",
+        body: "第一行\n第二行",
+        style: "body",
+        mark: { start: 0, length: 3 },
+      },
       {
         kind: "stack",
         head: { left: "用时 9.2 秒", right: "花费 $0.0018" },

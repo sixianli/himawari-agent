@@ -524,6 +524,7 @@ describe("npm run eval", () => {
     expect(round).toMatchObject({
       schema: "himawari-eval-round.v3",
       suite: "recall",
+      title: suite().title,
       features: ["memory"],
       set: "regression",
       cost: "free",
