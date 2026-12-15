@@ -1,13 +1,17 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "e939074e07e0"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr8uqnqvdDynh2MFkxhZn7qp"
+approved_at: "2026-12-15T08:57:48Z"
+approved_choice: "同意(版本 e939074e07e0)"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
 date: "2026-12-15"
 covers: "apps/agent-service/src/service-main.ts, packages/platform-node/src/strict-configuration.ts, packages/application/src/ports/configuration.ts, packages/application/src/services/durable-schedule.ts, apps/agent-service/src/production-memory-candidates.ts, apps/agent-service/src/production-subthreads.ts, packages/memory-engine/src/episodes.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, clients/apple/Sources/HimawariCore/DeviceAPIClient.swift"
-verified_at: "0d83828a8fad499679e905c5df6ec5b72a95d15a"
+verified_at: "9db47eb395df0fb83aac3a11d9ffcd3d31801196"
 ---
 
 # ADR 0335：时间跟着你手里设备所在的时区走
