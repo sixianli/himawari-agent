@@ -19,6 +19,7 @@ import {
   type RuntimeToolInvocation,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
+import { storedClassification } from "@himawari-agent/domain";
 import {
   TOOL_MEMORY_FORGET,
   TOOL_MEMORY_SAVE,
@@ -325,7 +326,7 @@ export class ProductionMemoryWriter {
     const payload = await this.#options.payloads.get(ref);
     if (!payload || payload.dataClassification === "restricted")
       throw new MemoryWriteError("MEMORY_WRITE_UNAVAILABLE");
-    return payload.dataClassification;
+    return storedClassification(payload.dataClassification);
   }
 
   async #checked(

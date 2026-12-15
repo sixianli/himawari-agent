@@ -659,13 +659,13 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         return {
           ...(await super.execute(invocation)),
           modelContent: '{"memories":[{"text":"主人对青霉素过敏","current":true}]}',
-          contentClassification: "sensitive" as const,
+          contentClassification: "private" as const,
         };
       }
     }
     const sensitive: RuntimeProjectionContextBlock = {
       ...memoryBlock("主人有高血压，每天吃药。", "memory-health"),
-      dataClassification: "sensitive",
+      dataClassification: "private",
     };
     const { bodies, requestsPerTurn } = await conversation(
       THREE_TURNS.map((turn, index) =>

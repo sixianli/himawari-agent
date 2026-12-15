@@ -30,7 +30,11 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import { createReferenceAdapterSet, DeterministicIdGenerator } from "@himawari-agent/testing";
+import {
+  createReferenceAdapterSet,
+  DeterministicIdGenerator,
+  legacyClassification,
+} from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { HOME_TEXT, ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
 import { ProductionMcpMemoryWriter } from "../../apps/agent-service/src/production-mcp-memory-writer.ts";
@@ -143,7 +147,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
         await protector.protect({
           ...scope,
           ref,
-          dataClassification,
+          dataClassification: legacyClassification(dataClassification),
           contentType: "text/plain",
           plaintext: new TextEncoder().encode(text),
           createdAt: START,
@@ -413,7 +417,9 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
               link: `https://mail.google.com/mail/u/0/#inbox/${mail.id}`,
             }),
             at: clock.now(),
-            ...(mail.dataClassification ? { dataClassification: mail.dataClassification } : {}),
+            ...(mail.dataClassification
+              ? { dataClassification: legacyClassification(mail.dataClassification) }
+              : {}),
           }),
           dueAt: mail.dueAt ?? null,
           priority: mail.priority === undefined ? ("high" as const) : mail.priority,
@@ -1056,7 +1062,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     expect(f.sender.requests[0]?.payload).not.toContain("app_badge");
   });
 
-  it("[ADR 0331] carries the classification the mail check stored and the one of an upcoming reminder's memory, an old sensitive memory read as private", async () => {
+  it("[ADR 0331] reads a mail insight and an upcoming reminder's memory stored as sensitive before as private", async () => {
     const f = await fixture();
     await f.recordMail([
       { id: "health", summary: "体检结果出来了", dataClassification: "sensitive" },
@@ -1078,7 +1084,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     const snapshot = await f.read();
     expect(
       Object.fromEntries(snapshot.items.map((item) => [item.key, item.dataClassification])),
-    ).toEqual({ "insight:insight-health": "sensitive", "insight:insight-plain": "private" });
+    ).toEqual({ "insight:insight-health": "private", "insight:insight-plain": "private" });
     expect(snapshot.upcoming).toMatchObject([
       { reminderId: "reminder-clinic", dataClassification: "private" },
     ]);

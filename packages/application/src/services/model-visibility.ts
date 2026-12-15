@@ -1,3 +1,4 @@
+import { type RecordedClassification, storedValuesAtMost } from "@himawari-agent/domain";
 import type { DataClassification } from "../ports/common.js";
 
 export {
@@ -6,22 +7,17 @@ export {
   isDataClassification,
   sameClassification,
   storedClassification,
+  storedValuesAtMost,
 } from "@himawari-agent/domain";
-
-const MODEL_VISIBLE: readonly DataClassification[] = Object.freeze([
-  "public",
-  "private",
-  "sensitive",
-]);
 
 export function modelVisibleCeiling(): DataClassification {
   return "private";
 }
 
-export function modelVisibleClassifications(): readonly DataClassification[] {
-  return MODEL_VISIBLE;
+export function modelVisibleClassifications(): readonly RecordedClassification[] {
+  return storedValuesAtMost(modelVisibleCeiling());
 }
 
 export function isModelVisible(classification: string): boolean {
-  return (MODEL_VISIBLE as readonly string[]).includes(classification);
+  return (modelVisibleClassifications() as readonly string[]).includes(classification);
 }

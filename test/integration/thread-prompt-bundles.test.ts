@@ -32,6 +32,7 @@ import {
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { EGRESS_RULESET_CURRENT } from "@himawari-agent/sensitive-capture";
+import { legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -449,7 +450,10 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
         const base = protector();
         return {
           protect: (payload: Parameters<EnvelopePayloadProtector["protect"]>[0]) =>
-            base.protect({ ...payload, dataClassification }),
+            base.protect({
+              ...payload,
+              dataClassification: legacyClassification(dataClassification),
+            }),
           unprotect: base.unprotect.bind(base),
         } as EnvelopePayloadProtector;
       };
@@ -482,7 +486,7 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
         input("first", { hasHistory: true, request: { dataClassification: "restricted" } }),
       );
       const lowered = await resource.service.resolve(
-        input("second", { request: { dataClassification: "public" } }),
+        input("second", { request: { dataClassification: "private" } }),
       );
       expect(lowered).toMatchObject({ generation: 2, redactionRuleset: EGRESS_RULESET_CURRENT });
       expect(rulesetOf(resource, 2)).toBe(EGRESS_RULESET_CURRENT);
@@ -502,7 +506,7 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
       const changed = await resource.service.resolve(
         input("second", {
           toolNames: ["read", "memory_recall", "web_search"],
-          request: { dataClassification: "public" },
+          request: { dataClassification: "private" },
         }),
       );
       expect(changed).toMatchObject({ generation: 2, redactionRuleset: EGRESS_RULESET_CURRENT });
@@ -703,7 +707,7 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
         input("second", { modelRef: "model-other", request: { dataClassification: "restricted" } }),
       );
       await resource.service.resolve(
-        input("third", { modelRef: "model-other", request: { dataClassification: "public" } }),
+        input("third", { modelRef: "model-other", request: { dataClassification: "private" } }),
       );
       const database = openQualifiedDatabase(resource.databasePath);
       try {
@@ -719,7 +723,7 @@ describe.each(["worker", "direct"] as const)("thread prompt bundles through %s",
         database.close();
       }
       await resource.service.resolve(
-        input("fourth", { modelRef: "model-other", request: { dataClassification: "public" } }),
+        input("fourth", { modelRef: "model-other", request: { dataClassification: "private" } }),
       );
       await resource.service.resolve(
         input("fifth", { modelRef: "model-other", request: { dataClassification: "private" } }),

@@ -13,7 +13,7 @@ import {
   QWEN3_EMBEDDING_8B_MODEL,
 } from "@himawari-agent/memory-engine";
 import { MacOsKeychainProviderSecretSource } from "@himawari-agent/platform-node";
-import { inMemoryMemoryIndex } from "@himawari-agent/testing";
+import { inMemoryMemoryIndex, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { createProductionMemoryCompositionFromConfiguration } from "../../apps/agent-service/src/production-memory-composition.js";
 import {
@@ -21,7 +21,6 @@ import {
   AI_GATEWAY_LIVE_BUDGET_USD,
   createAiGatewayLiveConfiguration,
 } from "./fixtures/openrouter-live-configuration.js";
-import { testModelEgress } from "@himawari-agent/testing";
 
 interface LiveEnvironment {
   readonly HIMAWARI_LIVE_EMBEDDING_PRINT_EVIDENCE?: string;
@@ -130,7 +129,7 @@ describe.skipIf(!LIVE_ENABLED)("AI Gateway Qwen3 Embedding 8B live smoke", () =>
         revision: 1,
         status: "active" as const,
         contentRef: "payload-live-embedding",
-        dataClassification: "public" as const,
+        dataClassification: "private" as const,
         sourceThreadId: createThreadId("thread-live-embedding"),
         sourceRefs: ["live-smoke"],
         inference: false,

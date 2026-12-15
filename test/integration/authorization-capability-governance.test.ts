@@ -15,8 +15,8 @@ import {
   computeActionRisk,
   ExecutionWorkerService,
   type GovernedActionIntent,
-  type GovernedGrantRecord,
   type GovernedApprovalRequest,
+  type GovernedGrantRecord,
   type GovernedGrantScope,
   GrantService,
   type PermissionPolicy,
@@ -43,6 +43,7 @@ import {
   createReferenceAdapterSet,
   InMemoryAuthorizationStore,
   InMemoryCapabilityRegistryStore,
+  legacyClassification,
   ManualClock,
 } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
@@ -75,7 +76,7 @@ const POLICY: PermissionPolicy = {
       capabilityRefs: ["governed-tool"],
       operations: ["read"],
       resourcePrefixes: ["repo:approved/"],
-      dataClassifications: ["public", "private"],
+      dataClassifications: ["private"],
       sideEffects: ["none"],
       maxCostMicros: 1_000,
       reasonCode: "bounded_read_allowed",
@@ -133,7 +134,7 @@ function manifest(
     operations: sourceType === "tool" ? ["read", "delete"] : ["execute"],
     permissionRefs: ["resource:approved"],
     scopes: {
-      dataClassifications: ["public", "private", "restricted"],
+      dataClassifications: ["private", "restricted"],
       network: sourceType === "program" ? ["api.example.test:443"] : [],
       filesystem: sourceType === "program" ? ["workspace:approved"] : [],
       secrets: ["provider-token"],
@@ -1501,7 +1502,10 @@ it.each([
 ] as const)(
   "[ADR 0331] a private grant covers an old %s action label only when it folds to private",
   (classification, covered) => {
-    const action = intent({ id: `grant-folded-${classification}`, classification });
+    const action = intent({
+      id: `grant-folded-${classification}`,
+      classification: legacyClassification(classification),
+    });
     const grant: GovernedGrantRecord = {
       id: "grant-folded",
       revision: 1,

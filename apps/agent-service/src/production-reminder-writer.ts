@@ -16,6 +16,7 @@ import type {
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { classificationRank } from "@himawari-agent/application";
+import { storedClassification } from "@himawari-agent/domain";
 import { MACHINE_STRING_MAX_LENGTH } from "@himawari-agent/gateway-contracts";
 import {
   TOOL_REMINDER_CANCEL,
@@ -253,7 +254,7 @@ export class ProductionReminderWriter {
           id: memoryId,
           ...this.#scope(),
           contentRef,
-          dataClassification: payload.dataClassification,
+          dataClassification: storedClassification(payload.dataClassification),
           sourceThreadId: (input.sourceThreadId ?? null) as ProductMemoryRecord["sourceThreadId"],
           sourceRefs: [
             contentRef,

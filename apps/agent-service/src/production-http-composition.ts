@@ -56,6 +56,7 @@ import {
   type VaultService,
 } from "@himawari-agent/application";
 import { sameClassification } from "@himawari-agent/application/runtime-port";
+import { storedClassification } from "@himawari-agent/domain";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
 import {
   SqliteGovernedDeletionAdapter,
@@ -123,7 +124,6 @@ import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
-import type { MemoryBackgroundMonitor } from "./production-memory-background-status.js";
 import { probeModelRoute } from "./model-route-probe.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
 import {
@@ -187,6 +187,7 @@ import {
 } from "./production-mcp-connections-control.js";
 import type { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { type ProductionMcpRead, registerMcpReadRoute } from "./production-mcp-read.js";
+import type { MemoryBackgroundMonitor } from "./production-memory-background-status.js";
 import type { ProductionMemoryClassifier } from "./production-memory-classification.js";
 import type { ProductionQueryPrefetch } from "./production-memory-composition.js";
 import {
@@ -708,7 +709,7 @@ export class ProductionHttpPayloadAdmission implements HttpGatewayPayloadAdmissi
     readonly authentication: GatewayAuthenticationContext;
     readonly idempotencyKey: string;
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: HttpGatewayPayloadContentType;
   }): Promise<{ readonly payloadRef: string }> {
     const session = await activeSession(this.#sessions, input.authentication, this.#ownerId);
@@ -1718,7 +1719,7 @@ export async function createProductionHttpComposition(
       const payload = thread.titleRef ? await memoryPayloads.get(thread.titleRef) : undefined;
       if (!payload || payload.contentType !== "text/plain") return { title: null };
       return {
-        dataClassification: payload.dataClassification,
+        dataClassification: storedClassification(payload.dataClassification),
         title:
           new TextDecoder("utf-8", { fatal: true })
             .decode(await payloadProtector.unprotect({ ownerId, agentId, payload }))

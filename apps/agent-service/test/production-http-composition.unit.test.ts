@@ -38,10 +38,6 @@ import {
 import { exportJWK, importJWK, type JSONWebKeySet, SignJWT } from "jose";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import {
-  type ProductionDeviceClient,
-  signInProductionDevice,
-} from "./fixtures/production-device-client.js";
-import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
   type ProductionHttpCompositionSecretSources,
@@ -58,6 +54,10 @@ import {
   ProductionMcpRead,
   type ProductionMcpReadOptions,
 } from "../src/production-mcp-read.js";
+import {
+  type ProductionDeviceClient,
+  signInProductionDevice,
+} from "./fixtures/production-device-client.js";
 import { productionHttpRs256TestKeys } from "./fixtures/production-http-rs256.test-key.js";
 
 const ORIGIN = "https://agent.example.test";
@@ -651,7 +651,7 @@ describe("production HTTP composition", () => {
       connections: repository.mcpConnections(),
       requestTimeoutMs: 5_000,
       sources: {
-        recall: async () => ({ output: {}, contentClassification: "public", memoryIds: [] }),
+        recall: async () => ({ output: {}, contentClassification: "private", memoryIds: [] }),
         embedOutsideRun: (_context, operation) => operation(),
         reminders: async () => ({ reminders: [], more: false }),
         settings: () => repository.proactive().readSettings(scope),
