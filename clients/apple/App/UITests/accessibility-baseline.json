@@ -540,6 +540,11 @@
     "why": "审计误报，按最大字号截图实测：报的是两项“(no element)”，指不出元素；最大字号截图里每行标题和状态都完整换行（实验运行 49292664192（分支 claude/a11y-diag-more，不合并） 的 large-next-16-done-actions），能量到的“撤回”分组、“发出前等几秒”都长到 2 倍以上"
   },
   {
+    "key": "next-17-chat-arrivals|light|contrast",
+    "count": 1,
+    "why": "审计前聊天先等 12 条消息到齐、静止，再把被头像切的那一行挪到头像下面（PR 1302）；这样审，4 次全量运行里有 2 次报 1 项无元素（no element）的对比度项（49420754763、49488375461），另 2 次和两次 PR 运行是 0，元素未定位。同类无元素对比度项此前查过的都是压在顶部渐隐或玻璃栏下的滚动内容（PR 1268，实验运行 49183652802）"
+  },
+  {
     "key": "next-17-chat-arrivals|light|textClipped",
     "count": 1,
     "why": "同上一条的固定位置下剩 1 项无元素的“文字可能被截断”，元素未定位（实测运行 49420754763）；聊天行的字随字号放大由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测"
