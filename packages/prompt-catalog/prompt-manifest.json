@@ -485,9 +485,19 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.time-zone-changed": {
-    "sha256": "3cd38db03e656481173e4e118f30e2f3d2922955d81abe94f2cfe197eb32602d",
-    "changedIn": "ADR 0335 第 1 步",
-    "reason": "设备时区变了时告诉主对话"
+    "sha256": "5658523e2206fd87edf61a3ee434d0212f76fca1e22e92f849d3da5b36b6211c",
+    "changedIn": "ADR 0335 第 3 步",
+    "reason": "设备时区变了时告诉主对话，并带上钉在别处、7 天内要响的提醒"
+  },
+  "inbox.time-zone-changed.pinned-reminder-line": {
+    "sha256": "3cbe4bb930fb5bb9665911b68628547b59cac22ff934edd4e33a351cf3f80976",
+    "changedIn": "ADR 0335 第 3 步",
+    "reason": "时区变了时列出一条钉在某地的提醒和换算后的时间"
+  },
+  "inbox.time-zone-changed.pinned-reminders": {
+    "sha256": "af8db0a28d47f37dfb5d207f1a0e1e117c550776387ae7a4e1f819101e40d54c",
+    "changedIn": "ADR 0335 第 3 步",
+    "reason": "时区变了时，钉在某地的提醒清单前的说明"
   },
   "inbox.unhandled-board.header": {
     "sha256": "fd584e6b6bd5956a183da5a223d212c4d0465a3819f011b916113380373b1632",
@@ -1730,9 +1740,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.reminder-set": {
-    "sha256": "9ab0f3f046c169fa971d4035d34216f2d01dfc25410ec85d5286f924f53b10f4",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "505f3069d9f1d4448ad41c6975b1dfad65b5136ac5dfb7618b96f88215afe3d4",
+    "changedIn": "ADR 0335 第 3 步",
+    "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
   },
   "tools.result.app-action.describe": {
     "sha256": "8526f941a68a5327e9913c2c6adf0183100efc8d47ab89ee6b5aa51f24c0ca26",
@@ -2120,9 +2130,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.schedule-task": {
-    "sha256": "4e4a2520a96b571f90f15efca289606f44037878d68db26f00cf1bb236d48af1",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "f47190c40d773aade86629d0296d99c82bc7375a8f34b0af4c61a653de6812fb",
+    "changedIn": "ADR 0335 第 3 步",
+    "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
   },
   "tools.send-to-subthread": {
     "sha256": "3f8d0a7ee9dbae4df2786f6c5712b405f33fede3cae733f70dd011266c9f5ea9",

@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   type ApprovalRequest,
   fixedTimeZone,
+  type OwnerTimeZoneReader,
   type PayloadProtectorPort,
   ProductThreadGatewayAdapter,
   type RuntimeRequest,
@@ -109,6 +110,29 @@ describe("subthreads opened by the main conversation", () => {
     ).toEqual([]);
   });
 
+  class TravellingOwner implements OwnerTimeZoneReader {
+    readonly #stays: { readonly timeZone: string; readonly from: number }[] = [
+      { timeZone: "Asia/Tokyo", from: Number.NEGATIVE_INFINITY },
+    ];
+
+    current(): string {
+      return this.#stays.at(-1)?.timeZone ?? "UTC";
+    }
+
+    at(instant: string | number): string {
+      const at = typeof instant === "number" ? instant : Date.parse(instant);
+      return this.#stays.findLast((stay) => stay.from <= at)?.timeZone ?? "UTC";
+    }
+
+    known(): boolean {
+      return true;
+    }
+
+    moveTo(timeZone: string, from: string): void {
+      this.#stays.push({ timeZone, from: Date.parse(from) });
+    }
+  }
+
   async function fixture(
     options: {
       readonly layers?: { current: number };
@@ -188,8 +212,9 @@ describe("subthreads opened by the main conversation", () => {
       conversation: (runId) => subthreads.conversation(runId),
     });
     const reportedOrphans: string[] = [];
+    const owner = new TravellingOwner();
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
-      timeZone: fixedTimeZone("Asia/Tokyo"),
+      timeZone: owner,
       ...scope,
       mainThread,
       threads,
@@ -567,6 +592,7 @@ describe("subthreads opened by the main conversation", () => {
       }
     };
     return {
+      owner,
       repository,
       payloads,
       protector,
@@ -682,6 +708,77 @@ describe("subthreads opened by the main conversation", () => {
     expect(views).toHaveLength(1);
     expect(views[0]).toMatchObject({ title: "查明天带伞", schedule: "每天 21:00（Asia/Tokyo）" });
     expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "open" }]);
+  });
+
+  it("[ADR 0335] a daily task follows the owner to a new zone once per local day, and one pinned to a place stays put", async () => {
+    const f = await fixture();
+    const said = await f.ownerSays(
+      "travel",
+      "每天早上八点给我简报，另外每个交易日东京八点看一下盘",
+    );
+    const brief = (await f.call(said.runId, "scheduled_task_create", {
+      task: "整理今天的简报",
+      schedule: { daily_at: "08:00" },
+      created_by: "owner",
+      matter: "简报",
+      title: "每日简报",
+    })) as { value: { timer: string; next_at: string } };
+    const market = (await f.call(said.runId, "scheduled_task_create", {
+      task: "看一下东京开盘",
+      schedule: { daily_at: "08:00" },
+      time_zone: "Asia/Tokyo",
+      created_by: "owner",
+      matter: "看盘",
+      title: "东京开盘",
+    })) as { value: { timer: string; next_at: string } };
+    expect(brief.value.next_at).toBe("2026-11-25T23:00:00.000Z");
+    expect(market.value.next_at).toBe("2026-11-25T23:00:00.000Z");
+    await expect(
+      f.call(said.runId, "scheduled_task_create", {
+        task: "火星上看日出",
+        schedule: { daily_at: "06:00" },
+        time_zone: "Mars/Olympus",
+        created_by: "owner",
+        matter: "日出",
+        title: "火星日出",
+      }),
+    ).rejects.toThrow();
+    const nextOf = (id: string) =>
+      f.query<{ next_at: string | null }>(
+        "SELECT next_at FROM subthread_timers WHERE id = ?",
+        id,
+      )[0]?.next_at;
+
+    f.setNow("2026-11-25T23:00:05.000Z");
+    await f.subthreads.tickTimers();
+    expect(timerEvents(f).map((event) => event.source_version)).toEqual([
+      "2026-11-25T23:00:00.000Z",
+      "2026-11-25T23:00:00.000Z",
+    ]);
+
+    f.setNow("2026-11-26T00:00:00.000Z");
+    f.owner.moveTo("Europe/London", "2026-11-26T00:00:00.000Z");
+    await f.subthreads.followOwnerTimeZone();
+    expect(nextOf(brief.value.timer)).toBe("2026-11-27T08:00:00.000Z");
+    expect(nextOf(market.value.timer)).toBe("2026-11-26T23:00:00.000Z");
+
+    f.setNow("2026-11-26T08:00:05.000Z");
+    await f.subthreads.tickTimers();
+    expect(timerEvents(f)).toHaveLength(2);
+    f.setNow("2026-11-27T08:00:05.000Z");
+    await f.subthreads.tickTimers();
+    expect(
+      timerEvents(f)
+        .filter((event) => event.source_ref === brief.value.timer)
+        .map((event) => event.source_version),
+    ).toEqual(["2026-11-25T23:00:00.000Z", "2026-11-27T08:00:00.000Z"]);
+    const views = await f.subthreads.listTimers();
+    expect(views.find((view) => view.timer.id === brief.value.timer)?.schedule).toBe(
+      "每天 08:00（Europe/London）",
+    );
+    expect(views.find((view) => view.timer.id === market.value.timer)?.schedule).toBe(
+      "每天 08:00（Asia/Tokyo）",
+    );
   });
 
   it("REVERSE: after the service was down a recurring task runs only its latest missed time, and a late follow-up runs once", async () => {
@@ -820,6 +917,9 @@ describe("subthreads opened by the main conversation", () => {
                 dueAt: row.dueAt,
                 remindAt: row.remindAt,
                 repeat: row.repeat,
+                floating: true,
+                timeZone: "Asia/Tokyo",
+                createdAt: row.createdAt,
               })),
             more: false,
           }),

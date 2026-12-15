@@ -1139,6 +1139,7 @@ export class SqliteDurableAdapters {
       createTimer: (input) => this.context.write("subthread.createTimer", input),
       readTimer: (input) => this.context.read("subthread.readTimer", input),
       listTimers: (input) => this.context.read("subthread.listTimers", input),
+      listActiveTimers: (input) => this.context.read("subthread.listActiveTimers", input),
       listDueTimers: (input) => this.context.read("subthread.listDueTimers", input),
       advanceTimer: (input) => this.context.write("subthread.advanceTimer", input),
       setTimerStatus: (input) => this.context.write("subthread.setTimerStatus", input),
@@ -1244,6 +1245,8 @@ export class SqliteDurableAdapters {
       countDue: (input) => this.context.read("memoryReminder.countDue", input),
       listUpcoming: (input) => this.context.read("memoryReminder.listUpcoming", input),
       listCancelled: (input) => this.context.read("memoryReminder.listCancelled", input),
+      listFloating: (input) => this.context.read("memoryReminder.listFloating", input),
+      moveFloating: (input) => this.context.write("memoryReminder.moveFloating", input),
       read: (id) => this.context.read("memoryReminder.read", { id }),
       update: (input) => this.context.write("memoryReminder.update", input),
     });

@@ -1218,9 +1218,13 @@ export async function createProductionHttpComposition(
     perceptionInbox.attach(inbox.inbox);
   }
   if (mainThreadInbox) {
+    const timerReminders = mainThreadInbox.timerReminders;
     const timeZoneInbox = new ProductionTimeZoneInbox({
       timeZone: options.ownerTimeZone,
       deviceName: async (deviceId) => (await repository.pairedDevices().readDevice(deviceId))?.name,
+      ...(timerReminders
+        ? { reminders: (windowMs: number) => timerReminders.writer.list(windowMs) }
+        : {}),
       onFailure: (error) =>
         options.inbox?.onDiagnostic?.({
           event: "time_zone_inbox.failed",

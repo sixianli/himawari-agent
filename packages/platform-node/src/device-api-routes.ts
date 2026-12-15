@@ -26,6 +26,7 @@ import {
   PERCEPTION_UTTERANCE_ID_PATTERN,
   PHONE_VOICE_PROOF_PREFIX,
   PORT_ERROR_CODES,
+  supportedTimeZone,
   TALK_PROOF_PREFIX,
   type ThreadGatewayRequestMessage,
   type UploadGrantPurpose,
@@ -92,15 +93,6 @@ import {
 
 const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 
-function supportedTimeZone(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 64) return false;
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
 const NOTIFICATION_ID = /^[A-Za-z0-9_-]{1,64}$/u;
 const SETTLED_MAXIMUM_IDS = 200;
 

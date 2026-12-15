@@ -285,7 +285,15 @@ export class ProductionMemoryControl {
     };
     readonly reminders?: Pick<
       MemoryReminderStorePort,
-      "schedule" | "listDue" | "countDue" | "listUpcoming" | "listCancelled" | "read" | "update"
+      | "schedule"
+      | "listDue"
+      | "countDue"
+      | "listUpcoming"
+      | "listCancelled"
+      | "read"
+      | "update"
+      | "listFloating"
+      | "moveFloating"
     >;
     readonly ownerRules?: OwnerRuleControl;
     readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
