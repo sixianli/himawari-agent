@@ -330,6 +330,7 @@ it.each([{ coding: false, scenario: "resume" }])(
         },
       };
       const tools = new ProductionRuntimeTools({
+        timeZone: "UTC",
         ...(coding
           ? {
               coding: {

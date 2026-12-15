@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ownerLocalInstant, ownerLocalTimestamp } from "../src/index.js";
+import { localizeUtcInstants, ownerLocalInstant, ownerLocalTimestamp } from "../src/index.js";
 
 describe("owner local times given to and read from the model", () => {
   it("[I-261215-gshp] writes an instant as the owner's wall time with the zone offset", () => {
@@ -38,5 +38,34 @@ describe("owner local times given to and read from the model", () => {
       "2026/12/15",
     ])
       expect(ownerLocalInstant(value, "Asia/Tokyo")).toBeNull();
+  });
+
+  it("[I-261215-gshp] rewrites every UTC instant inside text given to the model, and nothing else", () => {
+    const sent = JSON.stringify({
+      mails: [
+        { receivedAt: "2026-12-14T19:05:04.000Z", subject: "Hello Developer" },
+        { receivedAt: "2026-12-14T16:45:49Z", subject: "TestFlight 493" },
+      ],
+      note: "sent 2026-12-15T00:07Z, built 2026-12-15T09:07:53+09:00, day 2026-12-15",
+    });
+    expect(localizeUtcInstants(sent, "Asia/Tokyo")).toBe(
+      JSON.stringify({
+        mails: [
+          { receivedAt: "2026-12-15T04:05:04+09:00", subject: "Hello Developer" },
+          { receivedAt: "2026-12-15T01:45:49+09:00", subject: "TestFlight 493" },
+        ],
+        note: "sent 2026-12-15T09:07:00+09:00, built 2026-12-15T09:07:53+09:00, day 2026-12-15",
+      }),
+    );
+  });
+
+  it("[I-261215-gshp][reverse] leaves text without a UTC instant byte for byte the same", () => {
+    for (const text of [
+      "no times here",
+      "2026-12-15T09:07:53+09:00",
+      "2026-12-15",
+      "ID-2026-13-45T99:99Zebra",
+    ])
+      expect(localizeUtcInstants(text, "Asia/Tokyo")).toBe(text);
   });
 });

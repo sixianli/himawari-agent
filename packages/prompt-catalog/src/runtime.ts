@@ -12,20 +12,20 @@ export const CHAT_TURN_CONTEXT_PREFACE = fixedPrompt({
 export const CHAT_TURN_TIME = templatePrompt({
   id: "chat.turn.time",
   purpose:
-    "本轮请求时间、当地时间和当地星期几（每轮不同，只在最后一条消息里；星期几由程序按配置时区算好，不让模型算）",
+    "本轮请求的当地时间（带时差）和当地星期几（每轮不同，只在最后一条消息里；由程序按用户时区算好，不让模型换算 UTC）",
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "last-user-message",
   output: "free-text",
   segments: [
-    text("本轮请求时间（UTC）："),
-    slot("occurredAt"),
-    text("。配置时区 "),
-    slot("timeZone"),
-    text(" 的当地时间："),
+    text("本轮请求时间："),
     slot("localTime"),
-    text("，"),
+    text("（用户时区 "),
+    slot("timeZone"),
+    text("），"),
     slot("weekday"),
-    text("。涉及“今天”或最新信息时，必须按查询地点的时区换算日期，不能直接截取 UTC 日期。"),
+    text(
+      "。系统给你的时间都已换成这个时区并写明时差；“今天”“今早”“昨晚”按这个时区的当地日期算。网页等外来内容里的时间，按它自己写的时区换算。",
+    ),
   ],
 });
 

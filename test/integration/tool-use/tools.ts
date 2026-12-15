@@ -394,6 +394,7 @@ export async function openToolUseWorld(input: {
   const policy = input.configuration.runPolicy;
   const production = new ProductionRuntimeTools({
     ...runtimeToolFixture().options,
+    timeZone: input.timeZone,
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     assertRunActive: async () => undefined,

@@ -1943,6 +1943,7 @@ export async function startTenantRuntime(
         clock,
       });
       const unneededBoard = new ProductionUnneededBoard({
+        timeZone: configuration.runPolicy?.timeZone ?? "UTC",
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         ledger: repository.decisionLedger(),
@@ -1958,6 +1959,7 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
       });
       const messageOptions = new ProductionMessageOptions({
+        timeZone: configuration.runPolicy?.timeZone ?? "UTC",
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         state: repository,
@@ -2153,6 +2155,7 @@ export async function startTenantRuntime(
         }),
         ledger: repository.decisionLedger(),
         proposals: new ProductionProposals({
+          timeZone: configuration.runPolicy?.timeZone ?? "UTC",
           ownerId: configuration.ownerId,
           agentId: configuration.agentId,
           state: repository,
@@ -2269,6 +2272,7 @@ export async function startTenantRuntime(
           ).locale,
       });
       const tools = new ProductionRuntimeTools({
+        timeZone: configuration.runPolicy?.timeZone ?? "UTC",
         ...(browser ? { browser } : {}),
         steering,
         memoryRecall,

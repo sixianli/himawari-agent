@@ -5303,6 +5303,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const labels: string[] = [];
     const background = new ProductionBackgroundCommands({
       limits: { waitMs: 20, maximumMs: 60_000 },
+      timeZone: "UTC",
       now: () => clock.now(),
     });
     let finishCommand: (text: string) => void = () => undefined;
