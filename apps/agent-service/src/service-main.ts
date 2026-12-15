@@ -28,6 +28,7 @@ import {
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
+  OwnerTimeZoneBook,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
@@ -122,7 +123,6 @@ import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
-import { MEMORY_BACKGROUND_DEPENDENCY } from "./production-memory-background-status.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
@@ -182,6 +182,7 @@ import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
 import { DEFAULT_MEMORY_BACKGROUND_SETTINGS } from "./production-memory-background.js";
+import { MEMORY_BACKGROUND_DEPENDENCY } from "./production-memory-background-status.js";
 import { DEFAULT_CASCADE_SETTINGS } from "./production-memory-cascade.js";
 import {
   MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
@@ -1206,6 +1207,12 @@ export async function startTenantRuntime(
     ) {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
+    const ownerTimeZone = await OwnerTimeZoneBook.open({
+      store: activeRepository.ownerTimeZones(),
+      scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+      configured: configuration.runPolicy?.timeZone,
+      now: clock.now(),
+    });
     const agentServiceInstanceId = `agent-service:${configuration.deploymentId}`;
     const agentServiceBootId = `agent-service-boot:${randomUUID()}`;
     const recovery = await repository.startupRecovery({
@@ -4073,6 +4080,7 @@ export async function startTenantRuntime(
         clock,
       });
       http = await createProductionHttpComposition({
+        ownerTimeZone,
         actionControl,
         ...(computer?.placeFile ? { computer } : {}),
         actionHolds: actionHoldHub,

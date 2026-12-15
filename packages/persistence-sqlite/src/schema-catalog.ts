@@ -1210,6 +1210,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with the passkey, Owner or Agent deletion",
   ),
   entry(
+    "device_time_zones",
+    "OwnerTimeZoneStorePort",
+    "one row per paired device: the IANA time zone it last reported and when the owner last used it; the owner's current time zone is the one of the most recently used device",
+    "metadata_only",
+    "overwritten by the next report from the same device, and cascade with the device, Owner or Agent deletion",
+  ),
+  entry(
+    "owner_time_zone_changes",
+    "OwnerTimeZoneStorePort",
+    "append-only list of when the owner's time zone changed and to which zone, so past moments are read in the zone in effect then",
+    "metadata_only",
+    "retain; updates are refused; cascade with Owner or Agent deletion",
+  ),
+  entry(
     "sign_in_setup_code_attempts",
     "PairedDeviceStorePort",
     "one row per Owner and Agent while one-time setup codes are being typed wrong: how many wrong tries in a row and until when new tries are refused; never exported",

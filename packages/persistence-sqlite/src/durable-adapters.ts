@@ -45,6 +45,7 @@ import type {
   OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerTimeZoneStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -1357,6 +1358,14 @@ export class SqliteDurableAdapters {
       removeExpired: (input) => this.context.write("pendingAuthorizations.removeExpired", input),
     });
   }
+  ownerTimeZones(): OwnerTimeZoneStorePort {
+    return Object.freeze<OwnerTimeZoneStorePort>({
+      changes: (input) => this.context.read("ownerTimeZones.changes", input),
+      seed: (input) => this.context.write("ownerTimeZones.seed", input),
+      report: (input) => this.context.write("ownerTimeZones.report", input),
+    });
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return Object.freeze<ModelRouteAlertPort>({
       read: (input) => this.context.read("modelRouteAlerts.read", input),

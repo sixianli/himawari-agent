@@ -7,6 +7,7 @@ import type {
   CapabilityReactivationVerifierPort,
   DurableMemoryService,
   MemoryExtractionAuditRecord,
+  OwnerTimeZoneBook,
   PayloadProtectionRequest,
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
@@ -266,6 +267,7 @@ import {
   type ProductionSubthreads,
 } from "./production-subthreads.js";
 import { ThreadDeletionRetry } from "./production-thread-deletion-retry.js";
+import { ProductionTimeZoneInbox } from "./production-time-zone-inbox.js";
 import {
   PRODUCTION_TIMER_OPERATIONS,
   ProductionTimerControl,
@@ -314,6 +316,7 @@ export interface ProductionHttpCompositionSecretSources {
 }
 
 export interface ProductionHttpCompositionOptions {
+  readonly ownerTimeZone: OwnerTimeZoneBook;
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly listenUnixSocketPath?: string;
@@ -1544,6 +1547,19 @@ export async function createProductionHttpComposition(
     perceptionInbox.registerSource(inbox.inbox.sources);
     perceptionInbox.attach(inbox.inbox);
   }
+  if (mainThreadInbox) {
+    const timeZoneInbox = new ProductionTimeZoneInbox({
+      timeZone: options.ownerTimeZone,
+      deviceName: async (deviceId) => (await repository.pairedDevices().readDevice(deviceId))?.name,
+      onFailure: (error) =>
+        options.inbox?.onDiagnostic?.({
+          event: "time_zone_inbox.failed",
+          error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+        }),
+    });
+    timeZoneInbox.registerSource(inbox.inbox.sources);
+    timeZoneInbox.attach(inbox.inbox);
+  }
   const subthreads = mainThreadInbox?.subthreads;
   if (subthreads) {
     subthreads.registerSources(inbox.inbox.sources);
@@ -2188,6 +2204,7 @@ export async function createProductionHttpComposition(
           }
         : {}),
       perception,
+      timeZones: options.ownerTimeZone,
       ...(options.deviceNotifications
         ? {
             notifications: {
