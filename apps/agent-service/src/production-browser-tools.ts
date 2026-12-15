@@ -30,9 +30,12 @@ import {
   TOOL_RESULT_BROWSER_HAND_OVER_DECLINED,
   TOOL_RESULT_BROWSER_HAND_OVER_NOT_TAKEN,
   TOOL_RESULT_BROWSER_HANDED_BACK,
-  TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
+  TOOL_RESULT_BROWSER_MAC_CHROME_GONE,
+  TOOL_RESULT_BROWSER_MAC_SIGN_IN,
+  TOOL_RESULT_BROWSER_MAC_STOPPED,
   TOOL_RESULT_BROWSER_NO_PAGE,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
+  TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_BROWSER_USER_IN_CONTROL,
@@ -44,6 +47,11 @@ import {
   UserComputerClient,
   type UserComputerLiveChannel,
 } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  type MacChromeBridge,
+  MacChromeError,
+  type MacChromeStatus,
+} from "./production-mac-chrome.js";
 
 export const BROWSER_CAPABILITY_REF = "browser.use";
 export const BROWSER_SITE_TARGET = "browser-site";
@@ -82,6 +90,18 @@ const APP_SIGN_IN_VALUE_CHARACTERS = 4096;
 const DEVICE_REQUEST_MS = 60_000;
 const HAND_OVER_REASON_CHARACTERS = 300;
 const VAULT_ACTIONS: readonly ModelAction[] = ["sign_in", "ask_code"];
+const MAC_CHROME = "mac_chrome";
+const BROWSER_ON_MAC_CHROME = "BROWSER_ON_MAC_CHROME";
+const MAC_CHROME_ACTIONS = new Set([
+  "open",
+  "read",
+  "click",
+  "type",
+  "press",
+  "back",
+  "screenshot",
+  "status",
+]);
 const VAULT_FIELD_NAMES = ["username", "password", "code"] as const;
 type VaultFieldName = (typeof VAULT_FIELD_NAMES)[number];
 const REF = /^(?:f[1-9][0-9]{0,2})?e[1-9][0-9]{0,5}$/u;
@@ -167,6 +187,7 @@ export interface ProductionBrowserToolsOptions {
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
   readonly vault?: BrowserVault;
+  readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
 }
 
 export class BrowserToolError extends Error {
@@ -268,6 +289,12 @@ const TITLES: Readonly<Record<BrowserLocale, (sites: string) => string>> = Objec
   "zh-CN": (sites: string) => `用浏览器访问 ${sites}`,
   en: (sites: string) => `Use the browser on ${sites}`,
   ja: (sites: string) => `ブラウザで ${sites} を使う`,
+});
+
+const MAC_TITLES: Readonly<Record<BrowserLocale, (sites: string) => string>> = Object.freeze({
+  "zh-CN": (sites: string) => `在你 Mac 的 Chrome 里访问 ${sites}`,
+  en: (sites: string) => `Use Chrome on your Mac for ${sites}`,
+  ja: (sites: string) => `Mac の Chrome で ${sites} を使う`,
 });
 
 const BODIES: Readonly<Record<ModelAction, Readonly<Record<BrowserLocale, string>>>> =
@@ -398,6 +425,7 @@ export function deviceBrowserLive(input: {
   };
   readonly computers: Pick<UserComputerClient, "live">;
   readonly control: { readonly limitMs: number; readonly warnMs: number };
+  readonly ownerOnMac?: () => boolean;
 }) {
   return async (request: {
     readonly authentication: { readonly ownerId: string };
@@ -415,6 +443,8 @@ export function deviceBrowserLive(input: {
     const { ownerId, agentId } = input;
     if (!(await input.threads.threadVisible({ ownerId, agentId, threadId: request.threadId })))
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "BROWSER_LIVE_NOT_FOUND");
+    if (request.browser === "owner" && input.ownerOnMac?.())
+      return endedLive(BROWSER_ON_MAC_CHROME);
     return input.computers.live({
       ownerId,
       ...(request.browser === "owner"
@@ -429,6 +459,24 @@ export function deviceBrowserLive(input: {
   };
 }
 
+function endedLive(reason: string): UserComputerLiveChannel {
+  let closed = false;
+  return {
+    send: () => undefined,
+    onMessage: (listener) => {
+      queueMicrotask(() => {
+        if (!closed) listener({ type: "end", reason });
+      });
+    },
+    onClose: (listener) => {
+      queueMicrotask(listener);
+    },
+    close: () => {
+      closed = true;
+    },
+  };
+}
+
 export function deviceBrowser(input: {
   readonly ownerId: string;
   readonly agentId: string;
@@ -436,12 +484,15 @@ export function deviceBrowser(input: {
     threadVisible(input: { ownerId: string; agentId: string; threadId: string }): Promise<boolean>;
   };
   readonly tools: Pick<ProductionBrowserTools, "signedInSites" | "signOutSite" | "signInFromApp">;
+  readonly chrome?: () => MacChromeStatus;
 }) {
   const refused = (error: unknown) => {
     if (error instanceof BrowserToolError) return { kind: "refused" as const, code: error.code };
     throw error;
   };
   return {
+    chrome: () =>
+      input.chrome?.() ?? { connected: false, extension: null, chrome: null, connectedAt: null },
     sites: () => input.tools.signedInSites(),
     signOut: (host: string) => input.tools.signOutSite(host),
     signIn: async (request: {
@@ -474,6 +525,8 @@ export class ProductionBrowserTools {
   readonly #sites = new Map<string, string | null>();
   readonly #heldCodes = new Map<string, HeldCodes>();
   readonly #signIns = new Map<string, PendingSignIn>();
+  readonly #macRuns = new Set<string>();
+  #ownerRoute: "cloud" | "mac" = "cloud";
 
   constructor(options: ProductionBrowserToolsOptions) {
     if (
@@ -504,6 +557,16 @@ export class ProductionBrowserTools {
     if (Object.keys(args).some((name) => !ARGUMENTS[action].includes(name)))
       throw invalid("arguments");
     const target = browserTarget(invocation, action);
+    const onMac = target.profile === "owner" && this.#routeOwner(action);
+    if (onMac) this.#macRuns.add(invocation.runId);
+    if (onMac && (action === "hand_over" || VAULT_ACTIONS.includes(action)))
+      return {
+        value: {
+          outcome: "ask_owner",
+          where: MAC_CHROME,
+          note: TOOL_RESULT_BROWSER_MAC_SIGN_IN.text,
+        },
+      };
     const siteKey = `${target.profile}:${target.session ?? ""}`;
     const request = { ...this.#request(action, args), ...targetFields(target) };
     const deadline = invocation.executionDeadlineAt;
@@ -528,7 +591,7 @@ export class ProductionBrowserTools {
     const readOnly = target.profile === "public" && PUBLIC_READ_ACTIONS.includes(action);
     const linkOnly = target.profile === "public" && action === "click";
     if (sites.length > 0 && !readOnly && !linkOnly)
-      await hooks.authorizeSites(sites, this.#display(action, sites));
+      await hooks.authorizeSites(sites, this.#display(action, sites, onMac));
     if (VAULT_ACTIONS.includes(action)) {
       if (sites.length === 0)
         throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
@@ -546,9 +609,15 @@ export class ProductionBrowserTools {
     let response: ProgramResponse;
     try {
       response = await this.#exec(
-        { ...request, ...limits, ...(linkOnly ? { linkOnly: true } : {}) },
+        {
+          ...request,
+          ...limits,
+          ...(linkOnly ? { linkOnly: true } : {}),
+          ...(onMac ? { run: invocation.runId, allowedHosts: sites } : {}),
+        },
         domains,
         deadline,
+        onMac,
       );
     } catch (error) {
       if (!linkOnly || !(error instanceof BrowserToolError) || error.code !== CLICK_NEEDS_APPROVAL)
@@ -572,6 +641,7 @@ export class ProductionBrowserTools {
         ? {}
         : { text: response.text, truncated: response.truncated }),
       blockedHosts: response.blockedHosts ?? [],
+      ...(onMac ? { where: MAC_CHROME } : {}),
     };
     const shown = response.stepImage
       ? {
@@ -1064,15 +1134,43 @@ export class ProductionBrowserTools {
       { action: "status", ...targetFields(target), ...this.#limits(deadline) },
       [],
       deadline,
+      target.profile === "owner" && this.#ownerRoute === "mac",
     );
     return response.page ? (siteOf(response.page.url)?.host ?? null) : null;
   }
 
-  #display(action: ModelAction, sites: readonly string[]) {
+  #routeOwner(action: ModelAction): boolean {
+    if (action === "open") {
+      const next = this.#options.macChrome?.connected() ? "mac" : "cloud";
+      if (next !== this.#ownerRoute) this.#sites.delete("owner:");
+      this.#ownerRoute = next;
+      return next === "mac";
+    }
+    if (this.#ownerRoute !== "mac") return false;
+    if (!this.#options.macChrome?.connected()) this.#leaveMac();
+    return true;
+  }
+
+  #leaveMac(): never {
+    this.#ownerRoute = "cloud";
+    this.#sites.delete("owner:");
+    throw new BrowserToolError("BROWSER_MAC_CHROME_GONE", TOOL_RESULT_BROWSER_MAC_CHROME_GONE.text);
+  }
+
+  ownerOnMac(): boolean {
+    return this.#ownerRoute === "mac" && this.#options.macChrome?.connected() === true;
+  }
+
+  settled(runId: string, status: "completed" | "failed" | "cancelled"): void {
+    if (!this.#macRuns.delete(runId)) return;
+    this.#options.macChrome?.release(runId, status === "completed");
+  }
+
+  #display(action: ModelAction, sites: readonly string[], onMac = false) {
     return async (): Promise<ApprovalDisplayInput> => {
       const locale = (await this.#options.readLocale?.()) ?? "zh-CN";
       return {
-        displayTitle: TITLES[locale](sites.join("、")),
+        displayTitle: (onMac ? MAC_TITLES : TITLES)[locale](sites.join("、")),
         bodyPreview: BODIES[action][locale],
         origin: null,
       };
@@ -1083,7 +1181,10 @@ export class ProductionBrowserTools {
     request: Record<string, unknown>,
     allowedDomains: readonly string[],
     deadlineAt: string,
+    onMac = false,
   ): Promise<ProgramResponse> {
+    if (onMac && MAC_CHROME_ACTIONS.has(String(request["action"])))
+      return this.#execMac(request, deadlineAt);
     let result: BrowserComputerExecResult;
     try {
       result = await this.#options.computer.exec({
@@ -1115,6 +1216,29 @@ export class ProductionBrowserTools {
       const stderr = new TextDecoder().decode(result.stderr).split("\n")[0] ?? "";
       throw new BrowserToolError("BROWSER_FAILED", TOOL_RESULT_BROWSER_UNAVAILABLE.text, stderr);
     }
+    return this.#answered(response);
+  }
+
+  async #execMac(request: Record<string, unknown>, deadlineAt: string): Promise<ProgramResponse> {
+    const bridge = this.#options.macChrome;
+    if (!bridge) return this.#leaveMac();
+    let response: Readonly<Record<string, unknown>>;
+    try {
+      response = await bridge.exec(
+        request,
+        Math.max(1, Date.parse(deadlineAt) - this.#options.now()),
+      );
+    } catch (error) {
+      if (error instanceof MacChromeError && error.code === "BROWSER_MAC_CHROME_TIMEOUT")
+        throw new BrowserToolError(error.code, TOOL_RESULT_BROWSER_UNAVAILABLE.text);
+      return this.#leaveMac();
+    }
+    if (new TextEncoder().encode(JSON.stringify(response)).length > this.#options.maxOutputBytes)
+      throw new BrowserToolError("BROWSER_OUTPUT_TOO_LARGE", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
+    return this.#answered(response as unknown as ProgramResponse);
+  }
+
+  #answered(response: ProgramResponse): ProgramResponse {
     if (response.ok) return response;
     const code = response.error?.code ?? "BROWSER_FAILED";
     const detail = response.error?.detail;
@@ -1122,6 +1246,8 @@ export class ProductionBrowserTools {
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail);
     if (code === "BROWSER_NO_PAGE")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_NO_PAGE.text);
+    if (code === "BROWSER_OWNER_STOPPED")
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_MAC_STOPPED.text);
     if (code === "BROWSER_USER_IN_CONTROL")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_USER_IN_CONTROL.text);
     throw new BrowserToolError(code, TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail);
@@ -1130,7 +1256,10 @@ export class ProductionBrowserTools {
 
 export function createConfiguredBrowserTools(
   configuration: Pick<ProductConfiguration, "ownerId" | "runPolicy">,
-  options: Pick<ProductionBrowserToolsOptions, "acceptsImages" | "now" | "readLocale" | "vault">,
+  options: Pick<
+    ProductionBrowserToolsOptions,
+    "acceptsImages" | "now" | "readLocale" | "vault" | "macChrome"
+  >,
 ): ProductionBrowserTools | undefined {
   const computers = configuration.runPolicy?.userComputers;
   const browser = configuration.runPolicy?.browser;

@@ -52,6 +52,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { type ActionHoldHub, withActionHolds } from "./action-hold-hub.js";
 import { type DeviceActionHub, withDeviceActionSignals } from "./device-action-hub.js";
+import type { DeviceBrowserChromeTokens } from "./device-browser-chrome.js";
 import {
   classifyDeviceGatewayRequest,
   DEVICE_GATEWAY_ERROR_CODES,
@@ -174,6 +175,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "browser/sites", signed: true },
   { method: "POST", path: "browser/sites/sign-out", signed: true },
   { method: "POST", path: "browser/sign-in", signed: true },
+  { method: "GET", path: "browser/chrome", signed: true },
+  { method: "POST", path: "browser/chrome/token", signed: true },
+  { method: "GET", path: "browser/chrome/socket", signed: false },
   { method: "POST", path: "speech", signed: true },
   { method: "POST", path: "connections/list", signed: true },
   { method: "POST", path: "connections/authorization", signed: true },
@@ -360,7 +364,15 @@ export type DeviceBrowserSignIn =
     }
   | { readonly kind: "refused"; readonly code: string };
 
+export interface DeviceBrowserChromeStatus {
+  readonly connected: boolean;
+  readonly extension: string | null;
+  readonly chrome: string | null;
+  readonly connectedAt: string | null;
+}
+
 export interface DeviceBrowserPort {
+  chrome(): DeviceBrowserChromeStatus;
   sites(): Promise<readonly DeviceBrowserSite[]>;
   signOut(host: string): Promise<readonly DeviceBrowserSite[]>;
   signIn(input: {
@@ -441,6 +453,7 @@ export interface DeviceApiRouteOptions {
   readonly perception?: PerceptionService;
   readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
   readonly browser?: (scope: PairedDeviceScope) => DeviceBrowserPort | undefined;
+  readonly chromeTokens?: DeviceBrowserChromeTokens;
   readonly actions?: {
     readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
     readonly hub: DeviceActionHub;
@@ -1623,6 +1636,34 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
 
       const browser = (authenticated: AuthenticatedDeviceRequest): DeviceBrowserPort =>
         options.browser?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+
+      device.get("/browser/chrome", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        if (rawQuery(request) !== "") options.rejectBody(400);
+        return options.sendJson(reply, 200, browser(authenticated).chrome());
+      });
+
+      device.post("/browser/chrome/token", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        only(json(request), []);
+        browser(authenticated);
+        if (authenticated.device.kind !== "mac" || !options.chromeTokens)
+          return options.rejectNotAllowed();
+        return options.sendJson(
+          reply,
+          200,
+          options.chromeTokens.issue({
+            ...scope(authenticated.authentication),
+            deviceId: authenticated.device.id,
+          }),
+        );
+      });
+
+      device.get("/browser/chrome/socket", async (_request, reply) =>
+        options.sendJson(reply.header("upgrade", "websocket"), 426, {
+          error: "DEVICE_BROWSER_CHROME_NEEDS_WEBSOCKET",
+        }),
+      );
 
       device.get("/browser/sites", async (request, reply) => {
         const authenticated = await authenticate(request);

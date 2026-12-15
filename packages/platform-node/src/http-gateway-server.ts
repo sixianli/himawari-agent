@@ -33,6 +33,10 @@ import {
   registerDeviceApiRoutes,
   type UtterancePrefetchPort,
 } from "./device-api-routes.js";
+import {
+  type DeviceBrowserChromeOptions,
+  DeviceBrowserChromeTokens,
+} from "./device-browser-chrome.js";
 import { attachDeviceBrowserLive, type DeviceBrowserLiveOptions } from "./device-browser-live.js";
 import { type DeviceGatewayAuditFailure, DeviceGatewayError } from "./device-gateway.js";
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
@@ -135,6 +139,7 @@ export interface HttpGatewayServerOptions {
     readonly exportArchive?: DeviceApiRouteOptions["exportArchive"];
     readonly readExecutionImage?: DeviceApiRouteOptions["readExecutionImage"];
     readonly openBrowserLive?: DeviceBrowserLiveOptions["open"];
+    readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
     readonly browser?: DeviceApiRouteOptions["browser"];
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
@@ -591,11 +596,17 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     const payloadAdmission = options.payloadAdmission;
     const browserConfiguration = options.browserConfiguration;
     const deviceWatchExecution = options.threadGateway.watchExecution?.bind(options.threadGateway);
-    if (options.devices.openBrowserLive)
+    const chromeTokens = options.devices.openBrowserChrome
+      ? new DeviceBrowserChromeTokens()
+      : undefined;
+    if (options.devices.openBrowserLive || options.devices.openBrowserChrome)
       attachDeviceBrowserLive(app.server, {
         publicOrigin,
         devices: options.devices.service,
-        open: options.devices.openBrowserLive,
+        ...(options.devices.openBrowserLive ? { open: options.devices.openBrowserLive } : {}),
+        ...(options.devices.openBrowserChrome && chromeTokens
+          ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
+          : {}),
       });
     registerDeviceApiRoutes(app, {
       publicOrigin,
@@ -608,6 +619,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.holds ? { holds: options.devices.holds } : {}),
       ...(options.devices.vault ? { vault: options.devices.vault } : {}),
       ...(options.devices.browser ? { browser: options.devices.browser } : {}),
+      ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),
       ...(options.devices.notifications ? { notifications: options.devices.notifications } : {}),
       ...(options.devices.voiceGates ? { voiceGates: options.devices.voiceGates } : {}),

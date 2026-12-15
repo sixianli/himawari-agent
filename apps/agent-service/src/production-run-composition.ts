@@ -220,6 +220,7 @@ export interface ProductionRunCompositionOptions {
   readonly onFailure: (failure: ProductionRunDispatchLoopFailure) => void;
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
   readonly onRunTiming?: (diagnostic: RunTimingDiagnostic) => void;
+  readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
 
@@ -897,6 +898,18 @@ export function createProductionRunComposition(options: ProductionRunComposition
       : {}),
   });
   const reportTiming = (diagnostic: RunTimingDiagnostic) => options.onRunTiming?.(diagnostic);
+  const settledRun = async <
+    T extends { readonly run: { readonly run: { readonly status: string } } },
+  >(
+    runId: string,
+    work: Promise<T>,
+  ): Promise<T> => {
+    const result = await work;
+    const status = result.run.run.status;
+    if (status === "completed" || status === "failed" || status === "cancelled")
+      options.onRunSettled?.(runId, status);
+    return result;
+  };
   let loopRef: ProductionRunDispatchLoop | undefined;
   const dispatcher = new ProductionRunDispatcher({
     authority,
@@ -906,7 +919,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         timings.attempt(
           input.runId,
           "execute",
-          () => coordinator.execute(input),
+          () => settledRun(input.runId, coordinator.execute(input)),
           reportTiming,
           describeSettledRun,
         ),
@@ -914,7 +927,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         timings.attempt(
           input.runId,
           "resume_tool_result",
-          () => coordinator.resumeToolResult(input),
+          () => settledRun(input.runId, coordinator.resumeToolResult(input)),
           reportTiming,
         ),
       recoverCompleted: (input) =>

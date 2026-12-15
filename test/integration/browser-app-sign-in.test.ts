@@ -11,15 +11,22 @@ import {
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import { ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
+import {
+  SIGN_IN_SITE,
+  SIGN_IN_SITE_HOST,
+  type SignInSite,
+  startSignInSite,
+} from "../fixtures/sign-in-site.ts";
 
 const CALL_MS = 90_000;
-const SITE = "https://the-internet.herokuapp.com";
-const HOST = "the-internet.herokuapp.com";
+const SITE = SIGN_IN_SITE;
+const HOST = SIGN_IN_SITE_HOST;
 const THREAD = "thread-browser-app-sign-in";
 const OWNER_ID = "owner-browser-app-sign-in";
 const AGENT_ID = "agent-browser-app-sign-in";
 
 let home = "";
+let site: SignInSite;
 let computer: ComputerOnThisMachine;
 let tools: ProductionBrowserTools;
 let device: ReturnType<typeof deviceBrowser>;
@@ -29,7 +36,10 @@ const cards: { browser: string; signIn?: { host: string; fields: readonly string
 
 beforeAll(async () => {
   home = await mkdtemp(path.join(testTemporaryRoot(), "browser-app-sign-in-home-"));
+  site = await startSignInSite();
   computer = new ComputerOnThisMachine(home, await freePort());
+  computer.pageProxy = site.proxy;
+  computer.trustedSpki = site.trustedSpki;
   tools = new ProductionBrowserTools({
     ownerId: OWNER_ID,
     computer,
@@ -51,6 +61,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await computer?.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+  await site?.close();
   if (home) await rm(home, { recursive: true, force: true });
 }, CALL_MS);
 
@@ -116,8 +127,7 @@ describe("the owner types a login on the phone and it goes straight into the clo
       const published = /Enter (\S+) for the username and (\S+) for the password/u.exec(
         opened.text,
       );
-      if (!published)
-        throw new Error(`the demo site no longer publishes its login:\n${opened.text}`);
+      if (!published) throw new Error(`the test site did not publish its login:\n${opened.text}`);
       login = { username: published[1] as string, password: published[2] as string };
       const [username, password] = textboxRefs(opened.text);
       expect(username && password).toBeTruthy();
@@ -148,6 +158,7 @@ describe("the owner types a login on the phone and it goes straight into the clo
         filledFromApp: ["username", "password"],
         page: { url: `${SITE}/secure` },
       });
+      expect(site.signIns()).toBe(1);
       expect(JSON.stringify(handed)).not.toContain(login.password);
       expect(JSON.stringify(typed)).not.toContain(login.password);
       const sites = await device.sites();
