@@ -295,7 +295,7 @@ final class SettingsPagesTests: XCTestCase {
         let broken = line("要重新授权")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(broken, in: app), "a connection that needs signing in again is not shown")
         let release = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "2026.1214.1")).firstMatch
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(release, in: app), "the live release is not listed")
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(release, in: app), "the live release is not listed")
         release.tap()
         XCTAssertTrue(line("这一版期间的轮次").waitForExistence(timeout: 10), "a release does not open its page")
         XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "one release shows a time range it does not use")
@@ -361,7 +361,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(line("明天东京天气怎么样？").exists, "the failed filter still lists a run that did not fail")
         app.navigationBars.buttons.firstMatch.tap()
         let failedRow = line("2 / 46 轮")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(failedRow, in: app), "the failed line is gone after coming back")
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(failedRow, in: app), "the failed line is gone after coming back")
         failedRow.tap()
         XCTAssertTrue(app.staticTexts["按原因"].firstMatch.waitForExistence(timeout: 10), "the failed page does not group failures by cause")
         line("模型服务限流（429）").tap()
