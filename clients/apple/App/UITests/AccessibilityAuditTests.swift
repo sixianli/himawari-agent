@@ -95,7 +95,7 @@ final class AccessibilityAuditTests: XCTestCase {
     static func settleTheChat(_ app: XCUIApplication, scene: String) {
         let transcript = app.collectionViews["chat.transcript"]
         guard transcript.exists else { return }
-        XCTAssertTrue(waitUntilStill(app), "I-121 \(scene): the chat kept moving for \(Int(chatSettleTimeout)) seconds, so the audit would look at a different screen each run; a demo chat scene must come to rest before it is audited")
+        XCTAssertTrue(waitUntilStill(transcript), "I-121 \(scene): the chat kept moving for \(Int(chatSettleTimeout)) seconds, so the audit would look at a different screen each run; a demo chat scene must come to rest before it is audited")
         guard transcript.textViews.count == 0 else { return }
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
         guard header.exists else { return }
@@ -112,7 +112,7 @@ final class AccessibilityAuditTests: XCTestCase {
             let shift = wanted + (wanted < 0 ? -lost : lost)
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: shift)), withVelocity: .slow, thenHoldForDuration: 0.6)
-            XCTAssertTrue(waitUntilStill(app), "I-121 \(scene): the chat did not come to rest after its top line was moved toward the header")
+            XCTAssertTrue(waitUntilStill(transcript), "I-121 \(scene): the chat did not come to rest after its top line was moved toward the header")
             let expected = line.minY + wanted
             guard let found = textFrames(in: transcript, window: app.windows.firstMatch.frame)
                 .filter({ abs($0.minX - cut.minX) <= 1 && abs($0.width - cut.width) <= 1 && abs($0.height - cut.height) <= 1 })
@@ -130,13 +130,13 @@ final class AccessibilityAuditTests: XCTestCase {
         return frames.filter { $0.height > 0 && $0.width > 0 && $0.maxY > 0 && $0.minX < window.maxX && $0.maxX > window.minX }
     }
 
-    private static func waitUntilStill(_ app: XCUIApplication) -> Bool {
+    private static func waitUntilStill(_ transcript: XCUIElement) -> Bool {
         let deadline = Date().addingTimeInterval(chatSettleTimeout)
-        var previous = app.windows.firstMatch.screenshot().pngRepresentation
+        var previous = lines(in: transcript)
         var unchangedSince = Date()
         while Date() < deadline {
             Thread.sleep(forTimeInterval: chatSettleGap)
-            let current = app.windows.firstMatch.screenshot().pngRepresentation
+            let current = lines(in: transcript)
             if current != previous {
                 previous = current
                 unchangedSince = Date()
@@ -145,6 +145,10 @@ final class AccessibilityAuditTests: XCTestCase {
             }
         }
         return false
+    }
+
+    private static func lines(in transcript: XCUIElement) -> [String] {
+        ((try? DemoApp.nodes(of: .staticText, in: transcript)) ?? []).map { "\($0.label)@\($0.frame)" }
     }
 
     private static let auditAttempts = 2
