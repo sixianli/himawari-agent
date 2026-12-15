@@ -1,0 +1,24 @@
+Analysis of sampling Himawari (pid 22002) every 1 millisecond
+Process:         Himawari [22002]
+Path:            /Users/USER/Library/Developer/CoreSimulator/Devices/EDC6EEC2-B004-4673-96EA-C5EA1FF59B25/data/Containers/Bundle/Application/5C4AA78F-6BA1-4830-9FB2-F197475F1D6D/Himawari.app/Himawari
+Load Address:    0x1049b8000
+Identifier:      win.siyi.himawari.app
+Version:         0.1 (1)
+Code Type:       ARM64
+Platform:        iOS Simulator
+Parent Process:  launchd_sim [1724]
+Target Type:     live task
+
+Date/Time:       2026-12-14 21:08:59.239 +0000
+Launch Time:     2026-12-14 21:08:25.801 +0000
+OS Version:      macOS 26.7.3 (25G342)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+----
+
+Call graph:
+
+Total number in stack (recursive counted multiple, when >=5):
+
+Sort by top of stack, same collapsed (when >= 5):
+
