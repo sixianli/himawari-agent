@@ -1,0 +1,58 @@
+name: apple-settle-probe
+on:
+  push:
+    branches: [claude/e2e-settle-probe]
+jobs:
+  probe:
+    name: probe-${{ matrix.mode }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [idle, build]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: start sampler
+        run: |
+          clang -O1 clients/apple/scripts/probe/canary.c -o /tmp/canary
+          echo start > /tmp/probe-phase
+          nohup clients/apple/scripts/probe/sample.sh /tmp/probe.log /tmp/probe-stop /tmp/probe-phase >/dev/null 2>&1 &
+      - name: boot simulator
+        id: simulator
+        run: |
+          udid="$(xcrun simctl list devices available --json | python3 -c '
+          import json, re, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          def version(key):
+              return [int(part) for part in re.findall(r"\d+", key.rsplit(".", 1)[-1])]
+          ios = sorted((key for key in runtimes if ".SimRuntime.iOS-" in key), key=version)
+          phones = [device for device in runtimes[ios[-1]] if device["name"].startswith("iPhone")]
+          print(phones[0]["udid"])
+          ')"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          clients/apple/scripts/block-trust-store-updates.sh
+          date +%s > /tmp/boot-at
+          echo boot > /tmp/probe-phase
+          xcrun simctl boot "$udid"
+      - name: build
+        if: ${{ matrix.mode == 'build' }}
+        run: |
+          echo build > /tmp/probe-phase
+          xcodebuild build-for-testing -project clients/apple/App/Himawari.xcodeproj -scheme Himawari -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= HIMAWARI_APP_GROUP= HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only -quiet
+      - name: wait boot and observe
+        run: |
+          echo bootstatus > /tmp/probe-phase
+          xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
+          clients/apple/scripts/pause-simulator-push-daemon.sh "${{ steps.simulator.outputs.udid }}"
+          echo observe > /tmp/probe-phase
+          boot=$(cat /tmp/boot-at)
+          while [ $(( $(date +%s) - boot )) -lt 2700 ]; do sleep 20; done
+      - name: print samples
+        if: always()
+        run: |
+          touch /tmp/probe-stop
+          sleep 8
+          cat /tmp/probe.log
