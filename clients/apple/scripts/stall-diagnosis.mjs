@@ -25,6 +25,7 @@ export function readSample(text) {
     intervalMilliseconds: interval ? Number(interval[1]) : null,
     startedAt: at ? new Date(`${at[1].replace(" ", "T")}${at[2]}`).getTime() : null,
     leaf: null,
+    harnessShare: null,
   };
   if (start < 0) return result;
   let mainThread = null;
@@ -38,13 +39,26 @@ export function readSample(text) {
     const rest = match[3];
     if (/^Thread_/u.test(rest)) {
       if (mainThread && nodes.length > 0) break;
-      mainThread = rest.includes("com.apple.main-thread") ? { depth, count } : null;
+      mainThread =
+        rest.includes("com.apple.main-thread") || rest.includes("Main Thread")
+          ? { depth, count }
+          : null;
       continue;
     }
     if (mainThread && depth > mainThread.depth) nodes.push({ depth, count, rest });
   }
   if (!mainThread) return result;
   result.samples = mainThread.count;
+  const ancestors = [];
+  let harness = 0;
+  for (const node of nodes) {
+    while (ancestors.length > 0 && ancestors[ancestors.length - 1].depth >= node.depth)
+      ancestors.pop();
+    const inHarness = frameImage.exec(node.rest)?.[1]?.startsWith("XCTAutomationSupport") ?? false;
+    if (inHarness && !ancestors.some((ancestor) => ancestor.inHarness)) harness += node.count;
+    ancestors.push({ depth: node.depth, inHarness });
+  }
+  result.harnessShare = mainThread.count > 0 ? harness / mainThread.count : null;
   const leaves = nodes.filter((node, index) => {
     const next = nodes[index + 1];
     return !next || next.depth <= node.depth;
@@ -125,7 +139,7 @@ const readings = {
   empty:
     "the sample returned no thread at all: the process could not be sampled while the app said its main thread was stuck; compare app_state, app_cpu_share and the host numbers to tell a process the system held back from a machine that was too busy",
   waiting:
-    "the main thread was parked in a kernel wait, not running app code, while the app reported it stuck: the app's own code did not hold it; the host numbers say whether the whole machine was starved",
+    "the main thread was parked in a kernel wait, not running app code, while the app reported it stuck: the app's own code did not hold it; in_xctest_automation is the share of samples spent serving the test's own accessibility queries, and the host numbers say whether the whole machine was starved",
   running: "the main thread was running code: the stack is in the sample file's Call graph",
 };
 
@@ -170,7 +184,7 @@ export function diagnose(directory) {
         : null;
     const host = during?.host ?? {};
     output.push(
-      `IOS_E2E_STALL_DIAGNOSIS sample=${name} main_thread=${sample.state} leaf=${sample.leaf ? `${sample.leaf.name}(${sample.leaf.image})` : "none"} samples=${sample.samples}/${planned ?? "unknown"} app_state=${during?.process?.state ?? "unknown"} app_state_after=${after?.process?.state ?? "unknown"} app_cpu_share=${format(share)} host_load1=${format(host.load1)} ncpu=${format(host.ncpu, 0)} host_cpu_idle_percent=${format(host.cpuIdlePercent, 1)} memory_free_percent=${format(host.memoryFreePercent, 0)}`,
+      `IOS_E2E_STALL_DIAGNOSIS sample=${name} main_thread=${sample.state} in_xctest_automation=${format(sample.harnessShare)} leaf=${sample.leaf ? `${sample.leaf.name}(${sample.leaf.image})` : "none"} samples=${sample.samples}/${planned ?? "unknown"} app_state=${during?.process?.state ?? "unknown"} app_state_after=${after?.process?.state ?? "unknown"} app_cpu_share=${format(share)} host_load1=${format(host.load1)} ncpu=${format(host.ncpu, 0)} host_cpu_idle_percent=${format(host.cpuIdlePercent, 1)} memory_free_percent=${format(host.memoryFreePercent, 0)}`,
     );
     output.push(`IOS_E2E_STALL_DIAGNOSIS_READING ${name} ${readings[sample.state]}`);
     const reference = during?.at ?? sample.startedAt;

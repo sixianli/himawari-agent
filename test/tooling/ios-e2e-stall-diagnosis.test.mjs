@@ -28,7 +28,32 @@ const runningMainThread = [
   "Total number in stack (recursive counted multiple, when >=5):",
 ].join("\n");
 
+const harnessMainThread = [
+  "Analysis of sampling Himawari (pid 1) every 1 millisecond",
+  "Date/Time:       2026-12-14 23:49:49.423 +0000",
+  "Call graph:",
+  "    100 Thread_1: Main Thread   DispatchQueue_<multiple>",
+  "    + 100 start  (in dyld) + 6992  [0x1]",
+  "    +   60 __CFRunLoopDoBlocks  (in CoreFoundation) + 340  [0x2]",
+  "    +     60 __XCTPerformOnMainRunLoop_block_invoke  (in XCTAutomationSupport) + 392  [0x3]",
+  "    +       60 -[XCTElementQuery matchingSnapshots]  (in XCTAutomationSupport) + 1  [0x4]",
+  "    +         60 pread  (in libsystem_kernel.dylib) + 8  [0x5]",
+  "    +   40 __CFRunLoopServiceMachPort  (in CoreFoundation) + 156  [0x6]",
+  "    +     40 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x7]",
+  "",
+  "Total number in stack (recursive counted multiple, when >=5):",
+].join("\n");
+
 describe("端到端里主线程卡住时的现场判断", () => {
+  it("主线程标成“Main Thread”（不带 com.apple.main-thread）时也认得，并算出花在测试自己的界面查询里的比例", () => {
+    expect(readSample(harnessMainThread)).toMatchObject({
+      state: "waiting",
+      samples: 100,
+      harnessShare: 0.6,
+      leaf: { name: "pread", image: "libsystem_kernel.dylib" },
+    });
+  });
+
   it("运行 49385494429 里 36.1 秒那次的采样：整张调用图是空的，判断为 empty，不是“没有信息”", () => {
     const sample = readSample(fixture("empty-sample.txt"));
     expect(sample).toMatchObject({
@@ -97,7 +122,7 @@ describe("端到端里主线程卡住时的现场判断", () => {
     );
     const lines = diagnose(directory);
     expect(lines[0]).toBe(
-      "IOS_E2E_STALL_DIAGNOSIS sample=stall-22002-1.log main_thread=empty leaf=none samples=0/5000 app_state=S app_state_after=U app_cpu_share=0.1 host_load1=7.5 ncpu=4 host_cpu_idle_percent=88.6 memory_free_percent=12",
+      "IOS_E2E_STALL_DIAGNOSIS sample=stall-22002-1.log main_thread=empty in_xctest_automation=unknown leaf=none samples=0/5000 app_state=S app_state_after=U app_cpu_share=0.1 host_load1=7.5 ncpu=4 host_cpu_idle_percent=88.6 memory_free_percent=12",
     );
     expect(lines[1]).toContain(
       "IOS_E2E_STALL_DIAGNOSIS_READING stall-22002-1.log the sample returned no thread",
