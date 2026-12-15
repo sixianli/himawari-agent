@@ -228,6 +228,103 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("BubbleLayout.swift:88").exists, "our own frame has no file and line")
     }
 
+    func testARunPageShowsItsTimeWaterfallAndContextAndEachRowOpensItsStep() {
+        let app = DemoApp.launch("next-14-her-developer-run")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("明天适合去镰仓吗").waitForExistence(timeout: 10), "the run page does not show its question")
+        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single run shows a time range it does not use")
+        XCTAssertTrue(line("明天晴，适合去").exists, "the run page does not show its answer")
+        XCTAssertTrue(line("用时 9.0 秒").exists, "the run page does not say how long it took")
+        XCTAssertTrue(line("另外等你批准 1.0 秒").exists, "the time waiting for approval is not set apart")
+        let tool = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "web_search")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tool, in: app), "the waterfall has no tool row")
+        let history = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "以前的对话")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(history, in: app), "the context has no part for earlier messages")
+        history.tap()
+        let owner = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "你说的话")).firstMatch
+        XCTAssertTrue(owner.waitForExistence(timeout: 5), "a context part does not open to its items")
+        history.tap()
+        XCTAssertFalse(owner.waitForExistence(timeout: 2), "a context part does not close again")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tool, in: app), "the tool row is gone after closing a context part")
+        tool.tap()
+        XCTAssertTrue(app.staticTexts["输入"].firstMatch.waitForExistence(timeout: 10), "a tool row does not open its input")
+        XCTAssertTrue(app.staticTexts["输出"].firstMatch.exists, "a tool step does not show its output")
+        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
+    }
+
+    func testTheCachePageLeadsToEachAvoidableMissAndShowsWhatChanged() {
+        let app = DemoApp.launch("next-14-her-developer-cache")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("本该命中却没命中").waitForExistence(timeout: 10), "the cache page does not lead with the misses that should not happen")
+        XCTAssertTrue(line("目标 0").exists, "the cache page does not say the target for avoidable misses")
+        let near = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "5 分钟内又调却没命中")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(near, in: app), "the cache page has no row for avoidable misses")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "隔了 1 小时以上")).firstMatch.exists, "a row with nothing behind it opens")
+        near.tap()
+        XCTAssertTrue(app.staticTexts["看得出的情况"].firstMatch.waitForExistence(timeout: 10), "the avoidable misses do not open their own page")
+        let call = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "重算")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(call, in: app), "the misses page does not list each miss")
+        call.tap()
+        XCTAssertTrue(app.staticTexts["从哪一段开始不一样"].firstMatch.waitForExistence(timeout: 10), "a miss does not open its comparison")
+        XCTAssertTrue(line("变了").exists, "the comparison does not say which part changed")
+        let changed = app.staticTexts["变了什么"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(changed, in: app), "the comparison does not show what changed")
+    }
+
+    func testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns() {
+        let app = DemoApp.launch("next-14-her-developer-money")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("本月到昨天").waitForExistence(timeout: 10), "the money page does not lead with this month")
+        XCTAssertTrue(line("月底预计").exists, "the money page does not forecast the month end")
+        XCTAssertTrue(app.descendants(matching: .any)["developer.budget"].firstMatch.exists, "the money page has no month chart")
+        let costly = app.staticTexts["最贵的几轮"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(costly, in: app), "the money page does not list the costliest runs")
+        let wasted = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "缓存没命中")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(wasted, in: app), "the money wasted on cache misses does not open the cache page")
+    }
+
+    func testTheServerPageShowsReleasesAndMachineLoadAndOpensOneRelease() {
+        let app = DemoApp.launch("next-14-her-developer-server")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("已合并没上线").waitForExistence(timeout: 10), "the server page does not say what is merged but not live")
+        XCTAssertTrue(line("可用时间").exists, "the server page does not say how long it was up")
+        XCTAssertTrue(line("上线失败").exists, "a failed deploy is not listed")
+        let cpu = line("CPU")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(cpu, in: app), "the server page has no CPU chart")
+        XCTAssertTrue(app.descendants(matching: .any)["developer.timeline"].firstMatch.exists, "the machine load is not drawn")
+        let broken = line("要重新授权")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(broken, in: app), "a connection that needs signing in again is not shown")
+        let release = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "2026.1214.1")).firstMatch
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(release, in: app), "the live release is not listed")
+        release.tap()
+        XCTAssertTrue(line("这一版期间的轮次").waitForExistence(timeout: 10), "a release does not open its page")
+        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "one release shows a time range it does not use")
+    }
+
+    func testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions() {
+        let app = DemoApp.launch("next-14-her-developer-evals")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("套比上一版退步").waitForExistence(timeout: 10), "the evals page does not lead with how many suites went back")
+        XCTAssertTrue(app.staticTexts["这一版新错的题"].firstMatch.exists, "the evals page does not list the newly wrong questions")
+        let wrong = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "那家拉面店叫什么")).firstMatch
+        XCTAssertTrue(wrong.exists, "a newly wrong question is not listed")
+        wrong.tap()
+        XCTAssertTrue(app.staticTexts["错的题"].firstMatch.waitForExistence(timeout: 10), "a suite does not open its wrong questions")
+        XCTAssertTrue(line("这一版新错").exists, "a wrong question does not say it is new in this version")
+        XCTAssertTrue(line("一直错").exists, "a question wrong in every version is not told apart")
+    }
+
+    func testAFeaturePageCountsRealUseAndOpensTheRunsBehindACount() {
+        let app = DemoApp.launch("next-14-her-developer-feature")
+        XCTAssertTrue(app.staticTexts["实际使用"].firstMatch.waitForExistence(timeout: 10), "a feature page does not lead with real use")
+        XCTAssertTrue(app.staticTexts["评测"].firstMatch.exists, "a feature page does not show its evals")
+        let denied = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "你拒绝的批准")).firstMatch
+        XCTAssertTrue(denied.exists, "a count of real use cannot be opened")
+        denied.tap()
+        let runs = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "你拒绝了批准的轮次")).firstMatch
+        XCTAssertTrue(runs.waitForExistence(timeout: 10), "a count does not open the runs behind it")
+    }
+
     func testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus() {
         let app = DemoApp.launch("next-3-her")
         let page = app.collectionViews.firstMatch
@@ -235,7 +332,7 @@ final class SettingsPagesTests: XCTestCase {
         let entry = page.buttons["开发者"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "an operator instance shows no developer entry")
         entry.tap()
-        XCTAssertTrue(app.staticTexts["要处理 3"].firstMatch.waitForExistence(timeout: 10), "the developer page shows nothing to fix")
+        XCTAssertTrue(app.staticTexts["要处理 4"].firstMatch.waitForExistence(timeout: 10), "the developer page shows nothing to fix")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
         XCTAssertTrue(line("2 / 46 轮").exists, "the failed runs are not shown")
         XCTAssertTrue(app.buttons["7 天"].firstMatch.exists, "the developer page has no time range")
@@ -264,7 +361,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(line("明天东京天气怎么样？").exists, "the failed filter still lists a run that did not fail")
         app.navigationBars.buttons.firstMatch.tap()
         let failedRow = line("2 / 46 轮")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(failedRow, in: app), "the failed line is gone after coming back")
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(failedRow, in: app), "the failed line is gone after coming back")
         failedRow.tap()
         XCTAssertTrue(app.staticTexts["按原因"].firstMatch.waitForExistence(timeout: 10), "the failed page does not group failures by cause")
         line("模型服务限流（429）").tap()

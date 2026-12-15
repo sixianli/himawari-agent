@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { connect } from "node:net";
 import path from "node:path";
 import type { RuntimeToolInvocation } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
@@ -173,10 +174,40 @@ describe("the owner types a login on the phone and it goes straight into the clo
   it(
     "signs the site out when the owner asks, so the next visit lands on the login page and the list is empty",
     async () => {
+      await use({ action: "open", url: `${SITE}/secure` });
+      expect((await use({ action: "open", url: `${SITE}/login` })).text).toContain(
+        "Remembered on this browser: yes",
+      );
       expect(await device.signOut(HOST)).toEqual([]);
       const secure = await use({ action: "open", url: `${SITE}/secure` });
       expect(secure.page.url).toBe(`${SITE}/login`);
+      expect(secure.text).toContain("Remembered on this browser: no");
       expect(await device.sites()).toEqual([]);
+      const daemonLog = await readFile(
+        path.join(home, ".himawari", "browser", "daemon.log"),
+        "utf8",
+      );
+      const traced = daemonLog
+        .split("\n")
+        .filter((line) => line.startsWith("{"))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(traced).toContainEqual(
+        expect.objectContaining({ event: "request.done", action: "sign_out", code: "" }),
+      );
+      expect(
+        traced.filter((entry) => entry["event"] === "step").map((entry) => entry["step"]),
+      ).toEqual(
+        expect.arrayContaining([
+          "sign_out.cookies",
+          "sign_out.clear_cookies",
+          "sign_out.cdp_session",
+          "sign_out.clear_data.https",
+          "sign_out.record",
+        ]),
+      );
+      expect(daemonLog).not.toContain(login.password);
+      expect(daemonLog).not.toContain(login.username);
+      expect(daemonLog).not.toContain(HOST);
     },
     CALL_MS,
   );
@@ -254,4 +285,38 @@ describe("the owner types a login on the phone and it goes straight into the clo
     },
     CALL_MS,
   );
+});
+
+describe("the test sign-in site's proxy", () => {
+  it("turns away other hosts without crashing when the browser hangs up first", async () => {
+    const crashes: unknown[] = [];
+    const crashed = (error: unknown) => crashes.push(error);
+    process.on("uncaughtException", crashed);
+    try {
+      const proxy = new URL(site.proxy);
+      const answers: string[] = [];
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        await new Promise<void>((resolve) => {
+          const socket = connect(Number(proxy.port), proxy.hostname, () => {
+            socket.write("CONNECT elsewhere.himawari.test:443 HTTP/1.1\r\n\r\n");
+            setImmediate(() => {
+              socket.resetAndDestroy();
+              resolve();
+            });
+          });
+          socket.on("error", () => resolve());
+        });
+      }
+      const refused = connect(Number(proxy.port), proxy.hostname, () => {
+        refused.write("CONNECT elsewhere.himawari.test:443 HTTP/1.1\r\n\r\n");
+      });
+      refused.on("data", (chunk) => answers.push(chunk.toString("latin1")));
+      await new Promise<void>((resolve) => refused.on("close", () => resolve()));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(answers.join("")).toMatch(/^HTTP\/1\.1 403 /u);
+      expect(crashes).toEqual([]);
+    } finally {
+      process.off("uncaughtException", crashed);
+    }
+  });
 });

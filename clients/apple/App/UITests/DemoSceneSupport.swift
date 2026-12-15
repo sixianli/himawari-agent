@@ -119,6 +119,14 @@ enum DemoApp {
         return onScreen(element, in: app)
     }
 
+    static func scrollBackUntilOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {
+        for _ in 0..<(swipes * 3) {
+            if onScreen(element, in: app) { return true }
+            drag(app, contentUp: false)
+        }
+        return onScreen(element, in: app)
+    }
+
     static func drag(_ app: XCUIApplication, contentUp: Bool) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: contentUp ? 0.7 : 0.3))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: contentUp ? 0.3 : 0.7))
