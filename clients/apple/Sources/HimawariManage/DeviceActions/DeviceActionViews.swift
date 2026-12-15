@@ -214,14 +214,15 @@ public struct InlineApprovalCard: View {
     let model: DeviceActionsModel
     let runId: String
     let openList: () -> Void
+    let openSignIn: ((PendingApproval) -> Void)?
     @State private var detail: PendingApproval?
-    @State private var signingIn: PendingApproval?
     @Environment(\.openBrowserLive) private var openBrowserLive
 
-    public init(model: DeviceActionsModel, runId: String, openList: @escaping () -> Void) {
+    public init(model: DeviceActionsModel, runId: String, openList: @escaping () -> Void, openSignIn: ((PendingApproval) -> Void)?) {
         self.model = model
         self.runId = runId
         self.openList = openList
+        self.openSignIn = openSignIn
     }
 
     public var body: some View {
@@ -256,21 +257,32 @@ public struct InlineApprovalCard: View {
         .sheet(item: $detail) { approval in
             ApprovalDetailView(model: model, approval: approval, openThread: nil) { detail = nil }
         }
-        #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
-        .sheet(item: $signingIn) { approval in
-            if let signIn = approval.display?.handOver?.signIn {
-                BrowserSignInSheet(model: model, approval: approval, signIn: signIn) { signingIn = nil }
-            }
-        }
-        #endif
     }
 
     private func signInAction(_ approval: PendingApproval) -> (() -> Void)? {
+        guard approval.display?.handOver?.signIn != nil, let openSignIn else { return nil }
+        return { openSignIn(approval) }
+    }
+}
+
+public struct BrowserSignInPresentation: ViewModifier {
+    let model: DeviceActionsModel?
+    @Binding var approval: PendingApproval?
+
+    public init(model: DeviceActionsModel?, approval: Binding<PendingApproval?>) {
+        self.model = model
+        _approval = approval
+    }
+
+    public func body(content: Content) -> some View {
         #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
-        guard approval.display?.handOver?.signIn != nil else { return nil }
-        return { signingIn = approval }
+        content.sheet(item: $approval) { shown in
+            if let model, let signIn = shown.display?.handOver?.signIn {
+                BrowserSignInSheet(model: model, approval: shown, signIn: signIn) { approval = nil }
+            }
+        }
         #else
-        return nil
+        content
         #endif
     }
 }
