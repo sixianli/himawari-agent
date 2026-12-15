@@ -17,6 +17,9 @@ extension M {
     static func developerTenThousands(_ count: Int) -> String {
         text("\(count) 万", ja: "\(count) 万", en: "\(count * 10)k")
     }
+    static func developerPerSecond(_ amount: String) -> String {
+        text("\(amount)/秒", ja: "\(amount)/秒", en: "\(amount)/s")
+    }
     static func developerMonthlyCap(_ amount: String) -> String {
         text("每月上限 \(amount)", ja: "月の上限 \(amount)", en: "Monthly cap \(amount)")
     }

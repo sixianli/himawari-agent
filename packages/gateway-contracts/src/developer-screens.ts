@@ -66,6 +66,7 @@ export const DEVELOPER_VALUE_FORMATS = [
   "usd",
   "count",
   "bytes",
+  "bytesPerSecond",
   "permille",
 ] as const;
 export const DEVELOPER_CONTEXT_MARKS = ["hit", "partial", "full"] as const;

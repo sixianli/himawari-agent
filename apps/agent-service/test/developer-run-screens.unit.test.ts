@@ -18,10 +18,10 @@ import {
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-import { NOT_BUILT_YET } from "../src/developer-screens/not-built.js";
 import {
   BUILT_DEVELOPER_SCREENS,
   contextLimitsOf,
+  evalRoundsReader,
   ProductionDeveloperControl,
   payloadTextReader,
   releaseHistoryReader,
@@ -252,6 +252,7 @@ async function developer() {
     timeZone: "Asia/Tokyo",
     metrics: repository.developerMetrics(),
     releaseHistory: releaseHistoryReader(releases, "Asia/Tokyo"),
+    evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
     question: payloadTextReader({ ownerId, agentId, payloads, protector }),
     requestText: modelRequestTextReader({
@@ -504,7 +505,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         const screen = await read(next.screen, next.target);
         for (const route of routes(screen)) {
           if (BUILT_DEVELOPER_SCREENS.has(route.screen)) queue.push(route);
-          else if (!NOT_BUILT_YET.has(route.screen)) dangling.push(`${key} -> ${route.screen}`);
+          else dangling.push(`${key} -> ${route.screen}`);
         }
       }
       expect(dangling).toEqual([]);

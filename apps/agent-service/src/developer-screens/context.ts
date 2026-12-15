@@ -2,10 +2,12 @@ import type { CacheAlertConfiguration } from "@himawari-agent/application";
 import type {
   DeveloperCallFact,
   DeveloperFacts,
+  DeveloperMachine,
   DeveloperRunFact,
 } from "@himawari-agent/application/developer-metrics";
 import type { MissCallInput } from "./cache.js";
 import type { FrameResolver } from "./call-stack.js";
+import type { EvalRound } from "./eval-rounds.js";
 import { localParts } from "./format.js";
 import { commitOfRelease, type ReleaseHistory } from "./release-history.js";
 import type { RunScreenInput } from "./run.js";
@@ -32,6 +34,8 @@ export interface ScreenContext {
   readonly resolveFrame: FrameResolver;
   readonly run: RunScreenInput | null;
   readonly missCall: MissCallInput | null;
+  readonly evalRounds: readonly EvalRound[];
+  readonly machine: DeveloperMachine | null;
 }
 
 export interface LocalDay {

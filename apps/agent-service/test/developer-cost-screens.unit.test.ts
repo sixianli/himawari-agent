@@ -20,6 +20,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import {
   contextLimitsOf,
+  evalRoundsReader,
   ProductionDeveloperControl,
   releaseHistoryReader,
 } from "../src/production-developer-control.js";
@@ -249,6 +250,7 @@ async function developer() {
     timeZone: "Asia/Tokyo",
     metrics: repository.developerMetrics(),
     releaseHistory: releaseHistoryReader(releases, "Asia/Tokyo"),
+    evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
     dailySpendBudgetMicros: 5_000_000,
     requestText: modelRequestTextReader({

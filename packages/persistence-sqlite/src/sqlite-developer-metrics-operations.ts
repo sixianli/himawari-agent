@@ -1,9 +1,12 @@
 import type {
   DeveloperFacts,
   DeveloperFactsInput,
+  DeveloperMachine,
+  DeveloperMachineInput,
   DeveloperRunCall,
   DeveloperRunDetail,
   DeveloperRunInput,
+  DeveloperUsageFacts,
   MachineSample,
   MachineSampleExpiry,
   OwnerRunStop,
@@ -86,6 +89,26 @@ function factsInput(value: unknown, fail: SqliteApplicationFailure): DeveloperFa
   return input as DeveloperFactsInput;
 }
 
+const MACHINE_BUCKETS_MAXIMUM = 2000;
+
+function machineInput(value: unknown, fail: SqliteApplicationFailure): DeveloperMachineInput {
+  const input = value as Partial<DeveloperMachineInput> | null;
+  if (
+    !scoped(input) ||
+    typeof input?.since !== "string" ||
+    typeof input.until !== "string" ||
+    !TIME.test(input.since) ||
+    !TIME.test(input.until) ||
+    input.since >= input.until ||
+    !Number.isSafeInteger(input.bucketMinutes) ||
+    (input.bucketMinutes as number) < 1 ||
+    (Date.parse(input.until) - Date.parse(input.since)) / 60_000 / (input.bucketMinutes as number) >
+      MACHINE_BUCKETS_MAXIMUM
+  )
+    fail("INVALID_INPUT", "A machine read needs an owner, an agent, a window and a bucket size");
+  return input as DeveloperMachineInput;
+}
+
 function runInput(value: unknown, fail: SqliteApplicationFailure): DeveloperRunInput {
   const input = value as Partial<DeveloperRunInput> | null;
   if (!scoped(input) || typeof input?.runId !== "string" || input.runId.length === 0)
@@ -134,6 +157,8 @@ export class SqliteDeveloperMetricsOperations {
     if (operation === "developerMetrics.readFacts")
       return this.readFacts(factsInput(payload, this.fail));
     if (operation === "developerMetrics.readRun") return this.readRun(runInput(payload, this.fail));
+    if (operation === "developerMetrics.readMachine")
+      return this.readMachine(machineInput(payload, this.fail));
     if (operation === "developerMetrics.recordReleaseStart")
       return this.recordReleaseStart(payload as ServiceReleaseStart);
     if (operation === "developerMetrics.recordOwnerStop")
@@ -257,6 +282,169 @@ export class SqliteDeveloperMetricsOperations {
       approvals,
       events,
       summariesFirstSeen,
+    };
+  }
+
+  private readMachine(input: DeveloperMachineInput): DeveloperMachine {
+    const scope = {
+      ownerId: input.ownerId,
+      agentId: input.agentId,
+      since: input.since,
+      until: input.until,
+      bucket: input.bucketMinutes * 60,
+    };
+    const summary = this.database
+      .prepare(
+        `SELECT min(minute) AS firstMinute, count(*) AS sampledMinutes,
+                max(memory_total_bytes) AS memoryTotalBytes, max(disk_total_bytes) AS diskTotalBytes
+           FROM machine_samples
+          WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND minute >= @since AND minute < @until`,
+      )
+      .get(scope) as Omit<DeveloperMachine, "buckets">;
+    const buckets = this.database
+      .prepare(
+        `WITH samples AS (
+           SELECT minute, cpu_permille, service_memory_bytes, disk_free_bytes, database_bytes,
+                  CASE
+                    WHEN previous_minute IS NULL OR previous_received IS NULL OR previous_sent IS NULL
+                      OR network_received_bytes IS NULL OR network_sent_bytes IS NULL
+                      OR network_received_bytes < previous_received OR network_sent_bytes < previous_sent
+                      OR unixepoch(minute) - unixepoch(previous_minute) <= 0
+                      THEN NULL
+                    ELSE (network_received_bytes - previous_received + network_sent_bytes - previous_sent)
+                      / (unixepoch(minute) - unixepoch(previous_minute))
+                  END AS network
+             FROM (
+               SELECT *, lag(minute) OVER (ORDER BY minute) AS previous_minute,
+                      lag(network_received_bytes) OVER (ORDER BY minute) AS previous_received,
+                      lag(network_sent_bytes) OVER (ORDER BY minute) AS previous_sent
+                 FROM machine_samples
+                WHERE owner_id = @ownerId AND agent_id = @agentId
+                  AND minute >= strftime('%Y-%m-%dT%H:%M:%fZ', @since, '-1 minute')
+                  AND minute < @until)
+            WHERE minute >= @since
+         )
+         SELECT strftime('%Y-%m-%dT%H:%M:%fZ',
+                  unixepoch(@since) + ((unixepoch(minute) - unixepoch(@since)) / CAST(@bucket AS INTEGER)) * CAST(@bucket AS INTEGER),
+                  'unixepoch') AS at,
+                max(cpu_permille) AS cpuPermille, max(service_memory_bytes) AS serviceMemoryBytes,
+                min(disk_free_bytes) AS diskFreeBytes, max(database_bytes) AS databaseBytes,
+                max(network) AS networkBytesPerSecond
+           FROM samples
+          GROUP BY at
+          ORDER BY at`,
+      )
+      .all(scope) as DeveloperMachine["buckets"][number][];
+    return { ...summary, buckets };
+  }
+
+  private readUsage(scope: {
+    ownerId: string;
+    agentId: string;
+    since: string;
+    until: string;
+  }): DeveloperUsageFacts {
+    const undoneMemoryBatches = this.database
+      .prepare(
+        `SELECT id, kind, undone_at AS undoneAt, source_run_id AS runId FROM memory_change_batches
+          WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND undone_at >= @since AND undone_at < @until
+          ORDER BY undone_at`,
+      )
+      .all(scope) as DeveloperUsageFacts["undoneMemoryBatches"][number][];
+    const approvals = this.database
+      .prepare(
+        `SELECT run_id AS runId, status, decided_at AS decidedAt FROM approval_requests
+          WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND status IN ('approved', 'denied')
+            AND decided_at >= @since AND decided_at < @until
+          ORDER BY decided_at`,
+      )
+      .all(scope) as DeveloperUsageFacts["approvals"][number][];
+    const undoneActions = this.database
+      .prepare(
+        `SELECT o.run_id AS runId, u.created_at AS at
+           FROM action_ledger u
+           JOIN action_ledger o ON o.id = u.undo_of AND o.owner_id = u.owner_id AND o.agent_id = u.agent_id
+          WHERE u.owner_id = @ownerId AND u.agent_id = @agentId AND u.state = 'done'
+            AND u.created_at >= @since AND u.created_at < @until
+          ORDER BY u.created_at`,
+      )
+      .all(scope) as DeveloperUsageFacts["undoneActions"][number][];
+    const reconnects = this.database
+      .prepare(
+        `SELECT name, updated_at AS since FROM app_connections
+          WHERE owner_id = @ownerId AND agent_id = @agentId AND status = 'needs_reconnect'
+         UNION ALL
+         SELECT source AS name, min(updated_at) AS since FROM proactive_connections
+          WHERE owner_id = @ownerId AND agent_id = @agentId AND status = 'needs_reconnect'
+          GROUP BY source
+          ORDER BY since`,
+      )
+      .all(scope) as DeveloperUsageFacts["reconnects"][number][];
+    const proposals = this.database
+      .prepare(
+        `SELECT json_extract(value_json, '$.runId') AS runId,
+                json_extract(value_json, '$.createdAt') AS createdAt,
+                json_extract(value_json, '$.outcome.kind') AS outcome
+           FROM product_state_records
+          WHERE owner_id = @ownerId AND agent_id = @agentId AND key GLOB 'proposal:p-*'
+            AND coalesce(json_extract(value_json, '$.superseded'), 0) = 0
+            AND json_extract(value_json, '$.createdAt') >= @since
+            AND json_extract(value_json, '$.createdAt') < @until
+          ORDER BY createdAt`,
+      )
+      .all(scope) as DeveloperUsageFacts["proposals"][number][];
+    const conditionsMet = this.database
+      .prepare(
+        `SELECT id, last_met_at AS at FROM condition_tasks
+          WHERE owner_id = @ownerId AND agent_id = @agentId
+            AND last_met_at >= @since AND last_met_at < @until
+          ORDER BY last_met_at`,
+      )
+      .all(scope) as DeveloperUsageFacts["conditionsMet"][number][];
+    const subthreads = (
+      this.database
+        .prepare(
+          `SELECT s.opened_by_run_id AS runId, s.created_at AS createdAt, s.status,
+                  s.stuck_at IS NOT NULL AS stuck,
+                  coalesce((SELECT r.status = 'failed' FROM runs r
+                    WHERE r.owner_id = s.owner_id AND r.agent_id = s.agent_id AND r.thread_id = s.thread_id
+                    ORDER BY r.created_at DESC LIMIT 1), 0) AS failed
+             FROM subthreads s
+            WHERE s.owner_id = @ownerId AND s.agent_id = @agentId
+              AND s.created_at >= @since AND s.created_at < @until
+            ORDER BY s.created_at, s.thread_id`,
+        )
+        .all(scope) as (Omit<DeveloperUsageFacts["subthreads"][number], "stuck" | "failed"> & {
+        stuck: number;
+        failed: number;
+      })[]
+    ).map((entry) => ({ ...entry, stuck: entry.stuck === 1, failed: entry.failed === 1 }));
+    const imports = (
+      this.database
+        .prepare(
+          `SELECT id, source, item_count AS items, created_at AS createdAt,
+                  undone_at IS NOT NULL AS undone
+             FROM memory_import_batches
+            WHERE owner_id = @ownerId AND agent_id = @agentId
+              AND created_at >= @since AND created_at < @until
+            ORDER BY created_at`,
+        )
+        .all(scope) as (Omit<DeveloperUsageFacts["imports"][number], "undone"> & {
+        undone: number;
+      })[]
+    ).map((entry) => ({ ...entry, undone: entry.undone === 1 }));
+    return {
+      undoneMemoryBatches,
+      approvals,
+      undoneActions,
+      reconnects,
+      proposals,
+      conditionsMet,
+      subthreads,
+      imports,
     };
   }
 
@@ -477,6 +665,7 @@ export class SqliteDeveloperMetricsOperations {
       ).map((start) => [start.metric, start.startedAt]),
     );
     return {
+      usage: this.readUsage(scope),
       runs,
       calls,
       invocations,

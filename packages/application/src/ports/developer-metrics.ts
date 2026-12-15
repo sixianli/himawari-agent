@@ -210,7 +210,69 @@ export interface DeveloperSkippedMessageFact {
   readonly errorCode: string | null;
 }
 
+export interface DeveloperUsageFacts {
+  readonly undoneMemoryBatches: readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly undoneAt: string;
+    readonly runId: string | null;
+  }[];
+  readonly approvals: readonly {
+    readonly runId: string;
+    readonly status: string;
+    readonly decidedAt: string;
+  }[];
+  readonly undoneActions: readonly { readonly runId: string; readonly at: string }[];
+  readonly reconnects: readonly { readonly name: string; readonly since: string }[];
+  readonly proposals: readonly {
+    readonly runId: string;
+    readonly createdAt: string;
+    readonly outcome: string | null;
+  }[];
+  readonly conditionsMet: readonly { readonly id: string; readonly at: string }[];
+  readonly subthreads: readonly {
+    readonly runId: string;
+    readonly createdAt: string;
+    readonly status: string;
+    readonly stuck: boolean;
+    readonly failed: boolean;
+  }[];
+  readonly imports: readonly {
+    readonly id: string;
+    readonly source: string;
+    readonly items: number;
+    readonly createdAt: string;
+    readonly undone: boolean;
+  }[];
+}
+
+export interface DeveloperMachineInput {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly since: string;
+  readonly until: string;
+  readonly bucketMinutes: number;
+}
+
+export interface DeveloperMachineBucket {
+  readonly at: string;
+  readonly cpuPermille: number | null;
+  readonly serviceMemoryBytes: number | null;
+  readonly diskFreeBytes: number | null;
+  readonly databaseBytes: number | null;
+  readonly networkBytesPerSecond: number | null;
+}
+
+export interface DeveloperMachine {
+  readonly firstMinute: string | null;
+  readonly sampledMinutes: number;
+  readonly memoryTotalBytes: number | null;
+  readonly diskTotalBytes: number | null;
+  readonly buckets: readonly DeveloperMachineBucket[];
+}
+
 export interface DeveloperFacts {
+  readonly usage: DeveloperUsageFacts;
   readonly runs: readonly DeveloperRunFact[];
   readonly calls: readonly DeveloperCallFact[];
   readonly invocations: readonly DeveloperInvocationFact[];
@@ -285,6 +347,7 @@ export interface DeveloperRunDetail {
 export interface DeveloperMetricsPort {
   readFacts(input: DeveloperFactsInput): Promise<DeveloperFacts>;
   readRun(input: DeveloperRunInput): Promise<DeveloperRunDetail | null>;
+  readMachine(input: DeveloperMachineInput): Promise<DeveloperMachine>;
   recordReleaseStart(input: ServiceReleaseStart): Promise<void>;
   recordOwnerStop(input: OwnerRunStop): Promise<void>;
   recordMachineSample(input: MachineSample): Promise<void>;

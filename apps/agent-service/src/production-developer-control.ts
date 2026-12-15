@@ -7,13 +7,13 @@ import {
 } from "@himawari-agent/application";
 import type {
   DeveloperFacts,
+  DeveloperMachine,
   DeveloperMetricsPort,
   DeveloperRunDetail,
 } from "@himawari-agent/application/developer-metrics";
 import {
   ContractValidationError,
   type DeveloperBlock,
-  type DeveloperRow,
   type DeveloperScreen,
   type DeveloperScreenName,
   type GatewayV2Query,
@@ -40,12 +40,14 @@ import {
   NO_SYMBOLS,
 } from "./developer-screens/call-stack.js";
 import { monthStart, runsIn, type ScreenContext } from "./developer-screens/context.js";
+import { type EvalRound, readEvalRounds } from "./developer-screens/eval-rounds.js";
+import { evalsScreen, standings, suiteScreen } from "./developer-screens/evals.js";
 import { causeScreen, failedScreen } from "./developer-screens/failed.js";
+import { featureScreen, featureTitle } from "./developer-screens/features.js";
 import { DAY_MS } from "./developer-screens/format.js";
 import { homeScreen } from "./developer-screens/home.js";
 import { memoryScreen } from "./developer-screens/memory.js";
 import { FORECAST_DAYS, moneyScreen } from "./developer-screens/money.js";
-import { NOT_BUILT_YET } from "./developer-screens/not-built.js";
 import { type ReleaseHistory, readReleaseHistory } from "./developer-screens/release-history.js";
 import {
   type ContextLimits,
@@ -60,6 +62,13 @@ import {
 } from "./developer-screens/run.js";
 import { runView } from "./developer-screens/run-spans.js";
 import { runsScreen } from "./developer-screens/runs.js";
+import {
+  machineBucketMinutes,
+  modelScreen,
+  serverScreen,
+  versionScreen,
+  versionStart,
+} from "./developer-screens/server.js";
 import { qualityScreen, toolsScreen } from "./developer-screens/tools.js";
 import { ttftScreen } from "./developer-screens/ttft.js";
 
@@ -74,7 +83,7 @@ export const DEVELOPER_DEFAULT_RANGE_MS = 7 * DAY_MS;
 const RANGE_LIMIT_MS = 400 * DAY_MS;
 const QUESTION_CHARACTERS = 80;
 
-const SCREENS: Partial<
+const SCREENS: Readonly<
   Record<
     DeveloperScreenName,
     {
@@ -85,6 +94,8 @@ const SCREENS: Partial<
       run?: boolean;
       latest?: boolean;
       missCall?: boolean;
+      machine?: boolean;
+      release?: boolean;
       named?: (context: ScreenContext) => string | null;
     }
   >
@@ -113,14 +124,26 @@ const SCREENS: Partial<
   run: { title: "这一轮", build: runScreen, run: true },
   step: { title: "这一步", build: stepScreen, run: true, named: stepTitle },
   text: { title: "原文", build: textScreen, run: true, named: textTitle },
+  server: { title: "服务器", build: serverScreen, machine: true },
+  model: { title: "模型服务", build: modelScreen },
+  evals: { title: "评测", build: evalsScreen },
+  suite: {
+    title: "这套评测",
+    build: suiteScreen,
+    named: (context) =>
+      standings(context).find((standing) => standing.suite === context.target)?.name ?? null,
+  },
+  feature: { title: "功能", build: featureScreen, named: featureTitle },
+  version: { title: "这一版", build: versionScreen, questions: true, release: true },
 };
 
 export interface ProductionDeveloperControlOptions {
   readonly ownerId: string;
   readonly agentId: string;
   readonly timeZone: string;
-  readonly metrics: Pick<DeveloperMetricsPort, "readFacts" | "readRun">;
+  readonly metrics: Pick<DeveloperMetricsPort, "readFacts" | "readRun" | "readMachine">;
   readonly releaseHistory: () => Promise<ReleaseHistory>;
+  readonly evalRounds: () => Promise<readonly EvalRound[]>;
   readonly clock: ClockPort;
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly dailySpendBudgetMicros?: number;
@@ -146,20 +169,6 @@ export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set
   Object.keys(SCREENS) as DeveloperScreenName[],
 );
 
-function reachable(row: DeveloperRow): DeveloperRow {
-  return row.open && NOT_BUILT_YET.has(row.open.screen) ? { ...row, open: null } : row;
-}
-
-function onlyReachable(block: DeveloperBlock): DeveloperBlock {
-  if (block.kind === "card") return { ...block, rows: block.rows.map(reachable) };
-  if (block.kind === "scatter")
-    return {
-      ...block,
-      points: block.points.map((point) => ({ ...point, row: reachable(point.row) })),
-    };
-  return block;
-}
-
 export class ProductionDeveloperControl {
   readonly #options: ProductionDeveloperControlOptions;
 
@@ -172,12 +181,16 @@ export class ProductionDeveloperControl {
       throw new Error("DEVELOPER_OPERATION_NOT_INSTALLED");
     const { screen, target } = query.payload;
     const page = SCREENS[screen];
-    if (!page) throw new ContractValidationError("payload.screen", "screen is not built yet");
-    if ((page.run || page.missCall) && !target)
+    if ((page.run || page.missCall || page.release) && !target)
       throw new ContractValidationError("payload.target", "this screen shows one run");
     const now = Date.parse(this.#options.clock.now());
-    const to = Math.min(query.payload.to ?? now, now);
-    const from = query.payload.from ?? to - DEVELOPER_DEFAULT_RANGE_MS;
+    const released = page.release ? versionStart(target) : null;
+    if (page.release && released === null)
+      throw new ContractValidationError("payload.target", "this screen shows one release");
+    const to = released ? now : Math.min(query.payload.to ?? now, now);
+    const from = released
+      ? Math.min(Date.parse(released), now - 1)
+      : (query.payload.from ?? to - DEVELOPER_DEFAULT_RANGE_MS);
     if (from >= to || to - from > RANGE_LIMIT_MS)
       throw new ContractValidationError(
         "payload.from",
@@ -200,13 +213,15 @@ export class ProductionDeveloperControl {
           until: new Date(Math.max(to, now) + 1).toISOString(),
           spendSince: new Date(spendSince).toISOString(),
         };
-    const [facts, history] = await Promise.all([
+    const [facts, history, evalRounds, machine] = await Promise.all([
       this.#options.metrics.readFacts({
         ownerId: this.#options.ownerId,
         agentId: this.#options.agentId,
         ...window,
       }),
       this.#options.releaseHistory(),
+      this.#options.evalRounds(),
+      page.machine ? this.#machine(from, to) : null,
     ]);
     const base: ScreenContext = {
       now,
@@ -222,6 +237,8 @@ export class ProductionDeveloperControl {
       resolveFrame: NO_SYMBOLS,
       run: null,
       missCall: null,
+      evalRounds,
+      machine,
     };
     const [questions, resolveFrame, runInput, missCall] = await Promise.all([
       page.questions ? this.#questions(base) : base.questions,
@@ -238,8 +255,8 @@ export class ProductionDeveloperControl {
       screen,
       target,
       title: page.named?.(context) ?? page.title,
-      range: page.run || page.missCall ? null : { from, to },
-      blocks: page.build(context).map(onlyReachable),
+      range: page.run || page.missCall || page.release ? null : { from, to },
+      blocks: page.build(context),
     };
     return {
       ...query,
@@ -248,6 +265,16 @@ export class ProductionDeveloperControl {
       actor: { actorType: "system", actorId: "agent-service" },
       payload,
     };
+  }
+
+  #machine(from: number, to: number): Promise<DeveloperMachine> {
+    return this.#options.metrics.readMachine({
+      ownerId: this.#options.ownerId,
+      agentId: this.#options.agentId,
+      since: new Date(from).toISOString(),
+      until: new Date(to).toISOString(),
+      bucketMinutes: machineBucketMinutes(from, to),
+    });
   }
 
   async #runDetail(target: string | null): Promise<DeveloperRunDetail | null> {
@@ -399,6 +426,10 @@ export function contextLimitsOf(
         0,
     };
   };
+}
+
+export function evalRoundsReader(file: string) {
+  return () => readEvalRounds(file);
 }
 
 export function releaseHistoryReader(directory: string, timeZone: string) {

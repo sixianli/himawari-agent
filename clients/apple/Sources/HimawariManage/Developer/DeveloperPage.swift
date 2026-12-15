@@ -288,18 +288,56 @@ struct DeveloperHeadlineView: View {
 struct DeveloperTimelineView: View {
     let timeline: DeveloperTimeline
 
-    private var points: [(at: Date, value: Double)] {
-        timeline.points.compactMap { point in point.v.map { (Date(millis: point.t), $0) } }
+    private var points: [(segment: Int, at: Date, value: Double)] {
+        var segment = 0
+        var result: [(segment: Int, at: Date, value: Double)] = []
+        for point in timeline.points {
+            if let value = point.v {
+                result.append((segment, Date(millis: point.t), value))
+            } else {
+                segment += 1
+            }
+        }
+        return result
+    }
+
+    private var targetColor: Color {
+        if let target = timeline.target, target == timeline.redAbove || target == timeline.redBelow {
+            return Color.hmDanger
+        }
+        return Color.hmText.opacity(DesignTokens.Opacity.chartThreshold)
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            if timeline.title != nil || timeline.header != nil {
+                HStack(alignment: .firstTextBaseline, spacing: SL.rowGap) {
+                    if let title = timeline.title {
+                        Text(title).font(.subheadline).foregroundStyle(Color.hmText)
+                    }
+                    Spacer(minLength: SL.rowGap)
+                    if let header = timeline.header {
+                        Text(header).font(.footnote).monospacedDigit().foregroundStyle(Color.hmMuted)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            chart
+        }
+    }
+
+    private var chart: some View {
         Chart {
             ForEach(Array(timeline.deploys.enumerated()), id: \.offset) { _, deploy in
                 RuleMark(x: .value("deploy", Date(millis: deploy))).foregroundStyle(Color.hmSeparator)
             }
             ForEach(Array(points.enumerated()), id: \.offset) { _, point in
-                LineMark(x: .value("t", point.at), y: .value("v", point.value))
-                    .foregroundStyle(Color.hmText.opacity(DesignTokens.Opacity.chartThreshold))
+                LineMark(
+                    x: .value("t", point.at),
+                    y: .value("v", point.value),
+                    series: .value("segment", point.segment)
+                )
+                .foregroundStyle(Color.hmText.opacity(DesignTokens.Opacity.chartThreshold))
                 if timeline.dots {
                     PointMark(x: .value("t", point.at), y: .value("v", point.value))
                         .symbolSize(DesignTokens.Size.scatterDot * DesignTokens.Size.scatterDot)
@@ -310,7 +348,7 @@ struct DeveloperTimelineView: View {
             }
             if let target = timeline.target {
                 RuleMark(y: .value("target", target))
-                    .foregroundStyle(Color.hmText.opacity(DesignTokens.Opacity.chartThreshold))
+                    .foregroundStyle(targetColor)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
         }
@@ -400,6 +438,9 @@ enum DeveloperFormat {
         case "seconds": String(format: "%.1f", value / 1000)
         case "usd": String(format: "$%.2f", value / 1_000_000)
         case "tokens": M.developerTenThousands(Int((value / 10_000).rounded()))
+        case "permille": "\(Int((value / 10).rounded()))%"
+        case "bytes": ByteCountFormatter.string(fromByteCount: Int64(value.rounded()), countStyle: .memory)
+        case "bytesPerSecond": M.developerPerSecond(ByteCountFormatter.string(fromByteCount: Int64(value.rounded()), countStyle: .memory))
         default: "\(Int(value.rounded()))"
         }
     }

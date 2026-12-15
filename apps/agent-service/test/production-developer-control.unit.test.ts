@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { FrameResolver } from "../src/developer-screens/call-stack.js";
 import {
   contextLimitsOf,
+  evalRoundsReader,
   ProductionDeveloperControl,
   payloadTextReader,
   releaseHistoryReader,
@@ -225,6 +226,7 @@ async function developer(
     timeZone: "Asia/Tokyo",
     metrics: repository.developerMetrics(),
     releaseHistory: releaseHistoryReader(releases, "Asia/Tokyo"),
+    evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
     question: payloadTextReader({
       ownerId: "o" as never,
@@ -311,8 +313,14 @@ describe("[ADR-0327] developer home screen", () => {
           kind: "card",
           rows: [
             row("App", "闪退 1 次", { valueTone: "red", open: { screen: "app", target: null } }),
-            row("服务器", "意外重启 1 次 · 2026.1204.2", { valueTone: "red" }),
-            row("模型服务", "出错 25%", { valueTone: "red" }),
+            row("服务器", "意外重启 1 次 · 2026.1204.2", {
+              valueTone: "red",
+              open: { screen: "server", target: null },
+            }),
+            row("模型服务", "出错 25%", {
+              valueTone: "red",
+              open: { screen: "model", target: null },
+            }),
             row("记忆整理", "正常", {
               valueTone: "sub",
               open: { screen: "memory", target: null },
@@ -346,6 +354,7 @@ describe("[ADR-0327] developer home screen", () => {
         {
           kind: "card",
           rows: [
+            row("评测退步", "没有成绩", { open: { screen: "evals", target: null } }),
             row("工具出错", "1 / 2 次", { open: { screen: "tools", target: null } }),
             row("你叫停或拒绝", "1 / 2 轮", { open: { screen: "quality", target: null } }),
             row("本月花费", "$2.50 / $155", {
@@ -354,6 +363,28 @@ describe("[ADR-0327] developer home screen", () => {
                 values: [500_000, 0, 2_000_000, 0, 0, 0, 0, 0],
                 ticks: tick,
               },
+            }),
+          ],
+        },
+        { kind: "section", title: "功能" },
+        {
+          kind: "card",
+          rows: [
+            row("长期记忆", "没有成绩", {
+              detail: "评测漏掉",
+              open: { screen: "feature", target: "memory" },
+            }),
+            row("接应用办事", "50%", {
+              detail: "工具失败率",
+              open: { screen: "feature", target: "apps" },
+            }),
+            row("主动", "—", {
+              detail: "提案被拒或没理",
+              open: { screen: "feature", target: "proactive" },
+            }),
+            row("拆任务", "0 次", {
+              detail: "子任务失败",
+              open: { screen: "feature", target: "tasks" },
             }),
           ],
         },
@@ -382,8 +413,8 @@ describe("[ADR-0327] developer home screen", () => {
           kind: "card",
           rows: [
             row("App", "正常", { valueTone: "sub", open: { screen: "app", target: null } }),
-            row("服务器", "正常", { valueTone: "sub" }),
-            row("模型服务", "正常", { valueTone: "sub" }),
+            row("服务器", "正常", { valueTone: "sub", open: { screen: "server", target: null } }),
+            row("模型服务", "正常", { valueTone: "sub", open: { screen: "model", target: null } }),
             row("记忆整理", "正常", {
               valueTone: "sub",
               open: { screen: "memory", target: null },
@@ -402,6 +433,7 @@ describe("[ADR-0327] developer home screen", () => {
               open: { screen: "ttft", target: null },
               spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
             }),
+            row("评测退步", "没有成绩", { open: { screen: "evals", target: null } }),
             row("缓存命中率", "—", {
               open: { screen: "cache", target: null },
               spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
@@ -411,6 +443,28 @@ describe("[ADR-0327] developer home screen", () => {
             row("本月花费", "$0.00 / $155", {
               open: { screen: "money", target: null },
               spark: { values: [0, 0, 0, 0, 0, 0, 0, 0], ticks: [] },
+            }),
+          ],
+        },
+        { kind: "section", title: "功能" },
+        {
+          kind: "card",
+          rows: [
+            row("长期记忆", "没有成绩", {
+              detail: "评测漏掉",
+              open: { screen: "feature", target: "memory" },
+            }),
+            row("接应用办事", "—", {
+              detail: "工具失败率",
+              open: { screen: "feature", target: "apps" },
+            }),
+            row("主动", "—", {
+              detail: "提案被拒或没理",
+              open: { screen: "feature", target: "proactive" },
+            }),
+            row("拆任务", "0 次", {
+              detail: "子任务失败",
+              open: { screen: "feature", target: "tasks" },
             }),
           ],
         },
@@ -430,7 +484,7 @@ describe("[ADR-0327] developer home screen", () => {
     }
   });
 
-  it("keeps the range inside now and 400 days and refuses screens that are not built", async () => {
+  it("keeps the range inside now and 400 days and refuses a one-item page without its item", async () => {
     const { read, close } = await developer(null);
     try {
       const day = 86_400_000;
@@ -446,7 +500,8 @@ describe("[ADR-0327] developer home screen", () => {
         ContractValidationError,
       );
       await expect(read("step")).rejects.toThrow(ContractValidationError);
-      await expect(read("server")).rejects.toThrow(ContractValidationError);
+      await expect(read("version")).rejects.toThrow(ContractValidationError);
+      await expect(read("version", {}, "not-a-release")).rejects.toThrow(ContractValidationError);
     } finally {
       await close();
     }

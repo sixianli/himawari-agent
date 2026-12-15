@@ -252,6 +252,23 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(DeveloperFormat.text(23_000, "tokens"), M.developerTenThousands(2))
     }
 
+    func testTheServerScreenNamesEachMachineChartAndWritesBytesAndLoadInUnits() throws {
+        struct Envelope: Decodable { let payload: DeveloperScreen }
+        let screen = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerServer.utf8)).payload
+        let charts = screen.blocks.compactMap { block -> DeveloperTimeline? in
+            if case .timeline(let timeline) = block { return timeline }
+            return nil
+        }
+        XCTAssertEqual(charts.map(\.title), ["CPU", "内存（服务进程）", "磁盘剩余", "数据库大小", "网络"])
+        XCTAssertEqual(charts.first?.target, charts.first?.redAbove)
+        XCTAssertTrue(charts.allSatisfy { $0.header != nil })
+        XCTAssertEqual(DeveloperFormat.text(812, "permille"), "81%")
+        XCTAssertEqual(DeveloperFormat.text(1_048_576, "bytes"), ByteCountFormatter.string(fromByteCount: 1_048_576, countStyle: .memory))
+        XCTAssertEqual(DeveloperFormat.text(2048, "bytesPerSecond"), M.developerPerSecond(ByteCountFormatter.string(fromByteCount: 2048, countStyle: .memory)))
+        let version = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerVersion.utf8)).payload
+        XCTAssertNil(version.range)
+    }
+
     func testTheMemoryScreenKeepsAWayBackToEachSkippedMessageAndPutsItsNoteUnderTheList() throws {
         let row = { (title: String, reveal: String) in
             #"{"title":"\#(title)","titleTone":"ink","detail":null,"detailTone":"sub","value":null,"valueTone":"sub","compare":null,"swatch":null,"spark":null,"open":null,"reveal":\#(reveal)}"#
