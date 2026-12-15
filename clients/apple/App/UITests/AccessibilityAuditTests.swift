@@ -124,9 +124,8 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static func textFrames(in transcript: XCUIElement, window: CGRect) -> [CGRect] {
-        transcript.descendants(matching: .staticText).allElementsBoundByIndex
-            .map(\.frame)
-            .filter { $0.height > 0 && $0.width > 0 && $0.maxY > 0 && $0.minX < window.maxX && $0.maxX > window.minX }
+        let frames = ((try? DemoApp.nodes(of: .staticText, in: transcript)) ?? []).map(\.frame)
+        return frames.filter { $0.height > 0 && $0.width > 0 && $0.maxY > 0 && $0.minX < window.maxX && $0.maxX > window.minX }
     }
 
     private static func waitUntilStill(_ app: XCUIApplication) -> Bool {
