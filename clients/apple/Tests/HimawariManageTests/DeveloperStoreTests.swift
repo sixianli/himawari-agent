@@ -16,7 +16,7 @@ private actor DeveloperServer: DeviceTransport {
      {"kind":"section","title":"要处理 1"},
      {"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":"本该命中没命中 19 次","detailTone":"red","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,null,1],"ticks":[0.5]},"open":null},
                             {"title":"新的行","titleTone":"glow","detail":null,"detailTone":"sub","value":null,"valueTone":"ink","swatch":"model","spark":null,"open":null}]},
-     {"kind":"budget","days":31,"actual":[],"forecast":[],"capMicros":0,"capRed":false,"labels":[]}]}}
+     {"kind":"heatmap","cells":[]}]}}
     """#
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -60,7 +60,7 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(screen.title, "开发者")
         XCTAssertEqual(screen.blocks.count, 4)
         XCTAssertEqual(screen.blocks[1], .section("要处理 1"))
-        XCTAssertEqual(screen.blocks[3], .unknown("budget"))
+        XCTAssertEqual(screen.blocks[3], .unknown("heatmap"))
         guard case .card(let status) = screen.blocks[0], case .card(let problems) = screen.blocks[2] else {
             return XCTFail("expected two cards")
         }
