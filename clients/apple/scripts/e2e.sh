@@ -144,6 +144,8 @@ echo "IOS_E2E_BACKEND_LOG"
 grep -E 'IOS_E2E_|Error|error' "$log" | grep -vE 'IOS_E2E_(REQUEST|LIVE_TEXT|CONTROL|STREAM_OPEN|BROWSER_DAEMON) ' | head -120 || true
 echo "IOS_E2E_BROWSER_TIMELINE"
 grep -E 'IOS_E2E_BROWSER_DAEMON |IOS_E2E_REQUEST_(START|ABORTED) |IOS_E2E_REQUEST [A-Z]+ /api/device/v1/browser/' "$log" | tail -200 || true
+slow_browser=0
+node "$here/browser-request-times.mjs" "$log" || slow_browser=$?
 echo "IOS_E2E_CONTROL_TAIL"
 grep -E 'IOS_E2E_(CONTROL|STREAM_OPEN) ' "$log" | tail -60 || true
 echo "IOS_E2E_LIVE_TEXT_EVENTS $(grep -c 'IOS_E2E_LIVE_TEXT ' "$log" || true)"
@@ -160,4 +162,5 @@ if grep -q "skipped" "$work/test.log" && ! grep -q "passed" "$work/test.log"; th
 fi
 [ "$status" -ne 0 ] && exit "$status"
 [ "$stalled" -ne 0 ] && exit "$stalled"
+[ "$slow_browser" -ne 0 ] && exit "$slow_browser"
 exit "$trust"

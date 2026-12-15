@@ -12,6 +12,7 @@ export const SIGN_IN_SITE_HOST = "sign-in.himawari.test";
 export const SIGN_IN_SITE = `https://${SIGN_IN_SITE_HOST}`;
 
 const SESSION = "himawari_test_session";
+const REMEMBERED = "himawari_test_remembered";
 
 export interface SignInSite {
   readonly origin: string;
@@ -105,7 +106,7 @@ export async function startSignInSite(): Promise<SignInSite> {
       return show(
         page(
           "Login Page",
-          `<h2>Login Page</h2><p>Enter ${login.username} for the username and ${login.password} for the password.</p><form method="post" action="/authenticate"><label for="username">Username</label><input type="text" id="username" name="username"><label for="password">Password</label><input type="password" id="password" name="password"><button type="submit">Login</button></form>`,
+          `<h2>Login Page</h2><p>Enter ${login.username} for the username and ${login.password} for the password.</p><form method="post" action="/authenticate"><label for="username">Username</label><input type="text" id="username" name="username"><label for="password">Password</label><input type="password" id="password" name="password"><button type="submit">Login</button></form><p id="remembered"></p><script>document.getElementById("remembered").textContent = "Remembered on this browser: " + (localStorage.getItem("${REMEMBERED}") ? "yes" : "no");</script>`,
         ),
       );
     if (route === "POST /authenticate") {
@@ -131,7 +132,7 @@ export async function startSignInSite(): Promise<SignInSite> {
         ? show(
             page(
               "Secure Area",
-              `<h2>Secure Area</h2><p>You logged into a secure area!</p><a href="/logout">Logout</a>`,
+              `<h2>Secure Area</h2><p>You logged into a secure area!</p><a href="/logout">Logout</a><script>localStorage.setItem("${REMEMBERED}", "1");</script>`,
             ),
           )
         : go("/login");

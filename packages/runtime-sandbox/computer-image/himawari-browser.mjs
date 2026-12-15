@@ -24,6 +24,8 @@ const ACTIONS = new Set([
   "sign_out",
 ]);
 const SITE_ACTIONS = new Set(["sites", "sign_out"]);
+const SITE_STORAGE_TYPES =
+  "cookies,local_storage,indexeddb,file_systems,service_workers,cache_storage";
 const HOST_PATTERN =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const VAULT_FIELDS = ["username", "password", "code"];
@@ -576,7 +578,7 @@ class BrowserSession {
           await timed(`sign_out.clear_data.${scheme}`, () =>
             cdp.send("Storage.clearDataForOrigin", {
               origin: `${scheme}://${origin}`,
-              storageTypes: "all",
+              storageTypes: SITE_STORAGE_TYPES,
             }),
           );
     } finally {

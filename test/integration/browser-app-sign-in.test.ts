@@ -174,9 +174,14 @@ describe("the owner types a login on the phone and it goes straight into the clo
   it(
     "signs the site out when the owner asks, so the next visit lands on the login page and the list is empty",
     async () => {
+      await use({ action: "open", url: `${SITE}/secure` });
+      expect((await use({ action: "open", url: `${SITE}/login` })).text).toContain(
+        "Remembered on this browser: yes",
+      );
       expect(await device.signOut(HOST)).toEqual([]);
       const secure = await use({ action: "open", url: `${SITE}/secure` });
       expect(secure.page.url).toBe(`${SITE}/login`);
+      expect(secure.text).toContain("Remembered on this browser: no");
       expect(await device.sites()).toEqual([]);
       const daemonLog = await readFile(
         path.join(home, ".himawari", "browser", "daemon.log"),
