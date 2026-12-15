@@ -163,6 +163,7 @@ import {
   type ProductionHttpCompositionOptions,
 } from "./production-http-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
+import { MacChromeBridge } from "./production-mac-chrome.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
 import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
@@ -2256,8 +2257,16 @@ export async function startTenantRuntime(
           }),
       });
       const appCode = configuredAppCode(configuration);
+      const macChrome = configuration.runPolicy?.browser
+        ? new MacChromeBridge({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            now: () => clock.now(),
+          })
+        : undefined;
       const browser = createConfiguredBrowserTools(configuration, {
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
+        ...(macChrome ? { macChrome } : {}),
         now: () => Date.parse(clock.now()),
         acceptsImages: async (modelRef) => {
           const models = modelComposition?.composition.piModels;
@@ -3711,6 +3720,7 @@ export async function startTenantRuntime(
             runId,
             code: stableErrorCode(error),
           }),
+        ...(browser ? { onRunSettled: (runId, status) => browser.settled(runId, status) } : {}),
         onRunTiming: (diagnostic) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4080,6 +4090,7 @@ export async function startTenantRuntime(
           : {}),
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),
+        ...(browser && macChrome ? { macChrome } : {}),
         deviceNotifications: {
           hub: deviceNotificationHub,
           presence: devicePresence,

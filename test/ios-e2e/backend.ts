@@ -65,6 +65,10 @@ import {
   HANDED_BACK,
   LONG_ANSWER_LINES,
   LONG_REQUEST,
+  MAC_CHROME_DONE,
+  MAC_CHROME_REQUEST,
+  MAC_CHROME_SIGN_IN_REASON,
+  MAC_CHROME_STOP_REQUEST,
   NOT_SENT,
   OWNER_HAND_OVER_REQUEST,
   SENT,
@@ -90,6 +94,7 @@ export interface E2eBackend {
   readonly origin: string;
   readonly controlOrigin: string;
   readonly caPath: string;
+  readonly pageProxy: string;
   close(): Promise<void>;
 }
 
@@ -221,10 +226,24 @@ async function fauxModel(): Promise<{
     tokensPerSecond: ANSWER_TOKENS_PER_SECOND,
     tokenSize: { min: 1, max: 2 },
   });
-  const respond = (context: unknown) => {
+  const respond = async (context: unknown) => {
     const owner = lastOwnerText(context).trim();
     const tool = toolOutcomeSinceOwner(context);
     const results = toolResultsSinceOwner(context);
+    const mac = macChromeCalls(owner, results);
+    if (mac.length > 0) {
+      const next = mac[results.length];
+      if (next && !results.some((result) => result.isError)) {
+        await next.after?.();
+        return ai.fauxAssistantMessage(
+          ai.fauxToolCall(next.name, next.input, { id: `e2e-tool-${randomUUID()}` }),
+          { stopReason: "toolUse" },
+        );
+      }
+      return ai.fauxAssistantMessage(
+        `${ANSWER_OPENING}“${owner}”。${MAC_CHROME_DONE}${macChromeSummary(results)}${ANSWER_ENDING}`,
+      );
+    }
     const steps = handOverCalls(owner, results);
     const step = steps[results.length];
     if (steps.length > 0 && step && !results.some((result) => result.isError))
@@ -367,6 +386,80 @@ function handOverCalls(
 }
 
 let appSignInLogin: { username: string; password: string } | null = null;
+let macChromeStopReleased = false;
+const macChromeStopWaiters: (() => void)[] = [];
+
+function macChromeStopped(): Promise<void> {
+  if (macChromeStopReleased) {
+    macChromeStopReleased = false;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => macChromeStopWaiters.push(resolve));
+}
+
+function releaseMacChromeStop() {
+  const waiting = macChromeStopWaiters.splice(0);
+  if (waiting.length === 0) macChromeStopReleased = true;
+  for (const resolve of waiting) resolve();
+}
+
+function macChromeCalls(
+  owner: string,
+  results: readonly { content?: unknown }[],
+): { name: string; input: Record<string, unknown>; after?: () => Promise<void> }[] {
+  const open = {
+    name: BROWSER_TOOL,
+    input: { action: "open", browser: "owner", url: `${APP_SIGN_IN_SITE}/login` },
+  };
+  if (owner.startsWith(MAC_CHROME_STOP_REQUEST))
+    return [
+      open,
+      {
+        name: BROWSER_TOOL,
+        input: { action: "read", browser: "owner" },
+        after: macChromeStopped,
+      },
+    ];
+  if (!owner.startsWith(MAC_CHROME_REQUEST)) return [];
+  const page = loginPage(contentText(results[0]?.content));
+  if (!page) return [open];
+  return [
+    open,
+    {
+      name: BROWSER_TOOL,
+      input: { action: "type", browser: "owner", ref: page.username, text: page.login.username },
+    },
+    {
+      name: BROWSER_TOOL,
+      input: { action: "type", browser: "owner", ref: page.password, text: page.login.password },
+    },
+    { name: BROWSER_TOOL, input: { action: "press", browser: "owner", key: "Enter" } },
+    { name: BROWSER_TOOL, input: { action: "read", browser: "owner" } },
+    {
+      name: BROWSER_TOOL,
+      input: { action: "hand_over", browser: "owner", reason: MAC_CHROME_SIGN_IN_REASON },
+    },
+  ];
+}
+
+function macChromeSummary(results: readonly { content?: unknown; isError?: boolean }[]): string {
+  return results
+    .map((result) => {
+      const text = contentText(result.content);
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        return "unreadable";
+      }
+      if (result.isError) return `error=${String(parsed["errorCode"])}`;
+      const page = parsed["page"] as { url?: string } | undefined;
+      const url = page?.url ? new URL(page.url).pathname : "-";
+      const hidden = String(parsed["text"] ?? "").includes("value hidden") ? "+hidden" : "";
+      return `${String(parsed["where"] ?? "cloud")}:${String(parsed["outcome"] ?? url)}${hidden}`;
+    })
+    .join(" ");
+}
 
 function loginPage(result: string) {
   let text = "";
@@ -636,6 +729,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     live,
     browserComputers: browser.live,
     browserTools: browser.tools,
+    macChrome: browser.macChrome,
+    browserOwnerOnMac: () => browser.tools.ownerOnMac(),
     mainThread: true,
     chatAttachments: { images: true },
     chatFiles: ({ repository, protector, admission, stateRoot, now }) =>
@@ -759,6 +854,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     instanceId: "ios-e2e",
     cwd: stateDirectory,
     agentDir: path.join(stateDirectory, "agent"),
+    onRunSettled: (runId, status) => browser.tools.settled(runId, status),
     onFailure: (failure) => {
       failures.push(failure);
       process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify(failure)}\n`);
@@ -811,6 +907,10 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           appSignInRequest: APP_SIGN_IN_REQUEST,
           signedInFromApp: SIGNED_IN_FROM_APP,
         });
+      if (route === "POST /mac-chrome-stop") {
+        releaseMacChromeStop();
+        return reply(200, { released: true });
+      }
       if (route === "GET /app-sign-in")
         return appSignInLogin
           ? reply(200, appSignInLogin)
@@ -866,6 +966,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     origin,
     controlOrigin: `http://127.0.0.1:${controlPort}`,
     caPath: tls.caPath,
+    pageProxy: browser.pageProxy,
     close: async () => {
       await runs.loop.stop(5_000);
       await front.stop();

@@ -177,6 +177,7 @@ import {
   PRODUCTION_LOGIN_DEVICE_OPERATIONS,
   ProductionLoginDevicesControl,
 } from "./production-login-devices-control.js";
+import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
 import { ProductionMainThread } from "./production-main-thread.js";
 import type { ProductionMcpAuthorization } from "./production-mcp-authorization.js";
 import { registerMcpAuthorizationRoutes } from "./production-mcp-authorization-routes.js";
@@ -346,8 +347,9 @@ export interface ProductionHttpCompositionOptions {
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
-    "signedInSites" | "signOutSite" | "signInFromApp"
+    "signedInSites" | "signOutSite" | "signInFromApp" | "ownerOnMac"
   >;
+  readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -2142,6 +2144,12 @@ export async function createProductionHttpComposition(
       },
       ...(configuration.runPolicy?.userComputers && configuration.runPolicy.browser
         ? {
+            ...(options.macChrome
+              ? {
+                  openBrowserChrome: (identity: MacChromeIdentity) =>
+                    (options.macChrome as MacChromeBridge).open(identity),
+                }
+              : {}),
             openBrowserLive: deviceBrowserLive({
               ownerId,
               agentId,
@@ -2151,6 +2159,9 @@ export async function createProductionHttpComposition(
                 limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
               },
+              ...(options.browserTools
+                ? { ownerOnMac: () => options.browserTools?.ownerOnMac() === true }
+                : {}),
             }),
           }
         : {}),
@@ -2192,6 +2203,9 @@ export async function createProductionHttpComposition(
               agentId,
               threads: execution,
               tools: options.browserTools,
+              ...(options.macChrome
+                ? { chrome: () => (options.macChrome as MacChromeBridge).status() }
+                : {}),
             });
             return {
               browser: (scope: PairedDeviceScope) =>
