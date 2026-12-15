@@ -88,6 +88,7 @@ final class AccessibilityAuditTests: XCTestCase {
 
     private static let chatSettleTimeout: TimeInterval = 40
     private static let chatSettleGap: TimeInterval = 0.5
+    private static let chatStillWindow: TimeInterval = 3
     private static let chatAlignMargin: CGFloat = 4
     private static let chatAlignAttempts = 3
 
@@ -132,11 +133,16 @@ final class AccessibilityAuditTests: XCTestCase {
     private static func waitUntilStill(_ app: XCUIApplication) -> Bool {
         let deadline = Date().addingTimeInterval(chatSettleTimeout)
         var previous = app.windows.firstMatch.screenshot().pngRepresentation
+        var unchangedSince = Date()
         while Date() < deadline {
             Thread.sleep(forTimeInterval: chatSettleGap)
             let current = app.windows.firstMatch.screenshot().pngRepresentation
-            if current == previous { return true }
-            previous = current
+            if current != previous {
+                previous = current
+                unchangedSince = Date()
+            } else if Date().timeIntervalSince(unchangedSince) >= chatStillWindow {
+                return true
+            }
         }
         return false
     }
