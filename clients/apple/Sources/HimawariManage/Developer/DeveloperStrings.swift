@@ -14,6 +14,18 @@ extension M {
     }
     static var developerExpanded: String { text("已展开", ja: "展開中", en: "Expanded") }
     static var developerCollapsed: String { text("已收起", ja: "折りたたみ中", en: "Collapsed") }
+    static func developerTenThousands(_ count: Int) -> String {
+        text("\(count) 万", ja: "\(count) 万", en: "\(count * 10)k")
+    }
+    static func developerMonthlyCap(_ amount: String) -> String {
+        text("每月上限 \(amount)", ja: "月の上限 \(amount)", en: "Monthly cap \(amount)")
+    }
+    static func developerBudgetSpoken(spent: String, forecast: String, cap: String) -> String {
+        text(
+            "本月到昨天花了 \(spent)，月底预计 \(forecast)，每月上限 \(cap)",
+            ja: "今月は昨日までに \(spent)、月末の見込み \(forecast)、月の上限 \(cap)",
+            en: "Spent \(spent) this month through yesterday, \(forecast) expected by month end, cap \(cap)")
+    }
     static var developerContextFree: String { text("离自动压缩还剩", ja: "自動圧縮まで残り", en: "Left before auto-compaction") }
     static func developerContextMark(_ mark: String) -> String {
         switch mark {

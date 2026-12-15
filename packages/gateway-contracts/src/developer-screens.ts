@@ -193,6 +193,7 @@ const blockSchemas = {
     label: optionalText,
     body: codePointString(200_000, { allowLineBreaks: true }),
     style: enumeration(["body", "answer", "mono"] as const),
+    mark: nullable(object({ start: integer(0), length: integer(1) })),
   }),
   stack: object({
     kind: literal("stack"),

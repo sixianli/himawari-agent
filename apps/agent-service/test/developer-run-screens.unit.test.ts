@@ -312,8 +312,8 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       const run = await read("run", RUN);
       expect(run).toMatchObject({ title: "这一轮", range: null });
       expect(run.blocks.slice(0, 2)).toEqual([
-        { kind: "text", label: "问题", body: QUESTION, style: "answer" },
-        { kind: "text", label: "结果 · 完成", body: ANSWER, style: "answer" },
+        { kind: "text", label: "问题", body: QUESTION, style: "answer", mark: null },
+        { kind: "text", label: "结果 · 完成", body: ANSWER, style: "answer", mark: null },
       ]);
       expect(block(run, "stack")).toMatchObject({
         head: { left: "用时 9.0 秒", right: "花费 $0.0013" },
@@ -425,9 +425,9 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       ]);
       expect(tool.blocks.filter((entry) => entry.kind !== "pairs")).toEqual([
         { kind: "section", title: "输入" },
-        { kind: "text", label: null, body: TOOL_ARGUMENTS, style: "mono" },
+        { kind: "text", label: null, body: TOOL_ARGUMENTS, style: "mono", mark: null },
         { kind: "section", title: "输出" },
-        { kind: "text", label: null, body: TOOL_RESULT, style: "mono" },
+        { kind: "text", label: null, body: TOOL_RESULT, style: "mono", mark: null },
       ]);
       const model = await read("step", `${RUN}|3`);
       expect(block(model, "pairs").pairs.map((pair) => `${pair.key}=${pair.value}`)).toEqual([
@@ -446,6 +446,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         label: null,
         body: TOOL_ARGUMENTS,
         style: "mono",
+        mark: null,
       });
       const answer = await read("step", `${RUN}|5`);
       expect(answer.blocks.at(-1)).toEqual({
@@ -453,6 +454,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         label: null,
         body: ANSWER,
         style: "mono",
+        mark: null,
       });
       const prep = await read("step", `${RUN}|0`);
       expect(block(prep, "card").rows.map((entry) => [entry.title, entry.value])).toEqual([
@@ -464,7 +466,9 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       if (!item?.open?.target) throw new Error("item does not open");
       const text = await read("text", item.open.target);
       expect(text).toMatchObject({ title: "你这一轮说的话", range: null });
-      expect(text.blocks).toEqual([{ kind: "text", label: null, body: QUESTION, style: "mono" }]);
+      expect(text.blocks).toEqual([
+        { kind: "text", label: null, body: QUESTION, style: "mono", mark: null },
+      ]);
     } finally {
       await close();
     }

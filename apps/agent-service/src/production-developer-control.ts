@@ -25,6 +25,16 @@ import {
 } from "@himawari-agent/runtime-pi";
 import { appBuildScreen, appScreen, hangScreen, hangsScreen } from "./developer-screens/app.js";
 import {
+  cacheScreen,
+  contextScreen,
+  firstDifference,
+  latestRunId,
+  type MissCallInput,
+  missCallIds,
+  missCallScreen,
+  missScreen,
+} from "./developer-screens/cache.js";
+import {
   type FrameResolver,
   mainThreadFrames,
   NO_SYMBOLS,
@@ -34,6 +44,7 @@ import { causeScreen, failedScreen } from "./developer-screens/failed.js";
 import { DAY_MS } from "./developer-screens/format.js";
 import { homeScreen } from "./developer-screens/home.js";
 import { memoryScreen } from "./developer-screens/memory.js";
+import { FORECAST_DAYS, moneyScreen } from "./developer-screens/money.js";
 import { NOT_BUILT_YET } from "./developer-screens/not-built.js";
 import { type ReleaseHistory, readReleaseHistory } from "./developer-screens/release-history.js";
 import {
@@ -49,6 +60,7 @@ import {
 } from "./developer-screens/run.js";
 import { runView } from "./developer-screens/run-spans.js";
 import { runsScreen } from "./developer-screens/runs.js";
+import { qualityScreen, toolsScreen } from "./developer-screens/tools.js";
 import { ttftScreen } from "./developer-screens/ttft.js";
 
 export const PRODUCTION_DEVELOPER_OPERATIONS = Object.freeze(["developer.screen.read"] as const);
@@ -71,6 +83,8 @@ const SCREENS: Partial<
       questions?: boolean;
       stacks?: boolean;
       run?: boolean;
+      latest?: boolean;
+      missCall?: boolean;
       named?: (context: ScreenContext) => string | null;
     }
   >
@@ -85,6 +99,17 @@ const SCREENS: Partial<
   hangs: { title: "卡死", build: hangsScreen, stacks: true },
   hang: { title: "这一次卡死", build: hangScreen, stacks: true },
   memory: { title: "记忆整理", build: memoryScreen },
+  cache: { title: "缓存", build: cacheScreen },
+  miss: { title: "本该命中却没命中", build: missScreen },
+  misscall: {
+    title: "这一次为什么没命中",
+    build: (context) => missCallScreen(context, context.missCall),
+    missCall: true,
+  },
+  context: { title: "发给模型的内容", build: contextScreen, latest: true, questions: true },
+  tools: { title: "工具", build: toolsScreen, questions: true },
+  money: { title: "花费", build: moneyScreen, questions: true },
+  quality: { title: "你叫停或拒绝", build: qualityScreen, questions: true },
   run: { title: "这一轮", build: runScreen, run: true },
   step: { title: "这一步", build: stepScreen, run: true, named: stepTitle },
   text: { title: "原文", build: textScreen, run: true, named: textTitle },
@@ -148,7 +173,7 @@ export class ProductionDeveloperControl {
     const { screen, target } = query.payload;
     const page = SCREENS[screen];
     if (!page) throw new ContractValidationError("payload.screen", "screen is not built yet");
-    if (page.run && !target)
+    if ((page.run || page.missCall) && !target)
       throw new ContractValidationError("payload.target", "this screen shows one run");
     const now = Date.parse(this.#options.clock.now());
     const to = Math.min(query.payload.to ?? now, now);
@@ -158,7 +183,11 @@ export class ProductionDeveloperControl {
         "payload.from",
         "range must be forward and at most 400 days",
       );
-    const spendSince = Math.min(from, monthStart(now, this.#options.timeZone));
+    const spendSince = Math.min(
+      from,
+      monthStart(now, this.#options.timeZone),
+      now - FORECAST_DAYS * DAY_MS,
+    );
     const run = page.run ? await this.#runDetail(target) : null;
     const window = run
       ? {
@@ -192,18 +221,24 @@ export class ProductionDeveloperControl {
       questions: new Map(),
       resolveFrame: NO_SYMBOLS,
       run: null,
+      missCall: null,
     };
-    const [questions, resolveFrame, runInput] = await Promise.all([
+    const [questions, resolveFrame, runInput, missCall] = await Promise.all([
       page.questions ? this.#questions(base) : base.questions,
       page.stacks ? this.#symbols(base) : NO_SYMBOLS,
-      run ? this.#runInput(screen, target, run, facts, now) : null,
+      run
+        ? this.#runInput(screen, target, run, facts, now)
+        : page.latest
+          ? this.#latestRun(base, now)
+          : null,
+      page.missCall ? this.#missCall(target) : null,
     ]);
-    const context = { ...base, questions, resolveFrame, run: runInput };
+    const context = { ...base, questions, resolveFrame, run: runInput, missCall };
     const payload: DeveloperScreen = {
       screen,
       target,
       title: page.named?.(context) ?? page.title,
-      range: page.run ? null : { from, to },
+      range: page.run || page.missCall ? null : { from, to },
       blocks: page.build(context).map(onlyReachable),
     };
     return {
@@ -223,6 +258,61 @@ export class ProductionDeveloperControl {
       agentId: this.#options.agentId,
       runId,
     });
+  }
+
+  async #latestRun(context: ScreenContext, now: number): Promise<RunScreenInput | null> {
+    const runId = latestRunId(context);
+    if (!runId) return null;
+    const detail = await this.#runDetail(runId);
+    if (!detail) return null;
+    const fact = context.facts.runs.find((entry) => entry.id === runId) ?? null;
+    return {
+      view: runView(detail, fact?.status ?? "completed", now),
+      fact,
+      question: null,
+      answer: null,
+      texts: new Map(),
+      limits: this.#options.contextLimits,
+    };
+  }
+
+  async #missCall(target: string | null): Promise<MissCallInput | null> {
+    const ids = missCallIds(target);
+    if (!ids.current) return null;
+    const runIds = [
+      ...new Set([ids.current[0], ids.previous?.[0]].filter((id) => id !== undefined)),
+    ];
+    const details = await Promise.all(runIds.map((runId) => this.#runDetail(runId)));
+    const callOf = (pair: readonly [string, string] | null) => {
+      if (!pair) return null;
+      const call = details
+        .find((detail) => detail?.id === pair[0])
+        ?.calls.find((entry) => entry.invocationId === pair[1]);
+      return call ? { runId: pair[0], call } : null;
+    };
+    const current = callOf(ids.current);
+    if (!current) return null;
+    const previous = callOf(ids.previous);
+    const difference =
+      previous?.call.parts && current.call.parts
+        ? firstDifference(previous.call.parts, current.call.parts)
+        : null;
+    const digests = [difference?.previous?.digest, difference?.current?.digest].filter(
+      (digest): digest is string => digest !== undefined,
+    );
+    const read = this.#options.requestText;
+    const texts = await Promise.all(
+      digests.map(
+        async (digest) => [digest, read ? await read(digest).catch(() => null) : null] as const,
+      ),
+    );
+    return {
+      current,
+      previous,
+      texts: new Map(
+        texts.filter((entry): entry is readonly [string, string] => entry[1] !== null),
+      ),
+    };
   }
 
   async #runInput(

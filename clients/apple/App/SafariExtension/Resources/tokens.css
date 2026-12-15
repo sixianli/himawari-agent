@@ -51,6 +51,8 @@
   --size-bar-chart-height: 104px;
   --size-bar-radius: 2px;
   --size-bubble-max-width: 290px;
+  --size-budget-chart-height: 172px;
+  --size-budget-headroom: 1.08px;
   --size-card-padding-x: 20px;
   --size-chart-height: 160px;
   --size-chat-padding-x: 20px;

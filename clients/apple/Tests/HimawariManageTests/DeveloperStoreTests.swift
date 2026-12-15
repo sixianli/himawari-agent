@@ -225,6 +225,33 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(Set(items.compactMap(\.open).map(\.screen)), ["text"])
     }
 
+    func testAMissedCallKeepsBothVersionsOfTheChangedPartTogetherAndMarksTheChangedCharactersRed() throws {
+        struct Envelope: Decodable { let payload: DeveloperScreen }
+        let screen = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerMissCall.utf8)).payload
+        XCTAssertNil(screen.range)
+        let groups = DeveloperBlocks.groups(screen.blocks)
+        XCTAssertEqual(groups.map(\.items.count), [4, 4, 5, 2, 1])
+        XCTAssertEqual(groups.map(\.header), [nil, "上一次调用", "从哪一段开始不一样", "变了什么", nil])
+        let texts = screen.blocks.compactMap { block -> DeveloperText? in
+            if case .text(let text) = block { return text }
+            return nil
+        }
+        XCTAssertEqual(texts.map(\.label), ["上一次", "这一次"])
+        let marked = DeveloperTextView.marked(texts[1])
+        let red = marked.runs.filter { $0.foregroundColor != nil }.map { String(marked[$0.range].characters) }
+        XCTAssertEqual(red, ["2"])
+    }
+
+    func testTheMoneyScreenKeepsTheMonthChartUnderItsTwoNumbers() throws {
+        struct Envelope: Decodable { let payload: DeveloperScreen }
+        let screen = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerMoney.utf8)).payload
+        guard case .budget(let budget) = screen.blocks[1] else { return XCTFail("expected the month chart second") }
+        XCTAssertEqual(budget.days, 31)
+        XCTAssertEqual(budget.forecast.count, 2)
+        XCTAssertEqual(DeveloperBlocks.groups(screen.blocks).first?.items.count, 2)
+        XCTAssertEqual(DeveloperFormat.text(23_000, "tokens"), M.developerTenThousands(2))
+    }
+
     func testTheMemoryScreenKeepsAWayBackToEachSkippedMessageAndPutsItsNoteUnderTheList() throws {
         let row = { (title: String, reveal: String) in
             #"{"title":"\#(title)","titleTone":"ink","detail":null,"detailTone":"sub","value":null,"valueTone":"sub","compare":null,"swatch":null,"spark":null,"open":null,"reveal":\#(reveal)}"#

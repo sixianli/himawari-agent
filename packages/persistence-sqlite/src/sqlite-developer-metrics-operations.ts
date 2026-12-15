@@ -305,21 +305,31 @@ export class SqliteDeveloperMetricsOperations {
                   u.purpose, u.provider, u.model, u.input_tokens AS inputTokens,
                   u.output_tokens AS outputTokens, u.cache_read_tokens AS cacheReadTokens,
                   u.cache_reported AS cacheReported,
+                  s.invocation_id IS NOT NULL AS shapeRecorded,
                   s.compared_invocation_id AS comparedInvocationId, s.miss_cause AS missCause,
-                  s.missed_tokens AS missedTokens
+                  s.missed_tokens AS missedTokens, i.pricing_input AS inputPrice,
+                  i.pricing_cache_read AS cacheReadPrice
              FROM model_usage_observations u
              LEFT JOIN model_request_shapes s
                ON s.owner_id = u.owner_id AND s.agent_id = u.agent_id AND s.run_id = u.run_id
               AND s.invocation_id = u.invocation_id
+             LEFT JOIN model_invocation_identities i
+               ON i.owner_id = u.owner_id AND i.agent_id = u.agent_id AND i.run_id = u.run_id
+              AND i.invocation_id = u.invocation_id
             WHERE u.owner_id = @ownerId AND u.agent_id = @agentId
               AND u.occurred_at >= strftime('%Y-%m-%dT%H:%M:%fZ', @since, '-1 hour')
               AND u.occurred_at < @until
             ORDER BY u.occurred_at`,
         )
-        .all(scope) as (Omit<DeveloperFacts["calls"][number], "cacheReported"> & {
+        .all(scope) as (Omit<DeveloperFacts["calls"][number], "cacheReported" | "shapeRecorded"> & {
         cacheReported: number;
+        shapeRecorded: number;
       })[]
-    ).map((call) => ({ ...call, cacheReported: call.cacheReported === 1 }));
+    ).map((call) => ({
+      ...call,
+      cacheReported: call.cacheReported === 1,
+      shapeRecorded: call.shapeRecorded === 1,
+    }));
     const invocations = this.database
       .prepare(
         `SELECT i.run_id AS runId, i.started_at AS startedAt, i.status, i.reason_code AS reasonCode,
@@ -346,7 +356,7 @@ export class SqliteDeveloperMetricsOperations {
       .prepare(
         `SELECT a.reserved_at AS at,
                 coalesce(a.actual_cost_micros, a.estimated_cost_micros) AS costMicros,
-                t.source_type AS source
+                t.source_type AS source, b.run_id AS runId, a.model_ref AS model
            FROM model_budget_allocations a
            LEFT JOIN model_budget_accounts b
              ON b.owner_id = a.owner_id AND b.agent_id = a.agent_id AND b.account_id = a.account_id

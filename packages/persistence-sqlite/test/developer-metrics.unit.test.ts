@@ -282,9 +282,12 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         outputTokens: 50,
         cacheReadTokens: 1500,
         cacheReported: true,
+        shapeRecorded: false,
         comparedInvocationId: null,
         missCause: null,
         missedTokens: null,
+        inputPrice: 1,
+        cacheReadPrice: 1,
       });
       expect(facts.invocations).toEqual([
         {
@@ -303,8 +306,20 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         },
       ]);
       expect(facts.spend).toEqual([
-        { at: "2026-12-01T00:00:02.000Z", costMicros: 1200, source: "user_message" },
-        { at: "2026-12-03T10:00:01.000Z", costMicros: 700, source: "schedule" },
+        {
+          at: "2026-12-01T00:00:02.000Z",
+          costMicros: 1200,
+          source: "user_message",
+          runId: "r-first",
+          model: "m",
+        },
+        {
+          at: "2026-12-03T10:00:01.000Z",
+          costMicros: 700,
+          source: "schedule",
+          runId: "r-inbox",
+          model: "m",
+        },
       ]);
       expect(facts.releases).toEqual([
         { release: "2026-11-28-c111111111111", startedAt: "2026-11-28T00:00:00.000Z" },

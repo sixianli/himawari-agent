@@ -126,9 +126,12 @@ export interface DeveloperCallFact {
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
   readonly cacheReported: boolean;
+  readonly shapeRecorded: boolean;
   readonly comparedInvocationId: string | null;
   readonly missCause: string | null;
   readonly missedTokens: number | null;
+  readonly inputPrice: number | null;
+  readonly cacheReadPrice: number | null;
 }
 
 export interface DeveloperInvocationFact {
@@ -143,6 +146,8 @@ export interface DeveloperSpendFact {
   readonly at: string;
   readonly costMicros: number;
   readonly source: string | null;
+  readonly runId: string | null;
+  readonly model: string;
 }
 
 export interface DeveloperAppReportFact {

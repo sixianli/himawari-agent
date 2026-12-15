@@ -338,6 +338,7 @@ describe("[ADR-0327] developer home screen", () => {
               detail: "本该命中没命中 1 次",
               detailTone: "red",
               spark: { values: [1, null, 0.3, null, null, null, null, null], ticks: tick },
+              open: { screen: "cache", target: null },
             }),
           ],
         },
@@ -345,9 +346,10 @@ describe("[ADR-0327] developer home screen", () => {
         {
           kind: "card",
           rows: [
-            row("工具出错", "1 / 2 次"),
-            row("你叫停或拒绝", "1 / 2 轮"),
+            row("工具出错", "1 / 2 次", { open: { screen: "tools", target: null } }),
+            row("你叫停或拒绝", "1 / 2 轮", { open: { screen: "quality", target: null } }),
             row("本月花费", "$2.50 / $155", {
+              open: { screen: "money", target: null },
               spark: {
                 values: [500_000, 0, 2_000_000, 0, 0, 0, 0, 0],
                 ticks: tick,
@@ -401,11 +403,13 @@ describe("[ADR-0327] developer home screen", () => {
               spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
             }),
             row("缓存命中率", "—", {
+              open: { screen: "cache", target: null },
               spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
             }),
-            row("工具出错", "0 / 0 次"),
-            row("你叫停或拒绝", "0 / 0 轮"),
+            row("工具出错", "0 / 0 次", { open: { screen: "tools", target: null } }),
+            row("你叫停或拒绝", "0 / 0 轮", { open: { screen: "quality", target: null } }),
             row("本月花费", "$0.00 / $155", {
+              open: { screen: "money", target: null },
               spark: { values: [0, 0, 0, 0, 0, 0, 0, 0], ticks: [] },
             }),
           ],
@@ -442,7 +446,7 @@ describe("[ADR-0327] developer home screen", () => {
         ContractValidationError,
       );
       await expect(read("step")).rejects.toThrow(ContractValidationError);
-      await expect(read("cache")).rejects.toThrow(ContractValidationError);
+      await expect(read("server")).rejects.toThrow(ContractValidationError);
     } finally {
       await close();
     }
@@ -1470,6 +1474,7 @@ describe("model outage plan v2: developer memory consolidation screen", () => {
           label: null,
           body: "点一条回到对话里的那句话。模型断线时整理会等着，不会跳过；只有同一条消息花钱试满 3 次还失败才会出现在这里。",
           style: "body",
+          mark: null,
         },
       ]);
       const home = await read("home");

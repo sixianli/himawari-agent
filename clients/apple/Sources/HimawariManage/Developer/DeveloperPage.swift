@@ -91,6 +91,7 @@ struct DeveloperBlocks: View {
         case ticks([DeveloperTick])
         case waterfall(DeveloperWaterfallRow)
         case context(DeveloperContext)
+        case budget(DeveloperBudget)
     }
 
     struct Group: Identifiable {
@@ -115,6 +116,7 @@ struct DeveloperBlocks: View {
         let afterStack = { (item: Item) in if case .stack = item { true } else { false } }
         let afterLabel = { (item: Item) in if case .text(let text) = item { text.label != nil && text.style != "mono" } else { false } }
         let afterHead = { (item: Item) in afterStack(item) || afterLabel(item) }
+        let afterLabeledMono = { (item: Item) in if case .text(let text) = item { text.label != nil && text.style == "mono" } else { false } }
         for (index, block) in blocks.enumerated() {
             switch block {
             case .section(let title):
@@ -167,6 +169,8 @@ struct DeveloperBlocks: View {
                     groups[last].footer = text.body
                 } else if text.style != "mono", let last = joins(afterLabel) {
                     groups[last].items.append(.text(text))
+                } else if text.style == "mono", text.label != nil, let last = joins(afterLabeledMono) {
+                    groups[last].items.append(.text(text))
                 } else {
                     start(index, [.text(text)])
                 }
@@ -174,6 +178,12 @@ struct DeveloperBlocks: View {
                 start(index, [.ticks(waterfall.ticks)] + waterfall.rows.map(Item.waterfall))
             case .context(let context):
                 start(index, [.context(context)])
+            case .budget(let budget):
+                if let last = joins(afterHeadline) {
+                    groups[last].items.append(.budget(budget))
+                } else {
+                    start(index, [.budget(budget)])
+                }
             case .unknown:
                 continue
             }
@@ -234,6 +244,8 @@ struct DeveloperBlocks: View {
             }
         case .context(let context):
             DeveloperContextRows(context: context, open: open)
+        case .budget(let budget):
+            DeveloperBudgetView(budget: budget)
         case .timeline(let timeline):
             DeveloperTimelineView(timeline: timeline)
         case .frame(let frame):
@@ -387,6 +399,7 @@ enum DeveloperFormat {
         case "percent": "\(Int((value * 100).rounded()))%"
         case "seconds": String(format: "%.1f", value / 1000)
         case "usd": String(format: "$%.2f", value / 1_000_000)
+        case "tokens": M.developerTenThousands(Int((value / 10_000).rounded()))
         default: "\(Int(value.rounded()))"
         }
     }
@@ -511,7 +524,7 @@ struct DeveloperTextView: View {
                 Text(label).font(.footnote).foregroundStyle(Color.hmMuted)
             }
             if text.style == "mono" {
-                Text(text.body)
+                Text(DeveloperTextView.marked(text))
                     .font(.footnote.monospaced())
                     .foregroundStyle(Color.hmText)
                     .textSelection(.enabled)
@@ -523,6 +536,80 @@ struct DeveloperTextView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension DeveloperTextView {
+    static func marked(_ text: DeveloperText) -> AttributedString {
+        var attributed = AttributedString(text.body)
+        guard let mark = text.mark, mark.length > 0 else { return attributed }
+        let scalars = attributed.unicodeScalars
+        guard mark.start >= 0, mark.start + mark.length <= scalars.count else { return attributed }
+        let lower = scalars.index(scalars.startIndex, offsetBy: mark.start)
+        let upper = scalars.index(lower, offsetBy: mark.length)
+        attributed[lower..<upper].foregroundColor = Color.hmDanger
+        return attributed
+    }
+}
+
+struct DeveloperBudgetView: View {
+    let budget: DeveloperBudget
+
+    private var capColor: Color { budget.capRed ? Color.hmDanger : Color.hmMuted }
+    private var top: Double {
+        let highest = ([budget.capMicros] + budget.actual.map(\.micros) + budget.forecast.map(\.micros)).max() ?? budget.capMicros
+        return Double(highest) * DesignTokens.Size.budgetHeadroom
+    }
+
+    var body: some View {
+        Chart {
+            RuleMark(y: .value("cap", Double(budget.capMicros)))
+                .foregroundStyle(capColor)
+                .annotation(position: .top, alignment: .trailing) {
+                    Text(M.developerMonthlyCap(DeveloperFormat.text(Double(budget.capMicros), "usd")))
+                        .font(.caption2)
+                        .foregroundStyle(capColor)
+                }
+            ForEach(budget.actual, id: \.day) { point in
+                LineMark(x: .value("day", point.day), y: .value("spent", Double(point.micros)), series: .value("line", "actual"))
+                    .foregroundStyle(Color.hmText)
+            }
+            ForEach(budget.forecast, id: \.day) { point in
+                LineMark(x: .value("day", point.day), y: .value("spent", Double(point.micros)), series: .value("line", "forecast"))
+                    .foregroundStyle(Color.hmText.opacity(DesignTokens.Opacity.chartThreshold))
+                    .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
+            }
+            if let last = budget.actual.last {
+                PointMark(x: .value("day", last.day), y: .value("spent", Double(last.micros)))
+                    .foregroundStyle(Color.hmText)
+            }
+        }
+        .chartXScale(domain: 0...max(budget.days, 1))
+        .chartYScale(domain: 0...max(top, 1))
+        .chartXAxis {
+            AxisMarks(values: budget.labels.map(\.day)) { value in
+                AxisValueLabel {
+                    if let day = value.as(Int.self), let label = budget.labels.first(where: { $0.day == day }) {
+                        Text(label.label)
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading) { value in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let number = value.as(Double.self) { Text(DeveloperFormat.text(number, "usd")) }
+                }
+            }
+        }
+        .frame(height: DesignTokens.Size.budgetChartHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(M.developerBudgetSpoken(
+            spent: DeveloperFormat.text(Double(budget.actual.last?.micros ?? 0), "usd"),
+            forecast: DeveloperFormat.text(Double(budget.forecast.last?.micros ?? 0), "usd"),
+            cap: DeveloperFormat.text(Double(budget.capMicros), "usd")))
+        .accessibilityIdentifier("developer.budget")
     }
 }
 

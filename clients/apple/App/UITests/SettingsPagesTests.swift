@@ -252,6 +252,37 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
     }
 
+    func testTheCachePageLeadsToEachAvoidableMissAndShowsWhatChanged() {
+        let app = DemoApp.launch("next-14-her-developer-cache")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("本该命中却没命中").waitForExistence(timeout: 10), "the cache page does not lead with the misses that should not happen")
+        XCTAssertTrue(line("目标 0").exists, "the cache page does not say the target for avoidable misses")
+        let near = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "5 分钟内又调却没命中")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(near, in: app), "the cache page has no row for avoidable misses")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "隔了 1 小时以上")).firstMatch.exists, "a row with nothing behind it opens")
+        near.tap()
+        XCTAssertTrue(app.staticTexts["看得出的情况"].firstMatch.waitForExistence(timeout: 10), "the avoidable misses do not open their own page")
+        let call = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "重算")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(call, in: app), "the misses page does not list each miss")
+        call.tap()
+        XCTAssertTrue(app.staticTexts["从哪一段开始不一样"].firstMatch.waitForExistence(timeout: 10), "a miss does not open its comparison")
+        XCTAssertTrue(line("变了").exists, "the comparison does not say which part changed")
+        let changed = app.staticTexts["变了什么"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(changed, in: app), "the comparison does not show what changed")
+    }
+
+    func testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns() {
+        let app = DemoApp.launch("next-14-her-developer-money")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(line("本月到昨天").waitForExistence(timeout: 10), "the money page does not lead with this month")
+        XCTAssertTrue(line("月底预计").exists, "the money page does not forecast the month end")
+        XCTAssertTrue(app.descendants(matching: .any)["developer.budget"].firstMatch.exists, "the money page has no month chart")
+        let costly = app.staticTexts["最贵的几轮"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(costly, in: app), "the money page does not list the costliest runs")
+        let wasted = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "缓存没命中")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(wasted, in: app), "the money wasted on cache misses does not open the cache page")
+    }
+
     func testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus() {
         let app = DemoApp.launch("next-3-her")
         let page = app.collectionViews.firstMatch

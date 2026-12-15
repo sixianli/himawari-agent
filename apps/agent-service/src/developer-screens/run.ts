@@ -36,7 +36,7 @@ const TEXT_JOINER = "\n\n———\n\n";
 type Swatch = (typeof DEVELOPER_SWATCHES)[number];
 type Mark = (typeof DEVELOPER_CONTEXT_MARKS)[number];
 
-const SECTIONS: Readonly<
+export const SECTIONS: Readonly<
   Record<ModelRequestPart["section"], { readonly name: string; readonly swatch: Swatch }>
 > = {
   tools: { name: "工具定义", swatch: "tools" },
@@ -48,7 +48,7 @@ const SECTIONS: Readonly<
   steps: { name: "这一轮里前几步", swatch: "steps" },
 };
 
-const MATERIALS: Readonly<Record<string, string>> = {
+export const MATERIALS: Readonly<Record<string, string>> = {
   time: "时间",
   "memory-snapshot": "记忆清单",
   "memory-changes": "记忆变化",
@@ -60,7 +60,7 @@ const MATERIALS: Readonly<Record<string, string>> = {
   material: "资料",
 };
 
-const HISTORY: Readonly<Record<string, string>> = {
+export const HISTORY: Readonly<Record<string, string>> = {
   owner: "你说的话",
   assistant: "Himawari 回的话",
   tool_call: "Himawari 调的工具",
@@ -95,7 +95,7 @@ export function duration(ms: number): string {
   return ms < 60_000 ? `${(ms / 1000).toFixed(1)} 秒` : `${(ms / 60_000).toFixed(1)} 分钟`;
 }
 
-function tokens(count: number): string {
+export function tokens(count: number): string {
   return count >= 10_000
     ? `${(count / 1e4).toFixed(1).replace(/\.0$/u, "")} 万`
     : count.toLocaleString("en-US");
@@ -106,7 +106,7 @@ function share(count: number, of: number): string {
   return `${value >= 10 ? Math.round(value) : value >= 0.1 ? value.toFixed(1) : "<0.1"}%`;
 }
 
-function usd(micros: number): string {
+export function usd(micros: number): string {
   return `$${(micros / 1e6).toFixed(4)}`;
 }
 
@@ -210,6 +210,28 @@ interface ContextItem {
   readonly parts: readonly ModelRequestPart[];
 }
 
+export function partName(part: ModelRequestPart): string {
+  const section = part.section;
+  if (section === "history") return HISTORY[part.kind] ?? part.kind;
+  return section === "material"
+    ? (MATERIALS[part.kind] ?? part.name)
+    : section === "message"
+      ? part.kind === "outside"
+        ? "外面来的事"
+        : "你这一轮说的话"
+      : section === "summary"
+        ? "压缩摘要"
+        : section === "steps"
+          ? part.kind === "tool_call"
+            ? `调用 ${part.name}`
+            : part.kind === "tool_result"
+              ? `${part.name} 的结果`
+              : "模型写的话"
+          : section === "system" && part.name === "preface"
+            ? "开头"
+            : part.name;
+}
+
 function itemsOf(section: ModelRequestPart["section"], parts: readonly ModelRequestPart[]) {
   const indexed = parts.map((part, index) => ({ part, index }));
   if (section === "history") {
@@ -221,29 +243,16 @@ function itemsOf(section: ModelRequestPart["section"], parts: readonly ModelRequ
     }));
   }
   return indexed.map(({ part }): ContextItem => {
-    const name =
-      section === "material"
-        ? (MATERIALS[part.kind] ?? part.name)
-        : section === "message"
-          ? part.kind === "outside"
-            ? "外面来的事"
-            : "你这一轮说的话"
-          : section === "summary"
-            ? "压缩摘要"
-            : section === "steps"
-              ? part.kind === "tool_call"
-                ? `调用 ${part.name}`
-                : part.kind === "tool_result"
-                  ? `${part.name} 的结果`
-                  : "模型写的话"
-              : section === "system" && part.name === "preface"
-                ? "开头"
-                : part.name;
+    const name = partName(part);
     return { name, key: `p.${part.digest}`, parts: [part] };
   });
 }
 
-function contextBlock(input: RunScreenInput, span: Span, timeZone: string): DeveloperBlock[] {
+export function contextBlock(
+  input: RunScreenInput,
+  span: Span,
+  timeZone: string,
+): DeveloperBlock[] {
   const call = span.call;
   if (!call?.parts?.length) return [];
   const parts = call.parts;
@@ -372,8 +381,8 @@ export function runScreen(context: ScreenContext): DeveloperBlock[] {
   const inputAll = usage.reduce((sum, call) => sum + (call.inputTokens ?? 0), 0);
   const hitAll = usage.reduce((sum, call) => sum + (call.cacheReadTokens ?? 0), 0);
   return [
-    { kind: "text", label: "问题", body: input.question ?? "—", style: "answer" },
-    { kind: "text", label: result.label, body: result.body, style: "answer" },
+    { kind: "text", label: "问题", body: input.question ?? "—", style: "answer", mark: null },
+    { kind: "text", label: result.label, body: result.body, style: "answer", mark: null },
     {
       kind: "stack",
       head: { left: `用时 ${duration(active)}`, right: `花费 ${usd(cost)}` },
@@ -424,6 +433,7 @@ export function runScreen(context: ScreenContext): DeveloperBlock[] {
             label: null,
             body: `#${commit.pr} ${commit.title}`,
             style: "body" as const,
+            mark: null,
           },
         ]
       : []),
@@ -482,7 +492,7 @@ const GONE = "原文只留 30 天，这一段已经删了，或这一轮还没�
 function mono(title: string, body: string | null): DeveloperBlock[] {
   return [
     { kind: "section", title },
-    { kind: "text", label: null, body: body ?? GONE, style: "mono" },
+    { kind: "text", label: null, body: body ?? GONE, style: "mono", mark: null },
   ];
 }
 
@@ -633,7 +643,15 @@ export function textScreen(context: ScreenContext): DeveloperBlock[] {
   const input = context.run;
   const item = itemOf(context);
   if (!input || !item) return notFound();
-  return [{ kind: "text", label: null, body: textOf(input, item.parts) ?? GONE, style: "mono" }];
+  return [
+    {
+      kind: "text",
+      label: null,
+      body: textOf(input, item.parts) ?? GONE,
+      style: "mono",
+      mark: null,
+    },
+  ];
 }
 
 export function digestsFor(

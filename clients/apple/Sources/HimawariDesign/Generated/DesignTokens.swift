@@ -79,6 +79,8 @@ public enum DesignTokens {
         public static let barChartHeight: CGFloat = 104
         public static let barRadius: CGFloat = 2
         public static let bubbleMaxWidth: CGFloat = 290
+        public static let budgetChartHeight: CGFloat = 172
+        public static let budgetHeadroom: CGFloat = 1.08
         public static let cardPaddingX: CGFloat = 20
         public static let chartHeight: CGFloat = 160
         public static let chatPaddingX: CGFloat = 20

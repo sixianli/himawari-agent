@@ -1,5 +1,5 @@
 import type { DeveloperRunFact } from "@himawari-agent/application/developer-metrics";
-import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
+import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contracts";
 import {
   FIRST_TEXT_TARGET_MS,
   firstTextMs,
@@ -30,6 +30,28 @@ const FILTERS: readonly {
   { key: "tool", label: "工具出错", keep: (run) => run.toolFailures > 0 },
 ];
 
+export function listRow(context: ScreenContext, run: DeveloperRunFact): DeveloperRow {
+  const first = firstTextMs(run);
+  const flags = runFlags(run);
+  return row({
+    title: runTitle(context, run),
+    detail: [
+      stamp(Date.parse(run.createdAt), context.timeZone),
+      isChat(run) ? "对话" : "收件箱",
+      ...(first !== null ? [`首字 ${seconds(first)}`] : []),
+      ...(run.toolCalls ? [`工具 ${run.toolCalls} 次`] : []),
+    ].join(" · "),
+    detailTone: isSlow(run) ? "red" : "sub",
+    value: flags.length ? flags.join("、") : null,
+    valueTone: run.status === "failed" ? "red" : "sub",
+    open: { screen: "run", target: run.id },
+  });
+}
+
+export function noneRow(): DeveloperRow {
+  return row({ title: "这段时间没有", titleTone: "sub" });
+}
+
 export function runsScreen(context: ScreenContext): DeveloperBlock[] {
   const all = runsIn(context).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   const chosen = FILTERS.find((filter) => filter.key === context.target) ?? FILTERS[0];
@@ -45,25 +67,7 @@ export function runsScreen(context: ScreenContext): DeveloperBlock[] {
     },
     {
       kind: "card",
-      rows: list.length
-        ? list.slice(0, SHOWN).map((run) => {
-            const first = firstTextMs(run);
-            const flags = runFlags(run);
-            return row({
-              title: runTitle(context, run),
-              detail: [
-                stamp(Date.parse(run.createdAt), context.timeZone),
-                isChat(run) ? "对话" : "收件箱",
-                ...(first !== null ? [`首字 ${seconds(first)}`] : []),
-                ...(run.toolCalls ? [`工具 ${run.toolCalls} 次`] : []),
-              ].join(" · "),
-              detailTone: isSlow(run) ? "red" : "sub",
-              value: flags.length ? flags.join("、") : null,
-              valueTone: run.status === "failed" ? "red" : "sub",
-              open: { screen: "run", target: run.id },
-            });
-          })
-        : [row({ title: "这段时间没有", titleTone: "sub" })],
+      rows: list.length ? list.slice(0, SHOWN).map((run) => listRow(context, run)) : [noneRow()],
     },
   ];
 }

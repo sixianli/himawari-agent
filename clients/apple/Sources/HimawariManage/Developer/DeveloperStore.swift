@@ -46,10 +46,35 @@ public struct DeveloperReveal: Decodable, Sendable, Equatable {
     public let messageId: String
 }
 
+public struct DeveloperTextMark: Decodable, Sendable, Equatable {
+    public let start: Int
+    public let length: Int
+}
+
 public struct DeveloperText: Decodable, Sendable, Equatable {
     public let label: String?
     public let body: String
     public let style: String
+    public let mark: DeveloperTextMark?
+}
+
+public struct DeveloperBudgetPoint: Decodable, Sendable, Equatable {
+    public let day: Int
+    public let micros: Int64
+}
+
+public struct DeveloperBudgetLabel: Decodable, Sendable, Equatable {
+    public let day: Int
+    public let label: String
+}
+
+public struct DeveloperBudget: Decodable, Sendable, Equatable {
+    public let days: Int
+    public let actual: [DeveloperBudgetPoint]
+    public let forecast: [DeveloperBudgetPoint]
+    public let capMicros: Int64
+    public let capRed: Bool
+    public let labels: [DeveloperBudgetLabel]
 }
 
 public struct DeveloperHeadline: Decodable, Sendable, Equatable {
@@ -244,6 +269,7 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
     case text(DeveloperText)
     case waterfall(DeveloperWaterfall)
     case context(DeveloperContext)
+    case budget(DeveloperBudget)
     case unknown(String)
 
     private enum Keys: String, CodingKey {
@@ -267,6 +293,7 @@ public enum DeveloperBlock: Decodable, Sendable, Equatable {
         case "text": self = .text(try DeveloperText(from: decoder))
         case "waterfall": self = .waterfall(try DeveloperWaterfall(from: decoder))
         case "context": self = .context(try DeveloperContext(from: decoder))
+        case "budget": self = .budget(try DeveloperBudget(from: decoder))
         default: self = .unknown(kind)
         }
     }
