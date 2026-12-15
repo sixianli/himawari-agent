@@ -1,4 +1,5 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { connect } from "node:net";
 import path from "node:path";
 import type { RuntimeToolInvocation } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
@@ -279,4 +280,38 @@ describe("the owner types a login on the phone and it goes straight into the clo
     },
     CALL_MS,
   );
+});
+
+describe("the test sign-in site's proxy", () => {
+  it("turns away other hosts without crashing when the browser hangs up first", async () => {
+    const crashes: unknown[] = [];
+    const crashed = (error: unknown) => crashes.push(error);
+    process.on("uncaughtException", crashed);
+    try {
+      const proxy = new URL(site.proxy);
+      const answers: string[] = [];
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        await new Promise<void>((resolve) => {
+          const socket = connect(Number(proxy.port), proxy.hostname, () => {
+            socket.write("CONNECT elsewhere.himawari.test:443 HTTP/1.1\r\n\r\n");
+            setImmediate(() => {
+              socket.resetAndDestroy();
+              resolve();
+            });
+          });
+          socket.on("error", () => resolve());
+        });
+      }
+      const refused = connect(Number(proxy.port), proxy.hostname, () => {
+        refused.write("CONNECT elsewhere.himawari.test:443 HTTP/1.1\r\n\r\n");
+      });
+      refused.on("data", (chunk) => answers.push(chunk.toString("latin1")));
+      await new Promise<void>((resolve) => refused.on("close", () => resolve()));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(answers.join("")).toMatch(/^HTTP\/1\.1 403 /u);
+      expect(crashes).toEqual([]);
+    } finally {
+      process.off("uncaughtException", crashed);
+    }
+  });
 });

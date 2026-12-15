@@ -148,6 +148,7 @@ export async function startSignInSite(): Promise<SignInSite> {
   });
   const tunnel = (request: IncomingMessage, client: Duplex, head: Buffer) => {
     if (request.url !== `${SIGN_IN_SITE_HOST}:443`) {
+      client.on("error", () => client.destroy());
       client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
       return;
     }
