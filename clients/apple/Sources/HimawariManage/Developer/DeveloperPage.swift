@@ -1268,7 +1268,7 @@ struct DeveloperContextRows: View {
             Button {
                 if expanded.contains(index) { expanded.remove(index) } else { expanded.insert(index) }
             } label: {
-                DeveloperContextLine(
+                DeveloperContextRow(
                     swatch: part.swatch, name: part.name, count: part.count, mark: part.mark,
                     tokens: part.tokens, share: part.share,
                     chevron: .chevronDown, flipped: expanded.contains(index))
@@ -1279,20 +1279,20 @@ struct DeveloperContextRows: View {
                 ForEach(Array(part.items.enumerated()), id: \.offset) { _, item in
                     if let route = item.open {
                         Button { open(route) } label: {
-                            DeveloperContextLine(
+                            DeveloperContextRow(
                                 swatch: nil, name: item.name, count: nil, mark: item.mark,
                                 tokens: item.tokens, share: item.share, chevron: .chevronRight, flipped: false)
                         }
                         .buttonStyle(.pressable)
                     } else {
-                        DeveloperContextLine(
+                        DeveloperContextRow(
                             swatch: nil, name: item.name, count: nil, mark: item.mark,
                             tokens: item.tokens, share: item.share, chevron: nil, flipped: false)
                     }
                 }
             }
         }
-        DeveloperContextLine(
+        DeveloperContextRow(
             swatch: "free", name: M.developerContextFree, count: nil, mark: nil,
             tokens: context.free.tokens, share: context.free.share, chevron: nil, flipped: false)
         ForEach(Array(context.lines.enumerated()), id: \.offset) { _, line in
@@ -1304,7 +1304,7 @@ struct DeveloperContextRows: View {
     }
 }
 
-struct DeveloperContextLine: View {
+struct DeveloperContextRow: View {
     let swatch: String?
     let name: String
     let count: String?
