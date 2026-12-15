@@ -98,6 +98,7 @@ export function memoryScreen(context: ScreenContext): DeveloperBlock[] {
       label: null,
       body: `点一条回到对话里的那句话。模型断线时整理会等着，不会跳过；只有同一条消息花钱试满 ${MEMORY_CHANGE_BATCH_MAX_ATTEMPTS} 次还失败才会出现在这里。`,
       style: "body",
+      mark: null,
     },
   ];
 }
