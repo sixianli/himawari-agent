@@ -57,6 +57,19 @@ const BLOCKED_ERRORS = [
   "net::ERR_PROXY_AUTH_UNSUPPORTED",
 ];
 
+function trace(event, fields = {}) {
+  process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`);
+}
+
+async function timed(step, work) {
+  const started = Date.now();
+  try {
+    return await work();
+  } finally {
+    trace("step", { step, ms: Date.now() - started });
+  }
+}
+
 function browserHome() {
   const home = process.env["HOME"];
   if (!home || !path.isAbsolute(home)) throw new BrowserError("BROWSER_HOME_UNAVAILABLE");
@@ -541,34 +554,40 @@ class BrowserSession {
   }
 
   async #signOut(context, host) {
-    const cookies = await context.cookies();
+    const cookies = await timed("sign_out.cookies", () => context.cookies());
     const site = cookies
       .filter((cookie) => cookieApplies(cookie, host))
       .map(cookieDomain)
       .reduce((shortest, domain) => (domain.length < shortest.length ? domain : shortest), host);
     const clearing = cookies.filter((cookie) => underDomain(cookieDomain(cookie), site));
-    for (const cookie of clearing)
-      await context.clearCookies({ name: cookie.name, domain: cookie.domain, path: cookie.path });
+    await timed("sign_out.clear_cookies", async () => {
+      for (const cookie of clearing)
+        await context.clearCookies({ name: cookie.name, domain: cookie.domain, path: cookie.path });
+    });
     const origins = new Set([host, site, ...clearing.map(cookieDomain)]);
     const page =
       this.#page && !this.#page.isClosed()
         ? this.#page
         : (context.pages()[0] ?? (await context.newPage()));
-    const cdp = await context.newCDPSession(page);
+    const cdp = await timed("sign_out.cdp_session", () => context.newCDPSession(page));
     try {
       for (const origin of origins)
         for (const scheme of ["https", "http"])
-          await cdp.send("Storage.clearDataForOrigin", {
-            origin: `${scheme}://${origin}`,
-            storageTypes: "all",
-          });
+          await timed(`sign_out.clear_data.${scheme}`, () =>
+            cdp.send("Storage.clearDataForOrigin", {
+              origin: `${scheme}://${origin}`,
+              storageTypes: "all",
+            }),
+          );
     } finally {
       await cdp.detach().catch(() => undefined);
     }
-    const record = await this.#signIns.read();
-    for (const recorded of Object.keys(record))
-      if (recorded === host || underDomain(recorded, site)) delete record[recorded];
-    await this.#signIns.write(record);
+    await timed("sign_out.record", async () => {
+      const record = await this.#signIns.read();
+      for (const recorded of Object.keys(record))
+        if (recorded === host || underDomain(recorded, site)) delete record[recorded];
+      await this.#signIns.write(record);
+    });
   }
 
   async #run(request, proxy) {
@@ -1049,6 +1068,8 @@ class LiveView {
 }
 
 async function startLive(sessions, socket, live, rest) {
+  trace("live.open", { profile: typeof live?.profile === "string" ? live.profile : "owner" });
+  socket.once("close", () => trace("live.close"));
   try {
     const view = new LiveView(sessions.find(live), socket, validateLiveRequest(live));
     if (rest) view.feed(rest);
@@ -1145,7 +1166,13 @@ async function serve() {
         void startLive(session, socket, message.live, rest);
         return;
       }
+      const arrived = Date.now();
+      const action = typeof message?.request?.action === "string" ? message.request.action : "";
+      const profile =
+        typeof message?.request?.profile === "string" ? message.request.profile : "owner";
+      trace("request.queued", { action, profile });
       queue = queue.then(async () => {
+        const started = Date.now();
         let response;
         try {
           if (!message) throw new BrowserError("BROWSER_INPUT_INVALID");
@@ -1153,6 +1180,13 @@ async function serve() {
         } catch (error) {
           response = failure(error);
         }
+        trace("request.done", {
+          action,
+          profile,
+          waitedMs: started - arrived,
+          ranMs: Date.now() - started,
+          code: response?.ok === false ? (response.code ?? "") : "",
+        });
         socket.end(`${JSON.stringify(response)}\n`);
       });
     };
