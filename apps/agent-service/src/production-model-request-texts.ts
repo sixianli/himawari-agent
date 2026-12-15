@@ -63,13 +63,8 @@ export class ProductionModelRequestTexts implements ModelRequestTextKeeperPort {
       await this.#options.index.record({ ...scope, seenAt: input.seenAt, entries });
   }
 
-  async read(digest: string): Promise<string | null> {
-    const scope = { ownerId: this.#options.ownerId, agentId: this.#options.agentId };
-    const ref = await this.#options.index.locate({ ...scope, digest });
-    if (ref === null) return null;
-    const payload = await this.#options.payloads.get(ref);
-    if (payload === undefined) return null;
-    return new TextDecoder().decode(await this.#options.protector.unprotect({ ...scope, payload }));
+  read(digest: string): Promise<string | null> {
+    return modelRequestTextReader(this.#options)(digest);
   }
 
   async sweep(): Promise<number> {
@@ -87,4 +82,20 @@ export class ProductionModelRequestTexts implements ModelRequestTextKeeperPort {
       if (expired.length < SWEEP_BATCH) return removed;
     }
   }
+}
+
+export function modelRequestTextReader(
+  options: Pick<
+    ProductionModelRequestTextsOptions,
+    "ownerId" | "agentId" | "index" | "payloads" | "protector"
+  >,
+): (digest: string) => Promise<string | null> {
+  const scope = { ownerId: options.ownerId, agentId: options.agentId };
+  return async (digest) => {
+    const ref = await options.index.locate({ ...scope, digest });
+    if (ref === null) return null;
+    const payload = await options.payloads.get(ref);
+    if (payload === undefined) return null;
+    return new TextDecoder().decode(await options.protector.unprotect({ ...scope, payload }));
+  };
 }

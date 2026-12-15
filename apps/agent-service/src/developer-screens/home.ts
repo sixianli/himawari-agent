@@ -25,6 +25,8 @@ import {
   unexpectedRestarts,
   within,
 } from "./context.js";
+import { standings } from "./evals.js";
+import { featureRows } from "./features.js";
 import { dollars, percent, row, wholeDollars } from "./format.js";
 import { skippedMessages } from "./memory.js";
 import { commitOfRelease } from "./release-history.js";
@@ -131,6 +133,7 @@ function metrics(context: ScreenContext): Metric[] {
       spark: days.map((day) => fastShare(runsOn(day))),
       open: { screen: "ttft", target: null },
     },
+    evalMetric(context),
     {
       title: "缓存命中率",
       value: percent(hit),
@@ -163,6 +166,17 @@ function metrics(context: ScreenContext): Metric[] {
   ];
 }
 
+function evalMetric(context: ScreenContext): Metric {
+  const all = standings(context);
+  const regressed = all.filter((standing) => standing.regressed).length;
+  return {
+    title: "评测退步",
+    value: all.length ? `${regressed} 套` : "没有成绩",
+    red: regressed > 0,
+    open: { screen: "evals", target: null },
+  };
+}
+
 export function homeScreen(context: ScreenContext): DeveloperBlock[] {
   const span = context.to - context.from;
   const ticks = deployTicks(context).map((at) => (at - context.from) / span);
@@ -192,6 +206,8 @@ export function homeScreen(context: ScreenContext): DeveloperBlock[] {
           { kind: "card" as const, rows: fine.map(metricRow) },
         ]
       : []),
+    { kind: "section", title: "功能" },
+    { kind: "card", rows: featureRows(context) },
     { kind: "section", title: "轮次" },
     {
       kind: "card",

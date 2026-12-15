@@ -1,3 +1,5 @@
+import type { ModelRequestPart } from "./model-usage.js";
+
 export interface ServiceReleaseStart {
   readonly ownerId: string;
   readonly agentId: string;
@@ -124,9 +126,12 @@ export interface DeveloperCallFact {
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
   readonly cacheReported: boolean;
+  readonly shapeRecorded: boolean;
   readonly comparedInvocationId: string | null;
   readonly missCause: string | null;
   readonly missedTokens: number | null;
+  readonly inputPrice: number | null;
+  readonly cacheReadPrice: number | null;
 }
 
 export interface DeveloperInvocationFact {
@@ -141,6 +146,8 @@ export interface DeveloperSpendFact {
   readonly at: string;
   readonly costMicros: number;
   readonly source: string | null;
+  readonly runId: string | null;
+  readonly model: string;
 }
 
 export interface DeveloperAppReportFact {
@@ -203,7 +210,69 @@ export interface DeveloperSkippedMessageFact {
   readonly errorCode: string | null;
 }
 
+export interface DeveloperUsageFacts {
+  readonly undoneMemoryBatches: readonly {
+    readonly id: string;
+    readonly kind: string;
+    readonly undoneAt: string;
+    readonly runId: string | null;
+  }[];
+  readonly approvals: readonly {
+    readonly runId: string;
+    readonly status: string;
+    readonly decidedAt: string;
+  }[];
+  readonly undoneActions: readonly { readonly runId: string; readonly at: string }[];
+  readonly reconnects: readonly { readonly name: string; readonly since: string }[];
+  readonly proposals: readonly {
+    readonly runId: string;
+    readonly createdAt: string;
+    readonly outcome: string | null;
+  }[];
+  readonly conditionsMet: readonly { readonly id: string; readonly at: string }[];
+  readonly subthreads: readonly {
+    readonly runId: string;
+    readonly createdAt: string;
+    readonly status: string;
+    readonly stuck: boolean;
+    readonly failed: boolean;
+  }[];
+  readonly imports: readonly {
+    readonly id: string;
+    readonly source: string;
+    readonly items: number;
+    readonly createdAt: string;
+    readonly undone: boolean;
+  }[];
+}
+
+export interface DeveloperMachineInput {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly since: string;
+  readonly until: string;
+  readonly bucketMinutes: number;
+}
+
+export interface DeveloperMachineBucket {
+  readonly at: string;
+  readonly cpuPermille: number | null;
+  readonly serviceMemoryBytes: number | null;
+  readonly diskFreeBytes: number | null;
+  readonly databaseBytes: number | null;
+  readonly networkBytesPerSecond: number | null;
+}
+
+export interface DeveloperMachine {
+  readonly firstMinute: string | null;
+  readonly sampledMinutes: number;
+  readonly memoryTotalBytes: number | null;
+  readonly diskTotalBytes: number | null;
+  readonly buckets: readonly DeveloperMachineBucket[];
+}
+
 export interface DeveloperFacts {
+  readonly usage: DeveloperUsageFacts;
   readonly runs: readonly DeveloperRunFact[];
   readonly calls: readonly DeveloperCallFact[];
   readonly invocations: readonly DeveloperInvocationFact[];
@@ -221,8 +290,64 @@ export interface DeveloperFacts {
   };
 }
 
+export interface DeveloperRunInput {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly runId: string;
+}
+
+export interface DeveloperRunCall {
+  readonly invocationId: string;
+  readonly purpose: string | null;
+  readonly provider: string;
+  readonly model: string;
+  readonly status: string;
+  readonly reasonCode: string | null;
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+  readonly firstChunkAt: string | null;
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly cacheReadTokens: number | null;
+  readonly costMicros: number;
+  readonly parts: readonly ModelRequestPart[] | null;
+}
+
+export interface DeveloperRunTool {
+  readonly toolCallId: string;
+  readonly tool: string;
+  readonly outcome: string;
+  readonly durationMs: number | null;
+  readonly occurredAt: string;
+}
+
+export interface DeveloperRunApproval {
+  readonly status: string;
+  readonly requestedAt: string;
+  readonly decidedAt: string | null;
+}
+
+export interface DeveloperRunEvent {
+  readonly eventType: string;
+  readonly occurredAt: string;
+}
+
+export interface DeveloperRunDetail {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly answerRef: string | null;
+  readonly calls: readonly DeveloperRunCall[];
+  readonly tools: readonly DeveloperRunTool[];
+  readonly approvals: readonly DeveloperRunApproval[];
+  readonly events: readonly DeveloperRunEvent[];
+  readonly summariesFirstSeen: readonly { readonly digest: string; readonly at: string }[];
+}
+
 export interface DeveloperMetricsPort {
   readFacts(input: DeveloperFactsInput): Promise<DeveloperFacts>;
+  readRun(input: DeveloperRunInput): Promise<DeveloperRunDetail | null>;
+  readMachine(input: DeveloperMachineInput): Promise<DeveloperMachine>;
   recordReleaseStart(input: ServiceReleaseStart): Promise<void>;
   recordOwnerStop(input: OwnerRunStop): Promise<void>;
   recordMachineSample(input: MachineSample): Promise<void>;

@@ -16,7 +16,7 @@ private actor DeveloperServer: DeviceTransport {
      {"kind":"section","title":"要处理 1"},
      {"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":"本该命中没命中 19 次","detailTone":"red","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,null,1],"ticks":[0.5]},"open":null},
                             {"title":"新的行","titleTone":"glow","detail":null,"detailTone":"sub","value":null,"valueTone":"ink","swatch":"model","spark":null,"open":null}]},
-     {"kind":"budget","days":31,"actual":[],"forecast":[],"capMicros":0,"capRed":false,"labels":[]}]}}
+     {"kind":"heatmap","cells":[]}]}}
     """#
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -60,7 +60,7 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(screen.title, "开发者")
         XCTAssertEqual(screen.blocks.count, 4)
         XCTAssertEqual(screen.blocks[1], .section("要处理 1"))
-        XCTAssertEqual(screen.blocks[3], .unknown("budget"))
+        XCTAssertEqual(screen.blocks[3], .unknown("heatmap"))
         guard case .card(let status) = screen.blocks[0], case .card(let problems) = screen.blocks[2] else {
             return XCTFail("expected two cards")
         }
@@ -162,15 +162,15 @@ final class DeveloperStoreTests: XCTestCase {
          {"kind":"card","rows":[\#(row),\#(row)]}]}
         """#
         let screen = try JSONDecoder().decode(DeveloperScreen.self, from: Data(json.utf8))
-        guard case .scatter(let scatter) = screen.blocks[1], case .stack(let bars) = screen.blocks[3],
+        guard case .scatter(let scatter) = screen.blocks[1], case .stack(let stack) = screen.blocks[3],
               case .card(let rows) = screen.blocks[4] else {
             return XCTFail("expected a scatter, a stack and a card")
         }
         XCTAssertEqual(scatter.points.first?.lead, "tool")
         XCTAssertEqual(scatter.points.first?.parts.map(\.swatch), ["prep", "tool", "model"])
         XCTAssertEqual(scatter.thresholdMs, 10_000)
-        XCTAssertEqual(bars.first?.total, "15.5s")
-        XCTAssertEqual(bars.first?.spoken, "全部轮次平均 15.5 秒出第一个字：先调工具 6.2 秒")
+        XCTAssertEqual(stack.bars.first?.total, "15.5s")
+        XCTAssertEqual(stack.bars.first?.spoken, "全部轮次平均 15.5 秒出第一个字：先调工具 6.2 秒")
         XCTAssertEqual(rows.first?.compare, "→ 41.5s")
         XCTAssertEqual(rows.first?.swatch, "tool")
         let groups = DeveloperBlocks.groups(screen.blocks)
@@ -200,6 +200,73 @@ final class DeveloperStoreTests: XCTestCase {
         let groups = DeveloperBlocks.groups(screen.blocks)
         XCTAssertEqual(groups.map(\.items.count), [2, 2])
         XCTAssertEqual(groups.map(\.header), [nil, "卡住时主线程在做什么"])
+    }
+
+    func testTheRunScreenKeepsQuestionAnswerAndTimeTogetherAndOpensEveryWaterfallRowAndContextItem() throws {
+        struct Envelope: Decodable { let payload: DeveloperScreen }
+        let screen = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerRun.utf8)).payload
+        XCTAssertNil(screen.range)
+        let groups = DeveloperBlocks.groups(screen.blocks)
+        XCTAssertEqual(groups.map(\.items.count), [6, 7, 3, 1])
+        XCTAssertEqual(groups.map(\.header), [nil, "瀑布图 · 点任一行看详情", "这一轮的钱花在哪", "上下文占用 · 模型 第 2 次"])
+        guard let waterfall = screen.blocks.lazy.compactMap({ block -> DeveloperWaterfall? in
+            if case .waterfall(let waterfall) = block { return waterfall }
+            return nil
+        }).first, let context = screen.blocks.lazy.compactMap({ block -> DeveloperContext? in
+            if case .context(let context) = block { return context }
+            return nil
+        }).first else {
+            return XCTFail("expected a waterfall and a context")
+        }
+        XCTAssertEqual(waterfall.rows.compactMap(\.open).map(\.screen), Array(repeating: "step", count: waterfall.rows.count))
+        XCTAssertEqual(waterfall.rows.first(where: { $0.name == "web_search" })?.bars.map(\.hatched), [false, true])
+        let items = context.parts.flatMap(\.items)
+        XCTAssertFalse(items.isEmpty)
+        XCTAssertEqual(Set(items.compactMap(\.open).map(\.screen)), ["text"])
+    }
+
+    func testAMissedCallKeepsBothVersionsOfTheChangedPartTogetherAndMarksTheChangedCharactersRed() throws {
+        struct Envelope: Decodable { let payload: DeveloperScreen }
+        let screen = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerMissCall.utf8)).payload
+        XCTAssertNil(screen.range)
+        let groups = DeveloperBlocks.groups(screen.blocks)
+        XCTAssertEqual(groups.map(\.items.count), [4, 4, 5, 2, 1])
+        XCTAssertEqual(groups.map(\.header), [nil, "上一次调用", "从哪一段开始不一样", "变了什么", nil])
+        let texts = screen.blocks.compactMap { block -> DeveloperText? in
+            if case .text(let text) = block { return text }
+            return nil
+        }
+        XCTAssertEqual(texts.map(\.label), ["上一次", "这一次"])
+        let marked = DeveloperTextView.marked(texts[1])
+        let red = marked.runs.filter { $0.foregroundColor != nil }.map { String(marked[$0.range].characters) }
+        XCTAssertEqual(red, ["2"])
+    }
+
+    func testTheMoneyScreenKeepsTheMonthChartUnderItsTwoNumbers() throws {
+        struct Envelope: Decodable { let payload: DeveloperScreen }
+        let screen = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerMoney.utf8)).payload
+        guard case .budget(let budget) = screen.blocks[1] else { return XCTFail("expected the month chart second") }
+        XCTAssertEqual(budget.days, 31)
+        XCTAssertEqual(budget.forecast.count, 2)
+        XCTAssertEqual(DeveloperBlocks.groups(screen.blocks).first?.items.count, 2)
+        XCTAssertEqual(DeveloperFormat.text(23_000, "tokens"), M.developerTenThousands(2))
+    }
+
+    func testTheServerScreenNamesEachMachineChartAndWritesBytesAndLoadInUnits() throws {
+        struct Envelope: Decodable { let payload: DeveloperScreen }
+        let screen = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerServer.utf8)).payload
+        let charts = screen.blocks.compactMap { block -> DeveloperTimeline? in
+            if case .timeline(let timeline) = block { return timeline }
+            return nil
+        }
+        XCTAssertEqual(charts.map(\.title), ["CPU", "内存（服务进程）", "磁盘剩余", "数据库大小", "网络"])
+        XCTAssertEqual(charts.first?.target, charts.first?.redAbove)
+        XCTAssertTrue(charts.allSatisfy { $0.header != nil })
+        XCTAssertEqual(DeveloperFormat.text(812, "permille"), "81%")
+        XCTAssertEqual(DeveloperFormat.text(1_048_576, "bytes"), ByteCountFormatter.string(fromByteCount: 1_048_576, countStyle: .memory))
+        XCTAssertEqual(DeveloperFormat.text(2048, "bytesPerSecond"), M.developerPerSecond(ByteCountFormatter.string(fromByteCount: 2048, countStyle: .memory)))
+        let version = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerVersion.utf8)).payload
+        XCTAssertNil(version.range)
     }
 
     func testTheMemoryScreenKeepsAWayBackToEachSkippedMessageAndPutsItsNoteUnderTheList() throws {

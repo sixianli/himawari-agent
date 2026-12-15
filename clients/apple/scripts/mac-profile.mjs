@@ -52,8 +52,7 @@ async function bundleIdOf(api, identifier) {
 }
 
 async function allowAssociatedDomains(api, bundle) {
-  const capabilities = (await api(`/v1/bundleIds/${bundle.id}/bundleIdCapabilities?limit=200`))
-    .data;
+  const capabilities = (await api(`/v1/bundleIds/${bundle.id}/bundleIdCapabilities`)).data;
   if (capabilities.some((c) => c.attributes.capabilityType === "ASSOCIATED_DOMAINS")) return;
   await api.send("POST", "/v1/bundleIdCapabilities", {
     data: {
@@ -78,13 +77,13 @@ async function certificateWithSerial(api, serial) {
 }
 
 async function profilesOf(api, bundle) {
-  const profiles = (await api(`/v1/bundleIds/${bundle.id}/profiles?limit=200`)).data;
+  const profiles = (await api(`/v1/bundleIds/${bundle.id}/profiles`)).data;
   return Promise.all(
     profiles.map(async (profile) => ({
       ...profile,
-      certificateIds: (
-        await api(`/v1/profiles/${profile.id}/relationships/certificates?limit=200`)
-      ).data.map((c) => c.id),
+      certificateIds: (await api(`/v1/profiles/${profile.id}/relationships/certificates`)).data.map(
+        (c) => c.id,
+      ),
     })),
   );
 }
