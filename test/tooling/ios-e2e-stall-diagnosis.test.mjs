@@ -5,8 +5,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   diagnose,
+  heldUpSeconds,
   readSample,
   readSnapshots,
+  stallsAgainstHeartbeat,
 } from "../../clients/apple/scripts/stall-diagnosis.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
@@ -132,38 +134,68 @@ describe("端到端里主线程卡住时的现场判断", () => {
   });
 });
 
+describe("卡顿同一时段机器自己有没有被拖住", () => {
+  const stall =
+    "2026-12-15 08:45:21.123 E  Himawari[95367:77943] [win.siyi.himawari.app:main-thread-stall] main thread was busy for 12.6 s; rows=36/134";
+  const beats = (from, to, skip = []) => {
+    const rows = [];
+    for (let second = from; second <= to; second += 1)
+      if (!skip.includes(second)) rows.push(`2026-12-15 08:45:${String(second).padStart(2, "0")}`);
+    return rows.join("\n");
+  };
+
+  it("心跳一秒不落，卡住的那段里机器自己没被拖住：0 秒", () => {
+    const [row] = stallsAgainstHeartbeat(stall, beats(0, 59));
+    expect(row).toMatchObject({ pid: "95367", seconds: 12.6, heldUp: 0 });
+  });
+
+  it("心跳在卡住的这段里隔了 11 秒才有下一次（9 秒之后是 20 秒）：算出机器被拖住 11 秒", () => {
+    const text = beats(0, 59, [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect(
+      heldUpSeconds(text, Date.parse("2026-12-15T08:45:08Z"), Date.parse("2026-12-15T08:45:21Z")),
+    ).toBe(11);
+  });
+
+  it("不到 5 秒的卡顿不列", () => {
+    expect(stallsAgainstHeartbeat(stall.replace("12.6 s", "4.2 s"), beats(0, 59))).toEqual([]);
+  });
+
+  it("收尾把每个 5 秒以上的卡顿和同时段机器被拖住的秒数并排打印，不写阈值", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "stall-heartbeat-"));
+    writeFileSync(path.join(directory, "app.log"), stall);
+    writeFileSync(path.join(directory, "host-heartbeat.log"), beats(0, 59, [12, 13, 14, 15]));
+    expect(diagnose(directory)).toEqual([
+      "IOS_E2E_STALL_HOST_HELD_UP pid=95367 at=2026-12-15 08:45:21.123 stalled_seconds=12.6 host_loop_held_up_seconds=5",
+    ]);
+  });
+});
+
 describe("e2e.sh 接上现场记录", () => {
   const e2e = readFileSync(script("e2e.sh"), "utf8");
 
-  it("计时的用例开跑前先单独跑一遍热身用例，计时那一遍跳过它，热身用例在测试文件里存在", () => {
+  it("不再有热身用例：运行 49482330680 里热身自己在满载的机器上超时，把 27 个全过的运行拖红，卡顿也不是出在第一次启动", () => {
     const swift = readFileSync(
       path.join(repositoryRoot, "clients/apple/App/UITests/EndToEndTests.swift"),
       "utf8",
     );
-    const name = /warm_up_test="(\w+)"/u.exec(e2e)?.[1];
-    expect(name).toBe("testWarmUpTheSimulatorBeforeTheTimedTests");
-    expect(swift).toMatch(new RegExp(`^ {4}func ${name}\\(`, "mu"));
-    const body = swift.slice(swift.indexOf(`func ${name}(`)).split(/\n {4}func /u)[0];
-    expect(body).toContain("focusedComposer()");
-    expect(body).toContain("typeText");
-    expect(e2e.indexOf('-only-testing:"$only/$warm_up_test"')).toBeGreaterThan(0);
-    expect(e2e.indexOf('-only-testing:"$only/$warm_up_test"')).toBeLessThan(
-      e2e.indexOf("tests_started=$SECONDS"),
-    );
-    expect(e2e).toContain('skip_warm_up=(-skip-testing:"$only/$warm_up_test")');
-    expect(e2e).toMatch(/\$\{skip_warm_up\[@\]\+"\$\{skip_warm_up\[@\]\}"\}/u);
-  });
-
-  it("卡顿自检只读热身之后的日志，热身那一段的卡顿照样打印出来，热身没过就失败", () => {
-    expect(e2e).toMatch(
-      /log show --start "\$warmed_at"[^\n]*\n\s+--predicate "\$stall_predicate"[^\n]*\n\s+>"\$work\/app\.log"/u,
-    );
-    expect(e2e).toMatch(/--start "\$paused_at" --end "\$warmed_at"/u);
-    expect(e2e).toContain("IOS_E2E_WARMUP_PHASE");
-    expect(e2e).toContain("IOS_E2E_WARMUP_FAILED");
+    expect(swift).not.toMatch(/func testWarmUp/u);
+    expect(e2e).not.toMatch(/warm/iu);
     expect(readFileSync(script("main-thread-stalls.mjs"), "utf8")).toContain(
       "STALL_LIMIT_SECONDS = 20",
     );
+  });
+
+  it("每秒记一次机器心跳，收尾停掉，卡顿日志从启动模拟器之后一路读到底", () => {
+    expect(e2e).toContain('host-heartbeat.sh" "$work/host-heartbeat.log" "$stop"');
+    expect(e2e).toContain('kill "$heartbeat_pid"');
+    expect(e2e).toMatch(
+      /log show --start "\$paused_at"[^\n]*\n\s+--predicate "\$stall_predicate"[^\n]*\n\s+>"\$work\/app\.log"/u,
+    );
+  });
+
+  it("每次采样各自在后台跑：第一次采样拖了 117 秒，第二次卡顿就没人采了", () => {
+    const watch = e2e.slice(e2e.indexOf("stall_watch_pid") - 1800, e2e.indexOf("stall_watch_pid="));
+    expect(watch).toMatch(/\)\s*&\s*\n\s*done/u);
   });
 
   it("看门狗每次对 App 进程采样，都同时记下采样期间和采样后的机器与进程现场", () => {

@@ -35,12 +35,6 @@ final class EndToEndTests: XCTestCase {
         try? await backend?.goOnline()
     }
 
-    func testWarmUpTheSimulatorBeforeTheTimedTests() {
-        let composer = focusedComposer()
-        composer.typeText("warm")
-        composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
-    }
-
     func testSendingShowsTheAnswerWhileItIsStillArriving() async throws {
         let text = "stream \(UUID().uuidString.prefix(6))"
         send(text)

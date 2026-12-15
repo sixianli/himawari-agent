@@ -135,6 +135,48 @@ export function readSnapshots(text) {
   return snapshots;
 }
 
+const logStamp = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+)?)/u;
+const busyLine =
+  /Himawari\[(\d+):\w+\].*?(?:main thread was busy for|process main thread busy for) (\d+(?:\.\d+)?) ?s/u;
+
+function logTime(text) {
+  const match = logStamp.exec(text);
+  return match ? Date.parse(`${match[1]}T${match[2]}Z`) : null;
+}
+
+export function heldUpSeconds(heartbeatText, startMs, endMs, lateAfterMs = 2000) {
+  const beats = heartbeatText
+    .split("\n")
+    .map(logTime)
+    .filter((time) => time !== null);
+  let held = 0;
+  for (let index = 1; index < beats.length; index += 1) {
+    const from = beats[index - 1];
+    const to = beats[index];
+    if (to - from <= lateAfterMs) continue;
+    const overlap = Math.min(to, endMs) - Math.max(from, startMs);
+    if (overlap > 0) held += overlap;
+  }
+  return held / 1000;
+}
+
+export function stallsAgainstHeartbeat(appLog, heartbeatText, minimumSeconds = 5) {
+  const rows = [];
+  for (const line of appLog.split("\n")) {
+    const busy = busyLine.exec(line);
+    const end = logTime(line);
+    if (!busy || end === null || Number(busy[2]) < minimumSeconds) continue;
+    const seconds = Number(busy[2]);
+    rows.push({
+      pid: busy[1],
+      seconds,
+      at: line.slice(0, 23),
+      heldUp: heldUpSeconds(heartbeatText, end - seconds * 1000, end),
+    });
+  }
+  return rows;
+}
+
 const readings = {
   empty:
     "the sample returned no thread at all: the process could not be sampled while the app said its main thread was stuck; compare app_state, app_cpu_share and the host numbers to tell a process the system held back from a machine that was too busy",
@@ -195,6 +237,16 @@ export function diagnose(directory) {
       });
       for (const row of before.slice(-6)) output.push(`IOS_E2E_LOAD_TIMELINE ${name} ${row}`);
     }
+  }
+  if (names.includes("host-heartbeat.log") && names.includes("app.log")) {
+    const rows = stallsAgainstHeartbeat(
+      readFileSync(path.join(directory, "app.log"), "utf8"),
+      readFileSync(path.join(directory, "host-heartbeat.log"), "utf8"),
+    );
+    for (const row of rows)
+      output.push(
+        `IOS_E2E_STALL_HOST_HELD_UP pid=${row.pid} at=${row.at} stalled_seconds=${row.seconds} host_loop_held_up_seconds=${format(row.heldUp, 1)}`,
+      );
   }
   return output;
 }
