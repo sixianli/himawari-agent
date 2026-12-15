@@ -298,6 +298,7 @@ struct MainChat: View {
     #if os(iOS)
     let dictation: ChatDictation
     #endif
+    @State fileprivate var browserSignIn: PendingApproval?
 
     var body: some View {
         ChatView(store: chat, threadId: threadId, draft: draft, openHerPage: { herOpen = true }, explainSpoken: explainSpoken)
@@ -318,6 +319,7 @@ struct MainChat: View {
             #if os(iOS)
             .environment(\.chatVoice, dictation)
             #endif
+            .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
     }
 
     private var browserHandBack: BrowserHandBack? {
@@ -327,7 +329,9 @@ struct MainChat: View {
 
     private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
         guard let actions else { return nil }
-        return { runId, openList in AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList)) }
+        return { runId, openList in
+            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in browserSignIn = approval })
+        }
     }
 
     private var explainSpoken: (ThreadMessage) -> AnyView {

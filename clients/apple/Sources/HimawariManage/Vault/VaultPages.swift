@@ -42,12 +42,14 @@ enum VaultAssembly {
 
 public struct VaultRootView: View {
     @State private var model: VaultModel
+    @State private var sites: BrowserSitesModel
     @State private var settings: SettingsStore
     @State private var path: [VaultRoute] = []
     private let close: () -> Void
 
     public init(api: DeviceAPI, confirmKey: DeviceKeySigner, close: @escaping () -> Void) {
         _model = State(initialValue: VaultAssembly.model(api: api, confirmKey: confirmKey))
+        _sites = State(initialValue: BrowserSitesModel(api: api))
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
         self.close = close
     }
@@ -58,18 +60,20 @@ public struct VaultRootView: View {
             pop: { if !path.isEmpty { path.removeLast() } },
             backToList: { path = [] })
         NavigationStack(path: $path) {
-            VaultRouteView(route: .list, model: model, settings: settings, nav: nav, close: close)
+            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, nav: nav, close: close)
                 .navigationDestination(for: VaultRoute.self) { route in
-                    VaultRouteView(route: route, model: model, settings: settings, nav: nav, close: nil)
+                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, nav: nav, close: nil)
                 }
         }
         .task { await model.load() }
+        .task { await sites.load() }
     }
 }
 
 struct VaultRouteView: View {
     let route: VaultRoute
     let model: VaultModel
+    let sites: BrowserSitesModel
     let settings: SettingsStore
     let nav: VaultNav
     let close: (() -> Void)?
@@ -77,7 +81,7 @@ struct VaultRouteView: View {
     var body: some View {
         switch route {
         case .list:
-            VaultListPage(model: model, open: { nav.push(.item($0)) }, add: { nav.push(.add) }, security: { nav.push(.security) }, close: close)
+            VaultListPage(model: model, sites: sites, open: { nav.push(.item($0)) }, add: { nav.push(.add) }, security: { nav.push(.security) }, close: close)
         case .add:
             VaultAddPage(manual: { nav.push(.manual) }, back: nav.pop)
         case .manual:
@@ -94,6 +98,7 @@ struct VaultRouteView: View {
 
 struct VaultListPage: View {
     let model: VaultModel
+    let sites: BrowserSitesModel
     let open: (String) -> Void
     let add: () -> Void
     let security: () -> Void
@@ -133,6 +138,7 @@ struct VaultListPage: View {
                     Text(M.vaultIntro).foregroundStyle(Color.hmMuted)
                 }
             }
+            BrowserSitesSection(model: sites)
             if model.phase != .loading && model.phase != .failed {
                 SettingsGroup(label: nil) {
                     Button(action: security) {
@@ -142,7 +148,10 @@ struct VaultListPage: View {
                 }
             }
         }
-        .refreshable { await model.load() }
+        .refreshable {
+            await model.load()
+            await sites.load()
+        }
     }
 
     private func lastUse(_ itemId: String) -> String? {

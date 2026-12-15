@@ -1,0 +1,246 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import path from "node:path";
+import type { RuntimeToolInvocation } from "@himawari-agent/application";
+import { createRunId } from "@himawari-agent/domain";
+import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  BROWSER_CAPABILITY_REF,
+  BrowserToolError,
+  deviceBrowser,
+  ProductionBrowserTools,
+} from "../../apps/agent-service/src/production-browser-tools.js";
+import { ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
+
+const CALL_MS = 90_000;
+const SITE = "https://the-internet.herokuapp.com";
+const HOST = "the-internet.herokuapp.com";
+const THREAD = "thread-browser-app-sign-in";
+const OWNER_ID = "owner-browser-app-sign-in";
+const AGENT_ID = "agent-browser-app-sign-in";
+
+let home = "";
+let computer: ComputerOnThisMachine;
+let tools: ProductionBrowserTools;
+let device: ReturnType<typeof deviceBrowser>;
+let login = { username: "", password: "" };
+let sequence = 0;
+const cards: { browser: string; signIn?: { host: string; fields: readonly string[] } }[] = [];
+
+beforeAll(async () => {
+  home = await mkdtemp(path.join(testTemporaryRoot(), "browser-app-sign-in-home-"));
+  computer = new ComputerOnThisMachine(home, await freePort());
+  tools = new ProductionBrowserTools({
+    ownerId: OWNER_ID,
+    computer,
+    maxOutputBytes: 8 * 1024 * 1024,
+    maxTextChars: 20_000,
+    responseReserveMs: 5_000,
+    stepImageQuality: 50,
+    handOverWaitMs: 60_000,
+    acceptsImages: () => false,
+    now: () => Date.now(),
+  });
+  device = deviceBrowser({
+    ownerId: OWNER_ID,
+    agentId: AGENT_ID,
+    threads: { threadVisible: async ({ threadId }) => threadId === THREAD },
+    tools,
+  });
+}, CALL_MS);
+
+afterAll(async () => {
+  await computer?.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+  if (home) await rm(home, { recursive: true, force: true });
+}, CALL_MS);
+
+function call(args: Record<string, unknown>): RuntimeToolInvocation {
+  return {
+    runId: createRunId("run-browser-app-sign-in"),
+    toolCallId: `call:${++sequence}`,
+    capabilityRef: BROWSER_CAPABILITY_REF,
+    capabilityHandleRef: null,
+    arguments: { browser: "owner", ...args } as RuntimeToolInvocation["arguments"],
+    dataClassification: "private",
+    executionDeadlineAt: new Date(Date.now() + CALL_MS).toISOString(),
+    context: { threadId: THREAD, modelRef: "model-text-only" } as never,
+  };
+}
+
+function hooks(owner: () => Promise<"taken" | "declined">) {
+  return {
+    authorizeSites: async () => undefined,
+    handOver: async (handOver: {
+      browser: string;
+      signIn?: { host: string; fields: readonly string[] };
+    }) => {
+      cards.push({
+        browser: handOver.browser,
+        ...(handOver.signIn ? { signIn: handOver.signIn } : {}),
+      });
+      return owner();
+    },
+    markExternalContent: async () => undefined,
+  };
+}
+
+const noCard = hooks(async () => {
+  throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
+});
+
+async function use(args: Record<string, unknown>, using = noCard) {
+  return (await tools.run(call(args), using)).value as Record<string, unknown> & {
+    page: { url: string; title: string };
+    text: string;
+  };
+}
+
+function textboxRefs(text: string): string[] {
+  return [...text.matchAll(/\[(e\d+) textbox "[^"]*"/gu)].map((match) => match[1] as string);
+}
+
+async function refusal(promise: Promise<unknown>): Promise<string> {
+  const error = await promise.then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(BrowserToolError);
+  return (error as BrowserToolError).code;
+}
+
+describe("the owner types a login on the phone and it goes straight into the cloud browser", () => {
+  it(
+    "fills and submits what the owner typed while the card waits, tells the model which boxes were filled but not what, and lists the site as signed in",
+    async () => {
+      const opened = await use({ action: "open", url: `${SITE}/login` });
+      const published = /Enter (\S+) for the username and (\S+) for the password/u.exec(
+        opened.text,
+      );
+      if (!published)
+        throw new Error(`the demo site no longer publishes its login:\n${opened.text}`);
+      login = { username: published[1] as string, password: published[2] as string };
+      const [username, password] = textboxRefs(opened.text);
+      expect(username && password).toBeTruthy();
+      expect(await device.sites()).toEqual([]);
+      let typed: Awaited<ReturnType<typeof device.signIn>> | null = null;
+      const handed = await use(
+        {
+          action: "hand_over",
+          reason: "保险箱里没有这个网站，请你输入账号密码。",
+          fields: { username, password },
+        },
+        hooks(async () => {
+          typed = await device.signIn({ threadId: THREAD, values: login });
+          return "taken";
+        }),
+      );
+      expect(cards.at(-1)).toEqual({
+        browser: "owner",
+        signIn: { host: HOST, fields: ["username", "password"] },
+      });
+      expect(typed).toMatchObject({
+        kind: "filled",
+        filled: ["username", "password"],
+        page: { url: `${SITE}/secure` },
+      });
+      expect(handed).toMatchObject({
+        outcome: "handed_back",
+        filledFromApp: ["username", "password"],
+        page: { url: `${SITE}/secure` },
+      });
+      expect(JSON.stringify(handed)).not.toContain(login.password);
+      expect(JSON.stringify(typed)).not.toContain(login.password);
+      const sites = await device.sites();
+      expect(sites.map(({ host }) => host)).toEqual([HOST]);
+      expect(Date.parse(sites[0]?.signedInAt ?? "")).toBeGreaterThan(Date.now() - CALL_MS);
+      const secure = await use({ action: "open", url: `${SITE}/secure` });
+      expect(secure.page.url).toBe(`${SITE}/secure`);
+    },
+    CALL_MS * 2,
+  );
+
+  it(
+    "signs the site out when the owner asks, so the next visit lands on the login page and the list is empty",
+    async () => {
+      expect(await device.signOut(HOST)).toEqual([]);
+      const secure = await use({ action: "open", url: `${SITE}/secure` });
+      expect(secure.page.url).toBe(`${SITE}/login`);
+      expect(await device.sites()).toEqual([]);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "takes nothing from the phone when the card was not asking for a login, when the boxes do not match, or once it was used",
+    async () => {
+      expect(await device.signIn({ threadId: THREAD, values: login })).toEqual({
+        kind: "refused",
+        code: "BROWSER_SIGN_IN_NOT_PENDING",
+      });
+      const opened = await use({ action: "open", url: `${SITE}/login` });
+      const [username, password] = textboxRefs(opened.text);
+      const answers: unknown[] = [];
+      const handed = await use(
+        {
+          action: "hand_over",
+          reason: "请你输入账号密码。",
+          fields: { username, password },
+        },
+        hooks(async () => {
+          answers.push(
+            await device.signIn({ threadId: THREAD, values: { username: login.username } }),
+          );
+          answers.push(await device.signIn({ threadId: "thread-someone-else", values: login }));
+          return "declined";
+        }),
+      );
+      expect(answers).toEqual([
+        { kind: "refused", code: "BROWSER_INPUT_INVALID" },
+        { kind: "refused", code: "BROWSER_SIGN_IN_NOT_PENDING" },
+      ]);
+      expect(handed["outcome"]).toBe("declined");
+      expect(await device.signIn({ threadId: THREAD, values: login })).toEqual({
+        kind: "refused",
+        code: "BROWSER_SIGN_IN_NOT_PENDING",
+      });
+      const still = await use({ action: "read" });
+      expect(still.page.url).toBe(`${SITE}/login`);
+      expect(await device.sites()).toEqual([]);
+    },
+    CALL_MS * 2,
+  );
+
+  it(
+    "offers no login form on a card for the public browser or with a code box, and puts no card up for it",
+    async () => {
+      const before = cards.length;
+      expect(
+        await refusal(
+          use({
+            action: "hand_over",
+            reason: "请你输入验证码。",
+            fields: { code: "e1" },
+          }),
+        ),
+      ).toBe("BROWSER_INPUT_INVALID");
+      expect(
+        await refusal(
+          tools.run(
+            {
+              ...call({ action: "hand_over", reason: "请你登录。", fields: { username: "e1" } }),
+              arguments: {
+                action: "hand_over",
+                browser: "public",
+                reason: "请你登录。",
+                fields: { username: "e1" },
+              } as RuntimeToolInvocation["arguments"],
+            },
+            noCard,
+          ),
+        ),
+      ).toBe("BROWSER_INPUT_INVALID");
+      expect(cards.length).toBe(before);
+    },
+    CALL_MS,
+  );
+});

@@ -171,6 +171,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "GET", path: "vault/codes", signed: true },
   { method: "POST", path: "vault/codes/answer", signed: true },
   { method: "POST", path: "vault/codes/decline", signed: true },
+  { method: "GET", path: "browser/sites", signed: true },
+  { method: "POST", path: "browser/sites/sign-out", signed: true },
+  { method: "POST", path: "browser/sign-in", signed: true },
   { method: "POST", path: "speech", signed: true },
   { method: "POST", path: "connections/list", signed: true },
   { method: "POST", path: "connections/authorization", signed: true },
@@ -344,6 +347,33 @@ export type DeviceConnectionOutcome =
   | "exchange_failed"
   | "failed";
 
+export interface DeviceBrowserSite {
+  readonly host: string;
+  readonly signedInAt: string;
+}
+
+export type DeviceBrowserSignIn =
+  | {
+      readonly kind: "filled";
+      readonly page: { readonly url: string; readonly title: string } | null;
+      readonly filled: readonly string[];
+    }
+  | { readonly kind: "refused"; readonly code: string };
+
+export interface DeviceBrowserPort {
+  sites(): Promise<readonly DeviceBrowserSite[]>;
+  signOut(host: string): Promise<readonly DeviceBrowserSite[]>;
+  signIn(input: {
+    readonly threadId: string;
+    readonly values: Readonly<Record<string, string>>;
+  }): Promise<DeviceBrowserSignIn>;
+}
+
+const DEVICE_BROWSER_SIGN_IN_FIELDS = ["username", "password"] as const;
+const DEVICE_BROWSER_VALUE_CHARACTERS = 4096;
+const DEVICE_BROWSER_HOST =
+  /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/u;
+
 export interface DeviceConnectionsPort {
   list(): Promise<readonly DeviceConnection[]>;
   begin(input: {
@@ -410,6 +440,7 @@ export interface DeviceApiRouteOptions {
   readonly authority: DeviceApiAuthority;
   readonly perception?: PerceptionService;
   readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
+  readonly browser?: (scope: PairedDeviceScope) => DeviceBrowserPort | undefined;
   readonly actions?: {
     readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
     readonly hub: DeviceActionHub;
@@ -1588,6 +1619,54 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const authenticated = await authenticate(request);
         vault(authenticated).declineCode(scope(authenticated.authentication), json(request));
         return options.sendJson(reply, 200, { declined: true });
+      });
+
+      const browser = (authenticated: AuthenticatedDeviceRequest): DeviceBrowserPort =>
+        options.browser?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+
+      device.get("/browser/sites", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        if (rawQuery(request) !== "") options.rejectBody(400);
+        return options.sendJson(reply, 200, { sites: await browser(authenticated).sites() });
+      });
+
+      device.post("/browser/sites/sign-out", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["host"]);
+        const host = body["host"];
+        if (typeof host !== "string" || !DEVICE_BROWSER_HOST.test(host)) options.rejectBody(400);
+        return options.sendJson(reply, 200, {
+          sites: await browser(authenticated).signOut(host as string),
+        });
+      });
+
+      device.post("/browser/sign-in", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["threadId", "values"]);
+        const threadId = body["threadId"];
+        const raw = body["values"];
+        if (typeof threadId !== "string" || !MACHINE_STRING.test(threadId)) options.rejectBody(400);
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) options.rejectBody(400);
+        const entries = Object.entries(raw as Record<string, unknown>);
+        if (
+          entries.length === 0 ||
+          entries.some(
+            ([name, value]) =>
+              !(DEVICE_BROWSER_SIGN_IN_FIELDS as readonly string[]).includes(name) ||
+              typeof value !== "string" ||
+              value.length === 0 ||
+              value.length > DEVICE_BROWSER_VALUE_CHARACTERS,
+          )
+        )
+          options.rejectBody(400);
+        const outcome = await browser(authenticated).signIn({
+          threadId: threadId as string,
+          values: Object.fromEntries(entries) as Record<string, string>,
+        });
+        if (outcome.kind === "refused") return options.sendJson(reply, 409, { code: outcome.code });
+        return options.sendJson(reply, 200, { page: outcome.page, filled: outcome.filled });
       });
 
       const connections = (authenticated: AuthenticatedDeviceRequest): DeviceConnectionsPort =>

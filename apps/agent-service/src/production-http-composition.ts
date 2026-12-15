@@ -142,7 +142,11 @@ import {
   PRODUCTION_CAPABILITY_OPERATIONS,
   PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS,
 } from "./production-approval-gateway.js";
-import { deviceBrowserLive } from "./production-browser-tools.js";
+import {
+  deviceBrowser,
+  deviceBrowserLive,
+  type ProductionBrowserTools,
+} from "./production-browser-tools.js";
 import { productionChatFiles } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
@@ -343,6 +347,10 @@ export interface ProductionHttpCompositionOptions {
   readonly actionHolds?: ActionHoldHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
+  readonly browserTools?: Pick<
+    ProductionBrowserTools,
+    "signedInSites" | "signOutSite" | "signInFromApp"
+  >;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -2198,6 +2206,20 @@ export async function createProductionHttpComposition(
             vault: (scope: PairedDeviceScope) =>
               scope.ownerId === ownerId && scope.agentId === agentId ? options.vault : undefined,
           }
+        : {}),
+      ...(options.browserTools
+        ? (() => {
+            const port = deviceBrowser({
+              ownerId,
+              agentId,
+              threads: execution,
+              tools: options.browserTools,
+            });
+            return {
+              browser: (scope: PairedDeviceScope) =>
+                scope.ownerId === ownerId && scope.agentId === agentId ? port : undefined,
+            };
+          })()
         : {}),
       ...(options.proactive || options.appConnections
         ? {

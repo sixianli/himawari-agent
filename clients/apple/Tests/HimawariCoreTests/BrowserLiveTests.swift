@@ -61,5 +61,21 @@ import Testing
         let handOver = #"{"displayTitle":"需要你来一下","bodyPreview":"滑块验证要你本人来","askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null,"handOver":{"browser":"owner"}}"#
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(plain.utf8)).handOver == nil)
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.browser == .owner)
+        #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.signIn == nil)
+    }
+
+    @Test func aHandOverCardThatAsksForALoginNamesTheSiteAndTheBoxes() throws {
+        let asking = #"{"displayTitle":"需要你来一下","bodyPreview":"保险箱里没有哔哩哔哩","askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null,"handOver":{"browser":"owner","signIn":{"host":"passport.bilibili.com","fields":["username","password"]}}}"#
+        let notAsking = #"{"displayTitle":"需要你来一下","bodyPreview":"拖滑块","askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null,"handOver":{"browser":"owner","signIn":null}}"#
+        let signIn = try JSONDecoder().decode(PendingApproval.Display.self, from: Data(asking.utf8)).handOver?.signIn
+        #expect(signIn?.host == "passport.bilibili.com")
+        #expect(signIn?.fields == [.username, .password])
+        #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(notAsking.utf8)).handOver?.signIn == nil)
+    }
+
+    @Test func signedInSitesDecodeFromTheServerList() throws {
+        let body = #"{"sites":[{"host":"www.bilibili.com","signedInAt":"2026-12-13T00:12:00.000Z"}]}"#
+        struct Sites: Decodable { let sites: [BrowserSignedInSite] }
+        #expect(try JSONDecoder().decode(Sites.self, from: Data(body.utf8)).sites == [BrowserSignedInSite(host: "www.bilibili.com", signedInAt: "2026-12-13T00:12:00.000Z")])
     }
 }
