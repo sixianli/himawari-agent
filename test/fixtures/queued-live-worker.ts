@@ -167,7 +167,7 @@ export async function queuedLiveWorker(
         messageId: "queued-live-handshake",
         correlationId: "queued-live-handshake",
         causationId: null,
-        dataClassification: "public",
+        dataClassification: "private",
         risk: "low",
         authorizationRef: null,
         idempotencyKey: "queued-live-handshake",
