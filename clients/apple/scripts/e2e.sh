@@ -61,6 +61,9 @@ fi
 
 cleanup() {
   touch "$stop"
+  if [ -n "${timeline_pid:-}" ]; then
+    kill "$timeline_pid" 2>/dev/null || true
+  fi
   if [ -n "${stall_watch_pid:-}" ]; then
     kill "$stall_watch_pid" 2>/dev/null || true
     pkill -f "log stream .*main thread stuck" 2>/dev/null || true
@@ -93,6 +96,10 @@ xcrun simctl privacy "$udid" grant motion "$bundle"
 echo "IOS_E2E_MOTION_GRANTED $bundle"
 echo "IOS_E2E_BACKEND $control"
 
+"$here/stall-snapshot.sh" "$$" start >"$work/load-start.log" 2>&1 || true
+"$here/stall-timeline.sh" "$work/load-timeline.log" "$stop" &
+timeline_pid=$!
+
 (
   taken=0
   xcrun simctl spawn "$udid" log stream --style compact \
@@ -102,8 +109,17 @@ echo "IOS_E2E_BACKEND $control"
       [ -n "$pid" ] && [ "$taken" -lt 5 ] || continue
       taken=$((taken + 1))
       echo "$line" >>"$work/stall-samples.log"
-      sample "$pid" 5 -mayDie -file "$work/stall-$pid-$taken.log" >/dev/null 2>&1 \
-        || echo "IOS_E2E_STALL_SAMPLE_FAILED pid=$pid" >>"$work/stall-samples.log"
+      load="$work/stall-$pid-$taken-load.log"
+      sample_started="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+      {
+        sample "$pid" 5 -mayDie -file "$work/stall-$pid-$taken.log" >/dev/null 2>&1 \
+          || echo "IOS_E2E_STALL_SAMPLE_FAILED pid=$pid" >>"$work/stall-samples.log"
+      } &
+      sample_job=$!
+      "$here/stall-snapshot.sh" "$pid" during >"$load" 2>&1
+      wait "$sample_job"
+      echo "SAMPLE seconds=5 started=$sample_started ended=$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >>"$load"
+      "$here/stall-snapshot.sh" "$pid" after >>"$load" 2>&1
     done
 ) &
 stall_watch_pid=$!
@@ -162,7 +178,10 @@ echo "IOS_E2E_APP_STALLS"
 grep 'main-thread-stall' "$work/app-own.log" || true
 stalled=0
 node "$here/main-thread-stalls.mjs" "$work/app.log" || stalled=$?
-ls "$work"/stall-*.log 2>/dev/null | sed 's/^/IOS_E2E_STALL_SAMPLE /' || true
+ls "$work"/stall-*[0-9].log 2>/dev/null | sed 's/^/IOS_E2E_STALL_SAMPLE /' || true
+echo "IOS_E2E_LOAD_START"
+cat "$work/load-start.log" || true
+node "$here/stall-diagnosis.mjs" "$work" || true
 echo "IOS_E2E_APP_LOG"
 tail -60 "$work/app-own.log" || true
 echo "IOS_E2E_PHASE_SECONDS tests=$tests_seconds after_tests=$((SECONDS - tests_started - tests_seconds))"
