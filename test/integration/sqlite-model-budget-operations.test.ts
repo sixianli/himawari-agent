@@ -2084,7 +2084,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
-    it("allocates one physical identity per logical slot, replays it for an old sensitive label and after reopen", async () => {
+    it("[ADR 0331] allocates one physical identity per logical slot, replays it for an old sensitive label, reads an old sensitive row as private and after reopen", async () => {
       const fixtureState = await identityFixture();
       try {
         const first = await fixtureState.identity.begin(identityInput(fixtureState.claim));
@@ -2110,6 +2110,17 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             status: "reserved",
           },
           reasonCode: "MODEL_INVOCATION_RECONCILIATION_REQUIRED",
+        });
+        const database = openQualifiedDatabase(fixtureState.resource.databasePath);
+        database
+          .prepare("UPDATE model_invocation_identities SET data_classification = 'sensitive'")
+          .run();
+        database.close();
+        await expect(
+          fixtureState.identity.begin(identityInput(fixtureState.claim)),
+        ).resolves.toMatchObject({
+          disposition: "replay",
+          identity: { invocationId: first.identity.invocationId, dataClassification: "private" },
         });
         const snapshot = await fixtureState.budget.read({
           parent: { kind: "run", runId: RUN_ID },

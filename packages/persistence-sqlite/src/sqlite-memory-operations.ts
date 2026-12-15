@@ -27,7 +27,11 @@ import type {
   OwnerId,
   ThreadId,
 } from "@himawari-agent/domain";
-import { sameClassification } from "@himawari-agent/domain";
+import {
+  type RecordedClassification,
+  sameClassification,
+  storedClassification,
+} from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { isKnownMemorySourceType, PERCEPTION_MEMORY_SOURCE_ID } from "./memory-source-types.ts";
 import { insertLedgerRow, validateLedgerWrite } from "./sqlite-decision-ledger-operations.ts";
@@ -45,7 +49,7 @@ interface MemoryRow {
   readonly revision: number;
   readonly status: ProductMemoryRecord["status"];
   readonly contentRef: string;
-  readonly classification: ProductMemoryRecord["dataClassification"];
+  readonly classification: RecordedClassification;
   readonly sourceThreadId: string | null;
   readonly inference: number;
   readonly confidencePermille: number;
@@ -121,7 +125,7 @@ interface EpisodeRow {
   readonly day: string;
   readonly source: MemoryEpisode["source"];
   readonly contentRef: string;
-  readonly classification: MemoryEpisode["dataClassification"];
+  readonly classification: RecordedClassification;
   readonly firstSequence: number;
   readonly lastSequence: number;
   readonly startedAt: string;
@@ -506,7 +510,7 @@ export class SqliteMemoryOperations {
       revision: row.revision,
       status: row.status,
       contentRef: row.contentRef,
-      dataClassification: row.classification,
+      dataClassification: storedClassification(row.classification),
       sourceThreadId: row.sourceThreadId as ThreadId | null,
       ...this.sources(row.id as MemoryId),
       inference: row.inference === 1,
@@ -1462,7 +1466,7 @@ export class SqliteMemoryOperations {
       day: row.day,
       source: row.source,
       contentRef: row.contentRef,
-      dataClassification: row.classification,
+      dataClassification: storedClassification(row.classification),
       firstSequence: row.firstSequence,
       lastSequence: row.lastSequence,
       startedAt: row.startedAt,

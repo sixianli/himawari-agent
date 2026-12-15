@@ -258,7 +258,7 @@ function editLine(
 }
 
 describe("[P1-6][P5-3] proposals from other agents travel with the data export", () => {
-  it("exports every proposal, imports it into an empty database and keeps rows, texts, keys and unkeyed clients identical", async () => {
+  it("[ADR 0331] exports every proposal, imports it into an empty database and keeps rows, texts, keys and unkeyed clients identical, an old sensitive label read as private", async () => {
     const source = await seeded();
     const { files, manifest } = await exportOf(source);
     expect(manifest.format).toBe("himawari.data-export.v6");
@@ -270,7 +270,13 @@ describe("[P1-6][P5-3] proposals from other agents travel with the data export",
     expect(report.imported.externalProposals).toBe(5);
     expect(report.skipped.externalProposalsWithoutOriginal).toBe(0);
     const before = await proposalRows(source);
-    expect(await proposalRows(target)).toEqual(before);
+    expect(await proposalRows(target)).toEqual({
+      ...before,
+      rows: before.rows.map((row) => ({
+        ...row,
+        classification: row["classification"] === "sensitive" ? "private" : row["classification"],
+      })),
+    });
     expect(before.texts["proposal-secret"]).toBe(SECRET_TEXT);
     const again = await exportOf(target);
     expect(decoder.decode(again.files.get(PROPOSALS_FILE))).toBe(
