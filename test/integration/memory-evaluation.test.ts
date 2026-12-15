@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   DurableMemoryService,
   embeddingQueryText,
+  fixedTimeZone,
   type MemoryCategory,
   type MemoryTimeScope,
   QWEN3_EMBEDDING_8B_PROFILE,
@@ -104,7 +105,10 @@ const MODEL_SCOPES = JSON.parse(
 function modelScope(question: DatasetQuestion): MemoryTimeScope | undefined {
   const asked = MODEL_SCOPES.scopes[question.id];
   return asked
-    ? requestedTimeScope({ ...asked, includeHistory: asked.includeHistory === true }, TIME_ZONE)
+    ? requestedTimeScope(
+        { ...asked, includeHistory: asked.includeHistory === true },
+        fixedTimeZone(TIME_ZONE),
+      )
     : undefined;
 }
 
@@ -331,7 +335,6 @@ describe("memory retrieval evaluation", () => {
       embedder,
       embeddableClassifications: ["public", "private"],
       now: () => dataset.now,
-      timeZone: TIME_ZONE,
     });
     const service = new DurableMemoryService({
       state: repository.productMemoryState(),
@@ -418,7 +421,7 @@ describe("memory retrieval evaluation", () => {
             texts.set(input.ref, input.text);
           },
           embedder,
-          timeZone: TIME_ZONE,
+          timeZone: fixedTimeZone(TIME_ZONE),
           now: () => dataset.now,
         })
       : null;

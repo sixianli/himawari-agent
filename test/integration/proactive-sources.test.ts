@@ -5,6 +5,7 @@ import {
   createProactiveSeal,
   defineProactiveSources,
   type FlatMailReader,
+  fixedTimeZone,
   GMAIL_SOURCE,
   limitedSourceReader,
   type MailInboxPort,
@@ -209,7 +210,7 @@ describe("[iOS-7] proactive source registry", () => {
           scope,
           store,
           clock,
-          timeZone: TIME_ZONE,
+          timeZone: fixedTimeZone(TIME_ZONE),
           ...(limits ? { onLimit: (hit: ProactiveSourceLimitHit) => limits.push(hit) } : {}),
         }),
         ...(extra.sender ? { sender: extra.sender } : {}),
@@ -221,7 +222,7 @@ describe("[iOS-7] proactive source registry", () => {
           },
         },
         perCheckMs: extra.perCheckMs ?? 180_000,
-        timeZone: TIME_ZONE,
+        timeZone: fixedTimeZone(TIME_ZONE),
         clock,
         ids,
         ...(extra.onReadFailed ? { onReadFailed: extra.onReadFailed } : {}),
@@ -234,7 +235,7 @@ describe("[iOS-7] proactive source registry", () => {
         source,
         store,
         seal,
-        timeZone: TIME_ZONE,
+        timeZone: fixedTimeZone(TIME_ZONE),
         dailyCostMicros: 1_000_000,
         now: clock.now(),
         feedback: async () => [],
@@ -260,7 +261,7 @@ describe("[iOS-7] proactive source registry", () => {
       through: typeof store = store,
     ) =>
       recordProactiveProgramEntry(
-        { scope, store: through, seal, clock, ids, timeZone: TIME_ZONE, registry },
+        { scope, store: through, seal, clock, ids, timeZone: fixedTimeZone(TIME_ZONE), registry },
         input,
       );
     const exported = async () => {

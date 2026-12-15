@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  fixedTimeZone,
   type PayloadProtectorPort,
   PORT_ERROR_CODES,
   ProductThreadGatewayAdapter,
@@ -117,7 +118,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
   const registry = productionToolActionRegistry(extraRows);
   let mainId: string | undefined;
   const options = new ProductionMessageOptions({
-    timeZone,
+    timeZone: fixedTimeZone(timeZone),
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     state: repository,

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ClockPort,
   type ContextConversationRecallPort,
@@ -34,8 +35,8 @@ import {
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
-import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 import {
   historyKeptSince,
   PiAgentRuntimeAdapter,
@@ -54,6 +55,20 @@ import type { ProductionBackgroundCommands } from "./production-background-comma
 import { ProductionBackgroundRuns } from "./production-background-runs.js";
 import type { FailureSource } from "./production-failure-isolation.js";
 import {
+  DEFAULT_MEMORY_BACKGROUND_SETTINGS,
+  type MemoryBackgroundSettings,
+  type MemoryBackgroundWork,
+  type MemoryWorkRequest,
+  type MemoryWorkScope,
+  ProductionMemoryBackground,
+} from "./production-memory-background.js";
+import {
+  type MemoryBackgroundAnnouncement,
+  type MemoryBackgroundHealth,
+  MemoryBackgroundMonitor,
+} from "./production-memory-background-status.js";
+import { memoryBatchAdmission } from "./production-memory-batch-admission.js";
+import {
   captureErrorCode,
   type MemoryCaptureCall,
   MemoryModelNotChargedError,
@@ -70,20 +85,6 @@ import {
   ProductionMemoryEpisodes,
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
-import {
-  DEFAULT_MEMORY_BACKGROUND_SETTINGS,
-  type MemoryBackgroundSettings,
-  type MemoryBackgroundWork,
-  type MemoryWorkRequest,
-  type MemoryWorkScope,
-  ProductionMemoryBackground,
-} from "./production-memory-background.js";
-import {
-  type MemoryBackgroundAnnouncement,
-  type MemoryBackgroundHealth,
-  MemoryBackgroundMonitor,
-} from "./production-memory-background-status.js";
-import { memoryBatchAdmission } from "./production-memory-batch-admission.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import { ProductionRecallCitations } from "./production-recall-citations.js";
 import {
@@ -117,7 +118,7 @@ export interface ProductionRunCompositionOptions {
   readonly onTitleFailure?: (error: unknown) => void;
   readonly memoryCapture?: {
     readonly product: IncrementalMemoryProductPort;
-    readonly timeZone?: string;
+    readonly timeZone: OwnerTimeZoneReader;
     readonly generate: (
       request: MemoryWorkRequest,
       prompt: string,
@@ -215,7 +216,7 @@ export interface ProductionRunCompositionOptions {
   readonly instanceId: string;
   readonly cwd: string;
   readonly agentDir: string;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly memorySnapshotCharacters?: number;
   readonly onFailure: (failure: ProductionRunDispatchLoopFailure) => void;
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
@@ -349,7 +350,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.memorySnapshotCharacters
       ? { snapshotCharacterBudget: options.memorySnapshotCharacters }
       : {}),
-    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
+    timeZone: options.timeZone,
   });
   const context = timings.methods(
     new ContextFormationService({
@@ -538,7 +539,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     cwd: options.cwd,
     ...(configuration.runPolicy?.userComputers ? { toolsRunInComputer: true } : {}),
     agentDir: options.agentDir,
-    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
+    timeZone: options.timeZone,
     admission,
     measure: (runId, name, work) => timings.measure(runId, name, work),
     now: () => clock.now(),
@@ -651,7 +652,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           store: memoryBatchStore,
           state: repository.productMemoryState(),
           book: repository.memoryBook(),
-          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
+          timeZone: memoryCaptureOptions.timeZone,
           payloads,
           protector,
           clock,
@@ -671,7 +672,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           state: repository.productMemoryState(),
           rules: repository.ownerRules(),
           book: repository.memoryBook(),
-          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
+          timeZone: memoryCaptureOptions.timeZone,
           payloads,
           protector,
           clock,

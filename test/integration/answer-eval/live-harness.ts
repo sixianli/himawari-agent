@@ -13,7 +13,11 @@ import type {
   RuntimeToolInvocation,
   RuntimeToolPort,
 } from "@himawari-agent/application";
-import { ContextProjectionService, type RunExecutionSource } from "@himawari-agent/application";
+import {
+  ContextProjectionService,
+  fixedTimeZone,
+  type RunExecutionSource,
+} from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { executeSandboxedPiCodingTool, PiAgentRuntimeAdapter } from "@himawari-agent/runtime-pi";
 import { testModelEgress } from "@himawari-agent/testing";
@@ -26,11 +30,11 @@ import {
   createAiGatewayLiveConfiguration,
 } from "../fixtures/openrouter-live-configuration.ts";
 import type {
+  AnswerCase,
+  AnswerDataset,
   CaseFailure,
   CasePermissions,
   CaseToolResult,
-  AnswerCase,
-  AnswerDataset,
 } from "./cases.ts";
 import { AGENT_ID, assembleContext, MEMORY_LIMIT, OWNER_ID } from "./context.ts";
 import type { TrialContext } from "./grade.ts";
@@ -509,7 +513,7 @@ function productionToolDescriptors(
   const policy = configuration.runPolicy;
   const unused = {} as never;
   return new ProductionRuntimeTools({
-    timeZone: "UTC",
+    timeZone: fixedTimeZone("UTC"),
     ...(policy.coding ? { coding: policy.coding } : {}),
     ...(policy.publicSearch ? { publicSearch: policy.publicSearch } : {}),
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
@@ -666,7 +670,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
     tools,
     models: models.composition.piModels,
     cwd: workspaceRoot,
-    timeZone: dataset.timeZone,
+    timeZone: fixedTimeZone(dataset.timeZone),
     agentDir: path.join(trialRoot, "pi-agent"),
     admission: countingAdmission(options.usage, options.overLimit),
     now: () => clock.now(),

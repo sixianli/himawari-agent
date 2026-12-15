@@ -9,6 +9,7 @@ import path from "node:path";
 import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect } from "node:tls";
 import {
   ExecutionLiveFeed,
+  fixedTimeZone,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
 } from "@himawari-agent/application";
@@ -823,6 +824,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   await mkdir(workspace, { recursive: true });
   const tools = e2eTools({ h, clock, workspace, ids, browser });
   const runs = createProductionRunComposition({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
       ownerId,

@@ -19,6 +19,7 @@ import { maskSensitiveText } from "@himawari-agent/sensitive-capture";
 import type { DataClassification } from "../ports/common.js";
 import type { ReviewPrereviewConfiguration } from "../ports/configuration.js";
 import type { ModelInvocationRequest } from "../ports/intelligence.js";
+import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import type { ProactiveScope } from "../ports/proactive-checks.js";
 import type {
   PrereviewDone,
@@ -34,8 +35,8 @@ import {
   reviewHash,
   reviewKey,
 } from "./daily-review.js";
-import type { ProactiveModelInvoker } from "./proactive-mail-check-service.js";
 import { isModelVisible } from "./model-visibility.js";
+import type { ProactiveModelInvoker } from "./proactive-mail-check-service.js";
 import { startOfZonedDay } from "./proactive-rules.js";
 
 const MAX_OUTPUT_BYTES = 4_096;
@@ -135,7 +136,7 @@ export interface ReviewPrereviewOptions {
   readonly store: ReviewPrereviewStorePort;
   readonly model: ProactiveModelInvoker;
   readonly settings: ReviewPrereviewSettings;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly clock: ClockPort;
   readonly digest: (text: string) => string;
   readonly estimateCostMicros: (prompt: string) => number;
@@ -180,7 +181,7 @@ export class ReviewPrereviewService {
       };
     const now = clock.now();
     const nowMs = Date.parse(now);
-    const dayStart = startOfZonedDay(now, this.#options.timeZone);
+    const dayStart = startOfZonedDay(now, this.#options.timeZone.current());
     const version = { modelRef: this.#options.model.modelRef, promptId: this.promptId };
     const spent = await store.countSince({ ...scope, since: dayStart });
     if (spent.attempts >= settings.dailyLimit)

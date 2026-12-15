@@ -506,7 +506,7 @@ export async function harness(
     store: repository.perception(),
     deviceConfiguration: () => configuration.current,
     configuration: () => perceptionConfiguration.current,
-    timeZone: () => timeZone.current(),
+    timeZone,
     protectText: async (input) =>
       (await payloadAdmission.protect({ ...input, contentType: "text/plain" })).payloadRef,
     uploadDirectory: path.join(stateRoot, "device-uploads"),
@@ -569,7 +569,7 @@ export async function harness(
     protector,
     delivery: hub,
     configuration: () => perceptionConfiguration.current,
-    timeZone: timeZone.current(),
+    timeZone,
     now: () => clock.now(),
     openRequests: requestOpen,
     authorization: {

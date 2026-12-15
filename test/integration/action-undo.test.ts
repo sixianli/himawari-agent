@@ -1,6 +1,10 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import { DurableMemoryService, type RuntimeToolInvocation } from "@himawari-agent/application";
+import {
+  DurableMemoryService,
+  fixedTimeZone,
+  type RuntimeToolInvocation,
+} from "@himawari-agent/application";
 import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
@@ -142,7 +146,7 @@ async function setup() {
     payloads,
     protector,
     clock,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
   });
   const ruleWriter = new ProductionOwnerRuleWriter({
     configuration: scope,
@@ -187,7 +191,10 @@ async function setup() {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     assertRunActive: async () => undefined,
-    reminders: new ProductionReminderTools({ writer: reminderWriter, timeZone: "Asia/Tokyo" }),
+    reminders: new ProductionReminderTools({
+      writer: reminderWriter,
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+    }),
     memoryWrite: { tools: new ProductionMemoryWriteTools({ writer: memoryWriter }), limits },
     ownerRules: new ProductionOwnerRuleTools(ruleWriter),
     ownerScope,

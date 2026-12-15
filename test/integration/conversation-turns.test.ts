@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   citedRecalledTurns,
+  fixedTimeZone,
   RECALL_CITATION_CLOSE,
   RECALL_CITATION_OPEN,
   RECALL_CITATION_SEPARATOR,
@@ -189,7 +190,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       onIndexFailure: (error) => failures.push(error),
       embeddableClassifications: ["public", "private", "sensitive"],
       minimumSimilarity: 0.5,
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => "2026-11-24T00:00:00.000Z",
     });
     const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
@@ -459,7 +460,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         },
         embedder: null,
         now: () => "2026-11-24T00:00:00.000Z",
-        timeZone: "Asia/Tokyo",
+        timeZone: fixedTimeZone("Asia/Tokyo"),
       });
       const admitted: { slot: string; dataClassification: string }[] = [];
       const failures: unknown[] = [];
@@ -520,7 +521,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         embedder: resource.embedder,
         embeddableClassifications: ["public"],
         minimumSimilarity: 0.5,
-        timeZone: "Asia/Tokyo",
+        timeZone: fixedTimeZone("Asia/Tokyo"),
         now: () => "2026-11-24T00:00:00.000Z",
       });
       const sent: string[] = [];
@@ -790,7 +791,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         slots.push(slot);
         return operation();
       },
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
     });
     const call = (
       capabilityRef: "conversation.search" | "conversation.open",
@@ -1006,7 +1007,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       },
       maximumCharacters,
       providerRequestMs: 30_000,
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => "2026-11-24T00:00:00.000Z",
       onFailure: (error) => failures.push(error),
     });

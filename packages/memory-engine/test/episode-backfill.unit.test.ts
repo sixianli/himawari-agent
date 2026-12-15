@@ -1,5 +1,6 @@
 import {
   ApplicationPortError,
+  fixedTimeZone,
   type MemoryEpisode,
   type MemoryEpisodeStorePort,
   PORT_ERROR_CODES,
@@ -44,6 +45,7 @@ describe("[RULE-memory-visible] episode embedding backfill", () => {
       },
     } as unknown as MemoryEpisodeStorePort;
     const service = new MemoryEpisodeService({
+      timeZone: fixedTimeZone("UTC"),
       store,
       threads: { listMessages: async () => [] } as never,
       readText: async ({ ref }) => `text of ${ref}`,
@@ -102,6 +104,7 @@ describe("[RULE-memory-visible] episode embedding backfill", () => {
       },
     } as unknown as MemoryEpisodeStorePort;
     const service = new MemoryEpisodeService({
+      timeZone: fixedTimeZone("UTC"),
       store,
       threads: { listMessages: async () => [] } as never,
       readText: async ({ ref }) => `text of ${ref}`,
