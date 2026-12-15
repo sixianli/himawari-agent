@@ -270,7 +270,7 @@ describe("mail_read reads one whole mail thread for her", () => {
   });
 
   it("[I-261215-gshp] the tool description explains every argument it takes and every field a search result carries", async () => {
-    const descriptor = mailReadDescriptor();
+    const descriptor = mailReadDescriptor() as { description: string; parameters: object };
     const result = await reading(
       NO_THREAD,
       found([mail("m-1", "2026-12-14T19:05:04.000Z")], {
