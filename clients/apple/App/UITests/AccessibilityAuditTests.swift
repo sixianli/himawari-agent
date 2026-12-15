@@ -89,6 +89,7 @@ final class AccessibilityAuditTests: XCTestCase {
     private static let chatSettleTimeout: TimeInterval = 40
     private static let chatSettleGap: TimeInterval = 0.5
     private static let chatAlignMargin: CGFloat = 4
+    private static let chatAlignAttempts = 3
 
     static func settleTheChat(_ app: XCUIApplication, scene: String) {
         let transcript = app.collectionViews["chat.transcript"]
@@ -102,14 +103,21 @@ final class AccessibilityAuditTests: XCTestCase {
             .filter({ $0.minY < headerBottom })
             .min(by: { $0.minY < $1.minY })
         else { return }
-        let shift = headerBottom - cut.minY + chatAlignMargin
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: shift)), withVelocity: .slow, thenHoldForDuration: 0.6)
-        XCTAssertTrue(waitUntilStill(app), "I-121 \(scene): the chat did not come to rest after its top line was moved below the header")
-        let moved = textFrames(in: transcript, window: app.windows.firstMatch.frame).contains {
-            abs($0.minX - cut.minX) <= 1 && abs($0.width - cut.width) <= 1 && abs($0.height - cut.height) <= 1 && $0.minY >= headerBottom && $0.minY <= headerBottom + chatAlignMargin * 6
+        var line = cut
+        for _ in 0..<chatAlignAttempts {
+            if line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6 { return }
+            let shift = headerBottom + chatAlignMargin - line.minY
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: shift)), withVelocity: .slow, thenHoldForDuration: 0.6)
+            XCTAssertTrue(waitUntilStill(app), "I-121 \(scene): the chat did not come to rest after its top line was moved toward the header")
+            let expected = line.minY + shift
+            guard let found = textFrames(in: transcript, window: app.windows.firstMatch.frame)
+                .filter({ abs($0.minX - cut.minX) <= 1 && abs($0.width - cut.width) <= 1 && abs($0.height - cut.height) <= 1 })
+                .min(by: { abs($0.minY - expected) < abs($1.minY - expected) })
+            else { break }
+            line = found
         }
-        XCTAssertTrue(moved, "I-121 \(scene): the line the header cut (\(cut)) did not end up just below the header at \(headerBottom), so the audit would read the chat at a position that depends on launch timing")
+        XCTAssertTrue(line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6, "I-121 \(scene): the line the header cut (\(cut)) ended at \(line), not just below the header at \(headerBottom), so the audit would read the chat at a position that depends on launch timing")
     }
 
     private static func textFrames(in transcript: XCUIElement, window: CGRect) -> [CGRect] {
