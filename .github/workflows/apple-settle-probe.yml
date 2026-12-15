@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [idle, build]
+        mode: [idle, idle-nospot, build-nospot]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -34,11 +34,12 @@ jobs:
           ')"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
           clients/apple/scripts/block-trust-store-updates.sh
+          case "${{ matrix.mode }}" in *nospot) sudo mdutil -a -i off; echo "spotlight off";; esac
           date +%s > /tmp/boot-at
           echo boot > /tmp/probe-phase
           xcrun simctl boot "$udid"
       - name: build
-        if: ${{ matrix.mode == 'build' }}
+        if: ${{ matrix.mode == 'build-nospot' }}
         run: |
           echo build > /tmp/probe-phase
           xcodebuild build-for-testing -project clients/apple/App/Himawari.xcodeproj -scheme Himawari -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= HIMAWARI_APP_GROUP= HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only -quiet
@@ -49,7 +50,7 @@ jobs:
           clients/apple/scripts/pause-simulator-push-daemon.sh "${{ steps.simulator.outputs.udid }}"
           echo observe > /tmp/probe-phase
           boot=$(cat /tmp/boot-at)
-          while [ $(( $(date +%s) - boot )) -lt 2700 ]; do sleep 20; done
+          while [ $(( $(date +%s) - boot )) -lt 1800 ]; do sleep 20; done
       - name: print samples
         if: always()
         run: |
