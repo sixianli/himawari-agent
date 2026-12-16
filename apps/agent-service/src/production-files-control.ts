@@ -1,6 +1,7 @@
 import {
   ApplicationPortError,
   type ClockPort,
+  FILE_DIFF_CONFIGURATION_DEFAULTS,
   type GatewayV2QueryContext,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -17,10 +18,12 @@ import {
   type GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
 import { LEGACY_PLACE_MAXIMUM_BYTES, legacySharedPlace } from "@himawari-agent/platform-node";
+import { type FileLineDiff, lineDiff } from "./file-diff.js";
 
 export const PRODUCTION_FILES_OPERATIONS = Object.freeze([
   "files.list.read",
   "files.versions.read",
+  "files.diff.read",
 ] as const);
 
 export const FILE_CONTENT_PATH_PREFIX = "/api/device/v1/files/content/";
@@ -49,7 +52,7 @@ export interface ProductionFilesControlOptions {
     readonly payloads: () => Pick<PayloadStorePort, "get">;
     readonly protector: PayloadProtectorPort;
   };
-  readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
+  readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId" | "runPolicy">;
   readonly store: ThreadArtifactStorePort;
   readonly threadTitle: (threadId: string) => Promise<string | null>;
   readonly clock: ClockPort;
@@ -164,8 +167,84 @@ export class ProductionFilesControl {
     }
   }
 
+  async #content(artifact: ThreadArtifact): Promise<Uint8Array | null> {
+    const contentSearch = this.#options.contentSearch;
+    if (!contentSearch || artifact.copyRef === null) return null;
+    const { ownerId, agentId } = this.#options.configuration;
+    const payload = await contentSearch.payloads().get(artifact.copyRef);
+    if (!payload) return null;
+    return contentSearch.protector.unprotect({ ownerId, agentId, payload });
+  }
+
+  async #diff(fileId: string, baseFileId: string | null) {
+    const { ownerId, agentId } = this.#options.configuration;
+    const after = await this.#options.store.get({ ownerId, agentId, id: fileId });
+    if (!after) throw new ContractValidationError("payload.fileId", "file is not known");
+    const lineage = await this.#options.store.versions({
+      ownerId,
+      agentId,
+      threadId: after.threadId,
+      path: after.path,
+    });
+    const before =
+      baseFileId === null
+        ? ([...lineage]
+            .filter(
+              (artifact) => artifact.version < after.version && artifact.runId !== after.runId,
+            )
+            .sort((left, right) => right.version - left.version)[0] ?? null)
+        : (lineage.find((artifact) => artifact.id === baseFileId) ?? null);
+    if (baseFileId !== null && (before === null || before.id === after.id))
+      throw new ContractValidationError(
+        "payload.baseFileId",
+        "is not another version of this file",
+      );
+    const threadTitle = await this.#options
+      .threadTitle(after.threadId)
+      .then((title) => (title === null ? null : displayText(title)))
+      .catch(() => null);
+    const limits =
+      this.#options.configuration.runPolicy?.fileDiff ?? FILE_DIFF_CONFIGURATION_DEFAULTS;
+    const empty = { added: 0, removed: 0, beforeLineCount: 0, afterLineCount: 0, hunks: [] };
+    const result = (
+      kind: "lines" | "side_by_side" | "too_large" | "unavailable",
+      lines: FileLineDiff = empty,
+    ) => ({
+      fileId,
+      after: entry(after, threadTitle),
+      before: before === null ? null : entry(before, threadTitle),
+      kind,
+      ...lines,
+    });
+    if ([after, before].some((side) => side !== null && side.sizeBytes > limits.maximumBytes))
+      return result("too_large");
+    const [afterBytes, beforeBytes] = await Promise.all([
+      this.#content(after),
+      before === null ? Promise.resolve(new Uint8Array()) : this.#content(before),
+    ]).catch(() => [null, null] as const);
+    if (afterBytes === null || beforeBytes === null) return result("unavailable");
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let afterText: string;
+    let beforeText: string;
+    try {
+      afterText = decoder.decode(afterBytes);
+      beforeText = decoder.decode(beforeBytes);
+    } catch {
+      return result("side_by_side");
+    }
+    if (afterText.includes("\0") || beforeText.includes("\0")) return result("side_by_side");
+    const lines = lineDiff(beforeText, afterText, {
+      timeoutMilliseconds: limits.timeoutMilliseconds,
+    });
+    return lines === null ? result("too_large") : result("lines", lines);
+  }
+
   async query(query: GatewayV2Query, context?: GatewayV2QueryContext): Promise<GatewayV2Snapshot> {
-    if (query.type !== "files.list.read" && query.type !== "files.versions.read")
+    if (
+      query.type !== "files.list.read" &&
+      query.type !== "files.versions.read" &&
+      query.type !== "files.diff.read"
+    )
       throw new Error("FILES_OPERATION_NOT_INSTALLED");
     const { ownerId, agentId } = this.#options.configuration;
     if (
@@ -174,6 +253,17 @@ export class ProductionFilesControl {
       query.scope.agentId !== agentId
     )
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "FILES_SCOPE_MISMATCH");
+    if (query.type === "files.diff.read")
+      return {
+        ...query,
+        kind: "snapshot",
+        type: "files.diff.snapshot",
+        actor: { actorType: "system", actorId: "agent-service" },
+        payload: {
+          ...(await this.#diff(query.payload.fileId, query.payload.baseFileId)),
+          generatedAt: this.#options.clock.now(),
+        },
+      };
     if (query.type === "files.versions.read") {
       const { fileId } = query.payload;
       const found = await this.#options.store.get({ ownerId, agentId, id: fileId });

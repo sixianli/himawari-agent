@@ -301,7 +301,7 @@ export class SqliteMcpOAuthOperations {
           `INSERT INTO mcp_connections (
             id, owner_id, agent_id, name, secret_sha256, capabilities, read_ceiling, push_policy,
             status, reported_client, created_at, updated_at, secret_rotated_at, last_seen_at
-          ) VALUES (?, ?, ?, ?, ?, ?, 'sensitive', ?, 'active', NULL, ?, ?, NULL, NULL)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, 'private', ?, 'active', NULL, ?, ?, NULL, NULL)`,
         )
         .run(
           connection.id,

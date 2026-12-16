@@ -413,7 +413,7 @@ export function payloadStorePortConformance(
         const ciphertext = new Uint8Array([1, 2, 3]);
         await port.put({
           ref: "payload-01",
-          dataClassification: "sensitive",
+          dataClassification: "private",
           contentType: "application/octet-stream",
           ciphertext,
           encryption: { algorithm: "test", keyRef: "key-01" },

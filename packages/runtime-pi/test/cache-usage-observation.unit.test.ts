@@ -69,6 +69,40 @@ describe("cache field observation", () => {
     await expect(observation.reported()).resolves.toBe(false);
   });
 
+  it("reads Anthropic's usage nested in message_start and the one-hour and five-minute writes it tells", async () => {
+    const observation = observeCacheFields(async () =>
+      sse([
+        {
+          type: "message_start",
+          message: {
+            usage: {
+              input_tokens: 9,
+              cache_read_input_tokens: 41250,
+              cache_creation_input_tokens: 5300,
+              cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 5300 },
+            },
+          },
+        },
+        { type: "message_delta", usage: { output_tokens: 1 } },
+      ]),
+    );
+    await (await observation.fetch("http://127.0.0.1:1/v1/messages")).text();
+    await expect(observation.reported()).resolves.toBe(true);
+    await expect(observation.writeTiers()).resolves.toEqual({
+      fiveMinuteTokens: 0,
+      oneHourTokens: 5300,
+    });
+  });
+
+  it("tells no write tiers when the provider gives no cache_creation split", async () => {
+    const observation = observeCacheFields(async () =>
+      sse([{ usage: { prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 50 } } }]),
+    );
+    await (await observation.fetch("http://127.0.0.1:1/v1/chat/completions")).text();
+    await expect(observation.reported()).resolves.toBe(true);
+    await expect(observation.writeTiers()).resolves.toBeUndefined();
+  });
+
   it("reports false before any request has been made", async () => {
     await expect(observeCacheFields(async () => sse([])).reported()).resolves.toBe(false);
   });

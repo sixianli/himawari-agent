@@ -5,7 +5,7 @@ execution_risk: critical
 supersedes: ""
 superseded_by: ""
 covers: "scripts/operations/backup/**, scripts/delivery-mode/ci-deploy.sh, apps/admin-cli/src/index.ts, packages/persistence-sqlite/src/sqlite-recovery-point.ts"
-verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
+verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 date: "2026-12-13"
 ---
 
