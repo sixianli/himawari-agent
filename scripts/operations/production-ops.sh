@@ -1501,6 +1501,17 @@ const rows = all(`SELECT r.id, substr(r.thread_id, -6) AS thread, r.status, r.cr
   FROM runs r WHERE r.created_at > ? ORDER BY r.created_at`, since);
 if (!Array.isArray(rows)) console.log(`OPS_RUNSTEPS ${JSON.stringify(rows)}`);
 else for (let index = 0; index < rows.length; index += 20) console.log(`OPS_RUNSTEPS ${JSON.stringify(rows.slice(index, index + 20))}`);
+const { createHash } = require("node:crypto");
+const hashed = (value) => createHash("sha256").update(String(value)).digest("hex").slice(0, 12);
+const files = all(`SELECT a.run_id, substr(a.thread_id, -6) AS thread, a.tool_call_id, a.source, a.path, a.size_bytes, a.version, a.sha256, a.copy_ref IS NOT NULL AS copied, a.deleted_at, a.created_at
+  FROM thread_artifacts a WHERE a.created_at > ? ORDER BY a.created_at`, since);
+if (!Array.isArray(files)) console.log(`OPS_RUNSTEPS_FILES ${JSON.stringify(files)}`);
+else for (const file of files)
+  console.log(`OPS_RUNSTEPS_FILES ${JSON.stringify({ run: file.run_id, thread: file.thread, call: hashed(file.tool_call_id), source: file.source, path: hashed(file.path), name: hashed(file.path.split("/").at(-1)), bytes: file.size_bytes, version: file.version, content: file.sha256 ? file.sha256.slice(0, 12) : null, copied: file.copied, deletedAt: file.deleted_at, createdAt: file.created_at })}`);
+const said = all(`SELECT m.run_id, substr(m.thread_id, -6) AS thread, m.sequence, m.role, m.internal, m.message_status AS status, m.committed_at
+  FROM thread_messages m WHERE m.committed_at > ? AND m.role = 'agent' AND m.run_id IN (SELECT run_id FROM thread_artifacts WHERE created_at > ?) ORDER BY m.thread_id, m.sequence`, since, since);
+if (!Array.isArray(said)) console.log(`OPS_RUNSTEPS_SAID ${JSON.stringify(said)}`);
+else for (let index = 0; index < said.length; index += 40) console.log(`OPS_RUNSTEPS_SAID ${JSON.stringify(said.slice(index, index + 40))}`);
 JS
   ) 2>&1 | cut -c1-12000
 }
