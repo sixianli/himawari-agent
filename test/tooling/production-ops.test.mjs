@@ -1495,7 +1495,7 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(existsSync(history)).toBe(false);
   });
 
-  it("counts day summaries, how far each thread is behind and summary failures by day and code, without message text", () => {
+  it("counts day summaries, how far each thread is behind, summary failures by day and code and background memory failures by day, work and code, without message text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const seeded = spawnSync(
@@ -1524,7 +1524,7 @@ db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'da
     const journal = path.join(directory, "journal");
     writeFileSync(
       journal,
-      `#!/bin/bash\necho '{"timestamp":"2026-12-12T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:50:00.000Z","component":"agent-service","event":"memory-episode.failed","code":"MEMORY_EPISODE_SUMMARY_EMPTY"}'\n`,
+      `#!/bin/bash\necho '{"timestamp":"2026-12-12T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:50:00.000Z","component":"agent-service","event":"memory-episode.failed","code":"MEMORY_EPISODE_SUMMARY_EMPTY"}'\necho '{"timestamp":"2026-12-14T21:58:56.347Z","component":"agent-service","event":"memory-background.failed","work":"memory-episode","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-14T21:58:57.895Z","component":"agent-service","event":"memory-background.failed","work":"memory-dream","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-14T22:58:56.347Z","component":"agent-service","event":"memory-background.failed","work":"memory-episode","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\n`,
     );
     chmodSync(journal, 0o755);
     const { child } = run("diagnose", directory, {
@@ -1555,6 +1555,9 @@ db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'da
     ]);
     expect(child.stdout).toContain(
       'OPS_MEMORY_EPISODE_FAILURES since="30 days ago" 2026-12-12/AI_GATEWAY_OUTPUT_TRUNCATED=1 2026-12-13/AI_GATEWAY_OUTPUT_TRUNCATED=2 2026-12-13/MEMORY_EPISODE_SUMMARY_EMPTY=1',
+    );
+    expect(child.stdout).toContain(
+      'OPS_MEMORY_BACKGROUND_FAILURES since="30 days ago" 2026-12-14/memory-dream/PORT_NOT_AUTHORITATIVE=1 2026-12-14/memory-episode/PORT_NOT_AUTHORITATIVE=2',
     );
     expect(child.stdout).not.toContain("should-not-print");
   });
