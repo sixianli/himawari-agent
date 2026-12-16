@@ -1279,7 +1279,6 @@ export const governanceMessages = [
         from: "MEMORY.md · User Profile",
         category: "preference",
         subCategory: null,
-        topic: null,
         flag: null,
         selectable: true,
         checked: true,
@@ -1290,7 +1289,6 @@ export const governanceMessages = [
         from: "MEMORY.md · User Profile",
         category: "identity",
         subCategory: null,
-        topic: null,
         flag: "duplicate",
         selectable: false,
         checked: false,
@@ -1331,7 +1329,6 @@ export const governanceMessages = [
         revision: 1,
         text: "主人最喜欢的颜色是蓝色",
         dataClassification: "private",
-        topic: null,
         inference: false,
         sourceThreadId: "thread-01",
         sourceMessageId: "message-01",
@@ -1664,7 +1661,6 @@ export const governanceMessages = [
     contentRef: "payload-03",
     category: "preference",
     subCategory: "饮食",
-    topic: null,
     pinned: false,
   }),
   fixture("command", "memory.category.set", {
@@ -1739,7 +1735,7 @@ export const governanceMessages = [
   fixture("command", "memory.import.commit", {
     batchId: "memory-import-01",
     source: "codex",
-    items: [{ contentRef: "payload-04", category: "rule", subCategory: null, topic: null }],
+    items: [{ contentRef: "payload-04", category: "rule", subCategory: null }],
   }),
   fixture("command", "memory.import.undo", { batchId: "memory-import-01" }),
   fixture("command", "memory.import.paste", {
