@@ -9,6 +9,7 @@ import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const scripts = path.join(repositoryRoot, "clients/apple/scripts");
 const settle = path.join(scripts, "wait-host-settled.sh");
+const spotlightOff = path.join(scripts, "spotlight-off.sh");
 
 const busyAtE2eStart = "117 3.3";
 const busyLater = "80 0";
@@ -94,6 +95,16 @@ describe("端到端开始前等机器安静下来", () => {
     expect(result.output).toContain("diskimagesiod");
   });
 
+  it("一直没安静时每隔一段打印最占 CPU 的进程，好知道是谁拖着不放行", () => {
+    const result = runSettle([busyAtE2eStart, busyLater, busyAtE2eStart, busyLater, calm], {
+      HOST_SETTLE_REPORT_EVERY: "2",
+      HOST_SETTLE_QUIET_SAMPLES: "1",
+    });
+    expect(result.output).toContain("IOS_E2E_HOST_SETTLED");
+    expect(result.output).toMatch(/IOS_E2E_HOST_WAITING waited_seconds=\d+ .*diskimagesiod/u);
+    expect(result.output).toMatch(/IOS_E2E_HOST_WAITING waited_seconds=\d+ .*mds/u);
+  });
+
   it("不在 GitHub Actions 里什么都不做", () => {
     const result = spawnSync("bash", [settle], {
       encoding: "utf8",
@@ -101,6 +112,64 @@ describe("端到端开始前等机器安静下来", () => {
     });
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
+  });
+});
+
+describe("开机前关掉 Spotlight 索引", () => {
+  function runSpotlightOff(environment) {
+    const directory = mkdtempSync(path.join(tmpdir(), "spotlight-off-"));
+    const bin = path.join(directory, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      path.join(bin, "mdutil"),
+      [
+        "#!/usr/bin/env bash",
+        `echo "$*" >>${directory}/calls`,
+        `if [ -f ${directory}/off ]; then echo "/:"; echo "\tIndexing disabled."; else echo "/:"; echo "\tIndexing enabled."; fi`,
+      ].join("\n"),
+    );
+    writeFileSync(
+      path.join(bin, "sudo"),
+      ["#!/usr/bin/env bash", `echo "sudo $*" >>${directory}/calls`, `touch ${directory}/off`].join(
+        "\n",
+      ),
+    );
+    chmodSync(path.join(bin, "mdutil"), 0o755);
+    chmodSync(path.join(bin, "sudo"), 0o755);
+    const result = spawnSync("bash", [spotlightOff], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...environment },
+    });
+    let calls = "";
+    try {
+      calls = readFileSync(path.join(directory, "calls"), "utf8");
+    } catch {}
+    return { status: result.status, output: result.stdout + result.stderr, calls };
+  }
+
+  it("用 sudo 关掉所有卷的索引，并打印关之前和之后的状态", () => {
+    const result = runSpotlightOff({ GITHUB_ACTIONS: "true" });
+    expect(result.status).toBe(0);
+    expect(result.calls).toContain("sudo mdutil -a -i off");
+    expect(result.output).toMatch(
+      /IOS_SPOTLIGHT_OFF exit=0 before=\[\/: \tIndexing enabled\. \] after=\[\/: \tIndexing disabled\. \]/u,
+    );
+  });
+
+  it("不在 GitHub Actions 里不动本机设置", () => {
+    const result = runSpotlightOff({ GITHUB_ACTIONS: "" });
+    expect(result.status).toBe(0);
+    expect(result.calls).toBe("");
+    expect(result.output).toBe("");
+  });
+
+  it("apple.yml 在模拟器开机之前就关掉", () => {
+    const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
+    const steps = parseDocument(workflow).toJS().jobs.iphone.steps;
+    const off = steps.findIndex((step) => step.run === "clients/apple/scripts/spotlight-off.sh");
+    const boot = steps.findIndex((step) => step.id === "simulator");
+    expect(off).toBeGreaterThanOrEqual(0);
+    expect(off).toBeLessThan(boot);
   });
 });
 
