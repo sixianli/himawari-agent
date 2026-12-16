@@ -367,6 +367,15 @@ it("rejects tap and long-press gestures that VoiceOver cannot reach", () => {
   ).toEqual(["gesture-without-button"]);
 });
 
+it("rejects swipe actions on a page that offers no context menu for them", () => {
+  const row =
+    "Row(item)\n.swipeActions(edge: .trailing) {\n  Button(M.restore) { restore(item) }\n}\n";
+  expect(findViolations(row, "X.swift").map((v) => v.code)).toEqual(["swipe-without-menu"]);
+  expect(
+    findViolations(`${row}.contextMenu {\n  Button(M.restore) { restore(item) }\n}\n`, "X.swift"),
+  ).toEqual([]);
+});
+
 it("rejects a hidden system navigation bar, an app-only appearance and fixed font sizes", () => {
   for (const [line, code] of [
     ["toolbar(.hidden, for: .navigationBar)", "hidden-navigation-bar"],
