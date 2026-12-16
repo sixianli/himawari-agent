@@ -509,6 +509,7 @@ function productionToolDescriptors(
   const policy = configuration.runPolicy;
   const unused = {} as never;
   return new ProductionRuntimeTools({
+    timeZone: "UTC",
     ...(policy.coding ? { coding: policy.coding } : {}),
     ...(policy.publicSearch ? { publicSearch: policy.publicSearch } : {}),
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),

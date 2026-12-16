@@ -2622,3 +2622,41 @@ describe("[ADR-0322] settings changes are listed with the undo the owner can rea
     });
   });
 });
+
+it("[I-261215-gshp] 网页原文里的 UTC 时间原样给模型，只有系统自己的工具结果换成用户时区", async () => {
+  const f = fixture();
+  const base = hostOptions(
+    f,
+    vi.fn(async () => ({ modelContent: "unused", isError: false, errorCode: null })),
+  );
+  const route = {
+    hostId: "host:test",
+    workerInstanceId: "worker-instance",
+    capabilityRef: "coding",
+    capabilityVersion: "1.0.0",
+    maximumBytes: 100 * 1024,
+    scopeSource: "private_temp" as const,
+  };
+  const tools = new ProductionRuntimeTools({
+    ...base,
+    timeZone: "Asia/Tokyo",
+    publicFetch: route,
+    fileRead: {
+      ...base.fileRead,
+      hostWeb: {
+        execute: vi.fn(async () => ({
+          ok: true,
+          code: null,
+          output: "deployed at 2026-12-14T19:05:04Z",
+        })),
+      },
+    },
+  });
+  await tools.listAuthorized(invocation.runId, []);
+  const result = await tools.execute({
+    ...hostCodingCall(),
+    capabilityRef: "coding.web_fetch",
+    arguments: { url: "https://example.com/status" },
+  });
+  expect(result.modelContent).toContain("deployed at 2026-12-14T19:05:04Z");
+});
