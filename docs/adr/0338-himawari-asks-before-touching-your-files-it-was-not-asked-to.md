@@ -1,0 +1,94 @@
+---
+status: active
+document_type: adr
+decision_status: proposed
+implementation: not_started
+supersedes: ""
+superseded_by: ""
+amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
+date: "2026-12-16"
+covers: "apps/agent-service/src/workspace-auto-authorization.ts, apps/agent-service/src/production-tool-actions.ts, apps/agent-service/src/production-coding-workflow.ts, apps/agent-service/src/production-thread-artifacts.ts, apps/agent-service/src/action-undo.ts, packages/prompt-catalog/src/inbox.ts"
+verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
+---
+
+# ADR 0338：Himawari 动你已有的文件按“实际改了什么”来管，外来事件引起的那一轮不许擅自改
+
+<a id="contents"></a>
+
+## 阅读导航
+
+- [这次出了什么事](#what-happened)
+- [两个问题的回答](#answers)
+- [前提](#premises)
+- [决定](#decision)
+- [上线顺序](#delivery-order)
+- [放弃的做法](#options)
+- [后果](#consequences)
+
+本文的“你的文件”指 Himawari 交给你、或你传给它、出现在 App“照片和文件”里的文件（数据库表 `thread_artifacts` 里没标删除的行）。“外来事件轮”指收件箱为一件外来的事（新邮件、通知等，`inbox_events.external_content` 为真）在主对话里另起的一次运行，编号以 `run:inbox:` 开头；子任务交回结果引起的运行接的是你交代的那一轮（[ADR 0337](0337-one-rounds-page-lists-everything-the-task-did.md)），不算外来事件轮。“你发起的轮”指你发一条消息或点一个选项引起的运行。
+
+<a id="what-happened"></a>
+
+## 这次出了什么事
+
+事故 [I-261216-l8rv](../incidents/I-261216-l8rv.md)。12-15 15:26 JST 一封 PayPay 保险邮件、18:11 JST 一封 Google 的 WPS 登录通知各引起一次外来事件轮。模型（Claude Sonnet 5.5）翻到主对话历史里之前交给你的游戏，自己判断“照搬原作不该做”，用命令把游戏改名另存为 「yard-defense.html」、改了角色设定，18:11 那轮还删掉了 「plants-vs-zombies.html」。你没要求，提示词也没要求。18:11 那轮给你的说明（“旧的 plants-vs-zombies.html 我已经删掉了”）写在最后的文字里，按外来事件轮的规则算内部想法，你看不到。证据：运维 `run-trace` 运行 49782286389（at=2026-12-15T06:20Z）导出的两轮消息、工具调用和文件记录。
+
+<a id="answers"></a>
+
+## 两个问题的回答
+
+**大厂怎么做、用户看到什么。** ChatGPT agent “requests permission before taking actions of consequence”，做有实际后果的事前先问你（<https://openai.com/index/introducing-chatgpt-agent/>）。Claude Code 默认改文件、跑命令都要你点同意；自动模式由一个模型在动作执行前审查，默认拦下“Irreversibly destroying files that existed before the session”（不可逆地删掉会话开始前就有的文件），并专门找“actions that go beyond your request … or follow hostile content Claude read”（超出你请求的动作、照着读到的外来内容做的动作）；被拦时 Claude 收到原因，你能在“Recently blocked”里看到并批准重试（<https://code.claude.com/docs/en/permission-modes>）。Claude Code 的检查点能撤回它用改文件工具做的改动，但原话承认“A file that only Bash commands changed isn't tracked”，只被命令改过的文件撤不回（<https://code.claude.com/docs/en/checkpointing>）。共同点：超出请求的、毁掉原有文件的动作先拦下让人定；用户看得到被拦的动作。
+
+**根因还是表面。** 根因有三处，都在程序上，不在这次模型想了什么：(1) 命令按工具定权限，不按实际效果，命令里删文件永远不算“删除”；(2) 自动放行不看这一轮是不是外来事件引起的，外来事件轮能随意改你已有的文件；(3) 文件改动不进“做过的事”，改完可以一句不说。只改提示词（叫模型别动无关文件）是表面修补，模型照不照做没人拦。本方案在程序上按命令实际改了哪些文件来判断，不靠解析命令文字，也不靠模型自觉。
+
+<a id="premises"></a>
+
+## 前提
+
+都在 main `296c42dc` 上核过。
+
+1. 工具登记表里命令一律算“运行代码”，不算删除，也不进“做过的事”：`apps/agent-service/src/production-tool-actions.ts` 第 186–192 行 `tool: "bash"`、`undo: "not_listed"`、`actionKind: "INSTALL_OR_EXECUTE_CODE"`。
+2. 工作区自动放行只在动作类型是删除时不放行：`apps/agent-service/src/workspace-auto-authorization.ts` 第 202 行 `intent.actionKind === "DELETE" ||`；同一个判断里没有任何一项看这一轮是不是外来事件引起的。登记表每行的 `mayFollowExternalContent` 字段（同上第 90 行等）在仓库里没有代码读它（`grep -rn mayFollowExternalContent apps packages` 只有登记表本身）。
+3. 命令改了哪些文件，系统在命令跑完后才知道：`apps/agent-service/src/production-coding-workflow.ts` `recordComputerArtifacts` 对命令用 `files.changedSince` 找改过的文件，再用 `artifacts.reconcileDeleted` 找不见了的文件并标删除。
+4. 你的文件每个版本都存了一份副本，删掉的仍能打开：`packages/persistence-sqlite/src/migrations/0060_thread_artifacts.sql` 的 `copy_ref` 列；`apps/agent-service/src/production-files-control.ts` 第 69 行 `deleted: artifact.deletedAt !== null` 把删掉的文件仍列出、标“已删”。所以任何一次改动或删除，都能从副本恢复到改之前。
+5. “做过的事”一键撤回只认登记过的几类动作，文件改动不在里面：`apps/agent-service/src/action-undo.ts` 第 154 行 `ONE_TAP_UNDO_CAPABILITY_REFS`。
+6. 外来事件轮最后写的文字你看不到：`packages/prompt-catalog/src/inbox.ts` 第 10 行“这一轮你最后写的文字用户看不到，只记作你这次的想法。要对用户说话，用 user_notify 工具。”
+7. 已同意的产品规则：[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定第 7 条“发出去、删东西先问，Andy 给过的长期同意在读过外来内容后不算数”。现在的代码没做到“删东西先问”（前提 1、2）。
+
+<a id="decision"></a>
+
+## 决定
+
+1. **按实际效果判断，不按工具。** 每次改文件、写文件和命令跑完，系统拿“你的文件”跟这一步之前比：哪些被改了内容（按内容的 sha256 比，不只看修改时间）、哪些不见了。改文件、写文件的目标路径事先知道，在执行前判断；命令只能事后知道，判断不通过就立刻用副本把文件恢复原样。新建的文件不在管控之内。
+2. **外来事件轮不许擅自改你已有的文件。** 外来事件轮改了或删了你已有的文件，系统立刻恢复原样，告诉模型“这个改动要 Andy 同意，已还原”，同时给你发一张卡片：写明哪一轮、因为哪件事、想改哪个文件、改成什么样（能点开看新旧两版）；你点“同意”系统就照存下的新版本改（或照删），点“不要”就作罢。同意后不重跑命令，直接用存下的结果，结果和模型当时做的一模一样。
+3. **删你已有的文件一律先问。** 你发起的轮里改你已有的文件直接做；删你已有的文件同样走第 2 条的“先还原、发卡片、同意才删”。这是把 ADR 0285 决定第 7 条“删东西先问”真正落到命令上。
+4. **每一次改动和删除都进“做过的事”，能一键撤回。** 写明哪一轮、哪个文件、改前改后各多大，撤回就是用副本恢复到改之前（删掉的就恢复回来）。把它加进一键撤回的登记（前提 5）。
+5. **改了东西不许一句不说。** 一轮里改过、新建过、删过你的文件，而之后没有一条你看得见的消息提到这些文件时（按 [PR 1332](https://github.com/sixianli/himawari-agent/pull/1332) 已有的“写完后第一句看得见的话”判断），系统在这一轮结束时自动发一条看得见的消息，按“做过的事”列出改了哪些文件、怎么撤回。程序只判断“改了文件、之后有没有看得见的话”，不判断模型写的文字是什么意思。
+
+<a id="delivery-order"></a>
+
+## 上线顺序
+
+1. 第 1、4 条：按效果比对、改动进“做过的事”和一键撤回（不改变现在能做什么，只多记录）。
+2. 第 2、3 条：外来事件轮的改动和所有删除改成先还原、发卡片；用这次 12-15 18:11 那一轮的真实工具调用做测试，证明删 「plants-vs-zombies.html」 会被还原并发卡片。
+3. 第 5 条：改了东西没说话时自动补一条消息。
+每一步各一个 PR，界面部分（卡片、“做过的事”的新行）先出可点原型给 Andy 看。
+
+<a id="options"></a>
+
+## 放弃的做法
+
+- **解析命令文字找 `rm`。** 删文件的写法太多（`mv` 覆盖、脚本里的 `os.remove`、`find -delete`），永远漏；系统本来就在命令跑完后知道改了哪些文件（前提 3），按效果判断是准的。
+- **只改提示词，叫模型别动无关文件。** 这是靠模型自觉，没有程序拦，正是这次出事的地方。
+- **外来事件轮完全不给工作区工具。** 外来事件轮也有正当的用处（例如把邮件附件存成文件），新建文件不伤你已有的东西，不该一起禁掉。
+- **像 Claude Code 自动模式那样每个动作执行前让一个模型审查。** 每次调用都要多花一次模型钱，判断也是猜；我们的文件都有副本、改了什么事后能精确算出来，先还原再问更准、也不花钱。
+- **删除不问，因为有副本能恢复。** 副本让删除能撤回，但 Andy 定过“删东西先问”（前提 7）；删除比改动少得多，问一次的代价小。
+
+<a id="consequences"></a>
+
+## 后果
+
+- 外来事件轮想动你已有的文件时，你会多收到一张卡片；这是故意的，换来的是没有你看不见的改动。
+- 命令跑完到还原之间有一两秒文件是改过的样子；这段时间只有 Himawari 自己的电脑在用这些文件，不影响你。
+- 每次改文件的工具调用后多一次比对，只比“你的文件”（通常几十个），按内容哈希比，开销很小；超过上限时按“全部当改过”处理，宁可多问。
+- 事故 I-261216-l8rv 的门槛是第 2 步的测试。
