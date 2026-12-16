@@ -5,34 +5,6 @@
   "sourceHead": "e2a792f855f82e74519daa9d4bea928370c76c50",
   "entries": [
     {
-      "kind": "machine-secret",
-      "id": "credential-assignment",
-      "path": "apps/admin-cli/src/account-command.ts",
-      "digest": "1aff263b69dc772356955c23785a2e032e5e5262f2256dfd1209544c6e2e48d0",
-      "count": 1
-    },
-    {
-      "kind": "machine-secret",
-      "id": "credential-assignment",
-      "path": "apps/admin-cli/test/account-cli.unit.test.ts",
-      "digest": "e6930f072966433d831648758dc779c9fb1175841dce123b00a5c6cc3d6f3da2",
-      "count": 1
-    },
-    {
-      "kind": "machine-secret",
-      "id": "credential-assignment",
-      "path": "test/integration/built-in-identity.test.ts",
-      "digest": "3cf3ba5421e368c30c776e260f8544e9b4c9cc5d7cf3b498260469c39d3098cb",
-      "count": 2
-    },
-    {
-      "kind": "machine-secret",
-      "id": "credential-assignment",
-      "path": "test/integration/built-in-identity.test.ts",
-      "digest": "0149bb2269978dd6167623ee04b0065f31de5eec4e24364ddf7f0c2b1ec777f9",
-      "count": 1
-    },
-    {
       "kind": "secret",
       "id": "generic-api-key",
       "path": "apps/execution-worker/test/production-payload-broker-client.unit.test.ts",
