@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,6 +9,7 @@ import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const scripts = path.join(repositoryRoot, "clients/apple/scripts");
 const settle = path.join(scripts, "wait-host-settled.sh");
+const spotlightOff = path.join(scripts, "spotlight-off.sh");
 
 const busyAtE2eStart = "117 3.3";
 const busyLater = "80 0";
@@ -25,6 +26,7 @@ function runSettle(scenario, extra = {}) {
     path.join(bin, "top"),
     [
       "#!/usr/bin/env bash",
+      'case "$*" in *"-o mem"*) echo "PID    MEM    CMPRS  COMMAND"; echo "2031   262M   140M   SimRenderServer"; exit 0;; esac',
       `cursor=$(cat ${directory}/cursor)`,
       `echo $((cursor + 1)) >${directory}/cursor`,
       `row=$(sed -n "$((cursor + 1))p" ${directory}/scenario)`,
@@ -94,6 +96,24 @@ describe("端到端开始前等机器安静下来", () => {
     expect(result.output).toContain("diskimagesiod");
   });
 
+  it("开始等之前先按实际占用（含被压缩的部分）列出最占内存的进程", () => {
+    const result = runSettle([calm, calm, calm, calm, calm]);
+    expect(result.output).toContain(
+      "IOS_E2E_HOST_MEMORY_BEFORE_SETTLE 2031 262 140 SimRenderServer",
+    );
+    expect(result.samples).toBe(5);
+  });
+
+  it("一直没安静时每隔一段打印最占 CPU 的进程，好知道是谁拖着不放行", () => {
+    const result = runSettle([busyAtE2eStart, busyLater, busyAtE2eStart, busyLater, calm], {
+      HOST_SETTLE_REPORT_EVERY: "2",
+      HOST_SETTLE_QUIET_SAMPLES: "1",
+    });
+    expect(result.output).toContain("IOS_E2E_HOST_SETTLED");
+    expect(result.output).toMatch(/IOS_E2E_HOST_WAITING waited_seconds=\d+ .*diskimagesiod/u);
+    expect(result.output).toMatch(/IOS_E2E_HOST_WAITING waited_seconds=\d+ .*mds/u);
+  });
+
   it("不在 GitHub Actions 里什么都不做", () => {
     const result = spawnSync("bash", [settle], {
       encoding: "utf8",
@@ -101,6 +121,145 @@ describe("端到端开始前等机器安静下来", () => {
     });
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
+  });
+});
+
+function fakeTop(listing) {
+  const directory = mkdtempSync(path.join(tmpdir(), "memory-top-"));
+  const bin = path.join(directory, "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    path.join(bin, "top"),
+    [
+      "#!/usr/bin/env bash",
+      'echo "Processes: 821 total, 3 running, 818 sleeping, 2543 threads"',
+      'echo "PhysMem: 7019M used (1961M wired, 2749M compressor), 134M unused."',
+      'echo ""',
+      'echo "PID    MEM    CMPRS  COMMAND"',
+      ...listing.map((row) => `echo "${row}"`),
+    ].join("\n"),
+  );
+  chmodSync(path.join(bin, "top"), 0o755);
+  return { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_ACTIONS: "true" };
+}
+
+describe("按实际占用（含被压缩的部分）列出最占内存的进程", () => {
+  it("把 top 的 MEM 和 CMPRS 换成 MB，带空格的进程名连成一个字段", () => {
+    const result = spawnSync("bash", [path.join(scripts, "memory-by-process.sh"), "5"], {
+      encoding: "utf8",
+      env: fakeTop([
+        "1043   1203M+ 820M   SWBBuildService",
+        "30019  470M   12M    node",
+        "2837   2G     1536M- Google Chrome He",
+        "88     512K   0B     mdsync",
+      ]),
+    });
+    expect(result.stdout.trim().split("\n")).toEqual([
+      "1043 1203 820 SWBBuildService",
+      "30019 470 12 node",
+      "2837 2048 1536 Google_Chrome_He",
+      "88 0 0 mdsync",
+    ]);
+  });
+});
+
+describe("开测前停掉闲着的 Xcode 编译服务", () => {
+  it("只停编译服务，打印停掉了几个、各占多少内存；其他进程不动", async () => {
+    const build = spawn("sleep", ["60"]);
+    const other = spawn("sleep", ["60"]);
+    const result = spawnSync("bash", [path.join(scripts, "stop-idle-build-services.sh")], {
+      encoding: "utf8",
+      env: fakeTop([
+        `${build.pid}  1203M  820M   SWBBuildService`,
+        `${other.pid}  470M   12M    node`,
+      ]),
+    });
+    expect(result.stdout).toContain(
+      "IOS_IDLE_BUILD_SERVICES_STOPPED count=1 footprint_mb=1203 compressed_mb=820 services=SWBBuildService:1203M",
+    );
+    const signal = await new Promise((resolve) =>
+      build.once("exit", (_, received) => resolve(received)),
+    );
+    expect(signal).toBe("SIGTERM");
+    expect(other.exitCode).toBe(null);
+    expect(other.signalCode).toBe(null);
+    other.kill();
+  });
+
+  it("没有闲着的编译服务时照常放行", () => {
+    const result = spawnSync("bash", [path.join(scripts, "stop-idle-build-services.sh")], {
+      encoding: "utf8",
+      env: fakeTop(["30019  470M   12M    node"]),
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("IOS_IDLE_BUILD_SERVICES_STOPPED count=0");
+  });
+
+  it("模拟器开测前（等安静一开始）和端到端开测前都先停一次", () => {
+    expect(readFileSync(settle, "utf8")).toContain("stop-idle-build-services.sh");
+    const e2e = readFileSync(path.join(scripts, "e2e.sh"), "utf8");
+    expect(e2e.indexOf("stop-idle-build-services.sh")).toBeGreaterThan(-1);
+    expect(e2e.indexOf("stop-idle-build-services.sh")).toBeLessThan(
+      e2e.indexOf('stall-snapshot.sh" "$$" start'),
+    );
+  });
+});
+
+describe("开机前关掉 Spotlight 索引", () => {
+  function runSpotlightOff(environment) {
+    const directory = mkdtempSync(path.join(tmpdir(), "spotlight-off-"));
+    const bin = path.join(directory, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      path.join(bin, "mdutil"),
+      [
+        "#!/usr/bin/env bash",
+        `echo "$*" >>${directory}/calls`,
+        `if [ -f ${directory}/off ]; then echo "/:"; echo "\tIndexing disabled."; else echo "/:"; echo "\tIndexing enabled."; fi`,
+      ].join("\n"),
+    );
+    writeFileSync(
+      path.join(bin, "sudo"),
+      ["#!/usr/bin/env bash", `echo "sudo $*" >>${directory}/calls`, `touch ${directory}/off`].join(
+        "\n",
+      ),
+    );
+    chmodSync(path.join(bin, "mdutil"), 0o755);
+    chmodSync(path.join(bin, "sudo"), 0o755);
+    const result = spawnSync("bash", [spotlightOff], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...environment },
+    });
+    let calls = "";
+    try {
+      calls = readFileSync(path.join(directory, "calls"), "utf8");
+    } catch {}
+    return { status: result.status, output: result.stdout + result.stderr, calls };
+  }
+
+  it("用 sudo 关掉所有卷的索引，并打印关之前和之后的状态", () => {
+    const result = runSpotlightOff({ GITHUB_ACTIONS: "true" });
+    expect(result.status).toBe(0);
+    expect(result.calls).toContain("sudo mdutil -a -i off");
+    expect(result.output).toMatch(
+      /IOS_SPOTLIGHT_OFF exit=0 before=\[\/: \tIndexing enabled\. \] after=\[\/: \tIndexing disabled\. \]/u,
+    );
+  });
+
+  it("不在 GitHub Actions 里不动本机设置", () => {
+    const result = runSpotlightOff({ GITHUB_ACTIONS: "" });
+    expect(result.status).toBe(0);
+    expect(result.calls).toBe("");
+    expect(result.output).toBe("");
+  });
+
+  it("apple.yml 在模拟器开机之前就关掉", () => {
+    const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
+    const steps = parseDocument(workflow).toJS().jobs.iphone.steps;
+    const off = steps.findIndex((step) => step.run === "clients/apple/scripts/spotlight-off.sh");
+    const boot = steps.findIndex((step) => step.id === "simulator");
+    expect(off).toBeGreaterThanOrEqual(0);
+    expect(off).toBeLessThan(boot);
   });
 });
 
