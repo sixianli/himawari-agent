@@ -62,6 +62,7 @@ final class AccessibilityAuditTests: XCTestCase {
         for _ in 0..<Self.auditAttempts {
             let app = launch(scene, appearance: mode.name)
             defer { app.terminate() }
+            Self.settleTheChat(app, scene: scene)
             brightness = Self.brightness(of: app)
             var found: [AuditFinding] = []
             do {
@@ -83,6 +84,74 @@ final class AccessibilityAuditTests: XCTestCase {
             }
         }
         return (lastFailure.map { [AuditFinding(scene: scene, mode: mode.name, failure: $0)] } ?? [], brightness)
+    }
+
+    private static let chatSettleTimeout: TimeInterval = 40
+    private static let chatSettleGap: TimeInterval = 0.5
+    private static let chatStillWindow: TimeInterval = 3
+    private static let chatAlignMargin: CGFloat = 4
+    private static let chatAlignAttempts = 3
+
+    static func settleTheChat(_ app: XCUIApplication, scene: String) {
+        let transcript = app.collectionViews["chat.transcript"]
+        guard transcript.exists else { return }
+        XCTAssertTrue(waitUntilStill(transcript), "I-121 \(scene): the chat kept moving for \(Int(chatSettleTimeout)) seconds, so the audit would look at a different screen each run; a demo chat scene must come to rest before it is audited")
+        guard transcript.textViews.count == 0 else { return }
+        let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
+        guard header.exists else { return }
+        let headerBottom = header.frame.maxY
+        guard let cutLine = textLines(in: transcript, window: app.windows.firstMatch.frame)
+            .filter({ $0.frame.minY < headerBottom })
+            .min(by: { $0.frame.minY < $1.frame.minY })
+        else { return }
+        let cut = cutLine.frame
+        var line = cut
+        var lost: CGFloat = 0
+        for _ in 0..<chatAlignAttempts {
+            if line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6 { return }
+            let wanted = headerBottom + chatAlignMargin * 3 - line.minY
+            let shift = wanted + (wanted < 0 ? -lost : lost)
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: shift)), withVelocity: .slow, thenHoldForDuration: 0.6)
+            XCTAssertTrue(waitUntilStill(transcript), "I-121 \(scene): the chat did not come to rest after its top line was moved toward the header")
+            let expected = line.minY + wanted
+            guard let found = textLines(in: transcript, window: app.windows.firstMatch.frame)
+                .filter({ $0.label == cutLine.label && abs($0.frame.minX - cut.minX) <= 1 && abs($0.frame.width - cut.width) <= 1 })
+                .map(\.frame)
+                .min(by: { abs($0.minY - expected) < abs($1.minY - expected) })
+            else { break }
+            lost = max(0, abs(shift) - abs(found.minY - line.minY))
+            line = found
+        }
+        if abs(line.minY - cut.minY) < 0.5 && cut.minY > 0 { return }
+        XCTAssertTrue(line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6, "I-121 \(scene): the line the header cut (\(cut)) ended at \(line), not just below the header at \(headerBottom), so the audit would read the chat at a position that depends on launch timing")
+    }
+
+    private static func textLines(in transcript: XCUIElement, window: CGRect) -> [(label: String, frame: CGRect)] {
+        ((try? DemoApp.nodes(of: .staticText, in: transcript)) ?? []).filter {
+            $0.frame.height > 0 && $0.frame.width > 0 && $0.frame.maxY > 0 && $0.frame.minX < window.maxX && $0.frame.maxX > window.minX
+        }
+    }
+
+    private static func waitUntilStill(_ transcript: XCUIElement) -> Bool {
+        let deadline = Date().addingTimeInterval(chatSettleTimeout)
+        var previous = lines(in: transcript)
+        var unchangedSince = Date()
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: chatSettleGap)
+            let current = lines(in: transcript)
+            if current != previous {
+                previous = current
+                unchangedSince = Date()
+            } else if Date().timeIntervalSince(unchangedSince) >= chatStillWindow {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func lines(in transcript: XCUIElement) -> [String] {
+        ((try? DemoApp.nodes(of: .staticText, in: transcript)) ?? []).map { "\($0.label)@\($0.frame)" }
     }
 
     private static let auditAttempts = 2
