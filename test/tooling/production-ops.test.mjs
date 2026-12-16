@@ -2166,11 +2166,12 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const key = "magpie-secret-key-for-probe";
     const seen = [];
     const server = createHttpServer((request, response) => {
-      let body = "";
+      const chunks = [];
       request.on("data", (chunk) => {
-        body += chunk;
+        chunks.push(chunk);
       });
       request.on("end", () => {
+        const body = Buffer.concat(chunks).toString("utf8");
         if (request.url === "/v1/models") {
           response.setHeader("content-type", "application/json");
           response.end(
