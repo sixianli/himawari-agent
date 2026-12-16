@@ -8,7 +8,6 @@ import type {
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
-  BuiltInIdentityStatePort,
   CapabilityExecutionHandleStorePort,
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
@@ -42,7 +41,6 @@ import type {
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
-  OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   PairedDeviceStorePort,
@@ -926,35 +924,6 @@ export class SqliteDurableAdapters {
     });
   }
 
-  builtInIdentityState(ownerId: OwnerId, agentId: AgentId): BuiltInIdentityStatePort {
-    const scope = { ownerId, agentId };
-    return Object.freeze<BuiltInIdentityStatePort>({
-      recordFailure: (input) =>
-        this.context.write("builtInIdentity.recordFailure", { ...scope, input }),
-      readAccount: () => this.context.read("builtInIdentity.readAccount", scope),
-      provision: (input) => this.context.write("builtInIdentity.provision", { ...scope, input }),
-      reserveAttempt: (input) =>
-        this.context.write("builtInIdentity.reserveAttempt", { ...scope, input }),
-      issueChallenge: (input) =>
-        this.context.write("builtInIdentity.issueChallenge", { ...scope, input }),
-      readChallenge: (digest) =>
-        this.context.read("builtInIdentity.readChallenge", { ...scope, digest }),
-      finish: (input) => this.context.write("builtInIdentity.finish", { ...scope, input }),
-      authenticate: (input) =>
-        this.context.write("builtInIdentity.authenticate", { ...scope, input }),
-    });
-  }
-
-  ownerIdentityState(): OwnerIdentityStatePort {
-    return Object.freeze<OwnerIdentityStatePort>({
-      bindFirstOwner: (input) => this.context.write("identity.bindFirstOwner", input),
-      readBySubject: (externalSubjectRef) =>
-        this.context.read("identity.readBySubject", { externalSubjectRef }),
-      readByOwner: (ownerId) => this.context.read("identity.readByOwner", { ownerId }),
-      repairBinding: (input) => this.context.write("identity.repairBinding", input),
-    });
-  }
-
   sessionDeviceState(): SessionDeviceStatePort {
     return Object.freeze<SessionDeviceStatePort>({
       readSession: (sessionId) => this.context.read("identity.readSession", { sessionId }),
@@ -1708,6 +1677,7 @@ export class SqliteDurableAdapters {
       readContextSnapshot: (query) => this.context.read("thread.readContextSnapshot", { query }),
       readCommittedMessagesByIds: (query) =>
         this.context.read("thread.readCommittedMessagesByIds", { query }),
+      listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),
       listRuns: (ownerId, agentId, threadId) =>
         this.context.read("thread.listRuns", { ownerId, agentId, threadId }),
       listGatewayEvents: (ownerId, agentId, afterCursor, limit) =>

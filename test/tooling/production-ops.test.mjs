@@ -1039,7 +1039,9 @@ db.exec("CREATE TABLE run_first_text_observations (run_id TEXT, first_text_at TE
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, outcome TEXT, tool TEXT, duration_ms INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE owner_run_stops (run_id TEXT)");
 db.exec("CREATE TABLE approval_requests (run_id TEXT, status TEXT)");
-db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, cache_reported INTEGER, occurred_at TEXT, invocation_id TEXT, output_tokens INTEGER)");
+db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, cache_reported INTEGER, occurred_at TEXT, invocation_id TEXT, output_tokens INTEGER, cache_write_tokens INTEGER DEFAULT 0)");
+db.exec("CREATE TABLE model_request_parts (run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, invocation_id TEXT, pricing_input REAL, pricing_cache_read REAL, pricing_cache_write REAL)");
 db.exec("CREATE TABLE model_budget_allocations (model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, reserved_at TEXT, operation_key TEXT)");
 db.exec("CREATE TABLE model_request_shapes (run_id TEXT, invocation_id TEXT, shape TEXT, compared_invocation_id TEXT, miss_cause TEXT, missed_tokens INTEGER)");
 db.exec("CREATE TABLE memory_change_batches (kind TEXT, started_at TEXT, undone_at TEXT)");
@@ -1050,8 +1052,17 @@ for (const [id, status, created, updated] of [["run:done", "completed", t.before
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:done', ?)").run(t.before);
 db.exec("INSERT INTO owner_run_stops VALUES ('run:stop')");
 db.prepare("INSERT INTO tool_call_observations VALUES ('run:broke', 'failed', 'web_fetch', 4200, ?)").run(t.after);
-db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1000, 900, 1, ?, 'inv:1', 50)").run(t.after);
-db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1200, 0, 1, ?, 'inv:2', 40)").run(t.after);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1000, 900, 1, ?, 'inv:1', 50, 100)").run(t.after);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1200, 0, 1, ?, 'inv:2', 40, 1200)").run(t.afterLater);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1300, 1200, 1, ?, 'inv:3', 40, 100)").run(t.afterLast);
+db.exec("INSERT INTO model_invocation_identities VALUES ('run:broke', 'inv:1', 2, 0.1, 2.5)");
+const said = ["history", "owner", "owner-message", 50, "d2"];
+const tool = ["tools", "tool", "bash", 100, "d1"];
+const asked = ["message", "owner", "dinner plans at eight", 20, "d4"];
+const insertParts = db.prepare("INSERT INTO model_request_parts VALUES ('run:broke', ?, ?)");
+insertParts.run("inv:1", JSON.stringify([tool, said, ["history", "tool_result", "web_fetch", 800, "d3"], asked]));
+insertParts.run("inv:2", JSON.stringify([tool, said, ["history", "tool_result", "web_fetch", 10, "d9"], asked, ["steps", "assistant", "assistant", 30, "d5"]]));
+insertParts.run("inv:3", JSON.stringify([tool, said, ["history", "tool_result", "web_fetch", 10, "d9"], asked, ["steps", "assistant", "assistant", 30, "d5"], ["steps", "tool_call", "bash", 5, "d6"]]));
 db.prepare("INSERT INTO model_request_shapes VALUES ('run:broke', 'inv:2', ?, 'inv:1', 'tools_changed', 1100)").run(JSON.stringify({ system: "dinner plans" }));
 db.prepare("INSERT INTO model_budget_allocations VALUES ('magpie:deepseek', 9000, 1400, ?, 'model-invocation:inv:1')").run(t.after);
 db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.after, t.after);`,
@@ -1061,6 +1072,8 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
           before: at(2000),
           release: at(600),
           after: at(300),
+          afterLater: at(299),
+          afterLast: at(298),
           hang: at(60),
         }),
       ],
@@ -1100,7 +1113,7 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
       /OPS_DEVELOPER_RELEASE \{"release":"old1111",[^\n]*"finished":1,"completed":1,"failed":0,"stopped":0,"first_text_p50_ms":0,"first_text_n":1,/u,
     );
     expect(child.stdout).toMatch(
-      /OPS_DEVELOPER_RELEASE \{"release":"new2222",[^\n]*"finished":2,"completed":0,"failed":1,"stopped":1,[^\n]*"cache_calls":2,"cache_rate":0.409\d*\}/u,
+      /OPS_DEVELOPER_RELEASE \{"release":"new2222",[^\n]*"finished":2,"completed":0,"failed":1,"stopped":1,[^\n]*"cache_calls":3,"cache_rate":0.6\}/u,
     );
     expect(child.stdout.match(/^OPS_DEVELOPER_DAY /gmu).length).toBeGreaterThanOrEqual(2);
     expect(child.stdout).toMatch(
@@ -1132,6 +1145,17 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(child.stdout).toMatch(
       /OPS_DEVELOPER_CALL \{"t":"[^"]+","run":"run:broke","p":"chat","m":"m","i":1200,"c":0,"o":40,"r":1,"w":"tools_changed","x":1100,"v":1\}/u,
     );
+    expect(child.stdout.match(/^OPS_DEVELOPER_REWRITE /gmu)).toHaveLength(1);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_REWRITE \{"t":"[^"]+","run":"run:broke","p":"chat","i":1200,"c":0,"w":"tools_changed","gap_s":60,"before_n":4,"now_n":5,"at":2,"kept":150,"resent":20,"was":\["history","tool_result","web_fetch",800\],"now":\["history","tool_result","web_fetch",10\],"gone":\{"history tool_result web_fetch":\[1,800\]\},"added":\{"steps assistant assistant":\[1,30\],"history tool_result web_fetch":\[1,10\]\}\}/u,
+    );
+    expect(child.stdout).toContain(
+      'OPS_DEVELOPER_REWRITES {"chat":{"compared":2,"appended":1,"rewritten":1}}',
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_CACHE_WRITE \{"purpose":"chat","model":"m","calls":3,"input":3500,"read":2100,"written":1400,"price_input":2,"price_read":0.1,"price_write":2.5\}/u,
+    );
+    expect(child.stdout).not.toContain("dinner plans at eight");
     expect(child.stdout).toMatch(
       /OPS_DEVELOPER_STEP \{"run":"run:broke","kind":"tool","tool":"web_fetch","outcome":"failed","d":4200,"t":"[^"]+"\}/u,
     );
@@ -1471,7 +1495,7 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(existsSync(history)).toBe(false);
   });
 
-  it("counts day summaries, how far each thread is behind and summary failures by day and code, without message text", () => {
+  it("counts day summaries, how far each thread is behind, summary failures by day and code and background memory failures by day, work and code, without message text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const seeded = spawnSync(
@@ -1500,7 +1524,7 @@ db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'da
     const journal = path.join(directory, "journal");
     writeFileSync(
       journal,
-      `#!/bin/bash\necho '{"timestamp":"2026-12-12T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:50:00.000Z","component":"agent-service","event":"memory-episode.failed","code":"MEMORY_EPISODE_SUMMARY_EMPTY"}'\n`,
+      `#!/bin/bash\necho '{"timestamp":"2026-12-12T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:50:00.000Z","component":"agent-service","event":"memory-episode.failed","code":"MEMORY_EPISODE_SUMMARY_EMPTY"}'\necho '{"timestamp":"2026-12-14T21:58:56.347Z","component":"agent-service","event":"memory-background.failed","work":"memory-episode","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-14T21:58:57.895Z","component":"agent-service","event":"memory-background.failed","work":"memory-dream","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-14T22:58:56.347Z","component":"agent-service","event":"memory-background.failed","work":"memory-episode","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\n`,
     );
     chmodSync(journal, 0o755);
     const { child } = run("diagnose", directory, {
@@ -1531,6 +1555,9 @@ db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'da
     ]);
     expect(child.stdout).toContain(
       'OPS_MEMORY_EPISODE_FAILURES since="30 days ago" 2026-12-12/AI_GATEWAY_OUTPUT_TRUNCATED=1 2026-12-13/AI_GATEWAY_OUTPUT_TRUNCATED=2 2026-12-13/MEMORY_EPISODE_SUMMARY_EMPTY=1',
+    );
+    expect(child.stdout).toContain(
+      'OPS_MEMORY_BACKGROUND_FAILURES since="30 days ago" 2026-12-14/memory-dream/PORT_NOT_AUTHORITATIVE=1 2026-12-14/memory-episode/PORT_NOT_AUTHORITATIVE=2',
     );
     expect(child.stdout).not.toContain("should-not-print");
   });
@@ -2242,6 +2269,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain(
       'OPS_COMPUTERS_BROWSER_DATA abc123-browser {"mounted":false,"browserData":true,"profile":true}',
     );
+    expect(child.stdout).toMatch(
+      /OPS_COMPUTERS_DISK abc123-browser \{"image":null,"used":null,"homeMB":\d+,"workspaceMB":null,"uploadsMB":null,"browserMB":\d+\}/,
+    );
     expect(child.stdout).not.toContain("cookie-secret");
     expect(child.stdout).not.toContain("deployment-secret");
     expect(child.stdout).not.toContain("OPS_SEALED_BEGIN");
@@ -2286,6 +2316,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       directory,
       `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}}))`,
     );
+    const restic = path.join(directory, "restic");
+    writeFileSync(
+      restic,
+      '#!/bin/bash\n[[ "$RESTIC_REPOSITORY" == rclone:himawari-oci:secret-bucket/restic ]] || exit 3\nif [[ "$*" == *raw-data* ]]; then echo \'{"total_size":3221225472,"total_file_count":120,"snapshots_count":40}\'; else echo \'{"total_size":2147483648,"total_file_count":90,"snapshots_count":40}\'; fi\n',
+    );
+    chmodSync(restic, 0o755);
+    writeFileSync(
+      settings,
+      JSON.stringify({
+        repository: "rclone:himawari-oci:secret-bucket/restic",
+        resticPath: restic,
+        stateRoot: "/var/lib/himawari",
+        extraPaths: ["/var/lib/extra"],
+      }),
+    );
     const { child } = run("backup-status", directory, {
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
@@ -2307,6 +2352,15 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).toContain("OPS_BACKUP_SNAPSHOT c3 2026-11-29T18:39:40Z daily");
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_REPOSITORY mode=raw-data totalMB=3072 files=120 snapshots=40",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_REPOSITORY mode=restore-size totalMB=2048 files=90 snapshots=40",
+    );
     expect(child.stdout).not.toContain("secret-bucket");
     expect(child.stdout).not.toContain("secret dinner");
     expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
@@ -2806,6 +2860,83 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     } finally {
       server.close();
     }
+  });
+
+  function draftProbeHost(directory, { computers = "himawari-computer-abc" } = {}) {
+    const bin = path.join(directory, "draft-probe-bin");
+    const root = path.join(directory, "draft-probe-root");
+    const calls = path.join(directory, "draft-probe-calls");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(root, { recursive: true });
+    const tool = (name, body) => {
+      writeFileSync(
+        path.join(bin, name),
+        `#!/bin/bash\nprintf '%s\\n' "${name} $*" >> "${calls}"\n${body}\n`,
+      );
+      chmodSync(path.join(bin, name), 0o755);
+    };
+    tool(
+      "docker",
+      [
+        `[[ "$1" == ps ]] && { [[ -n "${computers}" ]] && echo "${computers}"; exit 0; }`,
+        `[[ "$1" == inspect ]] && { echo "runsc|computer-image@sha256:abc|CHOWN,KILL|no-new-privileges"; exit 0; }`,
+        `[[ "$1 $2" == "exec -i" ]] && { script="$(cat)"; grep -q "unshare -Urm" <<< "$script" && echo "OPS_DRAFT fake ran $(wc -l <<< "$script")"; echo "noise"; exit 0; }`,
+        "exit 0",
+      ].join("\n"),
+    );
+    for (const name of ["mkfs", "mount", "umount"]) tool(name, "exit 0");
+    return {
+      env: {
+        HIMAWARI_OPS_DOCKER: path.join(bin, "docker"),
+        HIMAWARI_OPS_MKFS: path.join(bin, "mkfs"),
+        HIMAWARI_OPS_MOUNT: path.join(bin, "mount"),
+        HIMAWARI_OPS_UMOUNT: path.join(bin, "umount"),
+        HIMAWARI_OPS_RUNSC: path.join(directory, "no-runsc"),
+        HIMAWARI_OPS_DRAFT_PROBE_ROOT: root,
+      },
+      root,
+      calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []),
+    };
+  }
+
+  it("tries the draft layer in a throwaway computer copied from a real one's runtime, image and permissions, then removes it", () => {
+    const directory = temporary();
+    const host = draftProbeHost(directory);
+    const { child } = run("draft-layer-probe", directory, host.env);
+    expect(child.status, child.stdout + child.stderr).toBe(0);
+    expect(child.stdout).toContain(
+      "OPS_DRAFT_SOURCE runtime=runsc caps=CHOWN,KILL security=no-new-privileges",
+    );
+    expect(child.stdout).toMatch(/OPS_DRAFT fake ran \d+/);
+    expect(child.stdout).not.toContain("noise");
+    const calls = host.calls();
+    const started = calls.find((call) => call.startsWith("docker run "));
+    const name = started.match(/--name (himawari-draft-probe-\S+)/)[1];
+    expect(started).toContain("--runtime runsc --network none");
+    expect(started).toContain(
+      "--cap-drop ALL --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges",
+    );
+    expect(started).toMatch(/type=bind,source=\S+\/disk\/home,target=\/home\/himawari/);
+    expect(started).toMatch(
+      /type=bind,source=\S+\/disk\/drafts,target=\/var\/lib\/himawari-drafts/,
+    );
+    expect(started).toContain("computer-image@sha256:abc sleep infinity");
+    expect(calls.some((call) => /^docker (stop|rm|restart) himawari-computer-abc/.test(call))).toBe(
+      false,
+    );
+    expect(calls).toContain(`docker rm -f ${name}`);
+    expect(calls.some((call) => call.startsWith("umount "))).toBe(true);
+    expect(readdirSync(host.root)).toEqual([]);
+  });
+
+  it("refuses the draft layer probe and starts nothing when no computer exists to copy from", () => {
+    const directory = temporary();
+    const host = draftProbeHost(directory, { computers: "" });
+    const { child } = run("draft-layer-probe", directory, host.env);
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED NO_COMPUTER");
+    expect(host.calls().some((call) => call.startsWith("docker run "))).toBe(false);
+    expect(readdirSync(host.root)).toEqual([]);
   });
 
   it("refuses to probe when the computers socket is missing", () => {

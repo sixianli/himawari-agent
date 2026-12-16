@@ -222,7 +222,6 @@ function configuration(
     publicMode: false,
     modelDescriptors: [],
     memory: {
-      adapter: "himawari-sqlite" as const,
       version: "fixture",
       storagePath: path.join(root, "data", "memory"),
       dimensions: 1,
@@ -259,7 +258,7 @@ function composedInvocation(
     inputRefs: ["payload:composition-input"],
     delegatedContextRefs: [],
     secretRefs: [],
-    maxDataClassification: "public",
+    maxDataClassification: "private",
     issuedAt: NOW,
     expiresAt: deadline,
     revokedAt: null,
@@ -278,7 +277,7 @@ function composedInvocation(
     messageId: `invocation:${id}`,
     correlationId: `invocation:${id}`,
     causationId: "delegation:composition",
-    dataClassification: "public",
+    dataClassification: "private",
     scope: {
       ownerId: FIXTURE_SCOPE.ownerId,
       agentId: FIXTURE_SCOPE.agentId,

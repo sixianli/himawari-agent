@@ -99,7 +99,7 @@ async function fixture() {
           expect(expectedAuthenticationRef).toBe(authentication.authenticationRef);
           await beforeAuthentication(authentication.deviceId);
           return {
-            source: "provider_step_up",
+            source: "device_confirmation_key",
             externalSubjectRef: "fixture-owner",
             ownerId: OWNER_ID,
             deviceId: createDeviceId(authentication.deviceId),

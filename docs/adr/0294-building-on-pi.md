@@ -94,7 +94,7 @@ Pi（Himawari 用来跑 Agent 循环的开源库，`@earendil-works/pi-*` 包）
 ### 缓存预热（D7）
 
 - `SettingsManager.inMemory` 显式写 `cacheWarming: "streaming"`，升级 Pi 不被新默认值带走。注册给 Pi 的模型都不填 `promptCache`，所以从不预热，用例 `[D7]` 锁住这一点。
-- 要加短缓存的模型之前，先出整套方案：用隐藏扩展接 `cache_warming_decision` 走准入和预算、预热重放每次新建出口遮盖、`cache_warm` 用量记进用量表，并给预热请求加标记，让审批回放只对主对话请求生效。
+- 主对话的缓存怎么留住、两轮之间怎么续，由 [ADR 0339](0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md) 定：Pi 的预热活在每轮结束就关掉的会话里，管不了两轮之间，所以由 Himawari 自己续，规则照 Pi 的（到保留时间九成补发上一次请求、只要 1 个输出 token）。
 
 <a id="compaction"></a>
 

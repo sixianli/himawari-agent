@@ -94,7 +94,7 @@ const parentBinding: ProductionExecutionAdmissionParentBinding = Object.freeze({
   bindingDigest: "digest:execution-admission-handler:v1",
   scope,
   authority: peer,
-  dataClassification: "sensitive",
+  dataClassification: "private",
   resourceCeiling: ceiling,
   deadlineAt: "2026-09-05T00:00:30.000Z",
   capabilityHandleRefs: [HANDLE_REF],

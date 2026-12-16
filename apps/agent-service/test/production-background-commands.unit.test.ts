@@ -56,6 +56,7 @@ function commands(waitMs = 20) {
   const receipts: unknown[] = [];
   const background = new ProductionBackgroundCommands({
     limits: { waitMs, maximumMs: 60_000 },
+    timeZone: "UTC",
     now: () => new Date().toISOString(),
   });
   const receipt = async (value: unknown) => {

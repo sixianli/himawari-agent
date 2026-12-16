@@ -15,7 +15,7 @@ import {
   type RuntimeToolPort,
   resolveHostFileReadPath,
 } from "@himawari-agent/application";
-import { createThreadId } from "@himawari-agent/domain";
+import { createThreadId, storedClassification } from "@himawari-agent/domain";
 import { ConversationTurnService, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
@@ -109,12 +109,18 @@ function mailMatches(mail: ProactiveMail, query: string): boolean {
     from: `${mail.from} ${mail.fromAddress}`,
     subject: mail.subject,
     any: `${mail.from} ${mail.fromAddress} ${mail.subject} ${mail.snippet} ${mail.body ?? ""}`,
+    receivedAt: Date.parse(mail.receivedAt),
   };
   return query.split(/\s+OR\s+/u).some((alternative) => allTermsMatch(fields, alternative));
 }
 
 function allTermsMatch(
-  fields: { readonly from: string; readonly subject: string; readonly any: string },
+  fields: {
+    readonly from: string;
+    readonly subject: string;
+    readonly any: string;
+    readonly receivedAt: number;
+  },
   query: string,
 ): boolean {
   return query
@@ -124,6 +130,10 @@ function allTermsMatch(
     .every((term) => {
       const [operator, ...rest] = term.split(":");
       const value = rest.join(":").replace(/^"|"$/gu, "").toLowerCase();
+      if (operator === "after" && /^\d+$/u.test(value))
+        return fields.receivedAt >= Number(value) * 1_000;
+      if (operator === "before" && /^\d+$/u.test(value))
+        return fields.receivedAt < Number(value) * 1_000;
       if (rest.length > 0 && (operator === "from" || operator === "subject"))
         return fields[operator].toLowerCase().includes(value);
       if (rest.length > 0) return true;
@@ -139,12 +149,17 @@ export function testMailbox(mails: readonly ProactiveMail[]): MailThreadReader {
         ? { kind: "thread", mails: thread, account: "andy@gmail.com" }
         : { kind: "not_found" };
     },
-    searchMail: async (query, limit) => ({
-      kind: "found",
-      mails: mails.filter((mail) => mailMatches(mail, query)).slice(0, limit),
-      mailAccounts: ["andy@gmail.com"],
-      unavailableAccounts: [],
-    }),
+    searchMail: async (query, limit) => {
+      const matched = mails.filter((mail) => mailMatches(mail, query)).slice(0, limit);
+      return {
+        kind: "found",
+        mails: matched,
+        mailAccounts: matched.map(() => "andy@gmail.com"),
+        searchedAccounts: ["andy@gmail.com"],
+        unavailableAccounts: [],
+        more: [],
+      };
+    },
   };
 }
 
@@ -248,7 +263,7 @@ export async function openToolUseWorld(input: {
     if (!payload) return undefined;
     return {
       text: new TextDecoder().decode(await protector.unprotect({ ...scope, payload })),
-      dataClassification: payload.dataClassification,
+      dataClassification: storedClassification(payload.dataClassification),
     };
   };
   let memoryNow = input.now;
@@ -379,6 +394,7 @@ export async function openToolUseWorld(input: {
   const policy = input.configuration.runPolicy;
   const production = new ProductionRuntimeTools({
     ...runtimeToolFixture().options,
+    timeZone: input.timeZone,
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     assertRunActive: async () => undefined,
@@ -391,7 +407,7 @@ export async function openToolUseWorld(input: {
     ...(policy.publicSearch ? { publicSearch: policy.publicSearch } : {}),
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
     reminders: new ProductionReminderTools({ writer, timeZone: input.timeZone }),
-    mailRead: new ProductionMailRead(() => testMailbox(input.mailbox)),
+    mailRead: new ProductionMailRead(() => testMailbox(input.mailbox), input.timeZone),
     mailSend: new ProductionMailSend(
       () => ({
         async senderAccount() {

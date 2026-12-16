@@ -42,6 +42,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
             showMainWindow()
         }
         self.controller = controller
+        updater?.mover?.offer(.launch)
     }
 
     func register(_ openWindow: OpenWindowAction, _ openSettings: OpenSettingsAction) {

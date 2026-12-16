@@ -6,7 +6,7 @@
     "messageId": "execution-request-01",
     "correlationId": "correlation-run-01",
     "causationId": "event-worker-delegated-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "scope": {
       "ownerId": "owner-01",
       "agentId": "agent-01",
@@ -39,7 +39,7 @@
     "messageId": "execution-cancel-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-request-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "scope": {
       "ownerId": "owner-01",
       "agentId": "agent-01",
@@ -60,7 +60,7 @@
     "messageId": "execution-reconcile-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-result-unknown-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "scope": {
       "ownerId": "owner-01",
       "agentId": "agent-01",
@@ -81,7 +81,7 @@
     "messageId": "execution-progress-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-request-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "scope": {
       "ownerId": "owner-01",
       "agentId": "agent-01",
@@ -104,7 +104,7 @@
     "messageId": "execution-result-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-request-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "scope": {
       "ownerId": "owner-01",
       "agentId": "agent-01",
@@ -127,7 +127,7 @@
     "messageId": "execution-cancelled-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-cancel-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "scope": {
       "ownerId": "owner-01",
       "agentId": "agent-01",
@@ -147,7 +147,7 @@
     "messageId": "execution-reconciled-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-reconcile-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "scope": {
       "ownerId": "owner-01",
       "agentId": "agent-01",

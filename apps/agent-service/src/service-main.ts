@@ -47,6 +47,7 @@ import {
   WorkerDelegationAdmissionService,
 } from "@himawari-agent/application";
 import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   type ExecutionAdmissionPeerBinding,
   payloadBrokerV1BodyBytes,
@@ -122,7 +123,6 @@ import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
-import { MEMORY_BACKGROUND_DEPENDENCY } from "./production-memory-background-status.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
@@ -160,7 +160,6 @@ import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
-  type ProductionHttpCompositionOptions,
 } from "./production-http-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
@@ -182,6 +181,7 @@ import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
 import { DEFAULT_MEMORY_BACKGROUND_SETTINGS } from "./production-memory-background.js";
+import { MEMORY_BACKGROUND_DEPENDENCY } from "./production-memory-background-status.js";
 import { DEFAULT_CASCADE_SETTINGS } from "./production-memory-cascade.js";
 import {
   MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
@@ -352,7 +352,6 @@ export type AgentServiceMemoryCompositionFactory = (
 
 export interface AgentServiceDependencies {
   readonly secretSources?: ReturnType<typeof hostModelSources>;
-  readonly httpOptions?: Pick<ProductionHttpCompositionOptions, "jwksFetcher" | "identityFetcher">;
   readonly modelCompositionFactory?: AgentServiceModelCompositionFactory;
   readonly memoryCompositionFactory?: AgentServiceMemoryCompositionFactory;
 }
@@ -1814,7 +1813,7 @@ export async function startTenantRuntime(
               payload,
             }),
           ),
-          dataClassification: payload.dataClassification,
+          dataClassification: storedClassification(payload.dataClassification),
         };
       };
       const readMemoryText = async (ref: PayloadRef) => (await readMemoryPayloadText(ref))?.text;
@@ -1944,6 +1943,7 @@ export async function startTenantRuntime(
         clock,
       });
       const unneededBoard = new ProductionUnneededBoard({
+        timeZone: configuration.runPolicy?.timeZone ?? "UTC",
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         ledger: repository.decisionLedger(),
@@ -1959,6 +1959,7 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
       });
       const messageOptions = new ProductionMessageOptions({
+        timeZone: configuration.runPolicy?.timeZone ?? "UTC",
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         state: repository,
@@ -2154,6 +2155,7 @@ export async function startTenantRuntime(
         }),
         ledger: repository.decisionLedger(),
         proposals: new ProductionProposals({
+          timeZone: configuration.runPolicy?.timeZone ?? "UTC",
           ownerId: configuration.ownerId,
           agentId: configuration.agentId,
           state: repository,
@@ -2278,13 +2280,17 @@ export async function startTenantRuntime(
           ).locale,
       });
       const tools = new ProductionRuntimeTools({
+        timeZone: configuration.runPolicy?.timeZone ?? "UTC",
         ...(browser ? { browser } : {}),
         steering,
         memoryRecall,
         tellOwner,
         subthreads,
         threadTasks,
-        mailRead: new ProductionMailRead(() => proactive),
+        mailRead: new ProductionMailRead(
+          () => proactive,
+          configuration.runPolicy?.timeZone ?? "UTC",
+        ),
         mailSend: new ProductionMailSend(
           () => proactive,
           productionMailAttachmentFiles({
@@ -2775,8 +2781,10 @@ export async function startTenantRuntime(
             proactiveDescriptor.cost,
             PROACTIVE_MAX_OUTPUT_TOKENS,
           ),
-          readMemoryClassification: async (ref) =>
-            (await reviewPayloads.get(ref).catch(() => undefined))?.dataClassification,
+          readMemoryClassification: async (ref) => {
+            const payload = await reviewPayloads.get(ref).catch(() => undefined);
+            return payload ? storedClassification(payload.dataClassification) : undefined;
+          },
           prereview: {
             store: repository.reviewPrereview(),
             model: modelComposition.composition.proactiveModel(proactiveConfiguration.modelRef, {
@@ -4262,7 +4270,6 @@ export async function startTenantRuntime(
                 })
               : [],
         },
-        ...dependencies.httpOptions,
         health,
         ...(modelRoute ? { modelRoute } : {}),
         ...(runs?.memoryBackgroundStatus
@@ -4306,7 +4313,6 @@ export async function startTenantRuntime(
         }
       });
       webPush?.start();
-      await http.assertIdentityReady();
       const probe = await protector.protect({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,

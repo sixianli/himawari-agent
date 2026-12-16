@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,27 +55,21 @@ import {
   ThreadQueryService,
   type VaultService,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
+import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
 import {
   SqliteGovernedDeletionAdapter,
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
-  CloudflareAccessJwtVerifier as AccessJwtVerifier,
   type ActionHoldHub,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
   assertProductionSecretSource,
   assertUnixSocketPathLength,
-  authenticateHttpRequest,
-  BoundedJwksFetcher,
   BrowserTextPayloadReader,
   BrowserThreadFiles,
-  BuiltInAuthenticationService,
   buildHttpGatewayServer,
-  CloudflareAccessIdentityClient,
-  type CloudflareAccessIdentityFetcher,
   type DeviceActionHub,
   type DeviceConnectionsPort,
   type DeviceGatewayAuditFailure,
@@ -83,34 +77,23 @@ import {
   type DevicePresence,
   DevicePushService,
   DeviceSignInService,
-  digestIdentityCredential,
   EnvelopePayloadProtector,
   FileSetupCodeSource,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
-  type HttpGatewayAuthenticationPort,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
   type HttpGatewayServerOptions,
   type HttpGatewaySlowRequest,
-  IDENTITY_GATEWAY_ERROR_CODES,
-  IdentityGatewayError,
-  type JwksFetcher,
-  OwnerBootstrapService,
   PairedDeviceService,
   type PairedDeviceWarning,
   type PerceptionLimitWarning,
   PerceptionService,
   type ProductionAppConnections,
-  ProductSessionAuthenticationService,
-  type ProductSessionAuthenticationServiceOptions,
   prepareUnixSocketPath,
   RuntimeHealthModel,
-  registerBuiltInIdentityRoutes,
-  registerIdentityAuthenticationRoutes,
   removeUnixSocketFile,
   ScopedThreadSearchTokenizer,
-  SessionBoundCsrfService,
   sealUnixSocket,
   ThreadSearchBackgroundIndexer,
   ThreadSearchProjector,
@@ -118,7 +101,7 @@ import {
   type UtterancePrefetchPort,
 } from "@himawari-agent/platform-node";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
@@ -223,7 +206,6 @@ import {
 import type { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import {
   PROACTIVE_GOOGLE_CALLBACK_PATH,
-  PROACTIVE_GOOGLE_START_PATH,
   PRODUCTION_PROACTIVE_OPERATIONS,
   type ProductionProactive,
 } from "./production-proactive.js";
@@ -431,18 +413,11 @@ export interface ProductionHttpCompositionOptions {
   readonly authority: () => ProductAuthorityFence;
   readonly executionAuthority?: () => import("@himawari-agent/application").AuthorityFence;
   readonly secretSources: ProductionHttpCompositionSecretSources;
-  readonly jwksFetcher?: JwksFetcher;
-  readonly identityFetcher?: CloudflareAccessIdentityFetcher;
   readonly now?: () => Date;
-  readonly createSessionId?: ProductSessionAuthenticationServiceOptions["createSessionId"];
-  readonly createDeviceId?: ProductSessionAuthenticationServiceOptions["createDeviceId"];
-  readonly createSessionToken?: () => string;
 }
 
 export interface ProductionHttpComposition {
   readonly app: FastifyInstance;
-  readonly authentication: HttpGatewayAuthenticationPort;
-  assertIdentityReady(): Promise<void>;
   readonly recentAuthentication: RecentAuthenticationGuard;
   readonly threadGateway: AgentThreadGatewayService;
   readonly threadAccess: ThreadGatewayAccessPolicyPort;
@@ -458,21 +433,6 @@ export interface ProductionHttpComposition {
 
 function compositionError(code: ProductionHttpCompositionErrorCode): never {
   throw new ProductionHttpCompositionError(code);
-}
-
-function configuredSecret(
-  configuration: ProductConfiguration,
-  ref: string,
-  purpose: string,
-): { readonly ref: string; readonly version: string } {
-  const matches = configuration.secretReferences.filter((entry) => entry.ref === ref);
-  if (matches.length !== 1 || matches[0]?.purpose !== purpose) {
-    return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_REFERENCE_INVALID);
-  }
-  const match = matches[0];
-  if (!match)
-    return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_REFERENCE_INVALID);
-  return match;
 }
 
 function soleSecret(
@@ -500,55 +460,22 @@ function assertProductionConfiguration(configuration: ProductConfiguration): voi
     !Number.isSafeInteger(http.maximumBodyBytes) ||
     http.maximumBodyBytes < 1 ||
     http.maximumBodyBytes > 16 * 1024 * 1024 ||
-    (http.maximumStaticAssetBytes !== undefined &&
-      (!Number.isSafeInteger(http.maximumStaticAssetBytes) ||
-        http.maximumStaticAssetBytes < 1 ||
-        http.maximumStaticAssetBytes > 64 * 1024 * 1024)) ||
     !Number.isSafeInteger(http.heartbeatMilliseconds) ||
     http.heartbeatMilliseconds < 10 ||
     http.heartbeatMilliseconds > 300_000
   ) {
     compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
-  if (identity.kind === "built-in") {
-    const origin = new URL(configuration.publicOrigin);
-    if (
-      origin.origin !== configuration.publicOrigin ||
-      (origin.protocol !== "https:" &&
-        !(
-          !configuration.publicMode &&
-          origin.protocol === "http:" &&
-          ["127.0.0.1", "[::1]", "localhost"].includes(origin.hostname)
-        ))
-    ) {
-      compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
-    }
-    return;
-  }
-  let publicOrigin: URL;
-  let issuer: URL;
-  let jwksUrl: URL;
-  try {
-    publicOrigin = new URL(configuration.publicOrigin);
-    issuer = new URL(identity.issuer);
-    jwksUrl = new URL(identity.jwksUrl);
-  } catch {
-    compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
-  }
+  const origin = URL.parse(configuration.publicOrigin);
   if (
-    publicOrigin.protocol !== "https:" ||
-    publicOrigin.origin !== configuration.publicOrigin ||
-    issuer.protocol !== "https:" ||
-    issuer.origin !== identity.issuer ||
-    issuer.username ||
-    issuer.password ||
-    (issuer.pathname !== "/" && issuer.pathname !== "") ||
-    jwksUrl.protocol !== "https:" ||
-    jwksUrl.username ||
-    jwksUrl.password ||
-    jwksUrl.search ||
-    jwksUrl.hash ||
-    jwksUrl.href !== new URL("/cdn-cgi/access/certs", issuer.origin).href
+    origin === null ||
+    origin.origin !== configuration.publicOrigin ||
+    (origin.protocol !== "https:" &&
+      !(
+        !configuration.publicMode &&
+        origin.protocol === "http:" &&
+        ["127.0.0.1", "[::1]", "localhost"].includes(origin.hostname)
+      ))
   ) {
     compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
@@ -558,19 +485,8 @@ export function threadSearchKeyReference(configuration: ProductConfiguration): {
   readonly ref: string;
   readonly version: string;
 } {
-  const named = configuration.secretReferences.filter((entry) => entry.purpose === "thread-search");
-  if (named.length === 1 && named[0]) return named[0];
-  const csrf = configuration.identity?.csrf;
-  if (named.length === 0 && csrf)
-    return configuredSecret(configuration, csrf.keySecretRef, "identity-csrf");
-  return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_REFERENCE_INVALID);
+  return soleSecret(configuration, "thread-search");
 }
-
-const DEVICE_ONLY_AUTHENTICATION: HttpGatewayAuthenticationPort = Object.freeze({
-  authenticate: async () => {
-    throw new IdentityGatewayError(IDENTITY_GATEWAY_ERROR_CODES.SESSION_INVALID);
-  },
-});
 
 function builtInOwnerIdentity(ownerId: OwnerId): OwnerIdentityStatePort {
   const binding = Object.freeze({
@@ -579,46 +495,11 @@ function builtInOwnerIdentity(ownerId: OwnerId): OwnerIdentityStatePort {
     boundAt: new Date(0).toISOString(),
     status: "active" as const,
   });
-  const unsupported = async (): Promise<never> => {
-    throw new IdentityGatewayError(IDENTITY_GATEWAY_ERROR_CODES.OWNER_NOT_BOUND);
-  };
   return Object.freeze({
-    bindFirstOwner: unsupported,
-    repairBinding: unsupported,
     readBySubject: async (externalSubjectRef: string) =>
       externalSubjectRef === binding.externalSubjectRef ? binding : undefined,
     readByOwner: async (candidate: OwnerId) => (candidate === ownerId ? binding : undefined),
   });
-}
-
-function scopedIdentityState(
-  delegate: OwnerIdentityStatePort,
-  ownerId: OwnerId,
-): OwnerIdentityStatePort {
-  const assertOwner = (candidate: OwnerId): void => {
-    if (candidate !== ownerId) {
-      throw new IdentityGatewayError(IDENTITY_GATEWAY_ERROR_CODES.OWNER_NOT_BOUND);
-    }
-  };
-  const scoped: OwnerIdentityStatePort = {
-    bindFirstOwner: async (input: Parameters<OwnerIdentityStatePort["bindFirstOwner"]>[0]) => {
-      assertOwner(input.ownerId);
-      return delegate.bindFirstOwner(input);
-    },
-    readBySubject: async (externalSubjectRef: string) => {
-      const binding = await delegate.readBySubject(externalSubjectRef);
-      return binding?.ownerId === ownerId ? binding : undefined;
-    },
-    readByOwner: async (candidate: OwnerId) => {
-      if (candidate !== ownerId) return undefined;
-      return delegate.readByOwner(candidate);
-    },
-    repairBinding: async (input: Parameters<OwnerIdentityStatePort["repairBinding"]>[0]) => {
-      assertOwner(input.ownerId);
-      return delegate.repairBinding(input);
-    },
-  };
-  return Object.freeze(scoped);
 }
 
 function activeSession(
@@ -711,7 +592,7 @@ export class ProductionHttpPayloadAdmission implements HttpGatewayPayloadAdmissi
     readonly authentication: GatewayAuthenticationContext;
     readonly idempotencyKey: string;
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: HttpGatewayPayloadContentType;
   }): Promise<{ readonly payloadRef: string }> {
     const session = await activeSession(this.#sessions, input.authentication, this.#ownerId);
@@ -769,14 +650,6 @@ export class ProductionHttpPayloadAdmission implements HttpGatewayPayloadAdmissi
     }
     return Object.freeze({ payloadRef });
   }
-}
-
-function escapeHtmlAttribute(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
 }
 
 function sha256(value: string | Uint8Array): string {
@@ -858,83 +731,28 @@ export function registerAppConnectionRoutes(
 export function registerProactiveRoutes(
   app: FastifyInstance,
   proactive: ProductionProactive,
-  input: {
-    readonly authentication: HttpGatewayAuthenticationPort;
-    readonly sessionCookieName?: string;
-    readonly ownerId: string;
-  },
 ): void {
-  const owner = async (request: FastifyRequest) => {
-    const authentication = await authenticateHttpRequest(request, input).catch(() => undefined);
-    return authentication && authentication.ownerId === input.ownerId
-      ? `${authentication.subjectId}:${authentication.deviceId}`
-      : undefined;
-  };
-  const settingsPage = (reply: FastifyReply, outcome: string) =>
-    reply
-      .header("cache-control", "no-store")
-      .header("referrer-policy", "no-referrer")
-      .redirect(`/?settings=apps&gmail=${outcome}`, 303);
-  app.get(PROACTIVE_GOOGLE_START_PATH, async (request, reply) => {
-    const site = request.headers["sec-fetch-site"];
-    if (site !== undefined && site !== "same-origin" && site !== "none")
-      return reply.code(403).header("cache-control", "no-store").send();
-    const subject = await owner(request);
-    if (!subject) return reply.code(401).header("cache-control", "no-store").send();
-    return reply
-      .header("cache-control", "no-store")
-      .header("referrer-policy", "no-referrer")
-      .redirect(proactive.beginAuthorization(subject), 303);
-  });
   app.get(PROACTIVE_GOOGLE_CALLBACK_PATH, async (request, reply) => {
     const query = request.query as Record<string, unknown>;
     const text = (key: string) =>
       typeof query[key] === "string" && (query[key] as string).length <= 2048
         ? (query[key] as string)
         : null;
-    const app = proactive.appCallback({
+    const back = proactive.appCallback({
       state: text("state"),
       code: text("code"),
       error: text("error"),
     });
-    if (app !== undefined)
-      return reply
-        .header("cache-control", "no-store")
-        .header("referrer-policy", "no-referrer")
-        .redirect(app, 303);
-    const subject = await owner(request);
-    if (!subject) {
-      if (query["return"] !== undefined) return settingsPage(reply, "failed");
-      const sameSiteReturn = new URLSearchParams({ return: "1" });
-      for (const key of ["state", "code", "error"]) {
-        const value = text(key);
-        if (value !== null) sameSiteReturn.set(key, value);
-      }
-      return reply
-        .code(200)
-        .header("cache-control", "no-store")
-        .header("referrer-policy", "no-referrer")
-        .header("content-security-policy", "default-src 'none'; base-uri 'none'")
-        .type("text/html; charset=utf-8")
-        .send(
-          `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${escapeHtmlAttribute(`${PROACTIVE_GOOGLE_CALLBACK_PATH}?${sameSiteReturn}`)}"><title>Himawari</title>`,
-        );
-    }
-    return settingsPage(
-      reply,
-      await proactive.completeAuthorization({
-        owner: subject,
-        state: text("state"),
-        code: text("code"),
-        error: text("error"),
-      }),
-    );
+    if (back === undefined) return reply.code(400).header("cache-control", "no-store").send();
+    return reply
+      .header("cache-control", "no-store")
+      .header("referrer-policy", "no-referrer")
+      .redirect(back, 303);
   });
 }
 
 function routeOptions(
   configuration: ProductConfiguration,
-  identity: HttpGatewayAuthenticationPort,
   threadGateway: AgentThreadGatewayService,
   payloadAdmission: ProductionHttpPayloadAdmission,
   payloadRead: BrowserTextPayloadReader,
@@ -956,9 +774,7 @@ function routeOptions(
   }
   return {
     threadGateway,
-    authentication: identity,
     publicOrigin: configuration.publicOrigin,
-    ...(http.sessionCookieName === undefined ? {} : { sessionCookieName: http.sessionCookieName }),
     maximumBodyBytes: http.maximumBodyBytes,
     heartbeatMilliseconds: http.heartbeatMilliseconds,
     health,
@@ -1013,11 +829,7 @@ export async function createProductionHttpComposition(
   }
   const httpConfiguration = configuration.http;
   const identityConfiguration = configuration.identity;
-  if (
-    !httpConfiguration ||
-    !identityConfiguration ||
-    (!configuration.publicMode && identityConfiguration.kind !== "built-in")
-  ) {
+  if (!httpConfiguration || !identityConfiguration) {
     compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
   assertProductionConfiguration(configuration);
@@ -1080,151 +892,8 @@ export async function createProductionHttpComposition(
       compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_MATERIAL_INVALID);
     return material;
   };
-  const csrfConfiguration = identityConfiguration.csrf;
-  const csrfKey = csrfConfiguration
-    ? await strongSecret(
-        configuredSecret(configuration, csrfConfiguration.keySecretRef, "identity-csrf"),
-      )
-    : undefined;
-  const searchKeyRef = threadSearchKeyReference(configuration);
-  const searchKeyMaterial =
-    csrfKey && csrfConfiguration?.keySecretRef === searchKeyRef.ref
-      ? csrfKey
-      : await strongSecret(searchKeyRef);
-  const sessionCookieName = () =>
-    httpConfiguration.sessionCookieName ??
-    compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
-  let authentication: HttpGatewayAuthenticationPort;
-  let assertIdentityReady: () => Promise<void>;
-  let registerAuthentication: (app: FastifyInstance, guard: RecentAuthenticationGuard) => void;
-  let identityState: OwnerIdentityStatePort;
-  if (identityConfiguration.kind === "built-in") {
-    identityState = builtInOwnerIdentity(ownerId);
-    const webLogin =
-      csrfConfiguration &&
-      csrfKey &&
-      identityConfiguration.sessionIdleMilliseconds !== undefined &&
-      identityConfiguration.sessionAbsoluteMilliseconds !== undefined
-        ? {
-            csrf: new SessionBoundCsrfService({
-              key: new Uint8Array(csrfKey),
-              now,
-              ttlMilliseconds: csrfConfiguration.ttlMilliseconds,
-            }),
-            policy: {
-              sessionIdleMilliseconds: identityConfiguration.sessionIdleMilliseconds,
-              sessionAbsoluteMilliseconds: identityConfiguration.sessionAbsoluteMilliseconds,
-            },
-          }
-        : undefined;
-    if (webLogin) {
-      const native = new BuiltInAuthenticationService({
-        ownerId,
-        state: repository.builtInIdentityState(ownerId, agentId),
-        policy: webLogin.policy,
-        now,
-        readFactor: async (ref) => {
-          const payload = await repository.payloadStore(ownerId, agentId).get(ref);
-          if (
-            !payload ||
-            payload.dataClassification !== "restricted" ||
-            payload.contentType !== "application/vnd.himawari.identity-factor"
-          )
-            throw new IdentityGatewayError(IDENTITY_GATEWAY_ERROR_CODES.SESSION_INVALID);
-          return payloadProtector.unprotect({ ownerId, agentId, payload });
-        },
-      });
-      const cookieName = sessionCookieName();
-      authentication = native;
-      assertIdentityReady = () => native.assertReady();
-      registerAuthentication = (app, recentAuthentication) =>
-        registerBuiltInIdentityRoutes(app, {
-          publicOrigin: configuration.publicOrigin,
-          sessionCookieName: cookieName,
-          sessions: native,
-          state: sessionsState,
-          csrf: webLogin.csrf,
-          recentAuthentication,
-          now,
-          sessionAbsoluteMilliseconds: webLogin.policy.sessionAbsoluteMilliseconds,
-        });
-    } else {
-      authentication = DEVICE_ONLY_AUTHENTICATION;
-      assertIdentityReady = async () => undefined;
-      registerAuthentication = () => undefined;
-    }
-  } else {
-    identityState = scopedIdentityState(repository.ownerIdentityState(), ownerId);
-    const cookieName = sessionCookieName();
-    const bootstrap = identityConfiguration.bootstrap;
-    let bootstrapTokenDigest = "";
-    if (bootstrap.enabled) {
-      if (bootstrap.tokenSecretRef === null) {
-        compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_REFERENCE_INVALID);
-      }
-      const bootstrapSecret = configuredSecret(
-        configuration,
-        bootstrap.tokenSecretRef,
-        "identity-bootstrap",
-      );
-      bootstrapTokenDigest = digestIdentityCredential(
-        await secretSources.provider.resolve(bootstrapSecret.ref, bootstrapSecret.version),
-      );
-    }
-    const jwksFetcher =
-      options.jwksFetcher ??
-      new BoundedJwksFetcher({
-        allowedUrl: identityConfiguration.jwksUrl,
-        timeoutMilliseconds: identityConfiguration.jwksTimeoutMilliseconds,
-        maximumBodyBytes: identityConfiguration.jwksMaximumBodyBytes,
-      });
-    const verifier = new AccessJwtVerifier({
-      issuer: identityConfiguration.issuer,
-      audience: identityConfiguration.audience,
-      jwksUrl: identityConfiguration.jwksUrl,
-      jwksFetcher,
-      now,
-      cacheMilliseconds: identityConfiguration.jwksCacheMilliseconds,
-      clockToleranceSeconds: identityConfiguration.clockToleranceSeconds,
-    });
-    const identity = new CloudflareAccessIdentityClient({
-      issuer: identityConfiguration.issuer,
-      subjectBinding: "user_uuid_equals_sub",
-      ...(options.identityFetcher === undefined ? {} : { fetcher: options.identityFetcher }),
-      now,
-      timeoutMilliseconds: identityConfiguration.identityLookupTimeoutMilliseconds,
-      maximumBodyBytes: identityConfiguration.identityLookupMaximumBodyBytes,
-    });
-    const externalAuthentication = new ProductSessionAuthenticationService({
-      verifier,
-      identityState,
-      sessionState: sessionsState,
-      recentAuthenticationProvider: identity,
-      now,
-      ...(options.createSessionId === undefined
-        ? {}
-        : { createSessionId: options.createSessionId }),
-      ...(options.createDeviceId === undefined ? {} : { createDeviceId: options.createDeviceId }),
-      createToken: options.createSessionToken ?? (() => randomBytes(32).toString("base64url")),
-    });
-    const bootstrapService = new OwnerBootstrapService({
-      enabled: bootstrap.enabled,
-      expiresAt: bootstrap.expiresAt,
-      tokenDigest: bootstrapTokenDigest,
-      identityState,
-      now,
-    });
-    authentication = externalAuthentication;
-    assertIdentityReady = () => verifier.assertReady();
-    registerAuthentication = (app) =>
-      registerIdentityAuthenticationRoutes(app, {
-        publicOrigin: configuration.publicOrigin,
-        verifier,
-        bootstrap: bootstrapService,
-        sessions: externalAuthentication,
-        sessionCookieName: cookieName,
-      });
-  }
+  const searchKeyMaterial = await strongSecret(threadSearchKeyReference(configuration));
+  const identityState = builtInOwnerIdentity(ownerId);
   const recentAuthentication = new RecentAuthenticationGuard({
     identityState,
     sessionState: sessionsState,
@@ -1291,7 +960,7 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
-    messageFiles: threadMessageFilesReader(repository.threadArtifacts()),
+    messageFiles: threadMessageFilesReader(repository.threadArtifacts(), threads),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
       const descriptor = configuration.modelDescriptors.find(
@@ -1721,7 +1390,7 @@ export async function createProductionHttpComposition(
       const payload = thread.titleRef ? await memoryPayloads.get(thread.titleRef) : undefined;
       if (!payload || payload.contentType !== "text/plain") return { title: null };
       return {
-        dataClassification: payload.dataClassification,
+        dataClassification: storedClassification(payload.dataClassification),
         title:
           new TextDecoder("utf-8", { fatal: true })
             .decode(await payloadProtector.unprotect({ ownerId, agentId, payload }))
@@ -2112,7 +1781,6 @@ export async function createProductionHttpComposition(
   const app = buildHttpGatewayServer({
     ...routeOptions(
       configuration,
-      authentication,
       threadGateway,
       payloadAdmission,
       payloadRead,
@@ -2251,20 +1919,8 @@ export async function createProductionHttpComposition(
     },
     ...(options.onSlowRequest ? { onSlowRequest: options.onSlowRequest } : {}),
   });
-  app.get("/api/identity/v1/method", async (_request, reply) =>
-    reply.header("cache-control", "no-store").send({
-      method: identityConfiguration.kind === "built-in" ? "built-in" : "cloudflare-access",
-    }),
-  );
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
-  if (options.proactive)
-    registerProactiveRoutes(app, options.proactive, {
-      authentication,
-      ...(httpConfiguration.sessionCookieName === undefined
-        ? {}
-        : { sessionCookieName: httpConfiguration.sessionCookieName }),
-      ownerId,
-    });
+  if (options.proactive) registerProactiveRoutes(app, options.proactive);
   if (options.mcpRead) {
     registerMcpReadRoute(app, options.mcpRead.read);
     registerMcpAuthorizationRoutes(app, options.mcpRead.authorization, {
@@ -2272,7 +1928,6 @@ export async function createProductionHttpComposition(
       onFailure: options.mcpRead.onAuthorizationFailure,
     });
   }
-  registerAuthentication(app, recentAuthentication);
   const onCommandAccepted = options.onCommandAccepted;
   if (onCommandAccepted)
     app.addHook("onResponse", async (request, reply) => {
@@ -2287,8 +1942,6 @@ export async function createProductionHttpComposition(
   });
   return Object.freeze({
     app,
-    authentication,
-    assertIdentityReady,
     recentAuthentication,
     threadGateway,
     threadAccess,

@@ -46,13 +46,17 @@ eval_record_limit="${HIMAWARI_OPS_EVAL_RECORD_LIMIT:-8388608}"
 app_symbols_dir="${HIMAWARI_OPS_APP_SYMBOLS:-$state_root/state/app-symbols}"
 app_symbols_limit="${HIMAWARI_OPS_APP_SYMBOLS_LIMIT:-67108864}"
 app_symbols_keep="${HIMAWARI_OPS_APP_SYMBOLS_KEEP:-40}"
+draft_probe_root="${HIMAWARI_OPS_DRAFT_PROBE_ROOT:-/var/tmp}"
+mkfs_bin="${HIMAWARI_OPS_MKFS:-mkfs.ext4}"
+mount_bin="${HIMAWARI_OPS_MOUNT:-mount}"
+umount_bin="${HIMAWARI_OPS_UMOUNT:-umount}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -73,6 +77,9 @@ summary() {
   local episode_failures
   episode_failures="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-episode.failed"' | grep -oE '"timestamp":"[0-9]{4}-[0-9]{2}-[0-9]{2}|"code":"[A-Z0-9_]+"' | paste -d' ' - - | sed -E 's/"timestamp":"//; s/"code":"([A-Z0-9_]+)"/\1/' | sort | uniq -c | awk '{print $2 "/" $3 "=" $1}' | tr '\n' ' ')"
   echo "OPS_MEMORY_EPISODE_FAILURES since=\"30 days ago\" ${episode_failures:-none}"
+  local background_failures
+  background_failures="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-background.failed"' | grep -oE '"timestamp":"[0-9]{4}-[0-9]{2}-[0-9]{2}|"work":"[a-z-]+"|"code":"[A-Z0-9_]+"' | paste -d' ' - - - | sed -E 's/"timestamp":"//; s/"work":"([a-z-]+)"/\1/; s/"code":"([A-Z0-9_]+)"/\1/' | sort | uniq -c | awk '{print $2 "/" $3 "/" $4 "=" $1}' | tr '\n' ' ')"
+  echo "OPS_MEMORY_BACKGROUND_FAILURES since=\"30 days ago\" ${background_failures:-none}"
   if [[ -x "$node_bin" && -f "$database" ]]; then
     (cd /tmp && "$node_bin" --no-warnings - "$database" "$config" <<'JS'
 const { DatabaseSync } = require("node:sqlite");
@@ -709,6 +716,27 @@ if (typeof computers.stateDirectory === "string") {
     } catch {}
     const data = path.join(home, ".himawari", "browser");
     console.log(`OPS_COMPUTERS_BROWSER_DATA ${key} ${JSON.stringify({ mounted, browserData: existsSync(data), profile: existsSync(path.join(data, "profile")) })}`);
+    const megabytes = (bytes) => Math.round(bytes / 1048576);
+    let image = null;
+    try {
+      const info = statSync(path.join(root, key, "disk.img"));
+      image = { sizeMB: megabytes(info.size), allocatedMB: megabytes(info.blocks * 512) };
+    } catch {}
+    let used = null;
+    if (mounted) {
+      try {
+        const fs = require("node:fs").statfsSync(home);
+        used = { usedMB: megabytes((fs.blocks - fs.bfree) * fs.bsize), freeMB: megabytes(fs.bavail * fs.bsize) };
+      } catch {}
+    }
+    const du = (folder) => {
+      try {
+        return Number(require("node:child_process").execFileSync("du", ["-sm", "--one-file-system", folder], { encoding: "utf8", timeout: 60000 }).split("\t")[0]);
+      } catch {
+        return null;
+      }
+    };
+    console.log(`OPS_COMPUTERS_DISK ${key} ${JSON.stringify({ image, used, homeMB: du(home), workspaceMB: du(path.join(home, "workspace")), uploadsMB: du(path.join(home, "workspace", "uploads")), browserMB: du(data) })}`);
   }
 }
 JS
@@ -855,6 +883,232 @@ JS
   return "$status"
 }
 
+draft_layer_inner() {
+  cat <<'INNER'
+set -u
+export H=/home/himawari R=/var/lib/himawari-drafts
+say() { echo "OPS_DRAFT $*"; }
+now() { date +%s%N; }
+ms() { echo $(( ($(now) - $1) / 1000000 )); }
+clip() { tr '\n' ' ' | cut -c1-240; }
+ns() {
+  local upper="$1" script="$2"
+  mkdir -p "$upper/upper" "$upper/work"
+  unshare -Urm --propagation private bash -c '
+    mount -t overlay overlay -o "lowerdir=$H,upperdir=$1/upper,workdir=$1/work" "$H" || exit 91
+    mount -t tmpfs -o size=1m none "$R" || exit 92
+    cd "$H" || exit 93
+    exec setpriv --bounding-set -all --inh-caps -all --ambient-caps -all -- bash -c "$2"' ns "$upper" "$script"
+}
+view() { (cd "$H/project" && find . -mindepth 1 -printf '%P %y\n' | sort; find . -type f -print0 | sort -z | xargs -0 -r sha256sum) | sha256sum | cut -c1-16; }
+seed() {
+  rm -rf "$H/project"
+  mkdir -p "$H/project/dir/sub"
+  printf 'line1\nline2\n' > "$H/project/game.html"
+  printf 'old\n' > "$H/project/old.html"
+  printf 'keep\n' > "$H/project/keep.txt"
+  printf 'x\n' > "$H/project/dir/sub/f"
+}
+say env "kernel=$(uname -r) id=$(id -u) unshare=$(command -v unshare) setpriv=$(command -v setpriv) nsenter=$(command -v nsenter)"
+say gvisor "$(dmesg 2> /dev/null | head -1 | cut -c1-80)"
+seed
+python3 - <<'PY'
+import os
+root = "/home/himawari/bulk"
+os.makedirs(root, exist_ok=True)
+block = b"a" * 4096
+for index in range(2000):
+    with open(f"{root}/{index // 100}-{index}.txt", "wb") as handle:
+        handle.write(block)
+with open("/home/himawari/big.bin", "wb") as handle:
+    handle.write(os.urandom(1 << 20) * 64)
+PY
+sync
+
+mkdir -p "$R/direct/upper" "$R/direct/work" /tmp/direct
+out="$(mount -t overlay overlay -o "lowerdir=$H,upperdir=$R/direct/upper,workdir=$R/direct/work" /tmp/direct 2>&1)"
+say mount_without_namespace "exit=$? $(printf '%s' "$out" | clip)"
+
+out="$(ns "$R/a" 'sed -i s/line2/LINE2/ project/game.html && rm project/old.html && printf new > project/new.txt && rm -r project/dir && echo ok' 2>&1)"
+say draft_write "exit=$? $(printf '%s' "$out" | clip)"
+merged="$(ns "$R/a" "$(declare -f view); view" 2> /dev/null)"
+say draft_view "merged=$merged real=$(view)"
+say real_untouched "game_has_line2=$(grep -c '^line2$' "$H/project/game.html") old_exists=$([[ -e "$H/project/old.html" ]] && echo yes || echo no) new_exists=$([[ -e "$H/project/new.txt" ]] && echo yes || echo no) dir_exists=$([[ -d "$H/project/dir" ]] && echo yes || echo no)"
+out="$(ns "$R/a" 'grep -c LINE2 project/game.html; test -e project/old.html && echo old_visible || echo old_gone; cat project/new.txt; echo; test -d project/dir && echo dir_visible || echo dir_gone' 2>&1)"
+say draft_next_command "$(printf '%s' "$out" | clip)"
+python3 - "$R/a/upper" <<'PY'
+import os, stat, sys
+root = sys.argv[1]
+for base, dirs, files in os.walk(root):
+    for name in sorted(dirs + files):
+        full = os.path.join(base, name)
+        info = os.lstat(full)
+        kind = "dir" if stat.S_ISDIR(info.st_mode) else "file" if stat.S_ISREG(info.st_mode) else f"char{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}" if stat.S_ISCHR(info.st_mode) else oct(info.st_mode)
+        try:
+            names = sorted(os.listxattr(full, follow_symlinks=False))
+        except OSError as error:
+            names = [f"error:{error.errno}"]
+        print(f"OPS_DRAFT upper_entry {os.path.relpath(full, root)} {kind} size={info.st_size} xattrs={','.join(names) or '-'}")
+PY
+
+out="$(ns "$R/b" 'umount /home/himawari 2>&1; echo "umount=$?"; ls /var/lib/himawari-drafts | wc -l; ls /proc/1/root/home/himawari > /dev/null 2>&1; echo "proc_root=$?"; unshare -Urm bash -c "umount /home/himawari 2>&1; echo nested_umount=\$?; umount /var/lib/himawari-drafts 2>&1; echo nested_umount_cover=\$?; ls /var/lib/himawari-drafts | wc -l"' 2>&1)"
+say escape_attempts "$(printf '%s' "$out" | clip)"
+
+python3 - "$R/a/upper" "$H" <<'PY'
+import os, shutil, stat, sys
+upper, lower = sys.argv[1], sys.argv[2]
+def opaque(path):
+    for name in ("trusted.overlay.opaque", "user.overlay.opaque"):
+        try:
+            if os.getxattr(path, name, follow_symlinks=False) == b"y":
+                return True
+        except OSError:
+            pass
+    return False
+def whiteout(path, info):
+    if stat.S_ISCHR(info.st_mode) and info.st_rdev == 0:
+        return True
+    for name in ("trusted.overlay.whiteout", "user.overlay.whiteout"):
+        try:
+            os.getxattr(path, name, follow_symlinks=False)
+            return True
+        except OSError:
+            pass
+    return False
+def apply(source, target):
+    for name in sorted(os.listdir(source)):
+        here, there = os.path.join(source, name), os.path.join(target, name)
+        info = os.lstat(here)
+        if whiteout(here, info):
+            if os.path.isdir(there) and not os.path.islink(there):
+                shutil.rmtree(there)
+            elif os.path.lexists(there):
+                os.remove(there)
+        elif stat.S_ISDIR(info.st_mode):
+            if opaque(here) and os.path.lexists(there):
+                shutil.rmtree(there) if os.path.isdir(there) else os.remove(there)
+            os.makedirs(there, exist_ok=True)
+            apply(here, there)
+        else:
+            if os.path.isdir(there) and not os.path.islink(there):
+                shutil.rmtree(there)
+            shutil.copy2(here, there, follow_symlinks=False)
+apply(upper, lower)
+PY
+say commit "exit=$? merged_before=$merged real_after=$(view)"
+
+seed
+mkdir -p "$R/h/upper" "$R/h/work"
+unshare -Urm --propagation private bash -c 'mount -t overlay overlay -o "lowerdir=$H,upperdir=$R/h/upper,workdir=$R/h/work" "$H" && exec sleep 120' &
+holder=$!
+sleep 1
+printf 'changed\n' > "$H/project/keep.txt"
+out="$(nsenter -t "$holder" -U -m --preserve-credentials cat "$H/project/keep.txt" 2>&1)"
+say lower_change_seen_by_open_draft "$(printf '%s' "$out" | clip)"
+out="$(unshare -Urm --propagation private bash -c 'mount -t overlay overlay -o "lowerdir=$H,upperdir=$R/h/upper,workdir=$R/h/work" /mnt 2>&1; echo same_upper_second_mount=$?' 2>&1)"
+say same_upper_twice "$(printf '%s' "$out" | clip)"
+kill "$holder" 2> /dev/null
+
+total=0
+for _ in 1 2 3 4 5; do started=$(now); bash -c true; total=$(( total + $(ms "$started") )); done
+say time_plain_command_ms "$(( total / 5 ))"
+total=0
+for _ in 1 2 3 4 5; do started=$(now); ns "$R/t" true; total=$(( total + $(ms "$started") )); done
+say time_draft_command_ms "$(( total / 5 ))"
+started=$(now); cat "$H"/bulk/* > /dev/null; say time_read_2000_files_ms "plain=$(ms "$started")"
+started=$(now); ns "$R/t" 'cat bulk/* > /dev/null'; say time_read_2000_files_ms "draft=$(ms "$started")"
+started=$(now); mkdir -p "$H/w1" && for index in $(seq 500); do printf x > "$H/w1/$index"; done; say time_write_500_files_ms "plain=$(ms "$started")"
+started=$(now); ns "$R/t" 'mkdir -p w2 && for index in $(seq 500); do printf x > w2/$index; done'; say time_write_500_files_ms "draft=$(ms "$started")"
+started=$(now); printf x >> "$H/big.bin"; say time_append_64mb_file_ms "plain=$(ms "$started")"
+started=$(now); ns "$R/t" 'printf x >> big.bin'; say time_append_64mb_file_ms "draft_copy_up=$(ms "$started")"
+started=$(now); ns "$R/t" 'printf x >> big.bin'; say time_append_64mb_file_ms "draft_again=$(ms "$started")"
+started=$(now); ns "$R/t" 'find . -type f | wc -l > /dev/null'; say time_list_tree_ms "draft=$(ms "$started")"
+started=$(now); find "$H" -type f | wc -l > /dev/null; say time_list_tree_ms "plain=$(ms "$started")"
+
+mkdir -p "$R/tmpfs"
+out="$(unshare -Urm --propagation private bash -c 'mount -t tmpfs none /mnt && mkdir -p /mnt/upper /mnt/work && mount -t overlay overlay -o "lowerdir=$H,upperdir=/mnt/upper,workdir=/mnt/work" "$H" && cd "$H" && sed -i s/line1/LINE1/ project/game.html && grep -c LINE1 project/game.html' 2>&1)"
+say tmpfs_upper_real_after "$(grep -c LINE1 "$H/project/game.html")"
+say tmpfs_upper "$(printf '%s' "$out" | clip)"
+
+ns "$R/p" 'printf kept > project/persist.txt' > /dev/null 2>&1
+say before_restart "real_has_persist=$([[ -e "$H/project/persist.txt" ]] && echo yes || echo no)"
+INNER
+}
+
+draft_layer_after_restart() {
+  cat <<'INNER'
+set -u
+export H=/home/himawari R=/var/lib/himawari-drafts
+out="$(unshare -Urm --propagation private bash -c 'mount -t overlay overlay -o "lowerdir=$H,upperdir=$R/p/upper,workdir=$R/p/work" "$H" && cat "$H/project/persist.txt"' 2>&1)"
+echo "OPS_DRAFT after_restart draft=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-120) real_has_persist=$([[ -e "$H/project/persist.txt" ]] && echo yes || echo no)"
+INNER
+}
+
+draft_layer_cleanup() {
+  [[ -n "${name:-}" ]] && "$docker_bin" rm -f "$name" > /dev/null 2>&1
+  [[ -n "${scratch:-}" ]] || return 0
+  "$umount_bin" "$scratch/disk" > /dev/null 2>&1
+  rm -rf "$scratch"
+}
+
+draft_layer_probe() {
+  local source settings runtime image caps security status=0
+  source="$("$docker_bin" ps --all --filter label=io.himawari.computer --format '{{.Names}}' 2> /dev/null | head -1)"
+  [[ -n "$source" ]] || refuse NO_COMPUTER "no Himawari computer container exists to copy its runtime, image and limits from" 70
+  settings="$("$docker_bin" inspect --format '{{.HostConfig.Runtime}}|{{.Config.Image}}|{{join .HostConfig.CapAdd ","}}|{{join .HostConfig.SecurityOpt ","}}' "$source" 2> /dev/null)" \
+    || refuse INSPECT_FAILED "docker inspect $source failed" 70
+  IFS='|' read -r runtime image caps security <<< "$settings"
+  [[ -n "$runtime" && -n "$image" ]] || refuse INSPECT_FAILED "runtime or image missing on $source" 70
+  echo "OPS_DRAFT_SOURCE runtime=$runtime caps=$caps security=$security runsc=$("$runsc_bin" --version 2> /dev/null | head -1)"
+  scratch="$(mktemp -d "${draft_probe_root}/himawari-draft-probe.XXXXXX")" || refuse SCRATCH_FAILED "$draft_probe_root" 70
+  name="himawari-draft-probe-${scratch##*.}"
+  trap draft_layer_cleanup EXIT
+  truncate -s 1G "$scratch/disk.img" && "$mkfs_bin" -q -F -m 0 "$scratch/disk.img" && mkdir -p "$scratch/disk" \
+    && "$mount_bin" -o loop,nosuid,nodev "$scratch/disk.img" "$scratch/disk" && mkdir -p "$scratch/disk/home" "$scratch/disk/drafts" \
+    || refuse SCRATCH_FAILED "could not make the scratch disk" 70
+  echo "OPS_DRAFT_HOST_FS $(stat -f -c %T "$scratch/disk" 2> /dev/null)"
+  local cap_args=() security_args=() items=() item host_upper
+  IFS=',' read -ra items <<< "$caps"
+  for item in "${items[@]}"; do [[ -n "$item" ]] && cap_args+=(--cap-add "$item"); done
+  IFS=',' read -ra items <<< "$security"
+  for item in "${items[@]}"; do [[ -n "$item" ]] && security_args+=(--security-opt "$item"); done
+  "$docker_bin" run -d --name "$name" --runtime "$runtime" --network none --memory 1g --memory-swap 1g --cpus 1 --pids-limit 256 \
+    --cap-drop ALL "${cap_args[@]}" "${security_args[@]}" \
+    --mount "type=bind,source=$scratch/disk/home,target=/home/himawari" \
+    --mount "type=bind,source=$scratch/disk/drafts,target=/var/lib/himawari-drafts" \
+    --env HOME=/home/himawari --workdir /home/himawari --init "$image" sleep infinity > /dev/null \
+    || refuse START_FAILED "could not start the probe computer" 70
+  draft_layer_inner | "$docker_bin" exec -i "$name" bash -s 2>&1 | grep -E '^OPS_DRAFT ' | cut -c1-600
+  status="${PIPESTATUS[1]}"
+  host_upper="$(find "$scratch/disk/drafts/a/upper" -mindepth 1 -printf '%P %y %Y\n' 2> /dev/null | sort | tr '\n' ';' | cut -c1-600)"
+  echo "OPS_DRAFT_HOST_UPPER ${host_upper:-empty}"
+  local started
+  started="$(date +%s%N)"
+  "$docker_bin" restart -t 5 "$name" > /dev/null 2>&1
+  echo "OPS_DRAFT_RESTART_MS $(( ($(date +%s%N) - started) / 1000000 ))"
+  draft_layer_after_restart | "$docker_bin" exec -i "$name" bash -s 2>&1 | grep -E '^OPS_DRAFT ' | cut -c1-600
+  for item in true true true; do
+    started="$(date +%s%N)"
+    "$docker_bin" exec "$name" true > /dev/null 2>&1
+    echo "OPS_DRAFT_EXEC_MS plain $(( ($(date +%s%N) - started) / 1000000 ))"
+  done
+  for item in true true true; do
+    started="$(date +%s%N)"
+    "$docker_bin" exec "$name" unshare -Urm bash -c 'mkdir -p /var/lib/himawari-drafts/x/upper /var/lib/himawari-drafts/x/work && mount -t overlay overlay -o lowerdir=/home/himawari,upperdir=/var/lib/himawari-drafts/x/upper,workdir=/var/lib/himawari-drafts/x/work /home/himawari && true' > /dev/null 2>&1
+    echo "OPS_DRAFT_EXEC_MS draft $(( ($(date +%s%N) - started) / 1000000 ))"
+  done
+  draft_layer_cleanup
+  trap - EXIT
+  return "$status"
+}
+
+if [[ "$action" == draft-layer-probe ]]; then
+  draft_layer_probe
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
+
 if [[ "$action" == computers-probe ]]; then
   computers_probe
   status=$?
@@ -980,6 +1234,25 @@ backup_report() {
   local names
   names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
+  "$python_bin" -I - "$backup_settings" <<'PY'
+import json, re, subprocess, sys
+from pathlib import Path
+try:
+    settings = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError) as error:
+    print("OPS_BACKUP_SCOPE unavailable %s" % type(error).__name__)
+    sys.exit(0)
+safe = lambda value: re.sub(r"[^A-Za-z0-9/._-]", "", str(value))[:120]
+print("OPS_BACKUP_SCOPE stateRoot=%s extraPaths=%s" % (safe(settings.get("stateRoot")), ",".join(safe(item) for item in settings.get("extraPaths", [])) or "none"))
+environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/root", "RESTIC_REPOSITORY": str(settings.get("repository", "")), "RESTIC_PASSWORD_FILE": str(settings.get("passwordFile", "")), "RCLONE_CONFIG": str(settings.get("rcloneConfig", "")), "RESTIC_CACHE_DIR": str(Path(str(settings.get("workRoot", "/tmp"))) / "cache")}
+for mode in ("raw-data", "restore-size"):
+    try:
+        result = subprocess.run([settings.get("resticPath", "/usr/bin/restic"), "stats", "--no-lock", "--mode", mode, "--json"], env=environment, capture_output=True, text=True, timeout=300)
+        stats = json.loads(result.stdout or "{}")
+        print("OPS_BACKUP_REPOSITORY mode=%s totalMB=%d files=%d snapshots=%d" % (mode, int(stats.get("total_size", 0)) // 1048576, int(stats.get("total_file_count", 0)), int(stats.get("snapshots_count", 0))))
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print("OPS_BACKUP_REPOSITORY mode=%s unavailable %s" % (mode, type(error).__name__))
+PY
   local work status
   work="$(mktemp -d)"
   (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" status) > "$work/out" 2> "$work/err"
@@ -1849,6 +2122,58 @@ for (const run of runs)
   console.log(`OPS_DEVELOPER_RUNROW ${JSON.stringify({ id: run.id.slice(0, 18), t: run.created_at, e: run.updated_at, s: run.status, f: run.first_text_at ? Date.parse(run.first_text_at) - Date.parse(run.created_at) : null, k: run.tools, x: run.tool_failures, p: run.stopped ? 1 : 0, n: run.denied })}`);
 for (const call of usage)
   console.log(`OPS_DEVELOPER_CALL ${JSON.stringify({ t: call.occurred_at, run: call.run_id.slice(0, 18), p: call.purpose, m: call.model, i: call.input_tokens, c: call.cache_read_tokens, o: call.output_tokens, r: call.cache_reported ? 1 : 0, w: call.miss_cause ?? null, x: call.missed_tokens ?? null, v: call.compared ? 1 : 0 })}`);
+const partLabel = (value) => (/^[\p{L}\p{N} ._:-]{1,60}$/u.test(String(value)) ? String(value) : "other");
+const partsOf = (text) => {
+  try {
+    const rows = JSON.parse(text);
+    return Array.isArray(rows) ? rows.filter((row) => Array.isArray(row) && row.length >= 5) : [];
+  } catch {
+    return [];
+  }
+};
+const partFacts = (row) => (row ? [partLabel(row[0]), partLabel(row[1]), partLabel(row[2]), Number(row[3]) || 0] : null);
+const grouped = (rows) => {
+  const sums = new Map();
+  for (const row of rows) {
+    const key = `${partLabel(row[0])} ${partLabel(row[1])} ${partLabel(row[2])}`;
+    const entry = sums.get(key) ?? [0, 0];
+    entry[0] += 1;
+    entry[1] += Number(row[3]) || 0;
+    sums.set(key, entry);
+  }
+  return Object.fromEntries([...sums].sort((left, right) => right[1][1] - left[1][1]).slice(0, 8));
+};
+const partCalls = all(
+  "SELECT u.run_id, u.purpose, u.input_tokens, u.cache_read_tokens, u.occurred_at, r.thread_id, q.parts, s.miss_cause FROM model_usage_observations u JOIN runs r ON r.id = u.run_id JOIN model_request_parts q ON q.run_id = u.run_id AND q.invocation_id = u.invocation_id LEFT JOIN model_request_shapes s ON s.run_id = u.run_id AND s.invocation_id = u.invocation_id WHERE u.occurred_at >= ? AND u.purpose IN ('chat', 'other') AND q.parts IS NOT NULL ORDER BY u.occurred_at",
+  new Date(now - 7 * 86400 * 1000).toISOString(),
+);
+const lastInThread = new Map();
+const rewriteTotals = new Map();
+for (const call of partCalls) {
+  const parts = partsOf(call.parts);
+  const previous = lastInThread.get(call.thread_id);
+  lastInThread.set(call.thread_id, { parts, occurred_at: call.occurred_at });
+  if (!previous) continue;
+  let at = 0;
+  while (at < previous.parts.length && at < parts.length && previous.parts[at][4] === parts[at][4]) at += 1;
+  const total = rewriteTotals.get(call.purpose) ?? { compared: 0, appended: 0, rewritten: 0 };
+  total.compared += 1;
+  if (at >= previous.parts.length) {
+    total.appended += 1;
+    rewriteTotals.set(call.purpose, total);
+    continue;
+  }
+  total.rewritten += 1;
+  rewriteTotals.set(call.purpose, total);
+  const weight = (rows) => rows.reduce((sum, row) => sum + (Number(row[3]) || 0), 0);
+  const sentNow = new Set(parts.map((row) => row[4]));
+  const sentBefore = new Set(previous.parts.map((row) => row[4]));
+  const tail = previous.parts.slice(at);
+  console.log(`OPS_DEVELOPER_REWRITE ${JSON.stringify({ t: call.occurred_at, run: call.run_id.slice(0, 18), p: call.purpose, i: call.input_tokens, c: call.cache_read_tokens, w: call.miss_cause ?? null, gap_s: Math.round((Date.parse(call.occurred_at) - Date.parse(previous.occurred_at)) / 1000), before_n: previous.parts.length, now_n: parts.length, at, kept: weight(parts.slice(0, at)), resent: weight(tail.filter((row) => sentNow.has(row[4]))), was: partFacts(previous.parts[at]), now: partFacts(parts[at]), gone: grouped(tail.filter((row) => !sentNow.has(row[4]))), added: grouped(parts.slice(at).filter((row) => !sentBefore.has(row[4]))) })}`);
+}
+console.log(`OPS_DEVELOPER_REWRITES ${JSON.stringify(Object.fromEntries(rewriteTotals))}`);
+for (const row of all("SELECT u.purpose, u.model, count(*) AS calls, sum(u.input_tokens) AS input, sum(u.cache_read_tokens) AS read, sum(u.cache_write_tokens) AS written, max(i.pricing_input) AS price_input, max(i.pricing_cache_read) AS price_read, max(i.pricing_cache_write) AS price_write FROM model_usage_observations u LEFT JOIN model_invocation_identities i ON i.run_id = u.run_id AND i.invocation_id = u.invocation_id WHERE u.occurred_at >= ? AND u.purpose IN ('chat', 'other') GROUP BY 1, 2 ORDER BY 1, 2", new Date(now - 7 * 86400 * 1000).toISOString()))
+  console.log(`OPS_DEVELOPER_CACHE_WRITE ${JSON.stringify(row)}`);
 for (const cost of all("SELECT reserved_at AS t, model_ref AS m, coalesce(actual_cost_micros, estimated_cost_micros) AS u FROM model_budget_allocations WHERE reserved_at >= ? ORDER BY reserved_at", since))
   console.log(`OPS_DEVELOPER_COST ${JSON.stringify(cost)}`);
 for (const row of releases) {

@@ -6,7 +6,6 @@ export * from "./authorization.js";
 export * from "./automatic-action-review.js";
 export * from "./automatic-memory.js";
 export * from "./backup-transfer.js";
-export * from "./built-in-identity.js";
 export * from "./capabilities.js";
 export * from "./capability-invocation-results.js";
 export * from "./capability-invocations.js";

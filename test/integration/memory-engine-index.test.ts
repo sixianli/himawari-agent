@@ -18,6 +18,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -210,7 +211,7 @@ describe.each(["worker", "direct"] as const)("memory engine index through %s", (
             ownerId: OWNER_ID,
             agentId: AGENT_ID,
             contentRef: `payload-${memory.id}`,
-            dataClassification: memory.classification,
+            dataClassification: legacyClassification(memory.classification),
             sourceThreadId: THREAD_ID,
             sourceRefs: [`message-${memory.id}`],
             inference: false,

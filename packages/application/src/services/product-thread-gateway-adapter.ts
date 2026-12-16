@@ -95,7 +95,6 @@ export interface ThreadMessageFilesPort {
     readonly agentId: ReturnType<typeof createAgentId>;
     readonly threadId: string;
     readonly messages: readonly ProductThreadMessage[];
-    readonly moreMessagesFollow: boolean;
   }): Promise<ReadonlyMap<string, readonly MessageFileV3[]>>;
 }
 
@@ -542,7 +541,6 @@ export class ProductThreadGatewayAdapter
               agentId,
               threadId: result.thread.id,
               messages: result.messages,
-              moreMessagesFollow: nextSequence !== null,
             })
           : new Map<string, readonly MessageFileV3[]>();
         const spoken = this.#dependencies.spokenMessages

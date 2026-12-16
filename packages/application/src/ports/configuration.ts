@@ -72,7 +72,6 @@ export type ConfiguredModelDescriptor =
   | ConfiguredEmbeddingModelDescriptor;
 
 export interface ConfiguredMemoryDescriptor {
-  readonly adapter: "himawari-sqlite";
   readonly version: string;
   readonly storagePath: string;
   readonly dimensions: number;
@@ -148,11 +147,8 @@ export const APPROVAL_WAIT_DEFAULT_MS = 7 * 24 * 60 * 60 * 1000;
 export interface HttpConfiguration {
   readonly listenHost: string;
   readonly listenPort: number;
-  readonly sessionCookieName?: string;
   readonly maximumBodyBytes: number;
-  readonly maximumStaticAssetBytes?: number;
   readonly heartbeatMilliseconds: number;
-  readonly previewOrigin?: string;
 }
 
 export interface RecentAuthenticationConfiguration {
@@ -160,42 +156,10 @@ export interface RecentAuthenticationConfiguration {
   readonly clockSkewMilliseconds: number;
 }
 
-export interface IdentityBootstrapConfiguration {
-  readonly enabled: boolean;
-  readonly expiresAt: string;
-  readonly tokenSecretRef: string | null;
-}
-
-export interface IdentityCsrfConfiguration {
-  readonly keySecretRef: string;
-  readonly ttlMilliseconds: number;
-}
-
-export interface CloudflareIdentityConfiguration {
-  readonly kind?: "cloudflare-access";
-  readonly issuer: string;
-  readonly audience: string;
-  readonly jwksUrl: string;
-  readonly jwksCacheMilliseconds: number;
-  readonly jwksTimeoutMilliseconds: number;
-  readonly jwksMaximumBodyBytes: number;
-  readonly clockToleranceSeconds: number;
-  readonly identityLookupTimeoutMilliseconds: number;
-  readonly identityLookupMaximumBodyBytes: number;
-  readonly recentAuthentication: RecentAuthenticationConfiguration;
-  readonly bootstrap: IdentityBootstrapConfiguration;
-  readonly csrf: IdentityCsrfConfiguration;
-}
-
-export interface BuiltInIdentityConfiguration {
+export interface IdentityConfiguration {
   readonly kind: "built-in";
-  readonly sessionIdleMilliseconds?: number;
-  readonly sessionAbsoluteMilliseconds?: number;
   readonly recentAuthentication: RecentAuthenticationConfiguration;
-  readonly csrf?: IdentityCsrfConfiguration;
 }
-
-export type IdentityConfiguration = CloudflareIdentityConfiguration | BuiltInIdentityConfiguration;
 
 export interface CapabilityDeploymentConfiguration {
   readonly snapshotPath: string;

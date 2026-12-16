@@ -28,6 +28,7 @@ import { BrowserThreadFiles } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import { classifiedThreadTitleReader } from "../../apps/agent-service/src/classified-thread-title.ts";
 import { ProductionFilesControl } from "../../apps/agent-service/src/production-files-control.ts";
+import { threadMessageFilesReader } from "../../apps/agent-service/src/production-message-files.ts";
 import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.ts";
 import { newProtector } from "./data-export-fixture.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -169,6 +170,63 @@ describe("[FD-1] thread artifact storage", () => {
     } finally {
       await repository.close();
     }
+  });
+
+  it("[I-261216-dq00] 对话里的文件卡只挂在写完文件后这一轮说的第一句给主人看的话下面", async () => {
+    const { stateRoot, repository, store } = await open();
+    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+    database.pragma("foreign_keys = OFF");
+    for (const [id, sequence, run, internal, committedAt] of [
+      ["m817", 817, "run-1", 0, "2026-12-15T06:26:41.067Z"],
+      ["m820", 820, "run-2", 0, "2026-12-15T09:11:04.381Z"],
+      ["m821", 821, "run-2", 1, "2026-12-15T09:11:46.786Z"],
+    ] as const)
+      database
+        .prepare(
+          `INSERT INTO thread_messages (
+             id, owner_id, agent_id, thread_id, revision, sequence, role, content_ref,
+             classification, committed_at, turn_id, run_id, message_status, internal
+           ) VALUES (?, ?, ?, 'thread-1', 1, ?, 'agent', ?, 'private', ?, ?, ?, 'committed', ?)`,
+        )
+        .run(
+          id,
+          OWNER_ID,
+          AGENT_ID,
+          sequence,
+          `said:${id}`,
+          committedAt,
+          `turn-${run}`,
+          run,
+          internal,
+        );
+    database.prepare("UPDATE threads SET message_watermark = 821 WHERE id = 'thread-1'").run();
+    database.close();
+    await store.register({
+      ...scope,
+      artifact: artifact("yard-v1", {
+        path: "yard-defense.html",
+        createdAt: "2026-12-15T06:26:37.106Z",
+      }),
+    });
+    await store.register({
+      ...scope,
+      artifact: artifact("yard-v2", {
+        runId: "run-2",
+        path: "yard-defense.html",
+        sha256: SHA_B,
+        createdAt: "2026-12-15T09:11:35.839Z",
+      }),
+    });
+    const threads = repository.threadRepository();
+    const messages = await threads.listMessages(OWNER_ID, AGENT_ID, "thread-1" as never, 0, 200);
+    expect(messages.map((message) => message.id)).toEqual(["m817", "m820"]);
+    const files = await threadMessageFilesReader(store, threads).files({
+      ...scope,
+      threadId: "thread-1",
+      messages,
+    });
+    expect(files.get("m817")?.map((file) => file.fileId)).toEqual(["yard-v1"]);
+    expect(files.has("m820")).toBe(false);
   });
 
   it("[FD-1] hides a file after it is deleted and registers it again when it comes back", async () => {

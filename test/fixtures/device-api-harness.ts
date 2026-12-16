@@ -19,6 +19,7 @@ import {
   deviceVoiceTimingRecorder,
   type ExecutionLiveFeed,
   type GatewayAuthenticationContext,
+  type OwnerIdentityStatePort,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type PerceptionConfiguration,
   ProductThreadGatewayAdapter,
@@ -80,7 +81,6 @@ import {
   type PerceptionLimitWarning,
   PerceptionService,
   ScopedThreadSearchTokenizer,
-  SessionBoundCsrfService,
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
@@ -133,8 +133,6 @@ export const authorityLease = {
 };
 const origin = "https://himawari.example";
 export const webToken = "web-session-token-for-device-api-test";
-const csrfKey = new Uint8Array(32).fill(5);
-export const ownerSubjectRef = "cloudflare-access:owner-device-api";
 const temporaryDirectories: string[] = [];
 
 export async function removeDeviceHarnessDirectories(): Promise<void> {
@@ -157,6 +155,7 @@ export interface Harness {
   readonly configuration: { current: DeviceConfiguration };
   readonly ownerActive: { current: boolean };
   readonly webAuthentication: GatewayAuthenticationContext;
+  readonly ownerIdentity: OwnerIdentityStatePort;
   readonly warnings: PairedDeviceWarning[];
   readonly actionReadFailures: DeviceActionReadFailure[];
   readonly stateRoot: string;
@@ -309,12 +308,17 @@ export async function harness(
     now,
   });
   const sessions = repository.sessionDeviceState();
-  const identityState = repository.ownerIdentityState();
-  await identityState.bindFirstOwner({
+  const ownerBinding = {
     ownerId,
-    externalSubjectRef: ownerSubjectRef,
+    externalSubjectRef: `built-in:${ownerId}`,
     boundAt: clock.now(),
-  });
+    status: "active" as const,
+  };
+  const identityState: OwnerIdentityStatePort = {
+    readBySubject: async (subject) =>
+      subject === ownerBinding.externalSubjectRef ? ownerBinding : undefined,
+    readByOwner: async (owner) => (owner === ownerId ? ownerBinding : undefined),
+  };
   const recentAuthentication = new RecentAuthenticationGuard({
     identityState,
     sessionState: sessions,
@@ -471,7 +475,6 @@ export async function harness(
   };
   const ownerActive = { current: true };
   const warnings: PairedDeviceWarning[] = [];
-  const csrf = new SessionBoundCsrfService({ key: csrfKey, now });
   const presence: Harness["presence"] = [];
   const registered: Harness["registered"] = [];
   const revoking: string[] = [];
@@ -591,23 +594,6 @@ export async function harness(
   const queryEmbedder = prefetchingEmbedder(fixtureEmbedder, prefetch);
   const app = buildHttpGatewayServer({
     publicOrigin,
-    authentication: {
-      authenticate: async (input) => {
-        if (!input.sessionToken) throw new Error("missing session");
-        const session = await sessions.findSessionByAuthenticationRef(
-          sha256Ref(input.sessionToken),
-        );
-        if (!session || session.status !== "active") throw new Error("inactive session");
-        return {
-          subjectId: session.ownerId,
-          ownerId: session.ownerId,
-          deviceId: session.deviceId,
-          authenticatedAt: clock.now(),
-          authenticationRef: session.authenticationRef,
-          sessionId: session.id,
-        };
-      },
-    },
     threadGateway,
     gatewayV2,
     ...(options.files ? { files: options.files({ repository, protector }) } : {}),
@@ -808,6 +794,7 @@ export async function harness(
     configuration,
     ownerActive,
     webAuthentication,
+    ownerIdentity: identityState,
     warnings,
     actionReadFailures,
     stateRoot,
@@ -846,8 +833,6 @@ export async function harness(
       origin: publicOrigin,
       "sec-fetch-site": "same-origin",
       "content-type": "application/json",
-      cookie: `himawari_session=${webToken}`,
-      "x-csrf-token": await csrf.issue(webAuthentication),
     }),
   };
 }

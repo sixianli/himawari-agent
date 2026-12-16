@@ -29,6 +29,7 @@ import {
   type ProductAuthorityFence,
   type ProductDataClassification,
   sameClassification,
+  storedClassification,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
@@ -147,7 +148,7 @@ function classification(value: unknown, name: string): ModelClassification {
   const result = text(value, name, 16);
   if (!isDataClassification(result))
     throw new TypeError(`${name} is not a supported data classification`);
-  return result;
+  return storedClassification(result);
 }
 
 function optionalText(value: unknown, name: string): string | null {

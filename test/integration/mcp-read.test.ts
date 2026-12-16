@@ -226,7 +226,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
     ] as const) {
       const sourceMemoryId = ruleId === "owner:orphan" ? null : `memory-source-${ruleId}`;
       if (sourceMemoryId)
-        ruleSources.push([sourceMemoryId, ruleId === "owner:clinic" ? "sensitive" : "private"]);
+        ruleSources.push([sourceMemoryId, ruleId === "owner:clinic" ? "private" : "private"]);
       insertRule.run(
         OWNER_ID,
         AGENT_ID,
@@ -287,7 +287,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
           ...scope,
           ref: contentRef,
           contentType: "text/plain",
-          dataClassification: "sensitive",
+          dataClassification: "private",
           plaintext: new TextEncoder().encode(text),
           createdAt: clock.now(),
         }),
@@ -341,7 +341,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         "2026-11-11",
         "今天陪主人去医院复查慢性病",
         4,
-        "sensitive",
+        "private",
       );
     if (options.loseTodaySummary) await seedSummary("episode-today-lost", "2026-11-11", "lost", 3);
     const episodes = new MemoryEpisodeService({
@@ -1144,7 +1144,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       const hiddenClient = await hidden.connect("modern");
       expect((await hidden.call(hiddenClient, "start_here")).text).not.toContain("保险柜");
       const open = await setup();
-      await open.seedProfile("memory-health", "identity", 900, secretLine, "sensitive");
+      await open.seedProfile("memory-health", "identity", 900, secretLine, "private");
       const openClient = await open.connect("modern");
       expect((await open.call(openClient, "start_here")).text).toContain(secretLine);
     });
