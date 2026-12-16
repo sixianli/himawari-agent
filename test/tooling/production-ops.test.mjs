@@ -676,6 +676,51 @@ for (const [sequence, type, ref] of [[1, "runtime.tool_intent", "payload:kept di
     expect(child.stdout).not.toContain("dinner");
   });
 
+  it("run-steps lists each recent run's files and the messages that run said, with file names only as hashes", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const at = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const [file, times] = [process.argv[1], JSON.parse(process.argv[2])];
+const db = new DatabaseSync(file);
+db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE trace_events (id TEXT, run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT)");
+db.exec("CREATE TABLE payloads (ref TEXT, ciphertext BLOB)");
+db.exec("CREATE TABLE thread_messages (run_id TEXT, thread_id TEXT, role TEXT, sequence INTEGER, content_ref TEXT, internal INTEGER, message_status TEXT, committed_at TEXT)");
+db.exec("CREATE TABLE thread_artifacts (run_id TEXT, thread_id TEXT, tool_call_id TEXT, source TEXT, path TEXT, size_bytes INTEGER, version INTEGER, sha256 TEXT, copy_ref TEXT, deleted_at TEXT, created_at TEXT)");
+db.prepare("INSERT INTO runs VALUES ('run:inbox:a', 'thread:main-abcdef', 'completed', ?, ?)").run(times[0], times[0]);
+db.prepare("INSERT INTO thread_artifacts VALUES ('run:inbox:a', 'thread:main-abcdef', 'call:1', 'bash', 'games/secret-dinner.html', 11000, 2, ?, 'copy:1', NULL, ?)").run("f".repeat(64), times[0]);
+db.prepare("INSERT INTO thread_messages VALUES ('run:inbox:a', 'thread:main-abcdef', 'agent', 41, 'said:dinner', 0, 'committed', ?)").run(times[0]);
+db.prepare("INSERT INTO thread_messages VALUES ('run:inbox:a', 'thread:main-abcdef', 'agent', 44, 'said:dinner later', 0, 'committed', ?)").run(times[0]);`,
+        database,
+        JSON.stringify([at(10)]),
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("run-steps", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    const hashed = (value) => createHash("sha256").update(value).digest("hex").slice(0, 12);
+    expect(child.stdout).toContain(
+      `OPS_RUNSTEPS_FILES {"run":"run:inbox:a","thread":"abcdef","call":"${hashed("call:1")}","source":"bash","path":"${hashed("games/secret-dinner.html")}","name":"${hashed("secret-dinner.html")}","bytes":11000,"version":2,"content":"ffffffffffff","copied":1,"deletedAt":null,`,
+    );
+    expect(child.stdout).toContain(
+      '"sequence":41,"role":"agent","internal":0,"status":"committed"',
+    );
+    expect(child.stdout).toContain(
+      '"sequence":44,"role":"agent","internal":0,"status":"committed"',
+    );
+    expect(child.stdout).not.toContain("dinner");
+  });
+
   it("budget-ledger counts the recent model-cost ledger by status and shows each stopped run's settlements, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -772,6 +817,59 @@ for (const [id, capability, undo, state, basis, error, hold, undoOf] of [
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "Kei", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("task-tree lists each subthread with the round that opened it and counts main-thread runs and subthread tool calls by day, without content", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE main_threads (owner_id TEXT, agent_id TEXT, thread_id TEXT, created_at TEXT)");
+db.exec("CREATE TABLE subthreads (thread_id TEXT, parent_thread_id TEXT, opened_by_run_id TEXT, depth INTEGER, status TEXT, matter TEXT, result_ref TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE thread_messages (thread_id TEXT, sequence INTEGER, role TEXT, run_id TEXT, content_ref TEXT, committed_at TEXT)");
+db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+db.exec("INSERT INTO main_threads VALUES ('owner:a', 'agent:a', 'thread:main', '2026-12-01T00:00:00.000Z')");
+db.exec("INSERT INTO runs VALUES ('run:owner-round-0001', 'thread:main', 'completed', '2026-12-04T23:12:24.000Z', '2026-12-04T23:12:43.000Z')");
+db.exec("INSERT INTO runs VALUES ('run:inbox:delivery-01', 'thread:main', 'completed', '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:10.000Z')");
+db.exec("INSERT INTO thread_messages VALUES ('thread:main', 402, 'owner', 'run:owner-round-0001', 'payload:trip to Osaka', '2026-12-04T23:12:24.000Z')");
+db.exec("INSERT INTO subthreads VALUES ('thread:subthread:one', 'thread:main', 'run:owner-round-0001', 1, 'returned', 'trip to Osaka', 'payload:hotel list', '2026-12-04T23:12:39.000Z', '2026-12-05T00:00:00.000Z')");
+db.exec("INSERT INTO subthreads VALUES ('thread:subthread:two', 'thread:main', 'run:inbox:delivery-01', 1, 'open', 'trip to Osaka', NULL, '2026-12-05T00:00:05.000Z', '2026-12-05T00:00:05.000Z')");
+db.exec("INSERT INTO tool_call_observations VALUES ('run:owner-round-0001', 'c1', 'subthread_open', 'succeeded', '2026-12-04T23:12:39.000Z')");
+db.exec("INSERT INTO tool_call_observations VALUES ('run:inbox:delivery-01', 'c2', 'subthread_open', 'failed', '2026-12-05T00:00:05.000Z')");
+for (let i = 0; i < 9; i++) db.prepare("INSERT INTO tool_call_observations VALUES ('run:owner-round-0001', ?, 'web_search', 'succeeded', '2026-12-04T23:12:30.000Z')").run("w" + i);`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("task-tree", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      '{"thread":"thread:subthread:one","depth":1,"status":"returned","parent_is_main":1,"opened_by":"run:owner-round-00","opened_by_inbox":0,"opener_owner_messages":1,"opener_owner_sequence":402,"has_result":1,',
+    );
+    expect(child.stdout).toContain(
+      '"opened_by_inbox":1,"opener_owner_messages":0,"opener_owner_sequence":null,"has_result":0,',
+    );
+    expect(child.stdout).toContain('OPS_TREE_OWNER_MESSAGES [{"main":1,"n":1,"without_run":0,');
+    expect(child.stdout).toContain(
+      'OPS_TREE_MAIN_RUNS_BY_DAY [{"day":"2026-12-04","runs":1,"inbox_runs":0,"runs_5_tools":1,"runs_15_tools":0,"most_tools":10,"runs_subthread_tools":1},{"day":"2026-12-05","runs":1,"inbox_runs":1,',
+    );
+    expect(child.stdout).toContain(
+      '{"day":"2026-12-05","tool":"subthread_open","outcome":"failed","in_main":1,"n":1}',
+    );
+    expect(child.stdout).toContain('"tools":10,"top_tools":"web_search:9,subthread_open:1"');
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["Osaka", "hotel", "owner:a", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
   });
 

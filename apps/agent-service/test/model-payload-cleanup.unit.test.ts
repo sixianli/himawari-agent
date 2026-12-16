@@ -216,6 +216,30 @@ describe("[P0-5] model prompt and answer payloads left by auxiliary text calls",
     }
   });
 
+  it("[I-261215-mizb] answers a background memory call made from a chat turn's request, because the batch the call is charged to decides which run it belongs to", async () => {
+    const { composition, live, request, gate } = setup();
+    const { systemInstructionRef: _turnOnly, ...rest } = request;
+    const batchGate = {
+      ...gate,
+      context: { ...gate.context, runId: "memory-batch:memory-episode:1" },
+    };
+    try {
+      expect(
+        await composition.generateText?.(rest as never, "private prompt", batchGate as never, {
+          purpose: "memory-episode",
+          invocationId: "memory-episode:1:1",
+          maxOutputTokens: 128,
+          reasoningOutputTokens: 1024,
+          requestTimeoutMs: 20000,
+          errorPrefix: "CLEANUP",
+        }),
+      ).toBe("答案");
+      expect([...live]).toEqual([]);
+    } finally {
+      await composition.close();
+    }
+  });
+
   it("leaves no payload behind after a thread title", async () => {
     const { composition, live, request, gate } = setup();
     try {

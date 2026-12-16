@@ -52,8 +52,7 @@ async function bundleIdOf(api, identifier) {
 }
 
 async function allowAssociatedDomains(api, bundle) {
-  const capabilities = (await api(`/v1/bundleIds/${bundle.id}/bundleIdCapabilities?limit=200`))
-    .data;
+  const capabilities = (await api(`/v1/bundleIds/${bundle.id}/bundleIdCapabilities`)).data;
   if (capabilities.some((c) => c.attributes.capabilityType === "ASSOCIATED_DOMAINS")) return;
   await api.send("POST", "/v1/bundleIdCapabilities", {
     data: {
@@ -65,26 +64,43 @@ async function allowAssociatedDomains(api, bundle) {
   console.error(`MAC_PROFILE_CAPABILITY_ADDED ASSOCIATED_DOMAINS ${bundle.attributes.identifier}`);
 }
 
+export const developerIdApplicationTypes = [
+  "DEVELOPER_ID_APPLICATION",
+  "DEVELOPER_ID_APPLICATION_G2",
+];
+
+export function certificateWithSerialIn(certificates, serial) {
+  return (
+    certificates.find(
+      (c) =>
+        developerIdApplicationTypes.includes(c.attributes.certificateType) &&
+        sameSerial(c.attributes.serialNumber, serial),
+    ) ?? null
+  );
+}
+
 async function certificateWithSerial(api, serial) {
   const certificates = (
-    await api("/v1/certificates?filter[certificateType]=DEVELOPER_ID_APPLICATION&limit=200")
+    await api(
+      `/v1/certificates?filter[certificateType]=${developerIdApplicationTypes.join(",")}&limit=200`,
+    )
   ).data;
-  const certificate = certificates.find((c) => sameSerial(c.attributes.serialNumber, serial));
+  const certificate = certificateWithSerialIn(certificates, serial);
   if (!certificate)
     throw new Error(
-      `MAC_PROFILE_NO_CERTIFICATE no Developer ID Application certificate with serial ${serial} in the team`,
+      `MAC_PROFILE_NO_CERTIFICATE no Developer ID Application certificate with serial ${serial} among ${certificates.length} in the team`,
     );
   return certificate;
 }
 
 async function profilesOf(api, bundle) {
-  const profiles = (await api(`/v1/bundleIds/${bundle.id}/profiles?limit=200`)).data;
+  const profiles = (await api(`/v1/bundleIds/${bundle.id}/profiles`)).data;
   return Promise.all(
     profiles.map(async (profile) => ({
       ...profile,
-      certificateIds: (
-        await api(`/v1/profiles/${profile.id}/relationships/certificates?limit=200`)
-      ).data.map((c) => c.id),
+      certificateIds: (await api(`/v1/profiles/${profile.id}/relationships/certificates`)).data.map(
+        (c) => c.id,
+      ),
     })),
   );
 }

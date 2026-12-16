@@ -1,5 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const unhandledErrorsReporter = fileURLToPath(
+  new URL("./vitest-unhandled-reporter.mjs", import.meta.url),
+);
 
 export function workerExits(directory, root = process.cwd()) {
   if (!existsSync(directory)) return [];

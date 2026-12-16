@@ -19,7 +19,12 @@ import { artifactPlatformKey } from "./platforms.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 import { zeroCounts } from "./test-scope.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
-import { forkExits, workerDeathEvidence, workerExits } from "./vitest-exit-summary.mjs";
+import {
+  forkExits,
+  unhandledErrorsReporter,
+  workerDeathEvidence,
+  workerExits,
+} from "./vitest-exit-summary.mjs";
 
 export const parseVitestReport = vitestCounts;
 
@@ -120,6 +125,7 @@ export async function runTests({
         "0",
         "--reporter=json",
         "--reporter=junit",
+        `--reporter=${unhandledErrorsReporter}`,
         `--outputFile.json=${json}`,
         `--outputFile.junit=${junit}`,
         ...(selected ?? []),

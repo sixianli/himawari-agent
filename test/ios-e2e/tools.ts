@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -73,6 +73,41 @@ export interface E2eBrowser {
   readonly close: () => Promise<void>;
 }
 
+function followDaemonLog(file: string) {
+  let offset = 0;
+  let pending = "";
+  const read = async () => {
+    const size = await stat(file).then(
+      (found) => found.size,
+      () => 0,
+    );
+    if (size <= offset) return;
+    const handle = await open(file, "r");
+    try {
+      const chunk = Buffer.alloc(size - offset);
+      await handle.read(chunk, 0, chunk.length, offset);
+      offset = size;
+      pending += chunk.toString("utf8");
+    } finally {
+      await handle.close();
+    }
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) if (line) process.stdout.write(`IOS_E2E_BROWSER_DAEMON ${line}\n`);
+  };
+  let reading = Promise.resolve();
+  const timer = setInterval(() => {
+    reading = reading.then(read).catch(() => undefined);
+  }, 1_000);
+  return {
+    stop: async () => {
+      clearInterval(timer);
+      await reading;
+      await read().catch(() => undefined);
+    },
+  };
+}
+
 export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
   const site = await startSignInSite();
@@ -88,6 +123,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
   const address = pages.address();
   const proxy = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
   const computer = new ComputerOnThisMachine(home, await freePort());
+  const daemonLog = followDaemonLog(path.join(home, ".himawari", "browser", "daemon.log"));
   computer.pageProxy = proxy;
   computer.trustedSpki = site.trustedSpki;
   const live = liveOnThisMachine(() => ({
@@ -124,6 +160,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
       pages.closeAllConnections();
       await new Promise<void>((resolve) => pages.close(() => resolve()));
       await site.close();
+      await daemonLog.stop();
       await rm(home, { recursive: true, force: true });
     },
   };

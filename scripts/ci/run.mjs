@@ -39,6 +39,7 @@ import { runTests } from "./test.mjs";
 import { planTestScope, zeroCounts } from "./test-scope.mjs";
 import { cacheEnvironment } from "./verified-download.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
+import { unhandledErrorsReporter } from "./vitest-exit-summary.mjs";
 
 export const passedThroughEnvironment = [
   "HIMAWARI_TEST_TEMP_ROOT",
@@ -253,6 +254,7 @@ export async function runCheck({
           "2",
           "--reporter=json",
           "--reporter=junit",
+          `--reporter=${unhandledErrorsReporter}`,
           `--outputFile.json=${filename}`,
           `--outputFile.junit=${junit}`,
           ...(selected ?? []),
@@ -405,6 +407,7 @@ export async function runCheck({
             "--coverage.reportsDirectory",
             coverageDirectory,
             "--reporter=json",
+            `--reporter=${unhandledErrorsReporter}`,
             `--outputFile=${filename}`,
           ],
           "coverage",
