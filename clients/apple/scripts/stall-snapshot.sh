@@ -15,8 +15,8 @@ echo "HOST_THERMAL"
 pmset -g therm 2>&1 | head -8 | sed 's/^/  /' || true
 echo "HOST_VM"
 vm_stat 2>/dev/null | grep -E 'Pages (free|active|inactive|wired down|occupied by compressor)|Pageins|Pageouts|Swapouts|Compressions|Decompressions' | sed 's/^/  /' || true
-echo "HOST_PROCESSES_BY_MEMORY"
-ps -Ao rss=,pid=,%cpu=,state=,comm= -m 2>/dev/null | head -15 | sed 's/^/  /' || true
+echo "HOST_PROCESSES_BY_MEMORY pid footprint_mb compressed_mb command"
+"$(dirname "$0")/memory-by-process.sh" 20 | sed 's/^/  /' || true
 echo "HOST_MEMORY_PRESSURE"
 memory_pressure 2>&1 | head -25 | sed 's/^/  /' || true
 echo "PROCESS $(ps -o pid=,ppid=,state=,%cpu=,time=,etime=,rss= -p "$pid" 2>/dev/null || echo exited)"

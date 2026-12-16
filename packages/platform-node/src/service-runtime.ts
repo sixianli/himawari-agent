@@ -1,3 +1,4 @@
+import { fstatSync } from "node:fs";
 import process from "node:process";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 
@@ -78,12 +79,65 @@ export function failureReason(error: unknown): string | undefined {
   return `${error.name}: ${error.message}`.slice(0, 300);
 }
 
+export const FAILURE_EVENT_TERMS = Object.freeze([
+  "failed",
+  "failure",
+  "error",
+  "timeout",
+  "lost",
+  "quarantined",
+  "child_exit",
+  "child_error",
+  "retryable",
+] as const);
+
+export const NON_FATAL_FAILURE_EVENTS = Object.freeze([
+  "memory.embedding_catch_up_failed",
+  "magpie-models.discovery_failed",
+] as const);
+
+const JOURNAL_ERROR = 3;
+const JOURNAL_WARNING = 4;
+
+export function diagnosticJournalPriority(
+  diagnostic: Readonly<Record<string, unknown>>,
+): typeof JOURNAL_ERROR | typeof JOURNAL_WARNING | undefined {
+  const event = String(diagnostic["event"] ?? "").toLowerCase();
+  if (!FAILURE_EVENT_TERMS.some((term) => event.includes(term))) return undefined;
+  return (NON_FATAL_FAILURE_EVENTS as readonly string[]).includes(event)
+    ? JOURNAL_WARNING
+    : JOURNAL_ERROR;
+}
+
+const journalConnections = new WeakMap<object, boolean>();
+
+function writesToJournal(output: NodeJS.WritableStream): boolean {
+  const known = journalConnections.get(output);
+  if (known !== undefined) return known;
+  const stream = process.env["JOURNAL_STREAM"];
+  const fd = (output as { readonly fd?: unknown }).fd;
+  let connected = false;
+  if (stream && typeof fd === "number") {
+    try {
+      const { dev, ino } = fstatSync(fd);
+      connected = stream === `${dev}:${ino}`;
+    } catch {
+      connected = false;
+    }
+  }
+  journalConnections.set(output, connected);
+  return connected;
+}
+
 export function writeServiceDiagnostic(
   output: NodeJS.WritableStream,
   diagnostic: Readonly<Record<string, string | number | boolean | readonly string[]>>,
 ): void {
   const serialized = JSON.stringify({ timestamp: new Date().toISOString(), ...diagnostic });
-  output.write(`${redactMachineSecrets(serialized)}\n`);
+  const priority = writesToJournal(output) ? diagnosticJournalPriority(diagnostic) : undefined;
+  output.write(
+    `${priority === undefined ? "" : `<${priority}>`}${redactMachineSecrets(serialized)}\n`,
+  );
 }
 
 export async function waitForTerminationSignal(): Promise<"SIGINT" | "SIGTERM"> {

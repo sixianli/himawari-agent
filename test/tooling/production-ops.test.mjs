@@ -12,6 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -24,6 +25,15 @@ const operations = path.resolve(import.meta.dirname, "../../scripts/operations")
 const script = path.join(operations, "production-ops.sh");
 const opener = path.join(operations, "open-ops-diagnostics.sh");
 const directories = [];
+
+function releaseKnows(release, ...commands) {
+  const dist = path.join(release, "node_modules", "@himawari-agent", "admin-cli", "dist");
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(
+    path.join(dist, "data-command.js"),
+    commands.map((command) => `export const known = ${JSON.stringify(command)};\n`).join(""),
+  );
+}
 
 function temporary() {
   const directory = mkdtempSync(path.join(os.tmpdir(), "production-ops-"));
@@ -1495,7 +1505,7 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(existsSync(history)).toBe(false);
   });
 
-  it("counts day summaries, how far each thread is behind and summary failures by day and code, without message text", () => {
+  it("counts day summaries, how far each thread is behind, summary failures by day and code and background memory failures by day, work and code, without message text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
     const seeded = spawnSync(
@@ -1524,7 +1534,7 @@ db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'da
     const journal = path.join(directory, "journal");
     writeFileSync(
       journal,
-      `#!/bin/bash\necho '{"timestamp":"2026-12-12T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:50:00.000Z","component":"agent-service","event":"memory-episode.failed","code":"MEMORY_EPISODE_SUMMARY_EMPTY"}'\n`,
+      `#!/bin/bash\necho '{"timestamp":"2026-12-12T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T05:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:48:48.718Z","component":"agent-service","event":"memory-episode.failed","code":"AI_GATEWAY_OUTPUT_TRUNCATED"}'\necho '{"timestamp":"2026-12-13T06:50:00.000Z","component":"agent-service","event":"memory-episode.failed","code":"MEMORY_EPISODE_SUMMARY_EMPTY"}'\necho '{"timestamp":"2026-12-14T21:58:56.347Z","component":"agent-service","event":"memory-background.failed","work":"memory-episode","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-14T21:58:57.895Z","component":"agent-service","event":"memory-background.failed","work":"memory-dream","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\necho '{"timestamp":"2026-12-14T22:58:56.347Z","component":"agent-service","event":"memory-background.failed","work":"memory-episode","code":"PORT_NOT_AUTHORITATIVE","site":"Model invocation admission is unavailable"}'\n`,
     );
     chmodSync(journal, 0o755);
     const { child } = run("diagnose", directory, {
@@ -1555,6 +1565,9 @@ db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'da
     ]);
     expect(child.stdout).toContain(
       'OPS_MEMORY_EPISODE_FAILURES since="30 days ago" 2026-12-12/AI_GATEWAY_OUTPUT_TRUNCATED=1 2026-12-13/AI_GATEWAY_OUTPUT_TRUNCATED=2 2026-12-13/MEMORY_EPISODE_SUMMARY_EMPTY=1',
+    );
+    expect(child.stdout).toContain(
+      'OPS_MEMORY_BACKGROUND_FAILURES since="30 days ago" 2026-12-14/memory-dream/PORT_NOT_AUTHORITATIVE=1 2026-12-14/memory-episode/PORT_NOT_AUTHORITATIVE=2',
     );
     expect(child.stdout).not.toContain("should-not-print");
   });
@@ -1874,6 +1887,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-04-81d94d42");
     mkdirSync(path.join(release, "bin"), { recursive: true });
+    releaseKnows(release, "export-chats");
     const cli = path.join(release, "bin", "himawari");
     writeFileSync(
       cli,
@@ -1937,7 +1951,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(spawnSync("bash", [opener, log, wrongKey.privateKey]).status).not.toBe(0);
   });
 
-  it("run-trace passes the start time to the release CLI, seals the trace to the eval key and refuses without a time", () => {
+  it("run-trace passes the start time to the release CLI, seals the trace to the eval key, and refuses without a time or on a serving release that lacks the command", () => {
     const directory = temporary();
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-16-81d94d42");
@@ -1982,6 +1996,14 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toContain("OPS_REFUSED RUN_TRACE_AT_INVALID");
     expect(existsSync(path.join(directory, "calls"))).toBe(false);
+    releaseKnows(release, "export-chats");
+    const tooOld = run("run-trace", directory, environment, "2026-12-15T09:00Z\n").child;
+    expect(tooOld.status).toBe(70);
+    expect(tooOld.stderr).toContain(
+      "OPS_REFUSED RELEASE_LACKS_COMMAND: the serving release 2026-12-16-81d94d42 has no data export-run-trace yet",
+    );
+    expect(existsSync(path.join(directory, "calls"))).toBe(false);
+    releaseKnows(release, "export-chats", "export-run-trace");
     const { child } = run("run-trace", directory, environment, "2026-12-15T09:00Z\n");
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
@@ -2007,6 +2029,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-04-81d94d42");
     mkdirSync(path.join(release, "bin"), { recursive: true });
+    releaseKnows(release, "export-chats");
     const cli = path.join(release, "bin", "himawari");
     writeFileSync(
       cli,
@@ -2053,6 +2076,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-04-81d94d42");
     mkdirSync(path.join(release, "bin"), { recursive: true });
+    releaseKnows(release, "export-chats");
     const cli = path.join(release, "bin", "himawari");
     writeFileSync(
       cli,
@@ -2158,6 +2182,125 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       "runuser -u himawari-prod",
     );
+  });
+
+  it("probes the owner's model on Magpie's Anthropic endpoint twice per mark mode with a one-hour mark and never prints the key", async () => {
+    const directory = temporary();
+    const key = "magpie-secret-key-for-probe";
+    const seen = [];
+    const server = createHttpServer((request, response) => {
+      const chunks = [];
+      request.on("data", (chunk) => {
+        chunks.push(chunk);
+      });
+      request.on("end", () => {
+        const body = Buffer.concat(chunks).toString("utf8");
+        if (request.url === "/v1/models") {
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              data: [
+                { id: "claude-2/claude-sonnet-5-5", context_window: 200000, owned_by: "claude-2" },
+                { id: "other/model", context_window: 1000 },
+              ],
+            }),
+          );
+          return;
+        }
+        const parsed = JSON.parse(body);
+        seen.push({
+          url: request.url,
+          key: request.headers["x-api-key"],
+          marks: request.headers["x-magpie-cache-marks"] ?? null,
+          model: parsed.model,
+          system: parsed.system,
+          maxTokens: parsed.max_tokens,
+        });
+        const again =
+          seen.filter(({ system }) => system[0].text === parsed.system[0].text).length > 1;
+        response.setHeader("content-type", "application/json");
+        response.setHeader("x-magpie-provider", "claude-2");
+        response.end(
+          JSON.stringify({
+            usage: {
+              input_tokens: 9,
+              cache_read_input_tokens: again ? 5300 : 0,
+              cache_creation_input_tokens: again ? 0 : 5300,
+              cache_creation: {
+                ephemeral_5m_input_tokens: 0,
+                ephemeral_1h_input_tokens: again ? 0 : 5300,
+              },
+            },
+          }),
+        );
+      });
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const config = path.join(directory, "config.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        modelDescriptors: [
+          {
+            ref: "deepseek-primary",
+            role: "primary",
+            provider: "magpie",
+            model: "group/himawari-main",
+            baseUrl: `http://127.0.0.1:${port}/v1`,
+            secretRef: "magpie-key",
+          },
+        ],
+        secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
+      }),
+    );
+    const state = path.join(directory, "state");
+    mkdirSync(path.join(state, "state/secrets"), { recursive: true });
+    writeFileSync(path.join(state, "state/secrets/magpie-key.v1"), `${key}\n`);
+    const database = path.join(directory, "product.sqlite");
+    const db = new DatabaseSync(database);
+    db.exec(
+      "CREATE TABLE owner_preferences (model_ref TEXT, thinking_level TEXT, updated_at TEXT)",
+    );
+    db.prepare("INSERT INTO owner_preferences VALUES (?, ?, ?)").run(
+      "magpie:claude-2/claude-sonnet-5-5",
+      "medium",
+      "2026-12-13T13:40:10.138Z",
+    );
+    db.close();
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+    chmodSync(runuser, 0o755);
+    const result = await runAsync("cache-probe", directory, {
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_CONFIG: config,
+      HIMAWARI_OPS_STATE_ROOT: state,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    server.close();
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(seen.map(({ url, marks }) => `${url} ${marks}`)).toEqual([
+      "/v1/messages null",
+      "/v1/messages null",
+      "/v1/messages client",
+      "/v1/messages client",
+    ]);
+    for (const request of seen) {
+      expect(request.model).toBe("claude-2/claude-sonnet-5-5");
+      expect(request.maxTokens).toBe(1);
+      expect(request.key).toBe(key);
+      expect(request.system[0].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    }
+    expect(seen[0].system[0].text).toBe(seen[1].system[0].text);
+    expect(seen[0].system[0].text).not.toBe(seen[2].system[0].text);
+    expect(result.stdout).toContain("OPS_CACHE_PROBE model claude-2/claude-sonnet-5-5");
+    expect(result.stdout).toContain('"owned_by":"claude-2"');
+    expect(result.stdout).toMatch(/OPS_CACHE_PROBE plain_second .*"cache_read_input_tokens":5300/u);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE client_marks_first .*"ephemeral_1h_input_tokens":5300/u,
+    );
+    expect(result.stdout).not.toContain(key);
   });
 
   it("refuses the connection probe when the server's node is missing", () => {
@@ -2266,6 +2409,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain(
       'OPS_COMPUTERS_BROWSER_DATA abc123-browser {"mounted":false,"browserData":true,"profile":true}',
     );
+    expect(child.stdout).toMatch(
+      /OPS_COMPUTERS_DISK abc123-browser \{"image":null,"used":null,"homeMB":\d+,"workspaceMB":null,"uploadsMB":null,"browserMB":\d+\}/,
+    );
     expect(child.stdout).not.toContain("cookie-secret");
     expect(child.stdout).not.toContain("deployment-secret");
     expect(child.stdout).not.toContain("OPS_SEALED_BEGIN");
@@ -2310,6 +2456,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       directory,
       `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}}))`,
     );
+    const restic = path.join(directory, "restic");
+    writeFileSync(
+      restic,
+      '#!/bin/bash\n[[ "$RESTIC_REPOSITORY" == rclone:himawari-oci:secret-bucket/restic ]] || exit 3\nif [[ "$*" == *raw-data* ]]; then echo \'{"total_size":3221225472,"total_file_count":120,"snapshots_count":40}\'; else echo \'{"total_size":2147483648,"total_file_count":90,"snapshots_count":40}\'; fi\n',
+    );
+    chmodSync(restic, 0o755);
+    writeFileSync(
+      settings,
+      JSON.stringify({
+        repository: "rclone:himawari-oci:secret-bucket/restic",
+        resticPath: restic,
+        stateRoot: "/var/lib/himawari",
+        extraPaths: ["/var/lib/extra"],
+      }),
+    );
     const { child } = run("backup-status", directory, {
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
@@ -2331,6 +2492,15 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).toContain("OPS_BACKUP_SNAPSHOT c3 2026-11-29T18:39:40Z daily");
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_REPOSITORY mode=raw-data totalMB=3072 files=120 snapshots=40",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_REPOSITORY mode=restore-size totalMB=2048 files=90 snapshots=40",
+    );
     expect(child.stdout).not.toContain("secret-bucket");
     expect(child.stdout).not.toContain("secret dinner");
     expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
@@ -2830,6 +3000,83 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     } finally {
       server.close();
     }
+  });
+
+  function draftProbeHost(directory, { computers = "himawari-computer-abc" } = {}) {
+    const bin = path.join(directory, "draft-probe-bin");
+    const root = path.join(directory, "draft-probe-root");
+    const calls = path.join(directory, "draft-probe-calls");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(root, { recursive: true });
+    const tool = (name, body) => {
+      writeFileSync(
+        path.join(bin, name),
+        `#!/bin/bash\nprintf '%s\\n' "${name} $*" >> "${calls}"\n${body}\n`,
+      );
+      chmodSync(path.join(bin, name), 0o755);
+    };
+    tool(
+      "docker",
+      [
+        `[[ "$1" == ps ]] && { [[ -n "${computers}" ]] && echo "${computers}"; exit 0; }`,
+        `[[ "$1" == inspect ]] && { echo "runsc|computer-image@sha256:abc|CHOWN,KILL|no-new-privileges"; exit 0; }`,
+        `[[ "$1 $2" == "exec -i" ]] && { script="$(cat)"; grep -q "unshare -Urm" <<< "$script" && echo "OPS_DRAFT fake ran $(wc -l <<< "$script")"; echo "noise"; exit 0; }`,
+        "exit 0",
+      ].join("\n"),
+    );
+    for (const name of ["mkfs", "mount", "umount"]) tool(name, "exit 0");
+    return {
+      env: {
+        HIMAWARI_OPS_DOCKER: path.join(bin, "docker"),
+        HIMAWARI_OPS_MKFS: path.join(bin, "mkfs"),
+        HIMAWARI_OPS_MOUNT: path.join(bin, "mount"),
+        HIMAWARI_OPS_UMOUNT: path.join(bin, "umount"),
+        HIMAWARI_OPS_RUNSC: path.join(directory, "no-runsc"),
+        HIMAWARI_OPS_DRAFT_PROBE_ROOT: root,
+      },
+      root,
+      calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []),
+    };
+  }
+
+  it("tries the draft layer in a throwaway computer copied from a real one's runtime, image and permissions, then removes it", () => {
+    const directory = temporary();
+    const host = draftProbeHost(directory);
+    const { child } = run("draft-layer-probe", directory, host.env);
+    expect(child.status, child.stdout + child.stderr).toBe(0);
+    expect(child.stdout).toContain(
+      "OPS_DRAFT_SOURCE runtime=runsc caps=CHOWN,KILL security=no-new-privileges",
+    );
+    expect(child.stdout).toMatch(/OPS_DRAFT fake ran \d+/);
+    expect(child.stdout).not.toContain("noise");
+    const calls = host.calls();
+    const started = calls.find((call) => call.startsWith("docker run "));
+    const name = started.match(/--name (himawari-draft-probe-\S+)/)[1];
+    expect(started).toContain("--runtime runsc --network none");
+    expect(started).toContain(
+      "--cap-drop ALL --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges",
+    );
+    expect(started).toMatch(/type=bind,source=\S+\/disk\/home,target=\/home\/himawari/);
+    expect(started).toMatch(
+      /type=bind,source=\S+\/disk\/drafts,target=\/var\/lib\/himawari-drafts/,
+    );
+    expect(started).toContain("computer-image@sha256:abc sleep infinity");
+    expect(calls.some((call) => /^docker (stop|rm|restart) himawari-computer-abc/.test(call))).toBe(
+      false,
+    );
+    expect(calls).toContain(`docker rm -f ${name}`);
+    expect(calls.some((call) => call.startsWith("umount "))).toBe(true);
+    expect(readdirSync(host.root)).toEqual([]);
+  });
+
+  it("refuses the draft layer probe and starts nothing when no computer exists to copy from", () => {
+    const directory = temporary();
+    const host = draftProbeHost(directory, { computers: "" });
+    const { child } = run("draft-layer-probe", directory, host.env);
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED NO_COMPUTER");
+    expect(host.calls().some((call) => call.startsWith("docker run "))).toBe(false);
+    expect(readdirSync(host.root)).toEqual([]);
   });
 
   it("refuses to probe when the computers socket is missing", () => {
