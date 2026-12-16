@@ -143,6 +143,7 @@ async function seedRunTrace(side: Side) {
   const traces = [
     ["runtime.tool_intent", '{"tool":"bash","command":"rm plants-vs-zombies.html"}'],
     ["runtime.message", `想法：密码是 ${SECRET_PASSWORD}`],
+    ["runtime.tool_result", "旧格式加密的内容"],
   ];
   for (const [index, [type, text]] of traces.entries()) {
     const ref = await putPayload(side, `payload-trace-${index}`, text ?? "");
@@ -154,6 +155,11 @@ async function seedRunTrace(side: Side) {
       )
       .run(`trace-${index}`, side.ownerId, side.agentId, index + 1, type, ref, at, at);
   }
+  side.database
+    .prepare(
+      "UPDATE payloads SET encryption_metadata_json = NULL, encryption_algorithm = 'retired-algorithm' WHERE ref = ?",
+    )
+    .run("payload-trace-2");
   const internal = await putPayload(side, "payload-internal", "只记作想法：已删旧文件");
   side.database
     .prepare(
@@ -516,7 +522,7 @@ describe("data admin CLI", () => {
     }
   });
 
-  it("[RUN-TRACE] export-run-trace --live reads one window of runs with tool calls, thoughts and internal messages, keeping passwords out", async () => {
+  it("[RUN-TRACE] export-run-trace --live reads one window of runs with tool calls, thoughts and internal messages, keeping passwords out and naming payloads it cannot read", async () => {
     const source = await prepare("trace", true, false, true);
     const serviceLock = await acquireStateRootLock(path.join(source.root, "state"));
     try {
@@ -539,7 +545,7 @@ describe("data admin CLI", () => {
       expect(exported.code).toBe(0);
       expect(JSON.parse(exported.lines.at(-1) ?? "{}")).toMatchObject({
         command: "data.export-run-trace",
-        counts: { runs: 1, withheld: 1 },
+        counts: { runs: 1, withheld: 1, unreadable: 1 },
       });
       const text = await readFile(path.join(out, "run-trace.json"), "utf8");
       const trace = JSON.parse(text);
@@ -550,6 +556,10 @@ describe("data admin CLI", () => {
         summary: { text: "Google 通知：WPS Office 登录" },
       });
       expect(text).toContain("rm plants-vs-zombies.html");
+      expect(trace.runs[0].events[2].payload).toMatchObject({
+        text: null,
+        unreadable: { code: "PAYLOAD_UNSUPPORTED_ALGORITHM", algorithm: "retired-algorithm" },
+      });
       expect(trace.runs[0].messages[0]).toMatchObject({
         internal: true,
         content: { text: "只记作想法：已删旧文件" },
