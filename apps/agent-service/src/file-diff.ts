@@ -50,24 +50,19 @@ const merge = (parts: readonly FileDiffPart[]): FileDiffPart[] => {
   return merged;
 };
 
-function pairParts(before: string, after: string): readonly [FileDiffPart[], FileDiffPart[]] {
-  const changes = diffWords(before, after, { intlSegmenter: words });
-  const shared = changes.some(
-    (change) => !change.added && !change.removed && change.value.trim() !== "",
+const ownSide = (from: string, to: string): FileDiffPart[] =>
+  merge(
+    diffWords(from, to, { intlSegmenter: words })
+      .filter((change) => !change.removed)
+      .map((change) => ({ text: change.value, changed: change.added })),
   );
+
+function pairParts(before: string, after: string): readonly [FileDiffPart[], FileDiffPart[]] {
+  const removedSide = ownSide(after, before);
+  const addedSide = ownSide(before, after);
+  const shared = addedSide.some((part) => !part.changed && part.text.trim() !== "");
   if (!shared) return [whole(before), whole(after)];
-  return [
-    merge(
-      changes
-        .filter((change) => !change.added)
-        .map((change) => ({ text: change.value, changed: change.removed })),
-    ),
-    merge(
-      changes
-        .filter((change) => !change.removed)
-        .map((change) => ({ text: change.value, changed: change.added })),
-    ),
-  ];
+  return [removedSide, addedSide];
 }
 
 export function lineDiff(
