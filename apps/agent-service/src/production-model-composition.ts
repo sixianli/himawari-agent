@@ -601,7 +601,7 @@ export function createProductionModelComposition(
         ? await options.handles.issueHandle({
             ownerId: options.ownerId,
             agentId: options.agentId,
-            runId: request.runId,
+            runId: gate.context.runId,
             ...descriptor.secretRequirement,
             scopeRef: invocationId,
             expiresAt: new Date(
@@ -611,7 +611,7 @@ export function createProductionModelComposition(
         : undefined;
       for await (const event of auxiliaryModel.invoke({
         invocationId,
-        runId: request.runId,
+        runId: gate.context.runId,
         modelRef: request.modelRef,
         inputRef,
         dataClassification: request.dataClassification,
