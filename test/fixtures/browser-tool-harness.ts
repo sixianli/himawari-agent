@@ -54,21 +54,33 @@ export const PROGRAM = path.join(
 export const CALL_MS = 90_000;
 const RESERVE_MS = 5_000;
 
+export const NO_CHROMIUM = "NO_CHROMIUM";
+
+export function findChromium(
+  configured: string | undefined,
+  candidates: readonly string[],
+): string {
+  const executable = configured || candidates.find((candidate) => existsSync(candidate));
+  if (!executable)
+    throw new Error(
+      `${NO_CHROMIUM}: 这台机器上没有 Chromium（找过 ${candidates.join("、")}），先跑 npx playwright install chromium`,
+    );
+  return executable;
+}
+
+export function chromiumExecutable(): string {
+  return findChromium(process.env["HIMAWARI_CHROMIUM_PATH"], [
+    chromium.executablePath(),
+    PREINSTALLED_CHROMIUM,
+  ]);
+}
+
 export function chromiumEnv(): Record<string, string> {
-  const browsers = {
+  return {
     PLAYWRIGHT_BROWSERS_PATH:
       process.env["PLAYWRIGHT_BROWSERS_PATH"] || path.join(homedir(), ".cache", "ms-playwright"),
+    HIMAWARI_BROWSER_EXECUTABLE: chromiumExecutable(),
   };
-  const configured = process.env["HIMAWARI_CHROMIUM_PATH"];
-  const managed = chromium.executablePath();
-  const executable =
-    configured ||
-    (existsSync(managed)
-      ? managed
-      : existsSync(PREINSTALLED_CHROMIUM)
-        ? PREINSTALLED_CHROMIUM
-        : "");
-  return executable ? { ...browsers, HIMAWARI_BROWSER_EXECUTABLE: executable } : browsers;
 }
 
 export async function freePort(): Promise<number> {

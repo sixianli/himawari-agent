@@ -48,7 +48,7 @@ function control(options: { episodes?: boolean } = {}) {
     record("phone", {}, { entities: ["iPhone"], category: "identity" }),
     record(
       "secret",
-      { dataClassification: "sensitive" },
+      { dataClassification: "private" },
       { entities: ["青霉素"], category: "health" },
     ),
     record("expired", {}, { validTo: "2026-01-01T00:00:00.000Z" }),
@@ -191,7 +191,7 @@ async function only(service: ProductionSearchControl, query: string | null) {
 it("answers from a health memory once marked sensitive, like any other memory", async () => {
   const health = record(
     "health",
-    { dataClassification: "sensitive" },
+    { dataClassification: "private" },
     { entities: ["青霉素"], category: "identity" },
   );
   const service = single([health], "我对青霉素过敏");

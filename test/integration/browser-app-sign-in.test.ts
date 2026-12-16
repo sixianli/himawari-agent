@@ -183,6 +183,9 @@ describe("the owner types a login on the phone and it goes straight into the clo
       expect(secure.page.url).toBe(`${SITE}/login`);
       expect(secure.text).toContain("Remembered on this browser: no");
       expect(await device.sites()).toEqual([]);
+      expect(await refusal(use({ action: "type", ref: "e999", text: "x" }))).toBe(
+        "BROWSER_REF_UNKNOWN",
+      );
       const daemonLog = await readFile(
         path.join(home, ".himawari", "browser", "daemon.log"),
         "utf8",
@@ -193,6 +196,13 @@ describe("the owner types a login on the phone and it goes straight into the clo
         .map((line) => JSON.parse(line) as Record<string, unknown>);
       expect(traced).toContainEqual(
         expect.objectContaining({ event: "request.done", action: "sign_out", code: "" }),
+      );
+      expect(traced).toContainEqual(
+        expect.objectContaining({
+          event: "request.done",
+          action: "type",
+          code: "BROWSER_REF_UNKNOWN",
+        }),
       );
       expect(
         traced.filter((entry) => entry["event"] === "step").map((entry) => entry["step"]),

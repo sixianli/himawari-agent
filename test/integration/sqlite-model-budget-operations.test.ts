@@ -2100,7 +2100,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           reasonCode: "MODEL_INVOCATION_IDENTITY_CONFLICT",
         });
         const replay = await fixtureState.identity.begin(
-          identityInput(fixtureState.claim, { dataClassification: "sensitive" }),
+          identityInput(fixtureState.claim, { dataClassification: "private" }),
         );
         expect(replay).toMatchObject({
           disposition: "replay",
@@ -2115,6 +2115,12 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         database
           .prepare("UPDATE model_invocation_identities SET data_classification = 'sensitive'")
           .run();
+        database
+          .prepare("UPDATE model_budget_allocations SET data_classification = 'sensitive'")
+          .run();
+        database
+          .prepare("UPDATE model_budget_accounts SET data_classification = 'sensitive'")
+          .run();
         database.close();
         await expect(
           fixtureState.identity.begin(identityInput(fixtureState.claim)),
@@ -2127,6 +2133,8 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           limit: 10,
         });
         expect(snapshot?.allocations).toHaveLength(1);
+        expect(snapshot?.allocations[0]?.dataClassification).toBe("private");
+        expect(snapshot?.account.dataClassification).toBe("private");
 
         await fixtureState.resource.repository.close();
         const reopened = await SqliteProductStateRepository.open({

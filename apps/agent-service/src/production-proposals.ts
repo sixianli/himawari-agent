@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import type {
-  AuthorityFence,
-  ClockPort,
-  IdempotentAgentCommand,
-  JsonObject,
-  RuntimeToolDescriptor,
-  RuntimeToolInvocation,
-  ThreadCommandService,
+import {
+  type AuthorityFence,
+  type ClockPort,
+  type IdempotentAgentCommand,
+  type JsonObject,
+  ownerLocalDay,
+  type RuntimeToolDescriptor,
+  type RuntimeToolInvocation,
+  type ThreadCommandService,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
@@ -82,6 +83,7 @@ export interface ProductionProposalsOptions {
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
+  readonly timeZone: string;
 }
 
 const digest = (value: unknown, length = 32) =>
@@ -269,7 +271,7 @@ export class ProductionProposals {
       if (!proposal || proposal.superseded || proposal.outcome?.kind === "accepted") continue;
       const line = renderPrompt(PROPOSAL_BOARD_LINE, {
         id: proposal.id,
-        date: proposal.createdAt.slice(0, 10),
+        date: ownerLocalDay(proposal.createdAt, this.#options.timeZone),
         summary: proposal.summary,
         basis: proposal.basis,
         state: this.#state(proposal.outcome),

@@ -7,6 +7,7 @@ import {
   ToolActionRegistry,
   type ToolActionRow,
 } from "@himawari-agent/application";
+import { DATA_CLASSIFICATIONS } from "@himawari-agent/gateway-contracts";
 import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
@@ -57,12 +58,7 @@ import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
 
 export const BUILT_IN_CAPABILITY_VERSION = "1.0.0";
 
-const ALL_CLASSIFICATIONS: readonly DataClassification[] = Object.freeze([
-  "public",
-  "private",
-  "sensitive",
-  "restricted",
-]);
+const ALL_CLASSIFICATIONS: readonly DataClassification[] = Object.freeze([...DATA_CLASSIFICATIONS]);
 
 type Wording = Readonly<Record<ToolActionLocale, string>>;
 

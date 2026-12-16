@@ -1,4 +1,12 @@
-import type { AgentId, OwnerId, RunId, SessionId, ThreadId, TurnId } from "@himawari-agent/domain";
+import type {
+  AgentId,
+  OwnerId,
+  RecordedClassification,
+  RunId,
+  SessionId,
+  ThreadId,
+  TurnId,
+} from "@himawari-agent/domain";
 import type {
   CausationId,
   CorrelationId,
@@ -70,7 +78,7 @@ export type PayloadStorageMetadata =
 
 export interface PayloadRecord {
   readonly ref: PayloadRef;
-  readonly dataClassification: DataClassification;
+  readonly dataClassification: RecordedClassification;
   readonly contentType: string;
   readonly ciphertext: Uint8Array;
   readonly encryption: PayloadEncryptionMetadata;

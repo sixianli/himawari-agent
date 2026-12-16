@@ -35,7 +35,7 @@ import {
   type SensitiveMemoryTopic,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
+import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   APPROVAL_ALLOWANCE_DAYS_DEFAULT,
   type GatewayV2Command,
@@ -1634,7 +1634,7 @@ export class ProductionMemoryControl {
     this.assertStorable(text);
     if (!isModelVisible(payload.dataClassification))
       throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "MEMORY_TEXT_REFUSED");
-    const dataClassification = payload.dataClassification;
+    const dataClassification = storedClassification(payload.dataClassification);
     const contentRef = input.contentRef;
     const { ownerId, agentId } = this.options.configuration;
     const subCategory = input.subCategory?.trim() || null;

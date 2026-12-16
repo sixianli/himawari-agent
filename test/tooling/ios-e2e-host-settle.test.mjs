@@ -184,3 +184,25 @@ describe("卡顿同一时段金丝雀有没有变慢", () => {
     expect(row.typical).toEqual({ cpu: 30, touch: 1, fsync: 2 });
   });
 });
+
+describe("e2e.sh 自己编译 App 时（出包工作流）也先等机器安静", () => {
+  const e2e = readFileSync(path.join(scripts, "e2e.sh"), "utf8");
+  const testflight = parseDocument(
+    readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
+  ).toJS().jobs.upload.steps;
+
+  it("[I-261216-t02m] 编完才等、在起后端和开测之前；用别人编好的 App 时不重复等", () => {
+    const build = e2e.indexOf("xcodebuild build-for-testing");
+    const settle = e2e.indexOf('"$here/wait-host-settled.sh"');
+    const tests = e2e.indexOf("test-without-building");
+    expect(build).toBeGreaterThan(0);
+    expect(settle).toBeGreaterThan(build);
+    expect(settle).toBeLessThan(tests);
+    expect(e2e.slice(build, settle)).toContain(`if [ -z "\${HIMAWARI_E2E_DERIVED:-}" ]; then`);
+  });
+
+  it("出包工作流让 e2e.sh 自己编译，所以会走到这一步等机器安静", () => {
+    const step = testflight.find((each) => each.run === "clients/apple/scripts/e2e.sh");
+    expect(step.env?.HIMAWARI_E2E_DERIVED).toBeUndefined();
+  });
+});

@@ -41,7 +41,7 @@ function request(plaintext = "Himawari payload known answer") {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     ref: "payload-known-answer",
-    dataClassification: "sensitive" as const,
+    dataClassification: "private" as const,
     contentType: "text/plain; charset=utf-8",
     plaintext: new TextEncoder().encode(plaintext),
     createdAt: "2026-08-26T00:00:00.000Z",
@@ -85,11 +85,11 @@ class MemoryMetadataStore implements PayloadStorePort {
 }
 
 describe("EnvelopePayloadProtector", () => {
-  it("still opens a payload stored in the frozen uncompressed v1 envelope", async () => {
+  it("[ADR 0331] still opens a payload stored in the frozen uncompressed v1 envelope under the old sensitive label", async () => {
     const input = request();
     const stored: PayloadRecord = {
       ref: input.ref,
-      dataClassification: input.dataClassification,
+      dataClassification: "sensitive",
       contentType: input.contentType,
       ciphertext: Buffer.from("dcdf186fa926c7dbba090d68f55cddd0d33972a0989193a337e87449f5", "hex"),
       encryption: {

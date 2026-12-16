@@ -2082,9 +2082,9 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
   }
 }, 180_000);
 
-const turnTime = /本轮请求时间（UTC）：[^。]+。配置时区 (\S+) 的当地时间：[^，]+，[^。]+。/gu;
+const turnTime = /本轮请求时间：[^（]+（用户时区 (\S+)），[^。]+。/gu;
 const withoutTurnTime = (raw: string) =>
-  raw.replace(turnTime, "本轮请求时间（UTC）：<time>。配置时区 $1 的当地时间：<time>。");
+  raw.replace(turnTime, "本轮请求时间：<time>（用户时区 $1）。");
 
 interface InstalledDevice {
   readonly deviceId: string;

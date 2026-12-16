@@ -43,6 +43,7 @@ import {
   subthreadLayer,
   threadCommandFingerprint,
 } from "@himawari-agent/application";
+import type { RecordedClassification } from "@himawari-agent/application/runtime-port";
 import type {
   ThreadBackgroundWork,
   ThreadRounds,
@@ -1101,7 +1102,7 @@ export class ProductionSubthreads {
       .slice(-BOARD_SUBTHREADS);
     if (open.length === 0) return undefined;
     const queues = await this.#queues(threadId);
-    const visible = (classification: DataClassification) =>
+    const visible = (classification: RecordedClassification) =>
       classificationRank(classification) <= classificationRank(ceiling);
     const lines = [SUBTHREAD_STATUS_BOARD_HEADER.text];
     for (const subthread of open) {

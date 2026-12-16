@@ -28,7 +28,7 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { TOOL_RESULT_RULE_ASK_OWNER } from "@himawari-agent/prompt-catalog";
-import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
@@ -407,7 +407,7 @@ describe("memory page, reminders and rules", () => {
           ownerId: OWNER_ID,
           agentId: agentId as never,
           ref,
-          dataClassification,
+          dataClassification: legacyClassification(dataClassification),
           contentType: "text/plain",
           plaintext: new TextEncoder().encode(text),
           createdAt: T0,

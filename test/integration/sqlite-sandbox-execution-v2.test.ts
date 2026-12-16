@@ -1,9 +1,9 @@
-import type { RunArtifactKey } from "@himawari-agent/application";
 import { execFile as execFileCallback } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   ExecutionEnvironmentError,
   type RunExecutionLeaseClaim,
@@ -2047,7 +2047,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               ownerId: OWNER_ID,
               agentId: AGENT_ID,
               ref: "lost-race-output",
-              dataClassification: "public",
+              dataClassification: "private",
               contentType: "text/plain",
               plaintext: bytes,
               createdAt: T1,
@@ -4926,7 +4926,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
                 ownerId: OWNER_ID,
                 agentId: AGENT_ID,
                 ref: "discovery-unrecoverable",
-                dataClassification: "public",
+                dataClassification: "private",
                 contentType: "text/plain",
                 plaintext: Buffer.from(SANDBOX_TOOL_RESULT_UNRECOVERABLE),
                 createdAt: T1,
@@ -5290,6 +5290,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           },
         });
         const tools = new ProductionRuntimeTools({
+          timeZone: "UTC",
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           capabilities,
@@ -5777,6 +5778,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         const artifacts = repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, authority);
         const peer = { ...authority.product, ...authority };
         const tools = new ProductionRuntimeTools({
+          timeZone: "UTC",
           ...(coding
             ? {
                 coding: {

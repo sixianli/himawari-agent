@@ -106,7 +106,7 @@ describe("embedding for the Gmail check", () => {
     const sensitiveContext = {
       deadlineAt: LATER,
       signal,
-      dataClassification: "sensitive" as const,
+      dataClassification: "private" as const,
       costMicros: 0,
     };
     await memory.embedForMailCheck(sensitiveContext, async () => embed());

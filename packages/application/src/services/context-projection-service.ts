@@ -1,4 +1,5 @@
 import type { AgentId, MessageId, OwnerId, RunId } from "@himawari-agent/domain";
+import { storedClassification } from "@himawari-agent/domain";
 import { CHAT_TASK_BOUNDARY } from "@himawari-agent/prompt-catalog";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import {
@@ -487,7 +488,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
         ref: worker.resultRef,
         sourceRef: worker.workerRunId,
         content,
-        dataClassification: payload.dataClassification,
+        dataClassification: storedClassification(payload.dataClassification),
       });
     }
     return Object.freeze(blocks);
@@ -526,7 +527,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       throw error;
     });
     if (quoted === undefined) return rest;
-    classifications.push(original.dataClassification);
+    classifications.push(storedClassification(original.dataClassification));
     const plain = quoted
       .replace(REPLY_TAGS, "")
       .replace(ATTACHMENT_TAG, (_tag, name: string) => `[附件 ${name}]`)
@@ -557,7 +558,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
             undefined,
             modelVisibleCeiling(),
           );
-          classifications.push(payload.dataClassification);
+          classifications.push(storedClassification(payload.dataClassification));
           return content;
         } catch (error) {
           if (error instanceof ApplicationPortError) return null;

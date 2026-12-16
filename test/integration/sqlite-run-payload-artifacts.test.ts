@@ -31,7 +31,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -168,7 +168,7 @@ describe.each(["worker", "direct"] as const)(
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         ref,
-        dataClassification,
+        dataClassification: legacyClassification(dataClassification),
         contentType: "text/plain",
         plaintext: new TextEncoder().encode(value),
         createdAt: NOW,

@@ -1,6 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
-import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import type { CapabilityInvocationRequest } from "@himawari-agent/application";
 import {
   PAYLOAD_UDS_ERROR_CODES,
@@ -8,6 +7,7 @@ import {
   PayloadUdsServer,
   type PayloadUdsServerOptions,
 } from "@himawari-agent/platform-node";
+import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { describe, expect, it } from "vitest";
 import {
   ProductionPayloadBrokerClient,
@@ -38,7 +38,7 @@ const invocation: CapabilityInvocationRequest = {
   inputRef: "payload:input:worker-client",
   delegatedContextRefs: ["payload:delegated:worker-client"],
   secretHandleRefs: ["secret-handle:worker-client"],
-  dataClassification: "sensitive",
+  dataClassification: "private",
   resourceCeiling: {
     maxWallTimeMs: 1_000,
     maxCpuTimeMs: 500,

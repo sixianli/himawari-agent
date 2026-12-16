@@ -256,7 +256,7 @@ describe("[ADR-0286] the memory list is sent once per conversation and later tur
     const gone = list("身份", "8 1998年出生", "偏好", "37喝咖啡不加糖");
     const split = splitMemorySnapshot({
       ...projection([snapshot(gone)], history),
-      contentClassification: "sensitive",
+      contentClassification: "private",
     });
     expect(split.changes?.content).toContain("12主人住在东京");
     expect(split.changes?.dataClassification).toBe("private");

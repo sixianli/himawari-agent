@@ -114,6 +114,7 @@ function followDaemonLog(file: string) {
 }
 
 export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
+  const browserEnv = chromiumEnv();
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
   const site = await startSignInSite();
   const pages: Server = createServer((_request, response) => {
@@ -136,7 +137,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     HOME: home,
     HTTP_PROXY: proxy,
     HTTPS_PROXY: proxy,
-    ...chromiumEnv(),
+    ...browserEnv,
     HIMAWARI_BROWSER_TRUSTED_SPKI: site.trustedSpki,
   }));
   const macChrome = new MacChromeBridge({ ownerId, agentId, now: () => clock.now() });
@@ -429,7 +430,7 @@ export function e2eTools(input: {
           return { ...succeeded("网页打开了。"), ...(displayImageRef ? { displayImageRef } : {}) };
         }
         if (String(invocation.arguments["query"] ?? "").startsWith(VAULT_REQUEST))
-          return { ...succeeded("保险箱里有这个账号。"), contentClassification: "sensitive" };
+          return { ...succeeded("保险箱里有这个账号。"), contentClassification: "private" };
         return succeeded("查到了。");
       },
     },

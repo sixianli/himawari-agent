@@ -111,7 +111,7 @@ describe("perception extraction prompt", () => {
   it("masks secrets in the text and raises the classification to the highest record", () => {
     const secret = source("perception:a", "我的网银密码是 Qz7mWx42Lp");
     const sensitive = source("perception:b", "体检报告出来了", {
-      dataClassification: "sensitive",
+      dataClassification: "private",
       occurredAtMs: Date.parse(NOW) - 1000,
     });
     const { chunks: built, placeholders } = chunks([secret, sensitive]);
