@@ -24,6 +24,7 @@ on:
           - keepalive-status
           - keepalive-install
           - connection-probe
+          - cache-probe
           - eval-chats
           - run-trace
           - run-timeline
@@ -91,7 +92,7 @@ jobs:
           OPS_BUSY_ATTEMPTS: 30
           OPS_BUSY_WAIT_SECONDS: 60
         run: |
-          case "$ACTION" in diagnose|restart|senses|heartbeat-install|testflight-daily-install|testflight-daily-status|testflight-daily-trigger|computers|computers-probe|draft-layer-probe|deploy-host|backup-status|backup-run|push-test|keepalive-status|keepalive-install|connection-probe|eval-chats|run-trace|run-timeline|run-steps|budget-ledger|action-ledger|task-tree|sandbox-operations|developer-numbers|db-size|eval-record|eval-record-key) ;; *) echo "::error::action 只能是 diagnose、restart、senses、heartbeat-install、testflight-daily-install、testflight-daily-status、testflight-daily-trigger、computers、computers-probe、draft-layer-probe、deploy-host、backup-status、backup-run、push-test、keepalive-status、keepalive-install、connection-probe、eval-chats、run-trace、run-timeline、run-steps、budget-ledger、action-ledger、task-tree、sandbox-operations、developer-numbers、db-size、eval-record 或 eval-record-key"; exit 1 ;; esac
+          case "$ACTION" in diagnose|restart|senses|heartbeat-install|testflight-daily-install|testflight-daily-status|testflight-daily-trigger|computers|computers-probe|draft-layer-probe|deploy-host|backup-status|backup-run|push-test|keepalive-status|keepalive-install|connection-probe|cache-probe|eval-chats|run-trace|run-timeline|run-steps|budget-ledger|action-ledger|task-tree|sandbox-operations|developer-numbers|db-size|eval-record|eval-record-key) ;; *) echo "::error::action 只能是 diagnose、restart、senses、heartbeat-install、testflight-daily-install、testflight-daily-status、testflight-daily-trigger、computers、computers-probe、draft-layer-probe、deploy-host、backup-status、backup-run、push-test、keepalive-status、keepalive-install、connection-probe、cache-probe、eval-chats、run-trace、run-timeline、run-steps、budget-ledger、action-ledger、task-tree、sandbox-operations、developer-numbers、db-size、eval-record 或 eval-record-key"; exit 1 ;; esac
           if [ "$ACTION" = eval-record ] && [ -z "$PAYLOAD" ]; then echo "::error::eval-record 要在 payload 里给成绩"; exit 1; fi
           if [ "$ACTION" = heartbeat-install ] && [ -z "$HEALTHCHECK_URL" ]; then echo "::error::production 环境还缺 HEALTHCHECK_URL(secret)"; exit 1; fi
           if [ "$ACTION" = testflight-daily-install ] && [ -z "$TESTFLIGHT_DAILY_TOKEN" ]; then echo "::error::production 环境还缺 TESTFLIGHT_DAILY_TOKEN(secret)"; exit 1; fi
@@ -120,7 +121,7 @@ jobs:
             attempt=$((attempt + 1))
           done
           set -e
-          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|COMPUTERS|DRAFT|DEPLOY|BACKUP|PUSH|CONNECTION)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|COMPUTERS|DRAFT|DEPLOY|BACKUP|PUSH|CONNECTION|CACHE_PROBE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - name: 清掉钥匙
         if: ${{ always() }}
