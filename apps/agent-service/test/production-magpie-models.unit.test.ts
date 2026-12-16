@@ -173,6 +173,44 @@ describe("Magpie model discovery", () => {
     expect([...expansion.automaticRefs]).toEqual(["model-primary"]);
   });
 
+  it("[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions", async () => {
+    const expansion = await expandConfigurationWithMagpieModels(configuration(), {
+      resolveSecret: async () => "gateway-key",
+      fetch: jsonFetch({
+        data: [
+          ...LIST.data,
+          entry("claude-2/claude-sonnet-5-5", { native_endpoints: ["/v1/messages"] }),
+          entry("opencode-go/responses-only", { native_endpoints: ["/v1/responses"] }),
+        ],
+      }),
+    });
+    const byModel = new Map(
+      expansion.configuration.modelDescriptors.map((descriptor) => [descriptor.model, descriptor]),
+    );
+    expect(byModel.get("claude-2/claude-sonnet-5-5")).toMatchObject({
+      nativeApi: "anthropic-messages",
+    });
+    expect(byModel.get("opencode-go/responses-only")).not.toHaveProperty("nativeApi");
+    expect(byModel.get("opencode-go/kimi-k3")).not.toHaveProperty("nativeApi");
+    expect(byModel.get("group/himawari-main")).not.toHaveProperty("nativeApi");
+    const models = new ConfiguredPiModelBindingPort({
+      descriptors: resolveConfiguredModelDescriptorSet(expansion.configuration).generation.filter(
+        (descriptor) => descriptor.api === "openai-completions",
+      ) as never[],
+      secretSource: { productionSuitable: true, resolve: async () => "gateway-key" },
+    });
+    const claude = await models.resolve("magpie:claude-2/claude-sonnet-5-5");
+    expect(claude.model).toMatchObject({
+      api: "anthropic-messages",
+      baseUrl: "http://127.0.0.1:3425",
+    });
+    const kimi = await models.resolve("magpie:opencode-go/kimi-k3");
+    expect(kimi.model).toMatchObject({
+      api: "openai-completions",
+      baseUrl: "http://127.0.0.1:3425/v1",
+    });
+  });
+
   it("[ATTACH-IMAGES] takes the configured chat model's image input from what Magpie lists for it", async () => {
     const primaryOf = async (modalities: string[]) =>
       (
