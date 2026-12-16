@@ -21,6 +21,7 @@ busiest() {
 }
 
 "$(dirname "$0")/stop-idle-build-services.sh"
+"$(dirname "$0")/memory-by-process.sh" 15 | sed 's/^/IOS_E2E_HOST_MEMORY_BEFORE_SETTLE /'
 started=$SECONDS
 samples=0
 quiet=0

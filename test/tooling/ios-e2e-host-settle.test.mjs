@@ -26,7 +26,7 @@ function runSettle(scenario, extra = {}) {
     path.join(bin, "top"),
     [
       "#!/usr/bin/env bash",
-      'case "$*" in *"-o mem"*) echo "PID    MEM    CMPRS  COMMAND"; exit 0;; esac',
+      'case "$*" in *"-o mem"*) echo "PID    MEM    CMPRS  COMMAND"; echo "2031   262M   140M   SimRenderServer"; exit 0;; esac',
       `cursor=$(cat ${directory}/cursor)`,
       `echo $((cursor + 1)) >${directory}/cursor`,
       `row=$(sed -n "$((cursor + 1))p" ${directory}/scenario)`,
@@ -94,6 +94,14 @@ describe("端到端开始前等机器安静下来", () => {
     expect(result.output).toContain("the machine did not go quiet");
     expect(result.output).toContain("IOS_E2E_HOST_BUSIEST");
     expect(result.output).toContain("diskimagesiod");
+  });
+
+  it("开始等之前先按实际占用（含被压缩的部分）列出最占内存的进程", () => {
+    const result = runSettle([calm, calm, calm, calm, calm]);
+    expect(result.output).toContain(
+      "IOS_E2E_HOST_MEMORY_BEFORE_SETTLE 2031 262 140 SimRenderServer",
+    );
+    expect(result.samples).toBe(5);
   });
 
   it("一直没安静时每隔一段打印最占 CPU 的进程，好知道是谁拖着不放行", () => {
