@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -26,6 +26,7 @@ function runSettle(scenario, extra = {}) {
     path.join(bin, "top"),
     [
       "#!/usr/bin/env bash",
+      'case "$*" in *"-o mem"*) echo "PID    MEM    CMPRS  COMMAND"; exit 0;; esac',
       `cursor=$(cat ${directory}/cursor)`,
       `echo $((cursor + 1)) >${directory}/cursor`,
       `row=$(sed -n "$((cursor + 1))p" ${directory}/scenario)`,
@@ -112,6 +113,87 @@ describe("端到端开始前等机器安静下来", () => {
     });
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
+  });
+});
+
+function fakeTop(listing) {
+  const directory = mkdtempSync(path.join(tmpdir(), "memory-top-"));
+  const bin = path.join(directory, "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    path.join(bin, "top"),
+    [
+      "#!/usr/bin/env bash",
+      'echo "Processes: 821 total, 3 running, 818 sleeping, 2543 threads"',
+      'echo "PhysMem: 7019M used (1961M wired, 2749M compressor), 134M unused."',
+      'echo ""',
+      'echo "PID    MEM    CMPRS  COMMAND"',
+      ...listing.map((row) => `echo "${row}"`),
+    ].join("\n"),
+  );
+  chmodSync(path.join(bin, "top"), 0o755);
+  return { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_ACTIONS: "true" };
+}
+
+describe("按实际占用（含被压缩的部分）列出最占内存的进程", () => {
+  it("把 top 的 MEM 和 CMPRS 换成 MB，带空格的进程名连成一个字段", () => {
+    const result = spawnSync("bash", [path.join(scripts, "memory-by-process.sh"), "5"], {
+      encoding: "utf8",
+      env: fakeTop([
+        "1043   1203M+ 820M   SWBBuildService",
+        "30019  470M   12M    node",
+        "2837   2G     1536M- Google Chrome He",
+        "88     512K   0B     mdsync",
+      ]),
+    });
+    expect(result.stdout.trim().split("\n")).toEqual([
+      "1043 1203 820 SWBBuildService",
+      "30019 470 12 node",
+      "2837 2048 1536 Google_Chrome_He",
+      "88 0 0 mdsync",
+    ]);
+  });
+});
+
+describe("开测前停掉闲着的 Xcode 编译服务", () => {
+  it("只停编译服务，打印停掉了几个、各占多少内存；其他进程不动", async () => {
+    const build = spawn("sleep", ["60"]);
+    const other = spawn("sleep", ["60"]);
+    const result = spawnSync("bash", [path.join(scripts, "stop-idle-build-services.sh")], {
+      encoding: "utf8",
+      env: fakeTop([
+        `${build.pid}  1203M  820M   SWBBuildService`,
+        `${other.pid}  470M   12M    node`,
+      ]),
+    });
+    expect(result.stdout).toContain(
+      "IOS_IDLE_BUILD_SERVICES_STOPPED count=1 footprint_mb=1203 compressed_mb=820 services=SWBBuildService:1203M",
+    );
+    const signal = await new Promise((resolve) =>
+      build.once("exit", (_, received) => resolve(received)),
+    );
+    expect(signal).toBe("SIGTERM");
+    expect(other.exitCode).toBe(null);
+    expect(other.signalCode).toBe(null);
+    other.kill();
+  });
+
+  it("没有闲着的编译服务时照常放行", () => {
+    const result = spawnSync("bash", [path.join(scripts, "stop-idle-build-services.sh")], {
+      encoding: "utf8",
+      env: fakeTop(["30019  470M   12M    node"]),
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("IOS_IDLE_BUILD_SERVICES_STOPPED count=0");
+  });
+
+  it("模拟器开测前（等安静一开始）和端到端开测前都先停一次", () => {
+    expect(readFileSync(settle, "utf8")).toContain("stop-idle-build-services.sh");
+    const e2e = readFileSync(path.join(scripts, "e2e.sh"), "utf8");
+    expect(e2e.indexOf("stop-idle-build-services.sh")).toBeGreaterThan(-1);
+    expect(e2e.indexOf("stop-idle-build-services.sh")).toBeLessThan(
+      e2e.indexOf('stall-snapshot.sh" "$$" start'),
+    );
   });
 });
 

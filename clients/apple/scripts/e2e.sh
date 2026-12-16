@@ -102,6 +102,7 @@ xcrun simctl privacy "$udid" grant motion "$bundle"
 echo "IOS_E2E_MOTION_GRANTED $bundle"
 echo "IOS_E2E_BACKEND $control"
 
+"$here/stop-idle-build-services.sh"
 "$here/stall-snapshot.sh" "$$" start >"$work/load-start.log" 2>&1 || true
 "$here/stall-timeline.sh" "$work/load-timeline.log" "$stop" &
 timeline_pid=$!

@@ -20,6 +20,7 @@ busiest() {
   top -l 2 -s 2 -n "$1" -o cpu -stats pid,ppid,command,cpu,mem | awk '/^Processes:/{n++} n==2' | sed "s/^/$2 /"
 }
 
+"$(dirname "$0")/stop-idle-build-services.sh"
 started=$SECONDS
 samples=0
 quiet=0
