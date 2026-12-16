@@ -383,3 +383,31 @@ private struct DiffImage: View {
         }
     }
 }
+
+public struct MessageFileChangesPage: View {
+    let store: OwnerFilesStore
+    let fileId: String
+    @State private var file: OwnerFile?
+    @State private var failed = false
+
+    public init(store: OwnerFilesStore, fileId: String) {
+        self.store = store
+        self.fileId = fileId
+    }
+
+    public var body: some View {
+        Group {
+            if let file {
+                FileChangesPage(store: store, file: file, base: nil, offersScope: true)
+            } else if failed {
+                ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+            } else {
+                ProgressView()
+            }
+        }
+        .task(id: fileId) {
+            guard file == nil else { return }
+            if let found = try? await store.file(id: fileId) { file = found } else { failed = true }
+        }
+    }
+}

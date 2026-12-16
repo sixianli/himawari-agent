@@ -199,3 +199,7 @@
 "browser.live.key.ArrowDown" = "下";
 "browser.live.key.ArrowLeft" = "左";
 "browser.live.key.ArrowRight" = "右";
+"chat.file.changes" = "看改动";
+"chat.file.changes.spoken" = "“%@”的改动";
+"chat.file.changes.counted" = "“%@”的改动，加了 %@ 行，删了 %@ 行";
+"chat.file.changes.close" = "关闭";

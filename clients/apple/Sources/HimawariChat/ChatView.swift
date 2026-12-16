@@ -71,6 +71,8 @@ public struct ChatView: View {
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
+    private let fileChanges: ChatFileChanges?
+    @State private var changing: MessageFile?
 
     public init(
         store: ChatStore,
@@ -78,11 +80,13 @@ public struct ChatView: View {
         draft: String = "",
         openHerPage: (() -> Void)? = nil,
         close: (() -> Void)? = nil,
-        explainSpoken: ((ThreadMessage) -> AnyView)? = nil
+        explainSpoken: ((ThreadMessage) -> AnyView)? = nil,
+        fileChanges: ChatFileChanges? = nil
     ) {
         self.store = store
         self.close = close
         self.explainSpoken = explainSpoken
+        self.fileChanges = fileChanges
         self.openHerPage = openHerPage
         self.threadId = threadId
         _draft = State(initialValue: draft)
@@ -331,6 +335,19 @@ public struct ChatView: View {
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
                 .presentationBackground(Color.hmBackground)
+            }
+            .sheet(item: $changing) { file in
+                if let fileChanges {
+                    NavigationStack {
+                        fileChanges.page(file)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button(L.text("chat.file.changes.close")) { changing = nil }
+                                }
+                            }
+                    }
+                    .presentationBackground(Color.hmBackground)
+                }
             }
             #if os(iOS)
             .sheet(item: $shownSteps) { shown in
@@ -765,6 +782,8 @@ public struct ChatView: View {
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             openFile: { openFile($0, in: $1) },
+            fileChanges: fileChanges.map { changes in changes.counts },
+            openFileChanges: fileChanges == nil ? nil : { changing = $0 },
             openApprovals: openHerPage,
             approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
             browserPreview: { [store, threadId] runId, browser in
@@ -974,6 +993,8 @@ struct ChatRowActions {
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let openFile: (_ file: MessageFile, _ group: [MessageFile]) -> Void
+    let fileChanges: (@MainActor (MessageFile) async -> FileChangeCounts?)?
+    let openFileChanges: ((MessageFile) -> Void)?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
     let browserPreview: ((String, BrowserProfile) -> AnyView)?
@@ -1104,7 +1125,7 @@ struct ChatRowView: View, @MainActor Equatable {
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
                 HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
                 if !message.files.isEmpty {
-                    MessageFilesView(files: message.files, open: actions.openFile)
+                    MessageFilesView(files: message.files, open: actions.openFile, changes: actions.fileChanges, openChanges: actions.openFileChanges)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
                 ForEach(message.memoryNotices) { notice in

@@ -18,6 +18,17 @@ import Testing
         """)
         #expect(message.files.map(\.name) == ["snake.html", "说明.md"])
         #expect(message.files.map(\.playsInWebView) == [true, false])
+        #expect(message.files.map(\.version) == [1, 1])
+    }
+
+    @Test func onlyAFileWithEarlierVersionsOffersItsChanges() throws {
+        let message = try decode("""
+        {\(base),"files":[
+          {"fileId":"f3","name":"yard.html","kind":"web","mediaType":"text/html","sizeBytes":5120,"version":3},
+          {"fileId":"f4","name":"new.md","kind":"document","mediaType":"text/markdown","sizeBytes":300,"version":1}]}
+        """)
+        #expect(message.files.map(\.version) == [3, 1])
+        #expect(message.files.map(\.hasEarlierVersions) == [true, false])
     }
 
     @Test func anUnknownKindStillShowsAsAFile() throws {
