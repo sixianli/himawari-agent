@@ -344,24 +344,24 @@ describe("卡顿同一时段金丝雀有没有变慢", () => {
   });
 });
 
-describe("e2e.sh 自己编译 App 时（出包工作流）也先等机器安静", () => {
+describe("e2e.sh 起好后端（含浏览器）以后、开测之前等机器安静，出包工作流也走这一步", () => {
   const e2e = readFileSync(path.join(scripts, "e2e.sh"), "utf8");
   const testflight = parseDocument(
     readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
   ).toJS().jobs.upload.steps;
 
-  it("[I-261216-t02m] 编完才等、在起后端和开测之前；用别人编好的 App 时不重复等", () => {
-    const build = e2e.indexOf("xcodebuild build-for-testing");
+  it("[I-261216-t02m] 在编译和后端就绪之后、test-without-building 之前，不分谁编的 App 都等一次", () => {
+    const settles = e2e.split('"$here/wait-host-settled.sh"').length - 1;
     const settle = e2e.indexOf('"$here/wait-host-settled.sh"');
-    const tests = e2e.indexOf("test-without-building");
-    expect(build).toBeGreaterThan(0);
-    expect(settle).toBeGreaterThan(build);
-    expect(settle).toBeLessThan(tests);
-    expect(e2e.slice(build, settle)).toContain(`if [ -z "\${HIMAWARI_E2E_DERIVED:-}" ]; then`);
+    expect(settles).toBe(1);
+    expect(settle).toBeGreaterThan(e2e.indexOf("xcodebuild build-for-testing"));
+    expect(settle).toBeGreaterThan(e2e.indexOf('echo "IOS_E2E_BACKEND $control"'));
+    expect(settle).toBeLessThan(e2e.indexOf("test-without-building"));
+    const lineStart = e2e.lastIndexOf("\n", settle) + 1;
+    expect(e2e.slice(lineStart, settle)).toBe("");
   });
 
-  it("出包工作流让 e2e.sh 自己编译，所以会走到这一步等机器安静", () => {
-    const step = testflight.find((each) => each.run === "clients/apple/scripts/e2e.sh");
-    expect(step.env?.HIMAWARI_E2E_DERIVED).toBeUndefined();
+  it("出包工作流的 Mac 作业跑的就是这个 e2e.sh", () => {
+    expect(testflight.some((each) => each.run === "clients/apple/scripts/e2e.sh")).toBe(true);
   });
 });
