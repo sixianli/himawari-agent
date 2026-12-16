@@ -4,7 +4,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-10-29"
 covers: "AGENTS.md, clients/apple/scripts/check-design.mjs, clients/apple/scripts/design-baseline.json, clients/apple/App/UITests/AccessibilityAuditTests.swift, clients/apple/App/UITests/accessibility-baseline.json, .github/workflows/apple.yml, assets/brand/himawari/v3/logo-sunflower-disc.svg, scripts/check-brand-assets.mjs, scripts/check-design-sources.mjs"
-verified_at: "79ca162cc1d1231abb72f521ba5c0aa067310077"
+verified_at: "37e2d409f4fefa3e656d5d3e90dd86d11d37c2b8"
 ---
 
 # Himawari 苹果客户端设计规范
