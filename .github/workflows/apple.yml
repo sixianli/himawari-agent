@@ -120,7 +120,7 @@ jobs:
     needs: changes
     if: ${{ github.event_name != 'schedule' && inputs.only != 'scroll' && inputs.only != 'audit' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
     runs-on: macos-26
-    timeout-minutes: 355
+    timeout-minutes: 356
     env:
       CLIENT: ${{ needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
       MAC: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.mac == 'true' && inputs.only != 'iphone-e2e' }}
@@ -146,6 +146,9 @@ jobs:
       - name: 显示 Xcode 版本
         timeout-minutes: 2
         run: xcodebuild -version && swift --version
+      - name: 关掉 Spotlight 索引：模拟器开机和编译期间它（mds、mds_stores）一直在占 CPU，拖长开机后机器忙的那段，开测前要多等 10 分钟以上（事故 I-261130-ltnr）
+        timeout-minutes: 1
+        run: clients/apple/scripts/spotlight-off.sh
       - name: 选一台最新系统的 iPhone 模拟器，编译期间先让它开机
         timeout-minutes: 5
         id: simulator
