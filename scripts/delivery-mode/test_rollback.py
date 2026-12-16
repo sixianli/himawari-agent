@@ -270,13 +270,13 @@ class BackupHoldTest(unittest.TestCase):
     def test_I261213_2367_the_hourly_backup_and_drill_timers_are_stopped_and_a_running_backup_is_waited_out(self):
         self.states = {'himawari-backup.timer': ['active'], 'himawari-backup-drill.timer': ['active'], 'himawari-backup.service': ['activating', 'activating', 'inactive']}
         clock = iter(range(100))
-        result = remote.pause_backups({}, wait_seconds=60, now=lambda: next(clock), sleep=lambda seconds: None)
-        self.assertEqual(result, {'pausedBackupTimers': ['himawari-backup.timer', 'himawari-backup-drill.timer']})
+        result = remote.pause_backups({}, wait_seconds=60, now=lambda: next(clock), sleep=lambda seconds: None, clock=lambda: 1797395523.19)
+        self.assertEqual(result, {'pausedBackupTimers': ['himawari-backup.timer', 'himawari-backup-drill.timer'], 'pausedAt': 1797395523.19})
         self.assertEqual(self.calls, [['stop', 'himawari-backup.timer', 'himawari-backup-drill.timer']])
 
     def test_timers_already_stopped_by_the_deploy_are_left_for_the_deploy_to_start(self):
-        result = remote.pause_backups({}, wait_seconds=60, now=lambda: 0, sleep=lambda seconds: None)
-        self.assertEqual((result, self.calls), ({'pausedBackupTimers': []}, []))
+        result = remote.pause_backups({}, wait_seconds=60, now=lambda: 0, sleep=lambda seconds: None, clock=lambda: 1797395523.19)
+        self.assertEqual((result, self.calls), ({'pausedBackupTimers': [], 'pausedAt': 1797395523.19}, []))
 
     def test_a_backup_that_never_finishes_stops_the_rollback_before_it_touches_anything_and_the_timers_come_back(self):
         self.states = {'himawari-backup.timer': ['active'], 'himawari-backup-drill.service': ['activating']}
@@ -286,8 +286,12 @@ class BackupHoldTest(unittest.TestCase):
         self.assertEqual(self.calls, [['stop', 'himawari-backup.timer'], ['start', 'himawari-backup.timer']])
 
     def test_only_the_timers_this_rollback_stopped_are_started_again(self):
-        result = remote.resume_backups({'pausedBackupTimers': ['himawari-backup.timer', 'himawari-prod.service']})
-        self.assertEqual((result, self.calls), ({'resumedBackupTimers': ['himawari-backup.timer']}, [['start', 'himawari-backup.timer']]))
+        result = remote.resume_backups({'pausedBackupTimers': ['himawari-backup.timer', 'himawari-prod.service']}, clock=lambda: 1797395551.0)
+        self.assertEqual((result, self.calls), ({'resumedBackupTimers': ['himawari-backup.timer'], 'resumedAt': 1797395551.0}, [['start', 'himawari-backup.timer']]))
+
+    def test_the_reported_resume_time_is_read_before_the_timers_start_so_a_backup_they_fire_falls_after_it(self):
+        remote.resume_backups({'pausedBackupTimers': ['himawari-backup.timer']}, clock=lambda: self.calls.append(['clock']) or 1797395551.0)
+        self.assertEqual(self.calls, [['clock'], ['start', 'himawari-backup.timer']])
 
     def test_I261213_2367_backups_are_held_before_the_rollback_stops_the_service_or_restores_the_database(self):
         asked = []
