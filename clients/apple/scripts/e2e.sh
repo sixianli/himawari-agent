@@ -59,6 +59,10 @@ elif ! xcodebuild build-for-testing \
   exit 1
 fi
 
+if [ -z "${HIMAWARI_E2E_DERIVED:-}" ]; then
+  "$here/wait-host-settled.sh"
+fi
+
 cleanup() {
   touch "$stop"
   if [ -n "${heartbeat_pid:-}" ]; then
