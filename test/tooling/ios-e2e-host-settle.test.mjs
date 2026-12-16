@@ -86,8 +86,8 @@ describe("端到端开始前等机器安静下来", () => {
   it("等到上限还没安静：不拦下运行，打印最占 CPU 的进程，并写明这次卡顿可能来自机器", () => {
     const result = runSettle([busyAtE2eStart], { HOST_SETTLE_LIMIT_SECONDS: "0" });
     expect(result.status).toBe(0);
-    expect(result.output).toContain(
-      "IOS_E2E_HOST_NOT_SETTLED waited_seconds=0 running=117 cpu_idle_percent=3.3",
+    expect(result.output).toMatch(
+      /IOS_E2E_HOST_NOT_SETTLED waited_seconds=\d+ running=117 cpu_idle_percent=3\.3 limit_seconds=0;/u,
     );
     expect(result.output).toContain("the machine did not go quiet");
     expect(result.output).toContain("IOS_E2E_HOST_BUSIEST");
