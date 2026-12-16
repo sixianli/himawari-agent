@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-12-13"
 covers: "packages/application/src/services/attachment-tags.ts, packages/application/src/services/context-projection-service.ts, apps/agent-service/src/production-owner-steering.ts, apps/agent-service/src/production-uploaded-files.ts, packages/platform-node/src/device-api-routes.ts, packages/gateway-contracts/src/chat-attachments.ts, clients/apple/Sources/HimawariCore/ChatAttachments.swift, clients/apple/Sources/HimawariCore/MessageAttachments.swift, clients/apple/Sources/HimawariChat/Attach/AttachSources.swift"
-verified_at: "226373780bb5847ad562add2652a04b75dc8cc0e"
+verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 ---
 
 # ADR 0332：发给 Himawari 的文件原样完整放进你的电脑，它按需去读，不再把全文塞进消息

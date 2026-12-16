@@ -1,3 +1,4 @@
+import { storedValuesAtMost } from "@himawari-agent/domain";
 import type { JsonSchema } from "./schema.js";
 
 export const CHAT_FORMAT_VERSION = "himawari.chat-export.v1" as const;
@@ -7,7 +8,7 @@ export const CHAT_THREAD_SCHEMA_FILE = "schema/threads.schema.json";
 export const CHAT_INDEX_FILE = "CHATS.md";
 export const CHAT_SEALED_FILE = "sealed/sealed.enc";
 
-const CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
+const CLASSIFICATIONS = storedValuesAtMost("restricted");
 const text = (minLength = 0, maxLength = 2_000_000_000): JsonSchema => ({
   type: "string",
   minLength,
