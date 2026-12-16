@@ -73,6 +73,7 @@ describe("SQLite product schema contract", () => {
       .filter((table) => !tables.includes(table));
     expect(missing).toEqual([]);
     expect(tables).not.toContain("inbox_settings");
+    expect(tables).not.toContain("memory_approval_requests");
   });
 
   it("catalogues where each sense was used as metadata that leaves with its round", async () => {
