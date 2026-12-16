@@ -1422,7 +1422,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "model_usage_observations",
     "ModelUsageStorePort",
-    "one row per finished model request: purpose, model, input and output tokens, tokens served from the provider cache and whether the provider reported cache fields at all",
+    "one row per finished model request: purpose, model, input and output tokens, tokens served from the provider cache, the cache writes split by how long the provider keeps them when it says so, and whether the provider reported cache fields at all",
     "metadata_only",
     "cascade with Owner or Agent deletion",
   ),

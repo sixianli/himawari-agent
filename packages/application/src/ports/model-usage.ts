@@ -11,10 +11,16 @@ export const MODEL_USAGE_PURPOSES = [
   "review-prereview",
   "home-urgency",
   "rule-review",
+  "cache-keepalive",
   "other",
 ] as const;
 
 export type ModelUsagePurpose = (typeof MODEL_USAGE_PURPOSES)[number];
+
+export interface ModelCacheWriteTiers {
+  readonly fiveMinuteTokens: number;
+  readonly oneHourTokens: number;
+}
 
 export type ModelUsageSource = "model-port" | "agent-stream";
 
@@ -32,6 +38,7 @@ export interface ModelUsageObservation {
   readonly cacheReadTokens: number;
   readonly cacheWriteTokens: number;
   readonly cacheReported: boolean;
+  readonly cacheWriteTiers?: ModelCacheWriteTiers;
   readonly occurredAt: string;
   readonly requestShape?: ModelRequestShape;
   readonly firstChunkAt?: string;
