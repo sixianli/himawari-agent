@@ -19,6 +19,10 @@ export function isDataClassification(value: unknown): value is KnownClassificati
   return typeof value === "string" && known(value);
 }
 
+export function isStoredClassification(value: unknown): value is StoredClassification {
+  return value === "private" || value === "restricted";
+}
+
 export function storedClassification(value: string): StoredClassification {
   if (!known(value)) throw new TypeError("DATA_CLASSIFICATION_UNKNOWN");
   return STORED[value];

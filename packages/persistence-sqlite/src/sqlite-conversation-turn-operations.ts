@@ -14,6 +14,7 @@ import {
   type OwnerId,
   type RecordedClassification,
   storedClassification,
+  storedValuesAtMost,
   type ThreadId,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -25,7 +26,7 @@ import {
   vectorBlob,
 } from "./sqlite-memory-operations.ts";
 
-const MODEL_VISIBLE = new Set(["public", "private", "sensitive"]);
+const MODEL_VISIBLE = new Set<string>(storedValuesAtMost("private"));
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
 const turnColumns = `c.id AS id, c.owner_id AS ownerId, c.agent_id AS agentId,

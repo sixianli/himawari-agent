@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { checkClassificationGates } from "../../scripts/check-classification-gates.mjs";
 
-const run = (sources, pending = []) =>
+const run = (sources) =>
   checkClassificationGates({
     files: Object.keys(sources),
     read: (file) => sources[file],
-    pending: { files: pending },
   });
 
 describe("[I-129] only passwords and keys may be kept from a model", () => {
@@ -28,6 +27,7 @@ describe("[I-129] only passwords and keys may be kept from a model", () => {
       "CLASSIFICATION_LEVEL_COMPARED",
       "CLASSIFICATION_LEVEL_COMPARED",
       "CLASSIFICATION_ALLOW_LIST",
+      "CLASSIFICATION_LEGACY_LIST",
     ]);
   });
 
@@ -56,22 +56,53 @@ describe("[I-129] only passwords and keys may be kept from a model", () => {
     ).toEqual([]);
   });
 
-  it("lets a listed file keep its checks but not add one, and drops a stale listing", () => {
-    const pending = [{ path: "apps/memory.ts", count: 1, reason: "PR 2" }];
+  it("[ADR 0331] refuses the old public and sensitive values that were still written as lists and defaults", () => {
+    const codes = (source) =>
+      run({ "packages/persistence-sqlite/src/old.ts": source }).map((error) => error.split(" ")[0]);
     expect(
-      run({ "apps/memory.ts": 'if (m.dataClassification === "sensitive") ask();' }, pending),
-    ).toEqual([]);
-    expect(
-      run(
-        {
-          "apps/memory.ts":
-            'if (a.dataClassification === "sensitive" || b.classification === "private") ask();',
-        },
-        pending,
-      ),
-    ).toEqual([expect.stringMatching(/^CLASSIFICATION_GATE_ADDED apps\/memory\.ts /)]);
-    expect(run({ "apps/memory.ts": "clean();" }, pending)).toEqual([
-      expect.stringMatching(/^CLASSIFICATION_PENDING_STALE apps\/memory\.ts /),
+      codes('const MODEL_VISIBLE_CLASSIFICATIONS = new Set(["public", "private", "sensitive"]);'),
+    ).toEqual(["CLASSIFICATION_LEGACY_LIST"]);
+    expect(codes('    classification: enumOf(["private", "sensitive"]),')).toEqual([
+      "CLASSIFICATION_LEGACY_LIST",
     ]);
+    expect(
+      codes(
+        '    value === "public" || value === "private" || value === "sensitive" || value === "restricted"',
+      ),
+    ).toContain("CLASSIFICATION_LEGACY_LIST");
+    expect(codes('type Level = "sensitive" | "restricted";')).toEqual([
+      "CLASSIFICATION_LEGACY_LIST",
+    ]);
+    expect(
+      codes(
+        '        dataClassification: highestClassification(\n          "public",\n          xs,',
+      ),
+    ).toEqual(["CLASSIFICATION_LEGACY_VALUE"]);
+    expect(codes('          dataClassification: "sensitive",')).toEqual([
+      "CLASSIFICATION_LEGACY_VALUE",
+    ]);
+    expect(
+      codes(
+        "          ) VALUES (?, ?, ?, ?, ?, ?, 'sensitive', ?, 'active', NULL, ?, ?, NULL, NULL)`,",
+      ),
+    ).toEqual(["CLASSIFICATION_LEGACY_SQL"]);
+  });
+
+  it("leaves other words that happen to be public or sensitive alone", () => {
+    expect(
+      run({
+        "apps/agent-service/src/browser.ts":
+          'const BROWSER_PROFILES = ["public", "owner"] as const;\nconst SKIP_REASONS = ["category", "sensitive", "own_mail"] as const;\nif (raw === "public" && profile === "owner") throw x;\nconst MODEL_VISIBLE = new Set<string>(storedValuesAtMost("private"));',
+      }),
+    ).toEqual([]);
+  });
+
+  it("lets the one folding function name the old values", () => {
+    expect(
+      run({
+        "packages/domain/src/data-classification.ts":
+          'export function isStoredClassification(value) {\n  return value === "private" || value === "restricted";\n}\nconst OLD = ["public", "private", "sensitive", "restricted"];',
+      }),
+    ).toEqual([]);
   });
 });

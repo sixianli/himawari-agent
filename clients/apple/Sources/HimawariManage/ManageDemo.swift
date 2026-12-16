@@ -72,6 +72,10 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
     case herMemoryBackgroundRetry = "next-17-memory-background-retry"
     case herMemoryBackgroundStopped = "next-17-memory-background-stopped"
+    case herFileVersions = "next-18-her-file-versions"
+    case herFileChanges = "next-18-her-file-changes"
+    case herFileChangesImage = "next-18-her-file-changes-image"
+    case herFileChangesTooLarge = "next-18-her-file-changes-too-large"
 }
 
 public enum ManageDemoMemoryBackground: Sendable {
@@ -224,6 +228,14 @@ public struct ManageDemoView: View {
             her([.doneActions, .doneAction(DoneActionsStore.demoMailId)])
         case .herDoneActionChanged:
             her([.doneActions, .doneAction(DoneActionsStore.demoRuleId)])
+        case .herFileVersions:
+            NavigationStack { FileVersionsPage(store: FileChangesDemo.store(), file: FileChangesDemo.gardenV3) }
+        case .herFileChanges:
+            NavigationStack { FileChangesPage(store: FileChangesDemo.store(), file: FileChangesDemo.gardenV3, base: nil, offersScope: true) }
+        case .herFileChangesImage:
+            NavigationStack { FileChangesPage(store: FileChangesDemo.store(), file: FileChangesDemo.coverV2, base: nil, offersScope: false) }
+        case .herFileChangesTooLarge:
+            NavigationStack { FileChangesPage(store: FileChangesDemo.store(), file: FileChangesDemo.logV2, base: nil, offersScope: false) }
         case .herAllowanceDays:
             AllowanceDaysSheet(days: 7) { _ in }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -801,4 +813,123 @@ private actor DemoTransport: DeviceTransport {
         return DeviceResponse(status: 200, body: Data(ManageDemo.answer(type, allowances: allowances).utf8))
     }
 }
+@MainActor
+enum FileChangesDemo {
+    static let now = Date(timeIntervalSince1970: 1_796_000_000)
+
+    static func page(_ version: Int) -> [String] {
+        var lines = ["<!doctype html>", "<html lang=\"zh\">", "<head>", "<meta charset=\"utf-8\">", version == 3 ? "<title>向日葵后院</title>" : "<title>向日葵花园</title>", "<style>", "  body { margin: 0; }", "</style>"]
+        lines += (9...37).map { "  drawTile(\($0));" }
+        lines += ["const CARDS = [", "  { id: 'bow', name: '弓手', cost: 100 },", "  { id: 'wall', name: '石墙', cost: 50 },"]
+        lines += version == 3 ? ["  { id: 'sun', name: '晶能塔', cost: 50 },", "  { id: 'ice', name: '冰塔', cost: 150 },"] : ["  { id: 'sun', name: '向日葵', cost: 50 },"]
+        lines += ["];", "", "function start() {"]
+        lines += (1...70).map { "  spawnWave(\($0));" }
+        lines += ["}", ""]
+        if version > 1 { lines += ["// 夜里也能玩", "const night = true;"] }
+        lines += ["start();", "</html>"]
+        return lines
+    }
+
+    static func file(_ id: String, _ name: String, _ kind: OwnerFile.Kind, _ type: String, version: Int, minutesAgo: Double, bytes: Int) -> OwnerFile {
+        OwnerFile(fileId: id, threadId: "thread-demo", threadTitle: "做个小游戏", name: name, kind: kind, origin: .generated, mediaType: type, sizeBytes: bytes, version: version, createdAt: now.addingTimeInterval(-minutesAgo * 60))
+    }
+
+    static var gardenV3: OwnerFile { file("garden-3", "sunflower-garden.html", .web, "text/html", version: 3, minutesAgo: 5, bytes: text(3).utf8.count) }
+    static var gardenV2: OwnerFile { file("garden-2", "sunflower-garden.html", .web, "text/html", version: 2, minutesAgo: 60 * 26, bytes: text(2).utf8.count) }
+    static var gardenV1: OwnerFile { file("garden-1", "sunflower-garden.html", .web, "text/html", version: 1, minutesAgo: 60 * 30, bytes: text(1).utf8.count) }
+    static var coverV2: OwnerFile { file("cover-2", "cover.png", .image, "image/png", version: 2, minutesAgo: 30, bytes: 2048) }
+    static var coverV1: OwnerFile { file("cover-1", "cover.png", .image, "image/png", version: 1, minutesAgo: 90, bytes: 2048) }
+    static var logV2: OwnerFile { file("log-2", "travel-log.csv", .data, "text/csv", version: 2, minutesAgo: 12, bytes: 3_400_000) }
+    static var logV1: OwnerFile { file("log-1", "travel-log.csv", .data, "text/csv", version: 1, minutesAgo: 70, bytes: 3_100_000) }
+
+    static func text(_ version: Int) -> String { page(version).joined(separator: "\n") + "\n" }
+
+    private static func parts(_ marked: String) -> [OwnerFileDiff.Part] {
+        marked.components(separatedBy: "|").enumerated().compactMap { index, piece in
+            piece.isEmpty ? nil : OwnerFileDiff.Part(text: piece, changed: index % 2 == 1)
+        }
+    }
+
+    private static func context(_ old: Int, _ new: Int, _ lines: [String]) -> OwnerFileDiff.Line {
+        let text = lines[new - 1]
+        return OwnerFileDiff.Line(change: .context, oldNumber: old, newNumber: new, parts: text.isEmpty ? [] : [.init(text: text, changed: false)])
+    }
+
+    private static func removed(_ old: Int, _ marked: String) -> OwnerFileDiff.Line {
+        OwnerFileDiff.Line(change: .removed, oldNumber: old, newNumber: nil, parts: parts(marked))
+    }
+
+    private static func added(_ new: Int, _ marked: String) -> OwnerFileDiff.Line {
+        OwnerFileDiff.Line(change: .added, oldNumber: nil, newNumber: new, parts: parts(marked))
+    }
+
+    private static func roundHunks(_ after: [String]) -> [OwnerFileDiff.Hunk] {
+        [
+            OwnerFileDiff.Hunk(oldStart: 2, oldLines: 7, newStart: 2, newLines: 7, lines: [
+                context(2, 2, after), context(3, 3, after), context(4, 4, after),
+                removed(5, "<title>向日葵|花园|</title>"), added(5, "<title>向日葵|后院|</title>"),
+                context(6, 6, after), context(7, 7, after), context(8, 8, after),
+            ]),
+            OwnerFileDiff.Hunk(oldStart: 38, oldLines: 7, newStart: 38, newLines: 8, lines: [
+                context(38, 38, after), context(39, 39, after), context(40, 40, after),
+                removed(41, "  { id: 'sun', name: '|向日葵|', cost: 50 },"),
+                added(41, "  { id: 'sun', name: '|晶能塔|', cost: 50 },"),
+                added(42, "  { id: 'ice', name: '冰塔', cost: 150 },"),
+                context(42, 43, after), context(43, 44, after), context(44, 45, after),
+            ]),
+        ]
+    }
+
+    private static func nightHunk(_ after: [String], shift: Int) -> OwnerFileDiff.Hunk {
+        OwnerFileDiff.Hunk(oldStart: 114, oldLines: 5, newStart: 114 + shift, newLines: 7, lines: [
+            context(114, 114 + shift, after), context(115, 115 + shift, after), context(116, 116 + shift, after),
+            added(117 + shift, "// 夜里也能玩"), added(118 + shift, "const night = true;"),
+            context(117, 119 + shift, after), context(118, 120 + shift, after),
+        ])
+    }
+
+    static func store() -> OwnerFilesStore {
+        let v3 = page(3)
+        let v2 = page(2)
+        let round = OwnerFileDiff(fileId: gardenV3.fileId, after: gardenV3, before: gardenV2, kind: .lines, added: 3, removed: 2, beforeLineCount: v2.count, afterLineCount: v3.count, hunks: roundHunks(v3))
+        let earliest = OwnerFileDiff(fileId: gardenV3.fileId, after: gardenV3, before: gardenV1, kind: .lines, added: 5, removed: 2, beforeLineCount: page(1).count, afterLineCount: v3.count, hunks: roundHunks(v3) + [nightHunk(v3, shift: 1)])
+        let second = OwnerFileDiff(fileId: gardenV2.fileId, after: gardenV2, before: gardenV1, kind: .lines, added: 2, removed: 0, beforeLineCount: page(1).count, afterLineCount: v2.count, hunks: [nightHunk(v2, shift: 0)])
+        let cover = OwnerFileDiff(fileId: coverV2.fileId, after: coverV2, before: coverV1, kind: .sideBySide, added: 0, removed: 0, beforeLineCount: 0, afterLineCount: 0, hunks: [])
+        let log = OwnerFileDiff(fileId: logV2.fileId, after: logV2, before: logV1, kind: .tooLarge, added: 0, removed: 0, beforeLineCount: 0, afterLineCount: 0, hunks: [])
+        return OwnerFilesStore(
+            files: [gardenV3, gardenV2, gardenV1, coverV2, coverV1, logV2, logV1],
+            diffs: [
+                gardenV3.fileId: round,
+                "\(gardenV3.fileId)|\(gardenV2.fileId)": round,
+                "\(gardenV3.fileId)|\(gardenV1.fileId)": earliest,
+                "\(gardenV2.fileId)|\(gardenV1.fileId)": second,
+                coverV2.fileId: cover,
+                logV2.fileId: log,
+            ],
+            contents: [
+                gardenV3.fileId: Data(text(3).utf8),
+                gardenV2.fileId: Data(text(2).utf8),
+                coverV1.fileId: picture(sun: false),
+                coverV2.fileId: picture(sun: true),
+            ]
+        )
+    }
+
+    private static func picture(sun: Bool) -> Data {
+        let view = Circle()
+            .fill(sun ? DesignTokens.Colors.sunBright.color : DesignTokens.Colors.success.color)
+            .padding(DesignTokens.Size.pagePaddingX * (sun ? 2 : 5))
+            .background(sun ? DesignTokens.Colors.highlight.color : DesignTokens.Colors.successRing.color)
+            .frame(width: DesignTokens.Size.bubbleMaxWidth, height: DesignTokens.Size.bubbleMaxWidth)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        #if os(iOS)
+        return renderer.uiImage?.pngData() ?? Data()
+        #elseif os(macOS)
+        guard let image = renderer.cgImage else { return Data() }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) ?? Data()
+        #endif
+    }
+}
+
 #endif

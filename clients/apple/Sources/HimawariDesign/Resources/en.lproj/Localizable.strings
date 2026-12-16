@@ -21,6 +21,7 @@
 "fileViewer.systemTitle" = "This kind of file opens in the system preview";
 "fileViewer.systemOpen" = "Open";
 "fileViewer.versions" = "Versions";
+"fileViewer.changes" = "Versions and Changes";
 "fileViewer.versionNumber" = "Version %d";
 "fileViewer.versionEntry" = "Version %1$d · %2$@";
 "fileViewer.position" = "%1$d of %2$d";
