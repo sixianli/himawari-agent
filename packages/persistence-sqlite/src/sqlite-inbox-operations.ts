@@ -166,6 +166,10 @@ export class SqliteInboxOperations {
     if (!Number.isInteger(input.priority) || input.priority < 1 || input.priority > 9)
       this.invalid("Inbox priority is invalid");
     const threadId = input.threadId === null ? null : this.text(input.threadId, 256, "thread");
+    const subthreadId =
+      input.subthreadId === undefined || input.subthreadId === null
+        ? null
+        : this.text(input.subthreadId, 256, "subthread");
     const summaryRef = this.text(input.summaryRef, 256, "summary reference");
     if (!valid(input.now)) this.invalid("Inbox time is invalid");
     return this.database.transaction((): InboxEnqueueOutcome => {
@@ -183,9 +187,9 @@ export class SqliteInboxOperations {
         .prepare(
           `INSERT INTO inbox_events (
              id, owner_id, agent_id, source_kind, source_ref, source_version, external_content,
-             from_owner, priority, thread_id, summary_ref, status, outcome, reason_code, run_id,
-             attempts, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, NULL, 0, ?, ?)`,
+             from_owner, priority, thread_id, subthread_id, summary_ref, status, outcome,
+             reason_code, run_id, attempts, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, NULL, 0, ?, ?)`,
         )
         .run(
           id,
@@ -198,6 +202,7 @@ export class SqliteInboxOperations {
           input.fromOwner ? 1 : 0,
           input.priority,
           threadId,
+          subthreadId,
           summaryRef,
           input.now,
           input.now,
