@@ -13,6 +13,7 @@ import {
   SqliteGovernedDeletionAdapter,
 } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { schemaCatalog } from "../../packages/persistence-sqlite/src/schema-catalog.ts";
 
 const OWNER_ID = createOwnerId("owner-governed-deletion");
 const AGENT_ID = createAgentId("agent-governed-deletion");
@@ -415,6 +416,10 @@ describe("SQLite governed deletion", () => {
     ).toBe(0);
     expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM inbox_deliveries")).toBe(0);
     expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM round_titles")).toBe(0);
+    expect(schemaCatalog.find(({ table }) => table === "round_titles")).toMatchObject({
+      productPort: "SubthreadStorePort",
+      encryption: "payload_reference",
+    });
     expect(
       scalar(
         resource.databasePath,
