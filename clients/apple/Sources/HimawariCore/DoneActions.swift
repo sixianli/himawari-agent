@@ -200,6 +200,11 @@ public struct DoneActionBatch: Sendable, Equatable, Identifiable, Hashable {
     public let entries: [DoneAction]
     public var id: String { runId }
     public var first: DoneAction { entries[0] }
+
+    public init(runId: String, entries: [DoneAction]) {
+        self.runId = runId
+        self.entries = entries
+    }
     public var ask: String? { entries.lazy.compactMap(\.ask).first }
     public var createdAt: Date { entries.map(\.createdAt).min() ?? first.createdAt }
 
