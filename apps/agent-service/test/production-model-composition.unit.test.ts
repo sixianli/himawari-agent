@@ -190,7 +190,6 @@ function selectedEmbeddingConfiguration(stateRoot: string) {
         },
       ],
       memory: {
-        adapter: "himawari-sqlite",
         version: "3.3.1",
         storagePath: `${stateRoot}/data/memory`,
         dimensions: 4096,
@@ -316,7 +315,6 @@ describe("production model composition", () => {
           },
         ],
         memory: {
-          adapter: "himawari-sqlite",
           version: "3.3.1",
           storagePath: `${stateRoot}/data/memory`,
           dimensions: 4096,

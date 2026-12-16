@@ -18,7 +18,7 @@ import Testing
 
     func api(_ exchange: RecordingExchange) throws -> DeviceAPI {
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         return DeviceAPI(http: http)
     }
 

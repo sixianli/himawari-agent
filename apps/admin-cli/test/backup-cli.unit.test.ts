@@ -1,7 +1,7 @@
-import { Writable } from "node:stream";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Writable } from "node:stream";
 import {
   applyMigrations,
   loadBundledMigrations,
@@ -74,7 +74,6 @@ function configuration(stateRoot: string) {
       },
     ],
     memory: {
-      adapter: "himawari-sqlite",
       version: "3.3.1",
       storagePath: path.join(stateRoot, "data", "memory"),
       dimensions: 1536,

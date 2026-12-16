@@ -35,12 +35,7 @@ import {
   generateDeviceTestKeyPair,
   SoftwarePasskey,
 } from "@himawari-agent/testing";
-import { exportJWK, importJWK, type JSONWebKeySet, SignJWT } from "jose";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import {
-  type ProductionDeviceClient,
-  signInProductionDevice,
-} from "./fixtures/production-device-client.js";
 import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
@@ -58,12 +53,12 @@ import {
   ProductionMcpRead,
   type ProductionMcpReadOptions,
 } from "../src/production-mcp-read.js";
-import { productionHttpRs256TestKeys } from "./fixtures/production-http-rs256.test-key.js";
+import {
+  type ProductionDeviceClient,
+  signInProductionDevice,
+} from "./fixtures/production-device-client.js";
 
 const ORIGIN = "https://agent.example.test";
-const ISSUER = "https://team.cloudflareaccess.com";
-const JWKS_URL = `${ISSUER}/cdn-cgi/access/certs`;
-const AUDIENCE = "access-audience-production-fixture";
 const NOW = new Date("2026-09-04T00:00:00.000Z");
 const FULL_COMPOSITION_TIMEOUT_MS = 20_000;
 const OWNER_ID = "owner-production-http";
@@ -140,33 +135,14 @@ function rawConfiguration(paths: Awaited<ReturnType<typeof fixture>>): Record<st
     http: {
       listenHost: "127.0.0.1",
       listenPort: 8787,
-      sessionCookieName: "himawari_session",
       maximumBodyBytes: 256 * 1024,
-      maximumStaticAssetBytes: 8 * 1024 * 1024,
       heartbeatMilliseconds: 15_000,
     },
     identity: {
-      issuer: ISSUER,
-      audience: AUDIENCE,
-      jwksUrl: JWKS_URL,
-      jwksCacheMilliseconds: 300_000,
-      jwksTimeoutMilliseconds: 2_000,
-      jwksMaximumBodyBytes: 65_536,
-      clockToleranceSeconds: 30,
-      identityLookupTimeoutMilliseconds: 2_000,
-      identityLookupMaximumBodyBytes: 65_536,
+      kind: "built-in",
       recentAuthentication: {
         maximumAgeMilliseconds: 900_000,
         clockSkewMilliseconds: 30_000,
-      },
-      bootstrap: {
-        enabled: true,
-        expiresAt: "2099-01-01T00:00:00.000Z",
-        tokenSecretRef: "identity-bootstrap",
-      },
-      csrf: {
-        keySecretRef: "identity-csrf",
-        ttlMilliseconds: 1_800_000,
       },
     },
     modelDescriptors: [
@@ -202,7 +178,6 @@ function rawConfiguration(paths: Awaited<ReturnType<typeof fixture>>): Record<st
       },
     ],
     memory: {
-      adapter: "himawari-sqlite",
       version: "3.3.1",
       storagePath: path.join(paths.stateRoot, "data", "memory"),
       dimensions: 1536,
@@ -210,8 +185,7 @@ function rawConfiguration(paths: Awaited<ReturnType<typeof fixture>>): Record<st
     repositoryAllowlistRefs: [],
     secretReferences: [
       { ref: "payload-kek", version: "v1", purpose: "payload-encryption", scope: "agent" },
-      { ref: "identity-bootstrap", version: "v1", purpose: "identity-bootstrap", scope: "agent" },
-      { ref: "identity-csrf", version: "v1", purpose: "identity-csrf", scope: "agent" },
+      { ref: "identity-csrf", version: "v1", purpose: "thread-search", scope: "agent" },
     ],
     concurrency: { totalRuns: 4, foregroundReserved: 1, perCategory: { foreground: 2 } },
     deadlines: { runMs: 60_000, workerRequestMs: 5_000, providerRequestMs: 5_000 },
@@ -254,20 +228,6 @@ const deviceScope = {
   agentId: AGENT_ID as PairedDeviceScope["agentId"],
 };
 
-async function bootstrapOwner(app: ProductionHttpComposition["app"], token: string) {
-  const bootstrap = await app.inject({
-    method: "POST",
-    url: "/bootstrap",
-    headers: { host: "agent.example.test" },
-    payload: {
-      token: "bootstrap-token-production-fixture",
-      ownerId: OWNER_ID,
-      assertionToken: token,
-    },
-  });
-  expect(bootstrap.statusCode, bootstrap.body).toBe(201);
-}
-
 function v2(
   device: ProductionDeviceClient,
   type: string,
@@ -304,39 +264,6 @@ describe("production HTTP composition", () => {
     "[R2-D22] authenticates an RS256 assertion, admits a durable Thread run, and replays after restart",
     async () => {
       const paths = await fixture();
-      const keyPair = {
-        privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
-        publicKey: await importJWK(productionHttpRs256TestKeys.publicKey, "RS256"),
-      };
-      const jwks: JSONWebKeySet = {
-        keys: [
-          { ...(await exportJWK(keyPair.publicKey)), kid: "key-production-http", alg: "RS256" },
-        ],
-      };
-      const token = await new SignJWT({})
-        .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
-        .setIssuer(ISSUER)
-        .setAudience(AUDIENCE)
-        .setSubject("subject-production-http")
-        .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
-        .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
-        .sign(keyPair.privateKey);
-      const identityFetcher = {
-        async fetch(input: { readonly url: URL; readonly assertionToken: string }) {
-          expect(input.url.href).toBe(`${ISSUER}/cdn-cgi/access/get-identity`);
-          expect(input.assertionToken).toBe(token);
-          return {
-            user_uuid: "subject-production-http",
-            iat: Math.floor(NOW.valueOf() / 1000),
-          };
-        },
-      };
-      const jwksFetcher = {
-        async fetch(url: URL) {
-          expect(url.href).toBe(JWKS_URL);
-          return jwks;
-        },
-      };
       const config = configuration(paths);
       const configAuthority = authority(config);
       let repository = await SqliteProductStateRepository.open({
@@ -351,10 +278,7 @@ describe("production HTTP composition", () => {
         repository,
         authority: () => configAuthority,
         secretSources: secretSources(),
-        jwksFetcher,
-        identityFetcher,
         now: () => new Date(NOW),
-        createSessionToken: () => "session-token-production-http",
         onCommandAccepted: (path) => acceptedCommandPaths.push(path),
         executionEnvironment: {
           mode: "strict",
@@ -364,17 +288,6 @@ describe("production HTTP composition", () => {
         },
       });
       try {
-        const bootstrap = await composition.app.inject({
-          method: "POST",
-          url: "/bootstrap",
-          headers: { host: "agent.example.test" },
-          payload: {
-            token: "bootstrap-token-production-fixture",
-            ownerId: OWNER_ID,
-            assertionToken: token,
-          },
-        });
-        expect(bootstrap.statusCode).toBe(201);
         const mcpRead = await composition.app.inject({
           method: "POST",
           url: MCP_READ_PATH,
@@ -566,10 +479,7 @@ describe("production HTTP composition", () => {
           repository,
           authority: () => configAuthority,
           secretSources: secretSources(),
-          jwksFetcher,
-          identityFetcher,
           now: () => new Date(NOW),
-          createSessionToken: () => "session-token-production-http-02",
         });
         composition = restarted;
         device = device.on(composition.app);
@@ -602,21 +512,6 @@ describe("production HTTP composition", () => {
   it("lets an agent connect through standard OAuth: discovery, registration, iPhone approval, tokens, refresh and revocation", async () => {
     const paths = await fixture();
     const config = configuration(paths);
-    const keyPair = {
-      privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
-      publicKey: await importJWK(productionHttpRs256TestKeys.publicKey, "RS256"),
-    };
-    const jwks: JSONWebKeySet = {
-      keys: [{ ...(await exportJWK(keyPair.publicKey)), kid: "key-production-http", alg: "RS256" }],
-    };
-    const token = await new SignJWT({})
-      .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
-      .setIssuer(ISSUER)
-      .setAudience(AUDIENCE)
-      .setSubject("subject-production-http")
-      .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
-      .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
-      .sign(keyPair.privateKey);
     const repository = await SqliteProductStateRepository.open({
       stateRoot: paths.stateRoot,
       databasePath: paths.databasePath,
@@ -669,15 +564,7 @@ describe("production HTTP composition", () => {
       repository,
       authority: () => authority(config),
       secretSources: secretSources(),
-      jwksFetcher: { fetch: async () => jwks },
-      identityFetcher: {
-        fetch: async () => ({
-          user_uuid: "subject-production-http",
-          iat: Math.floor(NOW.valueOf() / 1000),
-        }),
-      },
       now: () => new Date(NOW),
-      createSessionToken: () => "session-token-mcp-connections",
       executionAuthority: () => ({
         leaseId: "lease-mcp-connections" as AuthorityFence["leaseId"],
         fencingToken: AUTHORITY.fencingToken,
@@ -689,17 +576,6 @@ describe("production HTTP composition", () => {
     const challenge = createHash("sha256").update(verifier).digest("base64url");
     const redirect = "http://127.0.0.1:33418/callback";
     try {
-      const bootstrap = await composition.app.inject({
-        method: "POST",
-        url: "/bootstrap",
-        headers: host,
-        payload: {
-          token: "bootstrap-token-production-fixture",
-          ownerId: OWNER_ID,
-          assertionToken: token,
-        },
-      });
-      expect(bootstrap.statusCode).toBe(201);
       const device = await signInProductionDevice({
         app: composition.app,
         origin: ORIGIN,
@@ -1055,30 +931,6 @@ describe("production HTTP composition", () => {
 
   it("[I-16] keeps every owner setting when the model configuration changes", async () => {
     const paths = await fixture();
-    const keyPair = {
-      privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
-      publicKey: await importJWK(productionHttpRs256TestKeys.publicKey, "RS256"),
-    };
-    const jwks: JSONWebKeySet = {
-      keys: [{ ...(await exportJWK(keyPair.publicKey)), kid: "key-production-http", alg: "RS256" }],
-    };
-    const token = await new SignJWT({})
-      .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
-      .setIssuer(ISSUER)
-      .setAudience(AUDIENCE)
-      .setSubject("subject-production-http")
-      .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
-      .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
-      .sign(keyPair.privateKey);
-    const fetchers = {
-      jwksFetcher: { fetch: async () => jwks },
-      identityFetcher: {
-        fetch: async () => ({
-          user_uuid: "subject-production-http",
-          iat: Math.floor(NOW.valueOf() / 1000),
-        }),
-      },
-    };
     const before = configuration(paths);
     const changedRaw = rawConfiguration(paths);
     const changed = parseProductConfiguration(
@@ -1093,7 +945,7 @@ describe("production HTTP composition", () => {
       },
       NOW.toISOString(),
     );
-    const start = async (config: ProductConfiguration, sessionToken: string) => {
+    const start = async (config: ProductConfiguration) => {
       const repository = await SqliteProductStateRepository.open({
         stateRoot: paths.stateRoot,
         databasePath: paths.databasePath,
@@ -1105,9 +957,7 @@ describe("production HTTP composition", () => {
         repository,
         authority: () => authority(config),
         secretSources: secretSources(),
-        ...fetchers,
         now: () => new Date(NOW),
-        createSessionToken: () => sessionToken,
         executionAuthority: () => ({
           leaseId: "lease-settings" as AuthorityFence["leaseId"],
           fencingToken: AUTHORITY.fencingToken,
@@ -1123,9 +973,8 @@ describe("production HTTP composition", () => {
       modelRef: "model-primary",
       thinkingLevel: "high",
     };
-    let running = await start(before, "session-token-settings-01");
+    let running = await start(before);
     try {
-      await bootstrapOwner(running.composition.app, token);
       let device = await signInProductionDevice({
         app: running.composition.app,
         origin: ORIGIN,
@@ -1142,7 +991,7 @@ describe("production HTTP composition", () => {
       expect(set.statusCode, set.body).toBe(200);
       await running.composition.close();
       await running.repository.close();
-      running = await start(changed, "session-token-settings-02");
+      running = await start(changed);
       device = device.on(running.composition.app);
       const read = await v2(device, "owner.preferences.read", {});
       expect(read.statusCode).toBe(200);
@@ -1344,21 +1193,6 @@ describe("production HTTP composition", () => {
 
   async function developerFixture() {
     const paths = await fixture();
-    const keyPair = {
-      privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
-      publicKey: await importJWK(productionHttpRs256TestKeys.publicKey, "RS256"),
-    };
-    const jwks: JSONWebKeySet = {
-      keys: [{ ...(await exportJWK(keyPair.publicKey)), kid: "key-production-http", alg: "RS256" }],
-    };
-    const token = await new SignJWT({})
-      .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
-      .setIssuer(ISSUER)
-      .setAudience(AUDIENCE)
-      .setSubject("subject-production-http")
-      .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
-      .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
-      .sign(keyPair.privateKey);
     const withOperator = (operator: boolean | undefined) =>
       parseProductConfiguration(
         {
@@ -1371,7 +1205,7 @@ describe("production HTTP composition", () => {
         },
         NOW.toISOString(),
       );
-    const start = async (config: ProductConfiguration, sessionToken: string) => {
+    const start = async (config: ProductConfiguration) => {
       const repository = await SqliteProductStateRepository.open({
         stateRoot: paths.stateRoot,
         databasePath: paths.databasePath,
@@ -1383,15 +1217,7 @@ describe("production HTTP composition", () => {
         repository,
         authority: () => authority(config),
         secretSources: secretSources(),
-        jwksFetcher: { fetch: async () => jwks },
-        identityFetcher: {
-          fetch: async () => ({
-            user_uuid: "subject-production-http",
-            iat: Math.floor(NOW.valueOf() / 1000),
-          }),
-        },
         now: () => new Date(NOW),
-        createSessionToken: () => sessionToken,
         executionAuthority: () => ({
           leaseId: "lease-developer" as AuthorityFence["leaseId"],
           fencingToken: AUTHORITY.fencingToken,
@@ -1399,10 +1225,7 @@ describe("production HTTP composition", () => {
       });
       return { repository, composition };
     };
-    let bootstrapped = false;
     const signIn = async (running: Awaited<ReturnType<typeof start>>) => {
-      if (!bootstrapped) await bootstrapOwner(running.composition.app, token);
-      bootstrapped = true;
       return signInProductionDevice({
         app: running.composition.app,
         origin: ORIGIN,
@@ -1411,7 +1234,7 @@ describe("production HTTP composition", () => {
         now: () => NOW,
       });
     };
-    return { paths, token, withOperator, start, signIn };
+    return { paths, withOperator, start, signIn };
   }
 
   it(
@@ -1423,7 +1246,7 @@ describe("production HTTP composition", () => {
         range: { from: number | null; to: number | null },
       ) => v2(device, "developer.screen.read", { screen: "home", target: null, ...range });
 
-      const running = await start(withOperator(true), "session-token-developer-01");
+      const running = await start(withOperator(true));
       try {
         const operatorSession = await signIn(running);
         const response = await screen(operatorSession, { from: null, to: null });
@@ -1464,11 +1287,8 @@ describe("production HTTP composition", () => {
         range: { from: number | null; to: number | null },
       ) => v2(device, "developer.screen.read", { screen: "home", target: null, ...range });
 
-      for (const [operator, sessionToken] of [
-        [false, "session-token-developer-02"],
-        [undefined, "session-token-developer-03"],
-      ] as const) {
-        const owner = await start(withOperator(operator), sessionToken);
+      for (const operator of [false, undefined] as const) {
+        const owner = await start(withOperator(operator));
         try {
           const refused = await screen(await signIn(owner), {
             from: null,
@@ -1489,7 +1309,7 @@ describe("production HTTP composition", () => {
     "[APP-REPORT] keeps what the owner's App reports once per entry, on any instance",
     async () => {
       const { paths, withOperator, start, signIn } = await developerFixture();
-      const running = await start(withOperator(undefined), "session-token-app-report-01");
+      const running = await start(withOperator(undefined));
       try {
         const device = await signIn(running);
         const report = (idempotencyKey: string, kind: string) =>
@@ -1548,7 +1368,7 @@ describe("production HTTP composition", () => {
     "[APP-SCROLL] keeps the scroll hitches the owner's App measured once per entry",
     async () => {
       const { paths, withOperator, start, signIn } = await developerFixture();
-      const running = await start(withOperator(undefined), "session-token-app-scroll-01");
+      const running = await start(withOperator(undefined));
       try {
         const device = await signIn(running);
         const report = (idempotencyKey: string, source: string) =>
@@ -1612,7 +1432,7 @@ describe("production HTTP composition", () => {
     "[APP-DIAGNOSTIC] keeps the call stack of a hang the owner's App reported, once",
     async () => {
       const { paths, withOperator, start, signIn } = await developerFixture();
-      const running = await start(withOperator(undefined), "session-token-app-diagnostic-01");
+      const running = await start(withOperator(undefined));
       try {
         const device = await signIn(running);
         const report = (idempotencyKey: string, callStack: string) =>
@@ -1706,9 +1526,6 @@ describe("production HTTP startup rejection contracts", () => {
     ["maximumBodyBytes", 0],
     ["maximumBodyBytes", 16 * 1024 * 1024 + 1],
     ["maximumBodyBytes", 1.5],
-    ["maximumStaticAssetBytes", 0],
-    ["maximumStaticAssetBytes", 64 * 1024 * 1024 + 1],
-    ["maximumStaticAssetBytes", 1.5],
     ["heartbeatMilliseconds", 9],
     ["heartbeatMilliseconds", 300001],
     ["heartbeatMilliseconds", 10.5],
@@ -1860,12 +1677,6 @@ describe("production HTTP startup rejection contracts", () => {
       return copy;
     }, "PRODUCTION_HTTP_CONFIGURATION_INCOMPLETE");
   });
-  it("does not enable external Access identity in local mode", async () => {
-    await rejectedConfiguration(
-      (c) => ({ ...c, publicMode: false }),
-      "PRODUCTION_HTTP_CONFIGURATION_INCOMPLETE",
-    );
-  });
   it.each(["invalid", "http://agent.example.test", "https://agent.example.test/path"])(
     "rejects an unsafe public origin %s",
     async (publicOrigin) => {
@@ -1875,23 +1686,6 @@ describe("production HTTP startup rejection contracts", () => {
       );
     },
   );
-  it.each([
-    ["issuer", "invalid"],
-    ["issuer", "http://team.cloudflareaccess.com"],
-    ["issuer", "https://team.cloudflareaccess.com/path"],
-    ["jwksUrl", "invalid"],
-    ["jwksUrl", "http://team.cloudflareaccess.com/cdn-cgi/access/certs"],
-    ["jwksUrl", "https://person@team.cloudflareaccess.com/cdn-cgi/access/certs"],
-    ["jwksUrl", "https://:fixture@team.cloudflareaccess.com/cdn-cgi/access/certs"],
-    ["jwksUrl", `${JWKS_URL}?redirect=1`],
-    ["jwksUrl", `${JWKS_URL}#fragment`],
-    ["jwksUrl", "https://elsewhere.example.test/cdn-cgi/access/certs"],
-  ])("rejects identity discovery escape %s=%s", async (key, value) => {
-    await rejectedConfiguration((c) => {
-      if (!c.identity) throw new Error("Missing fixture identity configuration");
-      return { ...c, identity: { ...c.identity, [key]: value } };
-    }, "PRODUCTION_HTTP_CONFIGURATION_INCOMPLETE");
-  });
   it.each([
     ["deploymentId", "deployment-other"],
     ["authorityEpoch", 0],
@@ -1905,7 +1699,7 @@ describe("production HTTP startup rejection contracts", () => {
       (fence) => ({ ...fence, [key as string]: value }),
     );
   });
-  it.each(["payload-encryption", "identity-csrf"])(
+  it.each(["payload-encryption", "thread-search"])(
     "requires exactly one correctly bound %s secret reference",
     async (purpose) => {
       await rejectedConfiguration(
@@ -2046,98 +1840,28 @@ describe("production Thread access scope", () => {
 });
 
 describe("[P1-1] device management through gateway v2", () => {
-  const ACCESS_ID = `access-id-${randomUUID()}`;
-  const ACCESS_KEY = `access-key-${randomUUID()}`;
-
-  it("signs devices in with a passkey, then lists, renames and revokes them with the gateway types and never leaks the access secrets", async () => {
+  it("signs devices in with a passkey, then lists, renames and revokes them with the gateway types", async () => {
     const paths = await fixture();
-    const raw = rawConfiguration(paths);
-    const config = parseProductConfiguration(
-      {
-        ...raw,
-        secretReferences: [
-          ...(raw["secretReferences"] as Record<string, unknown>[]),
-          { ref: "device-id", version: "v1", purpose: "device-access-client-id", scope: "agent" },
-          {
-            ref: "device-key",
-            version: "v1",
-            purpose: "device-access-client-secret",
-            scope: "agent",
-          },
-        ],
-      },
-      NOW.toISOString(),
-    );
-    const sources = secretSources();
-    const leaked: string[] = [];
+    const config = configuration(paths);
     const repository = await SqliteProductStateRepository.open({
       stateRoot: paths.stateRoot,
       databasePath: paths.databasePath,
       minimumFreeBytes: 0,
       now: () => NOW.toISOString(),
     });
-    const keyPair = {
-      privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
-      publicKey: await importJWK(productionHttpRs256TestKeys.publicKey, "RS256"),
-    };
-    const jwks: JSONWebKeySet = {
-      keys: [{ ...(await exportJWK(keyPair.publicKey)), kid: "key-production-http", alg: "RS256" }],
-    };
-    const token = await new SignJWT({})
-      .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
-      .setIssuer(ISSUER)
-      .setAudience(AUDIENCE)
-      .setSubject("subject-production-http")
-      .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
-      .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
-      .sign(keyPair.privateKey);
     const composition = await createProductionHttpComposition({
       configuration: config,
       repository,
       authority: () => authority(config),
-      secretSources: {
-        keys: sources.keys,
-        provider: {
-          ...sources.provider,
-          resolve: async (ref, version) =>
-            ref === "device-id"
-              ? ACCESS_ID
-              : ref === "device-key"
-                ? ACCESS_KEY
-                : sources.provider.resolve(ref, version),
-        },
-      },
-      jwksFetcher: { fetch: async () => jwks },
-      identityFetcher: {
-        fetch: async () => ({
-          user_uuid: "subject-production-http",
-          iat: Math.floor(NOW.valueOf() / 1000),
-        }),
-      },
+      secretSources: secretSources(),
       now: () => new Date(NOW),
-      createSessionToken: () => "session-token-devices-01",
       executionAuthority: () => ({
         leaseId: "lease-devices" as AuthorityFence["leaseId"],
         fencingToken: AUTHORITY.fencingToken,
       }),
-      onCommandAccepted: (value) => leaked.push(value),
-      onSlowRequest: (value) => leaked.push(JSON.stringify(value)),
     });
-    const logged = vi.spyOn(process.stdout, "write");
-    const errored = vi.spyOn(process.stderr, "write");
     try {
       const app = composition.app;
-      const bootstrap = await app.inject({
-        method: "POST",
-        url: "/bootstrap",
-        headers: { host: "agent.example.test" },
-        payload: {
-          token: "bootstrap-token-production-fixture",
-          ownerId: OWNER_ID,
-          assertionToken: token,
-        },
-      });
-      expect(bootstrap.statusCode).toBe(201);
       const passkey = new SoftwarePasskey(ORIGIN);
       const admin = await signInProductionDevice({
         app,
@@ -2166,12 +1890,8 @@ describe("[P1-1] device management through gateway v2", () => {
           };
         };
       };
-      const others: string[] = [];
-      const command = async (type: string, payload: Record<string, unknown>) => {
-        const response = await v2(admin, type, payload, `${type}-${randomUUID()}`);
-        others.push(response.body);
-        return response;
-      };
+      const command = (type: string, payload: Record<string, unknown>) =>
+        v2(admin, type, payload, `${type}-${randomUUID()}`);
       const listed = async (id: string) =>
         (await list()).payload.devices.find((device) => device.id === id);
 
@@ -2209,7 +1929,6 @@ describe("[P1-1] device management through gateway v2", () => {
           flowId: started.flowId,
           credential: passkey.get(started.publicKey),
         });
-        others.push(options.body, finished.body);
         expect(finished.statusCode, finished.body).toBe(200);
         return (finished.json() as { device: { id: string } }).device.id;
       };
@@ -2304,80 +2023,17 @@ describe("[P1-1] device management through gateway v2", () => {
         signedGateway(revokeAdmin, (issued.json() as { challenge: string }).challenge),
       );
       expect(adminRevoked.statusCode, adminRevoked.body).toBe(200);
-      others.push(unconfirmed.body, issued.body, adminRevoked.body);
       expect((await v2(admin, "device.list.read", {})).statusCode).toBe(403);
-
-      const printed = [...logged.mock.calls, ...errored.mock.calls].map(([chunk]) => String(chunk));
-      for (const text of [...leaked, ...others, ...printed]) {
-        expect(text).not.toContain(ACCESS_ID);
-        expect(text).not.toContain(ACCESS_KEY);
-      }
     } finally {
-      logged.mockRestore();
-      errored.mockRestore();
       await composition.close();
       await repository.close();
-    }
-    const stored = await Promise.all(
-      [paths.databasePath, `${paths.databasePath}-wal`].map((file) =>
-        readFile(file).catch(() => Buffer.alloc(0)),
-      ),
-    );
-    for (const bytes of stored) {
-      expect(bytes.includes(ACCESS_ID)).toBe(false);
-      expect(bytes.includes(ACCESS_KEY)).toBe(false);
     }
   });
 });
 
 describe("[ADR 0334] the owner signs in only the built-in way", () => {
-  const recentAuthentication = { maximumAgeMilliseconds: 900_000, clockSkewMilliseconds: 30_000 };
-  const withoutBootstrap = (raw: Record<string, unknown>) =>
-    (raw["secretReferences"] as Record<string, unknown>[]).filter(
-      (entry) => entry["purpose"] !== "identity-bootstrap",
-    );
-
-  function builtInWithWebLogin(raw: Record<string, unknown>): Record<string, unknown> {
-    return {
-      ...raw,
-      identity: {
-        kind: "built-in",
-        sessionIdleMilliseconds: 1_800_000,
-        sessionAbsoluteMilliseconds: 28_800_000,
-        recentAuthentication,
-        csrf: { keySecretRef: "identity-csrf", ttlMilliseconds: 1_800_000 },
-      },
-      secretReferences: withoutBootstrap(raw),
-    };
-  }
-
-  function builtInAfterSwitch(raw: Record<string, unknown>): Record<string, unknown> {
-    const {
-      sessionCookieName: _cookie,
-      maximumStaticAssetBytes: _static,
-      ...http
-    } = raw["http"] as Record<string, unknown>;
-    const { adapter: _adapter, ...memory } = raw["memory"] as Record<string, unknown>;
-    return {
-      ...raw,
-      http,
-      memory,
-      identity: { kind: "built-in", recentAuthentication },
-      secretReferences: withoutBootstrap(raw).map((entry) =>
-        entry["purpose"] === "identity-csrf" ? { ...entry, purpose: "thread-search" } : entry,
-      ),
-    };
-  }
-
-  async function open(
-    paths: Awaited<ReturnType<typeof fixture>>,
-    raw: Record<string, unknown>,
-    fetchers: Pick<
-      Parameters<typeof createProductionHttpComposition>[0],
-      "jwksFetcher" | "identityFetcher"
-    > = {},
-  ) {
-    const config = parseProductConfiguration(raw, NOW.toISOString());
+  async function open(paths: Awaited<ReturnType<typeof fixture>>) {
+    const config = configuration(paths);
     const repository = await SqliteProductStateRepository.open({
       stateRoot: paths.stateRoot,
       databasePath: paths.databasePath,
@@ -2389,7 +2045,6 @@ describe("[ADR 0334] the owner signs in only the built-in way", () => {
       repository,
       authority: () => authority(config),
       secretSources: secretSources(),
-      ...fetchers,
       now: () => new Date(NOW),
       executionAuthority: () => ({
         leaseId: "lease-built-in" as AuthorityFence["leaseId"],
@@ -2397,7 +2052,6 @@ describe("[ADR 0334] the owner signs in only the built-in way", () => {
       }),
     });
     return {
-      config,
       composition,
       close: async () => {
         await composition.close();
@@ -2420,26 +2074,26 @@ describe("[ADR 0334] the owner signs in only the built-in way", () => {
       name,
     });
 
-  async function revokeWithConfirmation(by: ProductionDeviceClient) {
-    const listed = await v2(by, "login.devices.read", {});
-    expect(listed.statusCode, listed.body).toBe(200);
-    const other = (
-      listed.json() as { payload: { devices: { deviceId: string; current: boolean }[] } }
-    ).payload.devices.find((device) => !device.current)?.deviceId;
-    expect(other).toBeDefined();
-    const payload = { deviceId: other, recentAuthenticationRef: "device" };
-    return v2(by, "login.device.revoke", payload, `revoke-${randomUUID()}`);
-  }
-
   it(
     "lets a device request confirmed with Face ID prove the owner is present",
     async () => {
       const paths = await fixture();
-      const opened = await open(paths, builtInWithWebLogin(rawConfiguration(paths)));
+      const opened = await open(paths);
       try {
         const phone = await signIn(opened.composition.app, paths, "Andy iPhone");
         const mac = await signIn(opened.composition.app, paths, "Andy Mac");
-        const revoked = await revokeWithConfirmation(phone);
+        const listed = await v2(phone, "login.devices.read", {});
+        expect(listed.statusCode, listed.body).toBe(200);
+        const other = (
+          listed.json() as { payload: { devices: { deviceId: string; current: boolean }[] } }
+        ).payload.devices.find((device) => !device.current)?.deviceId;
+        expect(other).toBeDefined();
+        const revoked = await v2(
+          phone,
+          "login.device.revoke",
+          { deviceId: other, recentAuthenticationRef: "device" },
+          `revoke-${randomUUID()}`,
+        );
         expect(revoked.statusCode, revoked.body).toBe(200);
         expect((await v2(mac, "device.list.read", {})).statusCode).toBe(403);
       } finally {
@@ -2449,88 +2103,10 @@ describe("[ADR 0334] the owner signs in only the built-in way", () => {
     FULL_COMPOSITION_TIMEOUT_MS,
   );
 
-  it(
-    "starts without a password account once the configuration only names the built-in way",
-    async () => {
-      const paths = await fixture();
-      const opened = await open(paths, builtInAfterSwitch(rawConfiguration(paths)));
-      try {
-        await expect(opened.composition.assertIdentityReady()).resolves.toBeUndefined();
-        const phone = await signIn(opened.composition.app, paths, "Andy iPhone");
-        await signIn(opened.composition.app, paths, "Andy Mac");
-        const revoked = await revokeWithConfirmation(phone);
-        expect(revoked.statusCode, revoked.body).toBe(200);
-      } finally {
-        await opened.close();
-      }
-    },
-    FULL_COMPOSITION_TIMEOUT_MS,
-  );
-
-  it(
-    "keeps a device signed in under Cloudflare Access working after the switch",
-    async () => {
-      const paths = await fixture();
-      const raw = rawConfiguration(paths);
-      const keyPair = {
-        privateKey: await importJWK(productionHttpRs256TestKeys.privateKey, "RS256"),
-        publicKey: await importJWK(productionHttpRs256TestKeys.publicKey, "RS256"),
-      };
-      const jwks: JSONWebKeySet = {
-        keys: [
-          { ...(await exportJWK(keyPair.publicKey)), kid: "key-production-http", alg: "RS256" },
-        ],
-      };
-      const before = await open(paths, raw, {
-        jwksFetcher: { fetch: async () => jwks },
-        identityFetcher: {
-          fetch: async () => ({
-            user_uuid: "subject-production-http",
-            iat: Math.floor(NOW.valueOf() / 1000),
-          }),
-        },
-      });
-      let phone: ProductionDeviceClient;
-      try {
-        const token = await new SignJWT({})
-          .setProtectedHeader({ alg: "RS256", kid: "key-production-http" })
-          .setIssuer(ISSUER)
-          .setAudience(AUDIENCE)
-          .setSubject("subject-production-http")
-          .setIssuedAt(Math.floor(NOW.valueOf() / 1000))
-          .setExpirationTime(Math.floor(NOW.valueOf() / 1000) + 300)
-          .sign(keyPair.privateKey);
-        await bootstrapOwner(before.composition.app, token);
-        phone = await signIn(before.composition.app, paths, "Andy iPhone");
-        await signIn(before.composition.app, paths, "Andy Mac");
-      } finally {
-        await before.close();
-      }
-      const after = await open(paths, builtInAfterSwitch(raw));
-      try {
-        const listed = await v2(phone.on(after.composition.app), "device.list.read", {});
-        expect(listed.statusCode, listed.body).toBe(200);
-        const revoked = await revokeWithConfirmation(phone.on(after.composition.app));
-        expect(revoked.statusCode, revoked.body).toBe(200);
-      } finally {
-        await after.close();
-      }
-    },
-    FULL_COMPOSITION_TIMEOUT_MS,
-  );
-
-  it("reads the conversation search key from the same secret before and after the switch", () => {
-    const raw = rawConfiguration({ stateRoot: "/fixture/state", databasePath: "/fixture/db" });
-    const before = parseProductConfiguration(raw, NOW.toISOString());
-    const after = parseProductConfiguration(builtInAfterSwitch(raw), NOW.toISOString());
-    const secret = ({ ref, version }: { ref: string; version: string }) => ({ ref, version });
-    expect(secret(threadSearchKeyReference(after))).toEqual({
-      ref: "identity-csrf",
-      version: "v1",
-    });
-    expect(secret(threadSearchKeyReference(after))).toEqual(
-      secret(threadSearchKeyReference(before)),
-    );
+  it("reads the conversation search key from the one thread-search secret", () => {
+    const config = configuration({ stateRoot: "/fixture/state", databasePath: "/fixture/db" });
+    const { ref, version } = threadSearchKeyReference(config);
+    expect({ ref, version }).toEqual({ ref: "identity-csrf", version: "v1" });
   });
 });
 

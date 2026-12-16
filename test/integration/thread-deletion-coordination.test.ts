@@ -63,7 +63,7 @@ describe.each(["worker", "direct"] as const)(
           );
         }
         return {
-          source: "provider_step_up",
+          source: "device_confirmation_key",
           externalSubjectRef: "fixture:owner",
           ownerId,
           deviceId,

@@ -118,7 +118,7 @@ final class FakeSettlement: NotificationSettlementSource, @unchecked Sendable {
     @Test func theSettledCheckPostsTheIdentifiersToTheDeviceRoute() async throws {
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"settledIds":["n1"]}"#.utf8))])
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         let settled = try await DeviceAPI(http: http).settledNotifications(ids: ["n1", "n2"])
         #expect(settled == ["n1"])
         let request = try #require(exchange.requests.first)

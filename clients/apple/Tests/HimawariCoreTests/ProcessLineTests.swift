@@ -263,7 +263,7 @@ import Testing
         """
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(response.utf8))])
         let http = DeviceHTTPClient(exchange: exchange, now: { Date(timeIntervalSince1970: 1_800_000_000) })
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         let page = try await DeviceAPI(http: http).execution(threadId: "t1", runId: "run:0a1b", afterSequence: 4)
         #expect(page.records.first?.name == "web_search")
         #expect(page.records.first?.activityIcon == "")
