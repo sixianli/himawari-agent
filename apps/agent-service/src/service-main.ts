@@ -47,6 +47,7 @@ import {
   WorkerDelegationAdmissionService,
 } from "@himawari-agent/application";
 import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   type ExecutionAdmissionPeerBinding,
   payloadBrokerV1BodyBytes,
@@ -1812,7 +1813,7 @@ export async function startTenantRuntime(
               payload,
             }),
           ),
-          dataClassification: payload.dataClassification,
+          dataClassification: storedClassification(payload.dataClassification),
         };
       };
       const readMemoryText = async (ref: PayloadRef) => (await readMemoryPayloadText(ref))?.text;
@@ -1942,6 +1943,7 @@ export async function startTenantRuntime(
         clock,
       });
       const unneededBoard = new ProductionUnneededBoard({
+        timeZone: configuration.runPolicy?.timeZone ?? "UTC",
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         ledger: repository.decisionLedger(),
@@ -1957,6 +1959,7 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
       });
       const messageOptions = new ProductionMessageOptions({
+        timeZone: configuration.runPolicy?.timeZone ?? "UTC",
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         state: repository,
@@ -2152,6 +2155,7 @@ export async function startTenantRuntime(
         }),
         ledger: repository.decisionLedger(),
         proposals: new ProductionProposals({
+          timeZone: configuration.runPolicy?.timeZone ?? "UTC",
           ownerId: configuration.ownerId,
           agentId: configuration.agentId,
           state: repository,
@@ -2276,13 +2280,17 @@ export async function startTenantRuntime(
           ).locale,
       });
       const tools = new ProductionRuntimeTools({
+        timeZone: configuration.runPolicy?.timeZone ?? "UTC",
         ...(browser ? { browser } : {}),
         steering,
         memoryRecall,
         tellOwner,
         subthreads,
         threadTasks,
-        mailRead: new ProductionMailRead(() => proactive),
+        mailRead: new ProductionMailRead(
+          () => proactive,
+          configuration.runPolicy?.timeZone ?? "UTC",
+        ),
         mailSend: new ProductionMailSend(
           () => proactive,
           productionMailAttachmentFiles({
@@ -2773,8 +2781,10 @@ export async function startTenantRuntime(
             proactiveDescriptor.cost,
             PROACTIVE_MAX_OUTPUT_TOKENS,
           ),
-          readMemoryClassification: async (ref) =>
-            (await reviewPayloads.get(ref).catch(() => undefined))?.dataClassification,
+          readMemoryClassification: async (ref) => {
+            const payload = await reviewPayloads.get(ref).catch(() => undefined);
+            return payload ? storedClassification(payload.dataClassification) : undefined;
+          },
           prereview: {
             store: repository.reviewPrereview(),
             model: modelComposition.composition.proactiveModel(proactiveConfiguration.modelRef, {

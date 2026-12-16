@@ -158,7 +158,7 @@ describe("[PA-2] low-confidence candidates are kept as tentative memories", () =
   });
 
   it("[ADR-0286] a low-confidence sensitive candidate is kept as tentative like any other", async () => {
-    const { result, audit } = await capture([candidate({ dataClassification: "sensitive" })]);
+    const { result, audit } = await capture([candidate({ dataClassification: "private" })]);
     expect(result.tentativeMemoryIds).toEqual(["memory:generation-1:0"]);
     expect(audit.map(({ outcome }) => outcome)).toEqual(["tentative_kept"]);
   });

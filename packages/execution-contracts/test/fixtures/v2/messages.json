@@ -112,7 +112,7 @@
     "messageId": "execution-v2-delegate-01",
     "correlationId": "correlation-run-01",
     "causationId": "event-worker-delegated-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "risk": "high",
     "authorizationRef": "authorization-work-01",
     "scope": {
@@ -148,7 +148,7 @@
             "purpose": "github-installation-token"
           }
         ],
-        "maxDataClassification": "sensitive",
+        "maxDataClassification": "private",
         "issuedAt": "2026-08-26T00:00:01.000Z",
         "expiresAt": "2026-08-26T00:00:32.000Z",
         "revokedAt": null,
@@ -170,7 +170,7 @@
     "messageId": "execution-v2-delegate-accepted-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-v2-delegate-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "risk": "high",
     "authorizationRef": "authorization-work-01",
     "scope": {
@@ -195,7 +195,7 @@
     "messageId": "execution-v2-request-01",
     "correlationId": "correlation-run-01",
     "causationId": "event-worker-delegated-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "risk": "high",
     "authorizationRef": "authorization-work-01",
     "scope": {
@@ -240,7 +240,7 @@
     "messageId": "execution-v2-cancel-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-v2-request-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "risk": "medium",
     "authorizationRef": "authorization-work-01",
     "scope": {
@@ -292,7 +292,7 @@
     "messageId": "execution-v2-reconcile-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-v2-result-unknown-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "risk": "high",
     "authorizationRef": "authorization-reconcile-01",
     "scope": {
@@ -319,7 +319,7 @@
     "messageId": "execution-v2-progress-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-v2-request-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "risk": "low",
     "authorizationRef": "authorization-work-01",
     "scope": {
@@ -348,7 +348,7 @@
     "messageId": "execution-v2-result-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-v2-request-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "risk": "low",
     "authorizationRef": "authorization-work-01",
     "scope": {
@@ -378,7 +378,7 @@
     "messageId": "execution-v2-cancelled-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-v2-cancel-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "risk": "low",
     "authorizationRef": "authorization-work-01",
     "scope": {
@@ -405,7 +405,7 @@
     "messageId": "execution-v2-reconciled-01",
     "correlationId": "correlation-run-01",
     "causationId": "execution-v2-reconcile-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "risk": "low",
     "authorizationRef": "authorization-reconcile-01",
     "scope": {

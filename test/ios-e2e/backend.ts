@@ -18,6 +18,7 @@ import { BrowserThreadFiles } from "@himawari-agent/platform-node";
 import type { PiModelBindingPort } from "@himawari-agent/runtime-pi";
 import {
   createReferenceAdapterSet,
+  legacyClassification,
   ManualClock,
   ScriptedWorkerRunPort,
   testModelEgress,
@@ -679,7 +680,7 @@ async function seedMainThread(
         ownerId,
         agentId,
         ref: key,
-        dataClassification: classification,
+        dataClassification: legacyClassification(classification),
         contentType: "text/plain",
         plaintext: new TextEncoder().encode(seedText(sequence)),
         createdAt: h.clock.now(),

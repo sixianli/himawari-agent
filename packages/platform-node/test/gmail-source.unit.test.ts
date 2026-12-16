@@ -244,11 +244,18 @@ describe("[PG-11] Gmail read-only source", () => {
       if (url.href === "https://oauth2.googleapis.com/token")
         return json({ access_token: "access-1", expires_in: 3600 });
       if (call.authorization !== "Bearer access-1") return json({}, 401);
+      if (
+        url.pathname.endsWith("/messages") &&
+        url.searchParams.get("q") === "from:tanaka" &&
+        url.searchParams.get("pageToken") === "page-2"
+      )
+        return json({ messages: [{ id: "m3" }] });
       if (url.pathname.endsWith("/messages") && url.searchParams.get("q") === "from:tanaka")
-        return json({ messages: [{ id: "m1" }, { id: "m2" }] });
+        return json({ messages: [{ id: "m1" }, { id: "m2" }], nextPageToken: "page-2" });
       if (url.pathname.endsWith("/messages")) return json({});
       if (url.pathname.endsWith("/messages/m1")) return json(message("m1", ["INBOX"]));
       if (url.pathname.endsWith("/messages/m2")) return json(message("m2", ["SENT"]));
+      if (url.pathname.endsWith("/messages/m3")) return json(message("m3", ["INBOX"]));
       return undefined;
     });
     const reader = flatMailReader(
@@ -262,12 +269,22 @@ describe("[PG-11] Gmail read-only source", () => {
       limit: 5,
       signal,
     });
-    expect(found.map(({ messageId, sentByOwner }) => [messageId, sentByOwner])).toEqual([
+    expect(found.items.map(({ messageId, sentByOwner }) => [messageId, sentByOwner])).toEqual([
       ["m1", false],
       ["m2", true],
     ]);
+    expect(found.nextPageToken).toBe("page-2");
+    const next = await reader.search({
+      token: "refresh-1",
+      query: "from:tanaka",
+      limit: 5,
+      pageToken: "page-2",
+      signal,
+    });
+    expect(next.items.map(({ messageId }) => messageId)).toEqual(["m3"]);
+    expect(next.nextPageToken).toBeNull();
     expect(await reader.search({ token: "refresh-1", query: "nothing", limit: 5, signal })).toEqual(
-      [],
+      { items: [], nextPageToken: null },
     );
     const gmailCalls = fake.calls.filter(({ url }) =>
       url.startsWith("https://gmail.googleapis.com/"),

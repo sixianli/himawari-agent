@@ -184,6 +184,7 @@ export interface ProductionMessageOptionsOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
+  readonly timeZone: string;
 }
 
 function clip(text: string, limit: number): string {

@@ -23,6 +23,7 @@ import {
   type GovernedCapabilityExecutionHandle,
   highestClassification,
   type IdGeneratorPort,
+  localizeUtcInstants,
   MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -653,6 +654,7 @@ export type ProductionRuntimeSandbox = Omit<SandboxAdmission, "prepare"> & {
 };
 
 export interface ProductionRuntimeToolsOptions {
+  readonly timeZone: string;
   readonly steering?: Pick<ProductionOwnerSteering, "subscribe">;
   readonly completeSandboxToolResult?: (
     input: { runId: string; invocationId: string },
@@ -745,6 +747,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ? new ProductionBackgroundCommands({
           limits: options.backgroundCommands,
           now: () => options.clock.now(),
+          timeZone: options.timeZone,
         })
       : undefined;
   }
@@ -2205,6 +2208,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   async execute(
     value: RuntimeToolInvocation,
     options: Parameters<RuntimeToolPort["execute"]>[1] = {},
+  ): Promise<RuntimeToolExecutionResult> {
+    const result = await this.#executeInvocation(value, options);
+    if (this.#codingTool(value) !== undefined || result.modelContent === "") return result;
+    const modelContent = localizeUtcInstants(result.modelContent, this.#options.timeZone);
+    return modelContent === result.modelContent
+      ? result
+      : ({ ...result, modelContent } as RuntimeToolExecutionResult);
+  }
+
+  async #executeInvocation(
+    value: RuntimeToolInvocation,
+    options: NonNullable<Parameters<RuntimeToolPort["execute"]>[1]>,
   ): Promise<RuntimeToolExecutionResult> {
     const signal = options.signal;
     signal?.throwIfAborted();

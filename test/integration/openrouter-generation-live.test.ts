@@ -11,17 +11,16 @@ import {
   createThreadId,
 } from "@himawari-agent/domain";
 import { MacOsKeychainProviderSecretSource } from "@himawari-agent/platform-node";
-import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
+import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
 import { createProductionModelCompositionFromConfiguration } from "../../apps/agent-service/src/production-model-composition.js";
 import { qualifyFileSummary } from "./fixtures/file-summary-live-probe.js";
 import {
-  createAiGatewayLiveConfiguration,
-  AI_GATEWAY_PRIMARY_ROUTING,
   AI_GATEWAY_LIVE_BUDGET_MICROS,
   AI_GATEWAY_PRIMARY_MODEL,
+  AI_GATEWAY_PRIMARY_ROUTING,
+  createAiGatewayLiveConfiguration,
 } from "./fixtures/openrouter-live-configuration.js";
-import { testModelEgress } from "@himawari-agent/testing";
 
 interface LiveEnvironment {
   readonly HIMAWARI_FILE_SUMMARY_LIVE?: string;
@@ -183,8 +182,8 @@ describe.skipIf(!LIVE_ENABLED)("AI Gateway generation live qualification", () =>
       const primary = await router.route(
         routeRequest({
           runId: primaryRunId,
-          inputRef: await prepareInput("payload-openrouter-live-primary", "public"),
-          dataClassification: "public",
+          inputRef: await prepareInput("payload-openrouter-live-primary", "private"),
+          dataClassification: "private",
         }),
       );
       if (

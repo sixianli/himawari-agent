@@ -1,3 +1,4 @@
+import { DATA_CLASSIFICATIONS } from "./contracts.js";
 import {
   array,
   booleanValue,
@@ -71,7 +72,7 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
 ] as const;
 export type ThreadGatewayMessageType = (typeof THREAD_GATEWAY_MESSAGE_TYPES)[number];
 
-const classificationSchema = enumeration(["public", "private", "sensitive", "restricted"]);
+const classificationSchema = enumeration(DATA_CLASSIFICATIONS);
 const scopeSchema = object({ ownerId: machineString, agentId: machineString });
 const authoritySchema = object({
   deploymentId: machineString,

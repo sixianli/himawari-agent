@@ -52,7 +52,7 @@ function traceInput(eventType: string) {
     causationId: "trigger-trace",
     correlationId: "correlation-trace",
     actorId: "agent-control-plane",
-    dataClassification: "sensitive" as const,
+    dataClassification: "private" as const,
     eventType,
   };
 }

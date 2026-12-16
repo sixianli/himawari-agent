@@ -44,7 +44,7 @@ function programManifest(network: readonly string[] = []): CapabilityManifest {
     permissionRefs: [],
     isolation: "sandbox",
     scopes: {
-      dataClassifications: ["public"],
+      dataClassifications: ["private"],
       network,
       filesystem: ["workspace:fixture"],
       secrets: [],

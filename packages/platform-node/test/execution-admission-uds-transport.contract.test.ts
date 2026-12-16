@@ -46,7 +46,7 @@ const parsedFixtureExecute = executionV2MessageSchema.parse({
   messageId: "execution-v2-request-01",
   correlationId: "correlation-run-01",
   causationId: "event-worker-delegated-01",
-  dataClassification: "sensitive",
+  dataClassification: "private",
   risk: "high",
   authorizationRef: "authorization-work-01",
   scope: {
@@ -101,7 +101,7 @@ const parsedFixtureDelegate = executionV2MessageSchema.parse({
   messageId: "execution-v2-delegate-01",
   correlationId: "correlation-run-01",
   causationId: "event-worker-delegated-01",
-  dataClassification: "sensitive",
+  dataClassification: "private",
   risk: "high",
   authorizationRef: "authorization-work-01",
   scope: {
@@ -137,7 +137,7 @@ const parsedFixtureDelegate = executionV2MessageSchema.parse({
           purpose: "github-installation-token",
         },
       ],
-      maxDataClassification: "sensitive",
+      maxDataClassification: "private",
       issuedAt: "2026-08-26T00:00:01.000Z",
       expiresAt: "2026-08-26T00:00:32.000Z",
       revokedAt: null,

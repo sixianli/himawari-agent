@@ -653,6 +653,20 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     ]);
     expect(h.submitted[0]?.summary).toContain("ご請求のお知らせ");
     expect(h.submitted[0]?.summary).not.toContain("セール");
+    expect(h.submitted[0]?.summary).toContain("收到：2026-11-04T09:20:00+09:00");
+    await h.proactive.searchMail(
+      "in:inbox",
+      10,
+      new AbortController().signal,
+      "andy@example.com",
+      "page-2",
+    );
+    expect(
+      h.google.calls.some(
+        ({ url }) =>
+          url.includes("/messages?") && new URL(url).searchParams.get("pageToken") === "page-2",
+      ),
+    ).toBe(true);
 
     await h.push.tick();
     await h.push.tick();

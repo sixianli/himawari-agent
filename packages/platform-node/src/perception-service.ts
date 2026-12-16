@@ -115,7 +115,7 @@ export interface PerceptionServiceOptions {
     readonly authentication: GatewayAuthenticationContext;
     readonly idempotencyKey: string;
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
   }) => Promise<string>;
   readonly uploadDirectory: string;
   readonly voiceGates?: () => VoiceGates;

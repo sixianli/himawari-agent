@@ -14,7 +14,7 @@ import {
 } from "./validation.ts";
 
 export const EXECUTION_SCHEMA_VERSION = "execution.v1" as const;
-export const DATA_CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
+export const DATA_CLASSIFICATIONS = ["private", "restricted"] as const;
 export const EXECUTION_MESSAGE_TYPES = [
   "work.execute",
   "work.cancel",

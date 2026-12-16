@@ -121,7 +121,7 @@ export class ProductionMemoryRecall {
     within: <T>(slot: string, operation: () => Promise<T>) => Promise<T>,
     ceiling: DataClassification,
   ): Promise<RecallResult> {
-    return this.#recall(args, "public", within, ceiling);
+    return this.#recall(args, "private", within, ceiling);
   }
 
   async #recall(

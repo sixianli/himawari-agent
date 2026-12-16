@@ -546,7 +546,7 @@ describe("production HTTP composition", () => {
       connections: repository.mcpConnections(),
       requestTimeoutMs: 5_000,
       sources: {
-        recall: async () => ({ output: {}, contentClassification: "public", memoryIds: [] }),
+        recall: async () => ({ output: {}, contentClassification: "private", memoryIds: [] }),
         embedOutsideRun: (_context, operation) => operation(),
         reminders: async () => ({ reminders: [], more: false }),
         settings: () => repository.proactive().readSettings(scope),

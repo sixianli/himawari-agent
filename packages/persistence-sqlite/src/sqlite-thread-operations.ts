@@ -1008,6 +1008,7 @@ export class SqliteThreadOperations {
     return {
       ...row,
       ...(internal === 1 ? { internal: true as const } : {}),
+      dataClassification: storedClassification(row.dataClassification),
       id: row.id as MessageId,
       ownerId: row.ownerId as OwnerId,
       agentId: row.agentId as AgentId,
