@@ -1,0 +1,81 @@
+---
+status: active
+document_type: adr
+decision_status: proposed
+implementation: not_started
+supersedes: ""
+superseded_by: ""
+amends: "docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md"
+date: "2026-12-16"
+covers: "clients/apple/Sources/HimawariChat/TasksView.swift, clients/apple/Sources/HimawariChat/BackgroundWorkView.swift, clients/apple/Sources/HimawariChat/ChatStore.swift, apps/agent-service/src/production-subthreads.ts, packages/persistence-sqlite/src/sqlite-subthread-operations.ts, packages/gateway-contracts/src/thread-contracts-v3.ts"
+verified_at: "eafc381b766d03b794af2c44c1871a17099d589e"
+---
+
+# ADR 0336：一轮任务的页面列出这件事做过的全部过程，子任务的每一步都能点开
+
+<a id="contents"></a>
+
+## 阅读导航
+
+- [两个问题的回答](#answers)
+- [前提](#premises)
+- [决定](#decision)
+- [上线顺序](#delivery-order)
+- [放弃的做法](#options)
+- [后果](#consequences)
+
+本文的“一轮”指你在主对话里交代一件事（发一条消息或点一个选项）引起的那次运行，App 的“任务”列表一行就是一轮；“子任务”就是 [ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md) 里的子线程；“收件箱轮次”指子任务交回结果、报进度、等你同意时，主对话为接这件事自己再跑的一次运行（编号以 `run:inbox:` 开头）。
+
+<a id="answers"></a>
+
+## 两个问题的回答
+
+**大厂怎么做、用户看到什么。** Claude Code 把一次委派显示成对话里的一行工具调用，写着子代理的名字和任务；嵌套的子代理在面板里排成一棵树，每行标出下面还有几个；子代理的完整记录（每一次工具调用）可以从 `/tasks` 打开看（官方文档 <https://code.claude.com/docs/en/sub-agents>，原话“the delegation appears as a tool call row showing the subagent's name followed by a short task description”“shows nested subagents as a tree”“press Enter on the subagent to open its transcript”）。ChatGPT agent 在执行时边做边说，过后可以回看每一步和截图（发布时的报道，非官方文档：<https://www.itpro.com/technology/artificial-intelligence/everything-you-need-to-know-about-openais-new-agent-for-chatgpt-including-how-to-access-it-and-what-it-can-do>）。共同点：派出去的活在原来那件事的过程里有一行，点进去能看到它的每一步。本方案照这个做。
+
+**根因还是表面。** 根因是“一轮”在服务器上只认你发消息那一次运行：子任务交回后主对话接着跑的收件箱轮次、这些轮次里再开的子任务，都没有和这一轮连起来，所以 App 只能列出第一次运行的步骤和它直接开的子任务。本方案在服务器上把这些运行连到同一轮，App 照这个关系一次列全；不是在 App 里按时间猜哪些运行属于哪一轮。
+
+<a id="premises"></a>
+
+## 前提
+
+都在 main `7d846deb` 上核过。
+
+1. 任务列表一行对应一条带运行编号的主人消息，行上没有子任务的信息：`clients/apple/Sources/HimawariChat/TasksView.swift` 第 52 行 `store.messages(in: threadId).filter { $0.role == .owner && $0.runId != nil }`。
+2. “每一轮”页的步骤只取这一轮自己那次运行：同文件 `RoundSteps.of(records: store.executions[runId] ...)`；子任务只取这次运行直接开的第一层：`packages/persistence-sqlite/src/sqlite-subthread-operations.ts` 第 1044 行 `WHERE owner_id = ? AND agent_id = ? AND opened_by_run_id = ? AND depth = 1`。
+3. 子任务交回结果后，主对话另起一次收件箱运行接着做：`apps/agent-service/src/production-inbox-delivery.ts` 第 201 行 ``const runId = `run:inbox:${key}` ``。生产上 12-07 23:08 UTC 那一轮开了 4 个子任务，之后有 4 次主对话收件箱运行接结果（运维 run-timeline at=2026-12-07T22:00Z，运行 49689723764 的 `OPS_TIMELINE_WINDOW_SUBTHREADS` 和 `OPS_TIMELINE_RUN`），这 4 次在“每一轮”页里看不到。
+4. 子任务页的步骤只是图标加标题，不能点开看交给工具的内容和结果：`clients/apple/Sources/HimawariChat/BackgroundWorkView.swift` `runSteps` 里是 `HStack`，没有 `NavigationLink`；而且只展开最新一次运行，更早的要点“更早一次”才展开（同文件第 458 行 `if index == 0 || openedRuns.contains(run.runId)`）。
+5. 读子任务失败时 App 当成没有子任务：`clients/apple/Sources/HimawariChat/ChatStore.swift` 第 550 行 `return try? await api.taskTree(runId: runId)`，失败返回空，页面上什么都不显示，和“这一轮没开子任务”分不出来。
+
+<a id="decision"></a>
+
+## 决定
+
+1. **服务器把一轮的全部运行连起来。** 收件箱事件记下它涉及的子任务（新增一列，子任务交回、报进度、等同意、超预算、被停时写入）。一轮包括：你发消息那次运行；这轮开的子任务（含下面各层）引起的收件箱运行；这些收件箱运行再开的子任务，依此类推直到没有新的。`thread.task_tree` 的回答在现有子任务行之外加一个按时间排的运行列表，每项写运行编号、开始时间、是你发起的还是子任务交回后接着做的、由哪些子任务引起、这次运行开了哪些子任务；每个子任务行加上开它的运行编号。全部从数据库现读，不写死条数。
+2. **“每一轮”页一页列全。** 顺序是：你说的；然后按时间每次运行一段，第一段是 Himawari 先做的每一步，之后每段标题写“收到某某子任务交回的结果后”（子任务名取它的标题），列出那次运行的每一步；哪一步开了子任务，就在那一步下面缩进列出开的子任务，一行写名字、状态、做了几步，点进去是子任务页。每一步都能点开看交给工具的内容和得到的结果（现有的步骤详情页）。
+3. **子任务页列出每一步。** 子任务所有运行的步骤都直接列出，按时间从早到晚，不再只展开最新一次；每一步都能点开看详情；它下面再开的子任务同样缩进列在开它的那一步下面，点进去是同样的页面，一层层往下。原有的计划、往来保留。
+4. **任务列表标出分了几个子任务。** 一轮开过子任务的，在时间后面写“分了 N 个子任务”，N 从服务器现读；没开过的不写。
+5. **读不到就照实说。** 子任务读失败时，在原位置写“暂时读不到这一轮的子任务”和“重试”，不再当成没有。
+
+<a id="delivery-order"></a>
+
+## 上线顺序
+
+1. 服务器：收件箱事件记子任务的迁移、`thread.task_tree` 回答加运行列表和开它的运行编号、主对话运行摘要加子任务个数；集成测试用 12-07 那种形状（一轮开 4 个、交回后 4 次收件箱运行、其中一次再开一个）断言全部列出。
+2. App：任务列表、“每一轮”页、子任务页照决定 2 到 5 改；iPhone 端到端测试点进一轮、看到收件箱那几段和子任务、点进子任务再点进一步看到详情；反向：没开子任务的一轮列表上不写“分了”、页面上没有子任务和收件箱段。
+3. 两步各一个 PR，测试过了按规则合并、上线，截图给 Andy 验收。
+
+<a id="options"></a>
+
+## 放弃的做法
+
+- **App 按时间把这一轮之后、下一条消息之前的运行都算进来**：子任务可能几小时后才交回，中间你已经交代了别的事，按时间会把别的事的运行算进来，或者把晚到的结果漏掉。
+- **把子任务的步骤全部摊平进主对话的步骤列表**：几个子任务同时做，步骤交错，分不出哪一步是谁做的；Claude Code 也是一行委派、点进去再看。
+- **只在 App 里把子任务页的步骤改成能点开**：收件箱那几次运行还是看不到，只修了一半。
+
+<a id="consequences"></a>
+
+## 后果
+
+- 加一个迁移（`npm run migration:new` 取号），给收件箱事件加子任务一列；旧事件这一列为空，旧的几轮只能列出第一次运行和它直接开的子任务，生产上受影响的只有 12-05 到 12-08 的几轮。
+- [ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md) 决定 8 里“任务列表；点开看子线程和孙线程”由本 ADR 细化，那一句改成指向本 ADR。
+- 改动涉及 `ci/core-areas.json` 列出的核心目录，PR 写“安全依据”并点名会跑的测试。
