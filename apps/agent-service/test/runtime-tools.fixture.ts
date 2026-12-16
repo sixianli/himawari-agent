@@ -164,6 +164,7 @@ export function runtimeToolFixture(wallTime = 1000) {
   const outputs = new Map<string, PayloadRecord>();
   const receipts = new Map<string, FrozenCapabilityInvocationReceipt>();
   const options: ProductionRuntimeToolsOptions = {
+    timeZone: "UTC",
     ownerId: handle.ownerId,
     agentId: handle.agentId,
     capabilities: { get: async () => capability, getExecutionHandle: async () => handle },

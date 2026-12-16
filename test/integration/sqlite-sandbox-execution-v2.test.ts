@@ -5290,6 +5290,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           },
         });
         const tools = new ProductionRuntimeTools({
+          timeZone: "UTC",
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           capabilities,
@@ -5777,6 +5778,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         const artifacts = repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, authority);
         const peer = { ...authority.product, ...authority };
         const tools = new ProductionRuntimeTools({
+          timeZone: "UTC",
           ...(coding
             ? {
                 coding: {

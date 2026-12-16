@@ -267,6 +267,7 @@ export class ProductionProactive {
           this.#inbox ? this.#inbox.submit(input) : Promise.resolve({ accepted: false }),
       },
       perCheckMs: options.configuration.perCheckMs,
+      timeZone: options.timeZone,
       ...(options.ownerRules ? { ownerRuleStore: options.ownerRules } : {}),
       clock: options.clock,
       ids: options.ids,
@@ -309,8 +310,14 @@ export class ProductionProactive {
     return this.#mail.readThread(threadId, signal, account);
   }
 
-  searchMail(query: string, limit: number, signal: AbortSignal, account?: string) {
-    return this.#mail.searchMail(query, limit, signal, account);
+  searchMail(
+    query: string,
+    limit: number,
+    signal: AbortSignal,
+    account?: string,
+    pageToken?: string,
+  ) {
+    return this.#mail.searchMail(query, limit, signal, account, pageToken);
   }
 
   senderAccount(account?: string) {

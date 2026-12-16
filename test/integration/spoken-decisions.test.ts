@@ -299,6 +299,7 @@ describe.each(["worker", "direct"] as const)("spoken decisions through %s", (exe
     };
     const board = (mainThread: string | undefined) =>
       new ProductionUnneededBoard({
+        timeZone: "UTC",
         ...scope,
         ledger,
         mainThread: { read: async () => mainThread },

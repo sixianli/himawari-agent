@@ -112,6 +112,7 @@ async function fixture(legacy = false) {
   });
   const tool = (maxCpuTimeMs = f.input.resourceCeiling.maxCpuTimeMs) =>
     new ProductionRuntimeTools({
+      timeZone: "UTC",
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       capabilities: f.repository.capabilityStore(OWNER_ID, AGENT_ID),

@@ -273,7 +273,7 @@ export function createGmailReader(options: {
         return item ? [item] : [];
       });
     },
-    async search({ token, query, limit, signal }) {
+    async search({ token, query, limit, pageToken, signal }) {
       const access = await options.oauth.accessToken(token, signal);
       const get = async <T>(step: string, url: string): Promise<T | undefined> => {
         const response = await send(url, {
@@ -286,9 +286,13 @@ export function createGmailReader(options: {
         if (!response.ok) throw new GoogleRequestError(step, response.status);
         return (await response.json()) as T;
       };
-      const listed = await get<{ messages?: { id?: string }[] }>(
+      const listed = await get<{ messages?: { id?: string }[]; nextPageToken?: string }>(
         "search",
-        `${GMAIL_API}/messages?${new URLSearchParams({ q: query, maxResults: String(limit) })}`,
+        `${GMAIL_API}/messages?${new URLSearchParams({
+          q: query,
+          maxResults: String(limit),
+          ...(pageToken ? { pageToken } : {}),
+        })}`,
       );
       const ids = (listed?.messages ?? []).flatMap(({ id }) => (id ? [id] : []));
       const messages: (GmailMessage | undefined)[] = [];
@@ -310,10 +314,13 @@ export function createGmailReader(options: {
           )),
         );
       }
-      return messages.flatMap((message) => {
-        const item = message ? gmailItem(message, { history: true }) : undefined;
-        return item ? [item] : [];
-      });
+      return {
+        items: messages.flatMap((message) => {
+          const item = message ? gmailItem(message, { history: true }) : undefined;
+          return item ? [item] : [];
+        }),
+        nextPageToken: listed?.nextPageToken || null,
+      };
     },
     async fetch({ token, cursor, since, signal, unseen }): Promise<FlatMailFetchResult> {
       let access: string;
