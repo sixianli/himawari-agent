@@ -8,7 +8,7 @@ import type {
   SessionId,
   ThreadId,
 } from "@himawari-agent/domain";
-import { createMessageId } from "@himawari-agent/domain";
+import { createMessageId, storedClassification } from "@himawari-agent/domain";
 import type {
   CorrelationId,
   DataClassification,
@@ -804,7 +804,7 @@ function contextMessageFromProductMessage(
     occurredAt: message.committedAt,
     sourceRef: message.id,
     sequence: message.sequence,
-    dataClassification: message.dataClassification,
+    dataClassification: storedClassification(message.dataClassification),
     ...(runState ? { runState } : {}),
   });
 }

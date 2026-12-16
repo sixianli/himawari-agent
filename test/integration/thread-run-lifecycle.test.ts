@@ -67,6 +67,7 @@ import {
 import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
 import {
   createReferenceAdapterSet,
+  legacyClassification,
   ManualClock,
   ScriptedAgentRuntime,
   ScriptedWorkerRunPort,
@@ -3283,7 +3284,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           ownerId,
           agentId,
           ref,
-          dataClassification,
+          dataClassification: legacyClassification(dataClassification),
           contentType: "text/plain",
           createdAt: clock.now(),
           plaintext: new TextEncoder().encode(text),
@@ -3315,7 +3316,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         memory("memory-color", "active"),
         memory("memory-city", "trashed"),
         memory("memory-tea", "active"),
-        memory("memory-health", "active", "sensitive"),
+        memory("memory-health", "active", "private"),
       ].map((record) => [record.id as string, record]),
     );
     await storeText("payload-memory-color", "主人最喜欢的颜色是\n蓝色", "private");

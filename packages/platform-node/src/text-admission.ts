@@ -1,9 +1,5 @@
-export const TEXT_ADMISSION_CLASSIFICATIONS = [
-  "public",
-  "private",
-  "sensitive",
-  "restricted",
-] as const;
+import { DATA_CLASSIFICATIONS } from "@himawari-agent/gateway-contracts";
+export const TEXT_ADMISSION_CLASSIFICATIONS = DATA_CLASSIFICATIONS;
 export type TextAdmissionClassification = (typeof TEXT_ADMISSION_CLASSIFICATIONS)[number];
 
 export const PLAIN_TEXT_MAXIMUM_CHARACTERS = 64 * 1024;

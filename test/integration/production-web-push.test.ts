@@ -16,7 +16,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ProductionWebPush,
@@ -141,7 +141,7 @@ describe("[WP-3] web push dispatch", () => {
         await protector.protect({
           ...scope,
           ref: `said-${messageId}`,
-          dataClassification: classification,
+          dataClassification: legacyClassification(classification),
           contentType: "text/plain",
           plaintext: new TextEncoder().encode(text),
           createdAt: START,

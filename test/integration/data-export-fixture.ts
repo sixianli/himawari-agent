@@ -12,6 +12,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
+import { legacyClassification } from "@himawari-agent/testing";
 import type Database from "better-sqlite3";
 
 export const T0 = "2026-11-01T00:00:00.000Z";
@@ -70,7 +71,7 @@ export async function putPayload(
     ownerId: side.ownerId,
     agentId: side.agentId,
     ref,
-    dataClassification: classification,
+    dataClassification: legacyClassification(classification),
     contentType,
     plaintext: new TextEncoder().encode(text),
     createdAt: T0,

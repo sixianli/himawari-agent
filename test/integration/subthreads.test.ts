@@ -1830,7 +1830,7 @@ describe("subthreads opened by the main conversation", () => {
       kind: "progress",
       text: "公开信息：查到三个航班",
     });
-    const board = (await f.subthreads.statusBoard(main, "public")) ?? "";
+    const board = (await f.subthreads.statusBoard(main, "private")) ?? "";
     expect(board).toContain("TK1234567");
     expect(board).toContain("task 1 [pending]");
     await f.settle(delivered);

@@ -415,16 +415,16 @@ describe("ModelInvocationAdmissionService", () => {
     ]);
   });
 
-  it("[I-129] admits health content stored with the old sensitive label", async () => {
+  it("[I-129] admits health content under the private label everything else carries", async () => {
     const fixture = serviceFixture(DESCRIPTOR);
     fixture.invocations.beginResult = {
       disposition: "fresh",
-      identity: identityWith({ dataClassification: "sensitive" }),
+      identity: identityWith({ dataClassification: "private" }),
     };
 
-    await fixture.service.begin(input({ dataClassification: "sensitive" }));
+    await fixture.service.begin(input({ dataClassification: "private" }));
 
-    expect(fixture.invocations.beginCalls[0]).toMatchObject({ dataClassification: "sensitive" });
+    expect(fixture.invocations.beginCalls[0]).toMatchObject({ dataClassification: "private" });
   });
 
   it.each(INVALID_INPUTS)(

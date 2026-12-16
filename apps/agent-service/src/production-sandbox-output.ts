@@ -13,6 +13,7 @@ import {
   runArtifactKey,
   storedRunArtifactKey,
 } from "@himawari-agent/application";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   type SandboxResourceOutputQuery,
   sandboxResourceOutputPageSchema,
@@ -127,7 +128,7 @@ export function createProductionSandboxOutput(options: {
       ownerId: options.ownerId,
       agentId: options.agentId,
       ref: options.ids.next("sandbox-output-page"),
-      dataClassification: payload.dataClassification,
+      dataClassification: storedClassification(payload.dataClassification),
       contentType: "application/octet-stream",
       plaintext: page,
       createdAt: options.clock.now(),

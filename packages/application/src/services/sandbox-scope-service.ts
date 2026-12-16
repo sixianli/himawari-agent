@@ -56,7 +56,6 @@ export async function readSandboxScopeSnapshot(
       !payload ||
       payload.ref !== plan.binding.scopeRef ||
       payload.contentType !== "application/json" ||
-      payload.dataClassification === "public" ||
       payloadPlaintextBytes(payload) > 131072
     )
       throw new Error("invalid payload");

@@ -361,8 +361,8 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
   it("brings an old sensitive memory into a private chat, admits the call as private and masks the password", async () => {
     const runId = createRunId("run-visible-sensitive");
     const run = await formedRun(runId, [
-      { id: "memory-health", text: HEALTH, classification: "sensitive" },
-      { id: "memory-password", text: PASSWORD, classification: "sensitive" },
+      { id: "memory-health", text: HEALTH, classification: "private" },
+      { id: "memory-password", text: PASSWORD, classification: "private" },
       { id: "memory-sealed", text: SEALED, classification: "restricted" },
     ]);
     expect(run.formed.selected.map(({ id }) => id).sort()).toEqual([
@@ -375,7 +375,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
       expect.arrayContaining([HEALTH, PASSWORD]),
     );
     const chat = await runChat({
-      allowed: ["public", "private", "sensitive"],
+      allowed: ["private"],
       projection: { resolveProjection: async () => projected },
       runId,
     });
@@ -402,7 +402,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     });
     const run = await formedRun(
       runId,
-      [{ id: "memory-health", text: HEALTH, classification: "sensitive" }],
+      [{ id: "memory-health", text: HEALTH, classification: "private" }],
       adapters,
     );
     const projected = await run.projection.resolveProjection(run.request);
@@ -412,7 +412,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
       validTo: null,
     });
     const chat = await runChat({
-      allowed: ["public", "private", "sensitive"],
+      allowed: ["private"],
       projection: { resolveProjection: async () => projected },
       runId,
     });
@@ -423,11 +423,11 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
   it("[I-129] answers a chat that holds an old sensitive memory with a model allowed only private", async () => {
     const runId = createRunId("run-visible-refused");
     const run = await formedRun(runId, [
-      { id: "memory-health", text: HEALTH, classification: "sensitive" },
+      { id: "memory-health", text: HEALTH, classification: "private" },
     ]);
     const projected = await run.projection.resolveProjection(run.request);
     const chat = await runChat({
-      allowed: ["public", "private"],
+      allowed: ["private"],
       projection: { resolveProjection: async () => projected },
       runId,
     });
@@ -444,7 +444,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     const projected = await run.projection.resolveProjection(run.request);
     expect(projected.contentClassification).toBe("private");
     const chat = await runChat({
-      allowed: ["public", "private"],
+      allowed: ["private"],
       projection: { resolveProjection: async () => projected },
       runId,
     });
@@ -475,7 +475,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     await store(
       "payload-report",
       "体检报告：主人对青霉素过敏",
-      "sensitive",
+      "private",
       "text/x-himawari-attachment",
     );
     await store(
@@ -497,10 +497,10 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     const projected = await run.projection.resolveProjection(run.request);
     expect(projected.contentClassification).toBe("private");
     const chat = await runChat({
-      allowed: ["public", "private", "sensitive"],
+      allowed: ["private"],
       projection: { resolveProjection: async () => projected },
       runId,
-      tools: new RecallTools("sensitive"),
+      tools: new RecallTools("private"),
       reply: (index) =>
         index === 0
           ? { tool: "memory_search", input: JSON.stringify({ query: "过敏" }) }
@@ -513,12 +513,12 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     expect(chat.bodies[1]).toContain(HEALTH);
   });
 
-  it("keeps a sensitive tool result in the next turn's history instead of dropping or refusing it", async () => {
+  it("keeps a health tool result in the next turn's history as private instead of dropping or refusing it", async () => {
     const first = createRunId("run-visible-turn-1");
     const run = await formedRun(first, []);
     const reference = await run.projection.captureHistory({
       runId: first,
-      dataClassification: "sensitive",
+      dataClassification: "private",
       messages: [
         { role: "user", content: "我对什么过敏？", timestamp: 1 },
         {
@@ -531,7 +531,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
         },
       ],
     });
-    expect(reference.dataClassification).toBe("sensitive");
+    expect(reference.dataClassification).toBe("private");
     const second = createRunId("run-visible-turn-2");
     const next = await formedRun(second, [], run.adapters, {
       reference,
@@ -548,7 +548,7 @@ describe("[RULE-memory-visible] what is stored as memory reaches the model", () 
     const run = await formedRun(first, []);
     const reference = await run.projection.captureHistory({
       runId: first,
-      dataClassification: "sensitive",
+      dataClassification: "private",
       messages: [
         { role: "user", content: "我对什么过敏？", timestamp: 1 },
         {
