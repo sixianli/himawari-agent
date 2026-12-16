@@ -2,18 +2,18 @@
   "version": 1,
   "stopped": null,
   "candidate": {
-    "branch": "mq/49822053520-1",
-    "sha": "4db959f34824fcc13d87482cb1aaf4872ec0dfb1",
-    "base": "1c168149e0efbcf2edca10611c3ae38dd9b01641",
+    "branch": "mq/49832247793-1",
+    "sha": "c6508b1e892516786806ffd17fd8ca13d661e131",
+    "base": "fdf127e077fc34974279a9b2a96802cc5b9ab3da",
     "prs": [
       {
-        "number": 1332,
-        "head": "3b378cc14521042f18d47bdd8c353dd69ba0c492",
-        "tree": "1ef9201671dae898a027d031c2767af1147aec70"
+        "number": 1350,
+        "head": "e229c471aed2848e09a68f6f637623f9218e7678",
+        "tree": "ffc008b889d1b1182aad6f0941b8db9014191f03"
       }
     ],
-    "createdAt": "2026-12-16T14:48:01.392Z",
-    "runId": 49824138047,
+    "createdAt": "2026-12-16T15:34:44.472Z",
+    "runId": null,
     "fromGroup": false
   },
   "groups": [],
