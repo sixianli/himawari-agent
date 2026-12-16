@@ -1,4 +1,4 @@
-import { createIdempotencyKey } from "@himawari-agent/domain";
+import { createIdempotencyKey, highestClassification } from "@himawari-agent/domain";
 import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
 import type {
   AuthorityFence,
@@ -48,7 +48,6 @@ interface FrozenRunInput {
   };
 }
 
-const CLASSIFICATION_ORDER = ["public", "private", "sensitive", "restricted"] as const;
 const DEFAULT_FOLD_LIMIT = 19;
 
 export const PHONE_VOICE_SOURCE_ATTRIBUTE = 'source="phone-voice"';
@@ -334,11 +333,10 @@ export class RunExecutionInputService {
         viaTalk: message.viaTalk === true,
       });
     const text = ownerMessagesPrompt(parts);
-    const rank = Math.max(
-      CLASSIFICATION_ORDER.indexOf(source.dataClassification),
-      ...folded.map(({ dataClassification }) => CLASSIFICATION_ORDER.indexOf(dataClassification)),
+    const dataClassification = highestClassification(
+      source.dataClassification,
+      folded.map(({ dataClassification }) => dataClassification),
     );
-    const dataClassification = CLASSIFICATION_ORDER[rank] ?? "restricted";
     const ref = `fold-prompt:${source.runId}`;
     if (!(await payloads.get(ref as never)))
       await payloads.put(

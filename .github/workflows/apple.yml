@@ -120,7 +120,7 @@ jobs:
     needs: changes
     if: ${{ github.event_name != 'schedule' && inputs.only != 'scroll' && inputs.only != 'audit' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
     runs-on: macos-26
-    timeout-minutes: 335
+    timeout-minutes: 355
     env:
       CLIENT: ${{ needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
       MAC: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.mac == 'true' && inputs.only != 'iphone-e2e' }}
@@ -211,6 +211,10 @@ jobs:
         run: |
           xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
           clients/apple/scripts/pause-simulator-push-daemon.sh "${{ steps.simulator.outputs.udid }}"
+      - name: 等机器安静下来再在模拟器上开测：模拟器第一次开机和编译留下的后台活没干完时，UI 测试、滚动测速和端到端都会被拖慢，App 主线程会被拖住 20 秒以上（事故 I-261130-ltnr）
+        timeout-minutes: 20
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: clients/apple/scripts/wait-host-settled.sh
       - name: 后台盯着 App：主线程连续忙超过 15 秒就抓一次调用栈，留给事故排查
         timeout-minutes: 2
         if: ${{ env.CLIENT == 'true' }}
