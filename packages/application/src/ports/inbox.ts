@@ -47,6 +47,7 @@ export interface InboxStorePort {
       readonly fromOwner: boolean;
       readonly priority: number;
       readonly threadId: string | null;
+      readonly subthreadId?: string | null;
       readonly summaryRef: string;
       readonly now: string;
     },
