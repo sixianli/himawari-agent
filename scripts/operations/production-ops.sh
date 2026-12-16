@@ -716,6 +716,27 @@ if (typeof computers.stateDirectory === "string") {
     } catch {}
     const data = path.join(home, ".himawari", "browser");
     console.log(`OPS_COMPUTERS_BROWSER_DATA ${key} ${JSON.stringify({ mounted, browserData: existsSync(data), profile: existsSync(path.join(data, "profile")) })}`);
+    const megabytes = (bytes) => Math.round(bytes / 1048576);
+    let image = null;
+    try {
+      const info = statSync(path.join(root, key, "disk.img"));
+      image = { sizeMB: megabytes(info.size), allocatedMB: megabytes(info.blocks * 512) };
+    } catch {}
+    let used = null;
+    if (mounted) {
+      try {
+        const fs = require("node:fs").statfsSync(home);
+        used = { usedMB: megabytes((fs.blocks - fs.bfree) * fs.bsize), freeMB: megabytes(fs.bavail * fs.bsize) };
+      } catch {}
+    }
+    const du = (folder) => {
+      try {
+        return Number(require("node:child_process").execFileSync("du", ["-sm", "--one-file-system", folder], { encoding: "utf8", timeout: 60000 }).split("\t")[0]);
+      } catch {
+        return null;
+      }
+    };
+    console.log(`OPS_COMPUTERS_DISK ${key} ${JSON.stringify({ image, used, homeMB: du(home), workspaceMB: du(path.join(home, "workspace")), uploadsMB: du(path.join(home, "workspace", "uploads")), browserMB: du(data) })}`);
   }
 }
 JS
@@ -1213,6 +1234,25 @@ backup_report() {
   local names
   names="$("$journalctl_bin" -t himawari-backup -t himawari-backup-maintain -t himawari-backup-drill -t himawari-backup-check --since "8 days ago" --no-pager -q -o cat 2>/dev/null | grep -oE '^(BACKUP|DRILL)_[A-Z_]+' | sort | uniq -c | sort -rn | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_BACKUP_JOURNAL_NAMES ${names:-none}"
+  "$python_bin" -I - "$backup_settings" <<'PY'
+import json, re, subprocess, sys
+from pathlib import Path
+try:
+    settings = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError) as error:
+    print("OPS_BACKUP_SCOPE unavailable %s" % type(error).__name__)
+    sys.exit(0)
+safe = lambda value: re.sub(r"[^A-Za-z0-9/._-]", "", str(value))[:120]
+print("OPS_BACKUP_SCOPE stateRoot=%s extraPaths=%s" % (safe(settings.get("stateRoot")), ",".join(safe(item) for item in settings.get("extraPaths", [])) or "none"))
+environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/root", "RESTIC_REPOSITORY": str(settings.get("repository", "")), "RESTIC_PASSWORD_FILE": str(settings.get("passwordFile", "")), "RCLONE_CONFIG": str(settings.get("rcloneConfig", "")), "RESTIC_CACHE_DIR": str(Path(str(settings.get("workRoot", "/tmp"))) / "cache")}
+for mode in ("raw-data", "restore-size"):
+    try:
+        result = subprocess.run([settings.get("resticPath", "/usr/bin/restic"), "stats", "--no-lock", "--mode", mode, "--json"], env=environment, capture_output=True, text=True, timeout=300)
+        stats = json.loads(result.stdout or "{}")
+        print("OPS_BACKUP_REPOSITORY mode=%s totalMB=%d files=%d snapshots=%d" % (mode, int(stats.get("total_size", 0)) // 1048576, int(stats.get("total_file_count", 0)), int(stats.get("snapshots_count", 0))))
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print("OPS_BACKUP_REPOSITORY mode=%s unavailable %s" % (mode, type(error).__name__))
+PY
   local work status
   work="$(mktemp -d)"
   (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" status) > "$work/out" 2> "$work/err"

@@ -2269,6 +2269,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain(
       'OPS_COMPUTERS_BROWSER_DATA abc123-browser {"mounted":false,"browserData":true,"profile":true}',
     );
+    expect(child.stdout).toMatch(
+      /OPS_COMPUTERS_DISK abc123-browser \{"image":null,"used":null,"homeMB":\d+,"workspaceMB":null,"uploadsMB":null,"browserMB":\d+\}/,
+    );
     expect(child.stdout).not.toContain("cookie-secret");
     expect(child.stdout).not.toContain("deployment-secret");
     expect(child.stdout).not.toContain("OPS_SEALED_BEGIN");
@@ -2313,6 +2316,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       directory,
       `print("BACKUP_STATUS " + json.dumps({"count": 4, "snapshots": ${JSON.stringify(snapshots)}}))`,
     );
+    const restic = path.join(directory, "restic");
+    writeFileSync(
+      restic,
+      '#!/bin/bash\n[[ "$RESTIC_REPOSITORY" == rclone:himawari-oci:secret-bucket/restic ]] || exit 3\nif [[ "$*" == *raw-data* ]]; then echo \'{"total_size":3221225472,"total_file_count":120,"snapshots_count":40}\'; else echo \'{"total_size":2147483648,"total_file_count":90,"snapshots_count":40}\'; fi\n',
+    );
+    chmodSync(restic, 0o755);
+    writeFileSync(
+      settings,
+      JSON.stringify({
+        repository: "rclone:himawari-oci:secret-bucket/restic",
+        resticPath: restic,
+        stateRoot: "/var/lib/himawari",
+        extraPaths: ["/var/lib/extra"],
+      }),
+    );
     const { child } = run("backup-status", directory, {
       HIMAWARI_OPS_BACKUP: tool,
       HIMAWARI_OPS_BACKUP_SETTINGS: settings,
@@ -2334,6 +2352,15 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).toContain("OPS_BACKUP_SNAPSHOT c3 2026-11-29T18:39:40Z daily");
     expect(child.stdout).toContain("OPS_BACKUP_JOURNAL_NAMES");
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_SCOPE stateRoot=/var/lib/himawari extraPaths=/var/lib/extra",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_REPOSITORY mode=raw-data totalMB=3072 files=120 snapshots=40",
+    );
+    expect(child.stdout).toContain(
+      "OPS_BACKUP_REPOSITORY mode=restore-size totalMB=2048 files=90 snapshots=40",
+    );
     expect(child.stdout).not.toContain("secret-bucket");
     expect(child.stdout).not.toContain("secret dinner");
     expect(readFileSync(calls, "utf8")).toBe(`--settings ${settings} status\n`);
