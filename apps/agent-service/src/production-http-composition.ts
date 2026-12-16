@@ -56,7 +56,7 @@ import {
   ThreadQueryService,
   type VaultService,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
+import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
 import {
   SqliteGovernedDeletionAdapter,
@@ -595,7 +595,7 @@ export class ProductionHttpPayloadAdmission implements HttpGatewayPayloadAdmissi
     readonly authentication: GatewayAuthenticationContext;
     readonly idempotencyKey: string;
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: HttpGatewayPayloadContentType;
   }): Promise<{ readonly payloadRef: string }> {
     const session = await activeSession(this.#sessions, input.authentication, this.#ownerId);
@@ -963,7 +963,7 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
-    messageFiles: threadMessageFilesReader(repository.threadArtifacts()),
+    messageFiles: threadMessageFilesReader(repository.threadArtifacts(), threads),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
       const descriptor = configuration.modelDescriptors.find(
@@ -1406,7 +1406,7 @@ export async function createProductionHttpComposition(
       const payload = thread.titleRef ? await memoryPayloads.get(thread.titleRef) : undefined;
       if (!payload || payload.contentType !== "text/plain") return { title: null };
       return {
-        dataClassification: payload.dataClassification,
+        dataClassification: storedClassification(payload.dataClassification),
         title:
           new TextDecoder("utf-8", { fatal: true })
             .decode(await payloadProtector.unprotect({ ownerId, agentId, payload }))

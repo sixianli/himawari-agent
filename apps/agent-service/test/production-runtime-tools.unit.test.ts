@@ -1,5 +1,5 @@
-import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
+import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type PayloadRef,
@@ -11,11 +11,11 @@ import {
   SANDBOX_TOOL_MEMORY_LIMIT_BYTES,
 } from "@himawari-agent/execution-contracts";
 import { describe, expect, it, vi } from "vitest";
-import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import type {
   ProductionComputerToolInput,
   ProductionComputerToolResult,
 } from "../src/production-computer-tools.js";
+import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
 import {
@@ -936,11 +936,16 @@ describe("ProductionRuntimeTools", () => {
   });
   it("rejects reuse of a call identity with changed arguments", async () => {
     const f = fixture();
+    const handleOf = f.options.capabilities.getExecutionHandle;
+    vi.spyOn(f.options.capabilities, "getExecutionHandle").mockImplementation(async (ref) => {
+      const handle = await handleOf(ref);
+      return handle && { ...handle, inputRefs: [...handle.inputRefs, "input:tools-second"] };
+    });
     const tool = await exposed(f);
     await tool.execute(invocation);
-    await expect(tool.execute({ ...invocation, dataClassification: "public" })).rejects.toThrow(
-      "Tool call identity changed",
-    );
+    await expect(
+      tool.execute({ ...invocation, arguments: { inputRef: "input:tools-second" } }),
+    ).rejects.toThrow("Tool call identity changed");
     expect(f.request).toHaveBeenCalledTimes(2);
   });
 });
@@ -1091,9 +1096,9 @@ describe("runtime tool exposure and live authority", () => {
   it("rejects a higher data classification without creating execution artifacts", async () => {
     const f = fixture();
     const tool = await exposed(f);
-    await expect(tool.execute({ ...invocation, dataClassification: "restricted" })).rejects.toThrow(
-      "not authorized",
-    );
+    await expect(
+      tool.execute({ ...invocation, arguments: { inputRef: "input:tools-second" } }),
+    ).rejects.toThrow("not authorized");
     expect(f.request).not.toHaveBeenCalled();
     expect(f.artifacts.size).toBe(0);
   });

@@ -14,7 +14,7 @@ import {
 } from "./validation.js";
 
 export const GATEWAY_SCHEMA_VERSION = "gateway.v1" as const;
-export const DATA_CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
+export const DATA_CLASSIFICATIONS = ["private", "restricted"] as const;
 export const GATEWAY_MESSAGE_TYPES = [
   "trigger.admit",
   "thread.create",

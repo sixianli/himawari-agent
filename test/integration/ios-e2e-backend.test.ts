@@ -401,6 +401,23 @@ describe("iPhone end-to-end backend", () => {
       method: "POST",
     });
     expect(seeded.status, seeded.text).toBe(200);
+    const seededThread = await mainThread(device);
+    const seededDetail = signed(
+      device,
+      "GET",
+      `/api/device/v1/threads/${seededThread.threadId}?after=0`,
+    );
+    const seededReply = await call(seededDetail.url, seededDetail.init);
+    expect(seededReply.status, seededReply.text).toBe(200);
+    expect(
+      new Set(
+        (
+          JSON.parse(seededReply.text) as {
+            payload: { messages: { dataClassification: string }[] };
+          }
+        ).payload.messages.map(({ dataClassification }) => dataClassification),
+      ),
+    ).toEqual(new Set(["private"]));
     const finishedRun = async (messageId: string, text: string) => {
       const thread = await mainThread(device);
       const message = signed(device, "POST", "/api/device/v1/messages", {

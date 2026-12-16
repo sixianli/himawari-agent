@@ -59,7 +59,7 @@ function manifest(integrity = DIGEST, version = "1.0.0"): CapabilityManifest {
     operations: ["invoke"],
     permissionRefs: [],
     isolation: "remote",
-    scopes: { dataClassifications: ["public"], network: [], filesystem: [], secrets: [] },
+    scopes: { dataClassifications: ["private"], network: [], filesystem: [], secrets: [] },
     cost: { currency: "USD", maxMicrosPerInvocation: 100 },
     health: { status: "healthy", checkedAt: T0 },
     reviewedBy: OWNER_ID,

@@ -254,7 +254,7 @@ function harness(options: {
         costMicros: 10,
       };
     },
-    profile: async () => ({ memoryIds: [], texts: [], dataClassification: "public" as const }),
+    profile: async () => ({ memoryIds: [], texts: [], dataClassification: "private" as const }),
     ...(options.decisions ? { decisions: async () => options.decisions ?? [] } : {}),
   });
   return state;
@@ -579,9 +579,9 @@ describe("[P4-5] real memory eval run", () => {
   });
 
   it("searches with the classification of the memory behind the question", async () => {
-    const test = harness({ memories: [memory("coffee", { dataClassification: "sensitive" })] });
+    const test = harness({ memories: [memory("coffee", { dataClassification: "private" })] });
     await test.service.run("manual", LIMITS);
-    expect(test.recallClassifications).toEqual(["sensitive", "sensitive"]);
+    expect(test.recallClassifications).toEqual(["private", "private"]);
   });
 
   it("answers this week's new questions before the fixed panel", async () => {
@@ -656,7 +656,7 @@ describe("[P4-5] real memory eval run", () => {
       readQuestion: async () => undefined,
       discardQuestion: async () => undefined,
       recall: async () => ({ memories: [], costMicros: 0 }),
-      profile: async () => ({ memoryIds: [], texts: [], dataClassification: "public" as const }),
+      profile: async () => ({ memoryIds: [], texts: [], dataClassification: "private" as const }),
     });
     const report = await failing.run("manual", LIMITS);
     expect(report.outcome).toBe("failed");

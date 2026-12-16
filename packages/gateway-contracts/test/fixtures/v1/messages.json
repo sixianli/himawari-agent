@@ -66,7 +66,7 @@
     "messageId": "message-approval-response-01",
     "correlationId": "correlation-run-01",
     "causationId": "event-approval-requested-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "scope": { "ownerId": "owner-01", "agentId": "agent-01" },
     "actor": { "actorType": "owner", "actorId": "owner-01" },
     "idempotencyKey": "approval-response-client-01",
@@ -108,7 +108,7 @@
     "messageId": "message-trace-query-01",
     "correlationId": "correlation-query-03",
     "causationId": null,
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "scope": { "ownerId": "owner-01", "agentId": "agent-01" },
     "actor": { "actorType": "client", "actorId": "client-web-01" },
     "payload": { "sessionId": "session-01", "runId": "run-01", "afterSequence": 0, "limit": 100 }
@@ -177,7 +177,7 @@
     "messageId": "event-approval-requested-01",
     "correlationId": "correlation-run-01",
     "causationId": "event-tool-intent-01",
-    "dataClassification": "sensitive",
+    "dataClassification": "private",
     "scope": { "ownerId": "owner-01", "agentId": "agent-01" },
     "actor": { "actorType": "system", "actorId": "run-coordinator-01" },
     "payload": {

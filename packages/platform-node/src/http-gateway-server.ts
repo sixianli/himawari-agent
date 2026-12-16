@@ -144,7 +144,7 @@ export interface HttpGatewayPayloadAdmissionPort {
     readonly authentication: GatewayAuthenticationContext;
     readonly idempotencyKey: string;
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: HttpGatewayPayloadContentType;
   }): Promise<{ readonly payloadRef: string }>;
 }
@@ -156,7 +156,7 @@ export interface HttpGatewayPayloadReadPort {
     readonly payloadRef: string;
   }): Promise<{
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: "text/plain" | "text/x-himawari-image";
   }>;
 }

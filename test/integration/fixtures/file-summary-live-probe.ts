@@ -17,7 +17,7 @@ import {
   ConfiguredPiModelBindingPort,
   type ConfiguredPiModelDescriptor,
 } from "@himawari-agent/runtime-pi";
-import { inMemoryMemoryIndex } from "@himawari-agent/testing";
+import { inMemoryMemoryIndex, testModelEgress } from "@himawari-agent/testing";
 import { expect } from "vitest";
 import { createProductionMemoryCompositionFromConfiguration } from "../../../apps/agent-service/src/production-memory-composition.js";
 import { resolveConfiguredModelDescriptorSet } from "../../../apps/agent-service/src/production-model-composition.js";
@@ -26,7 +26,6 @@ import {
   observeGatewayFetch,
 } from "../../../packages/runtime-pi/src/gateway-observation.js";
 import { boundedAiGatewayFetch, record } from "./file-summary-network.js";
-import { testModelEgress } from "@himawari-agent/testing";
 
 const fixture = new URL("./file-summary/", import.meta.url);
 export async function qualifyFileSummary() {
@@ -247,7 +246,7 @@ export async function qualifyFileSummary() {
           revision: 1,
           status: "active",
           contentRef: "payload-public-file-summary",
-          dataClassification: "public",
+          dataClassification: "private",
           sourceThreadId: createThreadId("thread-file-summary-p005"),
           sourceRefs: ["public-fixture"],
           inference: false,

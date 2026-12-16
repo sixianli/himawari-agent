@@ -98,7 +98,7 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(waitUntilStill(transcript), "I-121 \(scene): the chat kept moving for \(Int(chatSettleTimeout)) seconds, so the audit would look at a different screen each run; a demo chat scene must come to rest before it is audited")
         guard transcript.textViews.count == 0 else { return }
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
-        guard header.exists else { return }
+        guard header.exists, transcript.isHittable, header.isHittable else { return }
         let headerBottom = header.frame.maxY
         guard let cutLine = textLines(in: transcript, window: app.windows.firstMatch.frame)
             .filter({ $0.frame.minY < headerBottom })
@@ -111,7 +111,7 @@ final class AccessibilityAuditTests: XCTestCase {
             if line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6 { return }
             let wanted = headerBottom + chatAlignMargin * 3 - line.minY
             let shift = wanted + (wanted < 0 ? -lost : lost)
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: shift)), withVelocity: .slow, thenHoldForDuration: 0.6)
             XCTAssertTrue(waitUntilStill(transcript), "I-121 \(scene): the chat did not come to rest after its top line was moved toward the header")
             let expected = line.minY + wanted

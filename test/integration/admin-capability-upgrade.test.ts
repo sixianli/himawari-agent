@@ -482,7 +482,7 @@ describe("[R2-L11] owner-confirmed capability runner upgrade", () => {
         Object.assign(manifest, {
           scopes: {
             ...(manifest["scopes"] as Json),
-            dataClassifications: ["private", "sensitive"],
+            dataClassifications: ["private", "restricted"],
           },
         }),
     ],
@@ -846,7 +846,7 @@ describe("owner-reviewed capability plan with registrations and scope changes", 
         Object.assign(manifest, {
           scopes: {
             ...(manifest["scopes"] as Json),
-            dataClassifications: ["private", "sensitive"],
+            dataClassifications: ["private", "restricted"],
           },
         }),
     ],

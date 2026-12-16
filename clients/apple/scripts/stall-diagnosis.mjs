@@ -235,6 +235,8 @@ const readings = {
   waiting:
     "the main thread was parked in a kernel wait, not running app code, while the app reported it stuck: the app's own code did not hold it; in_xctest_automation is the share of samples spent serving the test's own accessibility queries, and the host numbers say whether the whole machine was starved",
   running: "the main thread was running code: the stack is in the sample file's Call graph",
+  skipped:
+    "no sample was taken because the previous one was still running or was stopped at its cap: sample itself costs hundreds of MB and minutes on a starved machine; read the host numbers and the canary lines instead",
 };
 
 function format(value, digits = 2) {
@@ -256,9 +258,15 @@ export function diagnose(directory) {
   const timeline = names.includes("load-timeline.log")
     ? readFileSync(path.join(directory, "load-timeline.log"), "utf8").split("\n").filter(Boolean)
     : [];
-  for (const name of names.filter((entry) => /^stall-\d+-\d+\.log$/u.test(entry)).sort()) {
-    const sample = readSample(readFileSync(path.join(directory, name), "utf8"));
-    const loadName = name.replace(/\.log$/u, "-load.log");
+  const stallNames = new Set(
+    names.map((entry) => /^(stall-\d+-\d+)(?:-load)?\.log$/u.exec(entry)?.[1]).filter(Boolean),
+  );
+  for (const stem of [...stallNames].sort()) {
+    const name = `${stem}.log`;
+    const sample = names.includes(name)
+      ? readSample(readFileSync(path.join(directory, name), "utf8"))
+      : { ...readSample(""), state: "skipped" };
+    const loadName = `${stem}-load.log`;
     const snapshots = names.includes(loadName)
       ? readSnapshots(readFileSync(path.join(directory, loadName), "utf8"))
       : [];

@@ -5,7 +5,7 @@ import {
   type PayloadStorePort,
   PORT_ERROR_CODES,
 } from "@himawari-agent/application";
-import { createAgentId, createOwnerId } from "@himawari-agent/domain";
+import { createAgentId, createOwnerId, storedClassification } from "@himawari-agent/domain";
 import type { HttpGatewayPayloadReadPort } from "./http-gateway-server.js";
 import { LEGACY_PLACE_MAXIMUM_BYTES, presentLegacySharedPlaces } from "./legacy-shared-places.js";
 
@@ -31,7 +31,7 @@ export class BrowserTextPayloadReader implements HttpGatewayPayloadReadPort {
     readonly payloadRef: string;
   }): Promise<{
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: "text/plain" | "text/x-himawari-image";
   }> {
     const ownerId = createOwnerId(input.authentication.ownerId);
@@ -77,7 +77,7 @@ export class BrowserTextPayloadReader implements HttpGatewayPayloadReadPort {
       });
     return Object.freeze({
       content,
-      dataClassification: payload.dataClassification,
+      dataClassification: storedClassification(payload.dataClassification),
       contentType,
     });
   }

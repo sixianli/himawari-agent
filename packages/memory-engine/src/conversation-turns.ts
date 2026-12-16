@@ -7,7 +7,13 @@ import {
   type PayloadRef,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import type { AgentId, OwnerId, ProductThreadMessage, ThreadId } from "@himawari-agent/domain";
+import type {
+  AgentId,
+  OwnerId,
+  ProductThreadMessage,
+  RecordedClassification,
+  ThreadId,
+} from "@himawari-agent/domain";
 import type { Embedder } from "./embedding.js";
 import { localDay } from "./episodes.js";
 import { DEFAULT_RELEVANCE_TUNING, type RelevanceTuning } from "./relevance.js";
@@ -51,7 +57,7 @@ export interface ConversationTurnServiceOptions {
     readonly ref: PayloadRef;
   }) => Promise<string | undefined>;
   readonly embedder?: Embedder | null;
-  readonly embeddableClassifications: readonly DataClassification[];
+  readonly embeddableClassifications: readonly RecordedClassification[];
   readonly minimumSimilarity: number;
   readonly onEmbeddingFailure?: (error: unknown) => void;
   readonly onIndexFailure?: (error: unknown) => void;
@@ -332,7 +338,7 @@ export class ConversationTurnService {
     readonly from: string | null;
     readonly to: string | null;
     readonly excludeThreadId: ThreadId | null;
-    readonly allowedClassifications: readonly DataClassification[];
+    readonly allowedClassifications: readonly RecordedClassification[];
     readonly limit: number;
     readonly within?: EmbedWithin;
   }): Promise<readonly ConversationTurnHit[]> {
@@ -385,7 +391,7 @@ export class ConversationTurnService {
     readonly query: string;
     readonly excludeThreadId: ThreadId | null;
     readonly excludeEndedFrom?: string | null;
-    readonly allowedClassifications: readonly DataClassification[];
+    readonly allowedClassifications: readonly RecordedClassification[];
     readonly maximumCharacters: number;
     readonly relevance?: RelevanceTuning;
     readonly within?: EmbedWithin;

@@ -147,6 +147,7 @@ export {
   isModelVisible,
   modelVisibleCeiling,
   modelVisibleClassifications,
+  type RecordedClassification,
   sameClassification,
   storedClassification,
 } from "./services/model-visibility.js";

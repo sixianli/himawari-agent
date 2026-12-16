@@ -48,6 +48,7 @@ import {
   WorkerDelegationAdmissionService,
 } from "@himawari-agent/application";
 import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   type ExecutionAdmissionPeerBinding,
   payloadBrokerV1BodyBytes,
@@ -1819,7 +1820,7 @@ export async function startTenantRuntime(
               payload,
             }),
           ),
-          dataClassification: payload.dataClassification,
+          dataClassification: storedClassification(payload.dataClassification),
         };
       };
       const readMemoryText = async (ref: PayloadRef) => (await readMemoryPayloadText(ref))?.text;
@@ -2787,8 +2788,10 @@ export async function startTenantRuntime(
             proactiveDescriptor.cost,
             PROACTIVE_MAX_OUTPUT_TOKENS,
           ),
-          readMemoryClassification: async (ref) =>
-            (await reviewPayloads.get(ref).catch(() => undefined))?.dataClassification,
+          readMemoryClassification: async (ref) => {
+            const payload = await reviewPayloads.get(ref).catch(() => undefined);
+            return payload ? storedClassification(payload.dataClassification) : undefined;
+          },
           prereview: {
             store: repository.reviewPrereview(),
             model: modelComposition.composition.proactiveModel(proactiveConfiguration.modelRef, {

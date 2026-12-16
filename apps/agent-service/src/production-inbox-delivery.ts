@@ -12,6 +12,7 @@ import type {
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import { threadCommandFingerprint } from "@himawari-agent/application";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   INBOX_EVENT_ENTRY,
   INBOX_EVENTS_PREFACE,
@@ -570,7 +571,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
         agentId,
         ref,
         contentType: "text/plain",
-        dataClassification: stored.dataClassification,
+        dataClassification: storedClassification(stored.dataClassification),
         plaintext,
         createdAt: clock.now(),
       }),
