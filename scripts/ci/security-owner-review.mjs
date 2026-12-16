@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { safeRelativePath } from "./contracts.mjs";
 
 const repository = "sixianli/himawari-agent";
@@ -130,6 +130,28 @@ function readOwnerManifest({ root, context }) {
   return { bytes, manifest, referenceBytes, commentId };
 }
 
+export function onlyRemovesEntries(manifest, acceptedBytes) {
+  if (!acceptedBytes) return false;
+  let accepted;
+  try {
+    accepted = JSON.parse(acceptedBytes);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(accepted?.entries)) return false;
+  const { entries, ...rest } = manifest;
+  const { entries: acceptedEntries, ...acceptedRest } = accepted;
+  if (JSON.stringify(rest) !== JSON.stringify(acceptedRest)) return false;
+  if (entries.length >= acceptedEntries.length) return false;
+  const remaining = acceptedEntries.map((entry) => JSON.stringify(entry));
+  return entries.every((entry) => {
+    const index = remaining.indexOf(JSON.stringify(entry));
+    if (index < 0) return false;
+    remaining.splice(index, 1);
+    return true;
+  });
+}
+
 export function loadOwnerReview({
   root,
   context,
@@ -149,9 +171,13 @@ export function loadOwnerReview({
       return null;
     }
   };
+  const acceptedManifest = acceptedBytes(".github/security-review-manifest.json");
   const inherited =
-    bytes.equals(acceptedBytes(".github/security-review-manifest.json") ?? Buffer.alloc(0)) &&
-    referenceBytes.equals(acceptedBytes(".github/security-review-comment.json") ?? Buffer.alloc(0));
+    referenceBytes.equals(
+      acceptedBytes(".github/security-review-comment.json") ?? Buffer.alloc(0),
+    ) &&
+    (bytes.equals(acceptedManifest ?? Buffer.alloc(0)) ||
+      onlyRemovesEntries(manifest, acceptedManifest));
   if (inherited) {
     const { exceptions, machineExceptions } = ownerReviewExceptions({
       manifest,

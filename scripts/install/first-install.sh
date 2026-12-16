@@ -161,39 +161,6 @@ chown "$service_user:$service_user" "$secrets_target/worker-token.json"
 chmod 0600 "$secrets_target/worker-token.json"
 echo "FIRST_INSTALL_SECRET_NAMES $(ls "$secrets_target" | tr '\n' ' ')"
 
-step identity
-old_database=$seed/$state_root/data/product.sqlite
-if [[ -f "$old_database" ]]; then
-  python3 -I - "$old_database" "$state_root/data/product.sqlite" "$service_uid" "$service_gid" <<'PYTHON'
-import os, sqlite3, sys
-old_path, new_path, uid, gid = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
-old = sqlite3.connect('file:' + old_path + '?mode=ro', uri=True)
-rows = old.execute("SELECT owner_id, external_subject_ref, bound_at, status FROM owner_identity_bindings WHERE status = 'active'").fetchall()
-old.close()
-if len(rows) != 1:
-    print('FIRST_INSTALL_IDENTITY_BINDING_NOT_UNIQUE count=%d' % len(rows))
-    sys.exit(0)
-os.setgroups([])
-os.setgid(gid)
-os.setuid(uid)
-new = sqlite3.connect(new_path)
-existing = new.execute('SELECT COUNT(*) FROM owner_identity_bindings').fetchone()[0]
-if existing == 0:
-    owner = new.execute('SELECT id FROM owners').fetchall()
-    if len(owner) == 1 and owner[0][0] == rows[0][0]:
-        new.execute('INSERT INTO owner_identity_bindings (owner_id, external_subject_ref, bound_at, status) VALUES (?, ?, ?, ?)', rows[0])
-        new.commit()
-        print('FIRST_INSTALL_IDENTITY_BOUND owner=%s' % rows[0][0])
-    else:
-        print('FIRST_INSTALL_IDENTITY_OWNER_MISMATCH')
-else:
-    print('FIRST_INSTALL_IDENTITY_ALREADY_BOUND')
-new.close()
-PYTHON
-else
-  echo "FIRST_INSTALL_IDENTITY_NOT_BOUND no seed database; bind the owner login after install"
-fi
-
 step service
 unit=/etc/systemd/system/himawari-prod.service
 cat > "$unit" <<UNIT

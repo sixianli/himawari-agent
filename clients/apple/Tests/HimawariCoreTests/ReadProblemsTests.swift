@@ -91,7 +91,7 @@ final class RecordedReadProblems: ReadProblemTransport, @unchecked Sendable {
     @Test func theDeviceSendsTheReportSignedToTheServer() async throws {
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"accepted":true}"#.utf8))])
         let http = DeviceHTTPClient(exchange: exchange, now: { self.moment })
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test:8443/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test:8443/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         try await DeviceAPI(http: http).reportReadProblem(source: "health", code: "HEALTH_5", failures: 3, sinceSeconds: 90)
         let request = try #require(exchange.requests.first)
         #expect(request.url?.path == "/api/device/v1/read-problems")

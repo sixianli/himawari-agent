@@ -214,9 +214,9 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
     expect(await decideEndToEnd(files, { workspaces })).toBe(true);
   });
   it("后端引用链深处的文件也认得出", async () => {
-    expect(
-      await backendImportsChange(["packages/persistence-sqlite/src/built-in-identity-recovery.ts"]),
-    ).toBe(true);
+    expect(await backendImportsChange(["packages/persistence-sqlite/src/state-root-lock.ts"])).toBe(
+      true,
+    );
     expect(await backendImportsChange(["scripts/operations/production-ops.sh"])).toBe(false);
   });
   it("只改文档不跑；根目录配置、端到端测试本身、工作区里的非代码文件一律照跑", () => {
