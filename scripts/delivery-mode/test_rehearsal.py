@@ -161,6 +161,15 @@ class ReplayListTest(unittest.TestCase):
         self.assertEqual([(deploy['commit'], deploy['incident']) for deploy in stormy], [('2df0e781f', 'I-261213-2367')])
         self.assertIs(replay['deploys'][-1], stormy[-1])
 
+    def test_the_new_commit_is_deployed_from_the_old_release_even_after_a_replayed_deploy_went_through(self):
+        workflow = (REPO / '.github/workflows/deploy-rehearsal.yml').read_text()
+        replayed, restored, new = (workflow.index('rehearse.sh ' + mode) for mode in ('deploy "$commit"', 'restore-old', 'deploy "$NEW"'))
+        self.assertLess(replayed, restored)
+        self.assertLess(restored, new)
+        script = (REHEARSAL / 'rehearse.sh').read_text()
+        self.assertIn('printf \'%s\\n\' "$release" > "$old_release_file"', script)
+        self.assertIn('[[ "$code" -eq 0 && "$running" == "$old_release" ]] || refuse OLD_RELEASE_NOT_RESTORED', script)
+
     def test_changing_the_rehearsal_reruns_the_replay(self):
         table = json.loads((REPO / 'ci/deploy-rehearsal-paths.json').read_text())
         self.assertIn('scripts/delivery-mode/rehearsal/**', table['replay'])

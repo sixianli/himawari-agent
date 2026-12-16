@@ -138,6 +138,9 @@ jobs:
             fi
           done
           exit "$failed"
+      - name: 重放里有上线成功换了版本的，先退回到旧版本，新版本要和生产一样从旧版本和它的配置上线
+        if: ${{ steps.plan.outputs.replay == '1' }}
+        run: sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh restore-old 2>&1 | tee "$REHEARSAL_LOGS/restore-old.log"; exit "${PIPESTATUS[0]}"
       - name: 让每小时的定时备份改成每 2 秒一次，上线和退回改库期间一次都不许启动（I-261213-2367）
         run: sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh backup-storm
       - name: 用这次的上线包从旧版本切到新版本
