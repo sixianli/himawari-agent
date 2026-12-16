@@ -1,14 +1,5 @@
 import Foundation
 
-public struct PairingRequest: Encodable, Sendable {
-    public let pairingCode: String
-    public let kind: DeviceKind
-    public let name: String
-    public let releaseChannel: ReleaseChannel
-    public let devicePublicKey: String
-    public let confirmPublicKey: String
-}
-
 public struct OutgoingMessage: Codable, Sendable, Equatable, Identifiable {
     public let messageId: String
     public let threadId: String
@@ -37,27 +28,6 @@ public final class DeviceAPI: Sendable {
 
     public init(http: DeviceHTTPClient) {
         self.http = http
-    }
-
-    public func pair(
-        invitation: PairingInvitation,
-        kind: DeviceKind,
-        name: String,
-        releaseChannel: ReleaseChannel,
-        deviceKey: DeviceKeySigner,
-        confirmKey: DeviceKeySigner
-    ) async throws -> PairedDeviceInfo {
-        let request = PairingRequest(
-            pairingCode: invitation.code,
-            kind: kind,
-            name: name,
-            releaseChannel: releaseChannel,
-            devicePublicKey: try deviceKey.publicKeySPKI().base64EncodedString(),
-            confirmPublicKey: try confirmKey.publicKeySPKI().base64EncodedString()
-        )
-        let data = try await http.pair(origin: invitation.origin, access: invitation.access, body: try JSONEncoder().encode(request))
-        struct Body: Decodable { let device: PairedDeviceInfo }
-        return try decode(Body.self, data).device
     }
 
     public func configuration() async throws -> DeviceConfiguration {

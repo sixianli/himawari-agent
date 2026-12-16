@@ -190,7 +190,7 @@ function configuration(configured: boolean): ProductConfiguration {
         cost: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 },
       },
     ],
-    memory: { adapter: "himawari-sqlite", version: "1", storagePath: "/unused", dimensions: 16 },
+    memory: { version: "1", storagePath: "/unused", dimensions: 16 },
     repositoryAllowlistRefs: [],
     secretReferences: [],
     concurrency: { totalRuns: 1, foregroundReserved: 0, perCategory: {} },

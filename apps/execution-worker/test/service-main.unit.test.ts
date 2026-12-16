@@ -113,7 +113,6 @@ function configuration(stateRoot: string) {
       },
     ],
     memory: {
-      adapter: "himawari-sqlite",
       version: "fixture",
       storagePath: path.join(stateRoot, "data", "memory"),
       dimensions: 1,

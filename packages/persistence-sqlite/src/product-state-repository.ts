@@ -13,7 +13,6 @@ import type {
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
-  BuiltInIdentityStatePort,
   CapabilityExecutionHandleStorePort,
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
@@ -53,7 +52,6 @@ import type {
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
-  OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
   OwnerTimeZoneStorePort,
@@ -633,14 +631,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   sessionDeletionState(): SessionDeletionStatePort {
     return this.durable.sessionDeletionState();
-  }
-
-  builtInIdentityState(ownerId: OwnerId, agentId: AgentId): BuiltInIdentityStatePort {
-    return this.durable.builtInIdentityState(ownerId, agentId);
-  }
-
-  ownerIdentityState(): OwnerIdentityStatePort {
-    return this.durable.ownerIdentityState();
   }
 
   sessionDeviceState(): SessionDeviceStatePort {

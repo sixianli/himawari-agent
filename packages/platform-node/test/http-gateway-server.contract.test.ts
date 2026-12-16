@@ -30,21 +30,12 @@ import { BrowserThreadFiles } from "../src/browser-thread-files.js";
 import {
   buildHttpGatewayServer,
   HTTP_GATEWAY_ERROR_CODES,
-  type HttpGatewayAuthenticationPort,
   type HttpGatewayServerOptions,
   type HttpGatewaySlowRequest,
 } from "../src/http-gateway-server.js";
 
 const ORIGIN = "https://agent.example.test";
 const NOW = "2026-08-27T00:00:00.000Z";
-const authentication: GatewayAuthenticationContext = Object.freeze({
-  subjectId: "owner-01",
-  ownerId: "owner-01",
-  deviceId: "device-01",
-  authenticatedAt: NOW,
-  authenticationRef: "session-01",
-});
-
 function envelope(kind: "command" | "query" | "subscription", type: string) {
   return {
     schemaVersion: "gateway.v1" as const,
@@ -181,29 +172,12 @@ class ReadModel implements GatewayReadModelPort {
   }
 }
 
-class Authentication implements HttpGatewayAuthenticationPort {
-  revoked = false;
-  async revalidate(): Promise<void> {
-    if (this.revoked) throw new Error("SESSION_REVOKED");
-  }
-  readonly observed: Array<{ readonly accessAssertion: string | null; readonly path: string }> = [];
-
-  async authenticate(input: { readonly accessAssertion: string | null; readonly path: string }) {
-    this.observed.push(input);
-    if (input.accessAssertion !== "assertion-01") throw new Error("AUTHENTICATION_REJECTED");
-    return authentication;
-  }
-}
-
 function requestHeaders(idempotencyKey = "idempotency-01") {
   return {
     host: "agent.example.test",
     origin: ORIGIN,
     "sec-fetch-site": "same-origin",
     "content-type": "application/json; charset=utf-8",
-    "cf-access-jwt-assertion": "assertion-01",
-    cookie: "himawari_session=session-token-01",
-    "x-csrf-token": "csrf-01",
     "idempotency-key": idempotencyKey,
   };
 }
@@ -224,19 +198,17 @@ function createFixture(
   const access = new AccessPolicy();
   const controlPlane = new ControlPlane();
   const reads = new ReadModel();
-  const auth = new Authentication();
   const gateway = new AgentGatewayService({ access, controlPlane, reads });
   const app = buildHttpGatewayServer({
     gateway,
     ...(gatewayV2 ? { gatewayV2 } : {}),
     ...(threadGateway ? { threadGateway } : {}),
     ...extensions,
-    authentication: auth,
     publicOrigin: ORIGIN,
     maximumBodyBytes: 2048,
     heartbeatMilliseconds: extensions.heartbeatMilliseconds ?? 20,
   });
-  return { access, controlPlane, reads, auth, app };
+  return { access, controlPlane, reads, app };
 }
 
 describe("HTTP Gateway contract and security boundary", () => {
@@ -335,8 +307,8 @@ describe("HTTP Gateway contract and security boundary", () => {
     expect(ready.statusCode).toBe(200);
   });
 
-  it("answers the removed web-era routes with 404 before authentication", async () => {
-    const { app, auth } = fixture();
+  it("answers the removed web-era routes with 404", async () => {
+    const { app } = fixture();
     for (const [method, url] of [
       ["POST", "/api/gateway/v1/commands"],
       ["POST", "/api/gateway/v2/queries"],
@@ -361,7 +333,6 @@ describe("HTTP Gateway contract and security boundary", () => {
       });
       expect(response.statusCode, url).toBe(404);
     }
-    expect(auth.observed).toHaveLength(0);
   });
 
   it("bounds request bodies and exposes health on separate minimal routes", async () => {
@@ -452,22 +423,22 @@ describe("HTTP Gateway contract and security boundary", () => {
     {
       const { app } = createFixture();
       const reached: string[] = [];
-      app.post("/bootstrap", async (request) => {
+      app.post("/api/fixture/v1/probe", async (request) => {
         reached.push(request.url);
         return { ok: true };
       });
-      app.post("/api/identity/v1/sessions", async (request) => {
+      app.post("/api/fixture/v1/second", async (request) => {
         reached.push(request.url);
         return { ok: true };
       });
       for (const request of [
-        { method: "POST", url: "/bootstrap" },
-        { method: "POST", url: "/api/identity/v1/sessions" },
+        { method: "POST", url: "/api/fixture/v1/probe" },
+        { method: "POST", url: "/api/fixture/v1/second" },
         { method: "POST", url: "/api/gateway/v1/commands" },
         { method: "PUT", url: "/preview/abc.def" },
         { method: "POST", url: "/preview/abc.def" },
         { method: "DELETE", url: "/api/files/v1/content/file-png" },
-        { method: "OPTIONS", url: "/bootstrap" },
+        { method: "OPTIONS", url: "/api/fixture/v1/probe" },
         {
           method: "GET",
           url: "/api/gateway/v1/events",
@@ -495,14 +466,14 @@ describe("HTTP Gateway contract and security boundary", () => {
         headers: { host: "files.example.test" },
       });
       expect(health.statusCode).toBe(200);
-      const bootstrap = await app.inject({
+      const probe = await app.inject({
         method: "POST",
-        url: "/bootstrap",
+        url: "/api/fixture/v1/probe",
         headers: requestHeaders(),
         payload: {},
       });
-      expect(bootstrap.statusCode).toBe(200);
-      expect(reached).toEqual(["/bootstrap"]);
+      expect(probe.statusCode).toBe(200);
+      expect(reached).toEqual(["/api/fixture/v1/probe"]);
     }
   });
 });

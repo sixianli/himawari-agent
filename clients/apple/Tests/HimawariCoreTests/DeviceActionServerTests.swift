@@ -100,7 +100,7 @@ struct DeviceActionServerTests {
         let now = try await control.call("clock")["now"] as? String
         clock.set(try #require(now))
         let http = DeviceHTTPClient(now: { clock.now })
-        http.use(DeviceCredentials(origin: origin, deviceId: deviceId, access: nil, deviceKey: deviceKey))
+        http.use(DeviceCredentials(origin: origin, deviceId: deviceId, deviceKey: deviceKey))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("himawari-actions-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return Setup(control: control, clock: clock, api: DeviceAPI(http: http), deviceId: deviceId, notes: NoteFileActions(file: directory.appendingPathComponent("notes.txt")), directory: directory)

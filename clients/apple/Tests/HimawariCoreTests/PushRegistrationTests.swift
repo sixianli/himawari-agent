@@ -125,7 +125,7 @@ final class SuspendingPushTransport: PushRegistrationTransport, @unchecked Senda
     @Test func registeringPostsTheTokenToThePushRoute() async throws {
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"registration":{}}"#.utf8))])
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         let ok = try await DeviceAPI(http: http).registerPush(PushRegistrationRequest(token: "ab", environment: "production", topic: "win.siyi.himawari", locale: "en"))
         #expect(ok)
         let request = try #require(exchange.requests.first)
@@ -138,7 +138,7 @@ final class SuspendingPushTransport: PushRegistrationTransport, @unchecked Senda
     @Test func aServerThatIsNotConfiguredForPushIsNotAnError() async throws {
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 503, body: Data(#"{"error":{"code":"PUSH_NOT_CONFIGURED"}}"#.utf8))])
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         let ok = try await DeviceAPI(http: http).registerPush(PushRegistrationRequest(token: "ab", environment: "production", topic: "win.siyi.himawari", locale: "en"))
         #expect(!ok)
     }
@@ -146,7 +146,7 @@ final class SuspendingPushTransport: PushRegistrationTransport, @unchecked Senda
     @Test func aTopicTheServerDoesNotAllowIsNotAnError() async throws {
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 403, body: Data(#"{"error":{"code":"TOPIC_NOT_ALLOWED"}}"#.utf8))])
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         let ok = try await DeviceAPI(http: http).registerPush(PushRegistrationRequest(token: "ab", environment: "production", topic: "win.siyi.himawari", locale: "en"))
         #expect(!ok)
     }
@@ -154,7 +154,7 @@ final class SuspendingPushTransport: PushRegistrationTransport, @unchecked Senda
     @Test func aMalformedRequestIsStillAnError() async throws {
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 400, body: Data(#"{"error":{"code":"INVALID_PUSH_REGISTRATION"}}"#.utf8))])
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         await #expect(throws: DeviceAPIError.self) {
             _ = try await DeviceAPI(http: http).registerPush(PushRegistrationRequest(token: "ab", environment: "production", topic: "win.siyi.himawari", locale: "en"))
         }

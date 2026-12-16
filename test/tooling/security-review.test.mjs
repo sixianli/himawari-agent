@@ -173,6 +173,57 @@ describe("独立 Owner 精确清单审批", () => {
     };
     expect(() => loadReviewedExceptions(options)).toThrow("SECURITY_REVIEW_EXPIRED");
   });
+  const twoEntryBase = () => {
+    const f = fixture();
+    const second = { ...f.entry, path: "apps/admin-cli/test/account-cli.unit.test.ts" };
+    f.manifest.entries = [f.entry, second];
+    writeFileSync(f.manifestPath, JSON.stringify(f.manifest));
+    f.git("add", ".github");
+    f.git("commit", "-qm", "accepted manifest");
+    const accepted = f.git("rev-parse", "HEAD");
+    let reads = 0;
+    const options = {
+      ...f.options,
+      now: new Date("2030-01-01T00:00:00Z"),
+      context: { ...f.options.context, baseSha: accepted, headSha: accepted },
+      readReviewComment: () => {
+        reads += 1;
+        throw new Error("unavailable");
+      },
+    };
+    return { f, second, options, reads: () => reads };
+  };
+  it("只删掉已批准清单里的条目时，沿用原批准，不读评论", () => {
+    const { f, second, options, reads } = twoEntryBase();
+    f.manifest.entries = [second];
+    writeFileSync(f.manifestPath, JSON.stringify(f.manifest));
+    const result = loadReviewedExceptions(options);
+    expect(reads()).toBe(0);
+    expect(result.approvalBasis).toBe("owner_pr_comment");
+    expect(result.machineExceptions).toEqual([second]);
+  });
+  it.each([
+    ["新增条目", (f, second) => [f.entry, second, { ...second, digest: "d".repeat(64) }]],
+    ["换掉条目", (_f, second) => [{ ...second, digest: "d".repeat(64) }]],
+    ["改数量", (f) => [{ ...f.entry, count: 2 }]],
+  ])("%s 不算只删，仍要 Owner 新批准", (_name, entries) => {
+    const { f, second, options, reads } = twoEntryBase();
+    f.manifest.entries = entries(f, second);
+    writeFileSync(f.manifestPath, JSON.stringify(f.manifest));
+    expect(() => loadReviewedExceptions(options)).toThrow();
+    expect(reads()).toBe(1);
+  });
+  it("只删条目但改了 PR 编号或来源提交，仍要 Owner 新批准", () => {
+    for (const change of ["pullRequest", "sourceHead"]) {
+      const { f, second, options, reads } = twoEntryBase();
+      f.manifest.entries = [second];
+      if (change === "pullRequest") f.manifest.pullRequest = 5;
+      else f.manifest.sourceHead = "b".repeat(40);
+      writeFileSync(f.manifestPath, JSON.stringify(f.manifest));
+      expect(() => loadReviewedExceptions(options)).toThrow();
+      expect(reads()).toBe(1);
+    }
+  });
   it("批准后修改数量仍拒绝", () => {
     const f = fixture();
     f.manifest.entries[0].count = 2;

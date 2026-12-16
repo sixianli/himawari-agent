@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { PendingAuthorizationStorePort } from "@himawari-agent/application";
 import {
   ApplicationPortError,
@@ -87,7 +87,6 @@ export const PRODUCTION_PROACTIVE_OPERATIONS = Object.freeze([
   "proactive.source.switch_off",
 ] as const);
 
-export const PROACTIVE_GOOGLE_START_PATH = "/api/proactive/v1/google/start";
 export const PROACTIVE_GOOGLE_CALLBACK_PATH = "/api/proactive/v1/google/callback";
 export const PROACTIVE_MAX_OUTPUT_TOKENS = 4096;
 export const PREREVIEW_MAX_OUTPUT_TOKENS = 1024;
@@ -229,7 +228,7 @@ export const GMAIL_CONNECTION_TITLE = "Gmail";
 interface PendingAuthorization {
   readonly owner: string;
   readonly expiresAt: number;
-  readonly app?: {
+  readonly app: {
     readonly callbackScheme: string;
     reply?: { readonly code: string | null; readonly error: string | null };
   };
@@ -464,10 +463,6 @@ export class ProductionProactive {
     return entries;
   }
 
-  beginAuthorization(owner: string): string {
-    return this.#issueState({ owner });
-  }
-
   async beginAppAuthorization(input: {
     readonly deviceId: string;
     readonly callbackScheme: string;
@@ -507,12 +502,12 @@ export class ProductionProactive {
     readonly error: string | null;
   }): string | undefined {
     const pending = input.state ? this.#states.get(input.state) : undefined;
-    if (pending?.app && pending.app.reply === undefined && pending.expiresAt > this.#now()) {
+    if (pending && pending.app.reply === undefined && pending.expiresAt > this.#now()) {
       pending.app.reply = { code: input.code, error: input.error };
       const state = input.state as string;
       this.#writes = this.#writes.then(() => this.#persist(state));
     }
-    const scheme = pending ? pending.app?.callbackScheme : deviceCallbackSchemeOf(input.state);
+    const scheme = pending ? pending.app.callbackScheme : deviceCallbackSchemeOf(input.state);
     if (!input.state || scheme === undefined) return undefined;
     return `${scheme}://${PROACTIVE_APP_CALLBACK_HOST}?${new URLSearchParams({ state: input.state })}`;
   }
@@ -529,7 +524,7 @@ export class ProductionProactive {
       return outcome;
     };
     const pending = this.#states.get(input.state);
-    if (!pending?.app) return fail("state_unknown", "expired");
+    if (!pending) return fail("state_unknown", "expired");
     if (pending.owner !== input.deviceId) return fail("device_mismatch");
     this.#states.delete(input.state);
     await this.#forget(input.state);
@@ -547,28 +542,8 @@ export class ProductionProactive {
     return this.#connect(reply.code);
   }
 
-  async completeAuthorization(input: {
-    readonly owner: string;
-    readonly state: string | null;
-    readonly code: string | null;
-    readonly error: string | null;
-  }): Promise<ProactiveAuthorizationOutcome> {
-    const pending = input.state ? this.#states.get(input.state) : undefined;
-    if (pending?.app) return "failed";
-    if (input.state) this.#states.delete(input.state);
-    if (!pending || pending.owner !== input.owner || pending.expiresAt <= this.#now())
-      return "failed";
-    if (input.error) return input.error === "access_denied" ? "denied" : "failed";
-    if (!input.code) return "failed";
-    return this.#connect(input.code);
-  }
-
   #now(): number {
     return Date.parse(this.#options.clock.now());
-  }
-
-  #issueState(pending: Omit<PendingAuthorization, "expiresAt">): string {
-    return this.#options.oauth.authorizationUrl(this.#newState(pending));
   }
 
   async #persist(state: string): Promise<void> {
@@ -613,9 +588,7 @@ export class ProductionProactive {
       if (oldest === undefined) break;
       this.#states.delete(oldest);
     }
-    const state = pending.app
-      ? deviceCallbackState(pending.app.callbackScheme)
-      : randomBytes(24).toString("base64url");
+    const state = deviceCallbackState(pending.app.callbackScheme);
     this.#states.set(state, { ...pending, expiresAt: now + STATE_TTL_MS });
     return state;
   }

@@ -10,8 +10,8 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { CONFIGURATION_SCHEMA_VERSION, initializeStateRoot } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-import { RUN_RESOURCES_RELEASED_SQL } from "../../packages/persistence-sqlite/src/sqlite-run-resource-guard.ts";
 import { runAdminCli } from "../../apps/admin-cli/src/index.ts";
+import { RUN_RESOURCES_RELEASED_SQL } from "../../packages/persistence-sqlite/src/sqlite-run-resource-guard.ts";
 
 const OWNER = "owner-sandbox-purge";
 const AGENT = "agent-sandbox-purge";
@@ -107,7 +107,6 @@ function configuration(stateRoot: string) {
     publicMode: false,
     modelDescriptors: [model("model-primary", "primary"), model("model-embedding", "embedding")],
     memory: {
-      adapter: "himawari-sqlite",
       version: "3.3.1",
       storagePath: path.join(stateRoot, "data", "memory"),
       dimensions: 1536,

@@ -26,7 +26,6 @@ import {
   stableErrorCode,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
-import { runAccountCommand } from "./account-command.js";
 import { runCapabilitiesCommand } from "./capabilities-command.js";
 import { runDataCommand } from "./data-command.js";
 import { runDiagnoseCommand } from "./diagnose-command.js";
@@ -803,10 +802,6 @@ export async function runAdminCli(
     }
     if (arguments_[0] === "init") {
       output.write(`${JSON.stringify(await runInitializeCommand(arguments_))}\n`);
-      return 0;
-    }
-    if (arguments_[0] === "account") {
-      output.write(`${JSON.stringify(await runAccountCommand(arguments_))}\n`);
       return 0;
     }
     if (arguments_[0] === "diagnose") {

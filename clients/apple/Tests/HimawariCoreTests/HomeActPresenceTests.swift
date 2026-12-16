@@ -26,7 +26,7 @@ private struct RefusingSigner: DeviceKeySigner {
     private func api(_ exchange: RecordingExchange) throws -> (DeviceAPI, SoftwareKeySigner) {
         let device = try SoftwareKeySigner()
         let http = DeviceHTTPClient(exchange: exchange, now: { Date(timeIntervalSince1970: 1_800_000_000) })
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: Self.deviceId, access: nil, deviceKey: device))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: Self.deviceId, deviceKey: device))
         return (DeviceAPI(http: http), device)
     }
 

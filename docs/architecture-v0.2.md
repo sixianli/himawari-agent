@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-11-26"
 covers: "package.json, scripts/boundary-policy.mjs, scripts/check-boundaries.mjs, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/agent-service/src/production-http-composition.ts, apps/agent-service/src/production-computer-tools.ts, apps/execution-worker/src/production-execution-worker.ts, apps/admin-cli/src/index.ts, packages/platform-node/src/device-api-routes.ts, packages/runtime-pi/package.json"
-verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
+verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 ---
 
 # Himawari Agent 架构 v0.2
