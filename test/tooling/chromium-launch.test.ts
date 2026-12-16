@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Browser, BrowserType } from "@playwright/test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { findChromium, NO_CHROMIUM } from "../fixtures/browser-tool-harness.ts";
 import {
   launchChromium,
   MISSING_BROWSER_MESSAGE,
@@ -89,5 +90,30 @@ describe("launchChromium", () => {
       MISSING_BROWSER_MESSAGE,
     );
     expect(fake.calls).toEqual([{}]);
+  });
+});
+
+describe("findChromium", () => {
+  let directory = "";
+  beforeEach(async () => {
+    directory = await mkdtemp(path.join(tmpdir(), "himawari-find-chromium-"));
+  });
+  afterEach(async () => {
+    await rm(directory, { recursive: true });
+  });
+
+  it("uses the configured path first, then the first candidate that exists", async () => {
+    const present = path.join(directory, "chromium");
+    await writeFile(present, "");
+    const absent = path.join(directory, "absent");
+    expect(findChromium("/configured", [absent, present])).toBe("/configured");
+    expect(findChromium(undefined, [absent, present])).toBe(present);
+    expect(findChromium("", [absent, present])).toBe(present);
+  });
+
+  it("[I-261216-t02m][reverse] stops with NO_CHROMIUM instead of starting a browser that cannot launch", () => {
+    const absent = path.join(directory, "absent");
+    expect(() => findChromium(undefined, [absent])).toThrow(NO_CHROMIUM);
+    expect(() => findChromium(undefined, [absent])).toThrow("npx playwright install chromium");
   });
 });
