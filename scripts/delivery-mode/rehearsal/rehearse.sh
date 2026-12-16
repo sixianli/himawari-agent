@@ -128,31 +128,23 @@ require_storm_alive() {
 }
 
 mark_window() {
-  local marks="$1" from_pattern="$2" until_pattern="$3" line
+  local window="$1" from_pattern="$2" until_pattern="$3" line marked=0
   while IFS= read -r line || [[ -n "$line" ]]; do
     printf '%s\n' "$line"
-    if [[ ! -s "$marks/from" && "$line" =~ $from_pattern ]]; then date +%s > "$marks/from"; fi
-    if [[ -s "$marks/from" && ! -s "$marks/until" && "$line" =~ $until_pattern ]]; then date +%s > "$marks/until"; fi
+    if [[ "$marked" -eq 0 && "$line" =~ $from_pattern ]]; then date +%s.%N > "$window"; marked=1; fi
+    if [[ "$marked" -eq 1 && "$line" =~ $until_pattern ]]; then date +%s.%N >> "$window"; marked=2; fi
   done
 }
 
 backups_during() {
-  local marks="$1" what="$2" from until starts
-  if [[ ! -s "$marks/from" ]]; then
-    echo "REHEARSAL_BACKUP_WINDOW_NONE $what: the database was not touched"
-    return 0
-  fi
-  from="$(cat "$marks/from")"
-  until="$(cat "$marks/until" 2>/dev/null || true)"
-  [[ -n "$until" ]] || until="$(date +%s)"
+  local what="$1" output="$2" window="$3" began="$4" journal code
   sleep 1
-  starts="$(backup_starts "$from" "$until")"
-  if [[ -n "$starts" ]]; then
-    echo "REHEARSAL_BACKUP_DURING_$what count=$(grep -c . <<< "$starts") window=$(date -u -d "@$from" +%H:%M:%S)-$(date -u -d "@$until" +%H:%M:%S): a timer-started backup opened the database while it was being changed (I-261213-2367)"
-    printf '%s\n' "$starts" | head -n 5
-    return 1
-  fi
-  echo "REHEARSAL_NO_BACKUP_DURING_$what window=$(date -u -d "@$from" +%H:%M:%S)-$(date -u -d "@$until" +%H:%M:%S)"
+  journal="$(mktemp)"
+  journalctl --no-pager -o short-unix "${backup_units[@]}" --since "@$began" > "$journal" 2>/dev/null
+  python3 -I "$here/backup_window.py" "$what" "$journal" "$window" "$output"
+  code=$?
+  rm -f "$journal"
+  return "$code"
 }
 
 [[ "$(id -u)" -eq 0 ]] || refuse NEEDS_ROOT "run as root" 77
@@ -279,9 +271,11 @@ case "$mode" in
     before="$(running_release)"
     require_storm_alive
     marks="$(mktemp -d)"
-    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 | mark_window "$marks" '^DEPLOY_STEP_START S2_STOP ' '^DEPLOY_RESULT '
+    began="$(date +%s)"
+    : > "$marks/window"
+    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 | mark_window "$marks/window" '^DEPLOY_STEP_START S2_STOP ' '^DEPLOY_RESULT '
     code="${PIPESTATUS[0]}"
-    backups_during "$marks" DEPLOY || { [[ "$code" -ne 0 ]] || code=86; }
+    backups_during DEPLOY - "$marks/window" "$began" || { [[ "$code" -ne 0 ]] || code=86; }
     rm -rf "$marks"
     after="$(running_release)"
     for container in $(docker ps --all --quiet 2>/dev/null); do
@@ -299,9 +293,11 @@ case "$mode" in
     before="$(running_release)"
     require_storm_alive
     marks="$(mktemp -d)"
-    PATH="$entry_library/shim:/usr/sbin:/usr/bin:/sbin:/bin" bash "$deploy_base/checkout/scripts/delivery-mode/rollback.sh" "$packet" 2>&1 | mark_window "$marks" '^ROLLBACK_(BACKUPS_HELD|REMOTE_RESULT) ' '^ROLLBACK_(BACKUP_TIMERS_RESUMED|PASSED|FALLBACK_START)'
+    began="$(date +%s)"
+    : > "$marks/window"
+    PATH="$entry_library/shim:/usr/sbin:/usr/bin:/sbin:/bin" bash "$deploy_base/checkout/scripts/delivery-mode/rollback.sh" "$packet" 2>&1 | mark_window "$marks/window" '^ROLLBACK_REMOTE_RESULT ' '^ROLLBACK_(PASSED|FALLBACK_START)' | tee "$marks/output"
     code="${PIPESTATUS[0]}"
-    backups_during "$marks" ROLLBACK || { [[ "$code" -ne 0 ]] || code=86; }
+    backups_during ROLLBACK "$marks/output" "$marks/window" "$began" || { [[ "$code" -ne 0 ]] || code=86; }
     rm -rf "$marks"
     after="$(running_release)"
     port="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["http"]["listenPort"])' /etc/himawari/config.json)"
