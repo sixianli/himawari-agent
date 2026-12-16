@@ -1291,7 +1291,7 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
-    messageFiles: threadMessageFilesReader(repository.threadArtifacts()),
+    messageFiles: threadMessageFilesReader(repository.threadArtifacts(), threads),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
       const descriptor = configuration.modelDescriptors.find(

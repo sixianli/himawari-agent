@@ -746,7 +746,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
         contextWindow: 1_000_000,
         now,
       }),
-    messageFiles: ({ repository }) => threadMessageFilesReader(repository.threadArtifacts()),
+    messageFiles: ({ repository }) =>
+      threadMessageFilesReader(repository.threadArtifacts(), repository.threadRepository()),
     files: ({ repository, protector }) =>
       new BrowserThreadFiles({
         ownerId,
