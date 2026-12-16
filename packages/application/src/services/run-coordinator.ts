@@ -6,7 +6,11 @@ import type {
   RunId,
   RunStatus,
 } from "@himawari-agent/domain";
-import { createIdempotencyKey } from "@himawari-agent/domain";
+import {
+  createIdempotencyKey,
+  highestClassification,
+  isDataClassification,
+} from "@himawari-agent/domain";
 import type {
   AgentRuntimePort,
   AuthorityFence,
@@ -715,19 +719,17 @@ export class RunCoordinator {
     const latest = await this.requireRun(input.runId);
     this.assertExecutionActive(attempt);
     if (!isTerminalStatus(latest.run.status)) {
-      const classifications = ["public", "private", "sensitive", "restricted"] as const;
-      const dataClassification =
-        classifications[
-          Math.max(
-            classifications.indexOf(input.runtime.dataClassification),
-            classifications.indexOf(input.context.dataClassification),
-          )
-        ];
-      if (!dataClassification)
+      if (
+        !isDataClassification(input.runtime.dataClassification) ||
+        !isDataClassification(input.context.dataClassification)
+      )
         throw new ApplicationPortError(
           PORT_ERROR_CODES.INVALID_OPERATION,
           "Invalid completion classification",
         );
+      const dataClassification = highestClassification(input.runtime.dataClassification, [
+        input.context.dataClassification,
+      ]);
       await this.dependencies.runs.completeRun({
         ...input.commands.completed,
         ownerId: input.ownerId,
