@@ -7,7 +7,7 @@ import {
 import { PROACTIVE_SOURCE_NAME_PATTERN } from "@himawari-agent/application/proactive-sources";
 import type { JsonSchema } from "./schema.js";
 
-export const FORMAT_VERSION = "himawari.data-export.v6" as const;
+export const FORMAT_VERSION = "himawari.data-export.v7" as const;
 
 const CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
 const CATEGORIES = [
@@ -20,16 +20,6 @@ const CATEGORIES = [
   "health",
   "finance",
   "event",
-  "other",
-] as const;
-const SENSITIVE_TOPICS = [
-  "health",
-  "finance",
-  "beliefs",
-  "intimacy",
-  "third_party",
-  "location",
-  "legal",
   "other",
 ] as const;
 const RATINGS = ["useful", "unneeded", "missed"] as const;
@@ -102,7 +92,6 @@ export const MEMORY_SCHEMA: JsonSchema = objectOf(
     supersededBy: nullable(text(1, 512)),
     useCount: integer(0),
     evidenceVerified: bool,
-    sensitiveTopic: nullable(enumOf(SENSITIVE_TOPICS)),
     tentative: bool,
     stance: nullable(text(1, 16)),
     importBatchId: nullable(text(1, 512)),

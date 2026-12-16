@@ -1693,13 +1693,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
-    "memory_approval_requests",
-    "none",
-    "no longer written since ADR 0331; old rows stay until the owner decides whether to drop the table",
-    "metadata_only",
-    "cascade with source Run or generation deletion",
-  ),
-  entry(
     "github_installations",
     "GitHubIntegrationStatePort",
     "active to revoked",

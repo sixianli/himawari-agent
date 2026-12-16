@@ -1820,7 +1820,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     );
     const [saved] = await f.external();
     expect(saved?.dataClassification).toBe("private");
-    expect(saved?.attributes?.sensitiveTopic).toBeUndefined();
   });
 
   it("[P5-3] saves one memory when two waiting proposals are edited to the same text, and the client dialog links to an existing memory too", async () => {
