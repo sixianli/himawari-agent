@@ -712,8 +712,12 @@ db.prepare("INSERT INTO thread_messages VALUES ('run:inbox:a', 'thread:main-abcd
     expect(child.stdout).toContain(
       `OPS_RUNSTEPS_FILES {"run":"run:inbox:a","thread":"abcdef","call":"${hashed("call:1")}","source":"bash","path":"${hashed("games/secret-dinner.html")}","name":"${hashed("secret-dinner.html")}","bytes":11000,"version":2,"content":"ffffffffffff","copied":1,"deletedAt":null,`,
     );
-    expect(child.stdout).toContain('"sequence":41,"role":"agent","internal":0,"status":"committed"');
-    expect(child.stdout).toContain('"sequence":44,"role":"agent","internal":0,"status":"committed"');
+    expect(child.stdout).toContain(
+      '"sequence":41,"role":"agent","internal":0,"status":"committed"',
+    );
+    expect(child.stdout).toContain(
+      '"sequence":44,"role":"agent","internal":0,"status":"committed"',
+    );
     expect(child.stdout).not.toContain("dinner");
   });
 
