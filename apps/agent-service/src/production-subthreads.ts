@@ -42,7 +42,11 @@ import {
   subthreadLayer,
   threadCommandFingerprint,
 } from "@himawari-agent/application";
-import type { ThreadBackgroundWork, ThreadTaskTreeRuns } from "@himawari-agent/gateway-contracts";
+import type {
+  ThreadBackgroundWork,
+  ThreadRounds,
+  ThreadTaskTreeRuns,
+} from "@himawari-agent/gateway-contracts";
 import {
   RESULT_BOARD_CHANGED,
   RESULT_BOARD_GONE,
@@ -1212,6 +1216,20 @@ export class ProductionSubthreads {
       -BACKGROUND_SUBTHREADS,
     );
     return this.#matters(roots, main);
+  }
+
+  async rounds(runIds: readonly string[]): Promise<ThreadRounds> {
+    const summaries = await this.#options.store.roundSummaries({ ...this.#scope, runIds });
+    const rounds = [];
+    for (const summary of summaries) {
+      const title = summary.titleRef ? await this.#text(summary.titleRef) : undefined;
+      rounds.push({
+        runId: summary.runId,
+        title: title?.trim() ? [...title.trim()].slice(0, 120).join("") : null,
+        subthreadCount: summary.subthreadCount,
+      });
+    }
+    return rounds;
   }
 
   async taskTree(

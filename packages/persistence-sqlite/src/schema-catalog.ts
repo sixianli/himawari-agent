@@ -1056,6 +1056,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner, Agent or the hidden conversation that wrote it",
   ),
   entry(
+    "round_titles",
+    "SubthreadStorePort",
+    "one row per main conversation round the model summed up in a short title for the task list: the run, its conversation and when; the title text stays in a protected payload the row points to",
+    "payload_reference",
+    "cascade with Owner, Agent, the conversation or the run",
+  ),
+  entry(
     "result_board_waits",
     "SubthreadStorePort",
     "one row per hidden conversation waiting for a named result of a sibling in the same matter; deleted when the result is written or can no longer come",

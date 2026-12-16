@@ -50,6 +50,8 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.background_work_snapshot",
   "thread.task_tree",
   "thread.task_tree_snapshot",
+  "thread.rounds",
+  "thread.rounds_snapshot",
   "thread.search",
   "thread.lineage",
   "thread.checkpoint",
@@ -946,7 +948,26 @@ const threadTaskTreeSnapshotSchema = object({
   }),
 });
 
+const threadRoundsQuerySchema = object({
+  ...envelope("query", "thread.rounds"),
+  payload: object({ runIds: array(machineString) }),
+});
+export const threadRoundsSchema = array(
+  object({
+    runId: machineString,
+    title: nullable(boundedString(120)),
+    subthreadCount: integer(0),
+  }),
+);
+export type ThreadRounds = InferSchema<typeof threadRoundsSchema>;
+const threadRoundsSnapshotSchema = object({
+  ...envelope("snapshot", "thread.rounds_snapshot"),
+  payload: object({ rounds: threadRoundsSchema, generatedAt: timestamp }),
+});
+
 const schemasByType = {
+  "thread.rounds": threadRoundsQuerySchema,
+  "thread.rounds_snapshot": threadRoundsSnapshotSchema,
   "thread.background_work": threadBackgroundWorkQuerySchema,
   "thread.background_work_snapshot": threadBackgroundWorkSnapshotSchema,
   "thread.task_tree": threadTaskTreeQuerySchema,

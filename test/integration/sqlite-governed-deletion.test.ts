@@ -99,6 +99,7 @@ async function fixture(): Promise<Fixture> {
     { ref: "payload-inbox" },
     { ref: "payload-task" },
     { ref: "payload-memory" },
+    { ref: "payload-round-title" },
   ]) {
     insertPayload(database, payload);
   }
@@ -182,6 +183,12 @@ async function fixture(): Promise<Fixture> {
       ) VALUES ('inbox-delete', ?, ?, 'run-delete', 0, 'payload-inbox', 'pending', ?, ?)`,
     )
     .run(OWNER_ID, AGENT_ID, T0, T0);
+  database
+    .prepare(
+      `INSERT INTO round_titles (run_id, owner_id, agent_id, thread_id, title_ref, created_at)
+      VALUES ('run-delete', ?, ?, 'thread-delete', 'payload-round-title', ?)`,
+    )
+    .run(OWNER_ID, AGENT_ID, T0);
   database
     .prepare(
       `INSERT INTO scheduled_jobs (
@@ -407,6 +414,13 @@ describe("SQLite governed deletion", () => {
       ),
     ).toBe(0);
     expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM inbox_deliveries")).toBe(0);
+    expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM round_titles")).toBe(0);
+    expect(
+      scalar(
+        resource.databasePath,
+        "SELECT COUNT(*) FROM payloads WHERE ref = 'payload-round-title'",
+      ),
+    ).toBe(0);
     expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM scheduled_jobs")).toBe(1);
     expect(
       scalar(

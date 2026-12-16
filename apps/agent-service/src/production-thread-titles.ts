@@ -3,6 +3,7 @@ import {
   type PayloadProtectorPort,
   type PayloadStorePort,
   type RuntimeRequest,
+  type SubthreadStorePort,
   ThreadCommandService,
   type ThreadRepositoryPort,
   type ThreadUpdateInput,
@@ -42,6 +43,7 @@ export class ProductionThreadTitles {
     externalTag: () => Promise<(kind: EgressPlaceholderKind, value: string) => string>;
     generate: (request: RuntimeRequest, prompt: string, onAdmitted: () => void) => Promise<string>;
     onFailure: (error: unknown) => void;
+    rounds?: Pick<SubthreadStorePort, "untitledRounds" | "recordRoundTitle">;
   };
   constructor(options: ProductionThreadTitles["options"]) {
     this.options = options;
@@ -69,19 +71,106 @@ export class ProductionThreadTitles {
     this.#stopping = true;
     await Promise.allSettled([...this.#pending.values()].map(({ work }) => work));
   }
+  async #summarize(
+    request: RuntimeRequest,
+    dataClassification: RuntimeRequest["dataClassification"],
+    text: string,
+    onAdmitted: () => void,
+  ): Promise<string> {
+    const prompt = threadTitlePrompt(text);
+    const generated = await this.options.generate(
+      { ...request, dataClassification },
+      prompt,
+      onAdmitted,
+    );
+    const tag = await this.options.externalTag();
+    const restored = restorePlaceholders(
+      generated,
+      placeholderTable(prompt, tag, { trusted: TRUSTED_PROMPT_TEXTS, jsonEmbedded: true }),
+    );
+    return parseThreadTitle(restored);
+  }
+
+  async #titleRounds(
+    request: RuntimeRequest,
+    threadId: string,
+    onAdmitted: () => void,
+  ): Promise<void> {
+    const rounds = this.options.rounds;
+    if (!rounds) return;
+    const { ownerId, agentId } = request;
+    const skipped = new Set<string>();
+    while (!this.#stopping) {
+      const batch = (
+        await rounds.untitledRounds({
+          ownerId,
+          agentId,
+          threadId,
+          limit: ROUND_TITLE_BATCH + skipped.size,
+        })
+      ).filter((round) => !skipped.has(round.runId));
+      if (batch.length === 0) return;
+      for (const round of batch) {
+        if (this.#stopping) return;
+        const own = round.runId === request.runId;
+        const source = await this.options.payloads.get(round.contentRef);
+        const text =
+          source &&
+          source.contentType === "text/plain" &&
+          sameClassification(source.dataClassification, round.classification)
+            ? new TextDecoder("utf-8", { fatal: true }).decode(
+                await this.options.protector.unprotect({ ownerId, agentId, payload: source }),
+              )
+            : "";
+        if (!text.trim()) {
+          skipped.add(round.runId);
+          continue;
+        }
+        await this.options.assertActive();
+        let title: string;
+        try {
+          title = await this.#summarize(request, round.classification, text, onAdmitted);
+        } catch (error) {
+          this.options.onFailure(error);
+          if (!own) return;
+          title = openingWords(text);
+        }
+        await this.options.assertActive();
+        const ref = `round-title:${round.runId}`;
+        if (!(await this.options.payloads.get(ref as never)))
+          await this.options.payloads.put(
+            await this.options.protector.protect({
+              ownerId,
+              agentId,
+              ref,
+              contentType: "text/plain",
+              dataClassification: round.classification,
+              plaintext: new TextEncoder().encode(title),
+              createdAt: this.options.clock.now(),
+            }),
+          );
+        await rounds.recordRoundTitle({
+          ownerId,
+          agentId,
+          runId: round.runId,
+          threadId,
+          titleRef: ref,
+          now: this.options.clock.now(),
+        });
+      }
+    }
+  }
+
   async #generate(request: RuntimeRequest, onAdmitted: () => void): Promise<void> {
     const { threadId, ownerId, agentId } = request;
     if (!threadId) return;
     const thread = await this.options.threads.read(ownerId, agentId, threadId);
-    if (
-      !thread ||
-      thread.origin === "think" ||
-      thread.status !== "active" ||
-      thread.titleRef ||
-      thread.titleSource === "owner" ||
-      (await this.options.threads.readMain(ownerId, agentId)) === threadId
-    )
+    if (!thread || thread.status !== "active") return;
+    if ((await this.options.threads.readMain(ownerId, agentId)) === threadId) {
+      await this.#titleRounds(request, threadId, onAdmitted);
       return;
+    }
+    if (thread.origin === "think" || thread.titleRef || thread.titleSource === "owner") return;
     const messages = await this.options.threads.listMessages(ownerId, agentId, threadId, 0, 20);
     const first = messages.find(
       (message) => message.role === "owner" && message.status === "committed",
@@ -99,20 +188,9 @@ export class ProductionThreadTitles {
     );
     if (!text.trim()) return;
     await this.options.assertActive();
-    const prompt = threadTitlePrompt(text);
     let title: string;
     try {
-      const generated = await this.options.generate(
-        { ...request, dataClassification: first.dataClassification },
-        prompt,
-        onAdmitted,
-      );
-      const tag = await this.options.externalTag();
-      const restored = restorePlaceholders(
-        generated,
-        placeholderTable(prompt, tag, { trusted: TRUSTED_PROMPT_TEXTS, jsonEmbedded: true }),
-      );
-      title = parseThreadTitle(restored);
+      title = await this.#summarize(request, first.dataClassification, text, onAdmitted);
     } catch (error) {
       this.options.onFailure(error);
       title = openingWords(text);
@@ -173,6 +251,7 @@ export class ProductionThreadTitles {
 }
 
 const FALLBACK_TITLE_LENGTH = 24;
+const ROUND_TITLE_BATCH = 20;
 
 function openingWords(text: string): string {
   const characters = Array.from(text.trim().replace(/\s+/gu, " "));

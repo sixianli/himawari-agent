@@ -5,6 +5,7 @@ import {
   type ApprovalRequest,
   type PayloadProtectorPort,
   ProductThreadGatewayAdapter,
+  type RuntimeRequest,
   SessionTraceRecorder,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
@@ -40,7 +41,7 @@ import {
   TOOL_ACTIVITY_PARAMETER_NAME,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
@@ -63,6 +64,7 @@ import {
   ProductionThreadTasks,
   SubthreadToolError,
 } from "../../apps/agent-service/src/production-thread-tasks.ts";
+import { ProductionThreadTitles } from "../../apps/agent-service/src/production-thread-titles.ts";
 import { ProductionTimerControl } from "../../apps/agent-service/src/production-timer-control.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
@@ -564,6 +566,9 @@ describe("subthreads opened by the main conversation", () => {
     };
     return {
       repository,
+      payloads,
+      protector,
+      now,
       traceTool,
       spend,
       reportedOrphans,
@@ -3419,6 +3424,104 @@ describe("subthreads opened by the main conversation", () => {
     expect(
       alone.work.matters.flatMap((matter) => matter.subthreads).map((row) => row.subthreadId),
     ).toEqual([other.subthread]);
+  });
+
+  const roundTitles = (
+    f: Awaited<ReturnType<typeof fixture>>,
+    generate: (prompt: string) => Promise<string>,
+  ) => {
+    const failures: unknown[] = [];
+    const titles = new ProductionThreadTitles({
+      threads: f.threads,
+      payloads: f.payloads,
+      protector: f.protector,
+      clock: { now: f.now },
+      authority: () => authority,
+      assertActive: async () => {},
+      externalTag: async () => (kind: string, value: string) => `${kind}${value.length}`,
+      generate: async (_request, prompt, onAdmitted) => {
+        onAdmitted();
+        return generate(prompt);
+      },
+      onFailure: (error) => failures.push(error),
+      rounds: f.store,
+    });
+    const start = async (runId: string, settledWhen: () => Promise<boolean>) => {
+      const main = await f.mainThread.ensure();
+      await titles.start({ ...scope, threadId: main, runId } as RuntimeRequest);
+      await vi.waitFor(async () => expect(await settledWhen()).toBe(true));
+    };
+    return { start, failures, stop: () => titles.stop() };
+  };
+
+  it("[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const umbrella = await f.ownerSays("umbrella", "明天东京要不要带伞，帮我看下");
+    await f.finish(main, umbrella.runId);
+    const hotels = await f.open("hotels", "比较难波附近三家酒店，看价格和离车站远近");
+    await f.call(hotels.runId, "subthread_open", {
+      ...BRIEF,
+      title: "查第二家",
+      owner_messages: [hotels.messageId],
+    });
+    await f.finish(main, hotels.runId);
+    const prompts: string[] = [];
+    const { start, failures, stop } = roundTitles(f, async (prompt) => {
+      prompts.push(prompt);
+      return prompt.includes("酒店") ? "比较难波附近三家酒店" : "明天东京要不要带伞";
+    });
+    const titled = async (...runIds: string[]) =>
+      (await f.subthreads.rounds(runIds)).every((round) => round.title !== null);
+    await start(hotels.runId, () => titled(umbrella.runId, hotels.runId));
+    expect(failures).toEqual([]);
+    expect(prompts).toHaveLength(2);
+    expect(await f.subthreads.rounds([umbrella.runId, hotels.runId, "run:unknown"])).toEqual([
+      { runId: umbrella.runId, title: "明天东京要不要带伞", subthreadCount: 0 },
+      { runId: hotels.runId, title: "比较难波附近三家酒店", subthreadCount: 2 },
+      { runId: "run:unknown", title: null, subthreadCount: 0 },
+    ]);
+    expect((await f.threads.read(OWNER_ID, AGENT_ID, main))?.titleRef ?? null).toBeNull();
+
+    const again = await f.ownerSays("again", "再查一下大阪的天气");
+    await start(again.runId, () => titled(again.runId));
+    await stop();
+    expect(prompts).toHaveLength(3);
+    expect((await f.subthreads.rounds([again.runId]))[0]?.title).toBe("明天东京要不要带伞");
+  });
+
+  it("[ADR-0337] REVERSE: a failed model call gives this round its opening words but leaves earlier rounds untitled for later, and a round started by a subthread's result gets no title", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const said = await f.open("old", "比较难波三家酒店");
+    await f.finish(main, said.runId);
+    const child = await f.started(said.subthread);
+    await f.call(child.runId, "subthread_return", {
+      conclusion: "第一家每晚 1.8 万日元",
+      criteria: ["价格：查了"],
+    });
+    await f.settle(child);
+    const followUp = await f.started(main);
+    await f.settle(followUp);
+    const fresh = await f.ownerSays(
+      "fresh",
+      "帮我把今天收到的三封工作邮件挑出要回的并起草回复，语气客气一点",
+    );
+    const { start, failures, stop } = roundTitles(f, async () => {
+      throw new Error("provider unavailable");
+    });
+    await start(fresh.runId, async () => failures.length === 2);
+    await stop();
+    expect(failures).toHaveLength(2);
+    expect(await f.subthreads.rounds([fresh.runId, said.runId, followUp.runId])).toEqual([
+      {
+        runId: fresh.runId,
+        title: "帮我把今天收到的三封工作邮件挑出要回的并起草回复…",
+        subthreadCount: 0,
+      },
+      { runId: said.runId, title: null, subthreadCount: 1 },
+      { runId: followUp.runId, title: null, subthreadCount: 0 },
+    ]);
   });
 
   it("[ADR-0320] REVERSE: a run that opened no first-layer subthread sums up to an empty tree, and an unknown run to nothing", async () => {
