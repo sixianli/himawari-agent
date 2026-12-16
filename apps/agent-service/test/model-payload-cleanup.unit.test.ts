@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { ModelInvocationPermit, PayloadStorePort } from "@himawari-agent/application";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
-import { auxiliaryModelComposition } from "../../../test/fixtures/auxiliary-model-composition.ts";
+import { auxiliaryModelComposition } from "./auxiliary-model-composition.fixture.js";
 
 function countingStore(inner: PayloadStorePort) {
   const live = new Set<string>();

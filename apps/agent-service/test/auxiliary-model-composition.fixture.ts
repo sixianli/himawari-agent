@@ -1,11 +1,12 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: fake Pi SDK records are intentionally untrusted
 
 import type { PayloadStorePort } from "@himawari-agent/application";
-import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import type { ConfiguredPiModelDescriptor, PiModelRuntime } from "@himawari-agent/runtime-pi";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import { vi } from "vitest";
-import { createProductionModelComposition } from "../../apps/agent-service/src/production-model-composition.ts";
+import { createProductionModelComposition } from "../src/production-model-composition.js";
+
+type CompositionOptions = Parameters<typeof createProductionModelComposition>[0];
 
 export function auxiliaryModelDescriptor(ref: string): ConfiguredPiModelDescriptor {
   return {
@@ -79,8 +80,8 @@ export class AuxiliaryModelRuntime {
 }
 
 export function auxiliaryModelComposition(input: {
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
+  readonly ownerId: CompositionOptions["ownerId"];
+  readonly agentId: CompositionOptions["agentId"];
   readonly modelRef: string;
   readonly adapters?: ReturnType<typeof createReferenceAdapterSet>;
   readonly payloads?: PayloadStorePort;

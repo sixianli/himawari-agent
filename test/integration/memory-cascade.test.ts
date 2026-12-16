@@ -61,7 +61,7 @@ import { undoMemoryChangeBatch } from "../../apps/agent-service/src/production-m
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
 import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
-import { auxiliaryModelComposition } from "../fixtures/auxiliary-model-composition.ts";
+import { auxiliaryModelComposition } from "../../apps/agent-service/test/auxiliary-model-composition.fixture.js";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-memory-cascade");
