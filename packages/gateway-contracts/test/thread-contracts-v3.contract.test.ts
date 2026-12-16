@@ -129,6 +129,8 @@ describe("Thread Gateway v3 contracts", () => {
     const subthread = {
       subthreadId: "thread:subthread:abc",
       parentSubthreadId: null,
+      openedByRunId: "run:owner-1",
+      openedByToolCallId: "call-1",
       layer: 2,
       waitingApproval: false,
       doing: { text: "在查新干线时刻", icon: "train" },
@@ -181,9 +183,33 @@ describe("Thread Gateway v3 contracts", () => {
       ...envelope,
       kind: "snapshot",
       type: "thread.task_tree_snapshot",
-      payload: { runId: "run:main:1", work, generatedAt: "2026-11-25T00:02:00.000Z" },
+      payload: {
+        runId: "run:main:1",
+        work,
+        runs: [
+          {
+            runId: "run:main:1",
+            startedAt: "2026-11-25T00:00:00.000Z",
+            kind: "owner",
+            causedBy: [],
+          },
+          {
+            runId: "run:inbox:1",
+            startedAt: "2026-11-25T00:01:30.000Z",
+            kind: "follow_up",
+            causedBy: ["thread:sub:1"],
+          },
+        ],
+        generatedAt: "2026-11-25T00:02:00.000Z",
+      },
     };
     expect(threadGatewayMessageSchema.parse(treeSnapshot)).toEqual(treeSnapshot);
+    expect(() =>
+      threadGatewayMessageSchema.parse({
+        ...treeSnapshot,
+        payload: { ...treeSnapshot.payload, runs: [{ runId: "run:x", kind: "inbox" }] },
+      }),
+    ).toThrow();
     expect(() =>
       threadGatewayMessageSchema.parse({
         ...treeSnapshot,
@@ -207,6 +233,7 @@ describe("Thread Gateway v3 contracts", () => {
       { layer: 1 },
       { waitingApproval: "yes" },
       { parentSubthreadId: undefined },
+      { openedByRunId: undefined },
       { doing: undefined },
       { doing: { text: "x" } },
     ])

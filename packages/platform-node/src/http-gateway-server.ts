@@ -62,28 +62,6 @@ export const HTTP_GATEWAY_ERROR_CODES = Object.freeze({
   STATIC_NOT_FOUND: "HTTP_GATEWAY_STATIC_NOT_FOUND",
 } as const);
 
-export interface HttpGatewayAuthenticationInput {
-  readonly accessAssertion: string | null;
-  readonly sessionToken: string | null;
-  readonly method: string;
-  readonly path: string;
-}
-
-export interface HttpGatewayAuthenticationPort {
-  revalidate?(authentication: GatewayAuthenticationContext): Promise<void>;
-  authenticate(input: HttpGatewayAuthenticationInput): Promise<GatewayAuthenticationContext>;
-}
-
-export interface HttpGatewayCsrfPort {
-  verify(input: {
-    readonly authentication: GatewayAuthenticationContext;
-    readonly token: string | null;
-    readonly method: string;
-    readonly path: string;
-  }): Promise<boolean>;
-  issue?(authentication: GatewayAuthenticationContext): Promise<string>;
-}
-
 export interface HttpGatewayHealthPort {
   publicSnapshot(): {
     readonly live: boolean;
@@ -110,9 +88,7 @@ export interface HttpGatewayServerOptions {
   readonly payloadAdmission?: HttpGatewayPayloadAdmissionPort;
   readonly payloadRead?: HttpGatewayPayloadReadPort;
   readonly files?: HttpGatewayFilesPort;
-  readonly authentication: HttpGatewayAuthenticationPort;
   readonly publicOrigin: string;
-  readonly sessionCookieName?: string;
   readonly maximumBodyBytes?: number;
   readonly heartbeatMilliseconds?: number;
   readonly devices?: {
@@ -167,7 +143,7 @@ export interface HttpGatewayPayloadAdmissionPort {
     readonly authentication: GatewayAuthenticationContext;
     readonly idempotencyKey: string;
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: HttpGatewayPayloadContentType;
   }): Promise<{ readonly payloadRef: string }>;
 }
@@ -179,7 +155,7 @@ export interface HttpGatewayPayloadReadPort {
     readonly payloadRef: string;
   }): Promise<{
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: "text/plain" | "text/x-himawari-image";
   }>;
 }
@@ -206,21 +182,6 @@ class HttpGatewayError extends Error {
 function header(request: FastifyRequest, name: string): string | null {
   const value = request.headers[name];
   return typeof value === "string" ? value : null;
-}
-
-function cookie(request: FastifyRequest, name: string): string | null {
-  const source = header(request, "cookie");
-  if (!source) return null;
-  for (const pair of source.split(";")) {
-    const index = pair.indexOf("=");
-    if (index < 0) continue;
-    const key = pair.slice(0, index).trim();
-    if (key !== name) continue;
-    const value = pair.slice(index + 1).trim();
-    if (!value || value.length > 4096) return null;
-    return value;
-  }
-  return null;
 }
 
 function requestPath(request: FastifyRequest): string {
@@ -413,29 +374,6 @@ async function* streamThreadExecutionEvents(input: {
     controller.abort();
     void pending.catch(() => undefined);
     void iterator.return?.().catch(() => undefined);
-  }
-}
-
-export function authenticateHttpRequest(
-  request: FastifyRequest,
-  options: Pick<HttpGatewayServerOptions, "authentication" | "sessionCookieName">,
-): Promise<GatewayAuthenticationContext> {
-  return authenticate(request, options);
-}
-
-async function authenticate(
-  request: FastifyRequest,
-  options: Pick<HttpGatewayServerOptions, "authentication" | "sessionCookieName">,
-): Promise<GatewayAuthenticationContext> {
-  try {
-    return await options.authentication.authenticate({
-      accessAssertion: header(request, "cf-access-jwt-assertion"),
-      sessionToken: cookie(request, options.sessionCookieName ?? "himawari_session"),
-      method: request.method,
-      path: requestPath(request),
-    });
-  } catch {
-    throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.AUTHENTICATION_REQUIRED, 401);
   }
 }
 

@@ -172,7 +172,7 @@ public final class AppModel {
     }
 
     private func use(_ record: PairingRecord) {
-        api.http.use(DeviceCredentials(origin: record.origin, deviceId: record.deviceId, access: record.access, deviceKey: keys.signer(.device)))
+        api.http.use(DeviceCredentials(origin: record.origin, deviceId: record.deviceId, deviceKey: keys.signer(.device)))
     }
 
     static let serverOverrideKey = "himawari.serverOrigin"
@@ -257,7 +257,7 @@ public final class AppModel {
             )
             let signedIn = try await attempt(SignInFlow(api: api, ceremony: passkeys), origin, device)
             guard signedIn.status == .active else { throw DeviceAPIError.invalidResponse }
-            let record = PairingRecord(origin: origin, deviceId: signedIn.id, access: nil, status: .active, pairingNumber: "")
+            let record = PairingRecord(origin: origin, deviceId: signedIn.id, status: .active, pairingNumber: "")
             try save(record)
             use(record)
             Haptics.shared.report(.pairingSucceeded)

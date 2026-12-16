@@ -179,6 +179,13 @@ export interface ThreadCommittedMessagesByIdsQuery {
   readonly messageIds: readonly MessageId[];
 }
 
+export interface ThreadRunAnswersQuery {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly threadId: ThreadId;
+  readonly runIds: readonly RunId[];
+}
+
 export interface ThreadTitleSearchProjectionInput {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
@@ -369,6 +376,7 @@ export interface ThreadRepositoryPort {
   readCommittedMessagesByIds(
     query: ThreadCommittedMessagesByIdsQuery,
   ): Promise<readonly ProductThreadMessage[]>;
+  listRunAnswers(query: ThreadRunAnswersQuery): Promise<readonly ProductThreadMessage[]>;
   listRuns(
     ownerId: OwnerId,
     agentId: AgentId,

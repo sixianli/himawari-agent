@@ -8,6 +8,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import {
+  type ClientGateway,
+  findClientCapability,
+  requiredClientTier,
+} from "@himawari-agent/gateway-contracts";
+import {
   applyMigrations,
   loadBundledMigrations,
   openQualifiedDatabase,
@@ -27,14 +32,8 @@ import {
   generateDeviceTestKeyPair,
   SoftwarePasskey,
 } from "@himawari-agent/testing";
-import {
-  type ClientGateway,
-  findClientCapability,
-  requiredClientTier,
-} from "@himawari-agent/gateway-contracts";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { exportJWK, generateKeyPair, type JSONWebKeySet, SignJWT } from "jose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isAgentRequest } from "../fixtures/agent-request.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
@@ -52,11 +51,7 @@ const agentId = "agent-production-process";
 const deploymentId = "deployment-production-process";
 const authority = { deploymentId, authorityEpoch: 2, fencingToken: 7 };
 const publicOrigin = "https://agent.example.test";
-const audience = "access-audience-production-process";
-const subject = "subject-production-process";
-const bootstrapToken = "bootstrap-token-production-process";
-const cookieName = "himawari_session";
-const csrfSecret = "11".repeat(32);
+const searchKey = "11".repeat(32);
 const payloadKey = "22".repeat(32);
 const PROCESS_SETUP_TIMEOUT_MS = 240_000;
 const PROCESS_CLEANUP_TIMEOUT_MS = 30_000;
@@ -76,19 +71,14 @@ let configurationPath = "";
 let caCertificatePath = "";
 let providerPort = 0;
 let provider: ReturnType<typeof createHttpsServer> | undefined;
-let privateKey: Awaited<ReturnType<typeof generateKeyPair>>["privateKey"];
-let jwks: JSONWebKeySet;
 let providerAvailable = true;
 let dropEmbeddingConnections = false;
 let embeddingCostAvailable = true;
 let rejectEmbeddingsOverBudget = false;
 let embedByCharacters = false;
 let mainDiagnostics = "";
-let providerSubject = subject;
 const providerRequests: Array<{
   readonly path: string;
-  readonly cookie: string | undefined;
-  readonly assertion: string | undefined;
   readonly accept: string | undefined;
   body?: Readonly<Record<string, unknown>>;
   raw?: string;
@@ -199,11 +189,6 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
     const requestPath = request.url ?? "/";
     const capturedRequest = {
       path: requestPath,
-      cookie: typeof request.headers.cookie === "string" ? request.headers.cookie : undefined,
-      assertion:
-        typeof request.headers["cf-access-jwt-assertion"] === "string"
-          ? request.headers["cf-access-jwt-assertion"]
-          : undefined,
       accept: typeof request.headers.accept === "string" ? request.headers.accept : undefined,
     } as (typeof providerRequests)[number];
     providerRequests.push(capturedRequest);
@@ -337,21 +322,6 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
         .catch(answerFailedRead(response));
       return;
     }
-    if (requestPath === "/cdn-cgi/access/certs") {
-      const body = JSON.stringify(jwks);
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(body);
-      return;
-    }
-    if (requestPath === "/cdn-cgi/access/get-identity") {
-      const body = JSON.stringify({
-        user_uuid: providerSubject,
-        iat: Math.floor(Date.now() / 1000),
-      });
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(body);
-      return;
-    }
     response.writeHead(404);
     response.end();
   });
@@ -375,7 +345,6 @@ async function closeProvider(): Promise<void> {
 }
 
 function rawConfiguration(): Record<string, unknown> {
-  const issuer = `https://127.0.0.1:${providerPort}`;
   return {
     schemaVersion: "himawari.configuration.v1",
     deploymentId,
@@ -389,31 +358,15 @@ function rawConfiguration(): Record<string, unknown> {
     http: {
       listenHost: "127.0.0.1",
       listenPort: 0,
-      sessionCookieName: cookieName,
       maximumBodyBytes: 256 * 1024,
-      maximumStaticAssetBytes: 8 * 1024 * 1024,
       heartbeatMilliseconds: 15_000,
     },
     identity: {
-      issuer,
-      audience,
-      jwksUrl: `${issuer}/cdn-cgi/access/certs`,
-      jwksCacheMilliseconds: 300_000,
-      jwksTimeoutMilliseconds: 2_000,
-      jwksMaximumBodyBytes: 65_536,
-      clockToleranceSeconds: 30,
-      identityLookupTimeoutMilliseconds: 2_000,
-      identityLookupMaximumBodyBytes: 65_536,
+      kind: "built-in",
       recentAuthentication: {
         maximumAgeMilliseconds: 900_000,
         clockSkewMilliseconds: 30_000,
       },
-      bootstrap: {
-        enabled: true,
-        expiresAt: "2099-01-01T00:00:00.000Z",
-        tokenSecretRef: "identity-bootstrap",
-      },
-      csrf: { keySecretRef: "identity-csrf", ttlMilliseconds: 1_800_000 },
     },
     modelDescriptors: [
       {
@@ -448,7 +401,6 @@ function rawConfiguration(): Record<string, unknown> {
       },
     ],
     memory: {
-      adapter: "himawari-sqlite",
       version: "3.3.1",
       storagePath: path.join(stateRoot, "data", "memory"),
       dimensions: 16,
@@ -456,42 +408,11 @@ function rawConfiguration(): Record<string, unknown> {
     repositoryAllowlistRefs: [],
     secretReferences: [
       { ref: "payload-kek", version: "v1", purpose: "payload-encryption", scope: "agent" },
-      { ref: "identity-bootstrap", version: "v1", purpose: "identity-bootstrap", scope: "agent" },
-      { ref: "identity-csrf", version: "v1", purpose: "identity-csrf", scope: "agent" },
+      { ref: "identity-csrf", version: "v1", purpose: "thread-search", scope: "agent" },
     ],
     concurrency: { totalRuns: 4, foregroundReserved: 1, perCategory: { foreground: 2 } },
     deadlines: { runMs: 60_000, workerRequestMs: 5_000, providerRequestMs: 5_000 },
   };
-}
-
-async function signToken(
-  options: {
-    readonly issuer?: string;
-    readonly audience?: string;
-    readonly subject?: string;
-    readonly issuedAt?: number;
-    readonly expiresAt?: number;
-  } = {},
-): Promise<string> {
-  const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({})
-    .setProtectedHeader({ alg: "RS256", kid: "production-process-key" })
-    .setIssuer(options.issuer ?? `https://127.0.0.1:${providerPort}`)
-    .setAudience(options.audience ?? audience)
-    .setSubject(options.subject ?? subject)
-    .setIssuedAt(options.issuedAt ?? now)
-    .setExpirationTime(options.expiresAt ?? now + 300)
-    .sign(privateKey);
-}
-
-function requestHeaders(token: string): Headers {
-  return new Headers({
-    host: "agent.example.test",
-    origin: publicOrigin,
-    "sec-fetch-site": "same-origin",
-    "content-type": "application/json",
-    "cf-access-jwt-assertion": token,
-  });
 }
 
 async function httpRequest(
@@ -748,19 +669,9 @@ beforeAll(async () => {
   caCertificatePath = path.join(testRoot, "ca.pem");
   await mkdir(secretDirectory, { mode: 0o700 });
   await writeFile(path.join(secretDirectory, "payload-kek.v1"), payloadKey, { mode: 0o600 });
-  await writeFile(path.join(secretDirectory, "identity-csrf.v1"), csrfSecret, { mode: 0o600 });
-  await writeFile(path.join(secretDirectory, "identity-bootstrap.v1"), bootstrapToken, {
-    mode: 0o600,
-  });
+  await writeFile(path.join(secretDirectory, "identity-csrf.v1"), searchKey, { mode: 0o600 });
   const tls = await createLocalCertificate(testRoot);
   caCertificatePath = tls.caCertificatePath;
-  const keyPair = await generateKeyPair("RS256", { extractable: true });
-  privateKey = keyPair.privateKey;
-  jwks = {
-    keys: [
-      { ...(await exportJWK(keyPair.publicKey)), kid: "production-process-key", alg: "RS256" },
-    ],
-  };
   await listenProvider(tls.certificatePath, tls.keyPath);
   await initializeTestDatabase();
   await writeFile(configurationPath, JSON.stringify(rawConfiguration()), { mode: 0o600 });
@@ -797,14 +708,11 @@ afterAll(async () => {
 
 describe("production HTTP composition over a real installed process", { timeout: 120_000 }, () => {
   it("uses default TLS provider fetch, durable SQLite, and fail-closed routes across restart", async () => {
-    const untrustedProvider = await fetch(
-      `https://127.0.0.1:${providerPort}/cdn-cgi/access/certs`,
-    ).then(
+    const untrustedProvider = await fetch(`https://127.0.0.1:${providerPort}/`).then(
       () => false,
       () => true,
     );
     expect(untrustedProvider).toBe(true);
-    const token = await signToken();
     let running = await startChild(caCertificatePath);
     let appAddress = running.address;
     try {
@@ -818,17 +726,6 @@ describe("production HTTP composition over a real installed process", { timeout:
       expect(missingV1.status).toBe(404);
       const missingBreakGlass = await httpRequest(appAddress, "/break-glass", jsonRequestBody({}));
       expect(missingBreakGlass.status).toBe(404);
-
-      const bootstrap = await httpRequest(
-        appAddress,
-        "/bootstrap",
-        jsonRequestBody({ token: bootstrapToken, ownerId, assertionToken: token }),
-      );
-      expect(bootstrap.status).toBe(201);
-
-      expect(
-        providerRequests.some((request) => request.path.endsWith("/cdn-cgi/access/certs")),
-      ).toBe(true);
 
       const device = await installedDevice(() => appAddress);
       const unsigned = await httpRequest(
@@ -911,28 +808,6 @@ describe("production HTTP composition over a real installed process", { timeout:
         `/api/device/v1/data-export/archive?exportId=${encodeURIComponent(exportId)}`,
       );
       expect(anonymousExport.status).toBe(401);
-
-      const expiredToken = await signToken({
-        issuedAt: Math.floor(Date.now() / 1000) - 600,
-        expiresAt: Math.floor(Date.now() / 1000) - 120,
-      });
-      const expiredSession = await httpRequest(appAddress, "/api/identity/v1/sessions", {
-        ...jsonRequestBody({ deviceLabel: "expired" }),
-        headers: requestHeaders(expiredToken),
-      });
-      expect(expiredSession.status).toBe(403);
-      const wrongIssuer = await signToken({ issuer: `https://wrong.example:${providerPort}` });
-      const wrongIssuerSession = await httpRequest(appAddress, "/api/identity/v1/sessions", {
-        ...jsonRequestBody({ deviceLabel: "wrong issuer" }),
-        headers: requestHeaders(wrongIssuer),
-      });
-      expect(wrongIssuerSession.status).toBe(403);
-      const wrongSubject = await signToken({ subject: "not-bound-to-owner" });
-      const wrongSubjectSession = await httpRequest(appAddress, "/api/identity/v1/sessions", {
-        ...jsonRequestBody({ deviceLabel: "wrong subject" }),
-        headers: requestHeaders(wrongSubject),
-      });
-      expect(wrongSubjectSession.status).toBe(403);
 
       providerAvailable = false;
       const readWithoutProvider = await detail();
@@ -1052,7 +927,6 @@ async function openInstalledMain(
   cleanupRoots.push(stateRoot);
   await initializeTestDatabase();
   providerAvailable = true;
-  providerSubject = subject;
   const raw = rawConfiguration();
   const models = raw["modelDescriptors"] as Array<Record<string, unknown>>;
   raw["modelDescriptors"] = models.map((model) => ({
@@ -1214,13 +1088,6 @@ async function openInstalledMain(
     return { main, worker, address: ready.address };
   };
   let running = await start();
-  const token = await signToken();
-  const bootstrap = await httpRequest(
-    running.address,
-    "/bootstrap",
-    jsonRequestBody({ token: bootstrapToken, ownerId, assertionToken: token }),
-  );
-  expect(bootstrap.status, bootstrap.raw).toBe(201);
   const device = await installedDevice(() => running.address);
   const upload = async (name: string, content: string) => {
     const response = await device.post("payloads/text/new", {
@@ -1992,7 +1859,7 @@ it("[P5-3] serves the MCP entry only to an OAuth access token and points a bare 
       resource: `${publicOrigin}/api/mcp/v1`,
       authorization_servers: [publicOrigin],
     });
-    expect((await call(await signToken())).status).toBe(401);
+    expect((await call("eyJhbGciOiJSUzI1NiJ9.e30.c2lnbmF0dXJl")).status).toBe(401);
     expect((await call("B".repeat(43))).status).toBe(401);
     const served = await call(token);
     expect(served.status).toBe(200);
@@ -2215,9 +2082,9 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
   }
 }, 180_000);
 
-const turnTime = /本轮请求时间（UTC）：[^。]+。配置时区 (\S+) 的当地时间：[^，]+，[^。]+。/gu;
+const turnTime = /本轮请求时间：[^（]+（用户时区 (\S+)），[^。]+。/gu;
 const withoutTurnTime = (raw: string) =>
-  raw.replace(turnTime, "本轮请求时间（UTC）：<time>。配置时区 $1 的当地时间：<time>。");
+  raw.replace(turnTime, "本轮请求时间：<time>（用户时区 $1）。");
 
 interface InstalledDevice {
   readonly deviceId: string;

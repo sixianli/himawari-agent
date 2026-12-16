@@ -9,7 +9,13 @@ import {
   type PayloadRef,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import type { AgentId, OwnerId, ProductThreadMessage, ThreadId } from "@himawari-agent/domain";
+import type {
+  AgentId,
+  OwnerId,
+  ProductThreadMessage,
+  RecordedClassification,
+  ThreadId,
+} from "@himawari-agent/domain";
 import {
   MEMORY_EPISODE_SUMMARY,
   MEMORY_EPISODE_SUMMARY_INTRO,
@@ -153,7 +159,7 @@ export class MemoryEpisodeService {
         text: string;
         committedAt: string;
       }[] = [];
-      const included: DataClassification[] = [];
+      const included: RecordedClassification[] = [];
       for (const message of sameDay) {
         if (message.role === "system" || !isModelVisible(message.dataClassification)) continue;
         if (message.status !== "committed") continue;
@@ -283,7 +289,7 @@ export class MemoryEpisodeService {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
     readonly days: number;
-    readonly allowedClassifications: readonly DataClassification[];
+    readonly allowedClassifications: readonly RecordedClassification[];
     readonly limit: number;
   }): Promise<{ readonly summaries: readonly RecentDaySummary[]; readonly partial: boolean }> {
     const allowed = input.allowedClassifications.filter(isModelVisible);
@@ -348,7 +354,7 @@ export class MemoryEpisodeService {
     readonly agentId: AgentId;
     readonly query: string;
     readonly scope: MemoryTimeScope | null;
-    readonly allowedClassifications: readonly DataClassification[];
+    readonly allowedClassifications: readonly RecordedClassification[];
     readonly limit: number;
     readonly lexicalOnly?: boolean;
   }): Promise<readonly EpisodeHit[]> {

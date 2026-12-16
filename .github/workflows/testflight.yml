@@ -59,6 +59,9 @@ jobs:
           node-version: 22.22.3
       - name: 安装测试后端的依赖
         run: npm ci --no-audit --no-fund
+      - name: 装 Chromium，接手浏览器的端到端测试要在这台机器上跑真浏览器
+        timeout-minutes: 5
+        run: npx playwright install chromium
       - name: 上传前先在模拟器上跑端到端测试，不过就不上传
         run: clients/apple/scripts/e2e.sh
       - name: 保存测试结果包和后端日志

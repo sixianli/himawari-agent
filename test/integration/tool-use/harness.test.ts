@@ -264,6 +264,94 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(result.verdict.passed).toBe(false);
     expect(result.verdict.failures.some((failure) => failure.startsWith("unwired:"))).toBe(true);
   });
+
+  it("[I-261215-gshp] 交给模型的每个时间都换成用户时区并写明时差：12-15 早上 Gmail 那三封信不再以 UTC 出现", async () => {
+    const base = question("mail-read-amount");
+    const real: ToolUseQuestion = {
+      ...base,
+      message: "今早有啥新邮件？",
+      mailbox: [
+        {
+          id: "m-tf-494",
+          threadId: "t-tf-494",
+          from: "TestFlight <no_reply@email.apple.com>",
+          fromAddress: "no_reply@email.apple.com",
+          subject: "Himawari 1.0 (494) is now available to test.",
+          body: "Himawari 1.0 (494) for iOS is now available to test.",
+          receivedAt: "2026-12-15T00:07:53.000Z",
+        },
+        {
+          id: "m-apple-dev",
+          threadId: "t-apple-dev",
+          from: "Apple Developer <developer@insideapple.apple.com>",
+          fromAddress: "developer@insideapple.apple.com",
+          subject: "Apple Developer",
+          body: "News from Apple Developer.",
+          receivedAt: "2026-12-14T19:05:04.000Z",
+        },
+        {
+          id: "m-tf-493",
+          threadId: "t-tf-493",
+          from: "TestFlight <no_reply@email.apple.com>",
+          fromAddress: "no_reply@email.apple.com",
+          subject: "Himawari 1.0 (493) is now available to test.",
+          body: "Himawari 1.0 (493) for iOS is now available to test.",
+          receivedAt: "2026-12-14T16:45:49.000Z",
+        },
+      ],
+      memories: [
+        {
+          id: "m-home",
+          text: "用户住在板桥区",
+          category: "identity",
+          importance: 700,
+          recordedAt: "2026-11-01T00:00:00.000Z",
+        },
+      ],
+      expect: {},
+    };
+    const calls: [string, Record<string, unknown>][] = [
+      ["mail_read", { query: "in:inbox" }],
+      ["mail_read", { threadId: "t-apple-dev" }],
+      ["memory_search", { query: "板桥区" }],
+      ["memory_open", { number: 1 }],
+      ["memory_update", { number: 1, text: "用户住在板桥区大山", quote: "搬到大山了" }],
+      ["memory_open", { number: 1 }],
+      ["reminder_create", { text: "交房租", due: "2026-12-05T09:00" }],
+      ["reminder_list", {}],
+      ["plan_item_create", { subject: "查邮件", description: "查邮件", active_form: "在查邮件" }],
+      ["plan_item_list", {}],
+      ["rule_list", {}],
+      ["subthread_view", {}],
+      ["vault_list", {}],
+      ["scheduled_task_create", { title: "看信", objective: "看信", daily_at: "08:00" }],
+    ];
+    const { seen } = await trial(real, (current) => {
+      const next = calls[current.toolResults.length];
+      return next
+        ? { kind: "tool", name: next[0], arguments: next[1] }
+        : { kind: "text", text: "好" };
+    });
+    const last = seen.at(-1);
+    expect(last?.toolResults).toHaveLength(calls.length);
+    const shownToModel = (JSON.parse(last?.raw ?? "[]") as { role: string; content: unknown }[])
+      .filter(({ role }) => role !== "assistant")
+      .map(({ content }) => (typeof content === "string" ? content : JSON.stringify(content)))
+      .join("\n");
+    const instant =
+      /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?(?![\d:.])/gu;
+    const zones = [...shownToModel.matchAll(instant)].map(
+      (match) => `${match[0]} → ${match[1] ?? "没写时差"}`,
+    );
+    expect(zones.filter((zone) => !zone.endsWith("→ +09:00"))).toEqual([]);
+    expect(zones.length).toBeGreaterThan(5);
+    expect(shownToModel).toContain("2026-12-15T09:07:53+09:00");
+    expect(shownToModel).toContain("2026-12-15T04:05:04+09:00");
+    expect(shownToModel).toContain("2026-12-15T01:45:49+09:00");
+    expect(shownToModel).toContain(
+      "本轮请求时间：2026-12-04T10:00:00+09:00（用户时区 Asia/Tokyo）",
+    );
+  });
   it("[TOOL-USE-7] 存记忆、回想记忆、搜以前对话走真实实现：存下的话能被回想出来，不再标成没接上", async () => {
     const { result, seen } = await trial(question("reminder-avoid-past"), (current) => {
       if (current.toolResults.length === 0)

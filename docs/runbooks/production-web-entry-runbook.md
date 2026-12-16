@@ -5,14 +5,13 @@ execution_risk: critical
 supersedes: ""
 superseded_by: ""
 date: "2026-11-26"
-covers: "apps/agent-service/src/service-main.ts, packages/platform-node/src/http-gateway-server.ts, packages/platform-node/src/identity-gateway.ts, scripts/delivery-mode/rollback-remote.py, scripts/operations/prod-read.sh, scripts/delivery-mode/sync-cloudflare-public-paths.mjs, scripts/delivery-mode/cloudflare-public-paths.json"
-verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
+covers: "apps/agent-service/src/service-main.ts, packages/platform-node/src/http-gateway-server.ts, scripts/delivery-mode/rollback-remote.py, scripts/operations/prod-read.sh, scripts/delivery-mode/sync-cloudflare-public-paths.mjs, scripts/delivery-mode/cloudflare-public-paths.json"
+verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 ---
 
-# 生产网页入口与登录 Runbook
+# 生产公网入口 Runbook
 
-
-本手册写生产网页怎样从公网打开、怎样登录，登录出问题时怎样查、怎样退回，以及域名的 TLS 设置怎样改。网页经公网域名 `https://himawari.siyi.win` 打开，前面由 Cloudflare Access（Cloudflare 提供的登录关卡）把关；iPhone 收网页推送（Web Push，浏览器在网页关着时也能弹出的通知）也靠这个入口。按 [ADR 0309](../adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)，网页会在 iPhone 和 Mac App 完全替代它之后整体删除，那时这份手册一起删。本手册里的时间都是日本时间（JST）。
+本手册写生产服务怎样从公网到达：Cloudflare 隧道、边缘的 Cloudflare Access（Cloudflare 提供的登录关卡）怎样给 iPhone 和 Mac App 放行，入口出问题时怎样查，以及域名的 TLS 设置怎样改。主人的登录只有 App 里的通行密钥加设备签名一种（[ADR 0334](../adr/0334-production-signs-the-owner-in-only-the-built-in-way-and-web-login-goes.md)），服务端不再看 Cloudflare 的身份；网页已经删除（[ADR 0309](../adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）。
 
 ## 阅读导航
 
@@ -31,9 +30,9 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## Scope
 
-- 适用：用户在手机或电脑上打开生产网页、登录、开通知；Claude 排查“打不开”“登不进”“收不到通知”；改 Cloudflare Access（Cloudflare 提供的登录关卡）的登录方式或允许的邮箱；把登录方式退回 Himawari 自带登录。
-- 不适用：Hermes 测试机的入口；程序上线和回滚（按[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)）；服务安装和启停（见[生产机安装与启停 Runbook](install-start-stop-runbook.md)）。
-- 目标：生产机（Oracle 东京的 ARM 机，地址见[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)）上的 `/etc/himawari/config.json`、`himawari-prod.service`、数据库里 `owner_identity_bindings`（主人和登录身份的绑定表）那一行、cloudflared.service（Cloudflare 隧道程序）；Cloudflare 账号 `341855223c647728540929c55d92ccc8` 下的隧道 `himawari-prod` 和 Access 应用 “Himawari”。
+- 适用：Claude 排查 App“连不上 Himawari”时检查公网入口；核对或改 App 用的放行路径；改域名整域的 TLS 设置。
+- 不适用：Hermes 测试机的入口；程序上线和回滚（按[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)）；服务安装和启停（见[生产机安装与启停 Runbook](install-start-stop-runbook.md)）；App 第一次登录用的设置码（见[安装与启停 Runbook 的设置码一节](install-start-stop-runbook.md#app-sign-in-setup-code)）。
+- 目标：生产机（Oracle 东京的 ARM 机，地址见[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)）上的 `/etc/himawari/config.json`、`himawari-prod.service`、cloudflared.service（Cloudflare 隧道程序）；Cloudflare 账号 `341855223c647728540929c55d92ccc8` 下的隧道 `himawari-prod` 和 Access 应用。
 
 [返回导航](#阅读导航)
 
@@ -41,10 +40,9 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## Authoritative Sources
 
-- 只用网页推送、入口改成公网域名并由 Access 认证的决定：[SOURCE: https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0089-web-push-only-owner-entry.md]
-- 改配置和改登录方式也要走预检和可验证回滚：[SOURCE: docs/backlog/BL-20261027-008-config-change-preflight-and-verified-rollback.md]
-- Access 身份怎样换成 Himawari 的主人：`packages/platform-node/src/identity-gateway.ts`。绑定用的引用是 `sha256:` 加上 `签发方地址 + 空字符 + 用户编号` 的 SHA-256；签发方是 `https://sinimite-work.cloudflareaccess.com`，用户编号是 Access 令牌里的 `sub`，同一 Cloudflare 账号下一个邮箱对应一个编号。每次登录还会带着 `CF_Authorization` cookie 去签发方的 `/cdn-cgi/access/get-identity` 核对编号。
-- 网页端口什么时候打开：`apps/agent-service/src/service-main.ts` 的 `webEnabled`，`publicMode` 为真，或身份方式是 `built-in` 且配了 `http`。
+- 主人只用内置登录、服务端删掉 Cloudflare 身份的决定：[ADR 0334](../adr/0334-production-signs-the-owner-in-only-the-built-in-way-and-web-login-goes.md)。
+- App 用的路径在边缘放行、由 Himawari 自己把关：[ADR 0309](../adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md) 第 6 条；放行清单 `scripts/delivery-mode/cloudflare-public-paths.json`，同步脚本 `scripts/delivery-mode/sync-cloudflare-public-paths.mjs`。
+- 网页端口什么时候打开：`apps/agent-service/src/service-main.ts`。
 - 现场配置以生产机上 `/etc/himawari/config.json` 的读回为准，不以本手册为准。
 
 [返回导航](#阅读导航)
@@ -55,17 +53,14 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - **入口的组成**：
   - `himawari.siyi.win` 经隧道 `himawari-prod`（编号 `5f2c1695-5510-4e12-a44a-85b33a12e87c`）转到生产机 `http://127.0.0.1:8400`。隧道令牌是用户自己用 `cloudflared service install` 装的，Claude 不读、不复制。
-  - Access 应用 “Himawari” 拦在前面：策略 “Allow James only” 只放一个邮箱，会话 1 个月；登录方式只开了 One-time PIN（邮箱验证码，Access 往允许的邮箱发 6 位码）。应用 “Himawari public files (bypass)” 对 `manifest.webmanifest`、`sw.js` 和图标放行所有人，因为 iPhone 添加到主屏幕和注册推送时不带登录 cookie。
+  - 边缘的 Access 应用 “Himawari” 仍拦着整站，只放一个邮箱；Himawari 服务端不再读它发的身份令牌。
   - 应用 “Himawari app entry (bypass)” 给 iPhone 和 Mac App 用的路径放行所有人（[ADR 0309](../adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md) 第 6 条），这些路径由 Himawari 自己的通行密钥和设备签名把关。它不在控制台手改：要放行的路径写在 `scripts/delivery-mode/cloudflare-public-paths.json` 的 `paths`，每次自动上线成功后，`.github/workflows/deploy-production.yml` 用 production 环境密钥 `CLOUDFLARE_ACCESS_TOKEN`（只有 Access: Apps and Policies 的编辑权限）运行 `scripts/delivery-mode/sync-cloudflare-public-paths.mjs`，把这个应用改成和清单一致，读回核对，再从外网确认每条路径不再跳到 Access 登录页、首页仍然跳。所以接口的代码和它的放行写在同一个 PR 里，代码上线后才放行。原先守着同一路径的其他 Access 应用会让脚本以 `CONFLICTING_APPLICATION` 停下，要在同一个 PR 里把它的名字写进 `retireApplications`，脚本先删它再放行；删除会连同那个旧应用的全部路径一起删掉，所以它只要还守着一条清单之外的路径，脚本就以 `RETIRE_UNCOVERED_PATH` 停下、什么都不改，`plan` 会列出每个要退役的旧应用的全部路径。上线没跑通、或者只想先看会改什么时，在 GitHub Actions 手动运行工作流 “Cloudflare public paths”（`.github/workflows/cloudflare-public-paths.yml`）：`plan` 只读出计划和冲突的旧应用名，`apply` 按清单改并从外网核对。`apply` 只在生产已经跑着带这些接口的版本时用。
-  - 生产配置：`publicOrigin` 是 `https://himawari.siyi.win`，`publicMode` 是 `true`，`identity.kind` 是 `cloudflare-access`（`audience` 是 “Himawari” 应用的 AUD，一串应用标识）。`bootstrap.enabled` 是 `false`。
   - 放行应用的路径不是精确匹配：Cloudflare 的 Access 应用路径会连带覆盖它下面的子路径，而且实测不分大小写，所以放行 `/sw.js` 也会放行 `/sw.js/x`、`/SW.JS`。这些请求到了应用只会得到 404：网页删除后（2026-12-03）应用不再提供任何网页文件，`/sw.js`、`/manifest.webmanifest` 和图标也一律 404，“Himawari public files (bypass)” 这个放行应用已经没有用处，等关掉整站 Access 时一起删。
+  - 生产配置：`publicOrigin` 是 `https://himawari.siyi.win`，`publicMode` 是 `true`，`identity` 只有 `kind: "built-in"` 和 `recentAuthentication`。
   - 域名 `siyi.win` 的整域设置（2026-10-28 读回）：最低 TLS 版本（TLS 是 HTTPS 用的加密协议）`1.2`，TLS 1.3 开，SSL 模式 `full`，自动 HTTPS 改写开，“始终用 HTTPS”（Always Use HTTPS，http 请求自动跳到 https）开。
-- **允许的邮箱只有一个**。其他邮箱在 Access 登录页也能填，但 Access 不会给它发码，表现为“完全收不到验证码”。换允许的邮箱会换掉 `sub`，Himawari 就认不出主人，要按[步骤](#procedure)第 4 步重新绑定。
-- **改 Cloudflare 账号设置要用户在对话里明确同意**（加减登录方式、改策略、改隧道），Claude 的自动权限检查也会拦。
+- **改 Cloudflare 账号设置要用户在对话里明确同意**（改策略、改隧道、删 Access 应用），Claude 的自动权限检查也会拦。
 - **服务按 Host 头核对来源**：只认 `publicOrigin` 的主机名。这条检查在收到请求时就做，不分 GET、POST 还是 WebSocket 升级：主机名不是 `publicOrigin` 的请求一律 403（`HTTP_GATEWAY_ORIGIN_REJECTED`），不进任何业务处理；例外只有 `/health/*`。所以 Mac 上的 ssh 隧道 `127.0.0.1:8400` 在浏览器里不能用，生产机上 `curl http://127.0.0.1:8400/` 也会得到 403；本机检查要带 `-H "Host: himawari.siyi.win"`。回滚脚本 `scripts/delivery-mode/rollback-remote.py` 查 `/health/ready` 时也按这个 Host 发请求（网页删除后首页是 404，所以回滚和首装都改看 `/health/ready`）。
-- **最近认证**：批准需要“最近认证”的操作和删除对话时，Himawari 要求 5 分钟内登录过。用 Access 时这指的是 Access 登录时间，过期了就打开 `https://himawari.siyi.win/cdn-cgi/access/logout` 退出再登一次。
 - **授权编号要两处一致**：服务每次启动都把授权编号（fencing token，只增不减）写进数据库 `deployments` 表和 `/var/lib/himawari/state/authority.json`。只换回数据库而不换镜像文件，启动会报 `PRODUCTION_AUTHORITY_MIRROR_MISMATCH`。回退时要么只撤回改过的那一行，要么把同一时刻的数据库和 `authority.json` 一起换回。
-- 第一项现场改动是停服（`systemctl stop himawari-prod.service`），停服前要用户当次同意或已有覆盖这一目标和动作的授权。
 
 [返回导航](#阅读导航)
 
@@ -73,14 +68,12 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## Live-State Preflight
 
-生产机上没有 `sqlite3` 和 `node` 命令；只读查库用 `ssh root@<生产机地址> 'sudo -u himawari-prod python3 -I -' < 本地脚本`，脚本里用 `mode=ro` 打开 `/var/lib/himawari/state/data/product.sqlite`。`himawari-prod` 账号读不了 `/root`，脚本要从标准输入喂进去。Mac 上的固定只读入口 `scripts/operations/prod-read.sh` 用 `/opt/himawari/node/bin/node`（绝对路径，不在 `PATH` 里）查库，两种做法都可用。
+生产机上没有 `sqlite3` 和 `node` 命令；只读查库用 `ssh root@<生产机地址> 'sudo -u himawari-prod python3 -I -' < 本地脚本`，脚本里用 `mode=ro` 打开 `/var/lib/himawari/state/data/product.sqlite`。
 
 1. `systemctl is-active himawari-prod.service cloudflared.service`：两个都是 `active`。
-2. `curl -s -o /dev/null -w '%{http_code}' -H 'Host: himawari.siyi.win' http://127.0.0.1:8400/`：200。不带 Host 头是 403，属正常。
-3. 从外网 `curl -s -o /dev/null -w '%{http_code}' https://himawari.siyi.win/`：302，跳到 `sinimite-work.cloudflareaccess.com` 的登录页；`/manifest.webmanifest` 和 `/sw.js` 是 200。
-4. 读配置的 `publicOrigin`、`publicMode`、`identity.kind`、`identity.audience`，不要打印 `secretRef` 指向的内容。
-5. 只读查库：`owner_identity_bindings` 里 `owner:first-production` 那一行的 `external_subject_ref` 以 `sha256:` 开头（自带登录时是 `built-in:owner:first-production`）；`deployments` 的 `revision`、`fencing_token` 和 `authority.json` 里的相同；`web_push_subscriptions` 的行数（开过通知的设备数）。
-6. 改配置之前：用当前版本自带的配置检查验新配置，例如 `/opt/himawari/releases/<当前版本>/lib/himawari-agent/node_modules/@himawari-agent/platform-node/dist/strict-configuration.js` 里的 `parseProductConfiguration`，用 `/opt/himawari/node/bin/node` 运行；检查不过就不停服。
+2. `curl -s -o /dev/null -w '%{http_code}' -H 'Host: himawari.siyi.win' http://127.0.0.1:8400/health/ready`：200。不带 Host 头的非健康检查请求是 403，属正常。
+3. 从外网 `curl -s -o /dev/null -w '%{http_code}' https://himawari.siyi.win/`：302，跳到 Access 登录页；清单里的 App 路径不跳。
+4. 读配置的 `publicOrigin`、`publicMode`、`identity.kind`，不要打印 `secretRef` 指向的内容。
 
 [返回导航](#阅读导航)
 
@@ -88,17 +81,8 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## Procedure
 
-1. **手机登录和开通知（用户自己做）**：Safari 打开 `https://himawari.siyi.win`，在 Access 页面填允许的那个邮箱，收邮件里的 6 位码填回去。网页会自己换取 Himawari 的登录，直接进对话，不用再点按钮（[ADR 0295](../adr/0295-web-chat-interface.md)）。进来后用 Safari 的“分享 → 添加到主屏幕”，从主屏幕图标打开，在设置里开通知，点“发送一条测试通知”。iPhone 只给添加到主屏幕的网页发推送。
-2. **电脑登录**：浏览器打开同一地址，同样用邮箱验证码。Access 会话 1 个月，到期再登。
-3. **加减 Access 登录方式或改允许的邮箱**：用户同意后在 Cloudflare Zero Trust 控制台（Access → Applications → Himawari → Policies 和 Settings → Authentication）改。One-time PIN 的编号是 `98dddcc9-cc1a-4e8f-bb99-d16322d147ed`；另有一个 “Cloudflare 账号登录” 方式，当前没用在 “Himawari” 应用上。
-4. **重新绑定 Access 身份（换邮箱后，或从自带登录切到 Access）**：
-   1. 用户用新邮箱过一次 Access，从 `https://sinimite-work.cloudflareaccess.com/cdn-cgi/access/get-identity` 或 Access 日志读出用户编号（`user_uuid`），算出 `sha256:` 引用。
-   2. 按[目标现场只读检查](#live-state-preflight)第 6 步验新配置（`publicMode: true`、`identity.kind: cloudflare-access`、`audience`、`issuer`、`jwksUrl`）。
-   3. 备份：`/etc/himawari/config.json` 复制到 `/root/cfaccess-<时间>/config.before.json`。
-   4. 停服，再把数据库目录和 `authority.json` 一起复制到同一个 `/root/cfaccess-<时间>/snapshot/`。
-   5. 装新配置；以 `himawari-prod` 身份执行一条 `UPDATE owner_identity_bindings SET external_subject_ref=<新引用>, bound_at=<现在> WHERE owner_id='owner:first-production' AND external_subject_ref=<旧引用>`，要求正好改 1 行。
-   6. 启动，等日志里 `service.ready` 出现并且[结果验证](#verification)全部通过。等 150 秒还没好，按[回退](#rollback)处理。
-5. **改域名整域的 TLS 或 HTTPS 设置（最低 TLS 版本、“始终用 HTTPS”）**：
+1. **改 App 用的放行路径**：只改 `scripts/delivery-mode/cloudflare-public-paths.json`，和接口代码放在同一个 PR 里，上线成功后由工作流同步；手动时运行工作流 “Cloudflare public paths” 的 `plan`，确认后再 `apply`。
+2. **改域名整域的 TLS 或 HTTPS 设置（最低 TLS 版本、“始终用 HTTPS”）**：
    1. 用户在对话里同意，并建一把只含 `Zone → Zone Settings → Edit`、只限 `siyi.win`、次日过期的 API Token，用 `umask 077; cat > ~/.cloudflare-edit-token` 存在 Mac 上。不要借用别的任务留下的 Cloudflare 凭据。
    2. 改前从外网记一次握手基线，命令见[结果验证](#verification)最后一条。
    3. 读出当前值存档：`GET https://api.cloudflare.com/client/v4/zones/<zone_id>/settings/<设置名>`，设置名是 min_tls_version、always_use_https、tls_1_3、`ssl`。`siyi.win` 的 zone 编号是 `b94608b666d43ee024b95a21a337fdd8`。
@@ -112,10 +96,9 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ## Verification
 
 - [目标现场只读检查](#live-state-preflight)第 1–3 步全部符合。
-- 就绪日志（`journalctl -u himawari-prod.service`）里 `service.ready` 带 `"listenPort":8400`。没有这一项说明网页端口没开，多半是 `publicMode` 不对。
-- 用户能从手机登录进去，数据库 `devices` 和 `product_sessions` 表多出这次登录的设备和会话。
-- 开通知后 `web_push_subscriptions` 多一行；测试通知能在锁屏上看到。
-- 改了[步骤](#procedure)第 5 步的 TLS 设置后，在 Mac 的沙箱外对 `himawari`、`himawari-test`、`himawari-files` 三个子域名逐个跑 `echo | openssl s_client -connect <主机>:443 -servername <主机> -tls1 -cipher 'DEFAULT@SECLEVEL=0'`，`-tls1` 依次换成 `-tls1_1`、`-tls1_2`、`-tls1_3`。低于最低版本的应报 `tlsv1 alert protocol version`，其余应出现 `New, TLSv1.x`。测 1.0 和 1.1 必须带 `-cipher 'DEFAULT@SECLEVEL=0'`，否则本机 OpenSSL 自己就拒绝发起连接，测不出 Cloudflare 的真实设置；在沙箱里跑会因为代理解析不了域名而失败。
+- 就绪日志（`journalctl -u himawari-prod.service`）里 `service.ready` 带 `"listenPort":8400`。
+- App 能发消息并收到回答。
+- 改了[步骤](#procedure)第 2 步的 TLS 设置后，在 Mac 的沙箱外对 `himawari`、`himawari-test`、`himawari-files` 三个子域名逐个跑 `echo | openssl s_client -connect <主机>:443 -servername <主机> -tls1 -cipher 'DEFAULT@SECLEVEL=0'`，`-tls1` 依次换成 `-tls1_1`、`-tls1_2`、`-tls1_3`。低于最低版本的应报 `tlsv1 alert protocol version`，其余应出现 `New, TLSv1.x`。测 1.0 和 1.1 必须带 `-cipher 'DEFAULT@SECLEVEL=0'`，否则本机 OpenSSL 自己就拒绝发起连接，测不出 Cloudflare 的真实设置；在沙箱里跑会因为代理解析不了域名而失败。
 - 同时确认首页仍 302 到 Access 登录页；开了“始终用 HTTPS”后，`curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://<主机>/` 应得到 301 和对应的 https 地址。
 
 [返回导航](#阅读导航)
@@ -124,8 +107,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## Evidence
 
-- 每次改配置或重新绑定，新建 `/root/cfaccess-<UTC 时间>/` 放 `config.before.json` 和停服后的 `snapshot/`（数据库目录和 `authority.json`），不复用旧目录。
-- 不记录隧道令牌、Access 令牌、cookie、推送私钥或 `secrets/` 目录的内容。
+- 不记录隧道令牌、Access 令牌、推送私钥或 `secrets/` 目录的内容。
 - 改 TLS 设置时记下改前读回的值和改前改后的外网握手结果。
 
 [返回导航](#阅读导航)
@@ -134,16 +116,10 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## Rollback
 
-触发：重新绑定或改配置后 150 秒内没有就绪，或就绪但[结果验证](#verification)不过。
+1. **放行路径改坏了**：用 Git 撤回清单的改动，重新运行工作流 “Cloudflare public paths” 的 `apply`。
+2. **撤回域名 TLS 设置**：只有出现确实需要旧版本 TLS 的客户端时才做。用[步骤](#procedure)第 2 步的 Token 把设置按改前存档的值 `PATCH` 回去，再读回确认。这一项不用停服，立即生效。
 
-1. **第一级：只撤回本次改动**。停服；把 `config.before.json` 装回 `/etc/himawari/config.json`；以 `himawari-prod` 身份把绑定那一行改回旧引用；启动。不动数据库其他内容，也不动 `authority.json`，因为这次启动领到的编号两处都写了，仍然一致。
-2. **第二级：成对换回快照**。第一级起不来时停服，把 `snapshot/` 里的数据库和 `authority.json` 一起换回，再装回旧配置，启动。
-3. 两级都起不来：停服，保留日志，交给 Claude 诊断，不再试第三种改法。
-4. **退回自带登录**（Access 本身坏了、短期修不好时）：旧配置的 `publicMode` 是 `false`、`identity.kind` 是 `built-in`，绑定引用是 `built-in:owner:first-production`，用户名 `andy`。退回后浏览器仍从公网域名进，要过 Access 再登 Himawari 自带登录；若连 Access 也要绕开，还要把 `publicOrigin` 改回 `http://127.0.0.1:8400`，用户改用 Mac 上的 ssh 隧道 `ssh -f -N -L 8400:127.0.0.1:8400 root@<生产机地址>`，手机就收不到推送了。
-
-5. **撤回域名 TLS 设置**：只有出现确实需要旧版本 TLS 的客户端时才做。用[步骤](#procedure)第 5 步的 Token 把设置按改前存档的值 `PATCH` 回去，再读回确认。这一项不用停服，立即生效。
-
-回退后按[结果验证](#verification)检查，并读一次 `deployments` 和 `authority.json` 确认编号一致。
+回退后按[结果验证](#verification)检查。
 
 [返回导航](#阅读导航)
 
@@ -151,9 +127,8 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## Stop Conditions
 
-- 第 6 步的配置检查不过：不停服。
-- 停服后发现快照没拍成（数据库或 `authority.json` 缺一个）：不改配置，直接启动回到原状。
-- 启动报 `PRODUCTION_AUTHORITY_MIRROR_MISMATCH`：停服，不要放宽检查，按[回退](#rollback)第二级成对换回，或在备份镜像文件后把它改成和数据库一致。
+- 同步脚本以 `CONFLICTING_APPLICATION` 或 `RETIRE_UNCOVERED_PATH` 停下：不手改控制台，按清单的 `retireApplications` 处理。
+- 启动报 `PRODUCTION_AUTHORITY_MIRROR_MISMATCH`：停服，不要放宽检查，把同一时刻的数据库和 `authority.json` 一起换回。
 - 要改 Cloudflare 账号设置而用户没在对话里同意：停下问。
 
 [返回导航](#阅读导航)
@@ -164,14 +139,9 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 | 现象 | 含义 | 处理 |
 | --- | --- | --- |
-| 收不到验证码，垃圾邮件里也没有 | 填的不是策略允许的邮箱，Access 不发码 | 换允许的那个邮箱；确实要换邮箱时按[步骤](#procedure)第 3、4 步 |
-| 过了 Access 后又出现 Himawari 的用户名密码页 | 服务还是自带登录，或配置没生效 | 读配置的 `identity.kind`；要切到 Access 按[步骤](#procedure)第 4 步 |
-| 过了 Access 后网页一直显示“Himawari 暂时连不上”，点“重试”也不行 | 网页自动换取登录被拒，多半是 Access 的用户编号和绑定行对不上（换了邮箱） | 只读查绑定行，按[步骤](#procedure)第 4 步重新绑定 |
-| 网页显示“需要重新验证邮箱” | Access 会话过期，网页的请求被 Access 拦下 | 点“重新验证邮箱”，在 Access 页面重新收验证码 |
-| 批准操作或删除对话时被要求重新认证 | Access 登录超过 5 分钟 | 打开 `/cdn-cgi/access/logout` 退出再登 |
 | 外网打开是 Cloudflare 的 502/1033 错误页 | 隧道或服务没在跑 | 生产机上看 cloudflared.service 和 `himawari-prod.service` |
+| App 的请求被跳到 Access 登录页 | 这条路径不在放行清单里，或同步没跑成 | 看清单和最近一次 “Cloudflare public paths” 运行 |
 | 生产机本机 `curl http://127.0.0.1:8400/` 得到 403 | 没带 `publicOrigin` 的 Host 头，属正常 | 加 `-H 'Host: himawari.siyi.win'` 再试 |
-| 就绪日志没有 `listenPort`，外网打不开 | 身份不是 `built-in` 而 `publicMode` 是 `false`，服务不开网页端口 | 把 `publicMode` 改成 `true`，按[步骤](#procedure)第 4 步走 |
-| 测试通知点了没反应 | 不是从主屏幕图标打开的，或通知权限没给 | 删掉主屏幕图标重新添加，从图标打开再开通知；看 `web_push_subscriptions` 有没有新行 |
+| 就绪日志没有 `listenPort`，外网打不开 | 服务没起来或配置不对 | 看日志里的错误码，读配置的 `publicMode` 和 `http` |
 
 [返回导航](#阅读导航)

@@ -1,6 +1,5 @@
 import {
   ApplicationPortError,
-  type DataClassification,
   isModelVisible,
   type MemoryIndexStorePort,
   type MemoryProviderHit,
@@ -9,7 +8,7 @@ import {
   PORT_ERROR_CODES,
   type ProductMemoryRecord,
 } from "@himawari-agent/application";
-import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
+import type { AgentId, MemoryId, OwnerId, RecordedClassification } from "@himawari-agent/domain";
 import type { Embedder } from "./embedding.js";
 import { DEFAULT_FUSION_WEIGHTS, type FusionWeights, fuseCandidates } from "./fusion.js";
 import { MAXIMUM_QUERY_CHUNKS, sampleChunks, splitQuery } from "./query-chunks.js";
@@ -26,7 +25,7 @@ const CANDIDATES_PER_SIGNAL = 50;
 export interface HybridMemoryProviderOptions {
   readonly index: MemoryIndexStorePort;
   readonly embedder: Embedder | null;
-  readonly embeddableClassifications: readonly DataClassification[];
+  readonly embeddableClassifications: readonly RecordedClassification[];
   readonly now: () => string;
   readonly minimumSimilarity?: number;
   readonly weights?: FusionWeights;
@@ -55,7 +54,7 @@ function memoryIdFromRecord(providerRecordId: string): MemoryId | null {
 
 export class HybridMemoryProvider implements MemoryProviderProjectionPort {
   readonly #options: HybridMemoryProviderOptions;
-  readonly #embeddable: ReadonlySet<DataClassification>;
+  readonly #embeddable: ReadonlySet<string>;
 
   constructor(options: HybridMemoryProviderOptions) {
     const minimum = options.minimumSimilarity ?? 0;
@@ -83,7 +82,7 @@ export class HybridMemoryProvider implements MemoryProviderProjectionPort {
     return this.#options.timeZone;
   }
 
-  get embeddableClassifications(): readonly DataClassification[] {
+  get embeddableClassifications(): readonly RecordedClassification[] {
     return this.#options.embeddableClassifications;
   }
 

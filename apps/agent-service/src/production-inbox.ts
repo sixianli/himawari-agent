@@ -140,6 +140,7 @@ export class ProductionInbox {
     readonly summary: string;
     readonly externalContent?: boolean;
     readonly threadId?: string | null;
+    readonly subthreadId?: string | null;
   }): Promise<InboxSubmitResult> {
     if (
       typeof input.sourceKind !== "string" ||
@@ -149,7 +150,10 @@ export class ProductionInbox {
       (input.externalContent !== undefined && typeof input.externalContent !== "boolean") ||
       (input.threadId !== undefined &&
         input.threadId !== null &&
-        typeof input.threadId !== "string")
+        typeof input.threadId !== "string") ||
+      (input.subthreadId !== undefined &&
+        input.subthreadId !== null &&
+        typeof input.subthreadId !== "string")
     )
       return { accepted: false, reason: "INBOX_INPUT_INVALID" };
     const source = this.sources.get(input.sourceKind);
@@ -200,6 +204,7 @@ export class ProductionInbox {
       readonly sourceVersion: string;
       readonly externalContent?: boolean;
       readonly threadId?: string | null;
+      readonly subthreadId?: string | null;
     };
     readonly source: InboxSource;
     readonly summary: string;
@@ -238,6 +243,7 @@ export class ProductionInbox {
         fromOwner: source.fromOwner,
         priority: source.priority,
         threadId: input.threadId ?? null,
+        subthreadId: input.subthreadId ?? null,
         summaryRef,
         now,
       });

@@ -98,7 +98,7 @@ describe("local agent-service composition root", () => {
       causationId: null,
       correlationId: "correlation-01",
       actorId: "system",
-      dataClassification: "sensitive",
+      dataClassification: "private",
       eventType: "secret.handle_issued",
       payload: { secretRef: "booking-provider", secretValue: "raw-secret-never-persist" },
       sensitiveLiterals: ["raw-secret-never-persist"],

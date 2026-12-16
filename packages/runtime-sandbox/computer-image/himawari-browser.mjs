@@ -1187,7 +1187,7 @@ async function serve() {
           profile,
           waitedMs: started - arrived,
           ranMs: Date.now() - started,
-          code: response?.ok === false ? (response.code ?? "") : "",
+          code: response?.ok === false ? (response.error?.code ?? "") : "",
         });
         socket.end(`${JSON.stringify(response)}\n`);
       });

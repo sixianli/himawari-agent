@@ -3,21 +3,18 @@ import Foundation
 public struct PairingRecord: Codable, Sendable, Equatable {
     public let origin: URL
     public let deviceId: String
-    public let access: ServiceAccessToken?
     public var status: PairedDeviceStatus
     public let pairingNumber: String
 
-    public init(origin: URL, deviceId: String, access: ServiceAccessToken?, status: PairedDeviceStatus, pairingNumber: String) {
+    public init(origin: URL, deviceId: String, status: PairedDeviceStatus, pairingNumber: String) {
         self.origin = origin
         self.deviceId = deviceId
-        self.access = access
         self.status = status
         self.pairingNumber = pairingNumber
     }
 }
 
 public enum PairingProblem: Sendable, Equatable {
-    case unreadableCode
     case codeExpired(ttlSeconds: Int?)
     case codeUsed
     case codeInvalid
@@ -29,9 +26,6 @@ public enum PairingProblem: Sendable, Equatable {
     case removed
 
     public static func from(_ error: Error) -> PairingProblem {
-        if let parse = error as? PairingInvitation.ParseError {
-            return parse == .unsupportedVersion ? .codeInvalid : .unreadableCode
-        }
         if error is DeviceKeyError { return .keysUnavailable }
         if let api = error as? DeviceAPIError, case let .server(status, code, ttl, _) = api {
             switch code {

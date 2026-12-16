@@ -2075,7 +2075,7 @@ Andy 在卡片上选了“加一个看图模型”。动手前我先查现有的
 
 **根因**
 
-- Himawari 有自己的登录凭据：浏览器里的会话 Cookie（`himawari_session`，网站存在浏览器里的登录凭据）。过了 Cloudflare 之后，每个请求都带着 Cloudflare 签发的身份令牌（请求头 `cf-access-jwt-assertion`），服务器的 `POST /api/identity/v1/sessions` 用这个令牌就能换出 Himawari 会话，只检查请求来自本站和令牌有效，不需要用户做任何事（代码证据：`packages/platform-node/src/identity-gateway.ts` 里这条路由）。
+- Himawari 有自己的登录凭据：浏览器里的会话 Cookie（`himawari_session`，网站存在浏览器里的登录凭据）。过了 Cloudflare 之后，每个请求都带着 Cloudflare 签发的身份令牌（请求头 `cf-access-jwt-assertion`），服务器的 `POST /api/identity/v1/sessions` 用这个令牌就能换出 Himawari 会话，只检查请求来自本站和令牌有效，不需要用户做任何事（代码证据：[identity-gateway.ts](https://github.com/sixianli/himawari-agent/blob/409377c44c6792ea22e4f23ac90e7f4b2ea914ec/packages/platform-node/src/identity-gateway.ts) 里这条路由）。
 - 多出的一步在网页：[apps/control-center/src/app.tsx](https://github.com/sixianli/himawari-agent/blob/4a019e2a2ebb37e9d8554ee4e86fb4ac315f1d34/apps/control-center/src/app.tsx) 读配置收到 401/403 时，只摆出一个按钮，用户点了才调用换取接口；同时把内部错误码原样显示出来。服务器端没有问题。确认方式是读代码，没有在生产上复现。
 
 **我们的方案**
@@ -2722,7 +2722,7 @@ Agent 一轮里会跑后台命令、写出文件，这些都是附属结果，�
 5. 读这段对话 `thread.detail`；
 6. 再按引用把刚才自己发的正文读回来（`/api/payload/v1/text/read`），这时消息才出现。
 
-服务端本身不慢：用 `production-http-composition` 单元测试的临时计时副本在本地测，上传、发命令、读对话每个请求只要 2.7–7.5 毫秒。所以时间花在六次往返上。每次往返包括网络、Cloudflare 隧道、一次等硬盘确认的会话写入，以及一次额外的外部调用：服务端认证每个请求时都会向 Cloudflare Access 的 `get-identity` 接口要一次“最近登录时间”（本地测试里每个请求 `identityCalls=1`）。生产里这一步各花多少时间没有请求日志，未测量，记为 [BL-20261028-007](backlog/BL-20261028-007-per-request-access-identity-lookup.md)。
+服务端本身不慢：用 `production-http-composition` 单元测试的临时计时副本在本地测，上传、发命令、读对话每个请求只要 2.7–7.5 毫秒。所以时间花在六次往返上。每次往返包括网络、Cloudflare 隧道、一次等硬盘确认的会话写入，以及一次额外的外部调用：服务端认证每个请求时都会向 Cloudflare Access 的 `get-identity` 接口要一次“最近登录时间”（本地测试里每个请求 `identityCalls=1`）。生产里这一步各花多少时间没有请求日志，未测量，记为 [BL-20261028-007（已删除，链接指向删除前的版本）](https://github.com/sixianli/himawari-agent/blob/409377c44c6792ea22e4f23ac90e7f4b2ea914ec/docs/backlog/BL-20261028-007-per-request-access-identity-lookup.md)。
 
 **我们的方案**
 
@@ -2762,7 +2762,7 @@ Agent 一轮里会跑后台命令、写出文件，这些都是附属结果，�
 
 **相关 ADR/PR**
 
-[BL-20261028-007](backlog/BL-20261028-007-per-request-access-identity-lookup.md)（每个请求都问 Cloudflare 身份接口，待量）；PR 见分支 `claude/project-thread-xpbmhj`。这次没有新 ADR：只改了发送时的显示顺序，没有改接口或数据。
+[BL-20261028-007（已删除，链接指向删除前的版本）](https://github.com/sixianli/himawari-agent/blob/409377c44c6792ea22e4f23ac90e7f4b2ea914ec/docs/backlog/BL-20261028-007-per-request-access-identity-lookup.md)（每个请求都问 Cloudflare 身份接口，待量）；PR 见分支 `claude/project-thread-xpbmhj`。这次没有新 ADR：只改了发送时的显示顺序，没有改接口或数据。
 
 **面试 30 秒版**
 

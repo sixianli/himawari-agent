@@ -1,23 +1,5 @@
 import type { DeviceId, OwnerId, SessionId } from "@himawari-agent/domain";
 
-export interface IdentityAssertionRequest {
-  readonly assertionRef: string;
-  readonly expectedAudience: string;
-  readonly observedAt: string;
-}
-
-export interface VerifiedIdentityAssertion {
-  readonly externalSubjectRef: string;
-  readonly issuer: string;
-  readonly audience: string;
-  readonly authenticatedAt: string;
-  readonly expiresAt: string;
-}
-
-export interface IdentityAssertionPort {
-  verify(request: IdentityAssertionRequest): Promise<VerifiedIdentityAssertion>;
-}
-
 export interface ProductSessionRecord {
   readonly id: SessionId;
   readonly ownerId: OwnerId;
@@ -49,18 +31,8 @@ export interface OwnerIdentityBindingRecord {
 }
 
 export interface OwnerIdentityStatePort {
-  bindFirstOwner(input: {
-    readonly ownerId: OwnerId;
-    readonly externalSubjectRef: string;
-    readonly boundAt: string;
-  }): Promise<OwnerIdentityBindingRecord>;
   readBySubject(externalSubjectRef: string): Promise<OwnerIdentityBindingRecord | undefined>;
   readByOwner(ownerId: OwnerId): Promise<OwnerIdentityBindingRecord | undefined>;
-  repairBinding(input: {
-    readonly ownerId: OwnerId;
-    readonly externalSubjectRef: string;
-    readonly repairedAt: string;
-  }): Promise<OwnerIdentityBindingRecord>;
 }
 
 export interface SessionDeviceStatePort {

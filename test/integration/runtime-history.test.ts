@@ -86,7 +86,7 @@ describe("protected runtime history", () => {
     const f = fixture();
     const old = await f.service.save({
       runId: createRunId("history-run-sensitive"),
-      dataClassification: "sensitive",
+      dataClassification: "private",
       messages,
     });
     expect((await f.service.load(old, "private")).messages).toEqual(messages);

@@ -221,6 +221,7 @@ describe("[iOS-7] proactive source registry", () => {
           },
         },
         perCheckMs: extra.perCheckMs ?? 180_000,
+        timeZone: TIME_ZONE,
         clock,
         ids,
         ...(extra.onReadFailed ? { onReadFailed: extra.onReadFailed } : {}),
@@ -303,7 +304,7 @@ describe("[iOS-7] proactive source registry", () => {
       search: async () => {
         calls += 1;
         if (calls === 1) throw new Error("GOOGLE_SEARCH_503");
-        return [mail(NOTES, "note-1")];
+        return { items: [mail(NOTES, "note-1")], nextPageToken: null };
       },
       onReadFailed: (failure) => failures.push(failure),
     });
@@ -488,6 +489,7 @@ describe("[iOS-7] proactive source registry", () => {
       expect.objectContaining({ sourceKind: "mail", sourceRef: "note-1", externalContent: true }),
     ]);
     expect(notes.submitted[0]?.summary).toContain("明天十点看牙");
+    expect(notes.submitted[0]?.summary).toContain("收到：2026-11-04T09:30:00+09:00");
     expect(await h.pushes.listReady(h.clock.now())).toEqual([]);
     expect(h.query("SELECT id FROM source_insights")).toEqual([]);
     expect(h.query("SELECT source, message_id, outcome FROM proactive_processed_messages")).toEqual(
@@ -1085,22 +1087,32 @@ describe("[iOS-7] proactive source registry", () => {
     await h.connect("gmail", { key: "work1", email: "andy@work.example", token: "tok-b" });
     const asked: string[] = [];
     const c = h.checker("gmail", {
-      search: async ({ token }) => {
-        asked.push(token);
-        return [mail("gmail", `hit-${token}`)];
+      search: async ({ token, pageToken }) => {
+        asked.push(pageToken ? `${token}@${pageToken}` : token);
+        return {
+          items: [mail("gmail", `hit-${token}`)],
+          nextPageToken: token === "tok-b" && !pageToken ? "page-2" : null,
+        };
       },
     });
     const signal = new AbortController().signal;
     expect(await c.service.searchMail("q", 20, signal)).toMatchObject({
       kind: "found",
       mailAccounts: ["andy@example.com", "andy@work.example"],
+      searchedAccounts: ["andy@example.com", "andy@work.example"],
       unavailableAccounts: [],
+      more: [{ account: "andy@work.example", pageToken: "page-2" }],
     });
     asked.length = 0;
     expect(await c.service.searchMail("q", 20, signal, "andy@work.example")).toMatchObject({
       mailAccounts: ["andy@work.example"],
     });
     expect(asked).toEqual(["tok-b"]);
+    asked.length = 0;
+    expect(
+      await c.service.searchMail("q", 20, signal, "andy@work.example", "page-2"),
+    ).toMatchObject({ searchedAccounts: ["andy@work.example"], more: [] });
+    expect(asked).toEqual(["tok-b@page-2"]);
     expect(await c.service.searchMail("q", 20, signal, "x@example.com")).toEqual({
       kind: "unknown_account",
       available: ["andy@example.com", "andy@work.example"],

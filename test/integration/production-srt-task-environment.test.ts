@@ -1685,6 +1685,7 @@ describe("[R2-P2] resident workspace admission queues behind unresolved occupanc
     });
     const tool = () =>
       new ProductionRuntimeTools({
+        timeZone: "UTC",
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         capabilities: f.repository.capabilityStore(OWNER_ID, AGENT_ID),

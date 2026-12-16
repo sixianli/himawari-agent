@@ -28,6 +28,7 @@ interface TracedText {
   readonly text: string | null;
   readonly withheld?: true;
   readonly unavailable?: true;
+  readonly unreadable?: { readonly code: string; readonly algorithm: string };
 }
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -71,14 +72,27 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
     FROM payloads WHERE ref = ? AND owner_id = ? AND agent_id = ?`,
   );
   let withheld = 0;
+  let unreadable = 0;
   const text = async (ref: unknown): Promise<TracedText> => {
     if (typeof ref !== "string") return { text: null, unavailable: true };
     const row = readPayload.get(ref, scope.ownerId, scope.agentId) as Row | undefined;
     const payload = row ? payloadOf(row) : null;
     if (!payload) return { text: null, unavailable: true };
-    const plain = decoder.decode(
-      await protector.unprotect({ ownerId: scope.ownerId, agentId: scope.agentId, payload }),
-    );
+    let plain: string;
+    try {
+      plain = decoder.decode(
+        await protector.unprotect({ ownerId: scope.ownerId, agentId: scope.agentId, payload }),
+      );
+    } catch (error) {
+      unreadable += 1;
+      return {
+        text: null,
+        unreadable: {
+          code: String((error as { readonly code?: unknown }).code ?? "UNREADABLE"),
+          algorithm: payload.encryption.algorithm,
+        },
+      };
+    }
     if (!policy.hasSecret(plain)) return { text: plain };
     withheld += 1;
     const masked = policy.mask(plain);
@@ -175,6 +189,6 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
     file: new TextEncoder().encode(
       JSON.stringify({ from, until, egressRuleset: policy.rulesetVersion, runs: exported }),
     ),
-    counts: { runs: exported.length, withheld },
+    counts: { runs: exported.length, withheld, unreadable },
   };
 }
