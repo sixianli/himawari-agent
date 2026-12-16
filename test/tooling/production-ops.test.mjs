@@ -2832,6 +2832,83 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     }
   });
 
+  function draftProbeHost(directory, { computers = "himawari-computer-abc" } = {}) {
+    const bin = path.join(directory, "draft-probe-bin");
+    const root = path.join(directory, "draft-probe-root");
+    const calls = path.join(directory, "draft-probe-calls");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(root, { recursive: true });
+    const tool = (name, body) => {
+      writeFileSync(
+        path.join(bin, name),
+        `#!/bin/bash\nprintf '%s\\n' "${name} $*" >> "${calls}"\n${body}\n`,
+      );
+      chmodSync(path.join(bin, name), 0o755);
+    };
+    tool(
+      "docker",
+      [
+        `[[ "$1" == ps ]] && { [[ -n "${computers}" ]] && echo "${computers}"; exit 0; }`,
+        `[[ "$1" == inspect ]] && { echo "runsc|computer-image@sha256:abc|CHOWN,KILL|no-new-privileges"; exit 0; }`,
+        `[[ "$1 $2" == "exec -i" ]] && { script="$(cat)"; grep -q "unshare -Urm" <<< "$script" && echo "OPS_DRAFT fake ran $(wc -l <<< "$script")"; echo "noise"; exit 0; }`,
+        "exit 0",
+      ].join("\n"),
+    );
+    for (const name of ["mkfs", "mount", "umount"]) tool(name, "exit 0");
+    return {
+      env: {
+        HIMAWARI_OPS_DOCKER: path.join(bin, "docker"),
+        HIMAWARI_OPS_MKFS: path.join(bin, "mkfs"),
+        HIMAWARI_OPS_MOUNT: path.join(bin, "mount"),
+        HIMAWARI_OPS_UMOUNT: path.join(bin, "umount"),
+        HIMAWARI_OPS_RUNSC: path.join(directory, "no-runsc"),
+        HIMAWARI_OPS_DRAFT_PROBE_ROOT: root,
+      },
+      root,
+      calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []),
+    };
+  }
+
+  it("tries the draft layer in a throwaway computer copied from a real one's runtime, image and permissions, then removes it", () => {
+    const directory = temporary();
+    const host = draftProbeHost(directory);
+    const { child } = run("draft-layer-probe", directory, host.env);
+    expect(child.status, child.stdout + child.stderr).toBe(0);
+    expect(child.stdout).toContain(
+      "OPS_DRAFT_SOURCE runtime=runsc caps=CHOWN,KILL security=no-new-privileges",
+    );
+    expect(child.stdout).toMatch(/OPS_DRAFT fake ran \d+/);
+    expect(child.stdout).not.toContain("noise");
+    const calls = host.calls();
+    const started = calls.find((call) => call.startsWith("docker run "));
+    const name = started.match(/--name (himawari-draft-probe-\S+)/)[1];
+    expect(started).toContain("--runtime runsc --network none");
+    expect(started).toContain(
+      "--cap-drop ALL --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges",
+    );
+    expect(started).toMatch(/type=bind,source=\S+\/disk\/home,target=\/home\/himawari/);
+    expect(started).toMatch(
+      /type=bind,source=\S+\/disk\/drafts,target=\/var\/lib\/himawari-drafts/,
+    );
+    expect(started).toContain("computer-image@sha256:abc sleep infinity");
+    expect(calls.some((call) => /^docker (stop|rm|restart) himawari-computer-abc/.test(call))).toBe(
+      false,
+    );
+    expect(calls).toContain(`docker rm -f ${name}`);
+    expect(calls.some((call) => call.startsWith("umount "))).toBe(true);
+    expect(readdirSync(host.root)).toEqual([]);
+  });
+
+  it("refuses the draft layer probe and starts nothing when no computer exists to copy from", () => {
+    const directory = temporary();
+    const host = draftProbeHost(directory, { computers: "" });
+    const { child } = run("draft-layer-probe", directory, host.env);
+    expect(child.status).toBe(70);
+    expect(child.stderr).toContain("OPS_REFUSED NO_COMPUTER");
+    expect(host.calls().some((call) => call.startsWith("docker run "))).toBe(false);
+    expect(readdirSync(host.root)).toEqual([]);
+  });
+
   it("refuses to probe when the computers socket is missing", () => {
     const directory = temporary();
     const { child } = run("computers-probe", directory, {
