@@ -26,6 +26,15 @@ const script = path.join(operations, "production-ops.sh");
 const opener = path.join(operations, "open-ops-diagnostics.sh");
 const directories = [];
 
+function releaseKnows(release, ...commands) {
+  const dist = path.join(release, "node_modules", "@himawari-agent", "admin-cli", "dist");
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(
+    path.join(dist, "data-command.js"),
+    commands.map((command) => `export const known = ${JSON.stringify(command)};\n`).join(""),
+  );
+}
+
 function temporary() {
   const directory = mkdtempSync(path.join(os.tmpdir(), "production-ops-"));
   directories.push(directory);
@@ -1878,6 +1887,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-04-81d94d42");
     mkdirSync(path.join(release, "bin"), { recursive: true });
+    releaseKnows(release, "export-chats");
     const cli = path.join(release, "bin", "himawari");
     writeFileSync(
       cli,
@@ -1941,7 +1951,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(spawnSync("bash", [opener, log, wrongKey.privateKey]).status).not.toBe(0);
   });
 
-  it("run-trace passes the start time to the release CLI, seals the trace to the eval key and refuses without a time", () => {
+  it("run-trace passes the start time to the release CLI, seals the trace to the eval key, and refuses without a time or on a serving release that lacks the command", () => {
     const directory = temporary();
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-16-81d94d42");
@@ -1986,6 +1996,14 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toContain("OPS_REFUSED RUN_TRACE_AT_INVALID");
     expect(existsSync(path.join(directory, "calls"))).toBe(false);
+    releaseKnows(release, "export-chats");
+    const tooOld = run("run-trace", directory, environment, "2026-12-15T09:00Z\n").child;
+    expect(tooOld.status).toBe(70);
+    expect(tooOld.stderr).toContain(
+      "OPS_REFUSED RELEASE_LACKS_COMMAND: the serving release 2026-12-16-81d94d42 has no data export-run-trace yet",
+    );
+    expect(existsSync(path.join(directory, "calls"))).toBe(false);
+    releaseKnows(release, "export-chats", "export-run-trace");
     const { child } = run("run-trace", directory, environment, "2026-12-15T09:00Z\n");
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
@@ -2011,6 +2029,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-04-81d94d42");
     mkdirSync(path.join(release, "bin"), { recursive: true });
+    releaseKnows(release, "export-chats");
     const cli = path.join(release, "bin", "himawari");
     writeFileSync(
       cli,
@@ -2057,6 +2076,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const install = path.join(directory, "opt");
     const release = path.join(install, "releases", "2026-12-04-81d94d42");
     mkdirSync(path.join(release, "bin"), { recursive: true });
+    releaseKnows(release, "export-chats");
     const cli = path.join(release, "bin", "himawari");
     writeFileSync(
       cli,

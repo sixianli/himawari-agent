@@ -362,6 +362,11 @@ if [[ "$action" == eval-chats || "$action" == run-trace ]]; then
   [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse EVAL_CHATS_RELEASE_UNKNOWN "$unit_path names no release with bin/himawari under $install_root/releases" 70
   serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" | head -1 | cut -d= -f3-)"
   [[ -n "$serving_path" ]] || refuse EVAL_CHATS_ENVIRONMENT_UNKNOWN "$unit_path sets no PATH" 70
+  release_command="export-chats"
+  [[ "$action" == run-trace ]] && release_command="export-run-trace"
+  admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
+  [[ -n "$admin_cli_dist" ]] && grep -rqF -- "\"$release_command\"" "$admin_cli_dist" \
+    || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} has no data $release_command yet; the ops script comes from main but the command runs from the serving release, so wait for the deploy that carries it" 70
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   git -C "$mirror" show main:scripts/operations/eval-export.pub.pem > "$work/eval.pub.pem" 2> /dev/null && [[ -s "$work/eval.pub.pem" ]] || refuse EVAL_CHATS_KEY_MISSING "main in $mirror has no scripts/operations/eval-export.pub.pem" 70
