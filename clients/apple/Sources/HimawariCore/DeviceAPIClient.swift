@@ -6,13 +6,11 @@ import FoundationNetworking
 public struct DeviceCredentials: Sendable {
     public let origin: URL
     public let deviceId: String
-    public let access: ServiceAccessToken?
     public let deviceKey: DeviceKeySigner
 
-    public init(origin: URL, deviceId: String, access: ServiceAccessToken?, deviceKey: DeviceKeySigner) {
+    public init(origin: URL, deviceId: String, deviceKey: DeviceKeySigner) {
         self.origin = origin
         self.deviceId = deviceId
-        self.access = access
         self.deviceKey = deviceKey
     }
 }
@@ -148,11 +146,7 @@ public final class DeviceHTTPClient: @unchecked Sendable {
         throw DeviceAPIError.server(status: response.status, code: nil)
     }
 
-    public func pair(origin: URL, access: ServiceAccessToken?, body: Data) async throws -> Data {
-        try Self.check(try await unsigned(origin: origin, method: "POST", path: "pair", access: access, body: body))
-    }
-
-    public func unsigned(origin: URL, method: String, path: String, access: ServiceAccessToken? = nil, body: Data? = nil) async throws -> HTTPExchangeResponse {
+    public func unsigned(origin: URL, method: String, path: String, body: Data? = nil) async throws -> HTTPExchangeResponse {
         guard let url = Self.url(origin: origin, path: path, rawQuery: "") else { throw DeviceAPIError.invalidResponse }
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = method
@@ -161,7 +155,6 @@ public final class DeviceHTTPClient: @unchecked Sendable {
             urlRequest.httpBody = body
             urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        Self.apply(access: access, to: &urlRequest)
         return try await exchange.send(urlRequest)
     }
 
@@ -176,7 +169,6 @@ public final class DeviceHTTPClient: @unchecked Sendable {
         urlRequest.httpBody = body
         urlRequest.setValue(contentType, forHTTPHeaderField: "Content-Type")
         urlRequest.setValue(grant, forHTTPHeaderField: header)
-        Self.apply(access: credentials.access, to: &urlRequest)
         return try Self.check(try await exchange.send(urlRequest))
     }
 
@@ -225,7 +217,6 @@ public final class DeviceHTTPClient: @unchecked Sendable {
         urlRequest.httpBody = target.body
         for (name, value) in headers { urlRequest.setValue(value, forHTTPHeaderField: name) }
         for (name, value) in request.extraHeaders { urlRequest.setValue(value, forHTTPHeaderField: name) }
-        Self.apply(access: credentials.access, to: &urlRequest)
         return urlRequest
     }
 
@@ -251,12 +242,6 @@ public final class DeviceHTTPClient: @unchecked Sendable {
             let value = (item.value ?? "").addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
             return "\(name)=\(value)"
         }.joined(separator: "&")
-    }
-
-    static func apply(access: ServiceAccessToken?, to request: inout URLRequest) {
-        guard let access else { return }
-        request.setValue(access.clientId, forHTTPHeaderField: "CF-Access-Client-Id")
-        request.setValue(access.secret, forHTTPHeaderField: "CF-Access-Client-Secret")
     }
 
     private struct ErrorBody: Decodable {

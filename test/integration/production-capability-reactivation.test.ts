@@ -59,7 +59,7 @@ function manifest(integrity = DIGEST, version = "1.0.0"): CapabilityManifest {
     operations: ["invoke"],
     permissionRefs: [],
     isolation: "remote",
-    scopes: { dataClassifications: ["public"], network: [], filesystem: [], secrets: [] },
+    scopes: { dataClassifications: ["private"], network: [], filesystem: [], secrets: [] },
     cost: { currency: "USD", maxMicrosPerInvocation: 100 },
     health: { status: "healthy", checkedAt: T0 },
     reviewedBy: OWNER_ID,
@@ -214,7 +214,7 @@ async function fixture(
         if (expectedAuthenticationRef !== authentication.authenticationRef)
           throw new Error("RECENT_AUTH_REQUIRED");
         return {
-          source: "provider_step_up",
+          source: "device_confirmation_key",
           externalSubjectRef: "fixture-owner",
           ownerId: OWNER_ID,
           deviceId: createDeviceId(authentication.deviceId),

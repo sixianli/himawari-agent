@@ -68,9 +68,11 @@ import type {
 } from "@himawari-agent/application/runtime-port";
 import {
   isModelVisible,
+  localizeUtcInstants,
   ModelEgressRefusedError,
   memoryDateNote,
   modelVisibleCeiling,
+  ownerLocalTimestamp,
   storedClassification,
   toolResultOutcome,
 } from "@himawari-agent/application/runtime-port";
@@ -725,19 +727,6 @@ function productSystemPrompt(
   ].join("\n\n");
 }
 
-function localTime(occurredAt: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    timeZoneName: "longOffset",
-  }).format(new Date(occurredAt));
-}
-
 function localWeekday(occurredAt: string, timeZone: string): string {
   return new Intl.DateTimeFormat("zh-CN", { timeZone, weekday: "long" }).format(
     new Date(occurredAt),
@@ -754,9 +743,8 @@ function turnPrompt(projection: RuntimeProjection, timeZone: string): string {
     "<himawari-context>",
     CHAT_TURN_CONTEXT_PREFACE.text,
     renderPrompt(CHAT_TURN_TIME, {
-      occurredAt: projection.prompt.occurredAt,
       timeZone,
-      localTime: localTime(projection.prompt.occurredAt, timeZone),
+      localTime: ownerLocalTimestamp(projection.prompt.occurredAt, timeZone),
       weekday: localWeekday(projection.prompt.occurredAt, timeZone),
     }),
     ...(snapshot ? [contextBlockContent(snapshot, timeZone)] : []),
@@ -766,7 +754,11 @@ function turnPrompt(projection: RuntimeProjection, timeZone: string): string {
     "</himawari-context>",
     "",
     ...(projection.prompt.from === "outside"
-      ? ["<outside-events>", projection.prompt.content, "</outside-events>"]
+      ? [
+          "<outside-events>",
+          localizeUtcInstants(projection.prompt.content, timeZone),
+          "</outside-events>",
+        ]
       : ["<owner-message>", projection.prompt.content, "</owner-message>"]),
   ].join("\n");
 }
@@ -776,7 +768,7 @@ function contextBlockContent(
   timeZone: string,
 ): string {
   const dated = block.dates ? memoryDateNote(block.dates, timeZone) : "";
-  return `${contextBlockMarker(block)}\n${block.content}${dated}`;
+  return `${contextBlockMarker(block)}\n${localizeUtcInstants(block.content, timeZone)}${dated}`;
 }
 
 function frozenRequestTools(

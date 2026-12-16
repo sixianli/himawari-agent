@@ -1,7 +1,12 @@
-import type { AgentId, MemoryGenerationId, MemoryId, OwnerId } from "@himawari-agent/domain";
+import type {
+  AgentId,
+  MemoryGenerationId,
+  MemoryId,
+  OwnerId,
+  RecordedClassification,
+} from "@himawari-agent/domain";
 import {
   ApplicationPortError,
-  type DataClassification,
   DEFAULT_MEMORY_ATTRIBUTES,
   type DecisionLedgerWrite,
   type MemoryCategory,
@@ -40,7 +45,7 @@ export interface DurableMemoryServiceOptions {
 }
 
 export interface MemorySearchPolicy {
-  readonly allowedClassifications: readonly DataClassification[];
+  readonly allowedClassifications: readonly RecordedClassification[];
   readonly allowedSourceRefs?: readonly string[];
   readonly limit: number;
 }

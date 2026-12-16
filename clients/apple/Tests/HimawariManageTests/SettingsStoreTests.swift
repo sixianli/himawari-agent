@@ -48,7 +48,7 @@ private final class DirectoryServer: HTTPExchange, @unchecked Sendable {
 final class SettingsStoreTests: XCTestCase {
     private func store(_ server: DirectoryServer) throws -> SettingsStore {
         let http = DeviceHTTPClient(exchange: server)
-        http.use(DeviceCredentials(origin: URL(string: "https://h.example")!, deviceId: "dev_phone", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: URL(string: "https://h.example")!, deviceId: "dev_phone", deviceKey: try SoftwareKeySigner()))
         return SettingsStore(directory: SignedDeviceDirectory(http: http, confirmKey: try SoftwareKeySigner()))
     }
 

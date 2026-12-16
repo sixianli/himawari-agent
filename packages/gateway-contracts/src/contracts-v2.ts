@@ -1,3 +1,4 @@
+import { DATA_CLASSIFICATIONS } from "./contracts.js";
 import {
   developerScreenQueryPayloadSchema,
   developerScreenSnapshotPayloadSchema,
@@ -210,7 +211,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
 
 export type GatewayV2MessageType = (typeof GATEWAY_V2_MESSAGE_TYPES)[number];
 
-const classificationSchema = enumeration(["public", "private", "sensitive", "restricted"]);
+const classificationSchema = enumeration(DATA_CLASSIFICATIONS);
 const riskSchema = enumeration(["low", "medium", "high", "critical"]);
 const actorSchema = object({
   actorType: enumeration(["owner", "client", "scheduler", "external_adapter", "system"]),

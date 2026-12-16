@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import type {
-  RunBackgroundHold,
-  RunBackgroundOutcome,
-  RuntimeBackgroundCommandNotice,
-  RuntimeToolExecutionResult,
-  RuntimeToolInvocation,
+import {
+  ownerLocalTimestamp,
+  type RunBackgroundHold,
+  type RunBackgroundOutcome,
+  type RuntimeBackgroundCommandNotice,
+  type RuntimeToolExecutionResult,
+  type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import {
   BACKGROUND_AWAITING_APPROVAL,
@@ -97,11 +98,16 @@ type Receipt = (value: unknown) => Promise<{ readonly ref: string }>;
 export class ProductionBackgroundCommands {
   readonly #limits: BackgroundCommandLimits;
   readonly #now: () => string;
+  readonly #timeZone: string;
   readonly #commands = new Map<string, BackgroundCommand>();
   readonly #listeners = new Map<string, (notice: RuntimeBackgroundCommandNotice) => boolean>();
   readonly #settledWaiters = new Map<string, Set<() => void>>();
 
-  constructor(options: { readonly limits: BackgroundCommandLimits; readonly now: () => string }) {
+  constructor(options: {
+    readonly limits: BackgroundCommandLimits;
+    readonly now: () => string;
+    readonly timeZone: string;
+  }) {
     if (
       !Number.isSafeInteger(options.limits.waitMs) ||
       !Number.isSafeInteger(options.limits.maximumMs) ||
@@ -110,6 +116,7 @@ export class ProductionBackgroundCommands {
     )
       throw new TypeError("BACKGROUND_COMMAND_LIMITS_INVALID");
     this.#limits = options.limits;
+    this.#timeZone = options.timeZone;
     this.#now = options.now;
   }
 
@@ -195,7 +202,9 @@ export class ProductionBackgroundCommands {
         }),
         renderPrompt(BACKGROUND_HANDOFF_TASK, { taskRef }),
         BACKGROUND_HANDOFF_GUIDANCE.text,
-        renderPrompt(BACKGROUND_HANDOFF_DEADLINE, { deadline: new Date(deadlineAt).toISOString() }),
+        renderPrompt(BACKGROUND_HANDOFF_DEADLINE, {
+          deadline: ownerLocalTimestamp(new Date(deadlineAt).toISOString(), this.#timeZone),
+        }),
       ].join("\n"),
     };
   }

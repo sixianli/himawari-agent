@@ -191,6 +191,7 @@ describe("outside events in the main conversation", () => {
       },
     });
     const proposals = new ProductionProposals({
+      timeZone: "UTC",
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       state: repository,

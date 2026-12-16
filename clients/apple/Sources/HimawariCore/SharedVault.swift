@@ -47,7 +47,7 @@ public struct SharedVault: Sendable {
 
     public func activeCredentials() -> DeviceCredentials? {
         guard let record = pairingRecord(), record.status == .active, keys.exists(.device) else { return nil }
-        return DeviceCredentials(origin: record.origin, deviceId: record.deviceId, access: record.access, deviceKey: keys.signer(.device))
+        return DeviceCredentials(origin: record.origin, deviceId: record.deviceId, deviceKey: keys.signer(.device))
     }
 
     public var sharesStorageWithApp: Bool {

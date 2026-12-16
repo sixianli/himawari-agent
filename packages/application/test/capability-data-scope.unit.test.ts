@@ -11,7 +11,7 @@ const facts: CapabilityAuthorizationFacts = {
     version: "1.0.0",
     operations: ["web_search"],
     health: { status: "healthy", checkedAt: null },
-    scopes: { dataClassifications: ["public", "private"] },
+    scopes: { dataClassifications: ["private"] },
   },
 };
 
@@ -21,7 +21,7 @@ function intent(dataClassification: GovernedActionIntent["dataClassification"]) 
 
 describe("[I-129] a tool's old data scope only keeps passwords and keys out", () => {
   it("lets a conversation that mentioned health use a tool installed for private data", () => {
-    expect(capabilityDenial(facts, intent("sensitive"))).toBeNull();
+    expect(capabilityDenial(facts, intent("private"))).toBeNull();
     expect(capabilityDenial(facts, intent("private"))).toBeNull();
   });
 

@@ -91,3 +91,11 @@
 "settings.chrome.open" = "打开 Chrome 扩展页面";
 "settings.chrome.failed" = "没能把扩展文件放好，请重新打开 Himawari 再试。";
 "settings.chrome.updates" = "以后 Mac App 更新时扩展跟着更新，Chrome 重开后生效，不用再装。";
+"move.title" = "要把 Himawari 移到“应用程序”吗？";
+"move.title.update" = "先把 Himawari 移到“应用程序”才能更新";
+"move.detail" = "Himawari 现在在“%@”文件夹里运行，没法自动更新。移到“应用程序”后会从那里重新打开。";
+"move.confirm" = "移到“应用程序”";
+"move.later" = "以后再说";
+"move.moving" = "正在把 Himawari 移到“应用程序”…";
+"move.failed" = "没能把 Himawari 移到“应用程序”";
+"move.failed.detail" = "请退出 Himawari，在“访达”里把它拖进 %@，再从那里打开。";

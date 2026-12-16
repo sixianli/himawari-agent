@@ -12,10 +12,11 @@ import {
   type CapabilityRuntimeQualification,
   validateCapabilityManifest,
 } from "@himawari-agent/application";
+import { storedClassification, storedValuesAtMost } from "@himawari-agent/domain";
 import {
   type SandboxHostBinding,
-  sandboxHostBindingSchema,
   sandboxEnforcementClaimsMatchEvidence,
+  sandboxHostBindingSchema,
   sandboxRequiredControlsEnforced,
   sandboxRuntimeQualificationSchema,
 } from "@himawari-agent/execution-contracts";
@@ -119,7 +120,7 @@ export interface CapabilityDeploymentSnapshotLoaderOptions
   readonly maximumQualificationAgeMs?: number;
 }
 
-const DATA_CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
+const RECORDED_CLASSIFICATIONS = storedValuesAtMost("restricted");
 const SOURCE_TYPES = [
   "builtin",
   "tool",
@@ -338,12 +339,13 @@ function parseScopes(value: unknown, field: string): CapabilityManifest["scopes"
   if (!Array.isArray(classifications) || classifications.length === 0) {
     throw invalid(`${field}.dataClassifications`, "must be a non-empty array");
   }
-  const dataClassifications = classifications.map((entry, index) =>
-    oneOf(entry, DATA_CLASSIFICATIONS, `${field}.dataClassifications[${index}]`),
+  const recorded = classifications.map((entry, index) =>
+    oneOf(entry, RECORDED_CLASSIFICATIONS, `${field}.dataClassifications[${index}]`),
   );
-  if (new Set(dataClassifications).size !== dataClassifications.length) {
+  if (new Set(recorded).size !== recorded.length) {
     throw invalid(`${field}.dataClassifications`, "must not contain duplicates");
   }
+  const dataClassifications = [...new Set(recorded.map(storedClassification))];
   return Object.freeze({
     dataClassifications: Object.freeze(dataClassifications),
     network: strings(input["network"], `${field}.network`, false),

@@ -1,3 +1,4 @@
+import { storedClassification } from "@himawari-agent/domain";
 import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observability.js";
 import type { ProactiveSealPort } from "../ports/proactive-checks.js";
 import type { IdGeneratorPort } from "../ports/system.js";
@@ -34,7 +35,9 @@ export function createProactiveSeal(options: {
     },
     async classificationOf({ ref }) {
       const payload = await options.payloads.get(ref);
-      return payload?.contentType === CONTENT_TYPE ? payload.dataClassification : undefined;
+      return payload?.contentType === CONTENT_TYPE
+        ? storedClassification(payload.dataClassification)
+        : undefined;
     },
     async release({ refs }) {
       for (const ref of refs) await options.payloads.delete(ref);

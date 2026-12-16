@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
@@ -625,6 +625,36 @@ describe("iPhone 工作流", () => {
     ).toBe(true);
     expect(needsIphoneEndToEnd(["packages/platform-node/src/device-api-routes.ts"])).toBe(true);
     expect(needsIphoneEndToEnd(null)).toBe(true);
+  });
+});
+
+describe("跑 iPhone 端到端的作业", () => {
+  it("[I-261216-t02m] 每个跑 e2e.sh 的作业都先装 Chromium，接手浏览器的用例要用真浏览器", () => {
+    const directory = path.join(repositoryRoot, ".github/workflows");
+    const jobs = readdirSync(directory)
+      .filter((file) => file.endsWith(".yml"))
+      .flatMap((file) =>
+        Object.entries(parse(readFileSync(path.join(directory, file), "utf8")).jobs ?? {}).map(
+          ([name, job]) => [`${file}#${name}`, job.steps ?? []],
+        ),
+      )
+      .filter(([, steps]) =>
+        steps.some((step) => (step.run ?? "").includes("clients/apple/scripts/e2e.sh")),
+      );
+    expect(jobs.map(([name]) => name).sort()).toEqual([
+      "apple.yml#iphone",
+      "testflight.yml#upload",
+    ]);
+    for (const [name, steps] of jobs) {
+      const runs = steps.map((step) => step.run ?? "");
+      const install = runs.indexOf("npx playwright install chromium");
+      const e2e = runs.findIndex((run) => run.includes("clients/apple/scripts/e2e.sh"));
+      const dependencies = runs.findIndex((run) => run.startsWith("npm ci"));
+      expect({ name, installed: install > dependencies && install < e2e }).toEqual({
+        name,
+        installed: true,
+      });
+    }
   });
 });
 

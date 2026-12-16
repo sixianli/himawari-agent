@@ -62,6 +62,7 @@ function controlled() {
 function harness(records: BackgroundRunRecord[] = []) {
   const commands = new ProductionBackgroundCommands({
     limits: { waitMs: 10, maximumMs: 60_000 },
+    timeZone: "UTC",
     now: () => new Date().toISOString(),
   });
   const finished: FinishBackgroundRunInput[] = [];

@@ -91,3 +91,11 @@
 "settings.chrome.open" = "Open Chrome extensions page";
 "settings.chrome.failed" = "Couldn't put the extension files in place. Quit and reopen Himawari, then try again.";
 "settings.chrome.updates" = "The extension updates with the Mac app and takes effect when Chrome restarts. No need to install it again.";
+"move.title" = "Move Himawari to Applications?";
+"move.title.update" = "Move Himawari to Applications to update it?";
+"move.detail" = "Himawari is running from your %@ folder, so it can't update itself. Move it to Applications and it will reopen from there.";
+"move.confirm" = "Move to Applications";
+"move.later" = "Not Now";
+"move.moving" = "Moving Himawari to Applications…";
+"move.failed" = "Couldn't move Himawari to Applications";
+"move.failed.detail" = "Quit Himawari, drag it into %@ in Finder, then open it from there.";

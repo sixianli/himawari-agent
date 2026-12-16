@@ -7,6 +7,7 @@ import type {
   SearchAskConfiguration,
 } from "@himawari-agent/application";
 import { isModelVisible, modelVisibleClassifications } from "@himawari-agent/application";
+import type { RecordedClassification } from "@himawari-agent/application/runtime-port";
 import type {
   GatewayV2Query,
   GatewayV2Snapshot,
@@ -95,7 +96,7 @@ export interface ProductionSearchOptions {
       readonly agentId: ProductMemoryRecord["agentId"];
       readonly query: string;
       readonly scope: MemoryTimeScope | null;
-      readonly allowedClassifications: readonly DataClassification[];
+      readonly allowedClassifications: readonly RecordedClassification[];
       readonly limit: number;
       readonly lexicalOnly?: boolean;
     }): Promise<

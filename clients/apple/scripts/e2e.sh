@@ -59,10 +59,17 @@ elif ! xcodebuild build-for-testing \
   exit 1
 fi
 
+if [ -z "${HIMAWARI_E2E_DERIVED:-}" ]; then
+  "$here/wait-host-settled.sh"
+fi
+
 cleanup() {
   touch "$stop"
   if [ -n "${heartbeat_pid:-}" ]; then
     kill "$heartbeat_pid" 2>/dev/null || true
+  fi
+  if [ -n "${canary_pid:-}" ]; then
+    kill "$canary_pid" 2>/dev/null || true
   fi
   if [ -n "${timeline_pid:-}" ]; then
     kill "$timeline_pid" 2>/dev/null || true
@@ -104,6 +111,8 @@ echo "IOS_E2E_BACKEND $control"
 timeline_pid=$!
 "$here/host-heartbeat.sh" "$work/host-heartbeat.log" "$stop" &
 heartbeat_pid=$!
+python3 -I "$here/host-canary.py" "$work/host-canary.log" "$stop" &
+canary_pid=$!
 
 (
   taken=0
@@ -189,7 +198,7 @@ echo "IOS_E2E_LIVE_TEXT_EVENTS $(grep -c 'IOS_E2E_LIVE_TEXT ' "$log" || true)"
 echo "IOS_E2E_APP_STALLS"
 grep 'main-thread-stall' "$work/app-own.log" || true
 stalled=0
-node "$here/main-thread-stalls.mjs" "$work/app.log" || stalled=$?
+node "$here/main-thread-stalls.mjs" "$work/app.log" "$work/host-heartbeat.log" "$work/host-canary.log" || stalled=$?
 ls "$work"/stall-*[0-9].log 2>/dev/null | sed 's/^/IOS_E2E_STALL_SAMPLE /' || true
 echo "IOS_E2E_LOAD_START"
 cat "$work/load-start.log" || true

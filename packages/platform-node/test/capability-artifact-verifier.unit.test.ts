@@ -1,13 +1,13 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { chmod, mkdtemp, symlink, writeFile } from "node:fs/promises";
-import path from "node:path";
 import os from "node:os";
+import path from "node:path";
 import type { CapabilityManifest } from "@himawari-agent/application";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CAPABILITY_ARTIFACT_ERROR_CODES,
-  FileCapabilityArtifactVerifier,
   type CapabilityArtifactBinding,
+  FileCapabilityArtifactVerifier,
 } from "../src/capabilities/artifact-verifier.js";
 
 const NOW = "2026-08-28T08:00:00.000Z";
@@ -31,7 +31,7 @@ function manifest(digest: string): CapabilityManifest {
     operations: ["execute"],
     permissionRefs: [],
     isolation: "sandbox",
-    scopes: { dataClassifications: ["public"], network: [], filesystem: [], secrets: [] },
+    scopes: { dataClassifications: ["private"], network: [], filesystem: [], secrets: [] },
     cost: { currency: "USD", maxMicrosPerInvocation: 0 },
     health: { status: "unknown", checkedAt: null },
     reviewedBy: "owner",

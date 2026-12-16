@@ -1,6 +1,5 @@
 import path from "node:path";
 
-export const PRODUCT_PATH_AUDIENCE = "access-audience-product-path";
 export const PRODUCT_PATH_CODING_TOOLS = [
   "read",
   "write",
@@ -18,7 +17,6 @@ export interface ProductPathConfigurationInput {
   readonly stateRoot: string;
   readonly runtimeDirectory: string;
   readonly publicOrigin: string;
-  readonly issuer: string;
   readonly hostId: string;
   readonly workerInstanceId: string;
   readonly grantId: string;
@@ -53,9 +51,7 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
     grantId,
     capabilityDeployment,
   } = input;
-  const audience = PRODUCT_PATH_AUDIENCE;
   const codingTools = PRODUCT_PATH_CODING_TOOLS;
-  const issuer = () => input.issuer;
   const options = { approval: input.approval, webSearch: input.webSearch };
 
   const model = (role: string, ref: string, priority: number) => ({
@@ -99,28 +95,12 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
     http: {
       listenHost: "127.0.0.1",
       listenPort: 0,
-      sessionCookieName: "himawari_session",
       maximumBodyBytes: 256 * 1024,
-      maximumStaticAssetBytes: 8 * 1024 * 1024,
       heartbeatMilliseconds: 5_000,
     },
     identity: {
-      issuer: issuer(),
-      audience,
-      jwksUrl: `${issuer()}/cdn-cgi/access/certs`,
-      jwksCacheMilliseconds: 300_000,
-      jwksTimeoutMilliseconds: 2_000,
-      jwksMaximumBodyBytes: 65_536,
-      clockToleranceSeconds: 30,
-      identityLookupTimeoutMilliseconds: 2_000,
-      identityLookupMaximumBodyBytes: 65_536,
+      kind: "built-in",
       recentAuthentication: { maximumAgeMilliseconds: 900_000, clockSkewMilliseconds: 30_000 },
-      bootstrap: {
-        enabled: true,
-        expiresAt: "2099-01-01T00:00:00.000Z",
-        tokenSecretRef: "identity-bootstrap",
-      },
-      csrf: { keySecretRef: "identity-csrf", ttlMilliseconds: 1_800_000 },
     },
     modelDescriptors: [
       input.modelCatalogUrl !== undefined
@@ -145,7 +125,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
       },
     ],
     memory: {
-      adapter: "himawari-sqlite",
       version: "3.3.1",
       storagePath: path.join(stateRoot, "data", "memory"),
       dimensions: 4096,
@@ -153,8 +132,7 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
     repositoryAllowlistRefs: [],
     secretReferences: [
       { ref: "payload-kek", version: "v1", purpose: "payload-encryption", scope: "agent" },
-      { ref: "identity-bootstrap", version: "v1", purpose: "identity-bootstrap", scope: "agent" },
-      { ref: "identity-csrf", version: "v1", purpose: "identity-csrf", scope: "agent" },
+      { ref: "identity-csrf", version: "v1", purpose: "thread-search", scope: "agent" },
       {
         ref: "vercel-ai-gateway-api-key",
         version: "v1",

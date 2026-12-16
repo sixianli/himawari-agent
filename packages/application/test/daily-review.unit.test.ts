@@ -1,5 +1,6 @@
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { describe, expect, it } from "vitest";
+import type { DataClassification } from "../src/ports/common.js";
 import type { DecisionLedgerEntry } from "../src/ports/decision-ledger.js";
 import {
   type DailyReviewPoolItem,
@@ -826,7 +827,11 @@ describe("[P4-8] decisions the prereview cannot see", () => {
         readMemory: async () =>
           dataClassification === undefined
             ? { text: "我最近想吃牛肉", hidden: false }
-            : { text: "我最近想吃牛肉", hidden: false, dataClassification },
+            : {
+                text: "我最近想吃牛肉",
+                hidden: false,
+                dataClassification: dataClassification as DataClassification,
+              },
         timeZone: "Asia/Tokyo",
         now: NOW,
       });

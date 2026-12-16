@@ -8,7 +8,11 @@ import {
   type ThreadRepositoryPort,
   type ThreadUpdateInput,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
+import {
+  type RecordedClassification,
+  sameClassification,
+  storedClassification,
+} from "@himawari-agent/application/runtime-port";
 import { THREAD_TITLE, TRUSTED_PROMPT_TEXTS } from "@himawari-agent/prompt-catalog";
 import {
   type EgressPlaceholderKind,
@@ -73,13 +77,13 @@ export class ProductionThreadTitles {
   }
   async #summarize(
     request: RuntimeRequest,
-    dataClassification: RuntimeRequest["dataClassification"],
+    dataClassification: RecordedClassification,
     text: string,
     onAdmitted: () => void,
   ): Promise<string> {
     const prompt = threadTitlePrompt(text);
     const generated = await this.options.generate(
-      { ...request, dataClassification },
+      { ...request, dataClassification: storedClassification(dataClassification) },
       prompt,
       onAdmitted,
     );
@@ -144,7 +148,7 @@ export class ProductionThreadTitles {
               agentId,
               ref,
               contentType: "text/plain",
-              dataClassification: round.classification,
+              dataClassification: storedClassification(round.classification),
               plaintext: new TextEncoder().encode(title),
               createdAt: this.options.clock.now(),
             }),
@@ -211,7 +215,7 @@ export class ProductionThreadTitles {
         agentId,
         ref,
         contentType: "text/plain",
-        dataClassification: first.dataClassification,
+        dataClassification: storedClassification(first.dataClassification),
         plaintext: new TextEncoder().encode(title),
         createdAt: this.options.clock.now(),
       }),
