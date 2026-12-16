@@ -105,8 +105,7 @@
 "background.plan" = "Plan";
 "background.latest" = "Latest from Himawari";
 "background.process" = "Steps";
-"background.earlier" = "Earlier run · %@";
-"background.earlierSteps" = "Earlier run · %@ · %d steps";
+"background.run" = "Run at %@";
 "background.exchanges.count" = "Messages with other subthreads and the main chat · %d";
 "background.exchange.brief" = "Brief from the main chat";
 "background.exchange.message" = "Your words, passed on";
@@ -131,6 +130,12 @@
 "tasks.round.noSteps" = "No tools this time; Himawari answered directly";
 "tasks.round.unreadable" = "Can’t load the steps of this round right now";
 "tasks.round.retry" = "Try Again";
+"tasks.round.split" = "Split into %d subtasks";
+"tasks.round.after" = "After “%@” reported back";
+"tasks.round.causeSeparator" = "”, “";
+"tasks.round.treeUnreadable" = "Can’t load the subtasks of this round right now";
+"tasks.crumb.main" = "Main conversation";
+"tasks.subthread.steps" = "%d steps";
 "tasks.step.input" = "What the tool was given";
 "tasks.step.output" = "What came back";
 "tasks.step.picture" = "What the page looked like";

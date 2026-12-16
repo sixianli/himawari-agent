@@ -3410,7 +3410,7 @@ describe("subthreads opened by the main conversation", () => {
       ]),
     );
     expect(rows.map((row) => row.subthreadId)).not.toContain(other.subthread);
-    expect(rows.every((row) => typeof row.openedByToolCallId === "string")).toBe(true);
+    expect(rows.every((row) => row.openedByStepId?.startsWith("tool:"))).toBe(true);
     expect(
       f.query<{ subthread_id: string | null; run_id: string | null }>(
         "SELECT subthread_id, run_id FROM inbox_events WHERE source_ref LIKE 'result:%'",

@@ -34,6 +34,7 @@ import {
   classificationRank,
   type DurableSchedule,
   evaluateDurableSchedule,
+  executionToolItemId,
   highestClassification,
   inboxSettingDefinition,
   modelToolActivity,
@@ -1327,7 +1328,10 @@ export class ProductionSubthreads {
       subthreadId: subthread.threadId,
       parentSubthreadId,
       openedByRunId: subthread.openedByRunId,
-      openedByToolCallId: subthread.openedByToolCallId,
+      openedByStepId:
+        subthread.openedByToolCallId === null
+          ? null
+          : executionToolItemId(subthread.openedByToolCallId),
       layer: subthreadLayer(subthread),
       waitingApproval,
       doing: activity === "running" ? await this.#doing(runs) : null,

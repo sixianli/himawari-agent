@@ -130,7 +130,7 @@ describe("Thread Gateway v3 contracts", () => {
       subthreadId: "thread:subthread:abc",
       parentSubthreadId: null,
       openedByRunId: "run:owner-1",
-      openedByToolCallId: "call-1",
+      openedByStepId: "tool:abc",
       layer: 2,
       waitingApproval: false,
       doing: { text: "在查新干线时刻", icon: "train" },

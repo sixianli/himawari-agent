@@ -163,6 +163,7 @@ public enum DesignTokens {
         public static let fontSize: CGFloat = 17
         public static let gap: CGFloat = 10
         public static let shimmerSeconds: CGFloat = 2.4
+        public static let spinSeconds: CGFloat = 6
     }
 
     public enum Opacity {
@@ -368,6 +369,7 @@ public enum DesignTokens {
         public static let backgroundStepPaddingY: CGFloat = 10
         public static let backgroundTagPaddingX: CGFloat = 8
         public static let backgroundTagPaddingY: CGFloat = 3
+        public static let backgroundTreeLineOpacity: CGFloat = 0.5
         public static let bubbleEdge: CGFloat = 16
         public static let bubbleGroupGap: CGFloat = 2
         public static let bubbleOwnerShare: CGFloat = 0.78

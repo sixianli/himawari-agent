@@ -105,8 +105,7 @@
 "background.plan" = "计划";
 "background.latest" = "Himawari 最近说";
 "background.process" = "过程";
-"background.earlier" = "更早一次 · %@";
-"background.earlierSteps" = "更早一次 · %@ · %d 步";
+"background.run" = "%@ 那次";
 "background.exchanges.count" = "和别的子线程、主对话的往来 · %d 条";
 "background.exchange.brief" = "主对话交代的事";
 "background.exchange.message" = "主对话转来你的话";
@@ -131,6 +130,12 @@
 "tasks.round.noSteps" = "这一轮没有用工具，直接回答了";
 "tasks.round.unreadable" = "暂时读不到这一轮的步骤";
 "tasks.round.retry" = "重试";
+"tasks.round.split" = "分了 %d 个子任务";
+"tasks.round.after" = "收到“%@”交回的结果后";
+"tasks.round.causeSeparator" = "”“";
+"tasks.round.treeUnreadable" = "暂时读不到这一轮的子任务";
+"tasks.crumb.main" = "主对话";
+"tasks.subthread.steps" = "做了 %d 步";
 "tasks.step.input" = "交给工具的内容";
 "tasks.step.output" = "得到的结果";
 "tasks.step.picture" = "当时的画面";

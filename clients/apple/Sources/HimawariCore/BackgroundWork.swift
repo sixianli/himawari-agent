@@ -61,6 +61,8 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         public let layer: Int?
         public let waitingApproval: Bool?
         public let doing: Doing?
+        public let openedByRunId: String?
+        public let openedByStepId: String?
         public var id: String { subthreadId }
 
         public struct Doing: Decodable, Sendable, Equatable {
@@ -91,7 +93,9 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             parentSubthreadId: String? = nil,
             layer: Int? = nil,
             waitingApproval: Bool? = nil,
-            doing: Doing? = nil
+            doing: Doing? = nil,
+            openedByRunId: String? = nil,
+            openedByStepId: String? = nil
         ) {
             self.subthreadId = subthreadId
             self.status = status
@@ -111,6 +115,8 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             self.layer = layer
             self.waitingApproval = waitingApproval
             self.doing = doing
+            self.openedByRunId = openedByRunId
+            self.openedByStepId = openedByStepId
         }
     }
 
@@ -171,6 +177,106 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             self.status = status
             self.subject = subject
             self.activeForm = activeForm
+        }
+    }
+}
+
+public struct TaskTree: Decodable, Sendable, Equatable {
+    public let work: BackgroundWork
+    public let runs: [RoundRun]
+
+    public init(work: BackgroundWork, runs: [RoundRun]) {
+        self.work = work
+        self.runs = runs
+    }
+
+    public struct RoundRun: Decodable, Sendable, Equatable, Identifiable {
+        public enum Kind: String, Decodable, Sendable {
+            case owner
+            case followUp = "follow_up"
+        }
+
+        public let runId: String
+        public let startedAt: Date
+        public let kind: Kind
+        public let causedBy: [String]
+        public var id: String { runId }
+
+        public init(runId: String, startedAt: Date, kind: Kind, causedBy: [String]) {
+            self.runId = runId
+            self.startedAt = startedAt
+            self.kind = kind
+            self.causedBy = causedBy
+        }
+    }
+}
+
+public struct RoundSummary: Decodable, Sendable, Equatable, Identifiable {
+    public let runId: String
+    public let title: String?
+    public let subthreadCount: Int
+    public var id: String { runId }
+
+    public init(runId: String, title: String?, subthreadCount: Int) {
+        self.runId = runId
+        self.title = title
+        self.subthreadCount = subthreadCount
+    }
+}
+
+public extension BackgroundWork {
+    var allSubthreads: [Subthread] { matters.flatMap(\.subthreads) }
+
+    func subthread(_ id: String) -> Subthread? {
+        allSubthreads.first { $0.subthreadId == id }
+    }
+
+    func opened(by runId: String, step stepId: String, under parent: String?) -> [Subthread] {
+        allSubthreads.filter { $0.parentSubthreadId == parent && $0.openedByRunId == runId && $0.openedByStepId == stepId }
+    }
+
+    func unplaced(in runId: String, under parent: String?, steps: Set<String>) -> [Subthread] {
+        allSubthreads.filter {
+            $0.parentSubthreadId == parent && $0.openedByRunId == runId && !($0.openedByStepId.map { steps.contains($0) } ?? false)
+        }
+    }
+
+    func path(to id: String) -> [Subthread] {
+        var chain: [Subthread] = []
+        var next: String? = id
+        var seen: Set<String> = []
+        while let current = next, seen.insert(current).inserted, let node = subthread(current) {
+            chain.insert(node, at: 0)
+            next = node.parentSubthreadId
+        }
+        return chain
+    }
+}
+
+public enum StepTreeRow: Sendable, Equatable, Identifiable {
+    case step(ProcessStep, runId: String)
+    case subthread(BackgroundWork.Subthread, last: Bool)
+
+    public var id: String {
+        switch self {
+        case let .step(step, runId): "step:\(runId):\(step.id)"
+        case let .subthread(subthread, _): "subthread:\(subthread.subthreadId)"
+        }
+    }
+
+    public static func rows(runId: String, steps: [ProcessStep], work: BackgroundWork?, under parent: String?) -> [StepTreeRow] {
+        var rows: [StepTreeRow] = []
+        for step in steps {
+            rows.append(.step(step, runId: runId))
+            rows += branch(work?.opened(by: runId, step: step.id, under: parent) ?? [])
+        }
+        rows += branch(work?.unplaced(in: runId, under: parent, steps: Set(steps.map(\.id))) ?? [])
+        return rows
+    }
+
+    private static func branch(_ subthreads: [BackgroundWork.Subthread]) -> [StepTreeRow] {
+        subthreads.sorted { $0.openedAt < $1.openedAt }.enumerated().map { index, subthread in
+            .subthread(subthread, last: index == subthreads.count - 1)
         }
     }
 }
@@ -278,27 +384,38 @@ public extension DeviceAPI {
     static let threadGateway = "thread-v3"
 
     func backgroundWork() async throws -> BackgroundWork {
-        try await workSnapshot(type: "thread.background_work", payload: [:])
+        struct Snapshot: Decodable { let work: BackgroundWork }
+        let snapshot: Snapshot = try await threadSnapshot(type: "thread.background_work", payload: EmptyPayload())
+        return snapshot.work
     }
 
-    func taskTree(runId: String) async throws -> BackgroundWork {
-        try await workSnapshot(type: "thread.task_tree", payload: ["runId": runId])
+    func taskTree(runId: String) async throws -> TaskTree {
+        struct Payload: Encodable { let runId: String }
+        return try await threadSnapshot(type: "thread.task_tree", payload: Payload(runId: runId))
     }
 
-    private func workSnapshot(type: String, payload: [String: String]) async throws -> BackgroundWork {
-        struct Body: Encodable {
+    func rounds(runIds: [String]) async throws -> [RoundSummary] {
+        struct Payload: Encodable { let runIds: [String] }
+        struct Snapshot: Decodable { let rounds: [RoundSummary] }
+        let snapshot: Snapshot = try await threadSnapshot(type: "thread.rounds", payload: Payload(runIds: runIds))
+        return snapshot.rounds
+    }
+
+    private struct EmptyPayload: Encodable {}
+
+    private func threadSnapshot<Payload: Encodable, Snapshot: Decodable>(type: String, payload: Payload) async throws -> Snapshot {
+        struct Body<Inner: Encodable>: Encodable {
             let gateway: String
             let type: String
             let messageId: String
-            let payload: [String: String]
+            let payload: Inner
         }
-        struct Snapshot: Decodable { let work: BackgroundWork }
         let body = Body(gateway: Self.threadGateway, type: type, messageId: "device-" + RandomToken.base64URL(byteCount: 18), payload: payload)
         let data = try await http.send(DeviceRequest(method: "POST", path: "gateway", body: try JSONEncoder().encode(body)))
         do {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .custom(Self.timestamp)
-            return try decoder.decode(GatewayEnvelope<Snapshot>.self, from: data).payload.work
+            return try decoder.decode(GatewayEnvelope<Snapshot>.self, from: data).payload
         } catch {
             throw DeviceAPIError.invalidResponse
         }
