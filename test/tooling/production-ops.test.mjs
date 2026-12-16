@@ -3049,8 +3049,18 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     );
     expect(child.stdout).toMatch(/OPS_DRAFT fake ran \d+/);
     expect(child.stdout).not.toContain("noise");
+    expect(child.stdout.match(/^OPS_DRAFT_VARIANT .+$/gm)).toEqual([
+      "OPS_DRAFT_VARIANT copied",
+      "OPS_DRAFT_VARIANT seccomp_unconfined",
+    ]);
     const calls = host.calls();
-    const started = calls.find((call) => call.startsWith("docker run "));
+    const runs = calls.filter((call) => call.startsWith("docker run "));
+    expect(runs).toHaveLength(2);
+    const [started, unconfined] = runs;
+    expect(started).not.toContain("seccomp");
+    expect(unconfined).toContain(
+      "--security-opt no-new-privileges --security-opt seccomp=unconfined",
+    );
     const name = started.match(/--name (himawari-draft-probe-\S+)/)[1];
     expect(started).toContain("--runtime runsc --network none");
     expect(started).toContain(
