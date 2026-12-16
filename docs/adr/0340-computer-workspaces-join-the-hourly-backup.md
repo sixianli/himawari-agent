@@ -7,6 +7,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-12-16"
 covers: "scripts/operations/backup/himawari-backup.py, scripts/operations/backup/install-backup.sh"
+verified_at: "f2616947cfcf276f74ff0da6f3ee4c555818ea84"
 ---
 
 # ADR 0340：每台电脑的工作目录加进每小时备份
