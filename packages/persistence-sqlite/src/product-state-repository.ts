@@ -13,6 +13,7 @@ import type {
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
+  CacheKeepaliveStorePort,
   CapabilityExecutionHandleStorePort,
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
@@ -801,6 +802,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  cacheKeepalive(): CacheKeepaliveStorePort {
+    return this.durable.cacheKeepalive();
   }
 
   modelRouteAlerts(): ModelRouteAlertPort {

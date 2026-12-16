@@ -8,6 +8,7 @@ import type {
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
+  CacheKeepaliveStorePort,
   CapabilityExecutionHandleStorePort,
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
@@ -1360,6 +1361,14 @@ export class SqliteDurableAdapters {
       changes: (input) => this.context.read("ownerTimeZones.changes", input),
       seed: (input) => this.context.write("ownerTimeZones.seed", input),
       report: (input) => this.context.write("ownerTimeZones.report", input),
+    });
+  }
+  cacheKeepalive(): CacheKeepaliveStorePort {
+    return Object.freeze<CacheKeepaliveStorePort>({
+      remember: (input) => this.context.write("cacheKeepalive.remember", input),
+      active: (input) => this.context.read("cacheKeepalive.active", input),
+      warmed: (input) => this.context.write("cacheKeepalive.warmed", input),
+      stop: (input) => this.context.write("cacheKeepalive.stop", input),
     });
   }
 
