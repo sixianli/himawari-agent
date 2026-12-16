@@ -91,3 +91,11 @@
 "settings.chrome.open" = "Chrome の拡張機能ページを開く";
 "settings.chrome.failed" = "拡張機能のファイルを配置できませんでした。Himawari を開き直してから、もう一度試してください。";
 "settings.chrome.updates" = "拡張機能は Mac アプリと一緒に更新され、Chrome を再起動すると反映されます。入れ直す必要はありません。";
+"move.title" = "Himawari を「アプリケーション」に移動しますか？";
+"move.title.update" = "アップデートするには Himawari を「アプリケーション」に移動してください";
+"move.detail" = "Himawari は「%@」フォルダから起動しているため、自動でアップデートできません。「アプリケーション」に移動すると、そこから開き直します。";
+"move.confirm" = "「アプリケーション」に移動";
+"move.later" = "後で";
+"move.moving" = "Himawari を「アプリケーション」に移動しています…";
+"move.failed" = "Himawari を「アプリケーション」に移動できませんでした";
+"move.failed.detail" = "Himawari を終了し、Finder で %@ にドラッグしてから開いてください。";
