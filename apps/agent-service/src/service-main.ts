@@ -122,7 +122,6 @@ import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
-import { MEMORY_BACKGROUND_DEPENDENCY } from "./production-memory-background-status.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import { putPayloadOnce } from "./payload-once.js";
@@ -160,7 +159,6 @@ import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
-  type ProductionHttpCompositionOptions,
 } from "./production-http-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
@@ -182,6 +180,7 @@ import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
 import { DEFAULT_MEMORY_BACKGROUND_SETTINGS } from "./production-memory-background.js";
+import { MEMORY_BACKGROUND_DEPENDENCY } from "./production-memory-background-status.js";
 import { DEFAULT_CASCADE_SETTINGS } from "./production-memory-cascade.js";
 import {
   MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
@@ -352,7 +351,6 @@ export type AgentServiceMemoryCompositionFactory = (
 
 export interface AgentServiceDependencies {
   readonly secretSources?: ReturnType<typeof hostModelSources>;
-  readonly httpOptions?: Pick<ProductionHttpCompositionOptions, "jwksFetcher" | "identityFetcher">;
   readonly modelCompositionFactory?: AgentServiceModelCompositionFactory;
   readonly memoryCompositionFactory?: AgentServiceMemoryCompositionFactory;
 }
@@ -4262,7 +4260,6 @@ export async function startTenantRuntime(
                 })
               : [],
         },
-        ...dependencies.httpOptions,
         health,
         ...(modelRoute ? { modelRoute } : {}),
         ...(runs?.memoryBackgroundStatus
@@ -4306,7 +4303,6 @@ export async function startTenantRuntime(
         }
       });
       webPush?.start();
-      await http.assertIdentityReady();
       const probe = await protector.protect({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,

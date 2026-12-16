@@ -44,7 +44,6 @@ import {
 import { resolveReadOnlyToolchainPaths } from "@himawari-agent/testing/read-only-toolchain";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import Database from "better-sqlite3";
-import { exportJWK, generateKeyPair, type JSONWebKeySet, SignJWT } from "jose";
 import {
   ProductionSubthreads,
   type ProductionSubthreadsOptions,
@@ -52,7 +51,6 @@ import {
 import type { TaskTreeSummary } from "../../apps/agent-service/src/production-task-tree-summary.ts";
 import {
   buildProductPathConfiguration,
-  PRODUCT_PATH_AUDIENCE,
   PRODUCT_PATH_CODING_TOOLS,
   type ProductPathPrimaryModel,
 } from "./product-path-configuration.ts";
@@ -69,9 +67,6 @@ const hostId = "product-path-host";
 const workerInstanceId = `execution-worker:${deploymentId}`;
 const grantId = "directory:product-path-workspace";
 const authority = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
-const audience = PRODUCT_PATH_AUDIENCE;
-const subject = "subject-product-path";
-const bootstrapToken = "bootstrap-token-product-path";
 const codingTools = PRODUCT_PATH_CODING_TOOLS;
 
 export type ModelRequest = {
@@ -627,10 +622,6 @@ export async function installProductPath(options: {
   };
   await recordHostIdentity("installation-before", 0);
   const certificates = await createCertificates(testRoot);
-  const keyPair = await generateKeyPair("RS256", { extractable: true });
-  const jwks: JSONWebKeySet = {
-    keys: [{ ...(await exportJWK(keyPair.publicKey)), kid: "product-path-key", alg: "RS256" }],
-  };
 
   let modelScript: ModelScript = () => ({ kind: "text", text: "默认回答" });
   let embeddingAvailable = true;
@@ -639,19 +630,8 @@ export async function installProductPath(options: {
   const modelRequests: ModelRequest[] = [];
   let providerPort = 0;
   let appPort = 0;
-  const issuer = () => `https://127.0.0.1:${providerPort}`;
   const handleProvider = (request: IncomingMessage, response: ServerResponse) => {
     const requestPath = request.url ?? "/";
-    if (requestPath === "/cdn-cgi/access/certs") {
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify(jwks));
-      return;
-    }
-    if (requestPath === "/cdn-cgi/access/get-identity") {
-      response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ user_uuid: subject, iat: Math.floor(Date.now() / 1000) }));
-      return;
-    }
     const received: Buffer[] = [];
     request.on("data", (chunk: Buffer | string) => {
       received.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
@@ -877,45 +857,31 @@ export async function installProductPath(options: {
       ? `http://127.0.0.1:${catalogPort}/v1`
       : undefined;
 
-  const signAssertion = () => {
-    const now = Math.floor(Date.now() / 1000);
-    return new SignJWT({})
-      .setProtectedHeader({ alg: "RS256", kid: "product-path-key" })
-      .setIssuer(issuer())
-      .setAudience(audience)
-      .setSubject(subject)
-      .setIssuedAt(now)
-      .setExpirationTime(now + 600)
-      .sign(keyPair.privateKey);
-  };
-
   const front = createHttpsServer(
     { cert: await readFile(certificates.front.cert), key: await readFile(certificates.front.key) },
     (request, response) => {
-      void signAssertion().then((assertion) => {
-        const upstream = requestHttp(
-          {
-            host: "127.0.0.1",
-            port: appPort,
-            method: request.method,
-            path: request.url,
-            headers: { ...request.headers, "cf-access-jwt-assertion": assertion },
-          },
-          (answer) => {
-            response.writeHead(answer.statusCode ?? 502, answer.headers);
-            answer.on("close", () => {
-              if (!answer.complete) response.destroy();
-            });
-            answer.pipe(response);
-          },
-        );
-        upstream.on("error", () => {
-          if (!response.headersSent) response.writeHead(502);
-          response.end();
-        });
-        response.on("close", () => upstream.destroy());
-        request.pipe(upstream);
+      const upstream = requestHttp(
+        {
+          host: "127.0.0.1",
+          port: appPort,
+          method: request.method,
+          path: request.url,
+          headers: request.headers,
+        },
+        (answer) => {
+          response.writeHead(answer.statusCode ?? 502, answer.headers);
+          answer.on("close", () => {
+            if (!answer.complete) response.destroy();
+          });
+          answer.pipe(response);
+        },
+      );
+      upstream.on("error", () => {
+        if (!response.headersSent) response.writeHead(502);
+        response.end();
       });
+      response.on("close", () => upstream.destroy());
+      request.pipe(upstream);
     },
   );
   const frontPort = await listen(front);
@@ -998,7 +964,6 @@ export async function installProductPath(options: {
   for (const [name, value] of [
     ["payload-kek.v1", "22".repeat(32)],
     ["identity-csrf.v1", "11".repeat(32)],
-    ["identity-bootstrap.v1", bootstrapToken],
     [
       "vercel-ai-gateway-api-key.v1",
       options.realMagpie
@@ -1027,7 +992,6 @@ export async function installProductPath(options: {
     stateRoot,
     runtimeDirectory: layout.runtime,
     publicOrigin,
-    issuer: issuer(),
     hostId,
     workerInstanceId,
     grantId,
@@ -1180,7 +1144,6 @@ export async function installProductPath(options: {
     }
   };
 
-  let bootstrapped = false;
   const startServices = async () => {
     if (processes) throw new Error("PRODUCT_PATH_ALREADY_RUNNING");
     if (generation > 0) {
@@ -1248,33 +1211,6 @@ export async function installProductPath(options: {
       });
     });
     await writeListenerPorts();
-    if (!bootstrapped) {
-      const assertion = await signAssertion();
-      const body = JSON.stringify({ token: bootstrapToken, ownerId, assertionToken: assertion });
-      const status = await new Promise<number>((resolve, reject) => {
-        const outgoing = requestHttp(
-          {
-            host: "127.0.0.1",
-            port: appPort,
-            method: "POST",
-            path: "/bootstrap",
-            headers: {
-              host: publicHost,
-              "content-type": "application/json",
-              "content-length": Buffer.byteLength(body),
-            },
-          },
-          (answer) => {
-            answer.resume();
-            resolve(answer.statusCode ?? 0);
-          },
-        );
-        outgoing.once("error", reject);
-        outgoing.end(body);
-      });
-      if (status !== 201) throw new Error(`PRODUCT_PATH_BOOTSTRAP_FAILED:${status}`);
-      bootstrapped = true;
-    }
   };
   const start = async () => {
     const nextGeneration = generation + 1;

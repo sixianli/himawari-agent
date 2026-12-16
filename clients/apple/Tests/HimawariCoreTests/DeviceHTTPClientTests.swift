@@ -72,10 +72,10 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
         }
     }
 
-    private func client(_ exchange: RecordingExchange, access: ServiceAccessToken? = nil, at time: TimeInterval = 1_800_000_000) throws -> (DeviceHTTPClient, SoftwareKeySigner) {
+    private func client(_ exchange: RecordingExchange, at time: TimeInterval = 1_800_000_000) throws -> (DeviceHTTPClient, SoftwareKeySigner) {
         let signer = try SoftwareKeySigner()
         let http = DeviceHTTPClient(exchange: exchange, now: { Date(timeIntervalSince1970: time) })
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test:8443/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: access, deviceKey: signer))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test:8443/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: signer))
         return (http, signer)
     }
 
@@ -106,14 +106,14 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
         return SoftwareKeySigner.verify(signature: signature, message: Data(base.utf8), publicKeySPKI: try signer.publicKeySPKI())
     }
 
-    @Test func signsQueryAndBodyAndAddsAccessHeaders() async throws {
+    @Test func signsQueryAndBodyWithoutAnyAccessHeaders() async throws {
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data("{}".utf8))])
-        let (http, signer) = try client(exchange, access: ServiceAccessToken(clientId: "cid", secret: "csecret"))
+        let (http, signer) = try client(exchange)
         _ = try await http.send(DeviceRequest(method: "POST", path: "messages", query: [URLQueryItem(name: "a", value: "x y/z")], body: Data("{\"t\":\"大阪\"}".utf8)))
         let request = try #require(exchange.requests.first)
         #expect(request.url?.absoluteString == "https://himawari.example.test:8443/api/device/v1/messages?a=x%20y%2Fz")
-        #expect(request.value(forHTTPHeaderField: "CF-Access-Client-Id") == "cid")
-        #expect(request.value(forHTTPHeaderField: "CF-Access-Client-Secret") == "csecret")
+        #expect(request.value(forHTTPHeaderField: "CF-Access-Client-Id") == nil)
+        #expect(request.value(forHTTPHeaderField: "CF-Access-Client-Secret") == nil)
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
         #expect(request.value(forHTTPHeaderField: "Content-Digest") == DeviceSignature.contentDigest(Data("{\"t\":\"大阪\"}".utf8)))
         #expect(try verify(request, signer: signer))
@@ -179,23 +179,6 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
         }
     }
 
-    @Test func pairPostsWithoutSignature() async throws {
-        let body = """
-        {"device":{"id":"dev_AAAAAAAAAAAAAAAAAAAAAA","revision":1,"kind":"iphone","name":"Andy 的 iPhone","releaseChannel":"direct","status":"pending","pairedAt":"x","confirmedAt":null,"revokedAt":null,"lastSeenAt":null}}
-        """
-        let exchange = RecordingExchange([HTTPExchangeResponse(status: 201, body: Data(body.utf8))])
-        let api = DeviceAPI(http: DeviceHTTPClient(exchange: exchange))
-        let invitation = PairingInvitation(origin: try #require(URL(string: "https://himawari.example.test")), code: "abcdefghijklmnopqrstuv", access: nil)
-        let device = try await api.pair(invitation: invitation, kind: .iphone, name: "Andy 的 iPhone", releaseChannel: .direct, deviceKey: try SoftwareKeySigner(), confirmKey: try SoftwareKeySigner())
-        #expect(device.status == .pending)
-        let request = try #require(exchange.requests.first)
-        #expect(request.value(forHTTPHeaderField: "Signature") == nil)
-        let httpBody = try #require(request.httpBody)
-        let sent = try #require(try JSONSerialization.jsonObject(with: httpBody) as? [String: String])
-        #expect(Set(sent.keys) == ["pairingCode", "kind", "name", "releaseChannel", "devicePublicKey", "confirmPublicKey"])
-        #expect(sent["devicePublicKey"] != sent["confirmPublicKey"])
-    }
-
     @Test func commandOutcomesDecodeResultAndConflict() throws {
         let api = DeviceAPI(http: DeviceHTTPClient(exchange: RecordingExchange([])))
         let result = Data("{\"type\":\"thread.command_result\",\"payload\":{\"threadRevision\":4,\"replayed\":true}}".utf8)
@@ -212,7 +195,7 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
         let device = try SoftwareKeySigner()
         let confirm = try SoftwareKeySigner()
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: device))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: device))
         _ = try await http.send(DeviceRequest(method: "POST", path: "gateway", body: Data("{}".utf8), nonce: "challenge_0123456789", confirmSigner: confirm))
         let request = try #require(exchange.requests.first)
         let input = try #require(request.value(forHTTPHeaderField: "Signature-Input"))
@@ -229,7 +212,7 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
     @Test func withoutConfirmSignerOnlyDeviceLabelIsSent() async throws {
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data("{}".utf8))])
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         _ = try await http.send(DeviceRequest(method: "GET", path: "config"))
         let input = try #require(exchange.requests.first?.value(forHTTPHeaderField: "Signature-Input"))
         #expect(!input.contains("confirm="))
@@ -251,7 +234,7 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
 
     func api(_ exchange: RecordingExchange) throws -> DeviceAPI {
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         return DeviceAPI(http: http)
     }
 
@@ -376,7 +359,7 @@ final class ProblemBox: @unchecked Sendable {
 @Suite(.serialized) struct DeviceEventStreamDiagnosticsTests {
     private func client(_ exchange: RecordingExchange) throws -> DeviceHTTPClient {
         let http = DeviceHTTPClient(exchange: exchange, now: { Date(timeIntervalSince1970: 1_800_000_000) })
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test:8443/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test:8443/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         return http
     }
 
