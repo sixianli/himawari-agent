@@ -3331,7 +3331,7 @@ describe("subthreads opened by the main conversation", () => {
   it("[ADR-0320] gives the App one main conversation round's task tree in the background work row shape, even after it finished", async () => {
     const { f, ownerRun, upper, sibling, child, grandchild } = await threeLayers();
     const tree = await f.subthreads.taskTree(ownerRun);
-    const rows = tree.matters.flatMap((matter) => matter.subthreads);
+    const rows = tree.work.matters.flatMap((matter) => matter.subthreads);
     expect(rows.map((row) => [row.subthreadId, row.parentSubthreadId, row.layer])).toEqual([
       [upper, null, 2],
       [child, upper, 3],
@@ -3345,7 +3345,7 @@ describe("subthreads opened by the main conversation", () => {
       live.filter((row) => rows.some((mine) => mine.subthreadId === row.subthreadId)),
     );
     await f.call(ownerRun, "subthread_stop", { subthread: upper, reason: "不找了" });
-    const stopped = (await f.subthreads.taskTree(ownerRun)).matters.flatMap(
+    const stopped = (await f.subthreads.taskTree(ownerRun)).work.matters.flatMap(
       (matter) => matter.subthreads,
     );
     expect(stopped.map((row) => [row.subthreadId, row.status])).toEqual([
@@ -3353,7 +3353,72 @@ describe("subthreads opened by the main conversation", () => {
       [child, "stopped"],
       [grandchild, "stopped"],
     ]);
-    expect(await f.subthreads.taskTree("run:missing")).toEqual({ matters: [] });
+    expect(await f.subthreads.taskTree("run:missing")).toEqual({ work: { matters: [] }, runs: [] });
+  });
+
+  it("[ADR-0337] lists every main conversation run of one round: the owner's run, the run that took a subthread's result, and the subthread that run opened", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const said = await f.open("hotels", "比较难波三家酒店");
+    const second = (
+      (await f.call(said.runId, "subthread_open", {
+        ...BRIEF,
+        title: "查第二家",
+        owner_messages: [said.messageId],
+      })) as { value: { subthread: string } }
+    ).value.subthread;
+    await f.finish(main, said.runId);
+    const first = await f.started(said.subthread);
+    await f.call(first.runId, "subthread_return", {
+      conclusion: "第一家每晚 1.8 万日元",
+      criteria: ["价格：查了"],
+    });
+    await f.settle(first);
+    const followUp = await f.started(main);
+    const third = (
+      (await f.call(followUp.runId, "subthread_open", {
+        ...BRIEF,
+        title: "查第三家",
+        owner_messages: [said.messageId],
+      })) as { value: { subthread: string } }
+    ).value.subthread;
+    await f.settle(followUp);
+    const other = await f.open("eyes", "再找一家眼科");
+    await f.finish(main, other.runId);
+
+    const tree = await f.subthreads.taskTree(said.runId);
+    expect(tree.runs).toEqual([
+      { runId: said.runId, startedAt: expect.any(String), kind: "owner", causedBy: [] },
+      {
+        runId: followUp.runId,
+        startedAt: expect.any(String),
+        kind: "follow_up",
+        causedBy: [said.subthread],
+      },
+    ]);
+    const rows = tree.work.matters.flatMap((matter) => matter.subthreads);
+    expect(rows.map((row) => [row.subthreadId, row.openedByRunId])).toEqual(
+      expect.arrayContaining([
+        [said.subthread, said.runId],
+        [second, said.runId],
+        [third, followUp.runId],
+      ]),
+    );
+    expect(rows.map((row) => row.subthreadId)).not.toContain(other.subthread);
+    expect(rows.every((row) => typeof row.openedByToolCallId === "string")).toBe(true);
+    expect(
+      f.query<{ subthread_id: string | null; run_id: string | null }>(
+        "SELECT subthread_id, run_id FROM inbox_events WHERE source_ref LIKE 'result:%'",
+      ),
+    ).toEqual([{ subthread_id: said.subthread, run_id: followUp.runId }]);
+
+    const alone = await f.subthreads.taskTree(other.runId);
+    expect(alone.runs).toEqual([
+      { runId: other.runId, startedAt: expect.any(String), kind: "owner", causedBy: [] },
+    ]);
+    expect(
+      alone.work.matters.flatMap((matter) => matter.subthreads).map((row) => row.subthreadId),
+    ).toEqual([other.subthread]);
   });
 
   it("[ADR-0320] REVERSE: a run that opened no first-layer subthread sums up to an empty tree, and an unknown run to nothing", async () => {
