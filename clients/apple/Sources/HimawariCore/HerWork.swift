@@ -197,8 +197,8 @@ public struct DecisionStats: Decodable, Sendable, Equatable {
     }
 }
 
-public struct OwnerFile: Decodable, Sendable, Equatable, Identifiable {
-    public enum Kind: String, Decodable, Sendable, CaseIterable, Identifiable {
+public struct OwnerFile: Decodable, Sendable, Hashable, Identifiable {
+    public enum Kind: String, Decodable, Sendable, Hashable, CaseIterable, Identifiable {
         case document
         case code
         case web
@@ -306,5 +306,131 @@ public enum OwnerFileFilter: Hashable, Sendable, Identifiable {
         let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return files }
         return files.filter { $0.name.localizedStandardContains(needle) }
+    }
+}
+
+public struct OwnerFileDiff: Decodable, Sendable, Equatable {
+    public enum Kind: String, Decodable, Sendable {
+        case lines
+        case sideBySide = "side_by_side"
+        case tooLarge = "too_large"
+        case unavailable
+
+        public init(from decoder: any Decoder) throws {
+            self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unavailable
+        }
+    }
+
+    public enum Change: String, Decodable, Sendable {
+        case context
+        case added
+        case removed
+    }
+
+    public struct Part: Decodable, Sendable, Equatable {
+        public let text: String
+        public let changed: Bool
+
+        public init(text: String, changed: Bool) {
+            self.text = text
+            self.changed = changed
+        }
+    }
+
+    public struct Line: Decodable, Sendable, Equatable {
+        public let change: Change
+        public let oldNumber: Int?
+        public let newNumber: Int?
+        public let parts: [Part]
+
+        public init(change: Change, oldNumber: Int?, newNumber: Int?, parts: [Part]) {
+            self.change = change
+            self.oldNumber = oldNumber
+            self.newNumber = newNumber
+            self.parts = parts
+        }
+
+        public var text: String { parts.map(\.text).joined() }
+    }
+
+    public struct Hunk: Decodable, Sendable, Equatable {
+        public let oldStart: Int
+        public let oldLines: Int
+        public let newStart: Int
+        public let newLines: Int
+        public let lines: [Line]
+
+        public init(oldStart: Int, oldLines: Int, newStart: Int, newLines: Int, lines: [Line]) {
+            self.oldStart = oldStart
+            self.oldLines = oldLines
+            self.newStart = newStart
+            self.newLines = newLines
+            self.lines = lines
+        }
+    }
+
+    public enum Row: Equatable, Sendable, Identifiable {
+        case line(Line)
+        case folded(id: Int, count: Int)
+
+        public var id: String {
+            switch self {
+            case .line(let line): "line-\(line.oldNumber.map(String.init) ?? "")-\(line.newNumber.map(String.init) ?? "")"
+            case .folded(let id, _): "fold-\(id)"
+            }
+        }
+    }
+
+    public let fileId: String
+    public let after: OwnerFile
+    public let before: OwnerFile?
+    public let kind: Kind
+    public let added: Int
+    public let removed: Int
+    public let beforeLineCount: Int
+    public let afterLineCount: Int
+    public let hunks: [Hunk]
+
+    public init(fileId: String, after: OwnerFile, before: OwnerFile?, kind: Kind, added: Int, removed: Int, beforeLineCount: Int, afterLineCount: Int, hunks: [Hunk]) {
+        self.fileId = fileId
+        self.after = after
+        self.before = before
+        self.kind = kind
+        self.added = added
+        self.removed = removed
+        self.beforeLineCount = beforeLineCount
+        self.afterLineCount = afterLineCount
+        self.hunks = hunks
+    }
+
+    public static func decode(_ data: Data) throws -> OwnerFileDiff {
+        try gatewayPayload(OwnerFileDiff.self, from: data)
+    }
+
+    public func rows(expanded: Set<Int>, afterLines: [String]?) -> [Row] {
+        guard kind == .lines else { return [] }
+        var rows: [Row] = []
+        var nextNew = 1
+        func gap(_ id: Int, upTo end: Int, offset: Int) {
+            let count = end - nextNew
+            guard count > 0 else { return }
+            if expanded.contains(id), let afterLines, afterLines.count >= end - 1 {
+                for number in nextNew..<end {
+                    let text = afterLines[number - 1]
+                    rows.append(.line(Line(change: .context, oldNumber: number - offset, newNumber: number, parts: text.isEmpty ? [] : [Part(text: text, changed: false)])))
+                }
+            } else {
+                rows.append(.folded(id: id, count: count))
+            }
+        }
+        for (index, hunk) in hunks.enumerated() {
+            if hunk.newLines > 0 {
+                gap(index, upTo: hunk.newStart, offset: hunk.newStart - hunk.oldStart)
+            }
+            rows += hunk.lines.map { .line($0) }
+            nextNew = (hunk.lines.last(where: { $0.newNumber != nil })?.newNumber).map { $0 + 1 } ?? nextNew
+        }
+        gap(hunks.count, upTo: afterLineCount + 1, offset: afterLineCount - beforeLineCount)
+        return rows
     }
 }

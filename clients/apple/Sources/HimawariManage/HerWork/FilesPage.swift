@@ -20,6 +20,7 @@ struct FilesPage: View {
     @State private var sharing: SharedFile?
     @State private var opening: String?
     @State private var openFailed = false
+    @State private var versionsOf: OwnerFile?
 
     var body: some View {
         List {
@@ -79,6 +80,9 @@ struct FilesPage: View {
         }
         #endif
         .alert(M.filesOpenFailed, isPresented: $openFailed) {}
+        .navigationDestination(item: $versionsOf) { file in
+            FileVersionsPage(store: store, file: file)
+        }
     }
 
     private struct QueryKey: Equatable {
@@ -119,10 +123,13 @@ struct FilesPage: View {
         }
         .contextMenu {
             if file.canOpen {
-                Button {
+                Button(M.filesShare, systemImage: "square.and.arrow.up") {
                     open(file) { sharing = SharedFile(url: $0) }
-                } label: {
-                    Label(M.filesShare, systemImage: "square.and.arrow.up")
+                }
+            }
+            if file.version > 1 {
+                Button(M.fileVersionsAndChanges, systemImage: "plus.forwardslash.minus") {
+                    versionsOf = file
                 }
             }
         }
@@ -171,6 +178,12 @@ private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, version
     let load: @MainActor @Sendable () async throws -> URL = {
         try await store.openCopy(member)
     }
+    let changes: (@MainActor @Sendable () -> AnyView)?
+    if versions, member.version > 1 {
+        changes = { AnyView(FileVersionsPage(store: store, file: member)) }
+    } else {
+        changes = nil
+    }
     return FileViewerItem(
         id: member.fileId,
         name: member.name,
@@ -180,6 +193,7 @@ private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, version
         deleted: !member.canOpen,
         version: member.version,
         loadVersions: loadVersions,
+        changes: changes,
         load: load
     )
 }

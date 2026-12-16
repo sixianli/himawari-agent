@@ -17,6 +17,7 @@ public struct FileViewer: View {
     @State private var opener = OpenInHandle()
     @State private var chosen: [String: FileViewerItem] = [:]
     @State private var lineages: [String: [FileViewerVersion]] = [:]
+    @State private var showingChanges = false
 
     public init(session: FileViewerSession) {
         self.session = session
@@ -46,6 +47,18 @@ public struct FileViewer: View {
                 .toolbarVisibility(chromeHidden ? .hidden : .visible, for: .navigationBar)
                 .safeAreaInset(edge: .bottom) { modePicker }
                 .animation(.default, value: chromeHidden)
+        }
+        .sheet(isPresented: $showingChanges) {
+            if let changes = slot.changes {
+                NavigationStack {
+                    changes()
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button(FileViewerText.text("close")) { showingChanges = false }
+                            }
+                        }
+                }
+            }
         }
         .onChange(of: index) { _, _ in chromeHidden = false }
         .task(id: slot.id) { await loadLineage(slot) }
@@ -119,6 +132,13 @@ public struct FileViewer: View {
                 .disabled(true)
             }
             Menu {
+                if slot.changes != nil, currentVersions.count > 1 {
+                    Button {
+                        showingChanges = true
+                    } label: {
+                        Label(FileViewerText.text("changes"), systemImage: "plus.forwardslash.minus")
+                    }
+                }
                 if currentVersions.count > 1 {
                     Picker(selection: Binding(
                         get: { current.id },
