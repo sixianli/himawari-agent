@@ -179,7 +179,7 @@ private final class ScriptedCeremony: PasskeyCeremony, @unchecked Sendable {
 
     private static func signedAPI(_ exchange: RecordingExchange) throws -> DeviceAPI {
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: Self.origin, deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: Self.origin, deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         return DeviceAPI(http: http)
     }
 

@@ -237,7 +237,7 @@ describe("[P1-1] signed device API", () => {
       .readSession(createSessionId(device?.webSessionId ?? ""));
     expect(internal?.recentAuthenticatedAt).toBe("1970-01-01T00:00:00.000Z");
     const guard = new RecentAuthenticationGuard({
-      identityState: h.repository.ownerIdentityState(),
+      identityState: h.ownerIdentity,
       sessionState: h.repository.sessionDeviceState(),
       policy: { maximumAgeMilliseconds: 10 * 60 * 1000, clockSkewMilliseconds: 0 },
       now: () => h.clock.now(),

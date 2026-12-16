@@ -1,9 +1,13 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createDeviceId, createOwnerId, createSessionId } from "@himawari-agent/domain";
-import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import {
+  openQualifiedDatabase,
+  SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
 import { describe, expect, it } from "vitest";
+import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)("identity-persistence through %s", (execution) => {
@@ -12,33 +16,25 @@ describe.each(["worker", "direct"] as const)("identity-persistence through %s", 
   const T0 = "2026-08-27T00:00:00.000Z";
   const T1 = "2026-08-27T00:01:00.000Z";
 
-  describe("persistent Owner identity, session and device state", () => {
-    it("atomically consumes bootstrap and preserves revocation across restart", async () => {
+  describe("persistent session and device state", () => {
+    it("preserves device revocation across restart", async () => {
       const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-identity-"));
       const ownerId = createOwnerId("owner-identity-01");
       const deviceId = createDeviceId("device-identity-01");
       const sessionId = createSessionId("session-identity-01");
+      await mkdir(path.join(stateRoot, "data"));
+      const databasePath = path.join(stateRoot, "data", "product.sqlite");
+      await copyMigratedDatabase(databasePath);
+      const seed = openQualifiedDatabase(databasePath);
+      seed.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
+      seed.close();
       const repository = await SqliteProductStateRepository.open({
         stateRoot,
+        databasePath,
         minimumFreeBytes: 0,
         now: () => T0,
       });
-      const identities = repository.ownerIdentityState();
       const sessions = repository.sessionDeviceState();
-      expect(
-        await identities.bindFirstOwner({
-          ownerId,
-          externalSubjectRef: "sha256:subject-01",
-          boundAt: T0,
-        }),
-      ).toMatchObject({ ownerId, status: "active" });
-      await expect(
-        identities.bindFirstOwner({
-          ownerId,
-          externalSubjectRef: "sha256:subject-01",
-          boundAt: T0,
-        }),
-      ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
 
       const device = await sessions.saveDevice(
         {
@@ -77,11 +73,9 @@ describe.each(["worker", "direct"] as const)("identity-persistence through %s", 
 
       const reopened = await SqliteProductStateRepository.open({
         stateRoot,
+        databasePath,
         minimumFreeBytes: 0,
         now: () => T1,
-      });
-      expect(await reopened.ownerIdentityState().readBySubject("sha256:subject-01")).toMatchObject({
-        ownerId,
       });
       expect(await reopened.sessionDeviceState().listDevices(ownerId, false)).toEqual([]);
       expect(await reopened.sessionDeviceState().listSessions(ownerId, true)).toHaveLength(1);

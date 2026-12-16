@@ -62,7 +62,7 @@ import Testing
         let json = #"{"id":"dev_1","revision":1,"kind":"ipad","name":"x","releaseChannel":"enterprise","status":"suspended","pairingNumber":"123456"}"#
         let device = try decode(PairedDeviceInfo.self, json)
         #expect(device.status == .unrecognized)
-        let record = PairingRecord(origin: URL(string: "https://example.test")!, deviceId: device.id, access: nil, status: device.status, pairingNumber: "123456")
+        let record = PairingRecord(origin: URL(string: "https://example.test")!, deviceId: device.id, status: device.status, pairingNumber: "123456")
         let stored = try JSONDecoder().decode(PairingRecord.self, from: JSONEncoder().encode(record))
         #expect(stored.status == .unrecognized)
     }

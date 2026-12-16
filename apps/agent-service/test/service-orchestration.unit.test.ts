@@ -207,7 +207,6 @@ function config() {
     runPolicy: undefined as unknown,
     modelDescriptors,
     memory: {
-      adapter: "himawari-sqlite",
       version: "fixture",
       storagePath: "/fixture-state/memory",
       dimensions: 16,
