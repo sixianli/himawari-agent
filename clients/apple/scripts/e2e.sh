@@ -194,7 +194,7 @@ echo "IOS_E2E_LIVE_TEXT_EVENTS $(grep -c 'IOS_E2E_LIVE_TEXT ' "$log" || true)"
 echo "IOS_E2E_APP_STALLS"
 grep 'main-thread-stall' "$work/app-own.log" || true
 stalled=0
-node "$here/main-thread-stalls.mjs" "$work/app.log" || stalled=$?
+node "$here/main-thread-stalls.mjs" "$work/app.log" "$work/host-heartbeat.log" "$work/host-canary.log" || stalled=$?
 ls "$work"/stall-*[0-9].log 2>/dev/null | sed 's/^/IOS_E2E_STALL_SAMPLE /' || true
 echo "IOS_E2E_LOAD_START"
 cat "$work/load-start.log" || true
