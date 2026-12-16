@@ -7,11 +7,11 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
 date: "2026-12-16"
-covers: "apps/agent-service/src/workspace-auto-authorization.ts, apps/agent-service/src/production-tool-actions.ts, apps/agent-service/src/production-coding-workflow.ts, apps/agent-service/src/production-thread-artifacts.ts, apps/agent-service/src/action-undo.ts, packages/prompt-catalog/src/inbox.ts"
+covers: "clients/apple/Sources/HimawariManage/HerWork/FilesPage.swift, apps/agent-service/src/production-files-control.ts, apps/agent-service/src/workspace-auto-authorization.ts, apps/agent-service/src/production-tool-actions.ts, apps/agent-service/src/production-coding-workflow.ts, apps/agent-service/src/production-thread-artifacts.ts, apps/agent-service/src/action-undo.ts, packages/prompt-catalog/src/inbox.ts"
 verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 ---
 
-# ADR 0338：Himawari 动你已有的文件按“实际改了什么”来管，外来事件引起的那一轮不许擅自改
+# ADR 0338：Himawari 动你已有的文件按“实际改了什么”来管，外来事件引起的那一轮不许擅自改，每次改动都能看到改了哪几行
 
 <a id="contents"></a>
 
@@ -37,7 +37,7 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 
 ## 两个问题的回答
 
-**大厂怎么做、用户看到什么。** ChatGPT agent “requests permission before taking actions of consequence”，做有实际后果的事前先问你（<https://openai.com/index/introducing-chatgpt-agent/>）。Claude Code 默认改文件、跑命令都要你点同意；自动模式由一个模型在动作执行前审查，默认拦下“Irreversibly destroying files that existed before the session”（不可逆地删掉会话开始前就有的文件），并专门找“actions that go beyond your request … or follow hostile content Claude read”（超出你请求的动作、照着读到的外来内容做的动作）；被拦时 Claude 收到原因，你能在“Recently blocked”里看到并批准重试（<https://code.claude.com/docs/en/permission-modes>）。Claude Code 的检查点能撤回它用改文件工具做的改动，但原话承认“A file that only Bash commands changed isn't tracked”，只被命令改过的文件撤不回（<https://code.claude.com/docs/en/checkpointing>）。共同点：超出请求的、毁掉原有文件的动作先拦下让人定；用户看得到被拦的动作。
+**大厂怎么做、用户看到什么。** ChatGPT agent “requests permission before taking actions of consequence”，做有实际后果的事前先问你（<https://openai.com/index/introducing-chatgpt-agent/>）。Claude Code 默认改文件、跑命令都要你点同意；自动模式由一个模型在动作执行前审查，默认拦下“Irreversibly destroying files that existed before the session”（不可逆地删掉会话开始前就有的文件），并专门找“actions that go beyond your request … or follow hostile content Claude read”（超出你请求的动作、照着读到的外来内容做的动作）；被拦时 Claude 收到原因，你能在“Recently blocked”里看到并批准重试（<https://code.claude.com/docs/en/permission-modes>）。Claude Code 的检查点能撤回它用改文件工具做的改动，但原话承认“A file that only Bash commands changed isn't tracked”，只被命令改过的文件撤不回（<https://code.claude.com/docs/en/checkpointing>）。GitHub 的 PR 页面“Files changed”按行显示改动，删掉的行红色、加上的行绿色，没变的部分折叠（<https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/reviewing-proposed-changes-in-a-pull-request>）。共同点：超出请求的、毁掉原有文件的动作先拦下让人定；用户看得到被拦的动作，也看得到具体改了哪几行，不只是“改了某个文件”。
 
 **根因还是表面。** 根因有三处，都在程序上，不在这次模型想了什么：(1) 命令按工具定权限，不按实际效果，命令里删文件永远不算“删除”；(2) 自动放行不看这一轮是不是外来事件引起的，外来事件轮能随意改你已有的文件；(3) 文件改动不进“做过的事”，改完可以一句不说。只改提示词（叫模型别动无关文件）是表面修补，模型照不照做没人拦。本方案在程序上按命令实际改了哪些文件来判断，不靠解析命令文字，也不靠模型自觉。
 
@@ -53,25 +53,28 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 4. 你的文件每个版本都存了一份副本，删掉的仍能打开：`packages/persistence-sqlite/src/migrations/0060_thread_artifacts.sql` 的 `copy_ref` 列；`apps/agent-service/src/production-files-control.ts` 第 69 行 `deleted: artifact.deletedAt !== null` 把删掉的文件仍列出、标“已删”。所以任何一次改动或删除，都能从副本恢复到改之前。
 5. “做过的事”一键撤回只认登记过的几类动作，文件改动不在里面：`apps/agent-service/src/action-undo.ts` 第 154 行 `ONE_TAP_UNDO_CAPABILITY_REFS`。
 6. 外来事件轮最后写的文字你看不到：`packages/prompt-catalog/src/inbox.ts` 第 10 行“这一轮你最后写的文字用户看不到，只记作你这次的想法。要对用户说话，用 user_notify 工具。”
-7. 已同意的产品规则：[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定第 7 条“发出去、删东西先问，Andy 给过的长期同意在读过外来内容后不算数”。现在的代码没做到“删东西先问”（前提 1、2）。
+7. App 里能看文件的历史版本，但看不到两版之间具体改了什么：`clients/apple/Sources/HimawariManage/HerWork/FilesPage.swift` 第 156–163 行 `makeViewerItem` 用 `store.versions(of:)` 列出旧版本，每版只能整份打开；服务端 `apps/agent-service/src/production-files-control.ts` 第 177 行 `files.versions.read` 只返回版本列表，仓库里没有算两版差异的代码（`grep -rn DiffView clients apps packages` 没有结果）。
+8. 已同意的产品规则：[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定第 7 条“发出去、删东西先问，Andy 给过的长期同意在读过外来内容后不算数”。现在的代码没做到“删东西先问”（前提 1、2）。
 
 <a id="decision"></a>
 
 ## 决定
 
 1. **按实际效果判断，不按工具。** 每次改文件、写文件和命令跑完，系统拿“你的文件”跟这一步之前比：哪些被改了内容（按内容的 sha256 比，不只看修改时间）、哪些不见了。改文件、写文件的目标路径事先知道，在执行前判断；命令只能事后知道，判断不通过就立刻用副本把文件恢复原样。新建的文件不在管控之内。
-2. **外来事件轮不许擅自改你已有的文件。** 外来事件轮改了或删了你已有的文件，系统立刻恢复原样，告诉模型“这个改动要 Andy 同意，已还原”，同时给你发一张卡片：写明哪一轮、因为哪件事、想改哪个文件、改成什么样（能点开看新旧两版）；你点“同意”系统就照存下的新版本改（或照删），点“不要”就作罢。同意后不重跑命令，直接用存下的结果，结果和模型当时做的一模一样。
+2. **外来事件轮不许擅自改你已有的文件。** 外来事件轮改了或删了你已有的文件，系统立刻恢复原样，告诉模型“这个改动要 Andy 同意，已还原”，同时给你发一张卡片：写明哪一轮、因为哪件事、想改哪个文件，并直接显示改动差异（第 6 条）；你点“同意”系统就照存下的新版本改（或照删），点“不要”就作罢。同意后不重跑命令，直接用存下的结果，结果和模型当时做的一模一样。
 3. **删你已有的文件一律先问。** 你发起的轮里改你已有的文件直接做；删你已有的文件同样走第 2 条的“先还原、发卡片、同意才删”。这是把 ADR 0285 决定第 7 条“删东西先问”真正落到命令上。
-4. **每一次改动和删除都进“做过的事”，能一键撤回。** 写明哪一轮、哪个文件、改前改后各多大，撤回就是用副本恢复到改之前（删掉的就恢复回来）。把它加进一键撤回的登记（前提 5）。
-5. **改了东西不许一句不说。** 一轮里改过、新建过、删过你的文件，而之后没有一条你看得见的消息提到这些文件时（按 [PR 1332](https://github.com/sixianli/himawari-agent/pull/1332) 已有的“写完后第一句看得见的话”判断），系统在这一轮结束时自动发一条看得见的消息，按“做过的事”列出改了哪些文件、怎么撤回。程序只判断“改了文件、之后有没有看得见的话”，不判断模型写的文字是什么意思。
+4. **每一次改动和删除都进“做过的事”，能一键撤回。** 写明哪一轮、哪个文件，点开就是这次改动的差异（第 6 条），撤回就是用副本恢复到改之前（删掉的就恢复回来）。把它加进一键撤回的登记（前提 5）。
+5. **改了东西不许一句不说。** 一轮里改过、新建过、删过你的文件，而之后没有一条你看得见的消息提到这些文件时（按 [PR 1332](https://github.com/sixianli/himawari-agent/pull/1332) 已有的“写完后第一句看得见的话”判断），系统在这一轮结束时自动发一条看得见的消息，按“做过的事”列出改了哪些文件、每个文件改了多少行（点开看差异），怎么撤回。程序只判断“改了文件、之后有没有看得见的话”，不判断模型写的文字是什么意思。
+6. **加看文件改动的差异视图（像 GitHub 的“Files changed”）。** 服务端新加一个只读查询，给定一个文件的两个版本，用已存的副本算出逐行差异：删掉的行红底、加上的行绿底、没变的行折叠成“省略 N 行”，顶部写“+加了几行 −删了几行”。文字类文件（网页、代码、文档、表格的文本）按行比；图片和其他不能按行比的文件，左右并排显示改前和改后；删除显示整份删掉的内容，新建显示整份新内容。用到它的地方：第 2、3 条的同意卡片、第 4 条“做过的事”的每一行、第 5 条自动补的那条消息、聊天里文件卡片（文件有第 2 版及以后时多一个“看改动”）、“照片和文件”里任意两个版本之间。界面先出可点原型给 Andy 看，同意后再写代码。差异按需现算，不另存；单个文件超过上限时只显示改动的行数和“打开新旧两版”，上限从配置读，不写死。
 
 <a id="delivery-order"></a>
 
 ## 上线顺序
 
-1. 第 1、4 条：按效果比对、改动进“做过的事”和一键撤回（不改变现在能做什么，只多记录）。
-2. 第 2、3 条：外来事件轮的改动和所有删除改成先还原、发卡片；用这次 12-15 18:11 那一轮的真实工具调用做测试，证明删 「plants-vs-zombies.html」 会被还原并发卡片。
-3. 第 5 条：改了东西没说话时自动补一条消息。
+1. 第 6 条：差异查询和差异视图（先出可点原型）。
+2. 第 1、4 条：按效果比对、改动进“做过的事”和一键撤回，点开看差异（不改变现在能做什么，只多记录）。
+3. 第 2、3 条：外来事件轮的改动和所有删除改成先还原、发卡片；用这次 12-15 18:11 那一轮的真实工具调用做测试，证明删 「plants-vs-zombies.html」 会被还原并发卡片。
+4. 第 5 条：改了东西没说话时自动补一条消息。
 每一步各一个 PR，界面部分（卡片、“做过的事”的新行）先出可点原型给 Andy 看。
 
 <a id="options"></a>
@@ -82,7 +85,8 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 - **只改提示词，叫模型别动无关文件。** 这是靠模型自觉，没有程序拦，正是这次出事的地方。
 - **外来事件轮完全不给工作区工具。** 外来事件轮也有正当的用处（例如把邮件附件存成文件），新建文件不伤你已有的东西，不该一起禁掉。
 - **像 Claude Code 自动模式那样每个动作执行前让一个模型审查。** 每次调用都要多花一次模型钱，判断也是猜；我们的文件都有副本、改了什么事后能精确算出来，先还原再问更准、也不花钱。
-- **删除不问，因为有副本能恢复。** 副本让删除能撤回，但 Andy 定过“删东西先问”（前提 7）；删除比改动少得多，问一次的代价小。
+- **只列出改了哪些文件、让你自己打开新旧两版去比。** 现在 App 就是这样（前提 7），你看不出改了哪几行，等于没告诉你。
+- **删除不问，因为有副本能恢复。** 副本让删除能撤回，但 Andy 定过“删东西先问”（前提 8）；删除比改动少得多，问一次的代价小。
 
 <a id="consequences"></a>
 
