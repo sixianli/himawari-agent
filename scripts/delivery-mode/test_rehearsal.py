@@ -23,6 +23,13 @@ TEMPLATE = HERE / 'packet-template/maintenance/production-shape-config-template.
 INSTANCE = HERE / 'instances/andy-production.json'
 
 
+def workflow_jobs():
+    text = (REPO / '.github/workflows/deploy-rehearsal.yml').read_text()
+    replay = text[text.index('\n  replay:\n'):text.index('\n  rehearse:\n')]
+    rehearse = text[text.index('\n  rehearse:\n'):]
+    return replay, rehearse
+
+
 def result_line(stopped_at, code):
     return 'DEPLOY_RESULT ' + json.dumps({'result': 'failed' if stopped_at else 'passed', 'stoppedAt': stopped_at, 'exit': code, 'log': '/x'})
 
@@ -161,20 +168,26 @@ class ReplayListTest(unittest.TestCase):
         self.assertEqual([(deploy['commit'], deploy['incident']) for deploy in stormy], [('2df0e781f', 'I-261213-2367')])
         self.assertIs(replay['deploys'][-1], stormy[-1])
 
-    def test_the_new_commit_is_deployed_from_the_old_release_even_after_a_replayed_deploy_went_through(self):
-        workflow = (REPO / '.github/workflows/deploy-rehearsal.yml').read_text()
-        replayed, restored, new = (workflow.index('rehearse.sh ' + mode) for mode in ('deploy "$commit"', 'restore-old', 'deploy "$NEW"'))
-        self.assertLess(replayed, restored)
-        self.assertLess(restored, new)
-        script = (REHEARSAL / 'rehearse.sh').read_text()
-        self.assertIn('printf \'%s\\n\' "$release" > "$old_release_file"', script)
-        self.assertIn('[[ "$code" -eq 0 && "$running" == "$old_release" ]] || refuse OLD_RELEASE_NOT_RESTORED', script)
-
     def test_changing_the_rehearsal_reruns_the_replay(self):
         table = json.loads((REPO / 'ci/deploy-rehearsal-paths.json').read_text())
         self.assertIn('scripts/delivery-mode/rehearsal/**', table['replay'])
-        workflow = (REPO / '.github/workflows/deploy-rehearsal.yml').read_text()
-        self.assertIn('replay="$REPLAY"', workflow)
+        replay, _ = workflow_jobs()
+        self.assertIn("if: ${{ needs.scope.outputs.replay == '1' }}", replay)
+        self.assertIn('rehearsal/replay.json)"', replay)
+        self.assertIn('rehearse.sh deploy "$commit"', replay)
+
+    def test_run_49727224318_the_new_commit_starts_from_the_release_production_runs_not_from_the_replayed_one(self):
+        _, rehearse = workflow_jobs()
+        self.assertNotIn('replay.json', rehearse)
+        self.assertIn('old="$(git merge-base "$BASE_SHA" "$new")"', rehearse)
+        self.assertIn('rehearse.sh deploy "$NEW"', rehearse)
+
+    def test_a_failed_or_cancelled_replay_fails_the_required_rehearsal_check(self):
+        _, rehearse = workflow_jobs()
+        self.assertIn('needs: [scope, replay]', rehearse)
+        self.assertIn('REPLAY_RESULT: ${{ needs.replay.result }}', rehearse)
+        self.assertIn('success|skipped) ;;', rehearse)
+        self.assertLess(rehearse.index('REHEARSAL_REPLAY_NOT_PASSED'), rehearse.index('actions/checkout'))
 
 
 class BackupWindowTest(unittest.TestCase):

@@ -8,15 +8,12 @@ usage: rehearse.sh host <old commit> <checkout>
        rehearse.sh backup-storm
        rehearse.sh deploy <commit> <checkout>
        rehearse.sh rollback
-       rehearse.sh restore-old
        rehearse.sh status
 Run as root on a throwaway arm64 machine. host installs <old commit> the way a new production machine is set up,
 off-site backup included, with a local directory standing in for the object storage bucket; backup-storm makes
 the hourly backup timer fire every few seconds; deploy sends <commit> through the same forced command GitHub uses
 for production; rollback restores the release that ran before the last deploy. deploy and rollback fail when a
-timer-started backup ran while they were changing the database. restore-old rolls a replayed deploy that went
-through back to the release host installed, with the backup timers held, so the new commit is deployed from the
-same release and configuration production runs.
+timer-started backup ran while they were changing the database.
 TEXT
   exit 64
 }
@@ -31,7 +28,6 @@ release_pattern='/opt/himawari/releases/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40
 backup_store="$base/object-store"
 backup_storm=/etc/systemd/system/himawari-backup.timer.d/rehearsal-every-few-seconds.conf
 backup_units=(-u himawari-backup.service -u himawari-backup-drill.service)
-old_release_file="$base/old-release"
 
 refuse() {
   echo "REHEARSAL_REFUSED $1: $2" >&2
@@ -264,7 +260,6 @@ case "$mode" in
     bash /home/himawari-build/src/scripts/operations/computers/install-computers.sh ensure --release "$release" || refuse COMPUTERS_FAILED "$release"
     step old-state
     leave_check_computer_on_deleted_release /home/himawari-build/src/scripts/delivery-mode/packet-template/acceptance/S6-computer-check.mjs "$release"
-    printf '%s\n' "$release" > "$old_release_file"
     echo "REHEARSAL_HOST_READY commit=$old release=$release"
     ;;
   deploy)
@@ -316,38 +311,6 @@ case "$mode" in
     done
     echo "REHEARSAL_ROLLBACK_RESULT {\"exit\":$code,\"before\":\"$before\",\"after\":\"$after\",\"ready\":\"$ready\"}"
     [[ "$code" -eq 0 && "$ready" == yes ]]
-    ;;
-  restore-old)
-    [[ "$#" -eq 0 ]] || usage
-    old_release="$(cat "$old_release_file" 2>/dev/null)"
-    [[ -n "$old_release" ]] || refuse OLD_RELEASE_UNKNOWN "host did not record the release it installed in $old_release_file"
-    running="$(running_release)"
-    if [[ "$running" == "$old_release" ]]; then
-      echo "REHEARSAL_OLD_RELEASE_RUNNING $old_release"
-      exit 0
-    fi
-    packet="$(find "$deploy_base/production" -mindepth 1 -maxdepth 1 -type d -name "${running##*/}-change-packet-*" | sort | tail -1)"
-    [[ -d "$packet" ]] || refuse PACKET_MISSING "no packet under $deploy_base/production deployed the running release $running"
-    step "restore-old $packet"
-    held=()
-    for timer in himawari-backup.timer himawari-backup-drill.timer; do
-      if systemctl is-active --quiet "$timer"; then held+=("$timer"); fi
-    done
-    [[ "${#held[@]}" -eq 0 ]] || systemctl stop "${held[@]}"
-    rm -f "$backup_storm"
-    systemctl daemon-reload
-    for _ in $(seq 1 120); do
-      systemctl is-active --quiet himawari-backup.service himawari-backup-drill.service || break
-      sleep 2
-    done
-    ! systemctl is-active --quiet himawari-backup.service himawari-backup-drill.service || refuse BACKUP_STILL_RUNNING "a backup still held the database after 240 seconds"
-    PATH="$entry_library/shim:/usr/sbin:/usr/bin:/sbin:/bin" bash "$deploy_base/checkout/scripts/delivery-mode/rollback.sh" "$packet" 2>&1
-    code=$?
-    [[ "${#held[@]}" -eq 0 ]] || systemctl start "${held[@]}"
-    running="$(running_release)"
-    [[ "$code" -eq 0 && "$running" == "$old_release" ]] || refuse OLD_RELEASE_NOT_RESTORED "rollback exit=$code running=$running expected=$old_release" 3
-    wait_ready || refuse OLD_RELEASE_NOT_READY "$old_release" 3
-    echo "REHEARSAL_OLD_RELEASE_RESTORED from=${packet##*/} release=$old_release"
     ;;
   backup-storm)
     [[ "$#" -eq 0 ]] || usage
