@@ -207,7 +207,9 @@ public struct HerSectionView: View {
         case .device(let id):
             DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.removeLast() }
         case .serverStatus:
-            ServerStatusPage(store: workspace.serverStatus) { path.removeLast() }
+            ServerStatusPage(store: workspace.serverStatus, openMemoryBackground: { path.append(.memoryBackground) }) { path.removeLast() }
+        case .memoryBackground:
+            MemoryBackgroundPage(store: workspace.serverStatus, openTidyUps: { path.append(.memory) }) { path.removeLast() }
         case .changelog:
             ChangelogPage()
         case .developerScreen(let route):

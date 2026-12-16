@@ -679,4 +679,36 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     await world.dream.runDue(world.request);
     expect(world.prompts).toHaveLength(2);
   });
+
+  it("[memory-background-health] tells how many owner messages a same-day dream still waits for, and since when it has been due", async () => {
+    const world = await fixture({ extraDreamOwnerMessages: 2 });
+    await world.addMessage("owner", NEW_WORDS, LAST_NIGHT);
+    expect(await world.dream.backlog(world.request)).toMatchObject({
+      kind: "dream",
+      state: "due",
+      ownerMessagesSince: 1,
+      ownerMessagesNeeded: 2,
+    });
+    await world.dream.runDue(world.request);
+    expect(await world.dream.backlog(world.request)).toEqual({
+      kind: "dream",
+      state: "waiting",
+      dueSince: null,
+      ownerMessagesSince: 0,
+      ownerMessagesNeeded: 2,
+    });
+    await world.addMessage("owner", "今天中午吃了拉面", "2026-12-03T00:50:00.000Z");
+    expect(await world.dream.backlog(world.request)).toMatchObject({
+      state: "waiting",
+      ownerMessagesSince: 1,
+    });
+    await world.addMessage("owner", "晚上去看了电影", "2026-12-03T00:55:00.000Z");
+    expect(await world.dream.backlog(world.request)).toEqual({
+      kind: "dream",
+      state: "due",
+      dueSince: "2026-12-03T00:55:00.000Z",
+      ownerMessagesSince: 2,
+      ownerMessagesNeeded: 2,
+    });
+  });
 });

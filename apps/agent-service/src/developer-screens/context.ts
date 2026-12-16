@@ -2,11 +2,15 @@ import type { CacheAlertConfiguration } from "@himawari-agent/application";
 import type {
   DeveloperCallFact,
   DeveloperFacts,
+  DeveloperMachine,
   DeveloperRunFact,
 } from "@himawari-agent/application/developer-metrics";
+import type { MissCallInput } from "./cache.js";
 import type { FrameResolver } from "./call-stack.js";
+import type { EvalRound } from "./eval-rounds.js";
 import { localParts } from "./format.js";
 import { commitOfRelease, type ReleaseHistory } from "./release-history.js";
+import type { RunScreenInput } from "./run.js";
 
 export const FIRST_TEXT_TARGET_MS = 10_000;
 export const FIRST_TEXT_TARGET_SHARE = 0.9;
@@ -28,6 +32,10 @@ export interface ScreenContext {
   readonly target: string | null;
   readonly questions: ReadonlyMap<string, string>;
   readonly resolveFrame: FrameResolver;
+  readonly run: RunScreenInput | null;
+  readonly missCall: MissCallInput | null;
+  readonly evalRounds: readonly EvalRound[];
+  readonly machine: DeveloperMachine | null;
 }
 
 export interface LocalDay {
@@ -101,12 +109,28 @@ export function cacheCalls(context: ScreenContext): CacheCall[] {
     .filter((call) => call.purpose === "chat" && call.cacheReported)
     .map((call) => ({ ...call, at: Date.parse(call.occurredAt) }))
     .sort((left, right) => left.at - right.at);
+  const byId = new Map(chat.map((call) => [call.invocationId, call]));
   return chat
     .map((call, index) => {
-      const previous = index > 0 ? (chat[index - 1] ?? null) : null;
+      const previous = call.shapeRecorded
+        ? call.comparedInvocationId === null
+          ? null
+          : (byId.get(call.comparedInvocationId) ?? null)
+        : index > 0
+          ? (chat[index - 1] ?? null)
+          : null;
       return { ...call, previous, gapMs: previous ? call.at - previous.at : null };
     })
     .filter((call) => call.at >= context.from && call.at < context.to);
+}
+
+export function uncached(call: DeveloperCallFact): number {
+  return Math.max(0, call.inputTokens - call.cacheReadTokens);
+}
+
+export function missedMicros(call: DeveloperCallFact, tokens = uncached(call)): number {
+  const gap = (call.inputPrice ?? 0) - (call.cacheReadPrice ?? 0);
+  return Math.max(0, Math.round(tokens * gap));
 }
 
 export function hitRate(calls: readonly CacheCall[]): number | null {

@@ -1,4 +1,4 @@
-import type { MemoryWorkRequest } from "./production-memory-background.js";
+import type { MemoryWorkBacklog, MemoryWorkRequest } from "./production-memory-background.js";
 import { createHash } from "node:crypto";
 import {
   type ClockPort,
@@ -395,16 +395,55 @@ export class ProductionMemoryDream {
     return { at: localDayStart(yesterday, this.#timeZone()) ?? now, messageId: "" };
   }
 
-  async runDue(request: MemoryWorkRequest): Promise<DreamResult | undefined> {
+  async backlog(scope: {
+    readonly ownerId: MemoryWorkRequest["ownerId"];
+    readonly agentId: MemoryWorkRequest["agentId"];
+  }): Promise<MemoryWorkBacklog> {
     const settings = this.#options.settings();
-    if (!settings.enabled || this.#stopping) return undefined;
-    const { ownerId, agentId } = request;
-    const scope = { ownerId, agentId, kind: DREAM_KIND };
+    const due = await this.#due(scope, settings);
+    return Object.freeze({
+      kind: "dream",
+      state: due.state,
+      dueSince: due.state === "due" ? due.since : null,
+      ownerMessagesSince: due.state === "off" ? 0 : due.ownerCount,
+      ownerMessagesNeeded: settings.extraDreamOwnerMessages,
+    });
+  }
+
+  async #due(
+    scope: {
+      readonly ownerId: MemoryWorkRequest["ownerId"];
+      readonly agentId: MemoryWorkRequest["agentId"];
+    },
+    settings: DreamSettings,
+  ): Promise<
+    | { readonly state: "off" }
+    | { readonly state: "waiting"; readonly ownerCount: number }
+    | {
+        readonly state: "due";
+        readonly since: string;
+        readonly ownerCount: number;
+        readonly resumable: MemoryChangeBatchResumable | null;
+        readonly from: MemoryChangeBatchPosition;
+        readonly visible: readonly MemoryBatchSourceMessage[];
+      }
+  > {
+    if (!settings.enabled) return { state: "off" };
+    const { ownerId, agentId } = scope;
+    const kindScope = { ownerId, agentId, kind: DREAM_KIND };
     if ((await this.#options.book.readSettings({ ownerId, agentId })).capturePaused)
-      return undefined;
-    const resumable = await this.#options.store.resumable(scope);
-    if (resumable) return this.#resume(request, resumable, settings);
-    const from = (await this.#options.store.position(scope)) ?? this.#initialPosition();
+      return { state: "off" };
+    const resumable = await this.#options.store.resumable(kindScope);
+    if (resumable)
+      return {
+        state: "due",
+        since: resumable.batch.finishedAt ?? resumable.batch.startedAt,
+        ownerCount: 0,
+        resumable,
+        from: resumable.from ?? this.#initialPosition(),
+        visible: [],
+      };
+    const from = (await this.#options.store.position(kindScope)) ?? this.#initialPosition();
     const listed = await this.#options.store.sourceMessagesAfter({
       ownerId,
       agentId,
@@ -412,18 +451,32 @@ export class ProductionMemoryDream {
       limit: SOURCE_LISTING_LIMIT,
     });
     const visible = listed.filter(({ dataClassification }) => isModelVisible(dataClassification));
-    const ownerCount = visible.filter(({ role }) => role === "owner").length;
-    if (ownerCount === 0) return undefined;
+    const owners = visible.filter(({ role }) => role === "owner");
+    const ownerCount = owners.length;
+    if (ownerCount === 0) return { state: "waiting", ownerCount };
+    const today = localDay(this.#options.clock.now(), this.#timeZone());
+    const earlierDay = owners.some(
+      ({ committedAt }) => localDay(committedAt, this.#timeZone()) < today,
+    );
+    if (ownerCount < settings.extraDreamOwnerMessages && !earlierDay)
+      return { state: "waiting", ownerCount };
+    const reachedAt = owners[settings.extraDreamOwnerMessages - 1]?.committedAt;
+    const dayStart = earlierDay ? localDayStart(today, this.#timeZone()) : undefined;
+    const since = [reachedAt, dayStart]
+      .filter((at): at is string => at !== undefined)
+      .sort()[0] as string;
+    return { state: "due", since, ownerCount, resumable: null, from, visible };
+  }
+
+  async runDue(request: MemoryWorkRequest): Promise<DreamResult | undefined> {
+    const settings = this.#options.settings();
+    if (!settings.enabled || this.#stopping) return undefined;
+    const { ownerId, agentId } = request;
+    const due = await this.#due(request, settings);
+    if (due.state !== "due") return undefined;
+    if (due.resumable) return this.#resume(request, due.resumable, settings);
+    const { from, visible } = due;
     const now = this.#options.clock.now();
-    const today = localDay(now, this.#timeZone());
-    if (
-      ownerCount < settings.extraDreamOwnerMessages &&
-      !visible.some(
-        ({ role, committedAt }) =>
-          role === "owner" && localDay(committedAt, this.#timeZone()) < today,
-      )
-    )
-      return undefined;
     await this.#options.assertActive();
     const firstPlan = await this.#plan(request, from, visible, settings);
     if (!firstPlan) return undefined;

@@ -177,6 +177,10 @@ describe("Mac 安装包发布工作流", () => {
     expect(releaseScript).toContain("HIMAWARI_MAC_ENTITLEMENTS=macOS/HimawariMac.entitlements");
     expect(releaseScript).toContain("MAC_RELEASE_SERVER_MISMATCH");
     expect(releaseScript).toContain('check_passkey_domain "$export_dir/$app_name"');
+    expect(releaseScript).toMatch(/export_app\(\) \{\n\s+install_profile\n/u);
+    expect(releaseScript).toContain('node "$here/mac-profile.mjs" "$mac_bundle_id" "$serial"');
+    expect(releaseScript).toContain("<string>manual</string>");
+    expect(releaseScript).not.toContain("<string>automatic</string>");
     const entitlements = readFileSync(
       path.join(repositoryRoot, "clients/apple/App/macOS/HimawariMac.entitlements"),
       "utf8",

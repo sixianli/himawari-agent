@@ -40,6 +40,10 @@ public final class BrowserLiveModel {
         wantsTakeOver = opening.takeOver
     }
 
+    public static let onMacReason = "BROWSER_ON_MAC_CHROME"
+
+    public var onMac: Bool { phase == .ended(Self.onMacReason) }
+
     public var ended: Bool {
         if case .ended = phase { true } else { false }
     }

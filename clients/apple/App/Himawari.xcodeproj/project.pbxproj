@@ -35,6 +35,8 @@
 		268C5774DA72F73C5ABCEE42 /* HimawariListenActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4F54B23756842FA2134945C7 /* HimawariListenActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		4D1C6B0A9E2F47A3B5C8D902 /* Brand.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4D1C6B0A9E2F47A3B5C8D901 /* Brand.xcassets */; };
 		4D1C6B0A9E2F47A3B5C8D903 /* Brand.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4D1C6B0A9E2F47A3B5C8D901 /* Brand.xcassets */; };
+		D3718710D447D3B69D154E20 /* chrome-extension in Resources */ = {isa = PBXBuildFile; fileRef = 8557F131F55CF7D375CC3755 /* chrome-extension */; };
+		C8A6111068E4EDE5116D6258 /* browser-page-scripts.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 15D00BE7F6C57CCD08F5114E /* browser-page-scripts.mjs */; };
 /* End PBXBuildFile section */
 
 
@@ -131,6 +133,8 @@
 		2C90BD7FD234B1F9C6FA5B0E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4F54B23756842FA2134945C7 /* HimawariListenActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = HimawariListenActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		9EEF70993A013CE3527EC7AB /* HimawariUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HimawariUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		8557F131F55CF7D375CC3755 /* chrome-extension */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "chrome-extension"; path = "../../chrome-extension"; sourceTree = SOURCE_ROOT; };
+		15D00BE7F6C57CCD08F5114E /* browser-page-scripts.mjs */ = {isa = PBXFileReference; lastKnownFileType = text; name = "browser-page-scripts.mjs"; path = "../../../packages/runtime-sandbox/computer-image/browser-page-scripts.mjs"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -235,6 +239,8 @@
 			isa = PBXGroup;
 			children = (
 				03208B1CC6911FDF1F876174 /* HimawariMacApp.swift */,
+				8557F131F55CF7D375CC3755 /* chrome-extension */,
+				15D00BE7F6C57CCD08F5114E /* browser-page-scripts.mjs */,
 				3F2FB9C999B8BBB75F11CFFD /* Info.plist */,
 				1E17481E482E39B29BABD837 /* InfoPlist.strings */,
 			);
@@ -473,6 +479,8 @@
 			files = (
 				4D1C6B0A9E2F47A3B5C8D903 /* Brand.xcassets in Resources */,
 				D1215A90F81A89EE591FFCD0 /* InfoPlist.strings in Resources */,
+				D3718710D447D3B69D154E20 /* chrome-extension in Resources */,
+				C8A6111068E4EDE5116D6258 /* browser-page-scripts.mjs in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -241,6 +241,20 @@
       ]
     },
     {
+      "feature": "服务器状态里的“记忆后台整理”：一行状态、点进去看等着做、等着重试、最近 24 小时，能去记忆页的整理记录",
+      "scenes": [
+        "next-17-her-server-status-memory-stopped",
+        "next-17-memory-background",
+        "next-17-memory-background-backlog",
+        "next-17-memory-background-retry",
+        "next-17-memory-background-stopped"
+      ],
+      "checks": "服务列表有“记忆后台整理”一行，正常时写正常、点进去是“在跑，没有积压”、连带修改 0 条、没有“等着重试”也没有“有积压”，“看整理记录”打开记忆页；没在跑时页顶写“记忆后台整理没在跑”和“回答不受影响”、那一行写没在跑；被拒的连带修改列在“等着重试”，写原因和没花钱；积压在做时写“有积压，正在做”和条数，且没有“等着重试”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps"
+      ]
+    },
+    {
       "feature": "开发者入口、首页和服务器状态",
       "scenes": [
         "next-14-her-developer",
@@ -252,12 +266,26 @@
         "next-14-her-developer-memory",
         "next-14-her-developer-memory-clean",
         "next-14-her-developer-app",
-        "next-14-her-developer-hang"
+        "next-14-her-developer-hang",
+        "next-14-her-developer-run",
+        "next-14-her-developer-step",
+        "next-14-her-developer-cache",
+        "next-14-her-developer-misscall",
+        "next-14-her-developer-money",
+        "next-14-her-developer-server",
+        "next-14-her-developer-evals",
+        "next-14-her-developer-feature"
       ],
-      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），记忆整理页列出最近几次整理和跳过的消息（有跳过时每条可点、带箭头；没有时写“没有跳过的消息”），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；首字时间页有大数、每轮一个点的散点图，点图选一段列出那段的轮次，“慢在哪”拿全部轮次和最慢 10% 比三段；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行；App 页有最新一版的滚动掉帧和目标、苹果每天交的掉帧曲线、按版本和上一版比（变差的那版才标红），卡死一行点进去按卡在哪列出，再点进去是主线程调用栈（系统库灰字、我们自己的代码带文件行号）",
+      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），记忆整理页列出最近几次整理和跳过的消息（有跳过时每条可点、带箭头；没有时写“没有跳过的消息”），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；首字时间页有大数、每轮一个点的散点图，点图选一段列出那段的轮次，“慢在哪”拿全部轮次和最慢 10% 比三段；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行；App 页有最新一版的滚动掉帧和目标、苹果每天交的掉帧曲线、按版本和上一版比（变差的那版才标红），卡死一行点进去按卡在哪列出，再点进去是主线程调用栈（系统库灰字、我们自己的代码带文件行号）；所有轮次每一行都能点进这一轮：问题、结果、用时拆成模型/工具/准备、瀑布图（等你批准画斜线、不算用时）、钱花在哪、上下文占用（每部分点开看每一项，再点看原文）；瀑布图每一行点进这一步，模型调用有 token 和模型回的话，工具调用有输入和输出；缓存页有命中率和本该命中却没命中两个数、每天命中率曲线、没命中的钱按隔多久分四行，“5 分钟内又调”点进每一次，再点进去看和上一次从哪一段开始不一样、变了什么字（标红）；花费页有本月累计和月底预计对每月上限的图、最贵的几轮、白花的钱、按模型；工具页按工具列次数、一般用时和出错；你叫停或拒绝页列出这几轮；发给模型的内容页有每轮开头 token、最近一轮的上下文占用和最大的几轮；服务器页有在跑的版本、已合并没上线、可用时间和意外重启、上线记录（失败的上线单列，每一版点进这一版：上线时间、提交、评测退没退步、这一版期间的轮次）、机器资源五条曲线（CPU 带红色报警线）和其他依赖；模型服务页有调用出错率和服务商回第一个字两条曲线；评测页写几套比上一版退步、新错了哪几题，按功能分组每套一行，点进去按“这一版新错、时对时错、前几版弄坏的、一直错”列错的题；首页功能一组每个功能点进去是实际使用的几样数（每样点进去是这几轮）和它的评测",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames",
+        "HimawariUITests/SettingsPagesTests/testARunPageShowsItsTimeWaterfallAndContextAndEachRowOpensItsStep",
+        "HimawariUITests/SettingsPagesTests/testTheServerPageShowsReleasesAndMachineLoadAndOpensOneRelease",
+        "HimawariUITests/SettingsPagesTests/testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions",
+        "HimawariUITests/SettingsPagesTests/testAFeaturePageCountsRealUseAndOpensTheRunsBehindACount",
+        "HimawariUITests/SettingsPagesTests/testTheCachePageLeadsToEachAvoidableMissAndShowsWhatChanged",
+        "HimawariUITests/SettingsPagesTests/testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -306,10 +334,27 @@
     {
       "feature": "对话里“需要你来一下”：接手 Himawari 的浏览器，点进网页后交还",
       "scenes": [],
-      "checks": "Himawari 请你接手时对话里出现卡片；点“我来”打开实时画面且你在操作，卡片还没同意；点进网页再点“交还给 Himawari”，回答带出你点过之后的页面标题，服务器记一次同意。反向：点“先不用”不打开画面，回答说停下了，服务器记一次拒绝",
+      "checks": "Himawari 请你接手时对话里出现卡片；点“我来”打开实时画面且你在操作，卡片还没同意；点进网页再点“交还给 Himawari”，回答带出你点过之后的页面标题，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”。反向：点“先不登录”不打开画面，回答说停下了，服务器记一次拒绝",
       "tests": [
         "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerTapIntoThePageAndHimawariGoesOnAfterGivingItBack",
         "HimawariUITests/EndToEndTests/testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage"
+      ]
+    },
+    {
+      "feature": "接手卡上“输入账号密码”：在手机上填，直接登进云端浏览器",
+      "scenes": [],
+      "checks": "保险箱里没有的网站，Himawari 在你自己的浏览器登录页请你来时，卡片上有“输入账号密码”；填好点填入，回答说你在手机上填好了、页面到了登录后的地址，回答里没有你填的密码，也没打开实时画面，服务器记同意。反向：公共浏览器的接手卡没有这个按钮",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
+        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerTapIntoThePageAndHimawariGoesOnAfterGivingItBack"
+      ]
+    },
+    {
+      "feature": "Himawari 页“密码”：浏览器里登录着的网站，可以退出登录",
+      "scenes": [],
+      "checks": "你接手在自己的云端浏览器里登录过的网站，出现在“密码”页“浏览器里登录着的网站”下；点“退出登录”后它从列表里消失",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut"
       ]
     },
     {

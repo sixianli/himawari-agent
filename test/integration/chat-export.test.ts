@@ -157,6 +157,18 @@ describe("chat export", () => {
     expect(verifyChatExport(files, s.migrationSequence).counts.threads).toBe(0);
   });
 
+  it("[ADR 0331] exports a message stored as sensitive before as private", async () => {
+    const s = await side("older-label");
+    await seedThread(s, "t-older", {
+      messages: [{ text: "旧标签的消息", classification: "sensitive" }],
+    });
+    const { files } = await exportOf(s);
+    const [thread] = jsonl(files);
+    expect(
+      thread?.messages.map((message) => (message as { classification?: string }).classification),
+    ).toEqual(["private"]);
+  });
+
   it("[多人7] threads being deleted or already deleted, and restricted messages, are not exported", async () => {
     const s = await side("deleted");
     await seedThread(s, "t-keep", {

@@ -1,4 +1,7 @@
-export { compactionTriggerTokens } from "./compaction-prefix.js";
+export {
+  compactionTriggerTokens,
+  toolResultClearingTriggerTokens,
+} from "./compaction-prefix.js";
 export {
   admissionCostForConfiguredPiModel,
   ConfiguredPiModelBindingPort,

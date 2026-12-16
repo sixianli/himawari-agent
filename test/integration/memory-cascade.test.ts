@@ -33,8 +33,19 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  type MemoryBackgroundSettings,
+  type MemoryBackgroundWork,
+  ProductionMemoryBackground,
+} from "../../apps/agent-service/src/production-memory-background.ts";
+import {
+  type MemoryBackgroundAnnouncement,
+  type MemoryBackgroundHealth,
+  MemoryBackgroundMonitor,
+} from "../../apps/agent-service/src/production-memory-background-status.ts";
 import { memoryBatchAdmission } from "../../apps/agent-service/src/production-memory-batch-admission.ts";
 import {
+  captureErrorCode,
   type MemoryCaptureCall,
   MemoryModelNotChargedError,
 } from "../../apps/agent-service/src/production-memory-candidates.ts";
@@ -1240,5 +1251,190 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(await world.book.listImportBatches({ ...scope, limit: 10 })).toEqual([]);
     expect(await imported("paste-known")).toEqual([]);
     expect(world.pendingCount()).toBe(0);
+  });
+  async function healthWorld(options: { cascadeRun?: MemoryBackgroundWork["run"] } = {}) {
+    const world = await fixture();
+    const settings: MemoryBackgroundSettings = {
+      checkEveryMs: 60_000,
+      firstRetryMs: 60_000,
+      longestRetryMs: 3_600_000,
+      lateAfterChecks: 2,
+    };
+    const timers: { run: () => void; at: number }[] = [];
+    const nowMs = () => Date.parse(world.clock.now());
+    const setTimer = (run: () => void, ms: number) => {
+      const timer = { run, at: nowMs() + ms };
+      timers.push(timer);
+      return { cancel: () => void timers.splice(timers.indexOf(timer), 1) };
+    };
+    const background = new ProductionMemoryBackground({
+      work: [
+        {
+          name: "memory-cascade",
+          run: options.cascadeRun ?? ((request) => world.cascade.runPending(request)),
+          backlog: async (workScope) => ({
+            kind: "queue",
+            ...(await world.store.cascadeBacklog(workScope)),
+            more: false,
+          }),
+          stop: () => world.cascade.stop(),
+        },
+      ],
+      settings: () => settings,
+      clock: world.clock,
+      paused: async () => false,
+      context: async () => world.request,
+      onFailure: () => undefined,
+      describeFailure: (error) => ({
+        code: captureErrorCode(error),
+        charged: !(error instanceof MemoryModelNotChargedError),
+      }),
+      setTimer,
+    });
+    const observed: MemoryBackgroundHealth[] = [];
+    const announced: MemoryBackgroundAnnouncement[] = [];
+    const monitor = new MemoryBackgroundMonitor({
+      background,
+      scope,
+      store: world.store,
+      settings: () => settings,
+      clock: world.clock,
+      paused: async () => false,
+      bootedAt: world.clock.now(),
+      observe: (health) => void observed.push(health),
+      announce: async (announcement) => void announced.push(announcement),
+      onFailure: (error) => {
+        throw error;
+      },
+      setTimer,
+    });
+    const advance = async (ms: number) => {
+      world.setNow(new Date(nowMs() + ms).toISOString());
+      for (const timer of timers.splice(0).filter(({ at }) => at <= nowMs())) timer.run();
+      await background.idle();
+    };
+    return { world, background, monitor, observed, announced, advance };
+  }
+
+  it("[memory-background-health] shows a refused linked change as waiting to retry, free of charge, and normal with the day's count once it is done", async () => {
+    const { world, background, monitor, observed, advance } = await healthWorld();
+    await world.moveToTokyo();
+    chargeEachCallToItsBatch(world);
+    world.setAnswer({ changes: [] });
+    world.refuseNext(1);
+
+    background.start();
+    await background.idle();
+    const retrying = await monitor.refresh();
+
+    expect(retrying).toMatchObject({
+      state: "retrying",
+      since: NOW,
+      checkEveryMs: 60_000,
+      lateAfterMs: 120_000,
+      lastPassAt: NOW,
+      queue: [{ name: "memory-cascade", oldestAt: NOW, late: false }],
+      retries: [
+        {
+          name: "memory-cascade",
+          failures: 1,
+          failedAt: NOW,
+          retryAt: "2026-12-04T03:01:00.000Z",
+          code: "AI_GATEWAY_AUTH_REJECTED",
+          charged: false,
+        },
+      ],
+      completedLastDay: 0,
+      gaveUpLastDay: 0,
+    });
+    expect(retrying?.queue[0]?.count).toBeGreaterThan(0);
+    expect(observed.at(-1)).toMatchObject({
+      name: "memory-background",
+      required: false,
+      status: "degraded",
+      reasonCode: "MEMORY_BACKGROUND_RETRYING",
+      since: NOW,
+    });
+
+    await advance(60_000);
+    const done = await monitor.refresh();
+
+    expect(done).toMatchObject({
+      state: "normal",
+      since: null,
+      queue: [{ name: "memory-cascade", count: 0, oldestAt: null, late: false }],
+      retries: [],
+      gaveUpLastDay: 0,
+    });
+    const followed = (world.cascadeRows() as { status: string | null }[]).filter(
+      ({ status }) => status === "completed",
+    );
+    expect(followed.length).toBeGreaterThan(0);
+    expect(done?.completedLastDay).toBe(followed.length);
+    expect(observed.at(-1)).toMatchObject({ status: "healthy", reasonCode: null });
+  });
+
+  it("[memory-background-health] calls linked changes a backlog only after they wait longer than the configured checks, while work is going on", async () => {
+    let release: () => void = () => undefined;
+    const holding = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { world, background, monitor } = await healthWorld({ cascadeRun: () => holding });
+    await world.moveToTokyo();
+
+    background.start();
+    await new Promise((resolve) => setImmediate(resolve));
+    world.setNow("2026-12-04T03:02:00.000Z");
+    const notYet = await monitor.refresh();
+    expect(notYet).toMatchObject({
+      state: "normal",
+      working: "memory-cascade",
+      workingSince: NOW,
+      queue: [{ name: "memory-cascade", late: false }],
+    });
+
+    world.setNow("2026-12-04T03:02:01.000Z");
+    const late = await monitor.refresh();
+    expect(late).toMatchObject({
+      state: "backlog",
+      since: NOW,
+      working: "memory-cascade",
+      queue: [{ name: "memory-cascade", oldestAt: NOW, late: true }],
+    });
+    release();
+    await background.idle();
+  });
+
+  it("[memory-background-health] says upkeep is not running and sends one alert when no check happened in the configured checks, and one more when it is back", async () => {
+    const { world, background, monitor, observed, announced } = await healthWorld();
+    world.setNow("2026-12-04T03:02:00.000Z");
+    expect((await monitor.refresh())?.state).toBe("normal");
+    expect(announced).toEqual([]);
+
+    world.setNow("2026-12-04T03:02:01.000Z");
+    const stopped = await monitor.refresh();
+    await monitor.refresh();
+
+    expect(stopped).toMatchObject({
+      state: "not_running",
+      since: NOW,
+      alertedAt: "2026-12-04T03:02:01.000Z",
+      nextPassAt: null,
+    });
+    expect(observed.at(-1)).toMatchObject({
+      status: "unavailable",
+      reasonCode: "MEMORY_BACKGROUND_NOT_RUNNING",
+      since: NOW,
+      alertedAt: "2026-12-04T03:02:01.000Z",
+    });
+    expect(announced).toEqual([{ state: "down", since: NOW }]);
+
+    background.start();
+    await background.idle();
+    expect((await monitor.refresh())?.state).toBe("normal");
+    expect(announced).toEqual([
+      { state: "down", since: NOW },
+      { state: "up", since: NOW, recoveredAt: "2026-12-04T03:02:01.000Z" },
+    ]);
   });
 });

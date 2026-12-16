@@ -83,8 +83,8 @@ const coverageArmChecks = ["policy", "static", "security"];
 const coverageJobIds = ["policy", "static", "build", "browser", "coverage", "security", "required"];
 const mainProjects = ["unit", "contracts", "integration", "e2e", "pi-compat", "tooling"];
 export const chromiumInstall =
-  ".ci-output/tools/bin/node node_modules/playwright/cli.js install --only-shell chromium";
-const chromiumChecks = ["tests", "tooling"];
+  ".ci-output/tools/bin/node node_modules/playwright/cli.js install chromium";
+const chromiumChecks = ["static", "tests", "tooling"];
 
 export function timeoutMinutesFor(checkId) {
   if (checkId === "required") return 15;
@@ -1033,6 +1033,39 @@ export function validateAppleStepBudgets(text) {
       `APPLE_STEP_BUDGET ${id} steps may take ${total} minutes but the job stops at ${limit}; raise the job's timeout-minutes to at least ${total} or make a step shorter`,
     );
   }
+}
+
+export const e2eStepName = "起真后端，在同一台模拟器上跑端到端测试（真登录、真发消息、真审批）";
+export const e2eBudgetShare = 0.85;
+
+export function e2eWorstMinutes(measured, testCount) {
+  const secondsPerTest = Math.max(
+    ...measured.runs.map((run) => ((run.stepMinutes - measured.fixedMinutes) * 60) / run.tests),
+  );
+  return {
+    secondsPerTest,
+    minutes: measured.fixedMinutes + (testCount * secondsPerTest) / 60,
+  };
+}
+
+export function validateAppleE2eBudget(workflowText, swiftText, measured) {
+  const jobs = parseDocument(workflowText, { uniqueKeys: true }).toJS()?.jobs ?? {};
+  const step = (jobs.iphone?.steps ?? []).find((entry) => entry.name === e2eStepName);
+  assert(step, `APPLE_E2E_BUDGET apple.yml has no step named "${e2eStepName}"`);
+  const limit = step["timeout-minutes"];
+  const testCount = (swiftText.match(/^ {4}func test\w+\(/gmu) ?? []).length;
+  assert(testCount > 0, "APPLE_E2E_BUDGET found no end-to-end test cases");
+  for (const run of measured.runs)
+    if (run.stoppedAt !== undefined)
+      assert(
+        limit > run.stoppedAt,
+        `APPLE_E2E_BUDGET the end-to-end step is limited to ${limit} minutes, but run ${run.run} attempt ${run.attempt} was stopped by a ${run.stoppedAt}-minute limit`,
+      );
+  const worst = e2eWorstMinutes(measured, testCount);
+  assert(
+    worst.minutes <= limit * e2eBudgetShare,
+    `APPLE_E2E_BUDGET ${testCount} end-to-end cases on the slowest runner measured so far (${Math.round(worst.secondsPerTest)} s per case, ${measured.fixedMinutes} min fixed) need ${Math.ceil(worst.minutes)} minutes, more than ${Math.round(e2eBudgetShare * 100)}% of the step's ${limit}-minute limit; measure again and raise timeout-minutes in .github/workflows/apple.yml with the new numbers in test/tooling/fixtures/apple-e2e-step-minutes.json, or split the cases into parallel jobs, before adding more`,
+  );
 }
 
 export function validateManualMacRunsSupersede(workflows) {
@@ -1988,6 +2021,11 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   const appleWorkflow = readFileSync(path.join(workflowDirectory, "apple.yml"), "utf8");
   validateAppleMacSlots(appleWorkflow);
   validateAppleStepBudgets(appleWorkflow);
+  validateAppleE2eBudget(
+    appleWorkflow,
+    readFileSync(path.join(root, "clients/apple/App/UITests/EndToEndTests.swift"), "utf8"),
+    readJson(path.join(root, "test/tooling/fixtures/apple-e2e-step-minutes.json")),
+  );
   validateAppleAuditSchedule(appleWorkflow);
   validateMacReleaseNightly(readFileSync(path.join(workflowDirectory, "mac-release.yml"), "utf8"));
   const workflows = Object.fromEntries(

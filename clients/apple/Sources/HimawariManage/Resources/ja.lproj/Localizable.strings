@@ -63,3 +63,5 @@
 "handOver.caption" = "少し代わってほしい";
 "handOver.takeOver" = "代わる";
 "handOver.decline" = "ログインしない";
+"handOver.signIn" = "アカウントとパスワードを入力";
+"handOver.loginNotSaved" = "ページには入力しましたが、金庫には保存できませんでした。";

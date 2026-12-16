@@ -2235,9 +2235,10 @@ class StartupFailureEventTest(unittest.TestCase):
         messages = [
             {'component': 'agent-service', 'event': 'service.ready'},
             {'component': 'agent-service', 'event': 'memory.embedding_catch_up_failed', 'code': 'EMBEDDING_LOCAL_UNAVAILABLE'},
+            {'component': 'agent-service', 'event': 'memory-background.failed', 'work': 'memory-cascade', 'code': 'PORT_NOT_AUTHORITATIVE', 'site': 'modelBudget.reserve', 'text': 'owner said hello'},
             {'component': 'pair-supervisor', 'event': 'pair.child_exit', 'name': 'agent', 'code': 1, 'text': 'owner said hello', 'retry': True},
         ]
-        self.assertEqual(self.failure_details()(messages), [{'component': 'pair-supervisor', 'event': 'pair.child_exit', 'name': 'agent', 'code': 1}])
+        self.assertEqual(self.failure_details()(messages), [{'component': 'agent-service', 'event': 'memory-background.failed', 'work': 'memory-cascade', 'code': 'PORT_NOT_AUTHORITATIVE', 'site': 'modelBudget.reserve'}, {'component': 'pair-supervisor', 'event': 'pair.child_exit', 'name': 'agent', 'code': 1}])
         self.assertEqual(len(self.failure_details()([{'event': 'service.failed'}] * 9)), 5)
         source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
         self.assertIn("SWITCH_STARTUP_FAILURE_EVENT:' + json.dumps(startup_failure_details(messages)", source)
