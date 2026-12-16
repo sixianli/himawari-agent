@@ -446,6 +446,7 @@ export const MESSAGE_FILES_PER_MESSAGE = 20;
 
 export const messageMemoryNoticeV3Schema = object({
   batchId: machineString,
+  batchIds: array(machineString),
   kind: enumeration(["dream", "cascade"]),
   changed: integer(0),
   trashed: integer(0),

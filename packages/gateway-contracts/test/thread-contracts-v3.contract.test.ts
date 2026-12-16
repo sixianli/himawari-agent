@@ -534,6 +534,7 @@ describe("Thread Gateway v3 contracts", () => {
               memoryNotices: [
                 {
                   batchId: "cascade:7",
+                  batchIds: ["cascade:7"],
                   kind: "cascade",
                   changed: 2,
                   trashed: 0,
