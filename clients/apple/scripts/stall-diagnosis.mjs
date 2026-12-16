@@ -177,6 +177,58 @@ export function stallsAgainstHeartbeat(appLog, heartbeatText, minimumSeconds = 5
   return rows;
 }
 
+const canaryRow = /^(\S+ \S+) cpu_ms=(\d+) touch_ms=(\d+) fsync_ms=(\d+)/u;
+
+function median(values) {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+export function canaryAgainstStalls(appLog, canaryText, minimumSeconds = 5) {
+  const rows = canaryText
+    .split("\n")
+    .map((line) => {
+      const match = canaryRow.exec(line);
+      return match
+        ? {
+            time: logTime(match[1]),
+            cpu: Number(match[2]),
+            touch: Number(match[3]),
+            fsync: Number(match[4]),
+          }
+        : null;
+    })
+    .filter((row) => row && row.time !== null);
+  const typical = {
+    cpu: median(rows.map((row) => row.cpu)),
+    touch: median(rows.map((row) => row.touch)),
+    fsync: median(rows.map((row) => row.fsync)),
+  };
+  const stalls = [];
+  for (const line of appLog.split("\n")) {
+    const busy = busyLine.exec(line);
+    const end = logTime(line);
+    if (!busy || end === null || Number(busy[2]) < minimumSeconds) continue;
+    const seconds = Number(busy[2]);
+    const inside = rows.filter((row) => row.time >= end - seconds * 1000 && row.time <= end);
+    const slowest = (key) =>
+      inside.length === 0 ? null : Math.max(...inside.map((row) => row[key]));
+    stalls.push({
+      pid: busy[1],
+      seconds,
+      at: line.slice(0, 23),
+      readings: inside.length,
+      cpu: slowest("cpu"),
+      touch: slowest("touch"),
+      fsync: slowest("fsync"),
+      typical,
+      silent: heldUpSeconds(canaryText, end - seconds * 1000, end, 4000),
+    });
+  }
+  return stalls;
+}
+
 const readings = {
   empty:
     "the sample returned no thread at all: the process could not be sampled while the app said its main thread was stuck; compare app_state, app_cpu_share and the host numbers to tell a process the system held back from a machine that was too busy",
@@ -246,6 +298,16 @@ export function diagnose(directory) {
     for (const row of rows)
       output.push(
         `IOS_E2E_STALL_HOST_HELD_UP pid=${row.pid} at=${row.at} stalled_seconds=${row.seconds} host_loop_held_up_seconds=${format(row.heldUp, 1)}`,
+      );
+  }
+  if (names.includes("host-canary.log") && names.includes("app.log")) {
+    const rows = canaryAgainstStalls(
+      readFileSync(path.join(directory, "app.log"), "utf8"),
+      readFileSync(path.join(directory, "host-canary.log"), "utf8"),
+    );
+    for (const row of rows)
+      output.push(
+        `IOS_E2E_STALL_HOST_CANARY pid=${row.pid} at=${row.at} stalled_seconds=${row.seconds} canary_readings=${row.readings} canary_silent_seconds=${format(row.silent, 1)} cpu_ms_max=${format(row.cpu, 0)} cpu_ms_typical=${format(row.typical.cpu, 0)} touch_ms_max=${format(row.touch, 0)} touch_ms_typical=${format(row.typical.touch, 0)} fsync_ms_max=${format(row.fsync, 0)} fsync_ms_typical=${format(row.typical.fsync, 0)}`,
       );
   }
   return output;

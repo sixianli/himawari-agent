@@ -843,6 +843,8 @@ export const threadBackgroundWorkSchema = object({
         object({
           subthreadId: machineString,
           parentSubthreadId: nullable(machineString),
+          openedByRunId: machineString,
+          openedByToolCallId: nullable(machineString),
           layer: integer(2),
           waitingApproval: booleanValue,
           doing: nullable(object({ text: nullable(displayText), icon: displayText })),
@@ -925,11 +927,21 @@ const threadTaskTreeQuerySchema = object({
   ...envelope("query", "thread.task_tree"),
   payload: object({ runId: machineString }),
 });
+export const threadTaskTreeRunsSchema = array(
+  object({
+    runId: machineString,
+    startedAt: timestamp,
+    kind: enumeration(["owner", "follow_up"]),
+    causedBy: array(machineString),
+  }),
+);
+export type ThreadTaskTreeRuns = InferSchema<typeof threadTaskTreeRunsSchema>;
 const threadTaskTreeSnapshotSchema = object({
   ...envelope("snapshot", "thread.task_tree_snapshot"),
   payload: object({
     runId: machineString,
     work: threadBackgroundWorkSchema,
+    runs: threadTaskTreeRunsSchema,
     generatedAt: timestamp,
   }),
 });

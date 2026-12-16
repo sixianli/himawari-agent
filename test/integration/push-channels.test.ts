@@ -1661,6 +1661,8 @@ describe("[IOS-4] push channels", () => {
     const subthread = (overrides: Partial<Row> = {}): Row => ({
       subthreadId: "sub-1",
       parentSubthreadId: null,
+      openedByRunId: "run-1",
+      openedByToolCallId: null,
       layer: 2,
       waitingApproval: false,
       doing: null,

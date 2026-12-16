@@ -23,6 +23,13 @@ TEMPLATE = HERE / 'packet-template/maintenance/production-shape-config-template.
 INSTANCE = HERE / 'instances/andy-production.json'
 
 
+def workflow_jobs():
+    text = (REPO / '.github/workflows/deploy-rehearsal.yml').read_text()
+    replay = text[text.index('\n  replay:\n'):text.index('\n  rehearse:\n')]
+    rehearse = text[text.index('\n  rehearse:\n'):]
+    return replay, rehearse
+
+
 def result_line(stopped_at, code):
     return 'DEPLOY_RESULT ' + json.dumps({'result': 'failed' if stopped_at else 'passed', 'stoppedAt': stopped_at, 'exit': code, 'log': '/x'})
 
@@ -164,8 +171,90 @@ class ReplayListTest(unittest.TestCase):
     def test_changing_the_rehearsal_reruns_the_replay(self):
         table = json.loads((REPO / 'ci/deploy-rehearsal-paths.json').read_text())
         self.assertIn('scripts/delivery-mode/rehearsal/**', table['replay'])
-        workflow = (REPO / '.github/workflows/deploy-rehearsal.yml').read_text()
-        self.assertIn('replay="$REPLAY"', workflow)
+        replay, _ = workflow_jobs()
+        self.assertIn("if: ${{ needs.scope.outputs.replay == '1' }}", replay)
+        self.assertIn('rehearsal/replay.json)"', replay)
+        self.assertIn('rehearse.sh deploy "$commit"', replay)
+
+    def test_run_49727224318_the_new_commit_starts_from_the_release_production_runs_not_from_the_replayed_one(self):
+        _, rehearse = workflow_jobs()
+        self.assertNotIn('replay.json', rehearse)
+        self.assertIn('old="$(git merge-base "$BASE_SHA" "$new")"', rehearse)
+        self.assertIn('rehearse.sh deploy "$NEW"', rehearse)
+
+    def test_a_failed_or_cancelled_replay_fails_the_required_rehearsal_check(self):
+        _, rehearse = workflow_jobs()
+        self.assertIn('needs: [scope, replay]', rehearse)
+        self.assertIn('REPLAY_RESULT: ${{ needs.replay.result }}', rehearse)
+        self.assertIn('success|skipped) ;;', rehearse)
+        self.assertLess(rehearse.index('REHEARSAL_REPLAY_NOT_PASSED'), rehearse.index('actions/checkout'))
+
+
+class BackupWindowTest(unittest.TestCase):
+    PAUSED = 1797395523.19
+    RESUMED = 1797395551.0
+    MARKS = '1797395523.190000000\n1797395552.011000000\n'
+    BACKUP = '1797395551.512000 runnervmhf5zu systemd[1]: Starting himawari-backup.service - Himawari hourly incremental off-site backup...\n'
+
+    def output(self, paused=PAUSED, resumed=RESUMED):
+        lines = [
+            {'mode': 'pause-backups', 'passed': True, 'pausedBackupTimers': ['himawari-backup.timer', 'himawari-backup-drill.timer'], **({} if paused is None else {'pausedAt': paused})},
+            {'mode': 'prepare', 'passed': True, 'route': 'restore'},
+            {'mode': 'start', 'passed': True},
+            {'mode': 'resume-backups', 'passed': True, 'resumedBackupTimers': ['himawari-backup.timer', 'himawari-backup-drill.timer'], **({} if resumed is None else {'resumedAt': resumed})},
+        ]
+        return '\n'.join('ROLLBACK_REMOTE_RESULT ' + json.dumps(line) for line in lines) + '\nROLLBACK_BACKUP_TIMERS_RESUMED himawari-backup.timer himawari-backup-drill.timer\nROLLBACK_PASSED route=restore release=/x\n'
+
+    def run_check(self, what, journal, marks, output):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = {}
+            for name, text in (('journal', journal), ('window', marks), ('output', output)):
+                paths[name] = Path(directory) / name
+                paths[name].write_text(text or '')
+            argument = '-' if output is None else str(paths['output'])
+            done = subprocess.run([sys.executable, '-I', str(REHEARSAL / 'backup_window.py'), what, str(paths['journal']), str(paths['window']), argument], capture_output=True, text=True, check=False)
+        return done.returncode, done.stdout
+
+    def test_run_49716701375_the_backup_the_resumed_timer_fired_is_after_the_rollback_and_not_counted(self):
+        code, text = self.run_check('ROLLBACK', self.BACKUP, self.MARKS, self.output())
+        self.assertEqual((code, text.strip()), (0, 'REHEARSAL_NO_BACKUP_DURING_ROLLBACK window=04:32:03.190-04:32:31.000 next_backup=04:32:31.512'))
+
+    def test_run_49716701375_the_old_window_from_when_the_lines_were_read_counts_that_backup(self):
+        code, text = self.run_check('ROLLBACK', self.BACKUP, self.MARKS, None)
+        self.assertEqual(code, 1)
+        self.assertTrue(text.startswith('REHEARSAL_BACKUP_DURING_ROLLBACK count=1 window=04:32:03.190-04:32:32.011'), text)
+
+    def test_I261213_2367_a_backup_that_starts_while_the_rollback_holds_the_timers_still_fails_the_rehearsal(self):
+        journal = '1797395540.000000 runnervmhf5zu systemd[1]: Starting himawari-backup.service - Himawari hourly incremental off-site backup...\n' + self.BACKUP
+        code, text = self.run_check('ROLLBACK', journal, self.MARKS, self.output())
+        self.assertEqual(code, 1)
+        self.assertIn('REHEARSAL_BACKUP_DURING_ROLLBACK count=1 window=04:32:03.190-04:32:31.000', text)
+        self.assertIn('1797395540.000000', text)
+
+    def test_a_rollback_that_reports_no_pause_time_is_judged_by_the_marked_window(self):
+        code, text = self.run_check('ROLLBACK', self.BACKUP, self.MARKS, self.output(paused=None, resumed=None))
+        self.assertEqual(code, 1)
+        self.assertIn('window=04:32:03.190-04:32:32.011', text)
+
+    def test_a_rollback_that_holds_no_timers_is_judged_by_the_marked_window(self):
+        output = self.output().replace('"pausedBackupTimers": ["himawari-backup.timer", "himawari-backup-drill.timer"]', '"pausedBackupTimers": []')
+        code, text = self.run_check('ROLLBACK', self.BACKUP, self.MARKS, output)
+        self.assertEqual(code, 1)
+        self.assertIn('window=04:32:03.190-04:32:32.011', text)
+
+    def test_a_rollback_whose_timers_were_not_resumed_holds_the_window_until_it_ended(self):
+        code, text = self.run_check('ROLLBACK', self.BACKUP, self.MARKS, self.output(resumed=None))
+        self.assertEqual(code, 1)
+        self.assertIn('window=04:32:03.190-04:32:32.011', text)
+
+    def test_a_deploy_is_judged_by_its_marked_window(self):
+        code, text = self.run_check('DEPLOY', self.BACKUP, self.MARKS, None)
+        self.assertEqual(code, 1)
+        self.assertIn('REHEARSAL_BACKUP_DURING_DEPLOY count=1', text)
+
+    def test_nothing_marked_means_the_database_was_not_touched(self):
+        code, text = self.run_check('DEPLOY', self.BACKUP, '', None)
+        self.assertEqual((code, text.strip()), (0, 'REHEARSAL_BACKUP_WINDOW_NONE DEPLOY: the database was not touched'))
 
 
 if __name__ == '__main__':
