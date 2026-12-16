@@ -27,6 +27,7 @@ export interface SubthreadRecord {
   readonly matter: string;
   readonly openKey: string;
   readonly openedByRunId: string;
+  readonly openedByToolCallId: string | null;
   readonly briefRef: string;
   readonly resultRef: string | null;
   readonly classification: DataClassification;
@@ -60,11 +61,20 @@ export interface TaskTreeUsageFact {
   readonly occurredAt: string;
 }
 
+export interface TaskTreeRoundRunFact {
+  readonly runId: string;
+  readonly status: string;
+  readonly createdAt: string;
+  readonly causedBy: readonly string[];
+}
+
 export interface TaskTreeFacts {
   readonly mainRun: TaskTreeRunFact | undefined;
   readonly nodes: readonly SubthreadRecord[];
   readonly runs: readonly TaskTreeRunFact[];
   readonly usage: readonly TaskTreeUsageFact[];
+  readonly followUpRuns: readonly TaskTreeRoundRunFact[];
+  readonly followUpNodes: readonly SubthreadRecord[];
 }
 
 export type SubthreadTimerStatus = "active" | "paused" | "cancelled" | "finished";
@@ -205,6 +215,7 @@ export interface SubthreadStorePort {
       readonly title?: string;
       readonly openKey: string;
       readonly openedByRunId: string;
+      readonly openedByToolCallId?: string;
       readonly briefRef: string;
       readonly classification: DataClassification;
       readonly now: string;

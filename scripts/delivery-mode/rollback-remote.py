@@ -53,7 +53,7 @@ def stop_service(unit, timeout=300):
     return service(unit)
 
 
-def pause_backups(plan, wait_seconds=BACKUP_WAIT_SECONDS, now=time.monotonic, sleep=time.sleep):
+def pause_backups(plan, wait_seconds=BACKUP_WAIT_SECONDS, now=time.monotonic, sleep=time.sleep, clock=time.time):
     paused = [timer for timer in BACKUP_TIMERS if service(timer).get('ActiveState') == 'active']
     if paused:
         subprocess.run(['/usr/bin/systemctl', 'stop', *paused], check=True, timeout=60, env=SYSTEM_ENV)
@@ -64,14 +64,15 @@ def pause_backups(plan, wait_seconds=BACKUP_WAIT_SECONDS, now=time.monotonic, sl
                 subprocess.run(['/usr/bin/systemctl', 'start', *paused], check=False, timeout=60, env=SYSTEM_ENV)
             fail('ROLLBACK_BACKUP_STILL_RUNNING')
         sleep(5)
-    return {'pausedBackupTimers': paused}
+    return {'pausedBackupTimers': paused, 'pausedAt': clock()}
 
 
-def resume_backups(plan):
+def resume_backups(plan, clock=time.time):
     timers = [timer for timer in plan.get('pausedBackupTimers', []) if timer in BACKUP_TIMERS]
+    resumed_at = clock()
     if timers:
         subprocess.run(['/usr/bin/systemctl', 'start', *timers], check=True, timeout=60, env=SYSTEM_ENV)
-    return {'resumedBackupTimers': timers}
+    return {'resumedBackupTimers': timers, 'resumedAt': resumed_at}
 
 
 def write_exclusive(path, data, uid, gid, mode):
