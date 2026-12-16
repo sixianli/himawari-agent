@@ -99,7 +99,6 @@ function liveConfiguration(stateRoot: string, primary: Record<string, unknown>) 
         },
       ],
       memory: {
-        adapter: "himawari-sqlite",
         version: "3.3.1",
         storagePath: `${stateRoot}/data/memory`,
         dimensions: QWEN3_EMBEDDING_8B_DIMENSIONS,

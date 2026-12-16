@@ -29,7 +29,7 @@ import Testing
         ]
         let exchange = RecordingExchange([], streams: [(200, lines)])
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         let cursor = StoredCursor(store: MemoryLocalStore())
         let stream = DeviceEventStream(http: http, cursors: cursor, heartbeat: { 30 })
         var events: [DeviceStreamEvent] = []
@@ -250,7 +250,7 @@ import Testing
     @Test func reportSendsTheLastInputTimeAsUTCMilliseconds() async throws {
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"ok":true,"serverTime":"2027-01-15T08:00:00.000Z"}"#.utf8))])
         let http = DeviceHTTPClient(exchange: exchange)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         try await DeviceAPI(http: http).reportPresence(lastInputAt: Date(timeIntervalSince1970: 1_800_000_000.75))
         let request = try #require(exchange.requests.first)
         #expect(request.httpMethod == "POST")

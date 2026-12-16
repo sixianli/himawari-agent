@@ -160,7 +160,6 @@ import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
-  type ProductionHttpCompositionOptions,
 } from "./production-http-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
@@ -353,7 +352,6 @@ export type AgentServiceMemoryCompositionFactory = (
 
 export interface AgentServiceDependencies {
   readonly secretSources?: ReturnType<typeof hostModelSources>;
-  readonly httpOptions?: Pick<ProductionHttpCompositionOptions, "jwksFetcher" | "identityFetcher">;
   readonly modelCompositionFactory?: AgentServiceModelCompositionFactory;
   readonly memoryCompositionFactory?: AgentServiceMemoryCompositionFactory;
 }
@@ -4265,7 +4263,6 @@ export async function startTenantRuntime(
                 })
               : [],
         },
-        ...dependencies.httpOptions,
         health,
         ...(modelRoute ? { modelRoute } : {}),
         ...(runs?.memoryBackgroundStatus
@@ -4309,7 +4306,6 @@ export async function startTenantRuntime(
         }
       });
       webPush?.start();
-      await http.assertIdentityReady();
       const probe = await protector.protect({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,

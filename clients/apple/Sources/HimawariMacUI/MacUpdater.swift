@@ -10,6 +10,7 @@ final class MacUpdater {
     private(set) var checksAutomatically = false
     @ObservationIgnored private let controller: SPUStandardUpdaterController
     @ObservationIgnored private var observation: NSKeyValueObservation?
+    @ObservationIgnored let mover: MacAppMover?
 
     static func isConfigured(feed: Any?, publicKey: Any?) -> Bool {
         guard let feed = feed as? String, let url = URL(string: feed), url.scheme == "https", url.host() != nil else { return false }
@@ -23,20 +24,25 @@ final class MacUpdater {
             feed: bundle.object(forInfoDictionaryKey: "SUFeedURL"),
             publicKey: bundle.object(forInfoDictionaryKey: "SUPublicEDKey")
         ) else { return nil }
-        return MacUpdater()
+        return MacUpdater(mover: MacAppMover.forMainBundle())
     }
 
-    private init() {
-        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
-        canCheck = controller.updater.canCheckForUpdates
+    private init(mover: MacAppMover?) {
+        self.mover = mover
+        controller = SPUStandardUpdaterController(startingUpdater: mover == nil, updaterDelegate: nil, userDriverDelegate: nil)
+        canCheck = mover != nil || controller.updater.canCheckForUpdates
         checksAutomatically = controller.updater.automaticallyChecksForUpdates
         observation = controller.updater.observe(\.canCheckForUpdates, options: [.new]) { @Sendable [weak self] updater, _ in
             let value = updater.canCheckForUpdates
-            Task { @MainActor in self?.canCheck = value }
+            Task { @MainActor in self?.canCheck = self?.mover != nil || value }
         }
     }
 
     func checkForUpdates() {
+        if let mover {
+            mover.offer(.update)
+            return
+        }
         controller.checkForUpdates(nil)
     }
 

@@ -1,9 +1,9 @@
 import { createOwnerId, type OwnerId } from "@himawari-agent/domain";
 import {
   ApplicationPortError,
-  PORT_ERROR_CODES,
   type GatewayAuthenticationContext,
   type OwnerIdentityStatePort,
+  PORT_ERROR_CODES,
   type RecentAuthenticationEvidence,
   type RecentAuthenticationGuardPort,
   type RecentAuthenticationPolicy,
@@ -29,12 +29,7 @@ function validNonNegativeInteger(value: number): boolean {
 }
 
 function validSource(value: string): value is RecentAuthenticationEvidence["source"] {
-  return (
-    value === "cloudflare_access_login_time" ||
-    value === "provider_step_up" ||
-    value === "built_in_mfa" ||
-    value === "device_confirmation_key"
-  );
+  return value === "device_confirmation_key";
 }
 
 export class RecentAuthenticationGuard implements RecentAuthenticationGuardPort {

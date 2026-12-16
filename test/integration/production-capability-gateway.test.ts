@@ -137,7 +137,7 @@ async function fixture() {
         if (expectedAuthenticationRef !== authentication.authenticationRef)
           throw new Error("RECENT_AUTH_REQUIRED");
         return {
-          source: "provider_step_up",
+          source: "device_confirmation_key",
           externalSubjectRef: "fixture-owner",
           ownerId: OWNER_ID,
           deviceId: createDeviceId(authentication.deviceId),

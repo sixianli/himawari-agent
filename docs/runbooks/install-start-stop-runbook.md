@@ -5,13 +5,13 @@ execution_risk: critical
 supersedes: ""
 superseded_by: ""
 date: "2026-11-26"
-covers: "scripts/install/first-install.sh, scripts/install/prepare-host-tools.sh, scripts/operations/install-deploy-key.sh, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/admin-cli/src/account-command.ts, apps/admin-cli/src/sign-in-command.ts"
-verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
+covers: "scripts/install/first-install.sh, scripts/install/prepare-host-tools.sh, scripts/operations/install-deploy-key.sh, scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs, apps/admin-cli/src/sign-in-command.ts"
+verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 ---
 
 # 生产机安装与启停 Runbook
 
-本手册写怎样把 Himawari 装到一台新的生产机上、怎样启动和停止生产服务，以及内置账号怎样建立和找回。日常升级不在这里：合进 `main` 后由 GitHub 工作流自动上线，做法见[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)和 [ADR 0293](../adr/0293-how-production-deploys-work.md)。时间一律日本时间（JST）。
+本手册写怎样把 Himawari 装到一台新的生产机上、怎样启动和停止生产服务，以及 App 第一次登录用的设置码怎样生成。日常升级不在这里：合进 `main` 后由 GitHub 工作流自动上线，做法见[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)和 [ADR 0293](../adr/0293-how-production-deploys-work.md)。时间一律日本时间（JST）。
 
 <a id="contents"></a>
 
@@ -32,7 +32,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## Scope
 
-- 适用：在一台新的 Ubuntu 机器（linux-arm64 或 linux-x64）上第一次装生产；装好后放上线用的钥匙；平时启动、停止、查看生产服务；建立或找回内置账号。
+- 适用：在一台新的 Ubuntu 机器（linux-arm64 或 linux-x64）上第一次装生产；装好后放上线用的钥匙；平时启动、停止、查看生产服务；生成 App 第一次登录或找回用的设置码。
 - 不适用：日常上线和回滚（交付模式里的 `ci-deploy.sh`、`deploy.sh`、`rollback.sh`）；备份和恢复（[生产数据机外备份 Runbook](production-offsite-backup-runbook.md)）；网页入口和 Cloudflare 登录（[生产网页入口 Runbook](production-web-entry-runbook.md)）。
 - 目标：生产机上的服务 `himawari-prod.service`（一个单元里同时管 Agent 和 Worker 两个进程，任一个退出就一起重启）、程序目录 `/opt/himawari`、配置 `/etc/himawari/config.json`、状态目录 `/var/lib/himawari/state`。
 
@@ -44,7 +44,6 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - `scripts/install/prepare-host-tools.sh`：装沙箱用的 bubblewrap、AppArmor 规则和构建账号的工具，生成主机资格签名钥匙。
 - `scripts/operations/install-deploy-key.sh`：建 `himawari-deploy` 账号和上线入口，把上线钥匙放进 GitHub 的 `production` 环境。
 - `scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs`：服务单元实际运行的成对启动程序。
-- `apps/admin-cli/src/account-command.ts`：`himawari account create`、`himawari account recover`。
 
 <a id="safety-and-preconditions"></a>
 
@@ -90,7 +89,7 @@ df -h / /opt /var/lib
 2. 以 root 运行 `bash prepare-host-tools.sh <同一提交号>`。它装 socat、ripgrep 等沙箱工具，下载并核对 bubblewrap 0.11.2 装到 `/usr/local/libexec/bubblewrap-0.11.2/`，给 `/usr/bin/bwrap` 和它各写一条 AppArmor 规则（Ubuntu 24.04 默认限制普通程序用用户命名空间，没有规则沙箱建不起来），为 arm64 上线准备构建账号的工具，生成主机资格签名钥匙。结束打印 `PREPARE_HOST_OK`。
 3. 在能以 root SSH 到这台机器、并已登录 `gh` 的地方，运行 `HIMAWARI_PACKET_HOST=<地址> bash scripts/operations/install-deploy-key.sh`。之后合进 `main` 的提交会自动上线到这台机器。
 4. 按[机外备份 Runbook 的安装](production-offsite-backup-runbook.md#install)装备份。
-5. Cloudflare 隧道和登录关卡不由这些脚本装，按[生产网页入口 Runbook](production-web-entry-runbook.md) 核对。
+5. Cloudflare 隧道和边缘关卡不由这些脚本装，按[生产公网入口 Runbook](production-web-entry-runbook.md) 核对。
 
 <a id="start-stop"></a>
 
@@ -104,17 +103,6 @@ journalctl -u himawari-prod.service -n 100 --no-pager
 ```
 
 停止时 systemd 先发 SIGTERM，35 秒内没退出再强制结束。不要只停 Agent 或只停 Worker：两个进程由同一个单元成对管理。
-
-<a id="built-in-account"></a>
-
-### 内置账号
-
-只在配置的 `identity.kind` 是 `built-in` 时有用；现在生产用 Cloudflare 登录，不走这一步。
-
-1. 停服务。在只有服务账号能读的目录里准备一个输入文件（权限 600），只写 `username` 和 `password`。
-2. 第一次建立：`himawari account create --config /etc/himawari/config.json --input <输入文件> --output <新的设置文件> --secret-dir <stateRoot>/secrets`。设置文件里有验证器地址和 10 条一次性恢复码，交给 Andy 保存后删掉服务器上的副本。
-3. 丢了密码或全部第二因素时：同样准备输入文件，运行 `himawari account recover ...`，加 `--confirm RECOVER_ACCOUNT_<配置里的 Owner ID>`。它重设密码和第二因素，并让全部旧会话和设备失效。
-4. 启动服务，在网页上用新凭据登录一次。
 
 <a id="app-sign-in-setup-code"></a>
 
@@ -163,6 +151,5 @@ iPhone、Mac 的 App 只用通行密钥（passkey，存在苹果钥匙串里、�
 | 现象 | 排查 | 处理 |
 | --- | --- | --- |
 | 沙箱工具报用户命名空间被拒绝 | `sysctl kernel.apparmor_restrict_unprivileged_userns`、`aa-status` | 重跑 `prepare-host-tools.sh`，它会重新加载两条 AppArmor 规则 |
-| `FIRST_INSTALL_IDENTITY_NOT_BOUND` | 种子目录里没有旧数据库 | 按[生产网页入口 Runbook](production-web-entry-runbook.md#procedure) 重新绑定登录身份 |
 | 本机 `curl http://127.0.0.1:<配置里的 http.listenPort>/` 是 403 | 没带 `publicOrigin` 的 Host 头 | 加 `-H 'Host: <域名>'` |
 | 服务反复重启 | `journalctl -u himawari-prod.service -n 100` | 按日志里的错误码查；内核和资格签名不一致时看上线前检查的提示 |

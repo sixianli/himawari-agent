@@ -47,7 +47,7 @@ struct RoundStepsRefreshTests {
     @Test func aRoundWhoseStepsWereReadMidwayShowsItsToolOnceItHasEndedEvenWithoutAnyLiveUpdate() async throws {
         let server = StepsServer()
         let http = DeviceHTTPClient(exchange: server)
-        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", access: nil, deviceKey: try SoftwareKeySigner()))
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
         let chat = ChatStore(api: DeviceAPI(http: http), store: MemoryLocalStore(), heartbeatSeconds: { .infinity }, onSessionInvalid: {})
         chat.details["t"] = try detail("running")
         await chat.showExecution("run:option:a", in: "t")
