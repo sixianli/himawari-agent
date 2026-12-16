@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { parseDocument } from "yaml";
 import { describe, expect, it } from "vitest";
+import { parseDocument } from "yaml";
 import { canaryAgainstStalls } from "../../clients/apple/scripts/stall-diagnosis.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
@@ -104,15 +104,36 @@ describe("端到端开始前等机器安静下来", () => {
   });
 });
 
-describe("apple.yml 把等机器安静放在端到端之前", () => {
+describe("apple.yml 在模拟器上开测之前先等机器安静", () => {
   const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
   const steps = parseDocument(workflow).toJS().jobs.iphone.steps;
-  const e2eIndex = steps.findIndex((step) => step.run === "clients/apple/scripts/e2e.sh");
+  const settleIndex = steps.findIndex(
+    (step) => step.run === "clients/apple/scripts/wait-host-settled.sh",
+  );
+  const bootIndex = steps.findIndex((step) => String(step.run).includes("xcrun simctl bootstatus"));
+  const simulatorSteps = [
+    steps.findIndex(
+      (step) =>
+        String(step.run).includes("HimawariUITests/ChatComposerTests") ||
+        String(step.name).startsWith("在示例场景里真点"),
+    ),
+    steps.findIndex((step) => String(step.run).includes("scroll-bench.sh")),
+    steps.findIndex((step) => step.run === "clients/apple/scripts/e2e.sh"),
+  ];
 
-  it("紧挨着端到端那一步，条件一样，超时比脚本的 900 秒上限长", () => {
-    const waiting = steps[e2eIndex - 1];
-    expect(waiting.run).toBe("clients/apple/scripts/wait-host-settled.sh");
-    expect(waiting.if).toBe(steps[e2eIndex].if);
+  it("只等一次，紧跟在模拟器开机完成之后，排在 UI 测试、滚动测速和端到端之前（2026-12-16 PR 1322 的滚动测速在开机后忙碌段跑，空闲主线程 CPU 34.6 超过 30）", () => {
+    expect(
+      steps.filter((step) => step.run === "clients/apple/scripts/wait-host-settled.sh"),
+    ).toHaveLength(1);
+    expect(settleIndex).toBe(bootIndex + 1);
+    for (const index of simulatorSteps) {
+      expect(index).toBeGreaterThan(settleIndex);
+    }
+  });
+
+  it("编译成功就等，超时比脚本的 900 秒上限长", () => {
+    const waiting = steps[settleIndex];
+    expect(waiting.if).toBe(`\${{ !cancelled() && steps.build.outcome == 'success' }}`);
     expect(waiting["timeout-minutes"] * 60).toBeGreaterThan(900);
   });
 
