@@ -52,7 +52,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -444,6 +444,59 @@ say("authorize_page", `status=${page.status} location=${location ? new URL(locat
 const database = new DatabaseSync(databasePath, { readOnly: true });
 say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == cache-probe ]]; then
+  [[ -x "$node_bin" ]] || refuse CACHE_PROBE_NODE_MISSING "$node_bin is not executable" 70
+  magpie_start="$("$systemctl_bin" show magpie.service --no-pager -p ExecStart 2>&1 | grep -oE 'path=[^ ;]+' | head -1)"
+  echo "OPS_CACHE_PROBE magpie_start ${magpie_start:-unknown}"
+  magpie_bin="${magpie_start#path=}"
+  if [[ -n "$magpie_start" && -r "$magpie_bin" ]]; then
+    echo "OPS_CACHE_PROBE magpie_version_strings $(grep -aoE 'v0\.1\.[0-9]{3,5}' "$magpie_bin" 2> /dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' \n' ' ')"
+  fi
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+const [configPath, secretDir, databasePath] = process.argv.slice(1);
+const say = (name, value) => console.log(`OPS_CACHE_PROBE ${name} ${typeof value === "string" ? value : JSON.stringify(value)}`);
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const primary = (config.modelDescriptors ?? []).find((entry) => entry.role === "primary" && entry.provider === "magpie" && typeof entry.baseUrl === "string");
+if (!primary) { say("config", "magpie_primary_missing"); process.exit(0); }
+const reference = (config.secretReferences ?? []).find((entry) => entry.ref === primary.secretRef);
+if (!reference) { say("config", "magpie_secret_reference_missing"); process.exit(0); }
+const key = readFileSync(`${secretDir}/${reference.ref}.${reference.version}`, "utf8").trim();
+const base = primary.baseUrl.replace(/\/$/u, "");
+const database = new DatabaseSync(databasePath, { readOnly: true });
+const owner = database.prepare("SELECT model_ref FROM owner_preferences LIMIT 1").get()?.model_ref ?? "";
+const model = owner.startsWith("magpie:") ? owner.slice("magpie:".length) : primary.model;
+say("model", model);
+const listed = await fetch(`${base}/models`, { headers: { authorization: `Bearer ${key}` } });
+const catalog = await listed.json().catch(() => ({}));
+const entries = Array.isArray(catalog.data) ? catalog.data : [];
+say("catalog_fields", [...new Set(entries.flatMap((entry) => Object.keys(entry)))].sort());
+say("catalog_entry", JSON.stringify(entries.find((entry) => entry.id === model) ?? null).slice(0, 3000));
+const filler = Array.from({ length: 5200 }, (_, index) => `w${index % 97}`).join(" ");
+const ask = async (variant, nonce, marks) => {
+  const started = Date.now();
+  const response = await fetch(`${base}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01", ...marks },
+    body: JSON.stringify({ model, max_tokens: 1, stream: false, system: [{ type: "text", text: `probe ${nonce} ${filler}`, cache_control: { type: "ephemeral", ttl: "1h" } }], messages: [{ role: "user", content: "Reply with OK." }] }),
+  });
+  const text = await response.text();
+  let usage = null;
+  try { usage = JSON.parse(text).usage ?? null; } catch {}
+  say(variant, { status: response.status, ms: Date.now() - started, provider: response.headers.get("x-magpie-provider"), answered: response.headers.get("x-magpie-model"), usage, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) });
+};
+for (const [variant, marks] of [["plain", {}], ["client_marks", { "x-magpie-cache-marks": "client" }]]) {
+  const nonce = randomUUID();
+  await ask(`${variant}_first`, nonce, marks);
+  await ask(`${variant}_second`, nonce, marks);
+}
+' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^([^O]|O[^P])/OPS_CACHE_PROBE_RAW &/' | cut -c1-3200
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

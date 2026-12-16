@@ -12,6 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -2158,6 +2159,124 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       "runuser -u himawari-prod",
     );
+  });
+
+  it("probes the owner's model on Magpie's Anthropic endpoint twice per mark mode with a one-hour mark and never prints the key", async () => {
+    const directory = temporary();
+    const key = "magpie-secret-key-for-probe";
+    const seen = [];
+    const server = createHttpServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk) => {
+        body += chunk;
+      });
+      request.on("end", () => {
+        if (request.url === "/v1/models") {
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              data: [
+                { id: "claude-2/claude-sonnet-5-5", context_window: 200000, owned_by: "claude-2" },
+                { id: "other/model", context_window: 1000 },
+              ],
+            }),
+          );
+          return;
+        }
+        const parsed = JSON.parse(body);
+        seen.push({
+          url: request.url,
+          key: request.headers["x-api-key"],
+          marks: request.headers["x-magpie-cache-marks"] ?? null,
+          model: parsed.model,
+          system: parsed.system,
+          maxTokens: parsed.max_tokens,
+        });
+        const again =
+          seen.filter(({ system }) => system[0].text === parsed.system[0].text).length > 1;
+        response.setHeader("content-type", "application/json");
+        response.setHeader("x-magpie-provider", "claude-2");
+        response.end(
+          JSON.stringify({
+            usage: {
+              input_tokens: 9,
+              cache_read_input_tokens: again ? 5300 : 0,
+              cache_creation_input_tokens: again ? 0 : 5300,
+              cache_creation: {
+                ephemeral_5m_input_tokens: 0,
+                ephemeral_1h_input_tokens: again ? 0 : 5300,
+              },
+            },
+          }),
+        );
+      });
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const config = path.join(directory, "config.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        modelDescriptors: [
+          {
+            ref: "deepseek-primary",
+            role: "primary",
+            provider: "magpie",
+            model: "group/himawari-main",
+            baseUrl: `http://127.0.0.1:${port}/v1`,
+            secretRef: "magpie-key",
+          },
+        ],
+        secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
+      }),
+    );
+    const state = path.join(directory, "state");
+    mkdirSync(path.join(state, "state/secrets"), { recursive: true });
+    writeFileSync(path.join(state, "state/secrets/magpie-key.v1"), `${key}\n`);
+    const database = path.join(directory, "product.sqlite");
+    const db = new DatabaseSync(database);
+    db.exec(
+      "CREATE TABLE owner_preferences (model_ref TEXT, thinking_level TEXT, updated_at TEXT)",
+    );
+    db.prepare("INSERT INTO owner_preferences VALUES (?, ?, ?)").run(
+      "magpie:claude-2/claude-sonnet-5-5",
+      "medium",
+      "2026-12-13T13:40:10.138Z",
+    );
+    db.close();
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+    chmodSync(runuser, 0o755);
+    const result = await runAsync("cache-probe", directory, {
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_CONFIG: config,
+      HIMAWARI_OPS_STATE_ROOT: state,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    server.close();
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(seen.map(({ url, marks }) => `${url} ${marks}`)).toEqual([
+      "/v1/messages null",
+      "/v1/messages null",
+      "/v1/messages client",
+      "/v1/messages client",
+    ]);
+    for (const request of seen) {
+      expect(request.model).toBe("claude-2/claude-sonnet-5-5");
+      expect(request.maxTokens).toBe(1);
+      expect(request.key).toBe(key);
+      expect(request.system[0].cache_control).toEqual({ type: "ephemeral", ttl: "1h" });
+    }
+    expect(seen[0].system[0].text).toBe(seen[1].system[0].text);
+    expect(seen[0].system[0].text).not.toBe(seen[2].system[0].text);
+    expect(result.stdout).toContain("OPS_CACHE_PROBE model claude-2/claude-sonnet-5-5");
+    expect(result.stdout).toContain('"owned_by":"claude-2"');
+    expect(result.stdout).toMatch(/OPS_CACHE_PROBE plain_second .*"cache_read_input_tokens":5300/u);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE client_marks_first .*"ephemeral_1h_input_tokens":5300/u,
+    );
+    expect(result.stdout).not.toContain(key);
   });
 
   it("refuses the connection probe when the server's node is missing", () => {
