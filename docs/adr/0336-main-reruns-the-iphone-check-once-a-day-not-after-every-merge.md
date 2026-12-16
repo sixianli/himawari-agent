@@ -1,8 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "3e88902c2fab"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrHDTnfzYbNiHd6KQTsSCWXA"
+approved_at: "2026-12-16T02:20:07Z"
+approved_choice: "同意(版本 3e88902c2fab)"
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 date: "2026-12-16"
