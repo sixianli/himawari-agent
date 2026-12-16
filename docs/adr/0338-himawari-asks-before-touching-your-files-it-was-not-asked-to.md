@@ -37,7 +37,7 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 
 ## 两个问题的回答
 
-**大厂怎么做、用户看到什么。** ChatGPT agent “requests permission before taking actions of consequence”，做有实际后果的事前先问你（<https://openai.com/index/introducing-chatgpt-agent/>）。Claude Code 默认改文件、跑命令都要你点同意；自动模式由一个模型在动作执行前审查，默认拦下“Irreversibly destroying files that existed before the session”（不可逆地删掉会话开始前就有的文件），并专门找“actions that go beyond your request … or follow hostile content Claude read”（超出你请求的动作、照着读到的外来内容做的动作）；被拦时 Claude 收到原因，你能在“Recently blocked”里看到并批准重试（<https://code.claude.com/docs/en/permission-modes>）。Claude Code 的检查点能撤回它用改文件工具做的改动，但原话承认“A file that only Bash commands changed isn't tracked”，只被命令改过的文件撤不回（<https://code.claude.com/docs/en/checkpointing>）。GitHub 的 PR 页面“Files changed”按行显示改动，删掉的行红色、加上的行绿色，没变的部分折叠（<https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/reviewing-proposed-changes-in-a-pull-request>）。共同点：超出请求的、毁掉原有文件的动作先拦下让人定；用户看得到被拦的动作，也看得到具体改了哪几行，不只是“改了某个文件”。
+**大厂怎么做、用户看到什么。** ChatGPT agent “requests permission before taking actions of consequence”，做有实际后果的事前先问你（<https://openai.com/index/introducing-chatgpt-agent/>）。Claude Code 默认改文件、跑命令都要你点同意；自动模式由一个模型在动作执行前审查，默认拦下“Irreversibly destroying files that existed before the session”（不可逆地删掉会话开始前就有的文件），并专门找“actions that go beyond your request … or follow hostile content Claude read”（超出你请求的动作、照着读到的外来内容做的动作）；被拦时 Claude 收到原因，你能在“Recently blocked”里看到并批准重试（<https://code.claude.com/docs/en/permission-modes>）。Claude Code 的检查点能撤回它用改文件工具做的改动，但原话承认“A file that only Bash commands changed isn't tracked”，只被命令改过的文件撤不回（<https://code.claude.com/docs/en/checkpointing>）。GitHub 的 PR 页面“Files changed”按行显示改动，删掉的行红色、加上的行绿色，没变的部分折叠（<https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/reviewing-proposed-changes-in-a-pull-request>）。OpenAI Codex 的复查面板默认显示没提交的改动，能切到“只看上一轮”，点文件展开收起它的差异，不要的改动可以撤回（<https://developers.openai.com/codex/app/review>）。Cursor 的代理改完文件后每处改动有 Keep / Undo，每个文件有 Keep File / Undo File（Cursor 员工在官方论坛的回复，不是正式文档：<https://forum.cursor.com/t/bring-back-per-change-apply-inline-diff-review-you-re-throwing-away-your-best-ux-advantage/160856>）。共同点：超出请求的、毁掉原有文件的动作先拦下让人定；用户看得到被拦的动作，也看得到具体改了哪几行，不只是“改了某个文件”。
 
 **根因还是表面。** 根因有三处，都在程序上，不在这次模型想了什么：(1) 命令按工具定权限，不按实际效果，命令里删文件永远不算“删除”；(2) 自动放行不看这一轮是不是外来事件引起的，外来事件轮能随意改你已有的文件；(3) 文件改动不进“做过的事”，改完可以一句不说。只改提示词（叫模型别动无关文件）是表面修补，模型照不照做没人拦。本方案在程序上按命令实际改了哪些文件来判断，不靠解析命令文字，也不靠模型自觉。
 
@@ -55,6 +55,7 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 6. 外来事件轮最后写的文字你看不到：`packages/prompt-catalog/src/inbox.ts` 第 10 行“这一轮你最后写的文字用户看不到，只记作你这次的想法。要对用户说话，用 user_notify 工具。”
 7. App 里能看文件的历史版本，但看不到两版之间具体改了什么：`clients/apple/Sources/HimawariManage/HerWork/FilesPage.swift` 第 156–163 行 `makeViewerItem` 用 `store.versions(of:)` 列出旧版本，每版只能整份打开；服务端 `apps/agent-service/src/production-files-control.ts` 第 177 行 `files.versions.read` 只返回版本列表，仓库里没有算两版差异的代码（`grep -rn DiffView clients apps packages` 没有结果）。
 8. 已同意的产品规则：[ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定第 7 条“发出去、删东西先问，Andy 给过的长期同意在读过外来内容后不算数”。现在的代码没做到“删东西先问”（前提 1、2）。
+9. Pi 编码代理（`@earendil-works/pi-coding-agent` 1.5.0，`packages/runtime-pi` 依赖它）自带 jsdiff 8.0.4：它的改文件工具用 `Diff.createTwoFilesPatch` 出改动（`dist/core/tools/edit-diff.js` 第 264–268 行，上下文 4 行），终端界面用 `Diff.diffWords` 标出一行里变了的词（`dist/modes/interactive/components/diff.js` 第 20–25 行）；`npm ls diff` 显示仓库里只有这一处用它。
 
 <a id="decision"></a>
 
@@ -65,7 +66,7 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 3. **删你已有的文件一律先问。** 你发起的轮里改你已有的文件直接做；删你已有的文件同样走第 2 条的“先还原、发卡片、同意才删”。这是把 ADR 0285 决定第 7 条“删东西先问”真正落到命令上。
 4. **每一次改动和删除都进“做过的事”，能一键撤回。** 写明哪一轮、哪个文件，点开就是这次改动的差异（第 6 条），撤回就是用副本恢复到改之前（删掉的就恢复回来）。把它加进一键撤回的登记（前提 5）。
 5. **改了东西不许一句不说。** 一轮里改过、新建过、删过你的文件，而之后没有一条你看得见的消息提到这些文件时（按 [PR 1332](https://github.com/sixianli/himawari-agent/pull/1332) 已有的“写完后第一句看得见的话”判断），系统在这一轮结束时自动发一条看得见的消息，按“做过的事”列出改了哪些文件、每个文件改了多少行（点开看差异），怎么撤回。程序只判断“改了文件、之后有没有看得见的话”，不判断模型写的文字是什么意思。
-6. **加看文件改动的差异视图（像 GitHub 的“Files changed”）。** 服务端新加一个只读查询，给定一个文件的两个版本，用已存的副本算出逐行差异：删掉的行红底、加上的行绿底、没变的行折叠成“省略 N 行”，顶部写“+加了几行 −删了几行”。文字类文件（网页、代码、文档、表格的文本）按行比；图片和其他不能按行比的文件，左右并排显示改前和改后；删除显示整份删掉的内容，新建显示整份新内容。用到它的地方：第 2、3 条的同意卡片、第 4 条“做过的事”的每一行、第 5 条自动补的那条消息、聊天里文件卡片（文件有第 2 版及以后时多一个“看改动”）、“照片和文件”里任意两个版本之间。界面先出可点原型给 Andy 看，同意后再写代码。差异按需现算，不另存；单个文件超过上限时只显示改动的行数和“打开新旧两版”，上限从配置读，不写死。
+6. **加看文件改动的差异视图，用现成的库、照 coding agent 的做法。** 算差异用 jsdiff（npm 包 `diff`，BSD-3 许可，我们依赖的 Pi 编码代理已经带着它，Pi 的改文件工具就用它出差异，见前提 9），不自己写算法：服务端新加一个只读查询，给定一个文件的两个版本，从已存的副本取出两份内容，用它的 `structuredPatch` 按行分成几段改动，每段前后各带 3 行没变的上下文（和 GitHub 一样），段与段之间没变的行折叠成“省略 N 行”；成对的改前行和改后行再用 `diffWords` 标出这一行里具体变了哪几个词（Pi 和 GitHub 都这么做）。App 用系统组件按行画：删掉的行红底、加上的行绿底、行号在左，顶部写“+加了几行 −删了几行”，不嵌网页。照 Codex 的复查面板和 Cursor 的改动复查：能切换“这一轮改了什么”和“和任意旧版本比”，一轮改了几个文件时每个文件一段、能展开收起，每个文件旁有“撤回这个文件”。图片和其他不能按行比的文件，左右并排显示改前和改后；删除显示整份删掉的内容，新建显示整份新内容。用到它的地方：第 2、3 条的同意卡片、第 4 条“做过的事”的每一行、第 5 条自动补的那条消息、聊天里文件卡片（文件有第 2 版及以后时多一个“看改动”）、“照片和文件”里任意两个版本之间。界面先出可点原型给 Andy 看，同意后再写代码。差异按需现算，不另存；单个文件超过上限时只显示改动的行数和“打开新旧两版”，上限从配置读，不写死。
 
 <a id="delivery-order"></a>
 
@@ -85,6 +86,8 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 - **只改提示词，叫模型别动无关文件。** 这是靠模型自觉，没有程序拦，正是这次出事的地方。
 - **外来事件轮完全不给工作区工具。** 外来事件轮也有正当的用处（例如把邮件附件存成文件），新建文件不伤你已有的东西，不该一起禁掉。
 - **像 Claude Code 自动模式那样每个动作执行前让一个模型审查。** 每次调用都要多花一次模型钱，判断也是猜；我们的文件都有副本、改了什么事后能精确算出来，先还原再问更准、也不花钱。
+- **自己写差异算法，或在 App 里另找一个 Swift 差异库。** jsdiff 是最常用的 JavaScript 差异库，Pi 已经带着，服务端算一次、App 只管画，iPhone 和 Mac 共用同一份结果；Swift 标准库的 `difference(from:)` 只给插入和删除的位置，不分段、不带上下文，还得自己补，没必要。
+- **每处改动单独 Keep / Undo（Cursor 的做法）。** Cursor 是给程序员一边写代码一边挑着收；你要的是看清改了什么、整份文件能撤回，按文件撤回已经够，按处撤回会让卡片和“做过的事”多出一层按钮。
 - **只列出改了哪些文件、让你自己打开新旧两版去比。** 现在 App 就是这样（前提 7），你看不出改了哪几行，等于没告诉你。
 - **删除不问，因为有副本能恢复。** 副本让删除能撤回，但 Andy 定过“删东西先问”（前提 8）；删除比改动少得多，问一次的代价小。
 
