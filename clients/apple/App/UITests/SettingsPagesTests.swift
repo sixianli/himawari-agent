@@ -257,6 +257,8 @@ final class SettingsPagesTests: XCTestCase {
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("本该命中却没命中").waitForExistence(timeout: 10), "the cache page does not lead with the misses that should not happen")
         XCTAssertTrue(line("目标 0").exists, "the cache page does not say the target for avoidable misses")
+        let rate = app.descendants(matching: .any)["developer.timeline"].firstMatch
+        XCTAssertTrue((rate.value as? String ?? "").contains("35%"), "VoiceOver cannot read the daily hit rate line")
         let near = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "5 分钟内又调却没命中")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(near, in: app), "the cache page has no row for avoidable misses")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "隔了 1 小时以上")).firstMatch.exists, "a row with nothing behind it opens")
@@ -269,6 +271,8 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("变了").exists, "the comparison does not say which part changed")
         let changed = app.staticTexts["变了什么"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(changed, in: app), "the comparison does not show what changed")
+        let now = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND value CONTAINS %@", "这一次", "10:02:00")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(now, in: app), "VoiceOver does not read the changed text under its label")
     }
 
     func testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns() {

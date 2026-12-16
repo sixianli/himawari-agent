@@ -311,6 +311,23 @@ struct DeveloperTimelineView: View {
         return .trailing
     }
 
+    private var spoken: String {
+        let values = points.map(\.value)
+        let range = M.developerTimelineRange(
+            from: DeveloperFormat.stamp(timeline.from),
+            to: DeveloperFormat.stamp(timeline.to))
+        guard let latest = points.last, let low = values.min(), let high = values.max() else {
+            return M.developerTimelineEmpty(range)
+        }
+        return M.developerTimelineSpoken(
+            range: range,
+            latest: DeveloperFormat.text(latest.value, timeline.format),
+            low: DeveloperFormat.text(low, timeline.format),
+            high: DeveloperFormat.text(high, timeline.format),
+            target: timeline.target.map { DeveloperFormat.text($0, timeline.format) },
+            red: values.filter(timeline.isRed).count)
+    }
+
     private var targetColor: Color {
         if let target = timeline.target, target == timeline.redAbove || target == timeline.redBelow {
             return Color.hmDanger
@@ -352,8 +369,6 @@ struct DeveloperTimelineView: View {
                     PointMark(x: .value("t", point.at), y: .value("v", point.value))
                         .symbolSize(DesignTokens.Size.scatterDot * DesignTokens.Size.scatterDot)
                         .foregroundStyle(timeline.isRed(point.value) ? Color.hmDanger : Color.hmText)
-                        .accessibilityLabel(DeveloperFormat.stamp(Int64(point.at.timeIntervalSince1970 * 1000)))
-                        .accessibilityValue(DeveloperFormat.text(point.value, timeline.format))
                 }
             }
             if let target = timeline.target {
@@ -382,6 +397,9 @@ struct DeveloperTimelineView: View {
             }
         }
         .frame(height: DesignTokens.Size.barChartHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(timeline.title ?? M.developerTimelineTitle))
+        .accessibilityValue(Text(spoken))
         .accessibilityIdentifier("developer.timeline")
     }
 }
@@ -586,7 +604,9 @@ struct DeveloperTextView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(text.label ?? text.body))
+        .accessibilityValue(Text(text.label == nil ? "" : text.body))
     }
 }
 
