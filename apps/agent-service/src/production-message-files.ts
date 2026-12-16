@@ -3,8 +3,12 @@ import type {
   ThreadArtifactKind,
   ThreadArtifactStorePort,
   ThreadMessageFilesPort,
+  ThreadRepositoryPort,
+  ThreadRunAnswersQuery,
 } from "@himawari-agent/application";
 import { MESSAGE_FILES_PER_MESSAGE, type MessageFileV3 } from "@himawari-agent/gateway-contracts";
+
+type RunAnswer = Awaited<ReturnType<ThreadRepositoryPort["listRunAnswers"]>>[number];
 
 const LIST_PAGES = 5;
 const LIST_PAGE_SIZE = 200;
@@ -37,29 +41,41 @@ export function messageFileFrom(artifact: ThreadArtifact): MessageFileV3 {
   };
 }
 
-export function threadMessageFilesReader(store: ThreadArtifactStorePort): ThreadMessageFilesPort {
+export function threadMessageFilesReader(
+  store: ThreadArtifactStorePort,
+  threads: Pick<ThreadRepositoryPort, "listRunAnswers">,
+): ThreadMessageFilesPort {
   return {
-    async files({ ownerId, agentId, threadId, messages, moreMessagesFollow }) {
-      const finalMessage = new Map<string, string>();
-      let lastSequence = -1;
-      const lastMessageOfRun = new Map<string, number>();
-      for (const message of messages) {
-        lastSequence = Math.max(lastSequence, message.sequence);
-        if (message.role !== "agent" || message.status !== "committed" || !message.runId) continue;
-        const known = lastMessageOfRun.get(message.runId);
-        if (known === undefined || message.sequence > known) {
-          lastMessageOfRun.set(message.runId, message.sequence);
-          finalMessage.set(message.runId, message.id);
-        }
-      }
-      for (const [runId, sequence] of lastMessageOfRun)
-        if (moreMessagesFollow && sequence === lastSequence) {
-          lastMessageOfRun.delete(runId);
-          finalMessage.delete(runId);
-        }
+    async files({ ownerId, agentId, threadId, messages }) {
       const result = new Map<string, readonly MessageFileV3[]>();
-      if (finalMessage.size === 0) return result;
-      const byRun = new Map<string, Map<string, ThreadArtifact>>();
+      const shown = new Set(
+        messages
+          .filter((message) => message.role === "agent" && message.status === "committed")
+          .map((message) => message.id),
+      );
+      const runIds = [
+        ...new Set(
+          messages.flatMap((message) =>
+            message.role === "agent" && message.status === "committed" && message.runId
+              ? [message.runId]
+              : [],
+          ),
+        ),
+      ];
+      if (runIds.length === 0) return result;
+      const answers = new Map<string, RunAnswer[]>();
+      for (const answer of await threads.listRunAnswers({
+        ownerId,
+        agentId,
+        threadId: threadId as ThreadRunAnswersQuery["threadId"],
+        runIds: runIds as ThreadRunAnswersQuery["runIds"],
+      })) {
+        if (!answer.runId) continue;
+        const said = answers.get(answer.runId) ?? [];
+        said.push(answer);
+        answers.set(answer.runId, said);
+      }
+      const byMessage = new Map<string, Map<string, ThreadArtifact>>();
       let before: string | null = null;
       for (let page = 0; page < LIST_PAGES; page++) {
         const listed = await store.list({
@@ -73,17 +89,21 @@ export function threadMessageFilesReader(store: ThreadArtifactStorePort): Thread
           limit: LIST_PAGE_SIZE,
         });
         for (const artifact of listed.items) {
-          if (!finalMessage.has(artifact.runId)) continue;
-          const paths = byRun.get(artifact.runId) ?? new Map<string, ThreadArtifact>();
+          const written = Date.parse(artifact.createdAt);
+          const anchor = answers
+            .get(artifact.runId)
+            ?.find((answer) => Date.parse(answer.committedAt) >= written);
+          if (!anchor || !shown.has(anchor.id)) continue;
+          const paths = byMessage.get(anchor.id) ?? new Map<string, ThreadArtifact>();
           const known = paths.get(artifact.path);
           if (!known || known.version < artifact.version) paths.set(artifact.path, artifact);
-          byRun.set(artifact.runId, paths);
+          byMessage.set(anchor.id, paths);
         }
         before = listed.nextCursor;
         if (before === null) break;
       }
-      for (const [runId, messageId] of finalMessage) {
-        const kept = [...(byRun.get(runId)?.values() ?? [])]
+      for (const [messageId, paths] of byMessage) {
+        const kept = [...paths.values()]
           .filter((artifact) => artifact.deletedAt === null && artifact.copyRef !== null)
           .sort(
             (left, right) =>

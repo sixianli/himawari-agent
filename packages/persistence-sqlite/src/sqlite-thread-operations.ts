@@ -12,6 +12,7 @@ import type {
   RunExecutionSource,
   ScheduledJob,
   ThreadCommittedMessagesByIdsQuery,
+  ThreadRunAnswersQuery,
   ThreadContextSnapshot,
   ThreadContextSnapshotQuery,
   ThreadCreateInput,
@@ -277,6 +278,8 @@ export class SqliteThreadOperations {
         return this.readCommittedMessagesByIds(
           (payload as { query: ThreadCommittedMessagesByIdsQuery }).query,
         );
+      case "thread.listRunAnswers":
+        return this.listRunAnswers((payload as { query: ThreadRunAnswersQuery }).query);
       case "thread.listRuns": {
         const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
         return this.listRuns(input.ownerId, input.agentId, input.threadId);
@@ -2135,6 +2138,21 @@ export class SqliteThreadOperations {
       });
     });
     return transaction.immediate();
+  }
+
+  private listRunAnswers(query: ThreadRunAnswersQuery): readonly ProductThreadMessage[] {
+    if (query.runIds.length === 0 || query.runIds.length > 1000)
+      this.fail("PORT_INVALID_OPERATION", "Run selection must contain between 1 and 1000 IDs");
+    return (
+      this.database
+        .prepare(
+          `${MESSAGE_SELECT} WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
+            AND role = 'agent' AND message_status = 'committed' AND internal = 0
+            AND run_id IN (${query.runIds.map(() => "?").join(",")})
+            ORDER BY sequence`,
+        )
+        .all(query.ownerId, query.agentId, query.threadId, ...query.runIds) as MessageRow[]
+    ).map((row) => this.messageFromRow(row));
   }
 
   private listRuns(
