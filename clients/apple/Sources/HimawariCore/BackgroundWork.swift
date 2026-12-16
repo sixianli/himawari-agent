@@ -401,16 +401,8 @@ public extension DeviceAPI {
         return snapshot.rounds
     }
 
-    private struct EmptyPayload: Encodable {}
-
     private func threadSnapshot<Payload: Encodable, Snapshot: Decodable>(type: String, payload: Payload) async throws -> Snapshot {
-        struct Body<Inner: Encodable>: Encodable {
-            let gateway: String
-            let type: String
-            let messageId: String
-            let payload: Inner
-        }
-        let body = Body(gateway: Self.threadGateway, type: type, messageId: "device-" + RandomToken.base64URL(byteCount: 18), payload: payload)
+        let body = ThreadGatewayRequest(gateway: Self.threadGateway, type: type, messageId: "device-" + RandomToken.base64URL(byteCount: 18), payload: payload)
         let data = try await http.send(DeviceRequest(method: "POST", path: "gateway", body: try JSONEncoder().encode(body)))
         do {
             let decoder = JSONDecoder()
@@ -420,4 +412,13 @@ public extension DeviceAPI {
             throw DeviceAPIError.invalidResponse
         }
     }
+}
+
+private struct EmptyPayload: Encodable {}
+
+private struct ThreadGatewayRequest<Inner: Encodable>: Encodable {
+    let gateway: String
+    let type: String
+    let messageId: String
+    let payload: Inner
 }
