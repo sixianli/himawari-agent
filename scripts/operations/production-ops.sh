@@ -52,7 +52,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -343,7 +343,13 @@ if [[ "$action" == testflight-daily-status ]]; then
   exit 0
 fi
 
-if [[ "$action" == eval-chats ]]; then
+if [[ "$action" == eval-chats || "$action" == run-trace ]]; then
+  trace_since=""
+  if [[ "$action" == run-trace ]]; then
+    IFS= read -r -t 2 trace_since || true
+    trace_since="${trace_since//[[:space:]]/}"
+    [[ "$trace_since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse RUN_TRACE_AT_INVALID "run-trace needs at, like 2026-12-15T09:00Z"
+  fi
   releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
   serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
   [[ -n "$serving" && -x "$serving/bin/himawari" ]] || refuse EVAL_CHATS_RELEASE_UNKNOWN "$unit_path names no release with bin/himawari under $install_root/releases" 70
@@ -354,7 +360,11 @@ if [[ "$action" == eval-chats ]]; then
   git -C "$mirror" show main:scripts/operations/eval-export.pub.pem > "$work/eval.pub.pem" 2> /dev/null && [[ -s "$work/eval.pub.pem" ]] || refuse EVAL_CHATS_KEY_MISSING "main in $mirror has no scripts/operations/eval-export.pub.pem" 70
   staging="$("$runuser_bin" -u "$service_account" -- mktemp -d)" || refuse EVAL_CHATS_STAGING_FAILED "the service account could not make a temporary directory" 70
   cleanup_staging() { "$runuser_bin" -u "$service_account" -- rm -rf "$staging"; }
-  outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-chats --live --allow-unsealed --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator eval-chats 2>&1)"
+  if [[ "$action" == run-trace ]]; then
+    outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-run-trace --live --since "$trace_since" --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator run-trace 2>&1)"
+  else
+    outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-chats --live --allow-unsealed --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator eval-chats 2>&1)"
+  fi
   status=$?
   echo "OPS_EVAL_CHATS $(printf '%s' "$outcome" | tail -1 | grep -oE '"counts":\{[^}]*\}|"withheld":\{[^}]*\}' | tr '\n' ' ')"
   if [[ "$status" -ne 0 ]]; then
@@ -1532,6 +1542,7 @@ const all = (sql, ...values) => {
   }
 };
 console.log(`OPS_TREE_SUBTHREADS ${JSON.stringify(all("SELECT substr(s.thread_id, 1, 26) AS thread, s.depth, s.status, s.parent_thread_id IN (SELECT thread_id FROM main_threads) AS parent_is_main, substr(s.opened_by_run_id, 1, 18) AS opened_by, s.opened_by_run_id LIKE 'run:inbox:%' AS opened_by_inbox, (SELECT count(*) FROM thread_messages m WHERE m.run_id = s.opened_by_run_id AND m.role = 'owner') AS opener_owner_messages, (SELECT min(m.sequence) FROM thread_messages m WHERE m.run_id = s.opened_by_run_id AND m.role = 'owner') AS opener_owner_sequence, s.result_ref IS NOT NULL AS has_result, s.created_at, s.updated_at FROM subthreads s ORDER BY s.created_at"))}`);
+console.log(`OPS_TREE_SUBTHREAD_STATE ${JSON.stringify(all("SELECT substr(s.thread_id, 1, 26) AS thread, s.status, (SELECT count(*) FROM runs r WHERE r.thread_id = s.thread_id) AS runs, (SELECT r.status FROM runs r WHERE r.thread_id = s.thread_id ORDER BY r.created_at DESC LIMIT 1) AS last_run_status, (SELECT json_group_array(json_object('status', t.status, 'created_by', t.created_by, 'next_at', t.next_at, 'run_count', t.run_count)) FROM subthread_timers t WHERE t.thread_id = s.thread_id) AS timers, (SELECT json_group_array(json_object('kind', e.source_kind, 'ref', substr(e.source_ref, 1, instr(e.source_ref, ':') - 1), 'status', e.status, 'outcome', e.outcome, 'reason', e.reason_code, 'attempts', e.attempts, 'at', e.created_at)) FROM inbox_events e WHERE e.thread_id = s.thread_id OR e.source_ref LIKE '%' || s.thread_id || '%') AS inbox FROM subthreads s ORDER BY s.created_at"))}`);
 console.log(`OPS_TREE_OWNER_MESSAGES ${JSON.stringify(all("SELECT m.thread_id IN (SELECT thread_id FROM main_threads) AS main, count(*) AS n, sum(m.run_id IS NULL) AS without_run, min(m.committed_at) AS first, max(m.committed_at) AS last FROM thread_messages m WHERE m.role = 'owner' GROUP BY 1"))}`);
 console.log(`OPS_TREE_MAIN_RUNS_BY_DAY ${JSON.stringify(all("SELECT substr(r.created_at, 1, 10) AS day, count(*) AS runs, sum(r.id LIKE 'run:inbox:%') AS inbox_runs, sum((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) >= 5) AS runs_5_tools, sum((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) >= 15) AS runs_15_tools, max((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id)) AS most_tools, sum((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.tool LIKE 'subthread%') > 0) AS runs_subthread_tools FROM runs r WHERE r.thread_id IN (SELECT thread_id FROM main_threads) AND r.created_at >= '2026-12-01' GROUP BY 1 ORDER BY 1"))}`);
 console.log(`OPS_TREE_SUBTHREAD_TOOLS ${JSON.stringify(all("SELECT substr(t.occurred_at, 1, 10) AS day, t.tool, t.outcome, r.thread_id IN (SELECT thread_id FROM main_threads) AS in_main, count(*) AS n FROM tool_call_observations t LEFT JOIN runs r ON r.id = t.run_id WHERE t.tool LIKE 'subthread%' OR t.tool LIKE 'result_board%' OR t.tool = 'main_thread_notify' GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"))}`);
