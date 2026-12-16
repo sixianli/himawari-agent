@@ -32,7 +32,7 @@ import type {
   OwnerId,
   RecoveryPointState,
 } from "@himawari-agent/domain";
-import { createBackupId } from "@himawari-agent/domain";
+import { createBackupId, isStoredClassification } from "@himawari-agent/domain";
 import BetterSqlite3 from "better-sqlite3";
 import { readSchemaIdentity } from "./migration-engine.js";
 import { acquireStateRootLock } from "./state-root-lock.js";
@@ -1294,7 +1294,8 @@ export class SqliteRecoveryPointAdapter implements RecoveryPointPort {
       if (
         row.ref.startsWith("metadata:") &&
         row.contentType === "application/x-himawari-metadata" &&
-        row.dataClassification === "private" &&
+        isStoredClassification(row.dataClassification) &&
+        row.dataClassification !== "restricted" &&
         row.storageKind === "sqlite_blob" &&
         row.ciphertext?.byteLength === 0 &&
         row.ciphertextPath === null &&

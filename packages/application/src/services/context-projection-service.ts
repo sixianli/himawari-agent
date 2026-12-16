@@ -1,5 +1,5 @@
 import type { AgentId, MessageId, OwnerId, RunId } from "@himawari-agent/domain";
-import { storedClassification } from "@himawari-agent/domain";
+import { isDataClassification, storedClassification } from "@himawari-agent/domain";
 import { CHAT_TASK_BOUNDARY } from "@himawari-agent/prompt-catalog";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import {
@@ -716,12 +716,6 @@ function nonEmpty(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
-function classification(value: unknown): value is DataClassification {
-  return (
-    value === "public" || value === "private" || value === "sensitive" || value === "restricted"
-  );
-}
-
 function isContextEnvelope(value: unknown): value is ProductContextEnvelopeV1 {
   if (!isRecord(value)) return false;
   if (
@@ -771,7 +765,7 @@ function isContextEnvelope(value: unknown): value is ProductContextEnvelopeV1 {
         (item["role"] === "owner" || item["role"] === "agent" || item["role"] === "system") &&
         nonEmpty(item["contentRef"]) &&
         nonEmpty(item["occurredAt"]) &&
-        classification(item["dataClassification"]) &&
+        isDataClassification(item["dataClassification"]) &&
         (item["runState"] === undefined || isProductContextRunState(item["runState"]))
       );
     }) ||
@@ -800,7 +794,7 @@ function isContextEnvelope(value: unknown): value is ProductContextEnvelopeV1 {
         (item["sourceRef"] === undefined || nonEmpty(item["sourceRef"])) &&
         (item["dates"] === undefined ||
           (item["kind"] === "memory" && isMemoryDates(item["dates"]))) &&
-        classification(item["dataClassification"])
+        isDataClassification(item["dataClassification"])
       );
     })
   )
