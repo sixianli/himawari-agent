@@ -29,7 +29,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { runAdminCli } from "../../apps/admin-cli/src/index.ts";
 import { seedThread } from "./chat-export-fixture.ts";
-import { SECRET_PASSWORD, type Side, seedMemory } from "./data-export-fixture.ts";
+import { putPayload, SECRET_PASSWORD, type Side, seedMemory } from "./data-export-fixture.ts";
 
 const roots: string[] = [];
 
@@ -110,7 +110,71 @@ function configuration(stateRoot: string) {
   };
 }
 
-async function prepare(name: string, seed: boolean, seedChats = false) {
+async function seedRunTrace(side: Side) {
+  await seedThread(side, "thread-trace", { messages: [] });
+  const at = "2026-12-15T09:10:56.317Z";
+  const trigger = await putPayload(side, "payload-trigger", "fixture");
+  const insertTrigger = side.database.prepare(
+    `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+      source_id, payload_ref, source_proof_ref, occurred_at)
+    VALUES (?, ?, ?, 'thread-trace', ?, 'user_message', 'fixture', ?, 'fixture-proof', ?)`,
+  );
+  for (const [id, created] of [
+    ["run:inbox:trace", at],
+    ["run:outside-window", "2026-12-15T13:00:00.000Z"],
+  ]) {
+    insertTrigger.run(
+      `trigger-${id}`,
+      side.ownerId,
+      side.agentId,
+      `trigger-${id}`,
+      trigger,
+      created,
+    );
+    side.database
+      .prepare(
+        `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+          status, created_at, updated_at)
+        VALUES (?, ?, ?, 'thread-trace', 'session-trace', ?, 0, 'completed', ?, ?)`,
+      )
+      .run(id, side.ownerId, side.agentId, `trigger-${id}`, created, created);
+  }
+  const traces = [
+    ["runtime.tool_intent", '{"tool":"bash","command":"rm plants-vs-zombies.html"}'],
+    ["runtime.message", `想法：密码是 ${SECRET_PASSWORD}`],
+  ];
+  for (const [index, [type, text]] of traces.entries()) {
+    const ref = await putPayload(side, `payload-trace-${index}`, text ?? "");
+    side.database
+      .prepare(
+        `INSERT INTO trace_events (id, owner_id, agent_id, session_id, thread_id, run_id, sequence,
+          event_type, classification, payload_ref, occurred_at, recorded_at)
+        VALUES (?, ?, ?, 'session-trace', 'thread-trace', 'run:inbox:trace', ?, ?, 'private', ?, ?, ?)`,
+      )
+      .run(`trace-${index}`, side.ownerId, side.agentId, index + 1, type, ref, at, at);
+  }
+  const internal = await putPayload(side, "payload-internal", "只记作想法：已删旧文件");
+  side.database
+    .prepare(
+      `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+        content_ref, classification, committed_at, message_status, internal, run_id)
+      VALUES ('trace-m1', ?, ?, 'thread-trace', 1, 1, 'agent', ?, 'private', ?, 'committed', 1,
+        'run:inbox:trace')`,
+    )
+    .run(side.ownerId, side.agentId, internal, at);
+  const summary = await putPayload(side, "payload-summary", "Google 通知：WPS Office 登录");
+  side.database
+    .prepare(
+      `INSERT INTO inbox_events (id, owner_id, agent_id, source_kind, source_ref, source_version,
+        external_content, from_owner, priority, thread_id, summary_ref, status, outcome,
+        reason_code, run_id, attempts, created_at, updated_at)
+      VALUES ('inbox-trace', ?, ?, 'mail', 'mail:1', 'v1', 1, 0, 5, 'thread-trace', ?, 'handled',
+        'told', 'told_owner', 'run:inbox:trace', 1, ?, ?)`,
+    )
+    .run(side.ownerId, side.agentId, summary, at, at);
+}
+
+async function prepare(name: string, seed: boolean, seedChats = false, seedTrace = false) {
   const root = await mkdtemp(path.join(tmpdir(), `himawari-data-cli-${name}-`));
   roots.push(root);
   const stateRoot = path.join(root, "state");
@@ -136,6 +200,7 @@ async function prepare(name: string, seed: boolean, seedChats = false) {
       migrationSequence: LATEST_MIGRATION_SEQUENCE,
       directory: root,
     };
+    if (seedTrace) await seedRunTrace(side);
     if (seedChats)
       await seedThread(side, "thread-cli", {
         title: "咖啡",
@@ -448,6 +513,76 @@ describe("data admin CLI", () => {
     } finally {
       await serviceLock.release();
     }
+  });
+
+  it("[RUN-TRACE] export-run-trace --live reads one window of runs with tool calls, thoughts and internal messages, keeping passwords out", async () => {
+    const source = await prepare("trace", true, false, true);
+    const serviceLock = await acquireStateRootLock(path.join(source.root, "state"));
+    try {
+      const out = path.join(source.root, "trace-export");
+      const exported = await run([
+        "data",
+        "export-run-trace",
+        "--live",
+        "--since",
+        "2026-12-15T09:00Z",
+        "--config",
+        source.configurationPath,
+        "--secret-dir",
+        source.secretDirectory,
+        "--out",
+        out,
+        "--operator",
+        "run-trace",
+      ]);
+      expect(exported.code).toBe(0);
+      expect(JSON.parse(exported.lines.at(-1) ?? "{}")).toMatchObject({
+        command: "data.export-run-trace",
+        counts: { runs: 1, withheld: 1 },
+      });
+      const text = await readFile(path.join(out, "run-trace.json"), "utf8");
+      const trace = JSON.parse(text);
+      expect(trace.runs.map((entry: { id: string }) => entry.id)).toEqual(["run:inbox:trace"]);
+      expect(trace.runs[0].inbox[0]).toMatchObject({
+        sourceKind: "mail",
+        externalContent: true,
+        summary: { text: "Google 通知：WPS Office 登录" },
+      });
+      expect(text).toContain("rm plants-vs-zombies.html");
+      expect(trace.runs[0].messages[0]).toMatchObject({
+        internal: true,
+        content: { text: "只记作想法：已删旧文件" },
+      });
+      expect(text).not.toContain(SECRET_PASSWORD);
+    } finally {
+      await serviceLock.release();
+    }
+  });
+
+  it("[RUN-TRACE][reverse] export-run-trace without --live or --since is refused and writes nothing", async () => {
+    const source = await prepare("tracewrong", true, false, true);
+    const base = [
+      "data",
+      "export-run-trace",
+      "--config",
+      source.configurationPath,
+      "--secret-dir",
+      source.secretDirectory,
+      "--operator",
+      "run-trace",
+    ];
+    const withoutLive = await run([
+      ...base,
+      "--since",
+      "2026-12-15T09:00Z",
+      "--out",
+      path.join(source.root, "a"),
+    ]);
+    expect(withoutLive.code).not.toBe(0);
+    const withoutSince = await run([...base, "--live", "--out", path.join(source.root, "b")]);
+    expect(withoutSince.code).not.toBe(0);
+    await expect(readdir(path.join(source.root, "a"))).rejects.toThrow();
+    await expect(readdir(path.join(source.root, "b"))).rejects.toThrow();
   });
 
   it("[EVAL-CHATS][reverse] --live is refused for anything but export-chats", async () => {

@@ -28,6 +28,7 @@ import {
   RestrictedSecretFileSource,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
+import { buildRunTraceExport, RUN_TRACE_FILE } from "./run-trace-export.js";
 import { lockStoppedTarget } from "./stopped-target-lock.js";
 
 const VALUE_OPTIONS = [
@@ -39,6 +40,7 @@ const VALUE_OPTIONS = [
   "--from",
   "--locale",
   "--passphrase-file",
+  "--since",
 ] as const;
 const FLAG_OPTIONS = ["--with-evidence", "--dry-run", "--allow-unsealed", "--live"] as const;
 
@@ -50,7 +52,7 @@ export const DATA_COMMAND_ERROR_CODES = Object.freeze({
 } as const);
 
 interface ParsedData {
-  readonly action: "export" | "export-chats" | "inspect" | "import";
+  readonly action: "export" | "export-chats" | "export-run-trace" | "inspect" | "import";
   readonly values: Map<string, string>;
   readonly flags: Set<string>;
 }
@@ -61,6 +63,7 @@ function parse(arguments_: readonly string[]): ParsedData {
     arguments_[0] !== "data" ||
     (action !== "export" &&
       action !== "export-chats" &&
+      action !== "export-run-trace" &&
       action !== "inspect" &&
       action !== "import")
   )
@@ -87,7 +90,9 @@ function parse(arguments_: readonly string[]): ParsedData {
     values.set(name, value);
     index += 2;
   }
-  if (flags.has("--live") && action !== "export-chats")
+  if (flags.has("--live") && action !== "export-chats" && action !== "export-run-trace")
+    throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
+  if (action === "export-run-trace" && (!flags.has("--live") || !values.has("--since")))
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
   return { action, values, flags };
 }
@@ -257,6 +262,25 @@ export async function runDataCommand(
           counts: result.manifest.counts,
           withheld: result.manifest.withheld,
           sealed: passphrase !== undefined,
+        });
+      }
+      if (action === "export-run-trace") {
+        const out = values.get("--out");
+        if (!out) throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
+        const result = await buildRunTraceExport({
+          database,
+          scope,
+          protector,
+          policy: createDataExportTextPolicy(),
+          since: values.get("--since") ?? "",
+        });
+        await writePortableDirectory(out, new Map([[RUN_TRACE_FILE, result.file]]));
+        return Object.freeze({
+          outputSchemaVersion: 1,
+          command: "data.export-run-trace",
+          operator,
+          out,
+          counts: result.counts,
         });
       }
       if (action === "export-chats") {
