@@ -15,7 +15,7 @@ import {
   type RuntimeToolPort,
   resolveHostFileReadPath,
 } from "@himawari-agent/application";
-import { createThreadId } from "@himawari-agent/domain";
+import { createThreadId, storedClassification } from "@himawari-agent/domain";
 import { ConversationTurnService, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
@@ -263,7 +263,7 @@ export async function openToolUseWorld(input: {
     if (!payload) return undefined;
     return {
       text: new TextDecoder().decode(await protector.unprotect({ ...scope, payload })),
-      dataClassification: payload.dataClassification,
+      dataClassification: storedClassification(payload.dataClassification),
     };
   };
   let memoryNow = input.now;

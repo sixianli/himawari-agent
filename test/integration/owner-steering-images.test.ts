@@ -4,7 +4,11 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
+import {
+  createReferenceAdapterSet,
+  legacyClassification,
+  ManualClock,
+} from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.js";
 
@@ -38,7 +42,7 @@ function createFixture() {
         ownerId,
         agentId: AGENT_ID,
         ref,
-        dataClassification,
+        dataClassification: legacyClassification(dataClassification),
         contentType,
         plaintext: new TextEncoder().encode(text),
         createdAt: NOW,

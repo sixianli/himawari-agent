@@ -1039,7 +1039,9 @@ db.exec("CREATE TABLE run_first_text_observations (run_id TEXT, first_text_at TE
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, outcome TEXT, tool TEXT, duration_ms INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE owner_run_stops (run_id TEXT)");
 db.exec("CREATE TABLE approval_requests (run_id TEXT, status TEXT)");
-db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, cache_reported INTEGER, occurred_at TEXT, invocation_id TEXT, output_tokens INTEGER)");
+db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, cache_reported INTEGER, occurred_at TEXT, invocation_id TEXT, output_tokens INTEGER, cache_write_tokens INTEGER DEFAULT 0)");
+db.exec("CREATE TABLE model_request_parts (run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, invocation_id TEXT, pricing_input REAL, pricing_cache_read REAL, pricing_cache_write REAL)");
 db.exec("CREATE TABLE model_budget_allocations (model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, reserved_at TEXT, operation_key TEXT)");
 db.exec("CREATE TABLE model_request_shapes (run_id TEXT, invocation_id TEXT, shape TEXT, compared_invocation_id TEXT, miss_cause TEXT, missed_tokens INTEGER)");
 db.exec("CREATE TABLE memory_change_batches (kind TEXT, started_at TEXT, undone_at TEXT)");
@@ -1050,8 +1052,17 @@ for (const [id, status, created, updated] of [["run:done", "completed", t.before
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:done', ?)").run(t.before);
 db.exec("INSERT INTO owner_run_stops VALUES ('run:stop')");
 db.prepare("INSERT INTO tool_call_observations VALUES ('run:broke', 'failed', 'web_fetch', 4200, ?)").run(t.after);
-db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1000, 900, 1, ?, 'inv:1', 50)").run(t.after);
-db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1200, 0, 1, ?, 'inv:2', 40)").run(t.after);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1000, 900, 1, ?, 'inv:1', 50, 100)").run(t.after);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1200, 0, 1, ?, 'inv:2', 40, 1200)").run(t.afterLater);
+db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1300, 1200, 1, ?, 'inv:3', 40, 100)").run(t.afterLast);
+db.exec("INSERT INTO model_invocation_identities VALUES ('run:broke', 'inv:1', 2, 0.1, 2.5)");
+const said = ["history", "owner", "owner-message", 50, "d2"];
+const tool = ["tools", "tool", "bash", 100, "d1"];
+const asked = ["message", "owner", "dinner plans at eight", 20, "d4"];
+const insertParts = db.prepare("INSERT INTO model_request_parts VALUES ('run:broke', ?, ?)");
+insertParts.run("inv:1", JSON.stringify([tool, said, ["history", "tool_result", "web_fetch", 800, "d3"], asked]));
+insertParts.run("inv:2", JSON.stringify([tool, said, ["history", "tool_result", "web_fetch", 10, "d9"], asked, ["steps", "assistant", "assistant", 30, "d5"]]));
+insertParts.run("inv:3", JSON.stringify([tool, said, ["history", "tool_result", "web_fetch", 10, "d9"], asked, ["steps", "assistant", "assistant", 30, "d5"], ["steps", "tool_call", "bash", 5, "d6"]]));
 db.prepare("INSERT INTO model_request_shapes VALUES ('run:broke', 'inv:2', ?, 'inv:1', 'tools_changed', 1100)").run(JSON.stringify({ system: "dinner plans" }));
 db.prepare("INSERT INTO model_budget_allocations VALUES ('magpie:deepseek', 9000, 1400, ?, 'model-invocation:inv:1')").run(t.after);
 db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.after, t.after);`,
@@ -1061,6 +1072,8 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
           before: at(2000),
           release: at(600),
           after: at(300),
+          afterLater: at(299),
+          afterLast: at(298),
           hang: at(60),
         }),
       ],
@@ -1100,7 +1113,7 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
       /OPS_DEVELOPER_RELEASE \{"release":"old1111",[^\n]*"finished":1,"completed":1,"failed":0,"stopped":0,"first_text_p50_ms":0,"first_text_n":1,/u,
     );
     expect(child.stdout).toMatch(
-      /OPS_DEVELOPER_RELEASE \{"release":"new2222",[^\n]*"finished":2,"completed":0,"failed":1,"stopped":1,[^\n]*"cache_calls":2,"cache_rate":0.409\d*\}/u,
+      /OPS_DEVELOPER_RELEASE \{"release":"new2222",[^\n]*"finished":2,"completed":0,"failed":1,"stopped":1,[^\n]*"cache_calls":3,"cache_rate":0.6\}/u,
     );
     expect(child.stdout.match(/^OPS_DEVELOPER_DAY /gmu).length).toBeGreaterThanOrEqual(2);
     expect(child.stdout).toMatch(
@@ -1132,6 +1145,17 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(child.stdout).toMatch(
       /OPS_DEVELOPER_CALL \{"t":"[^"]+","run":"run:broke","p":"chat","m":"m","i":1200,"c":0,"o":40,"r":1,"w":"tools_changed","x":1100,"v":1\}/u,
     );
+    expect(child.stdout.match(/^OPS_DEVELOPER_REWRITE /gmu)).toHaveLength(1);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_REWRITE \{"t":"[^"]+","run":"run:broke","p":"chat","i":1200,"c":0,"w":"tools_changed","gap_s":60,"before_n":4,"now_n":5,"at":2,"kept":150,"resent":20,"was":\["history","tool_result","web_fetch",800\],"now":\["history","tool_result","web_fetch",10\],"gone":\{"history tool_result web_fetch":\[1,800\]\},"added":\{"steps assistant assistant":\[1,30\],"history tool_result web_fetch":\[1,10\]\}\}/u,
+    );
+    expect(child.stdout).toContain(
+      'OPS_DEVELOPER_REWRITES {"chat":{"compared":2,"appended":1,"rewritten":1}}',
+    );
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_CACHE_WRITE \{"purpose":"chat","model":"m","calls":3,"input":3500,"read":2100,"written":1400,"price_input":2,"price_read":0.1,"price_write":2.5\}/u,
+    );
+    expect(child.stdout).not.toContain("dinner plans at eight");
     expect(child.stdout).toMatch(
       /OPS_DEVELOPER_STEP \{"run":"run:broke","kind":"tool","tool":"web_fetch","outcome":"failed","d":4200,"t":"[^"]+"\}/u,
     );

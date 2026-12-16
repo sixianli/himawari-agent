@@ -419,7 +419,7 @@ export function e2eTools(input: {
           return { ...succeeded("网页打开了。"), ...(displayImageRef ? { displayImageRef } : {}) };
         }
         if (String(invocation.arguments["query"] ?? "").startsWith(VAULT_REQUEST))
-          return { ...succeeded("保险箱里有这个账号。"), contentClassification: "sensitive" };
+          return { ...succeeded("保险箱里有这个账号。"), contentClassification: "private" };
         return succeeded("查到了。");
       },
     },

@@ -1,4 +1,4 @@
-import type { AgentId, OwnerId, ThreadId } from "@himawari-agent/domain";
+import type { AgentId, OwnerId, RecordedClassification, ThreadId } from "@himawari-agent/domain";
 import type { DataClassification } from "./common.js";
 import type { MemoryIndexEmbedding } from "./memory-projection.js";
 
@@ -53,7 +53,7 @@ export interface ConversationTurnStorePort {
     readonly agentId: AgentId;
     readonly embedding: MemoryIndexEmbedding | null;
     readonly terms: readonly string[];
-    readonly allowedClassifications: readonly DataClassification[];
+    readonly allowedClassifications: readonly RecordedClassification[];
     readonly from: string | null;
     readonly to: string | null;
     readonly excludeThreadId: ThreadId | null;
@@ -69,13 +69,13 @@ export interface ConversationTurnStorePort {
     readonly agentId: AgentId;
     readonly model: string;
     readonly dimensions: number;
-    readonly classifications: readonly DataClassification[];
+    readonly classifications: readonly RecordedClassification[];
     readonly limit: number;
   }): Promise<readonly ConversationTurn[]>;
   span(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
-    readonly allowedClassifications: readonly DataClassification[];
+    readonly allowedClassifications: readonly RecordedClassification[];
   }): Promise<ConversationSpan | undefined>;
   attachEmbedding(input: {
     readonly turnId: string;
