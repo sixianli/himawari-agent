@@ -835,6 +835,10 @@ db.exec("CREATE TABLE subthreads (thread_id TEXT, parent_thread_id TEXT, opened_
 db.exec("CREATE TABLE thread_messages (thread_id TEXT, sequence INTEGER, role TEXT, run_id TEXT, content_ref TEXT, committed_at TEXT)");
 db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+db.exec("CREATE TABLE subthread_timers (thread_id TEXT, status TEXT, created_by TEXT, next_at TEXT, run_count INTEGER)");
+db.exec("CREATE TABLE inbox_events (source_kind TEXT, source_ref TEXT, thread_id TEXT, status TEXT, outcome TEXT, reason_code TEXT, attempts INTEGER, created_at TEXT)");
+db.exec("INSERT INTO subthread_timers VALUES ('thread:subthread:two', 'active', 'self', '2026-12-06T00:00:00.000Z', 0)");
+db.exec("INSERT INTO inbox_events VALUES ('subthread_result', 'thread:subthread:one:hotel list', 'thread:main', 'done', 'answered', NULL, 1, '2026-12-05T00:00:00.000Z')");
 db.exec("INSERT INTO main_threads VALUES ('owner:a', 'agent:a', 'thread:main', '2026-12-01T00:00:00.000Z')");
 db.exec("INSERT INTO runs VALUES ('run:owner-round-0001', 'thread:main', 'completed', '2026-12-04T23:12:24.000Z', '2026-12-04T23:12:43.000Z')");
 db.exec("INSERT INTO runs VALUES ('run:inbox:delivery-01', 'thread:main', 'completed', '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:10.000Z')");
@@ -859,6 +863,12 @@ for (let i = 0; i < 9; i++) db.prepare("INSERT INTO tool_call_observations VALUE
     );
     expect(child.stdout).toContain(
       '"opened_by_inbox":1,"opener_owner_messages":0,"opener_owner_sequence":null,"has_result":0,',
+    );
+    expect(child.stdout).toContain(
+      '{"thread":"thread:subthread:two","status":"open","runs":0,"last_run_status":null,"timers":"[{\\"status\\":\\"active\\",\\"created_by\\":\\"self\\",\\"next_at\\":\\"2026-12-06T00:00:00.000Z\\",\\"run_count\\":0}]","inbox":"[]"}',
+    );
+    expect(child.stdout).toContain(
+      '\\"kind\\":\\"subthread_result\\",\\"ref\\":\\"thread\\",\\"status\\":\\"done\\"',
     );
     expect(child.stdout).toContain('OPS_TREE_OWNER_MESSAGES [{"main":1,"n":1,"without_run":0,');
     expect(child.stdout).toContain(
