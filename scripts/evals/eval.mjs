@@ -233,6 +233,7 @@ for (const entry of runnable) {
   const round = {
     schema: ROUND_SCHEMA,
     suite: entry.id,
+    title: entry.manifest.title,
     features: entry.manifest.features,
     set: entry.manifest.set,
     cost: entry.manifest.cost,

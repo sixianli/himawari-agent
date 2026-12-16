@@ -22,8 +22,11 @@ final class EndToEndTests: XCTestCase {
         app = XCUIApplication.himawari(passkeyOrigin: origin)
         app.launch()
         try await signInIfNeeded()
-        SystemAlerts.allow(within: 5)
+        SystemAlerts.allow(within: Self.systemAlertsSeen ? 1 : 5)
+        Self.systemAlertsSeen = true
     }
+
+    private static var systemAlertsSeen = false
 
     override func tearDown() async throws {
         if let app, app.state != .notRunning {
@@ -734,6 +737,7 @@ final class EndToEndTests: XCTestCase {
             "the file card never said the server received the whole file"
         )
         attachScreenshot("big file received whole", app: app)
+        _ = try await waitForStored(text, seconds: 60)
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertEqual(stored.count, 1, "the server stored the message with the file \(stored.count) times")
         let message = try XCTUnwrap(stored.first).text
@@ -846,9 +850,9 @@ final class EndToEndTests: XCTestCase {
         app.sendButton.tap()
     }
 
-    private func waitForStored(_ text: String) async throws -> Int {
+    private func waitForStored(_ text: String, seconds: Int = 10) async throws -> Int {
         var count = 0
-        for _ in 0..<20 {
+        for _ in 0..<(seconds * 2) {
             count = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }.count
             if count > 0 { break }
             try await Task.sleep(for: .milliseconds(500))

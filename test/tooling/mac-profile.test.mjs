@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  certificateWithSerialIn,
   grantsAssociatedDomains,
   profilePlist,
   sameSerial,
@@ -72,5 +74,30 @@ describe("[I-261214-kokt] Developer ID 描述文件：要带关联域名、要�
     );
     expect(picked.id).toBe("good");
     expect(usableProfile([profile("old-capability", withoutDomains, ["cert"])], "cert")).toBe(null);
+  });
+
+  it("关系接口（/v1/类型/编号/...）不带 limit 等参数，苹果对它们回 400 PARAMETER_ERROR.ILLEGAL（出包 49484666942）", () => {
+    const source = readFileSync(
+      new URL("../../clients/apple/scripts/mac-profile.mjs", import.meta.url),
+      "utf8",
+    );
+    const relationships = [...source.matchAll(/`(\/v1\/[A-Za-z]+\/\$\{[^}]+\}\/[^`]*)`/gu)].map(
+      (m) => m[1],
+    );
+    expect(relationships.length).toBe(3);
+    for (const path of relationships) expect(path).not.toContain("?");
+  });
+
+  it("Developer ID 证书新旧两种类型（G2 是 2019 年后签发的）都认，出包 49544436408 只查旧类型找不到", () => {
+    const cert = (id, certificateType, serialNumber) => ({
+      id,
+      attributes: { certificateType, serialNumber },
+    });
+    const team = [
+      cert("dist", "DISTRIBUTION", "36584C15A6DB0510104EB8D63558E026"),
+      cert("g2", "DEVELOPER_ID_APPLICATION_G2", "36584C15A6DB0510104EB8D63558E026"),
+    ];
+    expect(certificateWithSerialIn(team, "36584c15a6db0510104eb8d63558e026").id).toBe("g2");
+    expect(certificateWithSerialIn([team[0]], "36584C15A6DB0510104EB8D63558E026")).toBe(null);
   });
 });

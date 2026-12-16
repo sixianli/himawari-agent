@@ -771,6 +771,12 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     beforeReady: (app) => {
       app.addHook("onRequest", async (request) => {
         if (request.url.includes("-stream")) note(`STREAM_OPEN ${request.url.split("?")[0]}`);
+        if (request.url.startsWith("/api/device/v1/browser/"))
+          note(`REQUEST_START ${request.method} ${request.url.split("?")[0]}`);
+      });
+      app.addHook("onRequestAbort", async (request) => {
+        if (request.url.startsWith("/api/device/"))
+          note(`REQUEST_ABORTED ${request.method} ${request.url.split("?")[0]}`);
       });
       app.addHook("onResponse", async (request, reply) => {
         if (!request.url.startsWith("/api/device/")) return;
