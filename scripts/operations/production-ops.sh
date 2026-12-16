@@ -1849,6 +1849,58 @@ for (const run of runs)
   console.log(`OPS_DEVELOPER_RUNROW ${JSON.stringify({ id: run.id.slice(0, 18), t: run.created_at, e: run.updated_at, s: run.status, f: run.first_text_at ? Date.parse(run.first_text_at) - Date.parse(run.created_at) : null, k: run.tools, x: run.tool_failures, p: run.stopped ? 1 : 0, n: run.denied })}`);
 for (const call of usage)
   console.log(`OPS_DEVELOPER_CALL ${JSON.stringify({ t: call.occurred_at, run: call.run_id.slice(0, 18), p: call.purpose, m: call.model, i: call.input_tokens, c: call.cache_read_tokens, o: call.output_tokens, r: call.cache_reported ? 1 : 0, w: call.miss_cause ?? null, x: call.missed_tokens ?? null, v: call.compared ? 1 : 0 })}`);
+const partLabel = (value) => (/^[\p{L}\p{N} ._:-]{1,60}$/u.test(String(value)) ? String(value) : "other");
+const partsOf = (text) => {
+  try {
+    const rows = JSON.parse(text);
+    return Array.isArray(rows) ? rows.filter((row) => Array.isArray(row) && row.length >= 5) : [];
+  } catch {
+    return [];
+  }
+};
+const partFacts = (row) => (row ? [partLabel(row[0]), partLabel(row[1]), partLabel(row[2]), Number(row[3]) || 0] : null);
+const grouped = (rows) => {
+  const sums = new Map();
+  for (const row of rows) {
+    const key = `${partLabel(row[0])} ${partLabel(row[1])} ${partLabel(row[2])}`;
+    const entry = sums.get(key) ?? [0, 0];
+    entry[0] += 1;
+    entry[1] += Number(row[3]) || 0;
+    sums.set(key, entry);
+  }
+  return Object.fromEntries([...sums].sort((left, right) => right[1][1] - left[1][1]).slice(0, 8));
+};
+const partCalls = all(
+  "SELECT u.run_id, u.purpose, u.input_tokens, u.cache_read_tokens, u.occurred_at, r.thread_id, q.parts, s.miss_cause FROM model_usage_observations u JOIN runs r ON r.id = u.run_id JOIN model_request_parts q ON q.run_id = u.run_id AND q.invocation_id = u.invocation_id LEFT JOIN model_request_shapes s ON s.run_id = u.run_id AND s.invocation_id = u.invocation_id WHERE u.occurred_at >= ? AND u.purpose IN ('chat', 'other') AND q.parts IS NOT NULL ORDER BY u.occurred_at",
+  new Date(now - 7 * 86400 * 1000).toISOString(),
+);
+const lastInThread = new Map();
+const rewriteTotals = new Map();
+for (const call of partCalls) {
+  const parts = partsOf(call.parts);
+  const previous = lastInThread.get(call.thread_id);
+  lastInThread.set(call.thread_id, { parts, occurred_at: call.occurred_at });
+  if (!previous) continue;
+  let at = 0;
+  while (at < previous.parts.length && at < parts.length && previous.parts[at][4] === parts[at][4]) at += 1;
+  const total = rewriteTotals.get(call.purpose) ?? { compared: 0, appended: 0, rewritten: 0 };
+  total.compared += 1;
+  if (at >= previous.parts.length) {
+    total.appended += 1;
+    rewriteTotals.set(call.purpose, total);
+    continue;
+  }
+  total.rewritten += 1;
+  rewriteTotals.set(call.purpose, total);
+  const weight = (rows) => rows.reduce((sum, row) => sum + (Number(row[3]) || 0), 0);
+  const sentNow = new Set(parts.map((row) => row[4]));
+  const sentBefore = new Set(previous.parts.map((row) => row[4]));
+  const tail = previous.parts.slice(at);
+  console.log(`OPS_DEVELOPER_REWRITE ${JSON.stringify({ t: call.occurred_at, run: call.run_id.slice(0, 18), p: call.purpose, i: call.input_tokens, c: call.cache_read_tokens, w: call.miss_cause ?? null, gap_s: Math.round((Date.parse(call.occurred_at) - Date.parse(previous.occurred_at)) / 1000), before_n: previous.parts.length, now_n: parts.length, at, kept: weight(parts.slice(0, at)), resent: weight(tail.filter((row) => sentNow.has(row[4]))), was: partFacts(previous.parts[at]), now: partFacts(parts[at]), gone: grouped(tail.filter((row) => !sentNow.has(row[4]))), added: grouped(parts.slice(at).filter((row) => !sentBefore.has(row[4]))) })}`);
+}
+console.log(`OPS_DEVELOPER_REWRITES ${JSON.stringify(Object.fromEntries(rewriteTotals))}`);
+for (const row of all("SELECT u.purpose, u.model, count(*) AS calls, sum(u.input_tokens) AS input, sum(u.cache_read_tokens) AS read, sum(u.cache_write_tokens) AS written, max(i.pricing_input) AS price_input, max(i.pricing_cache_read) AS price_read, max(i.pricing_cache_write) AS price_write FROM model_usage_observations u LEFT JOIN model_invocation_identities i ON i.run_id = u.run_id AND i.invocation_id = u.invocation_id WHERE u.occurred_at >= ? AND u.purpose IN ('chat', 'other') GROUP BY 1, 2 ORDER BY 1, 2", new Date(now - 7 * 86400 * 1000).toISOString()))
+  console.log(`OPS_DEVELOPER_CACHE_WRITE ${JSON.stringify(row)}`);
 for (const cost of all("SELECT reserved_at AS t, model_ref AS m, coalesce(actual_cost_micros, estimated_cost_micros) AS u FROM model_budget_allocations WHERE reserved_at >= ? ORDER BY reserved_at", since))
   console.log(`OPS_DEVELOPER_COST ${JSON.stringify(cost)}`);
 for (const row of releases) {
