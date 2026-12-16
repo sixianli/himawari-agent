@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "a23b5c76cccb"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2AuNJkjEu6iRJhEdJ9R1Ly"
+approved_at: "2026-12-16T02:55:42Z"
+approved_choice: "同意(版本 a23b5c76cccb)"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -11,7 +15,7 @@ covers: "clients/apple/Sources/HimawariChat/TasksView.swift, clients/apple/Sourc
 verified_at: "eafc381b766d03b794af2c44c1871a17099d589e"
 ---
 
-# ADR 0336：一轮任务的页面列出这件事做过的全部过程，子任务的每一步都能点开
+# ADR 0337：一轮任务的页面列出这件事做过的全部过程，子任务的每一步都能点开
 
 <a id="contents"></a>
 
