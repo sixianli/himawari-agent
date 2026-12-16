@@ -212,9 +212,11 @@ struct DeveloperBlocks: View {
             if let route = row.open {
                 Button { open(route) } label: { DeveloperRowView(row: row, opens: true) }
                     .buttonStyle(.pressable)
+                    .developerRowAccessibility(row)
             } else if let reveal = row.reveal, let opens = messageOpener?(reveal.threadId, reveal.messageId) {
                 Button(action: opens) { DeveloperRowView(row: row, opens: true) }
                     .buttonStyle(.pressable)
+                    .developerRowAccessibility(row)
                     .accessibilityIdentifier("developer.skippedMessage")
             } else {
                 DeveloperRowView(row: row, opens: false)
@@ -279,9 +281,11 @@ struct DeveloperHeadlineView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Text([item.label, item.sub].compactMap { $0 }.joined(separator: "，")))
+                .accessibilityValue(Text(item.value))
             }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1010,6 +1014,14 @@ struct DeveloperRowView: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .developerRowAccessibility(row)
+    }
+}
+
+extension View {
+    func developerRowAccessibility(_ row: DeveloperRow) -> some View {
+        accessibilityLabel(Text([row.title, row.detail].compactMap { $0 }.joined(separator: "，")))
+            .accessibilityValue(Text([row.value, row.compare].compactMap { $0 }.joined(separator: " ")))
     }
 }
 
