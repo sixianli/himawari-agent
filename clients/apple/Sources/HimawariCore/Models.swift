@@ -257,6 +257,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
     }
 
     public let batchId: String
+    public let batchIds: [String]
     public let kind: Kind
     public let changed: Int
     public let trashed: Int
@@ -269,6 +270,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
 
     public init(
         batchId: String,
+        batchIds: [String]? = nil,
         kind: Kind,
         changed: Int,
         trashed: Int,
@@ -279,6 +281,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
         rulesUnsure: Int = 0
     ) {
         self.batchId = batchId
+        self.batchIds = batchIds.flatMap { $0.isEmpty ? nil : $0 } ?? [batchId]
         self.kind = kind
         self.changed = changed
         self.trashed = trashed
@@ -293,6 +296,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             batchId: try container.decode(String.self, forKey: .batchId),
+            batchIds: try container.decodeIfPresent([String].self, forKey: .batchIds),
             kind: try container.decode(Kind.self, forKey: .kind),
             changed: try container.decode(Int.self, forKey: .changed),
             trashed: try container.decode(Int.self, forKey: .trashed),

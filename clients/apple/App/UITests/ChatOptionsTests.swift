@@ -31,7 +31,7 @@ final class ChatOptionsTests: XCTestCase {
 
     func testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot() {
         let app = DemoApp.launch("next-13-chat-memory-notice")
-        XCTAssertTrue(app.buttons["顺带改了 2 条记忆，1 条拿不准"].firstMatch.waitForExistence(timeout: 10), "the reply does not say the cascade changed memories")
+        XCTAssertTrue(app.buttons["顺带改了 2 条记忆，1 条可能要改"].firstMatch.waitForExistence(timeout: 10), "the reply does not say the cascade changed memories")
         XCTAssertTrue(app.buttons["整理时作废了 1 条记忆"].firstMatch.exists, "the reply does not say the tidy-up removed a memory")
         app.terminate()
         let plain = DemoApp.launch("04-chat")

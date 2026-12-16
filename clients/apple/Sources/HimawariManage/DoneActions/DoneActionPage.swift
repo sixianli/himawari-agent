@@ -20,7 +20,7 @@ struct DoneActionPage: View {
 
     private func heading(_ entry: DoneAction) -> some View {
         VStack(alignment: .leading, spacing: SL.rowTextGap) {
-            Text(entry.title ?? M.doneActionDetail(entry.detail))
+            Text(entry.target?.text ?? entry.title ?? M.doneActionDetail(entry.detail))
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(Color.hmText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -36,8 +36,25 @@ struct DoneActionPage: View {
 
     private func facts(_ entry: DoneAction) -> some View {
         SettingsGroup(label: nil) {
-            LabeledContent(M.doneActionWhenLabel, value: M.doneActionWhen(entry.at, now: now()))
-            LabeledContent(M.doneActionBasisLabel, value: M.doneActionBasis(entry.basis))
+            if let before = entry.target?.before {
+                TimerFact(label: M.doneActionBeforeLabel) {
+                    Text(before)
+                        .hmType(SL.rowValue)
+                        .foregroundStyle(Color.hmText)
+                        .lineLimit(6)
+                }
+            }
+            LabeledContent(entry.memoryChange.map(M.doneActionMemoryWhenLabel) ?? M.doneActionWhenLabel, value: M.doneActionWhen(entry.at, now: now()))
+            if entry.basisNote != nil {
+                TimerFact(label: M.doneActionBasisLabel) {
+                    Text(M.doneActionBasisText(entry))
+                        .hmType(SL.rowValue)
+                        .foregroundStyle(Color.hmText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                LabeledContent(M.doneActionBasisLabel, value: M.doneActionBasisText(entry))
+            }
             if let task = entry.threadTitle {
                 LabeledContent(M.doneActionTaskLabel, value: task)
             }
@@ -64,7 +81,7 @@ struct DoneActionPage: View {
                     Task { await store.change(entry, entry.canWithdraw ? .withdraw : .undo) }
                 } label: {
                     Label {
-                        Text(M.doneActionUndo)
+                        Text(entry.canWithdraw ? M.doneActionUndo : M.doneActionUndoMemory(entry.memoryChange))
                     } icon: {
                         RowIcon(.arrowBackUp)
                     }
