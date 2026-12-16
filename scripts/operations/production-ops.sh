@@ -46,13 +46,17 @@ eval_record_limit="${HIMAWARI_OPS_EVAL_RECORD_LIMIT:-8388608}"
 app_symbols_dir="${HIMAWARI_OPS_APP_SYMBOLS:-$state_root/state/app-symbols}"
 app_symbols_limit="${HIMAWARI_OPS_APP_SYMBOLS_LIMIT:-67108864}"
 app_symbols_keep="${HIMAWARI_OPS_APP_SYMBOLS_KEEP:-40}"
+draft_probe_root="${HIMAWARI_OPS_DRAFT_PROBE_ROOT:-/var/tmp}"
+mkfs_bin="${HIMAWARI_OPS_MKFS:-mkfs.ext4}"
+mount_bin="${HIMAWARI_OPS_MOUNT:-mount}"
+umount_bin="${HIMAWARI_OPS_UMOUNT:-umount}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols ]] || refuse ACTION_INVALID "only diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -854,6 +858,232 @@ JS
   fi
   return "$status"
 }
+
+draft_layer_inner() {
+  cat <<'INNER'
+set -u
+export H=/home/himawari R=/var/lib/himawari-drafts
+say() { echo "OPS_DRAFT $*"; }
+now() { date +%s%N; }
+ms() { echo $(( ($(now) - $1) / 1000000 )); }
+clip() { tr '\n' ' ' | cut -c1-240; }
+ns() {
+  local upper="$1" script="$2"
+  mkdir -p "$upper/upper" "$upper/work"
+  unshare -Urm --propagation private bash -c '
+    mount -t overlay overlay -o "lowerdir=$H,upperdir=$1/upper,workdir=$1/work" "$H" || exit 91
+    mount -t tmpfs -o size=1m none "$R" || exit 92
+    cd "$H" || exit 93
+    exec setpriv --bounding-set -all --inh-caps -all --ambient-caps -all -- bash -c "$2"' ns "$upper" "$script"
+}
+view() { (cd "$H/project" && find . -mindepth 1 -printf '%P %y\n' | sort; find . -type f -print0 | sort -z | xargs -0 -r sha256sum) | sha256sum | cut -c1-16; }
+seed() {
+  rm -rf "$H/project"
+  mkdir -p "$H/project/dir/sub"
+  printf 'line1\nline2\n' > "$H/project/game.html"
+  printf 'old\n' > "$H/project/old.html"
+  printf 'keep\n' > "$H/project/keep.txt"
+  printf 'x\n' > "$H/project/dir/sub/f"
+}
+say env "kernel=$(uname -r) id=$(id -u) unshare=$(command -v unshare) setpriv=$(command -v setpriv) nsenter=$(command -v nsenter)"
+say gvisor "$(dmesg 2> /dev/null | head -1 | cut -c1-80)"
+seed
+python3 - <<'PY'
+import os
+root = "/home/himawari/bulk"
+os.makedirs(root, exist_ok=True)
+block = b"a" * 4096
+for index in range(2000):
+    with open(f"{root}/{index // 100}-{index}.txt", "wb") as handle:
+        handle.write(block)
+with open("/home/himawari/big.bin", "wb") as handle:
+    handle.write(os.urandom(1 << 20) * 64)
+PY
+sync
+
+mkdir -p "$R/direct/upper" "$R/direct/work" /tmp/direct
+out="$(mount -t overlay overlay -o "lowerdir=$H,upperdir=$R/direct/upper,workdir=$R/direct/work" /tmp/direct 2>&1)"
+say mount_without_namespace "exit=$? $(printf '%s' "$out" | clip)"
+
+out="$(ns "$R/a" 'sed -i s/line2/LINE2/ project/game.html && rm project/old.html && printf new > project/new.txt && rm -r project/dir && echo ok' 2>&1)"
+say draft_write "exit=$? $(printf '%s' "$out" | clip)"
+merged="$(ns "$R/a" "$(declare -f view); view" 2> /dev/null)"
+say draft_view "merged=$merged real=$(view)"
+say real_untouched "game_has_line2=$(grep -c '^line2$' "$H/project/game.html") old_exists=$([[ -e "$H/project/old.html" ]] && echo yes || echo no) new_exists=$([[ -e "$H/project/new.txt" ]] && echo yes || echo no) dir_exists=$([[ -d "$H/project/dir" ]] && echo yes || echo no)"
+out="$(ns "$R/a" 'grep -c LINE2 project/game.html; test -e project/old.html && echo old_visible || echo old_gone; cat project/new.txt; echo; test -d project/dir && echo dir_visible || echo dir_gone' 2>&1)"
+say draft_next_command "$(printf '%s' "$out" | clip)"
+python3 - "$R/a/upper" <<'PY'
+import os, stat, sys
+root = sys.argv[1]
+for base, dirs, files in os.walk(root):
+    for name in sorted(dirs + files):
+        full = os.path.join(base, name)
+        info = os.lstat(full)
+        kind = "dir" if stat.S_ISDIR(info.st_mode) else "file" if stat.S_ISREG(info.st_mode) else f"char{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}" if stat.S_ISCHR(info.st_mode) else oct(info.st_mode)
+        try:
+            names = sorted(os.listxattr(full, follow_symlinks=False))
+        except OSError as error:
+            names = [f"error:{error.errno}"]
+        print(f"OPS_DRAFT upper_entry {os.path.relpath(full, root)} {kind} size={info.st_size} xattrs={','.join(names) or '-'}")
+PY
+
+out="$(ns "$R/b" 'umount /home/himawari 2>&1; echo "umount=$?"; ls /var/lib/himawari-drafts | wc -l; ls /proc/1/root/home/himawari > /dev/null 2>&1; echo "proc_root=$?"; unshare -Urm bash -c "umount /home/himawari 2>&1; echo nested_umount=\$?; umount /var/lib/himawari-drafts 2>&1; echo nested_umount_cover=\$?; ls /var/lib/himawari-drafts | wc -l"' 2>&1)"
+say escape_attempts "$(printf '%s' "$out" | clip)"
+
+python3 - "$R/a/upper" "$H" <<'PY'
+import os, shutil, stat, sys
+upper, lower = sys.argv[1], sys.argv[2]
+def opaque(path):
+    for name in ("trusted.overlay.opaque", "user.overlay.opaque"):
+        try:
+            if os.getxattr(path, name, follow_symlinks=False) == b"y":
+                return True
+        except OSError:
+            pass
+    return False
+def whiteout(path, info):
+    if stat.S_ISCHR(info.st_mode) and info.st_rdev == 0:
+        return True
+    for name in ("trusted.overlay.whiteout", "user.overlay.whiteout"):
+        try:
+            os.getxattr(path, name, follow_symlinks=False)
+            return True
+        except OSError:
+            pass
+    return False
+def apply(source, target):
+    for name in sorted(os.listdir(source)):
+        here, there = os.path.join(source, name), os.path.join(target, name)
+        info = os.lstat(here)
+        if whiteout(here, info):
+            if os.path.isdir(there) and not os.path.islink(there):
+                shutil.rmtree(there)
+            elif os.path.lexists(there):
+                os.remove(there)
+        elif stat.S_ISDIR(info.st_mode):
+            if opaque(here) and os.path.lexists(there):
+                shutil.rmtree(there) if os.path.isdir(there) else os.remove(there)
+            os.makedirs(there, exist_ok=True)
+            apply(here, there)
+        else:
+            if os.path.isdir(there) and not os.path.islink(there):
+                shutil.rmtree(there)
+            shutil.copy2(here, there, follow_symlinks=False)
+apply(upper, lower)
+PY
+say commit "exit=$? merged_before=$merged real_after=$(view)"
+
+seed
+mkdir -p "$R/h/upper" "$R/h/work"
+unshare -Urm --propagation private bash -c 'mount -t overlay overlay -o "lowerdir=$H,upperdir=$R/h/upper,workdir=$R/h/work" "$H" && exec sleep 120' &
+holder=$!
+sleep 1
+printf 'changed\n' > "$H/project/keep.txt"
+out="$(nsenter -t "$holder" -U -m --preserve-credentials cat "$H/project/keep.txt" 2>&1)"
+say lower_change_seen_by_open_draft "$(printf '%s' "$out" | clip)"
+out="$(unshare -Urm --propagation private bash -c 'mount -t overlay overlay -o "lowerdir=$H,upperdir=$R/h/upper,workdir=$R/h/work" /mnt 2>&1; echo same_upper_second_mount=$?' 2>&1)"
+say same_upper_twice "$(printf '%s' "$out" | clip)"
+kill "$holder" 2> /dev/null
+
+total=0
+for _ in 1 2 3 4 5; do started=$(now); bash -c true; total=$(( total + $(ms "$started") )); done
+say time_plain_command_ms "$(( total / 5 ))"
+total=0
+for _ in 1 2 3 4 5; do started=$(now); ns "$R/t" true; total=$(( total + $(ms "$started") )); done
+say time_draft_command_ms "$(( total / 5 ))"
+started=$(now); cat "$H"/bulk/* > /dev/null; say time_read_2000_files_ms "plain=$(ms "$started")"
+started=$(now); ns "$R/t" 'cat bulk/* > /dev/null'; say time_read_2000_files_ms "draft=$(ms "$started")"
+started=$(now); mkdir -p "$H/w1" && for index in $(seq 500); do printf x > "$H/w1/$index"; done; say time_write_500_files_ms "plain=$(ms "$started")"
+started=$(now); ns "$R/t" 'mkdir -p w2 && for index in $(seq 500); do printf x > w2/$index; done'; say time_write_500_files_ms "draft=$(ms "$started")"
+started=$(now); printf x >> "$H/big.bin"; say time_append_64mb_file_ms "plain=$(ms "$started")"
+started=$(now); ns "$R/t" 'printf x >> big.bin'; say time_append_64mb_file_ms "draft_copy_up=$(ms "$started")"
+started=$(now); ns "$R/t" 'printf x >> big.bin'; say time_append_64mb_file_ms "draft_again=$(ms "$started")"
+started=$(now); ns "$R/t" 'find . -type f | wc -l > /dev/null'; say time_list_tree_ms "draft=$(ms "$started")"
+started=$(now); find "$H" -type f | wc -l > /dev/null; say time_list_tree_ms "plain=$(ms "$started")"
+
+mkdir -p "$R/tmpfs"
+out="$(unshare -Urm --propagation private bash -c 'mount -t tmpfs none /mnt && mkdir -p /mnt/upper /mnt/work && mount -t overlay overlay -o "lowerdir=$H,upperdir=/mnt/upper,workdir=/mnt/work" "$H" && cd "$H" && sed -i s/line1/LINE1/ project/game.html && grep -c LINE1 project/game.html' 2>&1)"
+say tmpfs_upper_real_after "$(grep -c LINE1 "$H/project/game.html")"
+say tmpfs_upper "$(printf '%s' "$out" | clip)"
+
+ns "$R/p" 'printf kept > project/persist.txt' > /dev/null 2>&1
+say before_restart "real_has_persist=$([[ -e "$H/project/persist.txt" ]] && echo yes || echo no)"
+INNER
+}
+
+draft_layer_after_restart() {
+  cat <<'INNER'
+set -u
+export H=/home/himawari R=/var/lib/himawari-drafts
+out="$(unshare -Urm --propagation private bash -c 'mount -t overlay overlay -o "lowerdir=$H,upperdir=$R/p/upper,workdir=$R/p/work" "$H" && cat "$H/project/persist.txt"' 2>&1)"
+echo "OPS_DRAFT after_restart draft=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-120) real_has_persist=$([[ -e "$H/project/persist.txt" ]] && echo yes || echo no)"
+INNER
+}
+
+draft_layer_cleanup() {
+  [[ -n "${name:-}" ]] && "$docker_bin" rm -f "$name" > /dev/null 2>&1
+  [[ -n "${scratch:-}" ]] || return 0
+  "$umount_bin" "$scratch/disk" > /dev/null 2>&1
+  rm -rf "$scratch"
+}
+
+draft_layer_probe() {
+  local source settings runtime image caps security status=0
+  source="$("$docker_bin" ps --all --filter label=io.himawari.computer --format '{{.Names}}' 2> /dev/null | head -1)"
+  [[ -n "$source" ]] || refuse NO_COMPUTER "no Himawari computer container exists to copy its runtime, image and limits from" 70
+  settings="$("$docker_bin" inspect --format '{{.HostConfig.Runtime}}|{{.Config.Image}}|{{join .HostConfig.CapAdd ","}}|{{join .HostConfig.SecurityOpt ","}}' "$source" 2> /dev/null)" \
+    || refuse INSPECT_FAILED "docker inspect $source failed" 70
+  IFS='|' read -r runtime image caps security <<< "$settings"
+  [[ -n "$runtime" && -n "$image" ]] || refuse INSPECT_FAILED "runtime or image missing on $source" 70
+  echo "OPS_DRAFT_SOURCE runtime=$runtime caps=$caps security=$security runsc=$("$runsc_bin" --version 2> /dev/null | head -1)"
+  scratch="$(mktemp -d "${draft_probe_root}/himawari-draft-probe.XXXXXX")" || refuse SCRATCH_FAILED "$draft_probe_root" 70
+  name="himawari-draft-probe-${scratch##*.}"
+  trap draft_layer_cleanup EXIT
+  truncate -s 1G "$scratch/disk.img" && "$mkfs_bin" -q -F -m 0 "$scratch/disk.img" && mkdir -p "$scratch/disk" \
+    && "$mount_bin" -o loop,nosuid,nodev "$scratch/disk.img" "$scratch/disk" && mkdir -p "$scratch/disk/home" "$scratch/disk/drafts" \
+    || refuse SCRATCH_FAILED "could not make the scratch disk" 70
+  echo "OPS_DRAFT_HOST_FS $(stat -f -c %T "$scratch/disk" 2> /dev/null)"
+  local cap_args=() security_args=() items=() item host_upper
+  IFS=',' read -ra items <<< "$caps"
+  for item in "${items[@]}"; do [[ -n "$item" ]] && cap_args+=(--cap-add "$item"); done
+  IFS=',' read -ra items <<< "$security"
+  for item in "${items[@]}"; do [[ -n "$item" ]] && security_args+=(--security-opt "$item"); done
+  "$docker_bin" run -d --name "$name" --runtime "$runtime" --network none --memory 1g --memory-swap 1g --cpus 1 --pids-limit 256 \
+    --cap-drop ALL "${cap_args[@]}" "${security_args[@]}" \
+    --mount "type=bind,source=$scratch/disk/home,target=/home/himawari" \
+    --mount "type=bind,source=$scratch/disk/drafts,target=/var/lib/himawari-drafts" \
+    --env HOME=/home/himawari --workdir /home/himawari --init "$image" sleep infinity > /dev/null \
+    || refuse START_FAILED "could not start the probe computer" 70
+  draft_layer_inner | "$docker_bin" exec -i "$name" bash -s 2>&1 | grep -E '^OPS_DRAFT ' | cut -c1-600
+  status="${PIPESTATUS[1]}"
+  host_upper="$(find "$scratch/disk/drafts/a/upper" -mindepth 1 -printf '%P %y %Y\n' 2> /dev/null | sort | tr '\n' ';' | cut -c1-600)"
+  echo "OPS_DRAFT_HOST_UPPER ${host_upper:-empty}"
+  local started
+  started="$(date +%s%N)"
+  "$docker_bin" restart -t 5 "$name" > /dev/null 2>&1
+  echo "OPS_DRAFT_RESTART_MS $(( ($(date +%s%N) - started) / 1000000 ))"
+  draft_layer_after_restart | "$docker_bin" exec -i "$name" bash -s 2>&1 | grep -E '^OPS_DRAFT ' | cut -c1-600
+  for item in true true true; do
+    started="$(date +%s%N)"
+    "$docker_bin" exec "$name" true > /dev/null 2>&1
+    echo "OPS_DRAFT_EXEC_MS plain $(( ($(date +%s%N) - started) / 1000000 ))"
+  done
+  for item in true true true; do
+    started="$(date +%s%N)"
+    "$docker_bin" exec "$name" unshare -Urm bash -c 'mkdir -p /var/lib/himawari-drafts/x/upper /var/lib/himawari-drafts/x/work && mount -t overlay overlay -o lowerdir=/home/himawari,upperdir=/var/lib/himawari-drafts/x/upper,workdir=/var/lib/himawari-drafts/x/work /home/himawari && true' > /dev/null 2>&1
+    echo "OPS_DRAFT_EXEC_MS draft $(( ($(date +%s%N) - started) / 1000000 ))"
+  done
+  draft_layer_cleanup
+  trap - EXIT
+  return "$status"
+}
+
+if [[ "$action" == draft-layer-probe ]]; then
+  draft_layer_probe
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
 
 if [[ "$action" == computers-probe ]]; then
   computers_probe
