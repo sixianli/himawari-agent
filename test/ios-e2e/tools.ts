@@ -109,6 +109,7 @@ function followDaemonLog(file: string) {
 }
 
 export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
+  const browserEnv = chromiumEnv();
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
   const site = await startSignInSite();
   const pages: Server = createServer((_request, response) => {
@@ -131,7 +132,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     HOME: home,
     HTTP_PROXY: proxy,
     HTTPS_PROXY: proxy,
-    ...chromiumEnv(),
+    ...browserEnv,
     HIMAWARI_BROWSER_TRUSTED_SPKI: site.trustedSpki,
   }));
   const macChrome = new MacChromeBridge({ ownerId, agentId, now: () => clock.now() });

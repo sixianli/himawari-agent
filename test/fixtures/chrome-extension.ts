@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { type BrowserContext, chromium, type Worker } from "@playwright/test";
-import { chromiumEnv } from "./browser-tool-harness.ts";
+import { chromiumExecutable } from "./browser-tool-harness.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const CHROME_EXTENSION_SOURCE = path.join(ROOT, "clients", "chrome-extension");
@@ -112,9 +112,9 @@ export async function launchMacChrome(options: {
       allowed_origins: [`chrome-extension://${extensionId}/`],
     }),
   );
-  const executable = chromiumEnv()["HIMAWARI_BROWSER_EXECUTABLE"];
+  const executable = chromiumExecutable();
   const context = await chromium.launchPersistentContext(profile, {
-    ...(executable ? { executablePath: executable } : {}),
+    executablePath: executable,
     headless: false,
     viewport: { width: 1000, height: 700 },
     args: [
