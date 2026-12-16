@@ -1449,6 +1449,7 @@ export const governanceMessages = [
         kind: "cascade",
         finishedAt: "2026-09-11T00:00:03.000Z",
         undone: false,
+        because: { text: "主人2027年1月搬到东京", trashed: false },
         items: [
           {
             memoryId: "memory-02",

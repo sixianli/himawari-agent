@@ -2692,6 +2692,12 @@ const memoryOverviewSnapshotSchema = object({
         kind: enumeration(MEMORY_CHANGE_BATCH_KIND_NAMES),
         finishedAt: timestamp,
         undone: booleanValue,
+        because: nullable(
+          object({
+            text: nullable(boundedString(2000)),
+            trashed: booleanValue,
+          }),
+        ),
         items: array(
           object({
             memoryId: machineString,

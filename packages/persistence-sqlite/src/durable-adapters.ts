@@ -1218,6 +1218,7 @@ export class SqliteDurableAdapters {
       markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
       pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),
       cascadeBacklog: (input) => this.context.read("memoryChangeBatch.cascadeBacklog", input),
+      cascadeRequest: (input) => this.context.read("memoryChangeBatch.cascadeRequest", input),
       outcomesSince: (input) => this.context.read("memoryChangeBatch.outcomesSince", input),
       requestCascadeForNew: (input) =>
         this.context.write("memoryChangeBatch.requestCascadeForNew", input),

@@ -559,7 +559,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     ]);
   });
 
-  it("shows the cascade as one line under the reply of the run that made it, lists it on the memory page, and hides both once the batch is undone", async () => {
+  it("[I-261216-5cu7] shows the cascade as one line under the reply of the run that made it, lists it on the memory page with the change that started it, and hides both once the batch is undone", async () => {
     const world = await fixture();
     const { route, errands, school } = world.memories;
     world.setSearch([school.memoryId]);
@@ -610,7 +610,12 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       return world.undo(id);
     });
     const [listed] = await control.changeBatchViews();
-    expect(listed).toMatchObject({ batchId, kind: "cascade", undone: false });
+    expect(listed).toMatchObject({
+      batchId,
+      kind: "cascade",
+      undone: false,
+      because: { text: "主人2027年1月搬到东京", trashed: false },
+    });
     expect(listed?.items).toEqual([
       {
         memoryId: route.memoryId,
