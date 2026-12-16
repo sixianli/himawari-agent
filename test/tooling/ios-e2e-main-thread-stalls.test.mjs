@@ -87,7 +87,7 @@ describe("端到端里 App 主线程被卡住的自检", () => {
     );
     expect(script).toContain('[ "$stalled" -ne 0 ] && exit "$stalled"');
     expect(script).toMatch(/eventMessage BEGINSWITH "main thread stuck"/);
-    expect(script).toMatch(/sample "\$pid" 5 -mayDie -file "\$work\/stall-\$pid-\$taken\.log"/);
+    expect(script).toContain('"$here/stall-sampler.sh" "$work"');
   });
 
   it("App 一启动就开始盯主线程，卡了 5 秒还没好就先记一笔，让主机去抓栈", () => {

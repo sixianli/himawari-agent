@@ -132,6 +132,29 @@ describe("端到端里主线程卡住时的现场判断", () => {
     expect(lines.filter((line) => line.startsWith("IOS_E2E_LOAD_TIMELINE"))).toHaveLength(2);
     expect(lines.join("\n")).not.toContain("at=2026-12-14T21:09:30Z");
   });
+
+  it("前一份采样还在跑、这次没抓栈时，现场照样进判断，标成 skipped", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "stall-diagnosis-"));
+    writeFileSync(
+      path.join(directory, "stall-25117-2-load.log"),
+      [
+        "SNAPSHOT label=during at=2026-12-16T11:16:10Z pid=25117",
+        "HOST ncpu=3 memsize=7516192768 loadavg=120.00 140.00 130.00",
+        "HOST_MEMORY_FREE_PERCENT 27",
+        "PROCESS 25117 1724 R 0.0 0:03.00 0:34.00 180000",
+        "END_SNAPSHOT label=during",
+        "SAMPLE skipped reason=previous_sample_still_running started=2026-12-16T11:16:09Z",
+        "SNAPSHOT label=after at=2026-12-16T11:16:15Z pid=25117",
+        "PROCESS 25117 1724 R 0.0 0:03.50 0:34.00 180000",
+        "END_SNAPSHOT label=after",
+      ].join("\n"),
+    );
+    const lines = diagnose(directory);
+    expect(lines[0]).toBe(
+      "IOS_E2E_STALL_DIAGNOSIS sample=stall-25117-2.log main_thread=skipped in_xctest_automation=unknown leaf=none samples=0/unknown app_state=R app_state_after=R app_cpu_share=0.1 host_load1=120 ncpu=3 host_cpu_idle_percent=unknown memory_free_percent=27",
+    );
+    expect(lines[1]).toContain("no sample was taken because the previous one was still running");
+  });
 });
 
 describe("卡顿同一时段机器自己有没有被拖住", () => {
@@ -191,18 +214,6 @@ describe("e2e.sh 接上现场记录", () => {
     expect(e2e).toMatch(
       /log show --start "\$paused_at"[^\n]*\n\s+--predicate "\$stall_predicate"[^\n]*\n\s+>"\$work\/app\.log"/u,
     );
-  });
-
-  it("每次采样各自在后台跑：第一次采样拖了 117 秒，第二次卡顿就没人采了", () => {
-    const watch = e2e.slice(e2e.indexOf("stall_watch_pid") - 1800, e2e.indexOf("stall_watch_pid="));
-    expect(watch).toMatch(/\)\s*&\s*\n\s*done/u);
-  });
-
-  it("看门狗每次对 App 进程采样，都同时记下采样期间和采样后的机器与进程现场", () => {
-    expect(e2e).toMatch(/stall-snapshot\.sh" "\$pid" during >"\$load"/u);
-    expect(e2e).toMatch(/stall-snapshot\.sh" "\$pid" after >>"\$load"/u);
-    expect(e2e).toContain('wait "$sample_job"');
-    expect(e2e).toContain('-load.log"');
   });
 
   it("整个测试期间每 5 秒记一行机器负载，收尾时停掉，开测前记一份基线，收尾读出判断", () => {

@@ -142,8 +142,20 @@ interface Item {
   readonly text: string;
 }
 
+function separateToolResults(message: unknown): unknown[] {
+  const entry = fields(message);
+  const content = entry?.["content"];
+  if (
+    entry?.["role"] !== "user" ||
+    !Array.isArray(content) ||
+    !content.some((block) => fields(block)?.["type"] === "tool_result")
+  )
+    return [message];
+  return content.map((block) => ({ ...entry, content: [block] }));
+}
+
 function messageItems(messages: readonly unknown[]): Item[] {
-  return messages.map((message) => {
+  return messages.flatMap(separateToolResults).map((message) => {
     const entry = fields(message) ?? {};
     const role = typeof entry["role"] === "string" ? entry["role"] : String(entry["type"] ?? "");
     return { role, raw: message, text: textOf(entry["content"] ?? entry["output"]) };

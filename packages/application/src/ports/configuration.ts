@@ -40,6 +40,7 @@ interface ConfiguredGenerationModelDescriptorBase extends ConfiguredModelDescrip
 export interface ConfiguredCompletionsGenerationModelDescriptor
   extends ConfiguredGenerationModelDescriptorBase {
   readonly api: "openai-completions";
+  readonly nativeApi?: "anthropic-messages";
   readonly reasoning: boolean;
   readonly reasoningRequired?: boolean;
   readonly thinkingLevels?: readonly string[];
