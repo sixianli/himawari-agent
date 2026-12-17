@@ -4,6 +4,7 @@ import path from "node:path";
 import type { HostDirectoryGrant } from "@himawari-agent/application";
 import {
   computerDiskPaths,
+  computerDraftKey,
   computerKey,
   computerNames,
   computerOwnerKey,
@@ -48,10 +49,15 @@ function config(stateDirectory: string, socketPath: string, hostRoot: string) {
     image: IMAGE,
     stateDirectory,
     socket: { path: socketPath, groupId: null },
-    disk: { mode: "loop", sizeBytes: DISK_BYTES },
+    disk: { mode: "loop", sizeBytes: DISK_BYTES, draftSizeBytes: DISK_BYTES },
     resources: { memoryBytes: 256 * 1024 * 1024, cpus: 0.5, maxProcesses: 128 },
     admission: { startBytes: 64 * 1024 * 1024, reserveBytes: 0, waitMs: 1500, pollMs: 250 },
-    idle: { stopAfterMs: 15 * 60 * 1000, checkIntervalMs: 60_000, staleAfterMs: 30 * 86_400_000 },
+    idle: {
+      stopAfterMs: 15 * 60 * 1000,
+      checkIntervalMs: 60_000,
+      staleAfterMs: 30 * 86_400_000,
+      draftAbandonAfterMs: 86_400_000,
+    },
     commandTimeoutMs: 60_000,
     stopGraceSeconds: 1,
     beforeStop: { argv: ["sh", "-c", "date > /home/himawari/.stopped-cleanly"], timeoutSeconds: 5 },
@@ -340,6 +346,93 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     expect(decode(after.stdout)).toBe("none\noriginal\n");
   }, 300_000);
 
+  it("每一轮在自己的草稿层上改：收进之前别的轮看不到，收进后真文件一致；删除和冲突照实报告；轮结束草稿电脑删掉", async () => {
+    const report = {
+      scope: "workspace",
+      skipNames: ["node_modules"],
+      limit: 200,
+      hashLimitBytes: 32 * 1024 * 1024,
+    };
+    const inDraft = (draft: string, script: string) =>
+      client.exec({
+        ownerId: userA,
+        argv: ["sh", "-c", script],
+        allowedDomains: [],
+        deadlineAt: deadline(),
+        maxOutputBytes: 64 * 1024,
+        draft,
+      });
+    const settle = (draft: string, settleId: string) =>
+      client.settleDraft({ ownerId: userA, draft, settleId, report });
+    const close = (draft: string) =>
+      client.closeDraft({ ownerId: userA, draft, settleId: "run-end", report });
+    const { execFileSync } = await import("node:child_process");
+    const draftContainer = (draft: string) =>
+      execFileSync(
+        dockerExecutable,
+        [
+          "container",
+          "ls",
+          "--all",
+          "--quiet",
+          "--filter",
+          `name=${computerNames(computerDraftKey(userA, draft)).container}`,
+        ],
+        { encoding: "utf8" },
+      ).trim();
+
+    const written = await inDraft(
+      "run-1",
+      "cd workspace && echo draft > notes/draft.txt && echo changed > notes/hello.txt && mkdir -p node_modules && echo x > node_modules/x.js",
+    );
+    expect(written.exitCode).toBe(0);
+    expect(decode((await shell(userA, "cat workspace/notes/hello.txt")).stdout)).toBe("original\n");
+    const settled = await settle("run-1", "call-1");
+    expect(settled.truncated).toBe(false);
+    expect(
+      settled.changes.map(({ path, kind, conflict }) => [path, kind, conflict]).sort(),
+    ).toEqual([
+      ["notes/draft.txt", "created", false],
+      ["notes/hello.txt", "modified", false],
+    ]);
+    expect(await settle("run-1", "call-1")).toEqual(settled);
+    expect(
+      decode(
+        (
+          await shell(
+            userA,
+            "cat workspace/notes/draft.txt workspace/notes/hello.txt workspace/node_modules/x.js",
+          )
+        ).stdout,
+      ),
+    ).toBe("draft\nchanged\nx\n");
+
+    const removed = await inDraft("run-2", "rm workspace/notes/draft.txt");
+    expect(removed.exitCode).toBe(0);
+    expect((await settle("run-2", "call-2")).changes).toMatchObject([
+      { path: "notes/draft.txt", kind: "deleted", sha256After: null },
+    ]);
+    expect((await shell(userA, "test -e workspace/notes/draft.txt")).exitCode).toBe(1);
+
+    await inDraft("run-3", "echo from-3 > workspace/notes/hello.txt");
+    await inDraft("run-4", "echo from-4 > workspace/notes/hello.txt");
+    expect((await settle("run-3", "call-3")).changes).toMatchObject([
+      { path: "notes/hello.txt", kind: "modified", conflict: false },
+    ]);
+    expect((await settle("run-4", "call-4")).changes).toMatchObject([
+      { path: "notes/hello.txt", kind: "modified", conflict: true },
+    ]);
+    expect(decode((await shell(userA, "cat workspace/notes/hello.txt")).stdout)).toBe("from-3\n");
+
+    for (const draft of ["run-1", "run-2", "run-3", "run-4"]) {
+      expect(draftContainer(draft)).not.toBe("");
+      await close(draft);
+      expect(draftContainer(draft)).toBe("");
+    }
+    expect(await settle("run-1", "call-late")).toEqual({ changes: [], truncated: false });
+    await shell(userA, "echo original > workspace/notes/hello.txt");
+  }, 300_000);
+
   it("内存不够时先关最久没用的空闲电脑，还不够就报在等什么", async () => {
     clock += 20 * 60 * 1000;
     await manager.stopIdle();
@@ -490,6 +583,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
   ) =>
     tools.execute({
       ownerId,
+      runId: `run-${run}`,
       tool,
       toolCallId: `call-${Math.random().toString(16).slice(2)}`,
       hostId: grant.hostId,
@@ -525,10 +619,15 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
       image: { reference: null, digest: toolsImage },
       stateDirectory: path.join(root, "state"),
       socket: { path: socketPath, groupId: null },
-      disk: { mode: "loop", sizeBytes: 512 * 1024 * 1024 },
+      disk: { mode: "loop", sizeBytes: 512 * 1024 * 1024, draftSizeBytes: 512 * 1024 * 1024 },
       resources: { memoryBytes: 1024 * 1024 * 1024, cpus: 1, maxProcesses: 256 },
       admission: { startBytes: 64 * 1024 * 1024, reserveBytes: 0, waitMs: 1000, pollMs: 250 },
-      idle: { stopAfterMs: 900_000, checkIntervalMs: 60_000, staleAfterMs: 30 * 86_400_000 },
+      idle: {
+        stopAfterMs: 900_000,
+        checkIntervalMs: 60_000,
+        staleAfterMs: 30 * 86_400_000,
+        draftAbandonAfterMs: 86_400_000,
+      },
       commandTimeoutMs: 120_000,
       stopGraceSeconds: 1,
       beforeStop: null,
@@ -790,10 +889,15 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       image: { reference: null, digest: toolsImage },
       stateDirectory: path.join(root, "state"),
       socket: { path: socketPath, groupId: null },
-      disk: { mode: "loop", sizeBytes: 512 * 1024 * 1024 },
+      disk: { mode: "loop", sizeBytes: 512 * 1024 * 1024, draftSizeBytes: 512 * 1024 * 1024 },
       resources: { memoryBytes: 1024 * 1024 * 1024, cpus: 1, maxProcesses: 256 },
       admission: { startBytes: 64 * 1024 * 1024, reserveBytes: 0, waitMs: 1000, pollMs: 250 },
-      idle: { stopAfterMs: 1, checkIntervalMs: 3_600_000, staleAfterMs: 30 * 86_400_000 },
+      idle: {
+        stopAfterMs: 1,
+        checkIntervalMs: 3_600_000,
+        staleAfterMs: 30 * 86_400_000,
+        draftAbandonAfterMs: 86_400_000,
+      },
       commandTimeoutMs: 120_000,
       stopGraceSeconds: 1,
       beforeStop: { argv: ["himawari-browser", "stop"], timeoutSeconds: 20 },

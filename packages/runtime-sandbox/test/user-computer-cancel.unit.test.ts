@@ -141,10 +141,15 @@ async function managerWithFakeDocker() {
     image: { reference: null, digest: `sha256:${"a".repeat(64)}` },
     stateDirectory: path.join(directory, "state"),
     socket: { path: path.join(directory, "computers.sock"), groupId: 0 },
-    disk: { mode: "directory", sizeBytes: 64 * MIB },
+    disk: { mode: "directory", sizeBytes: 64 * MIB, draftSizeBytes: 64 * MIB },
     resources: { memoryBytes: 256 * MIB, cpus: 1, maxProcesses: 64 },
     admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 1000, pollMs: 100 },
-    idle: { stopAfterMs: 900_000, checkIntervalMs: 60_000, staleAfterMs: 2_592_000_000 },
+    idle: {
+      stopAfterMs: 900_000,
+      checkIntervalMs: 60_000,
+      staleAfterMs: 2_592_000_000,
+      draftAbandonAfterMs: 86_400_000,
+    },
     commandTimeoutMs: 10_000,
     stopGraceSeconds: 1,
     beforeStop: null,
@@ -191,7 +196,13 @@ describe("点停经过客户端和服务端传到电脑", () => {
   async function serve(computers: UserComputers & UserComputerWorkspaces) {
     const directory = await mkdtemp(path.join(tmpdir(), "computer-socket-"));
     const socketPath = path.join(directory, "computers.sock");
-    const server: Server = await serveUserComputers(computers, socketPath);
+    const unused = async (): Promise<never> => {
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "method");
+    };
+    const server: Server = await serveUserComputers(
+      { ...computers, settleDraft: unused, closeDraft: unused },
+      socketPath,
+    );
     cleanups.push(async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await rm(directory, { recursive: true, force: true });

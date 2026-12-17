@@ -1,6 +1,9 @@
 import { createConnection, type Socket } from "node:net";
 import {
   USER_COMPUTER_ERROR_CODES,
+  type UserComputerDraftInput,
+  type UserComputerDraftSettleResult,
+  type UserComputerDrafts,
   UserComputerError,
   type UserComputerErrorCode,
   type UserComputerExecInput,
@@ -17,6 +20,11 @@ export {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
+  type UserComputerDraftChange,
+  type UserComputerDraftInput,
+  type UserComputerDraftReport,
+  type UserComputerDraftSettleResult,
+  type UserComputerDrafts,
   UserComputerError,
   type UserComputerErrorCode,
   type UserComputerExecInput,
@@ -53,6 +61,11 @@ export interface SeedRequest {
   readonly params: UserComputerSeedInput;
 }
 
+export interface DraftRequest {
+  readonly method: "settle" | "close";
+  readonly params: UserComputerDraftInput;
+}
+
 export interface EncodedExecResult {
   readonly exitCode: number;
   readonly stdout: string;
@@ -61,7 +74,10 @@ export interface EncodedExecResult {
 }
 
 export type Reply =
-  | { readonly ok: true; readonly result: EncodedExecResult | UserComputerSeedResult }
+  | {
+      readonly ok: true;
+      readonly result: EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult;
+    }
   | {
       readonly ok: false;
       readonly error: { readonly code: UserComputerErrorCode; readonly detail: string };
@@ -105,7 +121,9 @@ export function readLine(socket: Socket, limit: number): Promise<string> {
   });
 }
 
-export class UserComputerClient implements UserComputers, UserComputerWorkspaces {
+export class UserComputerClient
+  implements UserComputers, UserComputerWorkspaces, UserComputerDrafts
+{
   private readonly socketPath: string;
 
   constructor(socketPath: string) {
@@ -196,10 +214,18 @@ export class UserComputerClient implements UserComputers, UserComputerWorkspaces
     return (await this.call({ method: "seed", params: input })) as UserComputerSeedResult;
   }
 
+  async settleDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult> {
+    return (await this.call({ method: "settle", params: input })) as UserComputerDraftSettleResult;
+  }
+
+  async closeDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult> {
+    return (await this.call({ method: "close", params: input })) as UserComputerDraftSettleResult;
+  }
+
   private call(
-    request: ExecRequest | SeedRequest,
+    request: ExecRequest | SeedRequest | DraftRequest,
     signal?: AbortSignal,
-  ): Promise<EncodedExecResult | UserComputerSeedResult> {
+  ): Promise<EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult> {
     if (signal?.aborted) return Promise.reject(new UserComputerError("COMPUTER_CANCELLED"));
     return new Promise((resolve, reject) => {
       const socket = createConnection(this.socketPath);

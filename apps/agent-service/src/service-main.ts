@@ -114,8 +114,8 @@ import {
   createPiFilePreparationPool,
   getPiModelPresentation,
 } from "@himawari-agent/runtime-pi";
-import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
+import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
@@ -157,6 +157,7 @@ import { ProductionExecutionAdmissionHandler } from "./production-execution-admi
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
 import { FailureIsolation } from "./production-failure-isolation.js";
+import { ProductionFileChangeUndo } from "./production-file-changes.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
@@ -331,6 +332,7 @@ const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
 const STARTUP_RETRY_DELAY_MS = 50;
 const MAXIMUM_BODY_BYTES = 65_536;
 const MAXIMUM_PAYLOAD_BYTES = 48 * 1024;
+const FILE_CHANGE_UNDO_DEADLINE_MS = 120_000;
 const PI_FILE_PREPARATION_MEMORY_BYTES = 256 * 1024 * 1024;
 
 export interface AgentServiceModelCompositionContext {
@@ -3752,7 +3754,20 @@ export async function startTenantRuntime(
             runId,
             code: stableErrorCode(error),
           }),
-        ...(browser ? { onRunSettled: (runId, status) => browser.settled(runId, status) } : {}),
+        onRunSettled: (runId, status) => {
+          browser?.settled(runId, status);
+          const files = computer?.files;
+          const changes = fileReadServices.fileChanges;
+          if (files && changes)
+            void changes.closeRun(runId, files).catch((error: unknown) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "computer.draft_close_failed",
+                runId,
+                code: stableErrorCode(error),
+              }),
+            );
+        },
         onRunTiming: (diagnostic) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4091,6 +4106,21 @@ export async function startTenantRuntime(
             tasks: subthreads,
             ...(deviceActions ? { devices: deviceActions.service } : {}),
             settings: settingsTools,
+            ...(computer?.files
+              ? {
+                  files: new ProductionFileChangeUndo({
+                    scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+                    store: requireValue(repository).threadArtifacts(),
+                    payloads,
+                    protector: requireValue(protector),
+                    writer: (deadlineAt) =>
+                      requireValue(computer.files).writer(configuration.ownerId, deadlineAt),
+                    ids,
+                    now: () => clock.now(),
+                    deadlineMs: FILE_CHANGE_UNDO_DEADLINE_MS,
+                  }),
+                }
+              : {}),
           }),
           output: actionOutput,
           clock,

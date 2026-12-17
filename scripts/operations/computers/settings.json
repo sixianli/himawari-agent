@@ -22,7 +22,7 @@
   "serviceGroup": "himawari-prod",
   "computer": {
     "runtime": "runsc",
-    "disk": { "mode": "loop", "sizeBytes": 10737418240 },
+    "disk": { "mode": "loop", "sizeBytes": 10737418240, "draftSizeBytes": 4294967296 },
     "resources": { "memoryBytes": 2147483648, "cpus": 1, "maxProcesses": 512 },
     "admission": {
       "startBytes": 536870912,
@@ -30,7 +30,12 @@
       "waitMs": 120000,
       "pollMs": 2000
     },
-    "idle": { "stopAfterMs": 900000, "checkIntervalMs": 60000, "staleAfterMs": 2592000000 },
+    "idle": {
+      "stopAfterMs": 900000,
+      "checkIntervalMs": 60000,
+      "staleAfterMs": 2592000000,
+      "draftAbandonAfterMs": 86400000
+    },
     "commandTimeoutMs": 60000,
     "stopGraceSeconds": 5,
     "beforeStop": { "argv": ["himawari-browser", "stop"], "timeoutSeconds": 10 }
