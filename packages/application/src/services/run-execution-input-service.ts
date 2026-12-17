@@ -48,8 +48,6 @@ interface FrozenRunInput {
   };
 }
 
-const DEFAULT_FOLD_LIMIT = 19;
-
 export const PHONE_VOICE_SOURCE_ATTRIBUTE = 'source="phone-voice"';
 
 export function ownerMessagesPrompt(
@@ -76,8 +74,7 @@ export interface RunExecutionInputServiceOptions {
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get"> & Partial<Pick<PayloadStorePort, "put">>;
   readonly protector: PayloadProtectorPort;
-  readonly folds?: Pick<ThreadRepositoryPort, "foldQueuedOwnerRuns">;
-  readonly foldLimit?: () => Promise<number>;
+  readonly folds?: Pick<ThreadRepositoryPort, "readFoldedOwnerMessages">;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly dispatch: Pick<RunDispatchPort, "assertHeld">;
@@ -273,7 +270,7 @@ export class RunExecutionInputService {
     ).toISOString();
     const policy = await this.#options.policy(source);
     assertPolicy(policy);
-    const foldedPrompt = await this.#foldQueuedMessages(source);
+    const foldedPrompt = await this.#foldedMessages(source);
     const frozen: FrozenRunInput = {
       version: "run-execution-input.v2",
       startedAt,
@@ -295,19 +292,16 @@ export class RunExecutionInputService {
     return this.#freeze(source);
   }
 
-  async #foldQueuedMessages(
+  async #foldedMessages(
     source: RunExecutionSource,
   ): Promise<FrozenRunInput["foldedPrompt"] | undefined> {
     const { folds, payloads, protector, clock } = this.#options;
     if (!folds || !payloads.put || source.sourceType !== "user_message" || !source.threadId)
       return undefined;
-    const limit = (await this.#options.foldLimit?.()) ?? DEFAULT_FOLD_LIMIT;
-    const folded = await folds.foldQueuedOwnerRuns({
+    const folded = await folds.readFoldedOwnerMessages({
       ownerId: source.ownerId,
       agentId: source.agentId,
       runId: source.runId,
-      limit,
-      now: clock.now(),
     });
     if (folded.length === 0 && !source.viaPhoneVoice && !source.viaTalk) return undefined;
     const read = async (ref: string) => {
