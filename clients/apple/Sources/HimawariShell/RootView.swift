@@ -299,9 +299,11 @@ struct MainChat: View {
     let dictation: ChatDictation
     #endif
     @State fileprivate var browserSignIn: PendingApproval?
+    @State private var files: OwnerFilesStore?
 
     var body: some View {
-        ChatView(store: chat, threadId: threadId, draft: draft, openHerPage: { herOpen = true }, explainSpoken: explainSpoken)
+        ChatView(store: chat, threadId: threadId, draft: draft, openHerPage: { herOpen = true }, explainSpoken: explainSpoken, fileChanges: files.map(ChatFileChangesLink.make))
+            .task { if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered)
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatStopBackground, stopBackground)

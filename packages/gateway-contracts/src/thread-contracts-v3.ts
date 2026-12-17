@@ -440,6 +440,7 @@ export const messageFileV3Schema = object({
   kind: enumeration(["document", "code", "web", "image", "pdf", "data", "other"]),
   mediaType: boundedString(128),
   sizeBytes: integer(0),
+  version: integer(1),
 });
 export type MessageFileV3 = InferSchema<typeof messageFileV3Schema>;
 

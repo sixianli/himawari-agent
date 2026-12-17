@@ -213,15 +213,33 @@ public struct MessageFile: Codable, Sendable, Equatable, Identifiable {
     public let kind: OwnerFile.Kind
     public let mediaType: String
     public let sizeBytes: Int
+    public let version: Int
     public var id: String { fileId }
 
-    public init(fileId: String, name: String, kind: OwnerFile.Kind, mediaType: String, sizeBytes: Int) {
+    public init(fileId: String, name: String, kind: OwnerFile.Kind, mediaType: String, sizeBytes: Int, version: Int = 1) {
         self.fileId = fileId
         self.name = name
         self.kind = kind
         self.mediaType = mediaType
         self.sizeBytes = sizeBytes
+        self.version = version
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case fileId, name, kind, mediaType, sizeBytes, version
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        fileId = try container.decode(String.self, forKey: .fileId)
+        name = try container.decode(String.self, forKey: .name)
+        kind = try container.decode(OwnerFile.Kind.self, forKey: .kind)
+        mediaType = try container.decode(String.self, forKey: .mediaType)
+        sizeBytes = try container.decode(Int.self, forKey: .sizeBytes)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+    }
+
+    public var hasEarlierVersions: Bool { version > 1 }
 
     public var playsInWebView: Bool { kind == .web && mediaType.lowercased().hasPrefix("text/html") }
 }

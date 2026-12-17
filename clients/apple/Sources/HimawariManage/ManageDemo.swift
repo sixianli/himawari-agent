@@ -828,7 +828,7 @@ private actor DemoTransport: DeviceTransport {
     }
 }
 @MainActor
-enum FileChangesDemo {
+public enum FileChangesDemo {
     static let now = Date(timeIntervalSince1970: 1_796_000_000)
 
     static func page(_ version: Int) -> [String] {
@@ -902,7 +902,7 @@ enum FileChangesDemo {
         ])
     }
 
-    static func store() -> OwnerFilesStore {
+    public static func store() -> OwnerFilesStore {
         let v3 = page(3)
         let v2 = page(2)
         let round = OwnerFileDiff(fileId: gardenV3.fileId, after: gardenV3, before: gardenV2, kind: .lines, added: 3, removed: 2, beforeLineCount: v2.count, afterLineCount: v3.count, hunks: roundHunks(v3))

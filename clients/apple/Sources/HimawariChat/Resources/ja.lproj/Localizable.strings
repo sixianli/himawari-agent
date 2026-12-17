@@ -199,3 +199,7 @@
 "browser.live.key.ArrowDown" = "下";
 "browser.live.key.ArrowLeft" = "左";
 "browser.live.key.ArrowRight" = "右";
+"chat.file.changes" = "変更を見る";
+"chat.file.changes.spoken" = "「%@」の変更";
+"chat.file.changes.counted" = "「%@」の変更、%@ 行追加、%@ 行削除";
+"chat.file.changes.close" = "閉じる";
