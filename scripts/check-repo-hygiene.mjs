@@ -94,8 +94,8 @@ function matchesPrefix(path, prefix) {
   return prefix.endsWith("/") ? path.startsWith(prefix) : path === prefix;
 }
 
-export function changedBlobs(root, base) {
-  const raw = git(root, ["diff", "--raw", "-z", "-M", "--no-abbrev", `${base}...HEAD`]);
+export function changedBlobs(root, base, head = "HEAD") {
+  const raw = git(root, ["diff", "--raw", "-z", "-M", "--no-abbrev", `${base}...${head}`]);
   const fields = raw.split("\0");
   const changes = [];
   for (let index = 0; index < fields.length - 1; ) {
@@ -145,7 +145,24 @@ export function ignoredPaths(root, paths) {
   }
 }
 
-export function evaluate({ config, changes, tracked, ignored }) {
+export const queueMergePrefix = "merge-queue: #";
+
+export function queuedPullRequests(root, base) {
+  const lines = git(root, ["log", "--first-parent", "--format=%H%x09%P%x09%s", `${base}..HEAD`])
+    .split("\n")
+    .filter(Boolean);
+  if (lines.length === 0) return null;
+  const pulls = [];
+  for (const line of lines) {
+    const [, parents, subject] = line.split("\t");
+    const [, head, extra] = parents.split(" ");
+    if (!head || extra || !subject.startsWith(queueMergePrefix)) return null;
+    pulls.push({ number: subject.slice(queueMergePrefix.length).split(" ")[0], head });
+  }
+  return pulls.reverse();
+}
+
+export function evaluate({ config, changes, tracked, ignored, pulls = null }) {
   const findings = [];
   const allowed = (path) => config.allowedLarge.some((entry) => matchesPrefix(path, entry.path));
   let changeBytes = 0;
@@ -157,10 +174,16 @@ export function evaluate({ config, changes, tracked, ignored }) {
         `REPO_HYGIENE_FILE_TOO_LARGE ${change.path} bytes=${change.bytes} limit=${config.maxFileBytes}`,
       );
   }
-  if (changeBytes > config.maxChangeBytes)
-    findings.push(
-      `REPO_HYGIENE_CHANGE_TOO_LARGE bytes=${changeBytes} limit=${config.maxChangeBytes}`,
-    );
+  const groups = pulls ?? [{ number: null, changes }];
+  for (const group of groups) {
+    const bytes = group.changes
+      .filter((change) => !allowed(change.path))
+      .reduce((total, change) => total + change.bytes, 0);
+    if (bytes > config.maxChangeBytes)
+      findings.push(
+        `REPO_HYGIENE_CHANGE_TOO_LARGE ${group.number ? `pr=#${group.number} ` : ""}bytes=${bytes} limit=${config.maxChangeBytes}`,
+      );
+  }
   for (const path of tracked) {
     const generatedPath = config.generatedPaths.find((prefix) => path.startsWith(prefix));
     const extension = config.generatedExtensions.find((suffix) =>
@@ -175,19 +198,23 @@ export function evaluate({ config, changes, tracked, ignored }) {
     if (!ignored.has(`${prefix}probe`))
       findings.push(`REPO_HYGIENE_LOCAL_DIR_NOT_IGNORED ${prefix}`);
   }
-  return { findings, changeBytes, changedFiles: changes.length };
+  return { findings, changeBytes, changedFiles: changes.length, prs: pulls?.length ?? 0 };
 }
 
 export function checkRepository({ root, env = process.env }) {
   const config = loadConfig(root);
   const base = resolveBase({ root, env });
   const changes = changedBlobs(root, base);
+  const pulls = queuedPullRequests(root, base)?.map((pull) => ({
+    number: pull.number,
+    changes: changedBlobs(root, git(root, ["merge-base", base, pull.head]).trim(), pull.head),
+  }));
   const tracked = trackedFiles(root);
   const ignored = ignoredPaths(
     root,
     config.mustBeIgnored.map((prefix) => `${prefix}probe`),
   );
-  return { base, ...evaluate({ config, changes, tracked, ignored }) };
+  return { base, ...evaluate({ config, changes, tracked, ignored, pulls }) };
 }
 
 function main() {
@@ -206,7 +233,7 @@ function main() {
     return 1;
   }
   process.stdout.write(
-    `REPO_HYGIENE_PASSED base=${result.base.slice(0, 12)} changed=${result.changedFiles} bytes=${result.changeBytes}\n`,
+    `REPO_HYGIENE_PASSED base=${result.base.slice(0, 12)} changed=${result.changedFiles} bytes=${result.changeBytes} prs=${result.prs}\n`,
   );
   return 0;
 }
