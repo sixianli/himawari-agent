@@ -36,6 +36,7 @@ const boundary = vi.hoisted(() => ({
   recoverExecutions: vi.fn(),
   fileRead: vi.fn(),
   sandbox: vi.fn(),
+  sandboxHost: vi.fn(),
   key: vi.fn(),
   modelComposition: vi.fn(),
   memoryComposition: vi.fn(),
@@ -148,6 +149,7 @@ vi.mock("../src/production-file-read-services.js", () => ({
 }));
 vi.mock("../src/production-sandbox-services.js", () => ({
   createProductionSandboxServices: boundary.sandbox,
+  prepareSandboxHost: boundary.sandboxHost,
 }));
 
 const authority = {
@@ -399,6 +401,10 @@ beforeEach(() => {
   boundary.key.mockResolvedValue(new Uint8Array(32).fill(3));
   boundary.fileRead.mockReturnValue({});
   boundary.sandbox.mockResolvedValue(undefined);
+  boundary.sandboxHost.mockImplementation(async () => {
+    boundary.events.push("sandbox-host.prepared");
+    return undefined;
+  });
 });
 afterEach(async () => {
   signal?.();
@@ -528,12 +534,16 @@ describe("agent service startup ownership", () => {
       expect.anything(),
       expect.objectContaining({ workerBootId: "worker-boot", authorityLeaseId: "lease-entry" }),
     );
-    expect(boundary.events.slice(0, 4)).toEqual([
+    expect(boundary.events.slice(0, 5)).toEqual([
+      "sandbox-host.prepared",
       "repository.promote",
       "authority.start",
       "admission.start",
       "payload.start",
     ]);
+    expect(boundary.sandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ host: expect.any(Promise) }),
+    );
     signal?.();
     await settle();
     expect(await exit).toBe(0);

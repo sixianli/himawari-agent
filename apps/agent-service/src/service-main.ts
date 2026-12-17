@@ -268,6 +268,7 @@ import { ProductionRuntimeTools, recordedToolOutput } from "./production-runtime
 import {
   createProductionSandboxServices,
   type ProductionTaskEnvironments,
+  prepareSandboxHost,
 } from "./production-sandbox-services.js";
 import { ProductionServiceLifecycle } from "./production-service-lifecycle.js";
 import {
@@ -1075,6 +1076,8 @@ export async function startTenantRuntime(
     ) {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
+    const sandboxHost = prepareSandboxHost(configuration, productionClock());
+    void sandboxHost.catch(() => undefined);
     repository = await SqliteProductStateRepository.open({
       standby: true,
       stateRoot: configuration.stateRoot,
@@ -1546,6 +1549,7 @@ export async function startTenantRuntime(
       fileRead: fileReadServices,
       clock,
       ids,
+      host: sandboxHost,
     });
     writeStartupStep(output, "sandbox-services-created");
     const admission = new WorkerDelegationAdmissionService({
