@@ -143,7 +143,7 @@ const TIMER_MIN_MINUTES = 5;
 const TIMER_MAX_MINUTES = 525_600;
 const TIMER_DUE_BATCH = 50;
 const TIMER_LIST_LIMIT = 200;
-const TIMER_CREATORS: readonly SubthreadTimerCreator[] = ["owner", "agreed", "self"];
+const TIMER_CREATORS: readonly SubthreadTimerCreator[] = ["owner", "agreed"];
 const DAILY_TIME = /^([01][0-9]|2[0-3]):([0-5][0-9])$/u;
 
 const FIELD_LIMIT = 4000;

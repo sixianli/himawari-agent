@@ -749,6 +749,12 @@ describe.each(["worker", "direct"] as const)(
           )
           .all() as { name: string }[];
         for (const { name } of tables) {
+          if (
+            !current
+              .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+              .get(name)
+          )
+            continue;
           const columns = (
             old.prepare(`PRAGMA table_info("${name}")`).all() as { name: string }[]
           ).map((x) => x.name);

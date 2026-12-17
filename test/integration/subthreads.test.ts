@@ -53,6 +53,7 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionReviews } from "../../apps/agent-service/src/production-reviews.ts";
 import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
 import { subthreadLedgerRow } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import {
@@ -698,7 +699,7 @@ describe("subthreads opened by the main conversation", () => {
     const once = (await f.call(said.runId, "scheduled_task_create", {
       task: "跟进那封信有没有回",
       schedule: { once_at: "2026-11-25T09:10:00+09:00" },
-      created_by: "self",
+      created_by: "agreed",
       matter: "跟进回信",
       title: "跟进回信",
     })) as { value: { timer: string; next_at: string } };
@@ -974,6 +975,120 @@ describe("subthreads opened by the main conversation", () => {
     });
   });
 
+  it("[ADR-0341] lists the reviews she set herself in the task list as her own follow-ups, with why, and lets the owner pause, resume and cancel them", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const reviews = new ProductionReviews({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store: f.repository.mainThreadReviews(),
+      payloads: f.payloads,
+      protector: f.protector,
+      clock: { now: () => START },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      mainThread: { read: async () => main },
+    });
+    const set = (await reviews.run({
+      runId: "run:owner-ticket",
+      toolCallId: "call-ticket",
+      capabilityRef: "owner.review",
+      capabilityHandleRef: null,
+      arguments: {
+        at: "2026-11-28T08:00:00+09:00",
+        about: "火车票开售，提醒用户去抢",
+        basis: "用户说“12 月的票 11 月 28 日开售”",
+      },
+    } as never)) as { value: { review: string } };
+    await reviews.run({
+      runId: "run:owner-ticket",
+      toolCallId: "call-whole",
+      capabilityRef: "owner.review",
+      capabilityHandleRef: null,
+      arguments: { at: "2026-11-29T08:00:00+09:00", basis: "周末前整体看一遍" },
+    } as never);
+    const control = new ProductionTimerControl({
+      subthreads: f.subthreads,
+      reviews,
+      scope,
+      clock: { now: () => START },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+    });
+    const read = async () => {
+      const snapshot = await control.query({
+        kind: "query",
+        type: "timers.read",
+        payload: {},
+      } as never);
+      return (
+        gatewayV2MessageSchema.parseJson(
+          gatewayV2MessageSchema.serialize(
+            contractFixture("snapshot", "timers.snapshot", snapshot.payload) as never,
+          ),
+        ) as unknown as { payload: { timers: Record<string, unknown>[] } }
+      ).payload.timers;
+    };
+    const change = (action: string, timerId = set.value.review) =>
+      control.execute({
+        kind: "command",
+        type: "timers.change",
+        actor: { actorType: "owner", actorId: "owner" },
+        scope,
+        payload: { timerId, action },
+      } as never);
+    expect(await read()).toEqual([
+      {
+        timerId: set.value.review,
+        kind: "follow_up",
+        title: null,
+        task: "火车票开售，提醒用户去抢",
+        ownerWords: "用户说“12 月的票 11 月 28 日开售”",
+        schedule: "一次，2026-11-28 08:00（Asia/Tokyo）",
+        createdBy: "self",
+        status: "active",
+        nextAt: "2026-11-27T23:00:00.000Z",
+        lastAt: null,
+        runCount: 0,
+        spentMicros: 0,
+        runBudgetMicros: null,
+        lastResult: null,
+        createdAt: START,
+        condition: null,
+        checkEveryMinutes: null,
+      },
+      expect.objectContaining({
+        kind: "follow_up",
+        task: "把整体情况过一遍，看有没有你该知道或该拿主意的事",
+        ownerWords: "周末前整体看一遍",
+        createdBy: "self",
+      }),
+    ]);
+    await change("pause");
+    expect((await read())[0]).toMatchObject({ status: "paused" });
+    await change("resume");
+    expect((await read())[0]).toMatchObject({ status: "active" });
+    await change("cancel");
+    expect((await read()).map((row) => row["task"])).toEqual([
+      "把整体情况过一遍，看有没有你该知道或该拿主意的事",
+    ]);
+    await expect(change("resume")).rejects.toThrow("TIMER_STATE_CHANGED");
+    await expect(change("cancel", "review:unknown")).rejects.toThrow("TIMER_NOT_FOUND");
+  });
+
+  it("[ADR-0341] lets scheduled_task_create take only what the owner asked for or agreed to, and points her own follow-ups to review_schedule", () => {
+    const schedule = mainSubthreadDescriptors().find(
+      ({ name }) => name === "scheduled_task_create",
+    ) as
+      | {
+          readonly description: string;
+          readonly parameters: { properties: Record<string, { enum?: string[] }> };
+        }
+      | undefined;
+    const properties = schedule?.parameters.properties ?? {};
+    expect(properties["created_by"]?.enum).toEqual(["owner", "agreed"]);
+    expect(schedule?.description).toContain("你自己想到的跟进不用这个，用 review_schedule");
+    expect(schedule?.description).not.toContain("self 是你自己想到的");
+  });
+
   it("REVERSE: refuses a schedule that is not exactly one of the three kinds and stores nothing", async () => {
     const f = await fixture();
     const said = await f.ownerSays("bad", "定个时");
@@ -1000,6 +1115,15 @@ describe("subthreads opened by the main conversation", () => {
         created_by: "someone",
         matter: "天气",
         title: "查天气",
+      }),
+    ).rejects.toBeInstanceOf(SubthreadToolError);
+    await expect(
+      f.call(said.runId, "scheduled_task_create", {
+        task: "跟进那封信有没有回",
+        schedule: { once_at: "2026-11-25T21:00:00+09:00" },
+        created_by: "self",
+        matter: "跟进回信",
+        title: "跟进回信",
       }),
     ).rejects.toBeInstanceOf(SubthreadToolError);
     expect(f.query("SELECT COUNT(*) AS n FROM subthread_timers")).toEqual([{ n: 0 }]);

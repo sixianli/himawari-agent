@@ -7,7 +7,6 @@ import {
   ContextProjectionService,
   type ExecutionLiveFeed,
   type IdGeneratorPort,
-  INBOX_LOOP_DEFAULTS,
   type IncrementalMemoryProductPort,
   type MemoryPort,
   type ModelEgress,
@@ -888,11 +887,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatch,
     policy: options.policy,
     folds: repository.threadRepository(),
-    foldLimit: async () =>
-      Math.max(
-        0,
-        (configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun) - 1,
-      ),
   });
   const describeSettledRun = (result: {
     readonly checkpoint: {
