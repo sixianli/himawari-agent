@@ -1186,12 +1186,6 @@ export async function createProductionHttpComposition(
   if (reviews) {
     reviews.registerSource(inbox.inbox.sources);
     reviews.attach(inbox.inbox);
-    void reviews.launch().catch((error: unknown) =>
-      options.inbox?.onDiagnostic?.({
-        event: "reviews.launch_failed",
-        code: error instanceof Error ? error.message.slice(0, 120) : "unknown",
-      }),
-    );
     reviews.start();
   }
   const approvalRuns = repository.runLifecycle(ownerId, agentId, authority);

@@ -2,11 +2,14 @@ import type { OwnerRuleScope } from "./owner-rules.js";
 
 export type MainThreadReviewStatus = "active" | "paused" | "cancelled" | "fired";
 
+export type MainThreadReviewSetBy = "himawari" | "launch";
+
 export interface MainThreadReview {
   readonly id: string;
   readonly dueAt: string;
   readonly aboutRef: string | null;
-  readonly basisRef: string;
+  readonly basisRef: string | null;
+  readonly setBy: MainThreadReviewSetBy;
   readonly status: MainThreadReviewStatus;
   readonly createdByRunId: string | null;
   readonly firedAt: string | null;

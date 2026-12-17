@@ -1051,7 +1051,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "main_thread_reviews",
     "MainThreadReviewStorePort",
-    "one row per review Himawari set for herself in the main conversation: when it is due, whether it is waiting, paused, cancelled or already handed to the inbox and when, and the run that set it; what she means to look at and why she chose that time stay in protected payloads the row points to",
+    "one row per review of the main conversation: the ones Himawari set for herself, and the single first review the upgrade sets for a main conversation that already existed; when it is due, whether it is waiting, paused, cancelled or already handed to the inbox and when, and the run that set it; what she means to look at and why she chose that time stay in protected payloads the row points to",
     "payload_reference",
     "cascade with Owner or Agent",
   ),

@@ -24,7 +24,7 @@ const FROM: Readonly<Record<MainThreadReviewStatus, readonly MainThreadReviewSta
   fired: ["active"],
 };
 
-const columns = `id, due_at AS dueAt, about_ref AS aboutRef, basis_ref AS basisRef, status,
+const columns = `id, due_at AS dueAt, about_ref AS aboutRef, basis_ref AS basisRef, set_by AS setBy, status,
   created_by_run_id AS createdByRunId, fired_at AS firedAt, created_at AS createdAt,
   updated_at AS updatedAt`;
 
@@ -112,8 +112,8 @@ export class SqliteMainThreadReviewOperations {
       this.database
         .prepare(
           `INSERT INTO main_thread_reviews (id, owner_id, agent_id, due_at, about_ref, basis_ref,
-             status, created_by_run_id, fired_at, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'active', ?, NULL, ?, ?)`,
+             set_by, status, created_by_run_id, fired_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'himawari', 'active', ?, NULL, ?, ?)`,
         )
         .run(
           id,

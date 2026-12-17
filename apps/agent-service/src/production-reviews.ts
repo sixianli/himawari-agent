@@ -31,8 +31,6 @@ export const REVIEW_EVENT_KIND = "review";
 export const REVIEW_SCHEDULE_TOOL = "review_schedule";
 export const REVIEW_CAPABILITY_REF = "owner.review";
 export const REVIEW_ID_PREFIX = "review:";
-export const REVIEW_LAUNCH_REF = "launch";
-export const REVIEW_LAUNCH_VERSION = "adr-0341";
 const REVIEW_PRIORITY = 8;
 const DEFAULT_INTERVAL_MS = 10_000;
 const DUE_BATCH = 50;
@@ -193,24 +191,6 @@ export class ProductionReviews {
     } catch {}
   }
 
-  async launch(): Promise<boolean> {
-    const inbox = this.#inbox;
-    if (!inbox) return false;
-    const result = await inbox.submit({
-      sourceKind: REVIEW_EVENT_KIND,
-      sourceRef: REVIEW_LAUNCH_REF,
-      sourceVersion: REVIEW_LAUNCH_VERSION,
-      summary: await this.#event({
-        due: localTime(this.#options.clock.now(), this.#options.timeZone),
-        basis: REVIEW_LAUNCH_BASIS.text,
-        about: undefined,
-      }),
-      externalContent: false,
-      threadId: null,
-    });
-    return result.accepted && !result.duplicate;
-  }
-
   async tick(): Promise<number> {
     const inbox = this.#inbox;
     if (!inbox) return 0;
@@ -218,7 +198,7 @@ export class ProductionReviews {
     const due = await this.#options.store.listDue({ ...this.#scope, now, limit: DUE_BATCH });
     let submitted = 0;
     for (const review of due) {
-      const basis = await this.#text(review.basisRef);
+      const basis = await this.#basis(review);
       if (basis === undefined) continue;
       const about = review.aboutRef ? await this.#text(review.aboutRef) : undefined;
       const result = await inbox.submit({
@@ -321,7 +301,7 @@ export class ProductionReviews {
     const open = await this.#options.store.listOpen({ ...this.#scope, limit: LIST_LIMIT });
     const rows: ReviewTimerRow[] = [];
     for (const review of open) {
-      const basis = await this.#text(review.basisRef);
+      const basis = await this.#basis(review);
       if (basis === undefined) continue;
       const about = review.aboutRef ? await this.#text(review.aboutRef) : undefined;
       rows.push({
@@ -375,6 +355,11 @@ export class ProductionReviews {
         createdAt: clock.now(),
       }),
     );
+  }
+
+  async #basis(review: MainThreadReview): Promise<string | undefined> {
+    if (review.setBy === "launch") return REVIEW_LAUNCH_BASIS.text;
+    return review.basisRef === null ? undefined : this.#text(review.basisRef);
   }
 
   async #text(ref: string): Promise<string | undefined> {

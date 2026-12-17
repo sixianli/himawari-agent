@@ -462,6 +462,7 @@ describe("outside events in the main conversation", () => {
       timeZone: "Asia/Tokyo",
     });
     return {
+      file,
       reviews,
       missed,
       rules,
@@ -1191,20 +1192,40 @@ describe("outside events in the main conversation", () => {
     expect(f.query("SELECT 1 FROM main_thread_reviews")).toEqual([]);
   });
 
-  it("[ADR-0341] hands the first review to the inbox once at launch, and not again after a restart", async () => {
+  it("[ADR-0341] runs the first review the upgrade set for an existing main conversation, saying the system set it, and lists it in the task list until then", async () => {
     const f = await fixture();
-    expect(await f.reviews.launch()).toBe(true);
-    expect(await f.reviews.launch()).toBe(false);
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare(
+          `INSERT INTO main_thread_reviews (id, owner_id, agent_id, due_at, about_ref, basis_ref,
+             set_by, status, created_by_run_id, fired_at, created_at, updated_at)
+           VALUES ('review:launch:1', ?, ?, ?, NULL, NULL, 'launch', 'active', NULL, NULL, ?, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, f.clock.value, f.clock.value, f.clock.value);
+    } finally {
+      handle.close();
+    }
+    expect(await f.reviews.timers()).toEqual([
+      expect.objectContaining({
+        timerId: "review:launch:1",
+        kind: "follow_up",
+        createdBy: "self",
+        ownerWords: expect.stringContaining("回顾功能上线后的第一次回顾"),
+      }),
+    ]);
+    expect(await f.reviews.tick()).toBe(1);
+    expect(await f.reviews.tick()).toBe(0);
     const rows = f.query<{ source_kind: string; source_ref: string; summary_ref: string }>(
       "SELECT source_kind, source_ref, summary_ref FROM inbox_events",
     );
     expect(rows.map(({ source_kind, source_ref }) => [source_kind, source_ref])).toEqual([
-      ["review", "launch"],
+      ["review", "review:launch:1"],
     ]);
     const summary = (await f.text(rows[0]?.summary_ref ?? "")) ?? "";
     expect(summary).toContain("回顾功能上线后的第一次回顾");
     expect(summary).toContain("现在没有新事。把你对用户的整体了解过一遍");
-    expect(summary).not.toContain("用户立过这些规矩");
+    expect(await f.reviews.timers()).toEqual([]);
   });
 
   it("[ADR-0341] tells her each round in the main conversation which reviews are waiting, and says so plainly when there are none", async () => {
