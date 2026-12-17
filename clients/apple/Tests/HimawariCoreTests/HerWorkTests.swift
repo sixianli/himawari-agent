@@ -102,4 +102,60 @@ import Testing
         #expect(try !JSONDecoder().decode(ThreadMessage.self, from: Data((base + #","spoken":false}"#).utf8)).spoken)
         #expect(try !JSONDecoder().decode(ThreadMessage.self, from: Data((base + "}").utf8)).spoken)
     }
+
+    private static func fileJSON(_ id: String, version: Int) -> String {
+        #"{"fileId":"\#(id)","threadId":"t1","threadTitle":null,"name":"garden.txt","kind":"document","origin":"generated","mediaType":"text/plain","sizeBytes":90,"version":\#(version),"createdAt":"2026-12-16T00:00:00.000Z","deleted":false,"contentPath":"/api/device/v1/files/content/\#(id)"}"#
+    }
+
+    private static func diffJSON(kind: String, body: String) -> Data {
+        Data(#"{"payload":{"fileId":"f2","after":\#(fileJSON("f2", version: 2)),"before":\#(fileJSON("f1", version: 1)),"kind":"\#(kind)",\#(body),"generatedAt":"2026-12-16T00:00:00.000Z"}}"#.utf8)
+    }
+
+    private static let changedLineSix = #""added":2,"removed":1,"beforeLineCount":12,"afterLineCount":13,"hunks":[{"oldStart":3,"oldLines":10,"newStart":3,"newLines":11,"lines":[{"change":"context","oldNumber":3,"newNumber":3,"parts":[{"text":"line 3","changed":false}]},{"change":"context","oldNumber":4,"newNumber":4,"parts":[{"text":"line 4","changed":false}]},{"change":"context","oldNumber":5,"newNumber":5,"parts":[{"text":"line 5","changed":false}]},{"change":"removed","oldNumber":6,"newNumber":null,"parts":[{"text":"line 6","changed":false}]},{"change":"added","oldNumber":null,"newNumber":6,"parts":[{"text":"line 6 ","changed":false},{"text":"changed","changed":true}]},{"change":"context","oldNumber":7,"newNumber":7,"parts":[{"text":"line 7","changed":false}]},{"change":"context","oldNumber":8,"newNumber":8,"parts":[{"text":"line 8","changed":false}]},{"change":"context","oldNumber":9,"newNumber":9,"parts":[{"text":"line 9","changed":false}]},{"change":"added","oldNumber":null,"newNumber":10,"parts":[{"text":"inserted","changed":false}]},{"change":"context","oldNumber":10,"newNumber":11,"parts":[{"text":"line 10","changed":false}]},{"change":"context","oldNumber":11,"newNumber":12,"parts":[{"text":"line 11","changed":false}]},{"change":"context","oldNumber":12,"newNumber":13,"parts":[{"text":"line 12","changed":false}]}]}]"#
+
+    private static let insertedLineThree = #""added":1,"removed":0,"beforeLineCount":12,"afterLineCount":13,"hunks":[{"oldStart":1,"oldLines":5,"newStart":1,"newLines":6,"lines":[{"change":"context","oldNumber":1,"newNumber":1,"parts":[{"text":"line 1","changed":false}]},{"change":"context","oldNumber":2,"newNumber":2,"parts":[{"text":"line 2","changed":false}]},{"change":"added","oldNumber":null,"newNumber":3,"parts":[{"text":"new","changed":false}]},{"change":"context","oldNumber":3,"newNumber":4,"parts":[{"text":"line 3","changed":false}]},{"change":"context","oldNumber":4,"newNumber":5,"parts":[{"text":"line 4","changed":false}]},{"change":"context","oldNumber":5,"newNumber":6,"parts":[{"text":"line 5","changed":false}]}]}]"#
+
+    @Test func decodesTheServerFileDiffAndFoldsTheUnchangedLinesBeforeTheFirstChange() throws {
+        let diff = try OwnerFileDiff.decode(Self.diffJSON(kind: "lines", body: Self.changedLineSix))
+        #expect(diff.kind == .lines)
+        #expect(diff.before?.fileId == "f1")
+        #expect(diff.added == 2)
+        #expect(diff.removed == 1)
+        let rows = diff.rows(expanded: [], afterLines: nil)
+        #expect(rows.first == .folded(id: 0, count: 2))
+        #expect(rows.count == 13)
+        guard case .line(let changed) = rows[5] else { Issue.record("row 5 is not a line"); return }
+        #expect(changed.change == .added)
+        #expect(changed.text == "line 6 changed")
+        #expect(changed.parts.filter(\.changed).map(\.text) == ["changed"])
+        #expect(Set(rows.map(\.id)).count == rows.count)
+    }
+
+    @Test func expandingAFoldShowsTheRealLinesWithBothNumbers() throws {
+        let diff = try OwnerFileDiff.decode(Self.diffJSON(kind: "lines", body: Self.changedLineSix))
+        let after = (1...13).map { $0 == 6 ? "line 6 changed" : $0 == 10 ? "inserted" : "line \($0 > 10 ? $0 - 1 : $0)" }
+        let rows = diff.rows(expanded: [0], afterLines: after)
+        #expect(Array(rows.prefix(2)) == [
+            .line(.init(change: .context, oldNumber: 1, newNumber: 1, parts: [.init(text: "line 1", changed: false)])),
+            .line(.init(change: .context, oldNumber: 2, newNumber: 2, parts: [.init(text: "line 2", changed: false)])),
+        ])
+        #expect(!rows.contains { if case .folded = $0 { true } else { false } })
+    }
+
+    @Test func theFoldAfterTheLastChangeCountsOldNumbersFromTheShiftedLines() throws {
+        let diff = try OwnerFileDiff.decode(Self.diffJSON(kind: "lines", body: Self.insertedLineThree))
+        #expect(diff.rows(expanded: [], afterLines: nil).last == .folded(id: 1, count: 7))
+        let after = ["line 1", "line 2", "new"] + (3...12).map { "line \($0)" }
+        let last = diff.rows(expanded: [1], afterLines: after).last
+        #expect(last == .line(.init(change: .context, oldNumber: 12, newNumber: 13, parts: [.init(text: "line 12", changed: false)])))
+    }
+
+    @Test func aDiffThatIsNotByLineHasNoRowsAndUnknownKindsReadAsUnavailable() throws {
+        let counts = #""added":0,"removed":0,"beforeLineCount":0,"afterLineCount":0,"hunks":[]"#
+        for (kind, expected) in [("side_by_side", OwnerFileDiff.Kind.sideBySide), ("too_large", .tooLarge), ("unavailable", .unavailable), ("hologram", .unavailable)] {
+            let diff = try OwnerFileDiff.decode(Self.diffJSON(kind: kind, body: counts))
+            #expect(diff.kind == expected)
+            #expect(diff.rows(expanded: [0], afterLines: []).isEmpty)
+        }
+    }
 }

@@ -20,6 +20,7 @@ import {
   type ExecutionLiveFeed,
   type GatewayAuthenticationContext,
   type OwnerIdentityStatePort,
+  OwnerTimeZoneBook,
   type PayloadProtectorPort,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type PerceptionConfiguration,
@@ -168,7 +169,7 @@ export interface Harness {
   readonly wiped: string[];
   readonly perception: PerceptionService;
   readonly perceptionConfiguration: { current: PerceptionConfiguration };
-  readonly timeZone: { current: string };
+  readonly timeZone: OwnerTimeZoneBook;
   readonly voiceGates: { current: VoiceGates };
   readonly prefetch: QueryPrefetch;
   readonly prefetchLimits: { current: QueryPrefetchLimits };
@@ -500,7 +501,12 @@ export async function harness(
     clock: () => clock.now(),
   });
   const perceptionConfiguration = { current: PERCEPTION_CONFIGURATION_DEFAULTS };
-  const timeZone = { current: "Asia/Tokyo" };
+  const timeZone = await OwnerTimeZoneBook.open({
+    store: repository.ownerTimeZones(),
+    scope: { ownerId, agentId },
+    configured: "Asia/Tokyo",
+    now: clock.now(),
+  });
   const voiceGates = { current: DEFAULT_VOICE_GATES };
   const limitWarnings: PerceptionLimitWarning[] = [];
   const searchTokenizer = new ScopedThreadSearchTokenizer({
@@ -511,7 +517,7 @@ export async function harness(
     store: repository.perception(),
     deviceConfiguration: () => configuration.current,
     configuration: () => perceptionConfiguration.current,
-    timeZone: () => timeZone.current,
+    timeZone: () => timeZone.current(),
     protectText: async (input) =>
       (await payloadAdmission.protect({ ...input, contentType: "text/plain" })).payloadRef,
     uploadDirectory: path.join(stateRoot, "device-uploads"),
@@ -574,7 +580,7 @@ export async function harness(
     protector,
     delivery: hub,
     configuration: () => perceptionConfiguration.current,
-    timeZone: timeZone.current,
+    timeZone: timeZone.current(),
     now: () => clock.now(),
     openRequests: requestOpen,
     authorization: {
@@ -621,6 +627,7 @@ export async function harness(
       fencingToken: authority.fencingToken,
     },
     devices: {
+      timeZones: timeZone,
       home: { resolveAction: (input) => home.resolveAction(input) },
       ...(options.browserComputers
         ? {

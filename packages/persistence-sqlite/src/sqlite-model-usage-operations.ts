@@ -72,6 +72,11 @@ function valid(input: ModelUsageObservation): boolean {
     input.cacheReadTokens <= input.inputTokens &&
     input.cacheWriteTokens <= input.inputTokens - input.cacheReadTokens &&
     (input.cacheReported || (input.cacheReadTokens === 0 && input.cacheWriteTokens === 0)) &&
+    (input.cacheWriteTiers === undefined ||
+      (count(input.cacheWriteTiers.fiveMinuteTokens) &&
+        count(input.cacheWriteTiers.oneHourTokens) &&
+        input.cacheWriteTiers.fiveMinuteTokens + input.cacheWriteTiers.oneHourTokens <=
+          input.inputTokens - input.cacheReadTokens)) &&
     validTime(input.occurredAt) &&
     (input.requestShape === undefined || validShape(input.requestShape)) &&
     (input.firstChunkAt === undefined || validTime(input.firstChunkAt)) &&
@@ -129,8 +134,8 @@ export class SqliteModelUsageOperations {
         `INSERT OR IGNORE INTO model_usage_observations (
           owner_id, agent_id, run_id, invocation_id, purpose, source, provider, model,
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cache_reported,
-          occurred_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          occurred_at, cache_write_5m_tokens, cache_write_1h_tokens
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.ownerId,
@@ -147,6 +152,8 @@ export class SqliteModelUsageOperations {
         input.cacheWriteTokens,
         input.cacheReported ? 1 : 0,
         input.occurredAt,
+        input.cacheWriteTiers?.fiveMinuteTokens ?? null,
+        input.cacheWriteTiers?.oneHourTokens ?? null,
       );
     if (input.requestShape !== undefined) this.recordShape(input, input.requestShape);
     if (input.firstChunkAt !== undefined || input.requestParts !== undefined)

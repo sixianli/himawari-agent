@@ -1103,6 +1103,28 @@ it("[ADR-0327] reads the cache hit-rate alert lines in permille and rejects anyt
   }
 });
 
+it("[iOS] reads the file diff limits from the run policy and rejects a partial or unknown one", () => {
+  const raw = config("/tmp/himawari-file-diff-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.fileDiff).toBe(
+    undefined,
+  );
+  raw["runPolicy"] = { ...policy, fileDiff: { maximumBytes: 2048, timeoutMilliseconds: 500 } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.fileDiff).toEqual({
+    maximumBytes: 2048,
+    timeoutMilliseconds: 500,
+  });
+  for (const fileDiff of [
+    { maximumBytes: 0, timeoutMilliseconds: 500 },
+    { maximumBytes: 2048 },
+    { maximumBytes: 2048, timeoutMilliseconds: 500, extra: 1 },
+  ]) {
+    raw["runPolicy"] = { ...policy, fileDiff };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
 it("[DEV-budget] takes the developer page's daily spend budget as whole micro dollars", () => {
   const raw = config("/tmp/himawari-daily-spend-budget-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };

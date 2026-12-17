@@ -34,8 +34,8 @@ import {
 } from "@himawari-agent/application";
 import { canonicalAuthorizationSnapshot } from "@himawari-agent/application/action-intent-snapshot";
 import { processStepWritesWholeFile } from "@himawari-agent/gateway-contracts";
-import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 import {
   historyKeptSince,
   PiAgentRuntimeAdapter,
@@ -54,6 +54,20 @@ import type { ProductionBackgroundCommands } from "./production-background-comma
 import { ProductionBackgroundRuns } from "./production-background-runs.js";
 import type { FailureSource } from "./production-failure-isolation.js";
 import {
+  DEFAULT_MEMORY_BACKGROUND_SETTINGS,
+  type MemoryBackgroundSettings,
+  type MemoryBackgroundWork,
+  type MemoryWorkRequest,
+  type MemoryWorkScope,
+  ProductionMemoryBackground,
+} from "./production-memory-background.js";
+import {
+  type MemoryBackgroundAnnouncement,
+  type MemoryBackgroundHealth,
+  MemoryBackgroundMonitor,
+} from "./production-memory-background-status.js";
+import { memoryBatchAdmission } from "./production-memory-batch-admission.js";
+import {
   captureErrorCode,
   type MemoryCaptureCall,
   MemoryModelNotChargedError,
@@ -70,20 +84,6 @@ import {
   ProductionMemoryEpisodes,
   type ProductionMemoryEpisodesOptions,
 } from "./production-memory-episodes.js";
-import {
-  DEFAULT_MEMORY_BACKGROUND_SETTINGS,
-  type MemoryBackgroundSettings,
-  type MemoryBackgroundWork,
-  type MemoryWorkRequest,
-  type MemoryWorkScope,
-  ProductionMemoryBackground,
-} from "./production-memory-background.js";
-import {
-  type MemoryBackgroundAnnouncement,
-  type MemoryBackgroundHealth,
-  MemoryBackgroundMonitor,
-} from "./production-memory-background-status.js";
-import { memoryBatchAdmission } from "./production-memory-batch-admission.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import { ProductionRecallCitations } from "./production-recall-citations.js";
 import {
@@ -569,6 +569,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }
       : {}),
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
+    cacheRetention: async (request: RuntimeRequest) =>
+      request.threadId !== null &&
+      (await repository.threadRepository().readMain(ownerId, agentId)) === request.threadId
+        ? "long"
+        : undefined,
     ...(options.onCompactionSummaryRequest
       ? { onCompactionSummaryRequest: options.onCompactionSummaryRequest }
       : {}),

@@ -203,17 +203,17 @@ describe("perception records", () => {
   it("ends an episode at the owner's midnight so each day lists its own records", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
-    const midnight = Date.parse(ownerDayBounds(h.clock.now(), h.timeZone.current).start);
+    const midnight = Date.parse(ownerDayBounds(h.clock.now(), h.timeZone.current()).start);
     const offset = (seconds: number) =>
       Math.round((midnight - Date.parse(h.clock.now())) / 1000) + seconds;
     const before = utterance(h, "睡前说的", { seconds: offset(-10) });
     const after = utterance(h, "过了零点说的", { seconds: offset(10) });
     const result = await ingest(h, client, [before, after]);
     expect(result.outcomes.map(({ outcome }) => outcome)).toEqual(["stored", "stored"]);
-    const today = ownerDayBounds(h.clock.now(), h.timeZone.current).day;
+    const today = ownerDayBounds(h.clock.now(), h.timeZone.current()).day;
     const yesterday = ownerDayBounds(
       new Date(midnight - 1000).toISOString(),
-      h.timeZone.current,
+      h.timeZone.current(),
     ).day;
     const texts = async (day: string) => {
       const page = await h.perception.listDay({

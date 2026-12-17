@@ -91,6 +91,55 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(single.label.contains("第"), "a one-version file shows a version number: \(single.label)")
     }
 
+    func testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap() throws {
+        let app = DemoApp.launch("next-18-her-file-changes")
+        let any = app.descendants(matching: .any)
+        let counts = any.matching(NSPredicate(format: "label == %@", "加了 3 行，删了 2 行")).firstMatch
+        XCTAssertTrue(counts.waitForExistence(timeout: 10), "the changes page does not count this round's lines")
+        XCTAssertTrue(any.matching(NSPredicate(format: "label == %@", "删掉第 5 行：<title>向日葵花园</title>")).firstMatch.exists, "the removed title line is missing")
+        XCTAssertTrue(any.matching(NSPredicate(format: "label == %@", "加上第 5 行：<title>向日葵后院</title>")).firstMatch.exists, "the added title line is missing")
+        XCTAssertFalse(any.matching(NSPredicate(format: "label BEGINSWITH %@", "加上第 118 行")).firstMatch.exists, "this round shows a line added in an earlier round")
+        let fold = app.buttons["省略 1 行没变的"]
+        XCTAssertTrue(fold.exists, "the unchanged first line is not folded")
+        XCTAssertFalse(any.matching(NSPredicate(format: "label BEGINSWITH %@", "第 1 行没变")).firstMatch.exists, "the folded line shows before tapping")
+        fold.tap()
+        XCTAssertTrue(any.matching(NSPredicate(format: "label == %@", "第 1 行没变：<!doctype html>")).firstMatch.waitForExistence(timeout: 5), "tapping the fold did not show the hidden line")
+
+        let earliest = app.buttons["和最早一版比"]
+        XCTAssertTrue(earliest.exists, "a file with three versions offers no comparison with the first one")
+        earliest.tap()
+        XCTAssertTrue(any.matching(NSPredicate(format: "label == %@", "加了 5 行，删了 2 行")).firstMatch.waitForExistence(timeout: 5), "comparing with the first version does not count every change since then")
+        let night = any.matching(NSPredicate(format: "label == %@", "加上第 118 行：// 夜里也能玩")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(night, in: app, swipes: 6), "comparing with the first version leaves out a change from the earlier round")
+    }
+
+    func testFileVersionsLinkEachLaterVersionToItsChangesAndTheFirstToNothing() throws {
+        let app = DemoApp.launch("next-18-her-file-versions")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the versions page has no list")
+        let third = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "第 3 版")).firstMatch
+        XCTAssertTrue(third.waitForExistence(timeout: 5), "version 3 has no row to open")
+        XCTAssertTrue(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "第 2 版")).firstMatch.exists, "version 2 has no row to open")
+        XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "第 1 版")).firstMatch.exists, "the first version opens a comparison with nothing")
+        XCTAssertTrue(page.staticTexts["最早的版本"].exists, "the first version does not say it is the first")
+        third.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加了 3 行，删了 2 行")).firstMatch.waitForExistence(timeout: 5), "version 3 does not open its changes against version 2")
+        XCTAssertFalse(app.buttons["和最早一版比"].exists, "a version opened from the list offers the scope switch meant for the newest copy")
+    }
+
+    func testFilesThatCannotBeComparedByLineShowNoLineRows() throws {
+        let large = DemoApp.launch("next-18-her-file-changes-too-large")
+        XCTAssertTrue(large.staticTexts["文件太大，没法逐行比"].waitForExistence(timeout: 10), "a too-large file does not say why there are no lines")
+        XCTAssertTrue(large.buttons["打开改后"].exists, "a too-large file offers no way to open the new version")
+        XCTAssertFalse(large.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "加上第", "删掉第")).firstMatch.exists, "a too-large file shows line rows")
+
+        let image = DemoApp.launch("next-18-her-file-changes-image")
+        let any = image.descendants(matching: .any)
+        XCTAssertTrue(any.matching(NSPredicate(format: "label BEGINSWITH %@", "改前")).firstMatch.waitForExistence(timeout: 10), "an image change has no before picture")
+        XCTAssertTrue(any.matching(NSPredicate(format: "label BEGINSWITH %@", "改后")).firstMatch.exists, "an image change has no after picture")
+        XCTAssertFalse(any.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "加上第", "删掉第")).firstMatch.exists, "an image change shows line rows")
+    }
+
     func testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt() throws {
         let app = DemoApp.launch("next-16-done-actions")
         let page = app.collectionViews.firstMatch

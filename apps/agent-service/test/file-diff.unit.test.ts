@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { lineDiff } from "../src/file-diff.ts";
+
+const text = (parts: readonly { readonly text: string }[]) =>
+  parts.map((part) => part.text).join("");
+
+function everyLineShowsItsOwnText(before: string, after: string) {
+  const diff = lineDiff(before, after, { timeoutMilliseconds: 2000 });
+  if (!diff) throw new Error("diff timed out");
+  const oldLines = before.split("\n");
+  const newLines = after.split("\n");
+  for (const hunk of diff.hunks) {
+    for (const line of hunk.lines) {
+      if (line.newNumber !== null) expect(text(line.parts)).toBe(newLines[line.newNumber - 1]);
+      if (line.oldNumber !== null) expect(text(line.parts)).toBe(oldLines[line.oldNumber - 1]);
+    }
+  }
+  return diff;
+}
+
+describe("lineDiff", () => {
+  it("[iOS] 删掉的一行显示的是旧文件里原来的字，空格也不变；新加的一行显示新文件里的字", () => {
+    const pairs: readonly (readonly [string, string])[] = [
+      ["line 6\n", "line 6 changed\n"],
+      ["  const a = 1;\n", "const  a = 2;\n"],
+      ["a  b\tc\n", "a b c d\n"],
+      ["花园里 有 三朵 向日葵\n", "花园里有四朵向日葵 和 一棵树\n"],
+      ["keep\nold  spacing here\nkeep\n", "keep\nnew spacing  here\nkeep\n"],
+    ];
+    for (const [before, after] of pairs) everyLineShowsItsOwnText(before, after);
+  });
+
+  it("[iOS] 一行里只标出真正改了的字：旧行标删掉的，新行标新加的", () => {
+    const diff = everyLineShowsItsOwnText("let speed = 3;\n", "let speed = 5;\n");
+    const [removed, added] = diff.hunks[0]?.lines ?? [];
+    expect(removed?.parts.filter((part) => part.changed).map((part) => part.text)).toEqual(["3"]);
+    expect(added?.parts.filter((part) => part.changed).map((part) => part.text)).toEqual(["5"]);
+  });
+
+  it("[iOS] 两行没有一个字相同时整行都不标，免得满屏都是高亮", () => {
+    const diff = everyLineShowsItsOwnText("alpha\n", "omega\n");
+    for (const line of diff.hunks[0]?.lines ?? [])
+      expect(line.parts.every((part) => !part.changed)).toBe(true);
+  });
+});

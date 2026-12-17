@@ -28,6 +28,7 @@ import {
   DEVICE_HARD_LIMITS,
   type DeviceConfiguration,
   type DeviceHardLimitKey,
+  type FileDiffConfiguration,
   findEmbeddingProfile,
   GATEWAY_EMBEDDING_PROVIDER,
   type HttpConfiguration,
@@ -1513,6 +1514,21 @@ function parseCacheAlert(value: unknown): CacheAlertConfiguration {
   });
 }
 
+function parseFileDiff(value: unknown): FileDiffConfiguration {
+  const field = "configuration.runPolicy.fileDiff";
+  const input = record(value, field);
+  rejectUnknown(input, ["maximumBytes", "timeoutMilliseconds"], field);
+  return Object.freeze({
+    maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1, 64 * 1024 * 1024),
+    timeoutMilliseconds: integer(
+      input["timeoutMilliseconds"],
+      `${field}.timeoutMilliseconds`,
+      1,
+      60_000,
+    ),
+  });
+}
+
 function parseRunPolicy(value: unknown): RunPolicyConfiguration {
   const input = record(value, "configuration.runPolicy");
   rejectUnknown(
@@ -1526,6 +1542,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "freezeThreadPrompts",
       "operator",
       "cacheAlert",
+      "fileDiff",
       "requestTextRetentionDays",
       "machineSampleRetentionDays",
       "dailySpendBudgetMicros",
@@ -1630,6 +1647,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["cacheAlert"] === undefined
       ? {}
       : { cacheAlert: parseCacheAlert(input["cacheAlert"]) }),
+    ...(input["fileDiff"] === undefined ? {} : { fileDiff: parseFileDiff(input["fileDiff"]) }),
     ...(input["requestTextRetentionDays"] === undefined
       ? {}
       : {

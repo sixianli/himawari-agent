@@ -68,6 +68,23 @@ export interface E2eTools {
 }
 
 export const E2E_HAND_OVER_WAIT_MS = 180_000;
+export const E2E_BROWSER_WARM_MS = 180_000;
+
+async function warmOwnerBrowser(tools: ProductionBrowserTools): Promise<void> {
+  const started = Date.now();
+  for (;;) {
+    try {
+      await tools.signedInSites();
+      break;
+    } catch (error) {
+      if (Date.now() - started > E2E_BROWSER_WARM_MS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+  }
+  process.stdout.write(
+    `IOS_E2E_BROWSER_WARMED ms=${Date.now() - started} at=${new Date().toISOString()}\n`,
+  );
+}
 
 export interface E2eBrowser {
   readonly computer: ComputerOnThisMachine;
@@ -153,6 +170,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     acceptsImages: () => false,
     now: () => Date.parse(clock.now()),
   });
+  await warmOwnerBrowser(tools);
   return {
     computer,
     tools,

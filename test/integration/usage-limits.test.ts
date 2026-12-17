@@ -1,12 +1,12 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import Database from "better-sqlite3";
 import {
   DEVICE_MIRROR_KINDS,
   ownerDayBounds,
   PERCEPTION_RECORD_TYPES,
   PERCEPTION_TEXT_MAXIMUM,
 } from "@himawari-agent/application";
+import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type Harness,
@@ -150,7 +150,7 @@ describe("usage limits", () => {
   it("never lets overlapping reservations pass the limit", async () => {
     const h = await harness();
     const store = h.repository.perception();
-    const periodStart = ownerDayBounds(h.clock.now(), h.timeZone.current).start;
+    const periodStart = ownerDayBounds(h.clock.now(), h.timeZone.current()).start;
     const results = await Promise.all(
       Array.from({ length: 40 }, () =>
         store.reserveUsage({

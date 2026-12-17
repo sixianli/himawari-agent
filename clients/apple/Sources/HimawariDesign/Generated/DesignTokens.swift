@@ -17,6 +17,10 @@ public enum DesignTokens {
         public static let chartTools = PaletteToken(light: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1), dark: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1))
         public static let chartWait = PaletteToken(light: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1), dark: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1))
         public static let danger = PaletteToken(light: RGBA(red: 167 / 255, green: 60 / 255, blue: 48 / 255, alpha: 1), dark: RGBA(red: 239 / 255, green: 160 / 255, blue: 149 / 255, alpha: 1))
+        public static let diffAddedLine = PaletteToken(light: RGBA(red: 66 / 255, green: 104 / 255, blue: 42 / 255, alpha: 0.12), dark: RGBA(red: 172 / 255, green: 205 / 255, blue: 136 / 255, alpha: 0.14))
+        public static let diffAddedWord = PaletteToken(light: RGBA(red: 66 / 255, green: 104 / 255, blue: 42 / 255, alpha: 0.28), dark: RGBA(red: 172 / 255, green: 205 / 255, blue: 136 / 255, alpha: 0.32))
+        public static let diffRemovedLine = PaletteToken(light: RGBA(red: 167 / 255, green: 60 / 255, blue: 48 / 255, alpha: 0.1), dark: RGBA(red: 239 / 255, green: 160 / 255, blue: 149 / 255, alpha: 0.14))
+        public static let diffRemovedWord = PaletteToken(light: RGBA(red: 167 / 255, green: 60 / 255, blue: 48 / 255, alpha: 0.24), dark: RGBA(red: 239 / 255, green: 160 / 255, blue: 149 / 255, alpha: 0.32))
         public static let doneFill = PaletteToken(light: RGBA(red: 122 / 255, green: 75 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 242 / 255, green: 187 / 255, blue: 79 / 255, alpha: 1))
         public static let fill = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.06), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.08))
         public static let fill2 = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 0.15))
@@ -445,6 +449,8 @@ public enum DesignTokens {
     }
 
     public enum Her {
+        public static let diffDigitWidth: CGFloat = 8
+        public static let diffImageRadius: CGFloat = 12
         public static let heroAvatar: CGFloat = 60
         public static let heroAvatarRadius: CGFloat = 30
         public static let heroFadeStart: CGFloat = 0.6
