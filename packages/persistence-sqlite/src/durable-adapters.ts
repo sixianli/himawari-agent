@@ -1167,6 +1167,7 @@ export class SqliteDurableAdapters {
       clearSummary: (input) => this.context.write("inbox.clearSummary", input),
       recordUrgency: (input) => this.context.write("inbox.recordUrgency", input),
       readUrgency: (input) => this.context.write("inbox.readUrgency", input),
+      unhandled: (input) => this.context.read("inbox.unhandled", input),
     });
   }
 

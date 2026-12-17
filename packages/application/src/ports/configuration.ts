@@ -351,6 +351,8 @@ export interface RealEvalConfiguration {
 export interface InboxConfiguration {
   readonly stalledAfterMinutes?: number;
   readonly maxAttempts?: number;
+  readonly firstRetrySeconds?: number;
+  readonly longestRetryMinutes?: number;
   readonly summaryCharacters?: number;
   readonly idleSeconds?: number;
   readonly runTimeoutMinutes?: number;
@@ -373,6 +375,8 @@ export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   { key: "eventsPerRun", unit: "count", minimum: 1, maximum: 200, defaultValue: 20 },
   { key: "stalledAfterMinutes", unit: "minutes", minimum: 1, maximum: 1440, defaultValue: 30 },
   { key: "maxAttempts", unit: "times", minimum: 1, maximum: 20, defaultValue: 3 },
+  { key: "firstRetrySeconds", unit: "seconds", minimum: 1, maximum: 3600, defaultValue: 60 },
+  { key: "longestRetryMinutes", unit: "minutes", minimum: 1, maximum: 1440, defaultValue: 60 },
   {
     key: "summaryCharacters",
     unit: "characters",
@@ -410,6 +414,8 @@ export const INBOX_LOOP_DEFAULTS = Object.freeze({
   idleSeconds: inboxSettingDefinition("idleSeconds").defaultValue,
   runTimeoutMinutes: inboxSettingDefinition("runTimeoutMinutes").defaultValue,
   eventsPerRun: inboxSettingDefinition("eventsPerRun").defaultValue,
+  firstRetrySeconds: inboxSettingDefinition("firstRetrySeconds").defaultValue,
+  longestRetryMinutes: inboxSettingDefinition("longestRetryMinutes").defaultValue,
 });
 
 export interface ToolRefusalConfiguration {

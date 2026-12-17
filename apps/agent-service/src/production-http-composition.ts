@@ -260,6 +260,7 @@ import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
 } from "./production-web-push-control.js";
+import type { ModelOutageBreaker } from "./retry-backoff.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -349,6 +350,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onPerceptionLimitWarning?: (warning: PerceptionLimitWarning) => void;
   readonly health?: RuntimeHealthModel;
   readonly modelRoute?: Pick<ModelRouteMonitor, "probe">;
+  readonly modelOutage?: ModelOutageBreaker;
   readonly memoryBackgroundStatus?: Pick<MemoryBackgroundMonitor, "refresh">;
   readonly executionEnvironment?: {
     readonly mode: ThreadExecutionEnvironment["mode"];
@@ -1168,6 +1170,7 @@ export async function createProductionHttpComposition(
     protector: payloadProtector,
     clock,
     ...(inboxDelivery ? { delivery: inboxDelivery } : {}),
+    ...(options.modelOutage ? { model: options.modelOutage } : {}),
     ...(options.inbox?.onDiagnostic ? { onDiagnostic: options.inbox.onDiagnostic } : {}),
   });
   const reminderInbox = mainThreadInbox?.reminders;

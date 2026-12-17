@@ -1936,6 +1936,12 @@ describe("subthreads opened by the main conversation", () => {
     expect(
       f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_kind = 'subthread_continue'"),
     ).toEqual([{ n: 0 }]);
+    const notBefore = f.query<{ notBefore: string }>(
+      "SELECT not_before AS notBefore FROM inbox_events WHERE run_id IS NULL AND status = 'queued'",
+    )[0]?.notBefore;
+    if (!notBefore) throw new Error("the failed run left no retry time");
+    expect(await f.worker.claim()).toBeUndefined();
+    f.setNow(notBefore);
     const retried = await f.started(opened.subthread);
     fail(retried.runId, "RUN_EXECUTION_DEADLINE_EXCEEDED");
     expect(await retried.handled).toMatchObject({ status: "done", result: "handled" });

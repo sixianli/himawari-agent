@@ -1070,6 +1070,8 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
                   reasonCode: null,
                   runId: null,
                   attempts: 0,
+                  failures: 0,
+                  notBefore: null,
                   createdAt: now,
                   updatedAt: now,
                 },

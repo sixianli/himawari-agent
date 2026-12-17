@@ -59,6 +59,7 @@ export class ModelRouteMonitor {
   #timer: unknown = null;
   #timerDue: number | null = null;
   #closed = false;
+  readonly #readers = new Set<(outage: ModelRouteOutage | null) => void>();
 
   constructor(options: ModelRouteMonitorOptions) {
     this.#options = options;
@@ -82,6 +83,12 @@ export class ModelRouteMonitor {
         return identity;
       },
     });
+  }
+
+  subscribe(reader: (outage: ModelRouteOutage | null) => void): () => void {
+    this.#readers.add(reader);
+    if (this.#reading) reader(this.#reading.outage);
+    return () => this.#readers.delete(reader);
   }
 
   probe(health: ModelRouteHealth): void {
@@ -109,6 +116,13 @@ export class ModelRouteMonitor {
     this.#alert = alert;
     this.#publish();
     const outage = reading.outage;
+    for (const reader of this.#readers) {
+      try {
+        reader(outage);
+      } catch (error) {
+        this.#options.onFailure(error);
+      }
+    }
     if (outage) {
       if (sameOutage(alert, outage.since)) return this.#cancelTimer();
       const due = Date.parse(outage.since) + MODEL_ROUTE_ALERT_AFTER_MS;

@@ -13,6 +13,11 @@ import {
   type InboxSource,
   type ProductionInbox,
 } from "./production-inbox.js";
+import {
+  type ModelOutageBreaker,
+  type RetryBackoffSettings,
+  retryDelayMs,
+} from "./retry-backoff.js";
 
 const RUN_SETTLE_MS = 60_000;
 const STORED_OUTCOME = /^[a-z][a-z0-9_]{0,31}$/u;
@@ -63,8 +68,16 @@ export interface InboxWorkerOptions {
   readonly runTimeoutMs: number;
   readonly eventsPerRun?: number;
   readonly maxAttempts?: number;
+  readonly retry?: () => RetryBackoffSettings;
+  readonly random?: () => number;
+  readonly model?: Pick<ModelOutageBreaker, "settle" | "down" | "allows">;
   readonly onFailure?: (entryId: string, error: unknown) => void;
 }
+
+const DEFAULT_RETRY: RetryBackoffSettings = Object.freeze({
+  firstRetryMs: INBOX_LOOP_DEFAULTS.firstRetrySeconds * 1000,
+  longestRetryMs: INBOX_LOOP_DEFAULTS.longestRetryMinutes * 60_000,
+});
 
 export interface InboxClaim {
   readonly threadId: string | null;
@@ -100,6 +113,7 @@ export class ProductionInboxWorker {
       .maintain({ runsLastUpToMs: this.#options.runTimeoutMs + RUN_SETTLE_MS })
       .catch((error: unknown) => this.#report("", error));
     await this.#options.delivery.sweep?.().catch((error: unknown) => this.#report("", error));
+    if (this.#options.model && !this.#options.model.allows(clock.now())) return undefined;
     const limit = this.#options.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun;
     const entries = await store.claimBatch({ ...scope, now: clock.now(), limit, skip });
     const first = entries[0];
@@ -130,14 +144,28 @@ export class ProductionInboxWorker {
         now: clock.now(),
       });
     };
-    const putBack = async (countAttempt: boolean, reasonCode: string) => {
-      const spent = countAttempt
-        ? claim.entries.filter((entry) => entry.attempts >= maxAttempts).map((entry) => entry.id)
-        : [];
-      await settle(spent, "failed", null, reasonCode, null);
-      const rest = ids.filter((id) => !spent.includes(id));
-      if (rest.length > 0)
-        await store.release({ ...scope, ids: rest, countAttempt, now: clock.now() });
+    const putBack = async (reasonCode: string) => {
+      const model = this.#options.model;
+      if (model) {
+        await model.settle().catch((error: unknown) => this.#report(ids[0] ?? "", error));
+        if (model.down()) {
+          await store.release({ ...scope, ids, failed: false, retryAt: null, now: clock.now() });
+          return;
+        }
+      }
+      const settings = this.#options.retry?.() ?? DEFAULT_RETRY;
+      const now = clock.now();
+      for (const entry of claim.entries) {
+        const failures = entry.failures + 1;
+        if (failures >= maxAttempts) {
+          await settle([entry.id], "failed", null, reasonCode, null);
+          continue;
+        }
+        const retryAt = new Date(
+          Date.parse(now) + retryDelayMs(failures, settings, this.#options.random),
+        ).toISOString();
+        await store.release({ ...scope, ids: [entry.id], failed: true, retryAt, now });
+      }
     };
     try {
       const events: InboxDeliveryEvent[] = [];
@@ -182,21 +210,27 @@ export class ProductionInboxWorker {
         return { status: "done", entryIds: ids, result: "handled" };
       }
       if (result.status === "yield") {
-        await store.release({ ...scope, ids: deliveredIds, countAttempt: false, now: clock.now() });
+        await store.release({
+          ...scope,
+          ids: deliveredIds,
+          failed: false,
+          retryAt: null,
+          now: clock.now(),
+        });
         return { status: "done", entryIds: ids, result: "yield" };
       }
-      await putBack(true, result.reasonCode);
+      await putBack(result.reasonCode);
       return { status: "done", entryIds: ids, result: "retry" };
     } catch (error) {
       this.#report(ids[0] ?? "", error);
       if (signal?.aborted) {
         await store
-          .release({ ...scope, ids, countAttempt: false, now: clock.now() })
+          .release({ ...scope, ids, failed: false, retryAt: null, now: clock.now() })
           .catch((releaseError: unknown) => this.#report(ids[0] ?? "", releaseError));
         return { status: "aborted", entryIds: ids };
       }
       try {
-        await putBack(true, "delivery_failed");
+        await putBack("delivery_failed");
         return { status: "done", entryIds: ids, result: "retry" };
       } catch (settleError) {
         this.#report(ids[0] ?? "", settleError);

@@ -1292,6 +1292,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       ],
       settings: () => settings,
       clock: world.clock,
+      random: () => 0,
       paused: async () => false,
       context: async () => world.request,
       onFailure: () => undefined,
