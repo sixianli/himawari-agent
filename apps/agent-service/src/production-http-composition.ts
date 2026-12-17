@@ -29,6 +29,7 @@ import {
   type GatewayAuthenticationContext,
   type GatewayV2InboundMessage,
   GMAIL_SOURCE,
+  INBOX_LOOP_DEFAULTS,
   isModelVisible,
   MAIL_INBOX_SOURCE_KIND,
   type McpMemorySyncStorePort,
@@ -195,10 +196,15 @@ import {
   type ProductionObservation,
 } from "./production-observation.js";
 import {
+  ProductionOwnerMessages,
+  registerOwnerMessageSource,
+} from "./production-owner-messages.js";
+import {
   PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
   ProductionOwnerPreferencesControl,
 } from "./production-owner-preferences-control.js";
 import { ProductionOwnerRuleWriter } from "./production-owner-rules.js";
+import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { recordingOwnerStops } from "./production-owner-stops.js";
 import {
   PRODUCTION_PERCEPTION_OPERATIONS,
@@ -400,6 +406,8 @@ export interface ProductionHttpCompositionOptions {
       readonly reminders?: ProductionReminderInbox;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
+      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver">;
+      readonly wakeRuns?: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
   };
@@ -904,10 +912,12 @@ export async function createProductionHttpComposition(
     now: clock,
   });
   const threads = repository.threadRepository();
+  let wakeInbox: () => void = () => undefined;
   const threadCommands = new ThreadCommandService({
     repository: threads,
     clock: { now: clock },
     authority: () => authorityForConfiguration(configuration, options.authority()),
+    ...(options.inbox?.mainThread ? { ownerInbox: { queued: () => wakeInbox() } } : {}),
   });
   const threadDeletion = new ThreadDeletionCoordinationService({
     repository: threads,
@@ -1140,28 +1150,45 @@ export async function createProductionHttpComposition(
     ...(options.threadDeletionDiagnostic ? { onDiagnostic: options.threadDeletionDiagnostic } : {}),
   });
   const mainThreadInbox = options.inbox?.mainThread;
-  const inboxDelivery =
-    options.inbox?.delivery ??
-    (mainThreadInbox
-      ? new ProductionInboxDelivery({
-          ownerId,
-          agentId,
-          mainThread,
-          threads,
-          commands: threadCommands,
-          runs: repository.runLifecycle(ownerId, agentId, authority),
-          ledger: repository.decisionLedger(),
-          externalContent: mainThreadInbox.externalContent,
-          registry: mainThreadInbox.registry,
-          payloads: repository.payloadStore(ownerId, agentId),
-          protector: payloadProtector,
-          clock: { now: clock },
-          ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
-          ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
-          checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
-          ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
-        })
-      : undefined);
+  let ownerSpoke: () => void = () => undefined;
+  const ownerMessages = mainThreadInbox
+    ? new ProductionOwnerMessages({
+        ownerId,
+        agentId,
+        threads,
+        ...(mainThreadInbox.steering ? { steering: mainThreadInbox.steering } : {}),
+        limit: () =>
+          configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
+        clock: { now: clock },
+        released: () => {
+          ownerSpoke();
+          mainThreadInbox.wakeRuns?.();
+        },
+      })
+    : undefined;
+  const mainInboxDelivery = mainThreadInbox
+    ? new ProductionInboxDelivery({
+        ownerId,
+        agentId,
+        mainThread,
+        threads,
+        commands: threadCommands,
+        runs: repository.runLifecycle(ownerId, agentId, authority),
+        ledger: repository.decisionLedger(),
+        externalContent: mainThreadInbox.externalContent,
+        registry: mainThreadInbox.registry,
+        payloads: repository.payloadStore(ownerId, agentId),
+        protector: payloadProtector,
+        clock: { now: clock },
+        ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
+        ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
+        checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
+        ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
+        ...(ownerMessages ? { ownerMessages } : {}),
+      })
+    : undefined;
+  if (mainInboxDelivery) ownerSpoke = () => mainInboxDelivery.ownerSpoke();
+  const inboxDelivery = options.inbox?.delivery ?? mainInboxDelivery;
   const inbox = productionInbox({
     configuration,
     repository,
@@ -1172,6 +1199,11 @@ export async function createProductionHttpComposition(
     ...(options.modelOutage ? { model: options.modelOutage } : {}),
     ...(options.inbox?.onDiagnostic ? { onDiagnostic: options.inbox.onDiagnostic } : {}),
   });
+  if (mainThreadInbox) {
+    registerOwnerMessageSource(inbox.inbox.sources);
+    const loop = inbox.loop;
+    if (loop) wakeInbox = () => loop.wake();
+  }
   const reminderInbox = mainThreadInbox?.reminders;
   if (reminderInbox) {
     reminderInbox.registerSource(inbox.inbox.sources);

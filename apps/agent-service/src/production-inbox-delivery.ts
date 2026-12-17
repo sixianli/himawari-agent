@@ -32,6 +32,7 @@ import type {
   InboxDeliveryResult,
 } from "./production-inbox-worker.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
+import { isOwnerMessageEvent, type ProductionOwnerMessages } from "./production-owner-messages.js";
 import { isReminderEvent, type ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { type ProductionSubthreads, SUBTHREAD_EVENT_KIND } from "./production-subthreads.js";
 
@@ -146,6 +147,7 @@ export interface InboxDeliveryOptions {
   readonly checkpoints?: Pick<RunCheckpointStore, "read">;
   readonly reminders?: Pick<ProductionReminderInbox, "ensureTold">;
   readonly reminderGraceMs?: number;
+  readonly ownerMessages?: Pick<ProductionOwnerMessages, "deliver">;
   readonly pollMs?: number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -167,9 +169,26 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
 
 export class ProductionInboxDelivery implements InboxDelivery {
   readonly #options: InboxDeliveryOptions;
+  readonly #waiting = new Set<() => void>();
 
   constructor(options: InboxDeliveryOptions) {
     this.#options = options;
+  }
+
+  ownerSpoke(): void {
+    for (const wake of [...this.#waiting]) wake();
+  }
+
+  #pause(ms: number, signal: AbortSignal): Promise<void> {
+    const sleep = this.#options.sleep ?? defaultSleep;
+    const nudged = new AbortController();
+    const wake = () => nudged.abort();
+    this.#waiting.add(wake);
+    return sleep(ms, AbortSignal.any([signal, nudged.signal]))
+      .catch((error: unknown) => {
+        if (signal.aborted) throw error;
+      })
+      .finally(() => this.#waiting.delete(wake));
   }
 
   async deliver(input: {
@@ -182,15 +201,16 @@ export class ProductionInboxDelivery implements InboxDelivery {
     const first = events[0];
     if (!first)
       return { status: "handled", outcome: "empty", reasonCode: "no_events", runId: null };
+    const ownerMessages = this.#options.ownerMessages;
+    if (
+      input.fromOwner &&
+      ownerMessages &&
+      input.threadId !== null &&
+      events.every(({ entry }) => isOwnerMessageEvent(entry.sourceKind))
+    )
+      return ownerMessages.deliver({ threadId: input.threadId, events, signal });
     if (input.fromOwner && events.every(({ entry }) => isApprovalAnswerEvent(entry.sourceKind)))
       return this.#approvalAnswers(input.threadId, events, signal);
-    if (input.fromOwner)
-      return {
-        status: "handled",
-        outcome: "unsupported",
-        reasonCode: "owner_events_unsupported",
-        runId: null,
-      };
     const ownerId = this.#options.ownerId as OwnerId;
     const agentId = this.#options.agentId as AgentId;
     const main = await this.#options.mainThread.ensure();
@@ -212,12 +232,12 @@ export class ProductionInboxDelivery implements InboxDelivery {
         createdAt: entry.createdAt,
       })),
     };
-    const answering = answersOwner(events);
+    const answering = answersOwner(events) || input.fromOwner;
     this.#options.registry.open(run);
     try {
       const classification = await this.#writeMessage(
         contentRef,
-        inboxEventsMessage(events, answering),
+        inboxEventsMessage(events, answersOwner(events)),
       );
       await this.#admit(main, key, events, runId, contentRef, classification, true, answering);
       await this.#markOutside(runId, events);
@@ -503,7 +523,8 @@ export class ProductionInboxDelivery implements InboxDelivery {
           (await cancel())
         )
           return "yielded";
-        await sleep(this.#options.pollMs ?? POLL_MS, signal);
+        if (yieldToOwner) await this.#pause(this.#options.pollMs ?? POLL_MS, signal);
+        else await sleep(this.#options.pollMs ?? POLL_MS, signal);
       }
     } catch (error) {
       if (signal.aborted) await cancel();

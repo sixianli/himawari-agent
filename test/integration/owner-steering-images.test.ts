@@ -69,28 +69,22 @@ async function steerWith(content: string, extra: Extra[]) {
   const steering = new ProductionOwnerSteering({
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    threads: {
-      foldQueuedOwnerRuns: async () => [
-        {
-          runId: createRunId("run-folded"),
-          messageId: createMessageId("message-folded"),
-          contentRef: "payload-follow-up" as never,
-          dataClassification: "private" as const,
-          position: 1,
-        },
-      ],
-      unfoldOwnerRun: async () => true,
-    },
     payloads: fixture.adapters.payload,
     protector: fixture.protector,
-    clock: new ManualClock(NOW),
-    limit: async () => 19,
   });
   steering.subscribe(RUN_ID, (note) => {
     notes.push(note);
     return true;
   });
-  await steering.poll();
+  await steering.deliver(RUN_ID, [
+    {
+      runId: createRunId("run-folded"),
+      messageId: createMessageId("message-folded"),
+      contentRef: "payload-follow-up" as never,
+      dataClassification: "private" as const,
+      position: 1,
+    },
+  ]);
   return notes;
 }
 
