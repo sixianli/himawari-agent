@@ -4,7 +4,7 @@ document_type: adr
 decision_status: accepted
 supersedes: ""
 superseded_by: ""
-amends: "docs/adr/0324-app-icon-and-in-app-mark-become-gold-beads-on-glass.md"
+amends: "docs/adr/0314-app-icon-and-apple-mark-use-105-seeds-in-one-gold.md"
 date: "2026-12-11"
 covers: "clients/apple/Sources/HimawariDesign/Avatar/**, clients/apple/Sources/HimawariDesign/GlassMark.swift, clients/apple/Sources/HimawariChat/ChatPuck.swift"
 verified_at: "5ac85cb23"
@@ -25,7 +25,7 @@ verified_at: "5ac85cb23"
 
 ## 背景
 
-本 ADR 修改 [ADR 0324](0324-app-icon-and-in-app-mark-become-gold-beads-on-glass.md) 第 2 条里“聊天顶部小圆用立体金珠标志”这一处；App 图标、开屏、设置页大 logo、空对话的花仍按 0324 用金珠标志。
+本 ADR 修改当时的 [ADR 0324](https://github.com/sixianli/himawari-agent/blob/4a55db3d1515b6d98b4bc91eaf781027eb769ad8/docs/adr/0324-app-icon-and-in-app-mark-become-gold-beads-on-glass.md) 第 2 条里“聊天顶部小圆用立体金珠标志”这一处，聊天顶部改放 3D 形象。0324 已被 [ADR 0314](0314-app-icon-and-apple-mark-use-105-seeds-in-one-gold.md) 取代：App 图标、开屏和空对话的花在 2026-12-17 改回平面一色金，聊天顶部仍按本 ADR。
 
 2026-12-10 Andy 要聊天顶部有一个可爱、有设计感的 Himawari 形象，动作跟着它在做的事变（原话：“要求动作随 Himawari 状态变”），看过原型画布（<https://claude.ai/artifact/XRyj87vgJkYkBz5kgrkE7G>）后提了四条硬要求：任何状态都不许整体变灰（“像人死了”）；配小符号表达意思（睡觉带 Zzz，疑问带问号）；嘴要大到小圆里看得见动；要做成立体 3D。之后又要嘴更灵动、3D“做出最好的效果给我”。2026-12-11 00:30 JST 他同意原型：“脸的颜色选用 A 奶油，然后用 3D 版的最新版，就是嘴和表情一直在动的这一版”。
 
