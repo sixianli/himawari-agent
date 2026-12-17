@@ -274,7 +274,7 @@ final class SettingsPagesTests: XCTestCase {
                 app.terminate()
                 continue
             }
-            let target = app.staticTexts[last.label].firstMatch
+            let target = app.staticTexts.matching(NSPredicate(format: "label == %@", last.label)).firstMatch
             XCTAssertTrue(
                 DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12),
                 "\(scene): \"\(last.label)\" sits below the screen and swiping up never brought it into view"
