@@ -4,7 +4,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-10-29"
 covers: "AGENTS.md, clients/apple/scripts/check-design.mjs, clients/apple/scripts/design-baseline.json, clients/apple/App/UITests/AccessibilityAuditTests.swift, clients/apple/App/UITests/accessibility-baseline.json, .github/workflows/apple.yml, assets/brand/himawari/v3/logo-sunflower-disc.svg, scripts/check-brand-assets.mjs, scripts/check-design-sources.mjs"
-verified_at: "1bcd30c34f7be4d7f00bde4bc5210d0375611131"
+verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 ---
 
 # Himawari 苹果客户端设计规范
@@ -143,6 +143,22 @@ verified_at: "1bcd30c34f7be4d7f00bde4bc5210d0375611131"
 87. **规则不放在记忆页里。** 规则是 Andy 给 Himawari 定的硬设定，每次都照做（[产品愿景](product-vision.md) v2.2 起），不是记忆：记忆页只列记住的事，搜索也只搜记忆；规则在 Himawari 页里单独一页“规则”（Mac 侧栏同样一项，`RulesPage`）。本来就是设置的规则（例如勿扰时段）只在对应的设置页里显示，规则页按服务端在那个设置里返回的规则编号把它们拿掉，不在客户端按类型写死。规则详情里“你的原话”和规则本身一字不差时不再重复一遍。做法对照 ChatGPT 和 Claude：两家都把“你自己写给助手的指示”和“助手从对话里记下的东西”分成设置里并排的两项，指示不放进记忆列表（ChatGPT 在 Settings → Personalization 下分 Custom instructions 和 Memory，见 [Custom instructions](https://help.openai.com/en/articles/8096356-chat-preferences-for-chatgpt)、[Memory FAQ](https://help.openai.com/en/articles/8590148-memory-faq)；Claude 在 Settings → Your Claude 下分 preferences 和 memory，见 [chat search and memory](https://support.claude.com/en/articles/11817273-use-claude-s-chat-search-and-memory-to-build-on-previous-context)）。起因是 Andy 2026-11-26 试 build 145 时说记忆页里放“规则”不对（反馈第 26、30 条）。
 88. **Himawari 页只放 Himawari 自己的东西，设置单独一页。** iPhone 上的 Himawari 页分两组：“Himawari 知道的”（记忆、规则、文件、评测）和“Himawari 能替你做的”（定时、连接、别的 agent、允许的事、保险箱）；称呼、模型、通知、隐私、设备、导出、关于收进最下面一行“设置”，点进去是系统导航的下一页（`HerPage`；当时的 [settingsPage](https://github.com/sixianli/himawari-agent/blob/66438e17c012e2326bb14a88bc06bda4b91db069/clients/apple/Sources/HimawariManage/HerPage.swift)）。Andy 2026-11-28 在 build 145 设计稿里选的方案 B（见[优秀设计](#good)表）。记忆那一行只写记忆条数，规则数写在规则那一行。
 
+89. **每个动作在屏幕上都有看得见的按钮；左滑和长按菜单只是给熟手的快捷方式，两样一起给。** 列表行上能做的事（恢复、撤回、删除、停掉），点进这一行的详情页里一定有对应的按钮；行上的左滑（`.swipeActions`）和长按菜单（`.contextMenu`）放同样的动作，不能只有其中一样。界面上不写“左滑可以恢复”这类教操作的字：要靠说明才找得到的手势，说明它被当成了唯一的路。起因：2026-12-16“做过的事”原型第 2 版里恢复单条记忆只能左滑，页面上还写了一行“左滑一条可以单独恢复”，Andy 问：“你这个原型符合苹果的交互设计规范吗？”【官方】[Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility)（2025-06-09）：“Offer alternatives to gestures … if you use a swipe gesture to dismiss a view, also make a button available so people can tap or use an assistive device”；[Context menus](https://developer.apple.com/design/human-interface-guidelines/context-menus)：“it’s hidden by default, so people might not know it’s there”“Always make context menu items available in the main interface, too”“Support context menus consistently throughout your app”。门槛：`swipe-without-menu`（`check-design.mjs`：页面文件用了 `.swipeActions` 却没有 `.contextMenu` 就报错，已有的 4 个文件记在登记表里）；详情页有没有按钮进验收清单。
+90. **一次交代办的一批事，在列表里只占一行，细节放进下一层。** 行标题写结果和数量（“作废了 8 条记忆”），第二行是时间和主人当时的原话；每一条具体是什么、改前改后，点进去再看，每一条还能再点进它自己的详情页。同一个状态（“可以撤回”“作废记忆”）不在每一行重复，金色只给能点的东西。起因：同一份原型第 1 版每行都是“作废记忆 · 11:44 · 可以撤回”，8 行一模一样、满屏金色，Andy：“你不觉得这个原型乱糟糟的吗？”依据：[总原则](#attention-first)“已经出现过了吗？”；【官方】[Lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables)：“list item titles only, letting people choose an item to reveal its content in a detail view”。门槛：无，进验收清单。
+91. **原型里不编内容：代码和生产数据里查不到的字，画成灰条。** 原型上每一行字，要么对得上 `origin/main` 的页面代码或生产里真实存在的数据，要么是方案里明写要新做的；记忆原文、改前的内容这类画原型时拿不到的，用灰条代替，不编一个“像样的例子”。起因：Andy 2026-11-28：“你不要乱编，你不要瞎编，你不要想当然地去做！”；2026-12-16 原型第 1 版又编了一条“拿不准”的记忆和改前原文。门槛：无（原型不在仓库里），照下面的[做原型的步骤](#prototype-steps)自查。
+
+<a id="prototype-steps"></a>
+
+#### 做界面原型的步骤
+
+任何界面改动先出可点原型、Andy 同意后才写代码。下面是 2026-12-16“做过的事”原型第 3 版（Andy：“这一版原型可以。”）的做法，以后照着做：
+
+1. **先查真实发生了什么，再画。** 用生产只读查询（`production-ops` 工作流的 `action-ledger`、`eval-chats`）看这批数据在生产里长什么样，用 `git show origin/main:<页面文件>` 读现有页面的真实行、按钮和分组；每个问题先找到数据或代码里的根因（例如“只写作废一条记忆”是因为记忆编号是整数、被只收字符串的函数丢了）。原型只画真实存在的数据形状。
+2. **对标大厂和 HIG。** 同类功能大厂怎么给用户看（这次是 ChatGPT 的 [Memory updated 和 Manage memories](https://help.openai.com/en/articles/8590148-memory-faq)），再读 HIG 对应的页（列表、长按菜单、无障碍、手势），引原话写进方案，不凭印象。
+3. **只用系统组件画。** 分组列表、系统导航栏的大标题和返回钮、系统长按菜单、左滑操作、红色的“会删东西”按钮；颜色、字号、间距照 `tokens.json` 和[设计语言（定稿）](#design-language)。每一层都能点进去，返回钮是真的按钮。
+4. **交出去前自查两遍。** 第一遍对页面上每一样东西过一遍[总原则](#attention-first)的六问；第二遍逐条对本节规则，尤其第 89、90、91 条和[验收清单](#apple-acceptance)。
+5. **每版带版本号发决策卡。** 原型链接写上版本号；改一版就撤旧卡、发新卡（[文档治理](../.agents/instructions/document-governance.md#when-to-use-it)）。Andy 指出的问题当场记进[不良设计](#bad)，能归纳成规则的补进本节，能用程序查的写进 `clients/apple/scripts/check-design.mjs`。
+
 <a id="apple-acceptance"></a>
 
 #### 苹果客户端验收清单
@@ -160,6 +176,8 @@ verified_at: "1bcd30c34f7be4d7f00bde4bc5210d0375611131"
 - [ ] 会删东西的按钮是红色、不是实心主按钮（第 80 条）。
 - [ ] 分段、开关、菜单、搜索、列表符合第 81 条；要紧的事没有用定时消失的提示（第 82 条）。
 - [ ] 返回、关闭、分享、搜索这些位置用的是系统图标（第 83 条）。
+- [ ] 左滑、长按能做的事，点进去的详情页里都有看得见的按钮；页面上没有教手势的说明字（第 89 条）。
+- [ ] 一次交代办的一批事在列表里只占一行，同一个状态没在每行重复（第 90 条）。
 
 [↑ 返回目录](#contents)
 
@@ -188,6 +206,7 @@ Andy 批准并明确表示喜欢的设计。每行的原型链接是当时批注
 | 2026-12-07 | 打开 App 时直接显示上次的主对话（记住主对话是哪一个，不等服务器回答），开屏标志同时落到顶部小圆，不再额外停顿、不等加载；连不上服务器时不再整页写“连不上 Himawari，点这里再试”，改成顶部小圆下方一枚“正在重连…”小胶囊，连上后自己消失；第一次打开、本机还没记住主对话时，小圆下方是“正在连接 Himawari”，同样自己恢复 | Andy 同意会话页重设计方案并要求严格照原型做（“同意，严格按照原型去实现”），方案 <https://claude.ai/artifact/7cM6semfyB8SKKjJwaBxnJ>，原型 <https://claude.ai/artifact/7646FBCoxLtx3MeqbK81oG> | 打开 App 的人要的是马上看到对话、能打字；服务器停几分钟（上线）不该把整页换成错误，旧对话本机已有 |
 | 2026-12-07 | Himawari 写文件时，进行中那一行原地换成一张文件卡片：带笔的文件图标在呼吸、文件名、“正在写 · 已写 N KB · 用时”（用时仍是过了 10 秒才出现），底下一条不确定进度的细线；点卡片打开查看页，看到已经写出来的部分一直在长，网页只显示文字不露标签；写完卡片消失，回答和文件照常出现在回答下面 | Andy 同意会话页重设计方案并要求严格照原型做（“同意，严格按照原型去实现”），方案 <https://claude.ai/artifact/7cM6semfyB8SKKjJwaBxnJ>，原型 <https://claude.ai/artifact/7646FBCoxLtx3MeqbK81oG> | 东西本身就是最好的进度；对标 Claude 的 Artifact 卡片、ChatGPT Canvas 写的过程中就能看 |
 | 2026-11-28 | Himawari 页方案 B：只放 Himawari 自己的东西，分“Himawari 知道的”（记忆、规则、文件、评测）和“Himawari 能替你做的”（定时、连接、允许的事、保险箱）两组，通知、隐私、设备、称呼、模型等收进最下面一行“设置” | Andy 在同一份设计稿里选方案 B | 一页一个主题，设置不和 Himawari 的东西混在一起 |
+| 2026-12-16 | “做过的事”按一次交代分组：一行写结果和数量加主人的原话，点进去是这批的每一条（作废的记忆、改前和改后），每一条还能点进自己的详情页，里面有“恢复这条记忆”按钮；左滑和长按菜单只是快捷方式；回答下面的记忆提示合成一行，点开看是哪几条 | Andy：“这一版原型可以。”原型 <https://claude.ai/artifact/LC3dpNfyPYWNDZGNk6r7nB>（第 3 版，版本 1797428463-d691） | 一屏看清每次交代做了什么；动作都有看得见的按钮；拿不到的内容画成灰条，没有编；做法见[做原型的步骤](#prototype-steps) |
 
 [↑ 返回目录](#contents)
 
@@ -208,6 +227,8 @@ Andy 批准并明确表示喜欢的设计。每行的原型链接是当时批注
 | 2026-11-12 | 点“看明细”弹出一张底部面板，里面把同一句话和同一对按钮又显示一遍，一屏四个一样的按钮 | 把“多看一点”做成了另开一层 | 就地展开，用上下箭头 | 65 |
 | 2026-11-12 | Mac 端第一版是把 iPhone 的页面放大再做一遍，外加收听和定时截屏 | 没有先问“这一端比别的端强在哪” | 重新设计成常驻菜单栏的六样事（2026-11-26 起改做完整的原生 Mac App，[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md) 第 13 条） | 62 |
 | 2026-11-12 | 后补的几块画板和已认可的首页不一致：今天页又带了问好，深色另配了一套颜色，右下角圆钮有的画成向日葵 | 画新屏时没有打开已认可的屏和 `tokens.json` 对照 | 把首页版式抽成各画板共用的一份，深色改回批准的数值，圆钮统一成麦克风（在线原型第 42 版） | 68、69 |
+| 2026-12-16 | “做过的事”原型第 1 版：8 行一模一样的“作废记忆 · 11:44 · 可以撤回”，满屏金色，分组说明两行长，还编了一条“拿不准”的记忆和改前原文 | 照数据库一条记录画一行，没问主人要看的是“这次交代做了什么”；把自己的说明写进了页面；拿不到的内容想当然地编 | 一次交代一行，细节放下一层；去掉说明字；拿不到的画灰条 | 90、91 |
+| 2026-12-16 | 同一份原型第 2 版：恢复单条记忆只能左滑，页面上写“左滑一条可以单独恢复” | 把手势当成唯一的路，再用说明字补 | 每一条能点进详情页，里面有“恢复这条记忆”按钮；左滑和长按菜单放同样的动作；删掉说明字 | 89 |
 
 [↑ 返回目录](#contents)
 
@@ -221,7 +242,7 @@ Andy 批准并明确表示喜欢的设计。每行的原型链接是当时批注
 | --- | --- | --- |
 | 设计依据不用网页 | `npm run check:design-sources`（`scripts/check-design-sources.mjs`，用例在 `test/tooling/design-sources-check.test.mjs`） | 本文、`docs/assets/apple-clients/` 下的说明、`AGENTS.md`、`.claude/rules/` 和 `.agents/instructions/` 里又把网页的代码、原型或规范当依据 |
 | 标志资源 | `npm run check:brand`（`scripts/check-brand-assets.mjs`） | `assets/brand/himawari/v3/logo-sunflower-disc.svg` 和代码里画种子的数学（`brand-seeds.ts`）不一致 |
-| 苹果客户端页面代码 | `npm run check:apple-design`（`clients/apple/scripts/check-design.mjs`，用例在 `test/tooling/apple-design-check.test.mjs`） | iPhone、手表、Mac 的页面代码里：写死的颜色和尺寸、直接调震动、`.plain` 和 `.borderless` 这种只有字能点的按钮（第 70 条）、点按和长按手势没有读屏能用的替代（`gesture-without-button`，第 76 条）、隐藏系统导航栏（第 71 条）、App 自己定浅色深色（第 77 条）、不跟动态字体放大的字号（`fixed-font`，第 73 条）、系统字以外的字体（`custom-font`，第 56 条）；用 `.containerRelativeFrame(.vertical)` 把页面内容锁成一屏高、长页面滑不到底（`screen-height-lock`，事故 I-123）；`tokens.json` 里正文字色在浅色、深色下对底色不到 4.5:1（`text-contrast`，第 74 条）、用系统次要字色（`system-secondary-text`，第 74 条，事故 I-121）；生成的令牌文件过期。已有的违规记在 `clients/apple/scripts/design-baseline.json`，超出数量、修好后不减数量、没写原因都失败（第 84 条） |
+| 苹果客户端页面代码 | `npm run check:apple-design`（`clients/apple/scripts/check-design.mjs`，用例在 `test/tooling/apple-design-check.test.mjs`） | iPhone、手表、Mac 的页面代码里：写死的颜色和尺寸、直接调震动、`.plain` 和 `.borderless` 这种只有字能点的按钮（第 70 条）、点按和长按手势没有读屏能用的替代（`gesture-without-button`，第 76 条）、用了左滑操作却没有长按菜单（`swipe-without-menu`，第 89 条）、隐藏系统导航栏（第 71 条）、App 自己定浅色深色（第 77 条）、不跟动态字体放大的字号（`fixed-font`，第 73 条）、系统字以外的字体（`custom-font`，第 56 条）；用 `.containerRelativeFrame(.vertical)` 把页面内容锁成一屏高、长页面滑不到底（`screen-height-lock`，事故 I-123）；`tokens.json` 里正文字色在浅色、深色下对底色不到 4.5:1（`text-contrast`，第 74 条）、用系统次要字色（`system-secondary-text`，第 74 条，事故 I-121）；生成的令牌文件过期。已有的违规记在 `clients/apple/scripts/design-baseline.json`，超出数量、修好后不减数量、没写原因都失败（第 84 条） |
 | 苹果功能 UI 测试 | CI 的 `apple/iphone` 作业，每个改了苹果客户端的 PR 都跑（`clients/apple/App/UITests/ChatComposerTests.swift`、`SettingsPagesTests.swift`、`SensesPageTests.swift`、`PerceptionDeletionTests.swift`、`BackgroundWorkTests.swift`、`ShareToHimawariTests.swift`、`ChatMessageMenuTests.swift`、`ChatOptionsTests.swift`、`AttachSheetTests.swift`、`ApprovalsTests.swift`）；哪个功能由哪条测试操作，记在 `clients/apple/ui-test-map.json`，`npm run check:ui-test-map` 检查 | 在示例场景里真打字、真点、真滑：打字出现发送钮、只有空格不出现；没连上的聊天提示没连上，连上的不提示；Himawari 页每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；每个设置页用系统最大字号打开都能滑到最后一行；感知页每一行点开都有页面、能回来；位置“一直允许”开关能点、系统没给时不会自己变成开；删感知记录先问再删、取消不删；后台在办的胶囊有事才出现、子线程能点开能回来、往来记录能展开收起；分享面板交之前能打字、交过之后不能再改，分享入口开关能关能开；长按回答能回复、复制、选择文字；点了消息里的一个选项，其他选项就点不了；附件面板能关能再打开；等你同意的列表能在“等你同意”和“处理过的”之间切，点开一条能看到为什么问你 |
 | 苹果无障碍审计 | CI 的 `apple/iphone-accessibility` 作业（`clients/apple/App/UITests/AccessibilityAuditTests.swift`），不在 `npm run check` 里，需要 Mac 上的 Xcode 和 iPhone 模拟器；PR 上只审这个 PR 碰到的页面场景（2026-12-08，`apple/iphone` 作业里的一步，场景由 `scripts/ci/apple-audit-scenes.mjs` 从 `DemoScenes.swift` 和类型引用关系算出，只改审计测试本身不挑场景（由每晚的全量审计验证），一次最多审 40 个，挑出的更多时审代码里写死的固定样本（`FIXED_FANOUT_SAMPLE`，覆盖聊天（空、回答中、格式、选项、附件）、记忆、设置、Himawari 页（个性化、语音、通知、关于、外观）、定时、登录；固定样本只放当前审计干净的场景，已知有未清旧问题的场景（失败聊天、气泡色、做过的事）留给每晚审计追，否则每个全局改动都被它们拦住，不随机、不随 main 增删场景而变，没了的场景自动跳过）加上依赖范围最窄的场景，合计不超过 40 个（一台 Mac 审 111 个场景实测要 81 分钟），全部场景由每晚的定时审计补上，超出登记表就失败，所以是合并条件，事故 I-121），不在推送到 `main` 时跑，全部场景每天 03:00 JST 定时跑一次，只在上次审计以后 `main` 改了 `clients/apple/`、`.github/workflows/apple.yml` 或 `scripts/ci/apple-scope.mjs` 时才跑（由 `apple/changes` 作业判断，说不清时照跑），也可以在 GitHub 的 Actions 页面对任一分支手动运行 `Apple` 工作流；`main` 上失败时 `apple/claim` 在改了苹果客户端的 PR 上留言请它的线程认领（[ADR 0292](adr/0292-how-ci-runs-now.md#runners)） | 从 `DemoScenes.swift` 读出全部静态示例场景，场景按顺序分成三份，在同一次运行里一份接一份跑，好让 `main` 同时只占一台 Mac（[ADR 0292](adr/0292-how-ci-runs-now.md#runners)）。每个场景用苹果的 `performAccessibilityAudit`（[WWDC23 Perform accessibility audits for your app](https://developer.apple.com/videos/play/wwdc2023/10035/)）在浅色下跑全部审计项，再切到深色只跑对比度（两遍各截一张图算平均亮度，浅色那一遍本身偏亮而深色那一遍不比它暗就失败，防止深色审计其实在浅色画面上跑，见事故清单 I-121）：对比度不够、点击区域太小、没有名字的元素、读屏特征不对、字不跟动态字体变、字被截断。没有在最大辅助字号下再跑一遍：试过一次，审计在大字号下超时跑不完。审计一次只看屏幕上的元素，放大字号会把下半屏的元素挤出屏幕、浮动搜索条会盖住下半屏的字，苹果的审计就把它们当成问题（2026-12-09 实测：定时提醒页 8 项动态字体全在屏幕 y≥481、记忆页 5 项对比度全在被搜索条盖住的 y≥750，上半屏同类元素没报）；所以首屏报了问题的元素会再往下滚、滚到屏幕里后重审，滚动后不再报的算误报去掉，仍报的才算（只复核已报的元素，不新增）。动态字体这一项滚动重审解决不了（苹果在放大字号时比对元素大小，而首屏外的行在大字号下根本进不了屏幕，2026-12-09 实测：定时提醒页滚到底再审，同样的行仍被报），所以报了动态字体或文字被截断的元素还要在最大辅助字号下重开场景、滚到它再量一次：高度至少长到原来的 1.3 倍，证明字确实跟着变大，才算误报去掉；没长大或找不到的仍算问题。聊天场景在审计前先等画面静止（聊天里每行字的内容和位置连续 3 秒不变才算静止：演示里陆续到达的消息每 2 秒来一条；头像一直在动，不看整屏截图），再把被顶部头像压住半截的最上一行字挪到头像下面：半截压在头像和顶部渐隐下的字，苹果会报成没有元素的“可能有读不到的字”或对比度问题，而位置随启动时机变，逐页登记治不了（2026-12-14 实测：同一屏把最上一行挪出后这一项消失；事故 I-121）；挪完仍有字压在头像下，作业失败。聊天被别的页（例如从头像打开的她的页面）盖住时不挪：这时拖动的是上面那一页，会把那一页滚到别的位置（2026-12-16 `19-senses-10-health-used` 因此多报一项对比度，拦下改全局文件的 PR）。已知问题按“场景、浅色或深色、审计项”计数，记在 `clients/apple/App/UITests/accessibility-baseline.json` 并写原因；某一格的问题比登记的多，作业失败；比登记的少，作业给出警告，提醒把数字改小 |
 | 苹果截图比对 | Mac 上 `clients/apple/scripts/ui-review.sh --check`，不在 CI 里 | 每个示例场景浅色、深色截图和 `clients/apple/Tests/Snapshots/iPhone-390/` 逐像素比，差异超过 0.05% 失败。没放进 CI：快照是在 Andy 的 Mac 上拍的，GitHub 机器的 Xcode 和模拟器版本不同，字的渲染会有细微差别，放进去会常常误报；字跟不跟动态字体变、字有没有被截断，由上面的无障碍审计查；最大辅助字号下的样子按验收清单人工看 |

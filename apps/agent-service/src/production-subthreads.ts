@@ -34,6 +34,7 @@ import {
   classificationRank,
   type DurableSchedule,
   evaluateDurableSchedule,
+  executionToolItemId,
   highestClassification,
   inboxSettingDefinition,
   modelToolActivity,
@@ -43,7 +44,11 @@ import {
   threadCommandFingerprint,
 } from "@himawari-agent/application";
 import type { RecordedClassification } from "@himawari-agent/application/runtime-port";
-import type { ThreadBackgroundWork, ThreadTaskTreeRuns } from "@himawari-agent/gateway-contracts";
+import type {
+  ThreadBackgroundWork,
+  ThreadRounds,
+  ThreadTaskTreeRuns,
+} from "@himawari-agent/gateway-contracts";
 import {
   RESULT_BOARD_CHANGED,
   RESULT_BOARD_GONE,
@@ -1215,6 +1220,20 @@ export class ProductionSubthreads {
     return this.#matters(roots, main);
   }
 
+  async rounds(runIds: readonly string[]): Promise<ThreadRounds> {
+    const summaries = await this.#options.store.roundSummaries({ ...this.#scope, runIds });
+    const rounds = [];
+    for (const summary of summaries) {
+      const title = summary.titleRef ? await this.#text(summary.titleRef) : undefined;
+      rounds.push({
+        runId: summary.runId,
+        title: title?.trim() ? [...title.trim()].slice(0, 120).join("") : null,
+        subthreadCount: summary.subthreadCount,
+      });
+    }
+    return rounds;
+  }
+
   async taskTree(
     runId: string,
   ): Promise<{ readonly work: ThreadBackgroundWork; readonly runs: ThreadTaskTreeRuns }> {
@@ -1310,7 +1329,10 @@ export class ProductionSubthreads {
       subthreadId: subthread.threadId,
       parentSubthreadId,
       openedByRunId: subthread.openedByRunId,
-      openedByToolCallId: subthread.openedByToolCallId,
+      openedByStepId:
+        subthread.openedByToolCallId === null
+          ? null
+          : executionToolItemId(subthread.openedByToolCallId),
       layer: subthreadLayer(subthread),
       waitingApproval,
       doing: activity === "running" ? await this.#doing(runs) : null,

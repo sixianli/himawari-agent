@@ -7,6 +7,16 @@ import {
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { type InboxScope, ProductionInbox } from "./production-inbox.js";
 import { type InboxDelivery, InboxLoop, ProductionInboxWorker } from "./production-inbox-worker.js";
+import type { ModelOutageBreaker, RetryBackoffSettings } from "./retry-backoff.js";
+
+export function inboxRetrySettings(configuration: ProductConfiguration): RetryBackoffSettings {
+  const policy = configuration.runPolicy?.inbox ?? {};
+  return Object.freeze({
+    firstRetryMs: (policy.firstRetrySeconds ?? INBOX_LOOP_DEFAULTS.firstRetrySeconds) * 1000,
+    longestRetryMs:
+      (policy.longestRetryMinutes ?? INBOX_LOOP_DEFAULTS.longestRetryMinutes) * 60_000,
+  });
+}
 
 export function productionInbox(options: {
   readonly configuration: ProductConfiguration;
@@ -15,6 +25,7 @@ export function productionInbox(options: {
   readonly protector: PayloadProtectorPort;
   readonly clock: () => string;
   readonly delivery?: InboxDelivery;
+  readonly model?: ModelOutageBreaker;
   readonly onDiagnostic?: (event: Record<string, string>) => void;
 }) {
   const { configuration, payloads, protector } = options;
@@ -25,7 +36,15 @@ export function productionInbox(options: {
     agentId: configuration.agentId,
   } as InboxScope;
   const store = options.repository.inbox();
-  const { idleSeconds, runTimeoutMinutes, eventsPerRun, ...limits } = policy;
+  const {
+    idleSeconds,
+    runTimeoutMinutes,
+    eventsPerRun,
+    firstRetrySeconds: _firstRetrySeconds,
+    longestRetryMinutes: _longestRetryMinutes,
+    ...limits
+  } = policy;
+  const retry = inboxRetrySettings(configuration);
   const inbox = new ProductionInbox({
     scope,
     store,
@@ -47,6 +66,8 @@ export function productionInbox(options: {
     runTimeoutMs: (runTimeoutMinutes ?? INBOX_LOOP_DEFAULTS.runTimeoutMinutes) * 60_000,
     ...(eventsPerRun === undefined ? {} : { eventsPerRun }),
     ...(limits.maxAttempts === undefined ? {} : { maxAttempts: limits.maxAttempts }),
+    retry: () => retry,
+    ...(options.model ? { model: options.model } : {}),
     onFailure: (entryId, error) =>
       diagnostic({
         event: "inbox.failed",
@@ -64,5 +85,6 @@ export function productionInbox(options: {
       }),
   });
   inbox.onQueued(() => loop.wake());
+  options.model?.onRecovered(() => loop.wake());
   return { inbox, worker, loop };
 }

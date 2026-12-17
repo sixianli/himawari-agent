@@ -179,7 +179,7 @@ public struct BackgroundWorkSheet: View {
                 }
             }
             .navigationDestination(for: SubthreadRoute.self) { route in
-                SubthreadPage(store: store, route: route)
+                SubthreadPage(store: store, subthreadId: route.subthreadId)
             }
             .alert(L.text("background.stopFailed"), isPresented: $stopFailed) {}
         }
@@ -310,16 +310,15 @@ private struct BackgroundTag: View {
 
 public struct SubthreadPage: View {
     let store: ChatStore
-    let route: SubthreadRoute
-    let tree: BackgroundWork?
-    @State private var openedRuns: Set<String> = []
+    let subthreadId: String
+    let work: BackgroundWork?
     @State private var exchangesOpen: Bool
     @State private var openedExchange: Int?
 
-    public init(store: ChatStore, route: SubthreadRoute, tree: BackgroundWork? = nil, exchangesOpen: Bool = false) {
+    public init(store: ChatStore, subthreadId: String, work: BackgroundWork? = nil, exchangesOpen: Bool = false) {
         self.store = store
-        self.route = route
-        self.tree = tree
+        self.subthreadId = subthreadId
+        self.work = work
         _exchangesOpen = State(initialValue: exchangesOpen)
     }
 
@@ -327,6 +326,7 @@ public struct SubthreadPage: View {
         ScrollView {
             if let subthread {
                 VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundPageGap) {
+                    crumbs
                     if !subthread.tasks.isEmpty { plan(subthread) }
                     if let progress = subthread.progress, !progress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         latest(progress, at: subthread.progressAt)
@@ -363,15 +363,26 @@ public struct SubthreadPage: View {
         }
     }
 
-    private var subthread: BackgroundWork.Subthread? {
-        (tree ?? store.backgroundWork)?.matters
-            .first { $0.matter == route.matter }?
-            .subthreads.first { $0.subthreadId == route.subthreadId }
+    private var source: BackgroundWork? { work ?? store.backgroundWork }
+
+    private var subthread: BackgroundWork.Subthread? { source?.subthread(subthreadId) }
+
+    private var matter: String? {
+        source?.matters.first { $0.subthreads.contains { $0.subthreadId == subthreadId } }?.matter
+    }
+
+    private var crumbs: some View {
+        let names = [L.text("tasks.crumb.main")] + (source?.path(to: subthreadId).map(BackgroundWorkText.name) ?? [])
+        return Text(names.joined(separator: " › "))
+            .hmType(DesignTokens.TypeScale.caption)
+            .foregroundStyle(Color.hmMuted)
+            .lineLimit(2)
+            .accessibilityIdentifier("subthread.crumbs")
     }
 
     private func header(_ subthread: BackgroundWork.Subthread) -> some View {
         HStack(spacing: 0) {
-            Text(route.matter + " · ")
+            Text((matter ?? "") + " · ")
                 .foregroundStyle(Color.hmMuted)
             Text(BackgroundWorkText.budgetLine(spent: subthread.spentMicros, budget: subthread.budgetMicros))
                 .foregroundStyle(subthread.nearBudget ? Color.hmSun : Color.hmMuted)
@@ -452,72 +463,32 @@ public struct SubthreadPage: View {
     }
 
     private func process(_ subthread: BackgroundWork.Subthread) -> some View {
-        let runs = subthread.runsNewestFirst
+        let runs = subthread.runs.sorted { $0.startedAt < $1.startedAt }
         return section(L.text("background.process")) {
             ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
-                if index == 0 || openedRuns.contains(run.runId) {
-                    if index > 0 { earlierRow(run, open: true) }
-                    runSteps(run)
-                } else {
-                    earlierRow(run, open: false)
+                if runs.count > 1 {
+                    Text(L.format("background.run", BackgroundWorkText.dayTime(run.startedAt)))
+                        .hmType(DesignTokens.TypeScale.caption)
+                        .foregroundStyle(Color.hmMuted)
+                        .padding(.top, index == 0 ? 0 : DesignTokens.Chat.backgroundStepPaddingY)
+                        .padding(.bottom, DesignTokens.Chat.backgroundRowLineGap)
                 }
+                runSteps(run)
                 if index < runs.count - 1 { RowSeparator() }
             }
         }
     }
 
-    private func earlierRow(_ run: BackgroundWork.Run, open: Bool) -> some View {
-        Button {
-            if open { openedRuns.remove(run.runId) } else { openedRuns.insert(run.runId) }
-        } label: {
-            HStack {
-                Text(earlierText(run))
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Icon(open ? .chevronDown : .chevronRight, size: DesignTokens.IconSize.chevron)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            .padding(.vertical, DesignTokens.Chat.backgroundStepPaddingY)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressable)
-    }
-
-    private func earlierText(_ run: BackgroundWork.Run) -> String {
-        let when = BackgroundWorkText.dayTime(run.startedAt)
-        guard let records = store.executions[run.runId] else { return L.format("background.earlier", when) }
-        return L.format("background.earlierSteps", when, ProcessLine.steps(from: records).count)
-    }
-
     private func runSteps(_ run: BackgroundWork.Run) -> some View {
         let steps = ProcessLine.steps(from: store.executions[run.runId] ?? [])
+        let rows = StepTreeRow.rows(runId: run.runId, steps: steps, work: source, under: subthreadId)
         return VStack(spacing: 0) {
-            ForEach(steps) { step in
-                HStack(spacing: DesignTokens.Size.rowGap) {
-                    Icon(stepIcon(step), size: DesignTokens.IconSize.processRow)
-                        .foregroundStyle(Color.hmText)
-                    Text(step.title)
-                        .hmType(DesignTokens.TypeScale.body)
-                        .foregroundStyle(Color.hmText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(BackgroundWorkText.time(step.startedAt))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .monospacedDigit()
-                }
-                .padding(.vertical, DesignTokens.Chat.backgroundStepPaddingY)
+            ForEach(rows) { row in
+                StepTreeRowLink(store: store, row: row, threadId: subthreadId, work: source)
+                    .buttonStyle(.pressable)
             }
         }
-        .task(id: run.updatedAt) { await store.loadExecution(run.runId, in: route.subthreadId) }
-    }
-
-    private func stepIcon(_ step: ProcessStep) -> IconName {
-        switch step.phase {
-        case .failed, .unavailable: .alertCircle
-        case .unrecognized: .point
-        default: ProcessRowView.icon(step.icon)
-        }
+        .task(id: run.updatedAt) { await store.loadExecution(run.runId, in: subthreadId) }
     }
 
     private func exchanges(_ subthread: BackgroundWork.Subthread) -> some View {

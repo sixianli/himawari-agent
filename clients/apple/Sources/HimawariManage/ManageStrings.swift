@@ -409,6 +409,15 @@ enum M {
         case .unsure: text("拿不准，没动", ja: "迷ったので触れていません", en: "Not sure, left as is")
         }
     }
+    static func batchBecause(_ because: MemoryChangeBatch.Because) -> String? {
+        guard let text = because.text else { return nil }
+        return because.trashed
+            ? M.text("因为刚作废了：\(text)", ja: "さっき無効にしたため：\(text)", en: "Because this was just removed: \(text)")
+            : M.text("因为刚改了：\(text)", ja: "さっき直したため：\(text)", en: "Because this just changed: \(text)")
+    }
+    static var batchUnsureFoot: String {
+        text("点这条可以改或删；不用改就不用管。", ja: "タップすると直したり消したりできます。直さなくていいならそのままで大丈夫です。", en: "Tap one to edit or delete it. If it's fine, leave it.")
+    }
     static var batchHidden: String { text("这条不在这里显示", ja: "ここには表示しません", en: "Not shown here") }
     static var batchItemKept: String { text("之后又改过，没撤回", ja: "そのあと変わったので戻していません", en: "Changed later, not undone") }
     static var undoBatch: String { text("撤回这一批", ja: "このまとまりを取り消す", en: "Undo this batch") }

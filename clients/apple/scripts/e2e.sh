@@ -59,10 +59,6 @@ elif ! xcodebuild build-for-testing \
   exit 1
 fi
 
-if [ -z "${HIMAWARI_E2E_DERIVED:-}" ]; then
-  "$here/wait-host-settled.sh"
-fi
-
 cleanup() {
   touch "$stop"
   if [ -n "${heartbeat_pid:-}" ]; then
@@ -92,7 +88,7 @@ trap cleanup EXIT
 ) >"$log" 2>&1 &
 backend_pid=$!
 
-for _ in $(seq 1 240); do
+for _ in $(seq 1 600); do
   [ -s "$ready" ] && break
   kill -0 "$backend_pid" 2>/dev/null || { cat "$log"; echo "IOS_E2E_BACKEND_EXITED"; exit 1; }
   sleep 0.5
@@ -105,7 +101,9 @@ bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$derived/Build/
 xcrun simctl privacy "$udid" grant motion "$bundle"
 echo "IOS_E2E_MOTION_GRANTED $bundle"
 echo "IOS_E2E_BACKEND $control"
+"$here/wait-host-settled.sh"
 
+"$here/stop-idle-build-services.sh"
 "$here/stall-snapshot.sh" "$$" start >"$work/load-start.log" 2>&1 || true
 "$here/stall-timeline.sh" "$work/load-timeline.log" "$stop" &
 timeline_pid=$!
@@ -114,29 +112,11 @@ heartbeat_pid=$!
 python3 -I "$here/host-canary.py" "$work/host-canary.log" "$stop" &
 canary_pid=$!
 
+pkill -f "sample-busy-app.sh" 2>/dev/null || true
 (
-  taken=0
   xcrun simctl spawn "$udid" log stream --style compact \
     --predicate 'subsystem BEGINSWITH "win.siyi.himawari" AND category == "main-thread-stall" AND eventMessage BEGINSWITH "main thread stuck"' 2>/dev/null |
-    while IFS= read -r line; do
-      pid="$(sed -n 's/.*Himawari\[\([0-9]*\):.*/\1/p' <<<"$line")"
-      [ -n "$pid" ] && [ "$taken" -lt 5 ] || continue
-      taken=$((taken + 1))
-      echo "$line" >>"$work/stall-samples.log"
-      load="$work/stall-$pid-$taken-load.log"
-      (
-        sample_started="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-        {
-          sample "$pid" 5 -mayDie -file "$work/stall-$pid-$taken.log" >/dev/null 2>&1 \
-            || echo "IOS_E2E_STALL_SAMPLE_FAILED pid=$pid" >>"$work/stall-samples.log"
-        } &
-        sample_job=$!
-        "$here/stall-snapshot.sh" "$pid" during >"$load" 2>&1
-        wait "$sample_job"
-        echo "SAMPLE seconds=5 started=$sample_started ended=$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >>"$load"
-        "$here/stall-snapshot.sh" "$pid" after >>"$load" 2>&1
-      ) &
-    done
+    "$here/stall-sampler.sh" "$work"
 ) &
 stall_watch_pid=$!
 

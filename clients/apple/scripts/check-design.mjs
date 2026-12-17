@@ -29,7 +29,13 @@ export const TEXT_CONTRAST = {
   minimum: 4.5,
   foregrounds: ["text", "muted", "sun", "danger", "success", "glyph"],
   backgrounds: ["bg", "surface"],
-  pairs: [["onText", "text"]],
+  pairs: [
+    ["onText", "text"],
+    ["text", "diffAddedWord"],
+    ["text", "diffRemovedWord"],
+    ["success", "diffAddedLine"],
+    ["danger", "diffRemovedLine"],
+  ],
 };
 
 const WEB_RULES = [
@@ -142,6 +148,8 @@ function closure(lines, start) {
 }
 
 const GESTURE = /\.on(?:Tap|LongPress)Gesture\b/u;
+const SWIPE_ACTIONS = /\.swipeActions\b/u;
+const CONTEXT_MENU = /\.contextMenu\b/u;
 const GESTURE_ALTERNATIVE =
   /\.accessibilityAction\b|\.accessibilityAddTraits\(\s*\.(?:isButton|isLink)\b|\.accessibilityHidden\(\s*true\s*\)/u;
 
@@ -223,6 +231,8 @@ export function findViolations(source, file) {
     }
     if (GESTURE.test(line) && !GESTURE_ALTERNATIVE.test(modifierChain(lines, index)))
       violations.push({ file, line: index + 1, code: "gesture-without-button", text: line.trim() });
+    if (SWIPE_ACTIONS.test(line) && !CONTEXT_MENU.test(source))
+      violations.push({ file, line: index + 1, code: "swipe-without-menu", text: line.trim() });
   });
   return violations;
 }

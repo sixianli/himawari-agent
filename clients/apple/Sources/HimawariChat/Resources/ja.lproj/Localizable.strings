@@ -105,8 +105,7 @@
 "background.plan" = "計画";
 "background.latest" = "最近の報告";
 "background.process" = "経過";
-"background.earlier" = "以前の実行 · %@";
-"background.earlierSteps" = "以前の実行 · %@ · %d ステップ";
+"background.run" = "%@ の実行";
 "background.exchanges.count" = "ほかのサブスレッドやメインの会話とのやりとり · %d 件";
 "background.exchange.brief" = "メインの会話からの依頼";
 "background.exchange.message" = "メインの会話から転送されたあなたの言葉";
@@ -131,6 +130,12 @@
 "tasks.round.noSteps" = "今回はツールを使わず、そのまま答えました";
 "tasks.round.unreadable" = "このラウンドの手順を今は読み込めません";
 "tasks.round.retry" = "再試行";
+"tasks.round.split" = "サブタスク %d 件に分けました";
+"tasks.round.after" = "「%@」の結果を受け取ったあと";
+"tasks.round.causeSeparator" = "」「";
+"tasks.round.treeUnreadable" = "このラウンドのサブタスクを今は読み込めません";
+"tasks.crumb.main" = "メインの会話";
+"tasks.subthread.steps" = "%d ステップ";
 "tasks.step.input" = "ツールに渡した内容";
 "tasks.step.output" = "返ってきた結果";
 "tasks.step.picture" = "そのときの画面";
@@ -199,3 +204,7 @@
 "browser.live.key.ArrowDown" = "下";
 "browser.live.key.ArrowLeft" = "左";
 "browser.live.key.ArrowRight" = "右";
+"chat.file.changes" = "変更を見る";
+"chat.file.changes.spoken" = "「%@」の変更";
+"chat.file.changes.counted" = "「%@」の変更、%@ 行追加、%@ 行削除";
+"chat.file.changes.close" = "閉じる";

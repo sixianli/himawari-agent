@@ -54,6 +54,7 @@ import type {
   ModelUsageStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerTimeZoneStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -786,6 +787,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   runObservations(): RunObservationStorePort {
     return this.durable.runObservations();
+  }
+
+  ownerTimeZones(): OwnerTimeZoneStorePort {
+    return this.durable.ownerTimeZones();
   }
 
   modelRouteAlerts(): ModelRouteAlertPort {

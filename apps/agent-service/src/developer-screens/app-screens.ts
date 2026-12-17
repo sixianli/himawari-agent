@@ -39,6 +39,7 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   permission: "权限",
   "done-actions": "做过的事",
   "done-action": "做过的一件事",
+  "done-action-batch": "一次交代做过的事",
 });
 
 export function appScreenName(screen: string | null): string {

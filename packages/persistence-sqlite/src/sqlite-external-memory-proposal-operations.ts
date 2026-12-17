@@ -5,7 +5,12 @@ import type {
   ExternalMemoryProposalSubmission,
   ExternalMemoryProposalSubmitResult,
 } from "@himawari-agent/application";
-import { type MemoryId, storedClassification } from "@himawari-agent/domain";
+import {
+  classificationRank,
+  isStoredClassification,
+  type MemoryId,
+  storedClassification,
+} from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -72,7 +77,7 @@ function within(value: string, maximum: number): boolean {
 
 function record(row: Row): ExternalMemoryProposalRecord {
   const dataClassification = storedClassification(row.dataClassification);
-  if (dataClassification !== "private")
+  if (dataClassification === "restricted")
     throw new TypeError("EXTERNAL_MEMORY_PROPOSAL_CLASSIFICATION_UNKNOWN");
   return Object.freeze({ ...row, dataClassification });
 }
@@ -146,7 +151,8 @@ export class SqliteExternalMemoryProposalOperations {
       !within(input.normalization, 64) ||
       (input.sourceKey !== null && !within(input.sourceKey, 200)) ||
       !CATEGORIES.has(input.category) ||
-      input.dataClassification !== "private"
+      !isStoredClassification(input.dataClassification) ||
+      classificationRank(input.dataClassification) > 0
     )
       this.fail("PORT_INVALID_OPERATION", "External Memory proposal is invalid");
     const seen =

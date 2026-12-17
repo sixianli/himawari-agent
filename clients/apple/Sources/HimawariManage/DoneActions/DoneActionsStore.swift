@@ -133,6 +133,25 @@ public final class DoneActionsStore {
         await load()
     }
 
+    public func batch(_ runId: String) -> DoneActionBatch? {
+        let kept = entries.filter { $0.runId == runId && $0.memoryChange != nil }.sorted { $0.createdAt > $1.createdAt }
+        return kept.isEmpty ? nil : DoneActionBatch(runId: runId, entries: kept)
+    }
+
+    public func undoAll(_ batch: DoneActionBatch) async {
+        let ids = batch.undoable.map(\.entryId).filter { !working.contains($0) }
+        guard !ids.isEmpty else { return }
+        working.formUnion(ids)
+        defer { working.subtract(ids) }
+        do {
+            try await send(ids, .undo)
+        } catch {
+            failedChange = true
+            return
+        }
+        await load()
+    }
+
     public func setHold(_ seconds: Int) async {
         guard seconds != holdSeconds, holdChoices.contains(seconds), !savingHold else { return }
         let before = holdSeconds

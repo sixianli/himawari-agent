@@ -28,6 +28,7 @@ import {
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
+  OwnerTimeZoneBook,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
@@ -114,6 +115,7 @@ import {
   getPiModelPresentation,
 } from "@himawari-agent/runtime-pi";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
+import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
@@ -161,7 +163,9 @@ import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
 } from "./production-http-composition.js";
+import { inboxRetrySettings } from "./production-inbox-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
+import { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
@@ -276,6 +280,7 @@ import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
+import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
   inspectSandboxCommands,
   type SandboxCommandInventory,
@@ -796,6 +801,7 @@ export async function startTenantRuntime(
   let resourceRecoveryDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
   let modelRoute: ModelRouteMonitor | undefined;
+  let modelOutage: ModelOutageBreaker | undefined;
   let runStopTimeoutMs = 30_000;
   let runInterruption: Promise<void> | undefined;
   let httpClosing: Promise<void> | undefined;
@@ -1205,6 +1211,12 @@ export async function startTenantRuntime(
     ) {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
+    const ownerTimeZone = await OwnerTimeZoneBook.open({
+      store: activeRepository.ownerTimeZones(),
+      scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+      configured: configuration.runPolicy?.timeZone,
+      now: clock.now(),
+    });
     const agentServiceInstanceId = `agent-service:${configuration.deploymentId}`;
     const agentServiceBootId = `agent-service-boot:${randomUUID()}`;
     const recovery = await repository.startupRecovery({
@@ -1935,6 +1947,17 @@ export async function startTenantRuntime(
         threads: repository.threadRepository(),
         payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
         protector: recallProtector,
+      });
+      const unhandledBoard = new ProductionInboxUnhandledBoard({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: { unhandled: (input) => requireValue(repository).inbox().unhandled(input) },
+        mainThread: {
+          read: () =>
+            requireValue(repository)
+              .threadRepository()
+              .readMain(configuration.ownerId, configuration.agentId),
+        },
       });
       const approvalBoard = new ProductionApprovalBoard({
         ownerId: configuration.ownerId,
@@ -3580,6 +3603,13 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const monitor = modelRoute;
+      modelOutage = new ModelOutageBreaker({
+        settings: () => inboxRetrySettings(configuration),
+        refresh: () => monitor.refresh(),
+      });
+      const outage = modelOutage;
+      modelRoute.subscribe((reading) => outage.observe(reading));
       void modelRoute.refresh();
       const converted = await new LegacyRunStorageConversion({
         ownerId: configuration.ownerId,
@@ -3644,6 +3674,7 @@ export async function startTenantRuntime(
       runtimeTimers.add(runLogSweepTimer);
       runs = createProductionRunComposition({
         modelRoute,
+        ...(modelOutage ? { modelOutage } : {}),
         memorySnapshotCharacters,
         externalContent,
         ...(configuration.runPolicy?.toolRefusals
@@ -4001,6 +4032,7 @@ export async function startTenantRuntime(
           conditionBoard: (threadId, wokenByEvent) =>
             subthreads.conditionBoard(threadId, wokenByEvent),
           approvalBoard: (threadId) => approvalBoard.board(threadId),
+          unhandledBoard: (threadId) => unhandledBoard.board(threadId),
           skills: skillCatalog,
           runsInSubthread: async (runId) =>
             (await subthreads.conversation(runId))?.kind === "subthread",
@@ -4034,6 +4066,18 @@ export async function startTenantRuntime(
       });
       const actionLedger = requireValue(repository).actionLedger();
       const actionTryUndo = new ProductionActionTryUndo();
+      const actionOutput = (runId: string, toolCallId: string) =>
+        recordedToolOutput({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          artifacts,
+          payloads,
+          protector: requireValue(protector),
+        })(runId as RuntimeToolInvocation["runId"], toolCallId);
+      const actionRunSources = requireValue(repository).runExecutionSource(
+        configuration.ownerId,
+        configuration.agentId,
+      );
       const actionControl = new ProductionActionControl({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
         ledger: actionLedger,
@@ -4048,14 +4092,7 @@ export async function startTenantRuntime(
             ...(deviceActions ? { devices: deviceActions.service } : {}),
             settings: settingsTools,
           }),
-          output: (runId, toolCallId) =>
-            recordedToolOutput({
-              ownerId: configuration.ownerId,
-              agentId: configuration.agentId,
-              artifacts,
-              payloads,
-              protector: requireValue(protector),
-            })(runId as RuntimeToolInvocation["runId"], toolCallId),
+          output: actionOutput,
           clock,
         }),
         hold: ownerActionHold({
@@ -4065,6 +4102,20 @@ export async function startTenantRuntime(
           clock,
         }),
         tryUndo: actionTryUndo,
+        describer: () =>
+          new ActionEntryDescriber({
+            memory: memoryWriter,
+            output: actionOutput,
+            ask: runAskReader({
+              scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+              sources: actionRunSources,
+              payloads,
+              protector: requireValue(protector),
+            }),
+            ruleSummary: async (ruleId) =>
+              (await ownerRuleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ??
+              null,
+          }),
         threadTitle: async (threadId) => {
           const subthread = await requireValue(repository)
             .subthreads()
@@ -4074,6 +4125,7 @@ export async function startTenantRuntime(
         clock,
       });
       http = await createProductionHttpComposition({
+        ownerTimeZone,
         actionControl,
         ...(computer?.placeFile ? { computer } : {}),
         actionHolds: actionHoldHub,
@@ -4272,6 +4324,7 @@ export async function startTenantRuntime(
         },
         health,
         ...(modelRoute ? { modelRoute } : {}),
+        ...(modelOutage ? { modelOutage } : {}),
         ...(runs?.memoryBackgroundStatus
           ? { memoryBackgroundStatus: runs.memoryBackgroundStatus }
           : {}),

@@ -6,6 +6,7 @@ import type {
   ResultNoticeRecord,
   ResultRecordOutcome,
   ResultWaitOutcome,
+  RoundSummaryRecord,
   SubthreadExchangeRecord,
   SubthreadRecord,
   SubthreadStorePort,
@@ -18,6 +19,7 @@ import type {
   ThreadTaskChangeRecord,
   ThreadTaskRecord,
   ThreadTaskWrite,
+  UntitledRoundRecord,
 } from "@himawari-agent/application";
 import {
   isDataClassification,
@@ -34,6 +36,7 @@ const TASK_STATUSES: readonly string[] = ["pending", "in_progress", "completed",
 const MAX_CHANGES = 500;
 const MAX_BUDGET_MICROS = 1_000_000_000;
 const MAX_FOLLOW_UP_WAVES = 64;
+const MAX_ROUND_QUERY = 200;
 
 const subthreadColumns = `thread_id AS threadId, parent_thread_id AS parentThreadId,
   coalesce(root_thread_id, parent_thread_id) AS rootThreadId, depth, max_layers AS maxLayers, matter,
@@ -179,6 +182,12 @@ export class SqliteSubthreadOperations {
         return this.listOrphans(payload as Input<"listOrphans">);
       case "subthread.taskTreeFacts":
         return this.taskTreeFacts(payload as Input<"taskTreeFacts">);
+      case "subthread.recordRoundTitle":
+        return this.recordRoundTitle(payload as Input<"recordRoundTitle">);
+      case "subthread.untitledRounds":
+        return this.untitledRounds(payload as Input<"untitledRounds">);
+      case "subthread.roundSummaries":
+        return this.roundSummaries(payload as Input<"roundSummaries">);
       case "subthread.createTask":
         return this.createTask(payload as Input<"createTask">);
       case "subthread.updateTask":
@@ -1090,6 +1099,79 @@ export class SqliteSubthreadOperations {
       return record ? [record] : [];
     });
     return { mainRun, nodes, runs, usage, followUpRuns: followUp.runs, followUpNodes };
+  }
+
+  private recordRoundTitle(input: Input<"recordRoundTitle">): void {
+    if (
+      !text(input.runId, 256) ||
+      !text(input.threadId, 256) ||
+      !text(input.titleRef, 256) ||
+      !validTime(input.now)
+    )
+      this.invalid("Round title is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO round_titles (run_id, owner_id, agent_id, thread_id, title_ref, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (run_id) DO NOTHING`,
+      )
+      .run(input.runId, input.ownerId, input.agentId, input.threadId, input.titleRef, input.now);
+  }
+
+  private untitledRounds(input: Input<"untitledRounds">): readonly UntitledRoundRecord[] {
+    if (
+      !text(input.threadId, 256) ||
+      !Number.isSafeInteger(input.limit) ||
+      input.limit < 1 ||
+      input.limit > MAX_ROUND_QUERY
+    )
+      this.invalid("Untitled round query is invalid");
+    const rows = this.database
+      .prepare(
+        `SELECT m.run_id AS runId, m.content_ref AS contentRef, m.classification
+         FROM thread_messages m
+         WHERE m.owner_id = ? AND m.agent_id = ? AND m.thread_id = ? AND m.role = 'owner'
+           AND m.run_id IS NOT NULL AND m.message_status = 'committed' AND m.internal = 0
+           AND NOT EXISTS (SELECT 1 FROM round_titles t WHERE t.run_id = m.run_id)
+           AND m.sequence = (
+             SELECT min(first.sequence) FROM thread_messages first
+             WHERE first.owner_id = m.owner_id AND first.agent_id = m.agent_id
+               AND first.thread_id = m.thread_id AND first.run_id = m.run_id
+               AND first.role = 'owner' AND first.internal = 0)
+         ORDER BY m.sequence DESC
+         LIMIT ?`,
+      )
+      .all(input.ownerId, input.agentId, input.threadId, input.limit) as {
+      runId: string;
+      contentRef: string;
+      classification: string;
+    }[];
+    return rows.map((row) =>
+      Object.freeze({ ...row, classification: storedClassification(row.classification) }),
+    );
+  }
+
+  private roundSummaries(input: Input<"roundSummaries">): readonly RoundSummaryRecord[] {
+    if (
+      !Array.isArray(input.runIds) ||
+      input.runIds.length > MAX_ROUND_QUERY ||
+      !input.runIds.every((runId) => text(runId, 256))
+    )
+      this.invalid("Round summary query is invalid");
+    const titleOf = this.database.prepare(
+      "SELECT title_ref AS titleRef FROM round_titles WHERE owner_id = ? AND agent_id = ? AND run_id = ?",
+    );
+    return [...new Set(input.runIds)].map((runId) => {
+      const facts = this.taskTreeFacts({ ...input, runId });
+      const subthreadCount = [...facts.nodes, ...facts.followUpNodes].filter(
+        (node) => node.depth === 1,
+      ).length;
+      const title = titleOf.get(input.ownerId, input.agentId, runId) as
+        | { titleRef: string }
+        | undefined;
+      return Object.freeze({ runId, titleRef: title?.titleRef ?? null, subthreadCount });
+    });
   }
 
   private followUpRuns(

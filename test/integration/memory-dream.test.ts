@@ -381,6 +381,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     expect((await notices.notices({ ...scope, messages: reply } as never)).get("reply")).toEqual([
       {
         batchId: thrown?.batchId,
+        batchIds: [thrown?.batchId],
         kind: "dream",
         changed: 0,
         trashed: 1,

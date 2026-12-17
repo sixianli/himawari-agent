@@ -76,6 +76,28 @@ export const PERCEPTION_EPISODE_EVENT = templatePrompt({
   ],
 });
 
+export const TIME_ZONE_CHANGED_EVENT = templatePrompt({
+  id: "inbox.time-zone-changed",
+  purpose:
+    "用户手里设备的时区变了时送进主对话的那件事的正文：原来和现在的时区、哪台设备、从几点起；让模型知道之后的时间按新时区算，自己判断要不要告诉用户",
+  usedBy: ["apps/agent-service/src/production-time-zone-inbox.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户手里设备的时区变了：从 "),
+    slot("from"),
+    text(" 变成 "),
+    slot("to"),
+    text("（"),
+    slot("device"),
+    text("，当地时间 "),
+    slot("at"),
+    text(
+      " 起）。之后系统给你的时间、“今天”“明早”都按新时区算。用户多半是出门或回来了；有用户现在该知道的再开口，没有就不出声。",
+    ),
+  ],
+});
+
 export const TOOL_TELL_OWNER = fixedPrompt({
   id: "tools.tell-owner",
   purpose: "user_notify 工具的描述：被外来的事叫醒时怎样对主人开口、推不推到手机由谁定",
@@ -363,5 +385,39 @@ export const ACTION_TRY_UNDO_EVENT = templatePrompt({
     text(
       "）。这件事没有现成的一键撤回，要你想办法补救：先查清它现在是什么样，用 user_notify 用一两句告诉用户你打算怎么补救、哪些补救不了，再用对应的工具去做。改外部账号的操作照常会出同意卡，用户同意了才会做。办不到就照实告诉用户。",
     ),
+  ],
+});
+
+export const UNHANDLED_BOARD_HEADER = templatePrompt({
+  id: "inbox.unhandled-board.header",
+  purpose:
+    "主对话最后一条消息里的“没处理成的事”开头：收件箱里试满次数也没处理成、留着等放回的事件件数",
+  usedBy: ["apps/agent-service/src/production-inbox-unhandled-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("【没处理成的事】收件箱里有 "),
+    slot("count"),
+    text(
+      " 件事试满次数也没处理成，内容还留着，运维放回队列后会重新交给你（用户看不到这一块）。下面按来源和原因列出件数和最近一次的时间；要不要告诉用户由你判断。",
+    ),
+  ],
+});
+
+export const UNHANDLED_BOARD_LINE = templatePrompt({
+  id: "inbox.unhandled-board.line",
+  purpose: "“没处理成的事”里的一行：来源、原因、件数、最近一次的时间",
+  usedBy: ["apps/agent-service/src/production-inbox-unhandled-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("- 来源 "),
+    slot("source"),
+    text("，原因 "),
+    slot("reason"),
+    text("："),
+    slot("count"),
+    text(" 件，最近一次 "),
+    slot("latestAt"),
   ],
 });

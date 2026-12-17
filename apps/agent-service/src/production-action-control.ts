@@ -23,6 +23,7 @@ import {
 } from "@himawari-agent/gateway-contracts";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { ACTION_TRY_UNDO_EVENT, renderPrompt } from "@himawari-agent/prompt-catalog";
+import type { ActionEntryDescriber } from "./action-entry-details.js";
 import { type ActionUndoService, undoEntryId } from "./action-undo.js";
 import { isConflict } from "./context-external-content.js";
 import { ownerActionHoldSeconds } from "./owner-scope-authorization.js";
@@ -139,6 +140,7 @@ export interface ProductionActionControlOptions {
   readonly hold: ActionHoldSetting;
   readonly threadTitle: (threadId: string) => Promise<string | null>;
   readonly tryUndo?: Pick<ProductionActionTryUndo, "submit">;
+  readonly describer?: () => Pick<ActionEntryDescriber, "describe">;
   readonly clock: ClockPort;
 }
 
@@ -170,12 +172,16 @@ export class ProductionActionControl {
       if (!titles.has(entry.threadId))
         titles.set(entry.threadId, await this.#options.threadTitle(entry.threadId));
     const now = Date.parse(this.#options.clock.now());
+    const describer = this.#options.describer?.();
     const views = [];
     for (const entry of entries) {
       const undone = await this.#options.ledger.get({
         ...this.#options.scope,
         id: undoEntryId(entry.id),
       });
+      const details = describer
+        ? await describer.describe(entry)
+        : { runId: entry.runId, ask: null, target: null, basisNote: null };
       views.push({
         entryId: entry.id,
         threadId: entry.threadId,
@@ -192,6 +198,7 @@ export class ProductionActionControl {
         settledAt: entry.settledAt,
         holdUntil: entry.holdUntil,
         undoneAt: undone?.state === "done" ? undone.settledAt : null,
+        ...details,
       });
     }
     return {

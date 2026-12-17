@@ -195,6 +195,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "files.list.snapshot",
   "files.versions.read",
   "files.versions.snapshot",
+  "files.diff.read",
+  "files.diff.snapshot",
   "login.devices.read",
   "login.devices.snapshot",
   "login.device.revoke",
@@ -1051,6 +1053,21 @@ const actionEntrySchema = object({
   settledAt: nullable(timestamp),
   holdUntil: nullable(timestamp),
   undoneAt: nullable(timestamp),
+  runId: machineString,
+  ask: nullable(codePointString(201)),
+  target: nullable(
+    object({
+      text: codePointString(2001),
+      before: nullable(codePointString(2001)),
+    }),
+  ),
+  basisNote: nullable(
+    object({
+      zh: codePointString(400),
+      en: codePointString(400),
+      ja: codePointString(400),
+    }),
+  ),
 });
 const actionsQuerySchema = object({
   ...envelope("query", "actions.read"),
@@ -1544,6 +1561,48 @@ const filesVersionsSnapshotSchema = object({
   payload: object({
     fileId: machineString,
     versions: array(fileListItemSchema),
+    generatedAt: timestamp,
+  }),
+});
+export const FILE_DIFF_KINDS = ["lines", "side_by_side", "too_large", "unavailable"] as const;
+export const FILE_DIFF_LINE_CHANGES = ["context", "added", "removed"] as const;
+const fileDiffTextSchema: Schema<string> = {
+  describe: () => ({ type: "string" }),
+  parse(input, path = "$") {
+    if (typeof input !== "string") throw new ContractValidationError(path, "expected a string");
+    return input;
+  },
+};
+const filesDiffQuerySchema = object({
+  ...envelope("query", "files.diff.read"),
+  payload: object({ fileId: machineString, baseFileId: nullable(machineString) }),
+});
+const fileDiffLineSchema = object({
+  change: enumeration(FILE_DIFF_LINE_CHANGES),
+  oldNumber: nullable(integer(1)),
+  newNumber: nullable(integer(1)),
+  parts: array(object({ text: fileDiffTextSchema, changed: booleanValue })),
+});
+const filesDiffSnapshotSchema = object({
+  ...envelope("snapshot", "files.diff.snapshot"),
+  payload: object({
+    fileId: machineString,
+    after: fileListItemSchema,
+    before: nullable(fileListItemSchema),
+    kind: enumeration(FILE_DIFF_KINDS),
+    added: integer(0),
+    removed: integer(0),
+    beforeLineCount: integer(0),
+    afterLineCount: integer(0),
+    hunks: array(
+      object({
+        oldStart: integer(0),
+        oldLines: integer(0),
+        newStart: integer(0),
+        newLines: integer(0),
+        lines: array(fileDiffLineSchema),
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
@@ -2666,6 +2725,12 @@ const memoryOverviewSnapshotSchema = object({
         kind: enumeration(MEMORY_CHANGE_BATCH_KIND_NAMES),
         finishedAt: timestamp,
         undone: booleanValue,
+        because: nullable(
+          object({
+            text: nullable(boundedString(2000)),
+            trashed: booleanValue,
+          }),
+        ),
         items: array(
           object({
             memoryId: machineString,
@@ -3976,6 +4041,8 @@ const schemasByType = {
   "files.list.snapshot": filesListSnapshotSchema,
   "files.versions.read": filesVersionsQuerySchema,
   "files.versions.snapshot": filesVersionsSnapshotSchema,
+  "files.diff.read": filesDiffQuerySchema,
+  "files.diff.snapshot": filesDiffSnapshotSchema,
   "login.devices.read": loginDevicesQuerySchema,
   "login.devices.snapshot": loginDevicesSnapshotSchema,
   "login.device.revoke": loginDeviceRevokeCommandSchema,

@@ -13,7 +13,7 @@ public struct MemoryRootView: View {
     enum Opening: Equatable {
         case memory(String)
         case edit(String)
-        case batch(String)
+        case batch([String])
     }
 
     @State private var store: MemoryStore
@@ -23,7 +23,7 @@ public struct MemoryRootView: View {
     @State private var detailHeight: CGFloat = 0
     @State private var actionFailed = false
     @State private var trashOpen = false
-    @State private var openBatch: String?
+    @State private var openBatch: [String]?
     @State private var openingDone = false
     @State private var query = ""
     @State private var search = SearchState.idle
@@ -109,8 +109,8 @@ public struct MemoryRootView: View {
         .navigationDestination(isPresented: $trashOpen) {
             MemoryTrashPage(store: store) { trashOpen = false }
         }
-        .navigationDestination(item: $openBatch) { batchId in
-            MemoryBatchPage(store: store, batchId: batchId) { openBatch = nil }
+        .navigationDestination(item: $openBatch) { batchIds in
+            MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
         }
     }
 
@@ -141,9 +141,13 @@ public struct MemoryRootView: View {
         switch opening {
         case .memory(let id): selected = memories.first { $0.memoryId == id }
         case .edit(let id): editing = memories.first { $0.memoryId == id }
-        case .batch(let id): openBatch = id
+        case .batch(let ids): openBatch = ids
         case nil: break
         }
+    }
+
+    private func openMemory(_ memoryId: String) {
+        selected = store.overview?.memories.first { $0.memoryId == memoryId }
     }
 
     private func openPendingEdit() {
@@ -181,7 +185,7 @@ public struct MemoryRootView: View {
                 .tint(Color.hmSun)
                 .himawariCard()
             }
-            RecentBatchesList(batches: store.recentBatches) { openBatch = $0 }
+            RecentBatchesList(batches: store.recentBatches) { openBatch = [$0] }
             RememberedList(store: store, openTrash: { trashOpen = true }) { selected = $0 }
         }
     }

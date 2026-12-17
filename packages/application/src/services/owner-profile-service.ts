@@ -612,7 +612,7 @@ export class OwnerProfileService implements OwnerProfilePort {
     floor?: DataClassification,
   ): Promise<OwnerProfileBlock> {
     const dataClassification = highestClassification(
-      floor ?? "public",
+      floor ?? "private",
       memories.map(({ dataClassification }) => dataClassification),
     );
     const digest = this.#options.digest(

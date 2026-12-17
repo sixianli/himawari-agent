@@ -1056,6 +1056,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner, Agent or the hidden conversation that wrote it",
   ),
   entry(
+    "round_titles",
+    "SubthreadStorePort",
+    "one row per main conversation round the model summed up in a short title for the task list: the run, its conversation and when; the title text stays in a protected payload the row points to",
+    "payload_reference",
+    "cascade with Owner, Agent, the conversation or the run",
+  ),
+  entry(
     "result_board_waits",
     "SubthreadStorePort",
     "one row per hidden conversation waiting for a named result of a sibling in the same matter; deleted when the result is written or can no longer come",
@@ -1086,7 +1093,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "inbox_events",
     "InboxStorePort",
-    "one row per new thing that reached Himawari's inbox (an owner message, an email, a reminder, a message between conversations): the source and its version, whether it is outside content, whether it came from the owner, its priority, the conversation it goes to (empty means the main conversation), the queue state (queued, running, done or failed), what she did with it, why it ended, the run that handled it and how many times it was tried; the short summary the conversation reads stays in a protected payload the row points to and is swept in batches by the inbox maintenance after the event settles; a transient queue, not exported",
+    "one row per new thing that reached Himawari's inbox (an owner message, an email, a reminder, a message between conversations): the source and its version, whether it is outside content, whether it came from the owner, its priority, the conversation it goes to (empty means the main conversation), the queue state (queued, running, done or failed, where failed means tried until the limit and kept for an operator to put back), what she did with it, why it ended, the run that handled it, how many times it was taken, how many of those failures counted against the limit (a refused model never counts) and the earliest time it may be taken again; the short summary the conversation reads stays in a protected payload the row points to and is swept in batches by the inbox maintenance after the event is done, while a failed event keeps it; a transient queue, not exported",
     "payload_reference",
     "cascade with Owner, Agent or its conversation; the summary link clears with its payload",
   ),
@@ -1208,6 +1215,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per one-time setup code that created a passkey: only the SHA-256 of the code, which passkey it created and when; never exported",
     "metadata_only",
     "cascade with the passkey, Owner or Agent deletion",
+  ),
+  entry(
+    "device_time_zones",
+    "OwnerTimeZoneStorePort",
+    "one row per paired device: the IANA time zone it last reported and when the owner last used it; the owner's current time zone is the one of the most recently used device",
+    "metadata_only",
+    "overwritten by the next report from the same device, and cascade with the device, Owner or Agent deletion",
+  ),
+  entry(
+    "owner_time_zone_changes",
+    "OwnerTimeZoneStorePort",
+    "append-only list of when the owner's time zone changed and to which zone, so past moments are read in the zone in effect then",
+    "metadata_only",
+    "retain; updates are refused; cascade with Owner or Agent deletion",
   ),
   entry(
     "sign_in_setup_code_attempts",

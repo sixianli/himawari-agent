@@ -36,6 +36,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   type MemoryBackgroundSettings,
   type MemoryBackgroundWork,
+  type MemoryWorkRequest,
   ProductionMemoryBackground,
 } from "../../apps/agent-service/src/production-memory-background.ts";
 import {
@@ -60,6 +61,7 @@ import { undoMemoryChangeBatch } from "../../apps/agent-service/src/production-m
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
 import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
+import { auxiliaryModelComposition } from "../../apps/agent-service/test/auxiliary-model-composition.fixture.js";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-memory-cascade");
@@ -208,7 +210,9 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     const reported: unknown[] = [];
     let reportFailures = false;
     let searchHits: ProductMemoryRecord["id"][] = [];
-    let admitThrough: ((call: MemoryCaptureCall) => Promise<void>) | undefined;
+    let admitThrough:
+      | ((call: MemoryCaptureCall, request: MemoryWorkRequest) => Promise<void>)
+      | undefined;
     const store = repository.memoryChangeBatches();
     const rules = repository.ownerRules();
     const cascade = new ProductionMemoryCascade({
@@ -227,9 +231,9 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       assertActive: async () => {},
       claimant: () => AUTHORITY_LEASE_ID,
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
-      generate: async (_request, prompt, call) => {
+      generate: async (callerRequest, prompt, call) => {
         prompts.push(prompt);
-        await admitThrough?.(call);
+        await admitThrough?.(call, callerRequest);
         if (refusals > 0) {
           refusals -= 1;
           throw new MemoryModelNotChargedError(new Error("AI_GATEWAY_AUTH_REJECTED"));
@@ -368,7 +372,9 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       setNow: (value: string) => {
         now = value;
       },
-      admitThrough: (through: (call: MemoryCaptureCall) => Promise<void>) => {
+      admitThrough: (
+        through: (call: MemoryCaptureCall, request: MemoryWorkRequest) => Promise<void>,
+      ) => {
         admitThrough = through;
       },
       repository,
@@ -524,7 +530,42 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(world.pendingCount()).toBe(0);
   });
 
-  it("shows the cascade as one line under the reply of the run that made it, lists it on the memory page, and hides both once the batch is undone", async () => {
+  it("[I-261216-5cu7] merges every cascade of one reply into one line and counts a memory flagged by two of them once", async () => {
+    const world = await fixture();
+    const { school, park } = world.memories;
+    world.setSearch([school.memoryId]);
+    world.setAnswer({ changes: [{ number: school.number, action: "unsure" }] });
+    await world.moveToTokyo();
+    const [first] = await world.cascade.runPending(world.request);
+    await world.writer.update({
+      runId: "run-seed",
+      threadId: THREAD_ID,
+      ownerTexts: [OLD_WORDS, NEW_WORDS],
+      key: "owner-park",
+      number: park.number,
+      text: "主人搬到东京后不再去大阪城公园跑步",
+      quote: NEW_WORDS,
+    });
+    const [second] = await world.cascade.runPending(world.request);
+    expect(first?.batchId).toBeTruthy();
+    expect(second?.batchId).toBeTruthy();
+    expect(second?.batchId).not.toBe(first?.batchId);
+    const notices = memoryNoticesReader(world.store);
+    const shown = await notices.notices({
+      ...scope,
+      messages: [{ id: "reply", role: "agent", runId: "run-cascade" }],
+    } as never);
+    expect(shown.get("reply")).toEqual([
+      expect.objectContaining({
+        batchId: first?.batchId,
+        batchIds: [first?.batchId, second?.batchId],
+        kind: "cascade",
+        unsure: 1,
+      }),
+    ]);
+  });
+
+  it("[I-261216-5cu7] shows the cascade as one line under the reply of the run that made it, lists it on the memory page with the change that started it, and hides both once the batch is undone", async () => {
     const world = await fixture();
     const { route, errands, school } = world.memories;
     world.setSearch([school.memoryId]);
@@ -558,6 +599,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(shown.get("last-reply")).toEqual([
       {
         batchId,
+        batchIds: [batchId],
         kind: "cascade",
         changed: 2,
         trashed: 0,
@@ -574,7 +616,12 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       return world.undo(id);
     });
     const [listed] = await control.changeBatchViews();
-    expect(listed).toMatchObject({ batchId, kind: "cascade", undone: false });
+    expect(listed).toMatchObject({
+      batchId,
+      kind: "cascade",
+      undone: false,
+      because: { text: "主人2027年1月搬到东京", trashed: false },
+    });
     expect(listed?.items).toEqual([
       {
         memoryId: route.memoryId,
@@ -677,44 +724,48 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     claimedBy: () => string = () => AUTHORITY_LEASE_ID,
   ) {
     const budget = world.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE);
-    const gateFor = (batchId: string, holder: string) =>
-      memoryBatchAdmission(
-        {
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          budget,
-          assertActive: async () => {},
-          now: () => NOW,
-        },
-        { batchId, claimedBy: holder },
-      );
-    const call = async (batchId: string, holder: string) => {
-      const admitted = await gateFor(batchId, holder).begin({
-        modelRef: "fixture-model",
-        provider: "fixture-provider",
-        model: "fixture-model",
-        modelVersion: "v1",
-        dataClassification: "private",
-        logicalSlot: "memory-consolidation",
-        source: "model-port",
-        ordinal: 1,
-        estimatedCostMicros: 100,
-        pricing: PRICING,
-      });
-      if (admitted.disposition !== "fresh") throw new Error("Expected a fresh memory admission");
-      await admitted.permit.markStarted();
-      await admitted.permit.settle({
-        inputTokens: 10,
-        outputTokens: 5,
-        cacheReadTokens: 0,
-        cacheWriteTokens: 0,
-      });
-    };
-    world.admitThrough(async ({ batchId }) => {
-      if (!batchId) throw new Error("MEMORY_BATCH_REQUIRED");
-      await call(batchId, claimedBy());
+    const models = auxiliaryModelComposition({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      modelRef: (world.request as { modelRef: string }).modelRef,
     });
-    return { budget, call };
+    closers.push(() => models.composition.close());
+    const call = async (
+      batchId: string,
+      holder: string,
+      request: MemoryWorkRequest = world.request,
+    ): Promise<void> => {
+      const generateText = models.composition.generateText;
+      if (!generateText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
+      await generateText(
+        request,
+        "cascade prompt",
+        memoryBatchAdmission(
+          {
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            budget,
+            assertActive: async () => {},
+            now: () => NOW,
+          },
+          { batchId, claimedBy: holder },
+        ),
+        {
+          purpose: "memory-consolidation",
+          invocationId: `memory-consolidation:${batchId}`,
+          maxOutputTokens: 1024,
+          reasoningOutputTokens: 4096,
+          disableThinking: true,
+          requestTimeoutMs: 45000,
+          errorPrefix: "MEMORY_CAPTURE",
+        },
+      );
+    };
+    world.admitThrough(async ({ batchId }, request) => {
+      if (!batchId) throw new Error("MEMORY_BATCH_REQUIRED");
+      await call(batchId, claimedBy(), request);
+    });
+    return { budget, call, models };
   }
 
   function cascadeRequestIds(world: Awaited<ReturnType<typeof fixture>>): string[] {
@@ -1282,6 +1333,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       ],
       settings: () => settings,
       clock: world.clock,
+      random: () => 0,
       paused: async () => false,
       context: async () => world.request,
       onFailure: () => undefined,

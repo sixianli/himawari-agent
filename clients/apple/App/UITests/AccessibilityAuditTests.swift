@@ -191,7 +191,9 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     private static func reverifiedAtLargestText(_ initial: [AuditFinding], scene: String) -> [AuditFinding] {
-        let pending = initial.filter { ($0.key.type == "dynamicType" || $0.key.type == "textClipped") && $0.identity != nil && $0.standardHeight > 0 }
+        let pending = initial
+            .filter { ($0.key.type == "dynamicType" || $0.key.type == "textClipped") && $0.identity != nil && $0.standardHeight > 0 }
+            .sorted { $0.standardTop < $1.standardTop }
         guard !pending.isEmpty else { return initial }
         let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
         defer { app.terminate() }
@@ -202,6 +204,8 @@ final class AccessibilityAuditTests: XCTestCase {
             if let height = heightScrollingTo(identity, in: app), height >= finding.standardHeight * largestTextGrowth {
                 grew.insert(finding.element)
                 print("A11Y_AUDIT_SCALES \(scene) \(finding.element) -> \(Int(height))")
+            } else {
+                print("A11Y_AUDIT_NOT_SCALED \(scene) \(finding.element)")
             }
         }
         return initial.filter { !grew.contains($0.element) }
@@ -362,9 +366,11 @@ struct AuditFinding {
     let detail: String
     let identity: ElementIdentity?
     let standardHeight: CGFloat
+    let standardTop: CGFloat
 
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
         standardHeight = issue.element?.frame.height ?? 0
+        standardTop = issue.element?.frame.minY ?? 0
         identity = issue.element.flatMap { element -> ElementIdentity? in
             guard let name = [element.identifier, element.label].first(where: { !$0.isEmpty }) else { return nil }
             return ElementIdentity(type: element.elementType, name: name)
@@ -380,6 +386,7 @@ struct AuditFinding {
 
     init(scene: String, mode: String, failure: Error) {
         standardHeight = 0
+        standardTop = 0
         identity = nil
         key = AuditKey(scene: scene, mode: mode, type: "auditDidNotFinish")
         element = "(no element)"

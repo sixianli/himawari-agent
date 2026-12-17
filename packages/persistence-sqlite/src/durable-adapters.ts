@@ -43,6 +43,7 @@ import type {
   ModelUsageStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerTimeZoneStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -1120,6 +1121,9 @@ export class SqliteDurableAdapters {
       branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
       listOrphans: (input) => this.context.read("subthread.listOrphans", input),
       taskTreeFacts: (input) => this.context.read("subthread.taskTreeFacts", input),
+      recordRoundTitle: (input) => this.context.write("subthread.recordRoundTitle", input),
+      untitledRounds: (input) => this.context.read("subthread.untitledRounds", input),
+      roundSummaries: (input) => this.context.read("subthread.roundSummaries", input),
       createTask: (input) => this.context.write("subthread.createTask", input),
       updateTask: (input) => this.context.write("subthread.updateTask", input),
       listTasks: (input) => this.context.read("subthread.listTasks", input),
@@ -1166,6 +1170,7 @@ export class SqliteDurableAdapters {
       clearSummary: (input) => this.context.write("inbox.clearSummary", input),
       recordUrgency: (input) => this.context.write("inbox.recordUrgency", input),
       readUrgency: (input) => this.context.write("inbox.readUrgency", input),
+      unhandled: (input) => this.context.read("inbox.unhandled", input),
     });
   }
 
@@ -1218,6 +1223,7 @@ export class SqliteDurableAdapters {
       markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
       pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),
       cascadeBacklog: (input) => this.context.read("memoryChangeBatch.cascadeBacklog", input),
+      cascadeRequest: (input) => this.context.read("memoryChangeBatch.cascadeRequest", input),
       outcomesSince: (input) => this.context.read("memoryChangeBatch.outcomesSince", input),
       requestCascadeForNew: (input) =>
         this.context.write("memoryChangeBatch.requestCascadeForNew", input),
@@ -1326,6 +1332,14 @@ export class SqliteDurableAdapters {
       removeExpired: (input) => this.context.write("pendingAuthorizations.removeExpired", input),
     });
   }
+  ownerTimeZones(): OwnerTimeZoneStorePort {
+    return Object.freeze<OwnerTimeZoneStorePort>({
+      changes: (input) => this.context.read("ownerTimeZones.changes", input),
+      seed: (input) => this.context.write("ownerTimeZones.seed", input),
+      report: (input) => this.context.write("ownerTimeZones.report", input),
+    });
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return Object.freeze<ModelRouteAlertPort>({
       read: (input) => this.context.read("modelRouteAlerts.read", input),

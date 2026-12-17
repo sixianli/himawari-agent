@@ -7,6 +7,7 @@ import type {
   CapabilityReactivationVerifierPort,
   DurableMemoryService,
   MemoryExtractionAuditRecord,
+  OwnerTimeZoneBook,
   PayloadProtectionRequest,
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
@@ -248,6 +249,7 @@ import {
   type ProductionSubthreads,
 } from "./production-subthreads.js";
 import { ThreadDeletionRetry } from "./production-thread-deletion-retry.js";
+import { ProductionTimeZoneInbox } from "./production-time-zone-inbox.js";
 import {
   PRODUCTION_TIMER_OPERATIONS,
   ProductionTimerControl,
@@ -258,6 +260,7 @@ import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
 } from "./production-web-push-control.js";
+import type { ModelOutageBreaker } from "./retry-backoff.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -296,6 +299,7 @@ export interface ProductionHttpCompositionSecretSources {
 }
 
 export interface ProductionHttpCompositionOptions {
+  readonly ownerTimeZone: OwnerTimeZoneBook;
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly listenUnixSocketPath?: string;
@@ -346,6 +350,7 @@ export interface ProductionHttpCompositionOptions {
   readonly onPerceptionLimitWarning?: (warning: PerceptionLimitWarning) => void;
   readonly health?: RuntimeHealthModel;
   readonly modelRoute?: Pick<ModelRouteMonitor, "probe">;
+  readonly modelOutage?: ModelOutageBreaker;
   readonly memoryBackgroundStatus?: Pick<MemoryBackgroundMonitor, "refresh">;
   readonly executionEnvironment?: {
     readonly mode: ThreadExecutionEnvironment["mode"];
@@ -952,6 +957,7 @@ export async function createProductionHttpComposition(
           backgroundWork: {
             read: () => backgroundWork.backgroundWork(),
             taskTree: (runId: string) => backgroundWork.taskTree(runId),
+            rounds: (runIds: readonly string[]) => backgroundWork.rounds(runIds),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
               backgroundWork.stopByOwner(input),
           },
@@ -1165,6 +1171,7 @@ export async function createProductionHttpComposition(
     protector: payloadProtector,
     clock,
     ...(inboxDelivery ? { delivery: inboxDelivery } : {}),
+    ...(options.modelOutage ? { model: options.modelOutage } : {}),
     ...(options.inbox?.onDiagnostic ? { onDiagnostic: options.inbox.onDiagnostic } : {}),
   });
   const reminderInbox = mainThreadInbox?.reminders;
@@ -1212,6 +1219,19 @@ export async function createProductionHttpComposition(
   if (perceptionInbox) {
     perceptionInbox.registerSource(inbox.inbox.sources);
     perceptionInbox.attach(inbox.inbox);
+  }
+  if (mainThreadInbox) {
+    const timeZoneInbox = new ProductionTimeZoneInbox({
+      timeZone: options.ownerTimeZone,
+      deviceName: async (deviceId) => (await repository.pairedDevices().readDevice(deviceId))?.name,
+      onFailure: (error) =>
+        options.inbox?.onDiagnostic?.({
+          event: "time_zone_inbox.failed",
+          error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+        }),
+    });
+    timeZoneInbox.registerSource(inbox.inbox.sources);
+    timeZoneInbox.attach(inbox.inbox);
   }
   const subthreads = mainThreadInbox?.subthreads;
   if (subthreads) {
@@ -1856,6 +1876,7 @@ export async function createProductionHttpComposition(
           }
         : {}),
       perception,
+      timeZones: options.ownerTimeZone,
       ...(options.deviceNotifications
         ? {
             notifications: {
