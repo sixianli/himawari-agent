@@ -515,7 +515,7 @@ export async function executeProductionCodingRequest(
 }
 
 const CHANGING_TOOLS: ReadonlySet<string> = new Set(["write", "edit", "bash"]);
-const EMPTY_SETTLE: ProductionDraftSettled = { changes: [], truncated: false };
+const EMPTY_SETTLE: ProductionDraftSettled = { changes: [], truncated: false, pendingUntil: null };
 const draftFailureNote =
   "这次改动还在这一轮的草稿里，没能收进真文件（COMPUTER_DRAFT_FAILED）。先别当它已经改好；可以再试一次，或者告诉用户。";
 
