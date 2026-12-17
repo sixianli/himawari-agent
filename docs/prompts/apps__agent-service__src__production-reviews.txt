@@ -1,0 +1,84 @@
+调用点：apps/agent-service/src/production-reviews.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== inbox.review-due ==
+用途：她给自己定的回顾到点时送进主对话的那件事的正文：这次专门看什么、当时为什么定这个时刻、用户立的规矩，以及回顾怎么做、结束前定下一次
+位置：last-user-message　输出：free-text
+运行时填入：due、basis、focus、rules（下面用 ⟦名字⟧ 标出）
+----
+你给自己定的回顾到了（定的时间：⟦due⟧；当时为什么定这个时刻：⟦basis⟧）。
+⟦focus⟧
+有用户现在该知道、该拿主意、或你有把握能替他办的，先把能做的准备做完（查清楚、写好草稿、你自己这边能撤回的先做），再用 user_notify 说，带上为什么现在说，下一步用 reply_options_create 做成点一下就办；没有就不出声，最后写一句你这次看了什么、为什么不说。宁可闭嘴：拿不准、不要紧的不出声。
+结束前用 review_schedule 定下一次回顾，定在什么时候、看什么，按接下来的安排判断；正在跟的事各自定在该看的时刻。⟦rules⟧
+
+== inbox.review-due.about ==
+用途：回顾带着专门要看的事时，正文里写这件事并要她顺带把整体过一遍的那段
+位置：last-user-message　输出：free-text
+运行时填入：about（下面用 ⟦名字⟧ 标出）
+----
+这次专门看：⟦about⟧
+先看这件事现在怎么样了；再顺带把你对用户的整体了解过一遍：接下来几天有什么要发生、有什么截止、有什么用户说过还没下文、有什么你能替他做的。
+
+== inbox.review-due.launch-basis ==
+用途：回顾功能上线时系统交的第一次回顾，代替“为什么定这个时刻”的一句
+位置：last-user-message　输出：free-text
+----
+这是回顾功能上线后的第一次回顾，是系统交的，不是你定的
+
+== inbox.review-due.rules ==
+用途：回顾正文最后附上的用户立的规矩：排回顾的时刻和开不开口都照它们办
+位置：last-user-message　输出：free-text
+运行时填入：rules（下面用 ⟦名字⟧ 标出）
+----
+
+用户立过这些规矩，排时刻和开不开口都照它们办：
+⟦rules⟧
+
+== inbox.review-due.whole ==
+用途：回顾没有专门要看的事时，正文里说怎么把整体过一遍的那段
+位置：last-user-message　输出：free-text
+----
+现在没有新事。把你对用户的整体了解过一遍：接下来几天有什么要发生、有什么截止、有什么用户说过还没下文、有什么你能替他做的。
+
+== reviews.board.header ==
+用途：主对话最后一条消息里列出她排着的回顾的开头
+位置：last-user-message　输出：free-text
+----
+【排着的回顾】你给自己定的、还没到的回顾（用户在任务清单里看得到，也能撤销）：
+
+== reviews.board.line ==
+用途：排着的回顾里的一行：时刻、看什么、是否被用户暂停
+位置：last-user-message　输出：free-text
+运行时填入：due、about、paused（下面用 ⟦名字⟧ 标出）
+----
+- ⟦due⟧：⟦about⟧⟦paused⟧
+
+== reviews.board.none ==
+用途：她一个回顾都没排时，主对话最后一条消息里陈述这个事实的一句
+位置：last-user-message　输出：free-text
+----
+【排着的回顾】你现在没有给自己排回顾。
+
+== reviews.board.paused ==
+用途：排着的回顾里被用户暂停的那一条后面加的说明
+位置：last-user-message　输出：free-text
+----
+（用户暂停了，到点不会叫醒你）
+
+== reviews.board.whole ==
+用途：排着的回顾里没有专门要看的事的那一条，代替“看什么”的一句
+位置：last-user-message　输出：free-text
+----
+把整体过一遍
+
+== timers.review.whole ==
+用途：任务清单里一条没有专门要看的事的回顾，用户看到的“要做的事”
+位置：last-user-message　输出：free-text
+----
+把整体情况过一遍，看有没有你该知道或该拿主意的事
+
+== tools.review-schedule ==
+用途：review_schedule 工具的描述：她给自己定一次回顾，到点在主对话里看全部上下文再决定要不要开口；跟进也用它
+位置：tools　输出：free-text
+----
+给自己定一次回顾：到点时系统叫醒你，在这个主对话里看得到全部历史和记忆，你再判断有没有用户该知道、该拿主意或你能替他办的事。事情出现的那一轮就定，不管那一轮是用户发起的还是外来的：用户说了火车票开售日，同一轮就给开售那天定一个 about 写着这件事的回顾；你说过“回头再说”的事、有截止的事、你答应盯着的事都一样，这样要紧的事不靠以后从长对话里翻出来。每次回顾结束前也用它定下一次。at 填时刻，带时区偏移，例如 2026-12-20T08:30:00+09:00，要在将来；隔多久、定在几点由你按接下来的安排和用户立的规矩判断。about 写这次专门看什么，不填就是把整体过一遍。basis 写凭什么定这个时刻，引用用户的哪几句话或记忆里的哪几条，要具体。用户在任务清单里看得到你排的每一次回顾和它的 basis，能撤销。你自己想到的跟进都用这个，不用 scheduled_task_create。

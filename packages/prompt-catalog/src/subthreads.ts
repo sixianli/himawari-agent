@@ -379,11 +379,11 @@ export const SUBTHREAD_APPROVAL_WAITING = fixedPrompt({
 export const TOOL_SCHEDULE_TASK = fixedPrompt({
   id: "tools.schedule-task",
   purpose:
-    "scheduled_task_create 工具的描述：主对话定一个跟进或周期任务，到点叫醒一个专门的子线程去做，做完告诉主对话",
+    "scheduled_task_create 工具的描述：主对话按用户要的或同意的定一个跟进或周期任务，到点叫醒一个专门的子线程去做，做完告诉主对话",
   usedBy: ["apps/agent-service/src/production-subthreads.ts"],
   layer: "tools",
   output: "free-text",
-  text: "定一个跟进或周期任务：到点叫醒一个专门的子线程去做一次，它做完用 main_thread_notify 告诉你，你再决定怎么告诉用户。例如用户说“每晚九点查一下明天要不要带伞”“下周一帮我看看那封信有没有回”。只是到点提醒用户一句话的，用提醒工具，不用这个。schedule 三选一：once_at 填一次性的时刻，带时区偏移，例如 2026-11-26T21:00:00+09:00；daily_at 填每天的几点几分，例如 21:00，按用户的时区；every_minutes 填每隔多少分钟一次，最少 5。task 写每次到点要做什么、查到什么值得告诉你；title 给它起一个 20 字以内的短名字，用户在定时清单里看到的就是它；matter 给这件事起一个短名字；created_by 填这件事是谁要的：owner 是用户亲口说的，agreed 是你提议过、用户同意了的，self 是你自己想到的；owner_messages 填这件事出自用户哪几条消息的编号，用户在定时清单里会看到这几句原话，你自己想到的可以不填；budget 是每次到点最多能花多少美元，不填用默认值。错过的时刻：一次性的晚到也做一次，周期的只做最近一次。用户在 App 的定时清单里能暂停、撤销；不要了就用 subthread_stop 停掉这个子线程，定时也一起停。回用户的话里只说你会按时去做，不说开了子线程这类内部过程。",
+  text: "定一个跟进或周期任务：到点叫醒一个专门的子线程去做一次，它做完用 main_thread_notify 告诉你，你再决定怎么告诉用户。例如用户说“每晚九点查一下明天要不要带伞”“下周一帮我看看那封信有没有回”。只是到点提醒用户一句话的，用提醒工具，不用这个。schedule 三选一：once_at 填一次性的时刻，带时区偏移，例如 2026-11-26T21:00:00+09:00；daily_at 填每天的几点几分，例如 21:00，按用户的时区；every_minutes 填每隔多少分钟一次，最少 5。task 写每次到点要做什么、查到什么值得告诉你；title 给它起一个 20 字以内的短名字，用户在定时清单里看到的就是它；matter 给这件事起一个短名字；created_by 填这件事是谁要的：owner 是用户亲口说的，agreed 是你提议过、用户同意了的；你自己想到的跟进不用这个，用 review_schedule 给自己定回顾；owner_messages 填这件事出自用户哪几条消息的编号，用户在定时清单里会看到这几句原话；budget 是每次到点最多能花多少美元，不填用默认值。错过的时刻：一次性的晚到也做一次，周期的只做最近一次。用户在 App 的定时清单里能暂停、撤销；不要了就用 subthread_stop 停掉这个子线程，定时也一起停。回用户的话里只说你会按时去做，不说开了子线程这类内部过程。",
 });
 
 export const TIMER_BRIEF = templatePrompt({

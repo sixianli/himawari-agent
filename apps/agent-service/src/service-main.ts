@@ -214,6 +214,7 @@ import {
   ProductionMemoryWriteTools,
 } from "./production-memory-write.js";
 import { ProductionMessageOptions } from "./production-message-options.js";
+import { ProductionMissedRecords } from "./production-missed-records.js";
 import {
   createProductionModelCompositionFromConfiguration,
   type ProductionConfiguredModelComposition,
@@ -252,6 +253,7 @@ import {
 import { recordReleaseStart, runningRelease } from "./production-release-start.js";
 import { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import { ProductionReminderTools, ProductionReminderWriter } from "./production-reminder-writer.js";
+import { ProductionReviews } from "./production-reviews.js";
 import { createProductionRunComposition } from "./production-run-composition.js";
 import { ProductionRunDispatchLoop } from "./production-run-dispatch-loop.js";
 import {
@@ -817,6 +819,7 @@ export async function startTenantRuntime(
   let requeueStaleMemoryVectors: () => Promise<void> = async () => {};
   let webPush: ProductionWebPush | undefined;
   let reminderInbox: ProductionReminderInbox | undefined;
+  let reviews: ProductionReviews | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -882,6 +885,11 @@ export async function startTenantRuntime(
   lifecycle.register({
     name: "reminder-inbox",
     stopAccepting: () => reminderInbox?.stop(),
+    close: () => undefined,
+  });
+  lifecycle.register({
+    name: "reviews",
+    stopAccepting: () => reviews?.stop(),
     close: () => undefined,
   });
   lifecycle.register({
@@ -2164,6 +2172,55 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const mainThreadOf = {
+        read: () =>
+          requireValue(repository)
+            .threadRepository()
+            .readMain(configuration.ownerId, configuration.agentId),
+      };
+      reviews = new ProductionReviews({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: {
+          create: (input) => requireValue(repository).mainThreadReviews().create(input),
+          listDue: (input) => requireValue(repository).mainThreadReviews().listDue(input),
+          listOpen: (input) => requireValue(repository).mainThreadReviews().listOpen(input),
+          read: (input) => requireValue(repository).mainThreadReviews().read(input),
+          change: (input) => requireValue(repository).mainThreadReviews().change(input),
+        },
+        payloads,
+        protector,
+        clock: { now: () => clock.now() },
+        timeZone: ownerTimeZone,
+        mainThread: mainThreadOf,
+        rules: async () =>
+          (await ownerRuleWriter.list())
+            .filter((rule) => rule.status === "active")
+            .map((rule) => rule.summary),
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "reviews.failed",
+            code: stableErrorCode(error),
+          }),
+      });
+      const missedRecords = new ProductionMissedRecords({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: {
+          create: (input) => requireValue(repository).missedRecords().create(input),
+          latest: (input) => requireValue(repository).missedRecords().latest(input),
+        },
+        mainThread: mainThreadOf,
+        threads: repository.threadRepository(),
+        memories: {
+          byNumber: (input) => requireValue(repository).productMemoryState().byNumber(input),
+        },
+        payloads,
+        protector,
+        clock: { now: () => clock.now() },
+        timeZone: ownerTimeZone,
+      });
       const tellOwner = new ProductionTellOwner({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2292,6 +2349,7 @@ export async function startTenantRuntime(
         steering,
         memoryRecall,
         tellOwner,
+        reviews: { schedule: reviews, missed: missedRecords },
         subthreads,
         threadTasks,
         mailRead: new ProductionMailRead(() => proactive, ownerTimeZone),
@@ -4013,6 +4071,8 @@ export async function startTenantRuntime(
             subthreads.conditionBoard(threadId, wokenByEvent),
           approvalBoard: (threadId) => approvalBoard.board(threadId),
           unhandledBoard: (threadId) => unhandledBoard.board(threadId),
+          missedBoard: (threadId) => missedRecords.board(threadId),
+          reviewBoard: (threadId) => requireValue(reviews).board(threadId),
           skills: skillCatalog,
           runsInSubthread: async (runId) =>
             (await subthreads.conversation(runId))?.kind === "subthread",
@@ -4153,6 +4213,7 @@ export async function startTenantRuntime(
             externalContent,
             subthreads,
             ...(reminderInbox ? { reminders: reminderInbox } : {}),
+            ...(reviews ? { reviews } : {}),
             ...(perceptionInbox ? { perception: perceptionInbox } : {}),
             timerReminders: {
               writer: reminderWriter,
