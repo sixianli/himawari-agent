@@ -10,7 +10,7 @@ covers: "clients/apple/Sources/HimawariDesign/Avatar/**, clients/apple/Tests/Him
 verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 ---
 
-# ADR 0342：聊天顶部的 Himawari 改成更像向日葵、用光和花粉表达状态
+# ADR 0343：聊天顶部的 Himawari 改成更像向日葵、用光和花粉表达状态
 
 <a id="contents"></a>
 
