@@ -111,7 +111,14 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertEqual(long.filter { $0 != nil }.count, long.count, "single 0.6 second presses on a long answer opened its menu only \(long.filter { $0 != nil }.count) of \(long.count) times (seconds per press: \(long)); the short answer's: \(short)")
     }
 
-    private func singlePresses(scene: String, text: String, tries: Int = 5) -> [TimeInterval?] {
+    func testAPressWhoseFingerDriftsAFewPointsOpensTheMenuOfALongAnswerAsReliablyAsOfAShortOne() {
+        let long = singlePresses(scene: "next-17-chat-long-answer", text: "第20站", drift: 4)
+        let short = singlePresses(scene: "04-chat", text: "8:50 出门", drift: 4)
+        XCTAssertEqual(short.filter { $0 != nil }.count, short.count, "presses drifting 4 points on a short answer did not all open its menu: \(short)")
+        XCTAssertEqual(long.filter { $0 != nil }.count, long.count, "presses drifting 4 points on a long answer opened its menu only \(long.filter { $0 != nil }.count) of \(long.count) times (seconds per press: \(long)); the short answer's: \(short)")
+    }
+
+    private func singlePresses(scene: String, text: String, tries: Int = 5, drift: CGFloat? = nil) -> [TimeInterval?] {
         let app = DemoApp.launch(scene)
         let target = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 10), "\(text) is not on screen in \(scene)")
@@ -119,7 +126,11 @@ final class ChatMessageMenuTests: XCTestCase {
         let copy = app.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
         var seconds: [TimeInterval?] = []
         for index in 0..<tries {
-            seconds.append(DemoApp.singlePressSeconds(target, for: 0.6, until: copy, patience: 2))
+            if let drift {
+                seconds.append(DemoApp.wobblyPressSeconds(target, drift: drift, hold: 0.6, until: copy, patience: 2))
+            } else {
+                seconds.append(DemoApp.singlePressSeconds(target, for: 0.6, until: copy, patience: 2))
+            }
             attachScreenshot("\(scene)-press-\(index)", app: app)
             if copy.exists {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
