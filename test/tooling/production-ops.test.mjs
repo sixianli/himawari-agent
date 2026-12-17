@@ -2188,6 +2188,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const directory = temporary();
     const key = "magpie-secret-key-for-probe";
     const seen = [];
+    const shapes = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
       request.on("data", (chunk) => {
@@ -2208,6 +2209,26 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           return;
         }
         const parsed = JSON.parse(body);
+        if (parsed.system === undefined) {
+          shapes.push(parsed);
+          const refused = parsed.reasoning_effort !== undefined;
+          response.statusCode = refused ? 400 : 200;
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify(
+              refused
+                ? {
+                    type: "error",
+                    error: {
+                      type: "invalid_request_error",
+                      message: "reasoning_effort: Extra inputs are not permitted",
+                    },
+                  }
+                : { usage: { input_tokens: 9, output_tokens: 2 } },
+            ),
+          );
+          return;
+        }
         seen.push({
           url: request.url,
           key: request.headers["x-api-key"],
@@ -2299,6 +2320,28 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE plain_second .*"cache_read_input_tokens":5300/u);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE client_marks_first .*"ephemeral_1h_input_tokens":5300/u,
+    );
+    expect(
+      shapes.map(({ thinking, reasoning_effort, temperature }) => ({
+        thinking,
+        reasoning_effort,
+        temperature,
+      })),
+    ).toEqual([
+      {},
+      { thinking: { type: "disabled" } },
+      { reasoning_effort: "none" },
+      { thinking: { type: "disabled" }, reasoning_effort: "none" },
+      { thinking: { type: "between_tools" } },
+      { temperature: 0.2 },
+    ]);
+    for (const shape of shapes) {
+      expect(shape.model).toBe("claude-2/claude-sonnet-5-5");
+      expect(shape.max_tokens).toBe(16);
+    }
+    expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,
     );
     expect(result.stdout).not.toContain(key);
   });
