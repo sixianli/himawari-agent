@@ -53,6 +53,12 @@ export function gateSummaryMarkdown(summary) {
     "",
     `收到 ${summary.observed.length}/${summary.expected.length} 份报告${summary.missing.length ? `，缺少：${summary.missing.map(cell).join("、")}` : ""}。`,
     "",
+    ...(summary.deferred?.length
+      ? [
+          `这次是 ${cell(summary.event)}，${summary.deferred.map(cell).join("、")} 不在这里跑，留给合并队列候选跑完整 CI（ADR 0353）。`,
+          "",
+        ]
+      : []),
     "| 检查 | 结果 | 原因 |",
     "| --- | --- | --- |",
     ...rows,

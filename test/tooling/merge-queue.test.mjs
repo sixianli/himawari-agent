@@ -188,6 +188,9 @@ class FakeGithub {
   async requiredJobConclusion(run) {
     return this.runs.find((r) => r.id === run.id).required;
   }
+  async failedJobs(run) {
+    return this.runs.find((r) => r.id === run.id).failedJobs ?? [];
+  }
   async cancel(runId) {
     this.calls.push(["cancel", runId]);
     const run = this.runs.find((r) => r.id === runId);
@@ -334,6 +337,56 @@ describe("合并队列 [ADR-0268]", () => {
     state = await step(env);
     expect(state).toMatchObject({ candidate: null, groups: [] });
     expect(env.fake.calls.filter((c) => c[0] === "merge").map((c) => c[1])).toEqual([2, 3]);
+  });
+
+  it("[ADR-0353] 单个 PR 因集成测试没过被移出队列时，留言点名没过的作业和日志，并说明集成测试只在候选上跑", async () => {
+    const env = setup();
+    env.fake.addPr(1, { "c.txt": "c\n" });
+    await step(env);
+    env.fake.finish("failure");
+    env.fake.runs.at(-1).failedJobs = [
+      { name: "tests / integration-2", url: "https://github.com/x/actions/runs/9/job/2" },
+    ];
+    await step(env);
+    const [comment] = commentsFor(env.fake, 1);
+    expect(comment).toContain("完整 CI 没过");
+    expect(comment).toContain(
+      "没过的作业：`tests / integration-2`（https://github.com/x/actions/runs/9/job/2）",
+    );
+    expect(comment).toContain("集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353）");
+    expect(comment).toContain("按需跑完整 CI");
+  });
+
+  it("[ADR-0353] 反向：没过的不是集成测试时，留言只点名作业，不提集成测试", async () => {
+    const env = setup();
+    env.fake.addPr(1, { "c.txt": "c\n" });
+    await step(env);
+    env.fake.finish("failure");
+    env.fake.runs.at(-1).failedJobs = [{ name: "static", url: "https://github.com/x/job/1" }];
+    await step(env);
+    const [comment] = commentsFor(env.fake, 1);
+    expect(comment).toContain("没过的作业：`static`（https://github.com/x/job/1）");
+    expect(comment).not.toContain("ADR 0353");
+  });
+
+  it("[ADR-0353] 取没过的作业只要结论是失败的、不含 ci/required", async () => {
+    const request = async () => ({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          jobs: [
+            { name: "ci/required", conclusion: "failure", html_url: "r" },
+            { name: "tests / integration-1", conclusion: "failure", html_url: "u1" },
+            { name: "tests / others", conclusion: "success", html_url: "u2" },
+            { name: "static", conclusion: "cancelled", html_url: "u3" },
+          ],
+        }),
+    });
+    const github = createGithub({ token: "t", repository, request, sleep: async () => {} });
+    expect(await github.failedJobs({ id: 9, attempt: 1 })).toEqual([
+      { name: "tests / integration-1", url: "u1" },
+    ]);
   });
 
   it("两半各自都过、合在一起才失败时，先合入的一半成为新 main，后一半在它上面重测并继续拆，直到找出单个 PR", async () => {

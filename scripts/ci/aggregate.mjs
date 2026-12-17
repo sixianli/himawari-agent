@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { resolvePolicySource, validatePolicy } from "./check-policy.mjs";
 import {
   contextIdentity,
+  deferredMembers,
   existingInside,
   expectedMembers,
   identityDiffers,
@@ -34,7 +35,8 @@ export function aggregate({ policy, context, needs, reports, toolchainLock }) {
   if (!policy.events.includes(context.event)) throw new Error("CI_EVENT_UNSUPPORTED");
   if (!toolchainLock?.node?.baseline || !toolchainLock?.npm?.version)
     throw new Error("Missing expected toolchain identity");
-  const expected = expectedMembers(policy);
+  const expected = expectedMembers(policy, context.event);
+  const deferred = deferredMembers(policy, context.event).map(({ id }) => id);
   const byId = new Map(expected.map((entry) => [entry.id, entry]));
   const failures = [];
   const observed = [];
@@ -77,7 +79,14 @@ export function aggregate({ policy, context, needs, reports, toolchainLock }) {
     observed.push(id);
     const expectation = byId.get(id);
     if (!expectation) {
-      fail(checkId, matrixKey, source, "Unknown or substituted matrix member");
+      fail(
+        checkId,
+        matrixKey,
+        source,
+        deferred.includes(id)
+          ? `Matrix member does not run on ${context.event}`
+          : "Unknown or substituted matrix member",
+      );
       continue;
     }
     if (entries.has(id)) {
@@ -237,6 +246,7 @@ export function aggregate({ policy, context, needs, reports, toolchainLock }) {
     status: failures.length ? "failed" : "passed",
     scope: relatedScope ? "related" : "full",
     expected: expected.map(({ id }) => id),
+    deferred,
     observed,
     missing,
     failures,

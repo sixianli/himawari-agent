@@ -6,9 +6,10 @@ approved_version: "dedc5004a66a"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr8CrJeBHGnEfPe2j1TdmnQa"
 approved_at: "2026-12-17T22:34:24Z"
 approved_choice: "同意(版本 dedc5004a66a)"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
+verified_at: "527bc36ed04e80cb52d5c45e7b6f5087d4293213"
 amends: "docs/adr/0292-how-ci-runs-now.md"
 date: "2026-12-18"
 covers: ".github/workflows/ci.yml, ci/policy.json, scripts/ci/check-policy.mjs, scripts/ci/aggregate.mjs, scripts/ci/required.mjs, scripts/ci/merge-queue.mjs"
@@ -84,3 +85,16 @@ covers: ".github/workflows/ci.yml, ci/policy.json, scripts/ci/check-policy.mjs, 
 - 代价：集成测试没过的 PR 要到候选上才发现。按前提 5 的 3%，大约每天一两个；每次占一轮候选（约 25 到 30 分钟），这段时间后面的 PR 等着。批里有多个 PR 时要拆开重测，多花一两轮。和现在每轮候选多等 10 到 45 分钟比，划算。
 - 候选上偶发失败的测试会比以前更显眼：以前 PR 上红了线程会重跑，现在红在候选上直接踢出。偶发失败照事故流程修根因（例如 PR 1397 修的上线入口等锁测试）。
 - 实现时 ADR 0292 里“PR 检查跑哪些作业”和 `ci/required` 判断的那几段改成指向本文。
+
+<a id="implementation"></a>
+
+## 实现
+
+和决定一节逐条对应（PR 1403）：
+
+1. `ci/policy.json` 里 `integration-1` 到 `-3` 写 `"events": ["push", "workflow_dispatch"]`（`ci/policy.schema.json` 新增成员字段 `events`，不写就是每种事件都跑）。`.github/workflows/ci.yml` 的 `tests` 矩阵是由策略生成的一条表达式 `fromJSON(github.event_name == 'pull_request' && '<只有 others>' || '<全部四台>')`，PR 上 GitHub 只起 `others` 一台，三片集成测试的作业根本不建，不占机器。
+2. `scripts/ci/contracts.mjs` 的 `expectedMembers(policy, event)` 按事件给出该等的成员，`deferredMembers` 给出留给候选的成员；`scripts/ci/aggregate.mjs` 按本次事件判，PR 上冒出集成测试的报告以 `Matrix member does not run on pull_request` 被拒；汇总多一项 `deferred`，`scripts/ci/required.mjs` 在作业摘要里写明哪几片留给了候选。`scripts/ci/main-evidence.mjs` 仍按全部成员核对，PR 的汇总少三片，以 `MAIN_COMPLETE_GATE_REQUIRED` 不当 main 的完整证据。
+3. `scripts/ci/merge-queue.mjs` 踢出单个 PR 时，留言列出没过的作业和它们的日志链接；没过的里有集成测试时，再说明集成测试只在候选上跑、怎么按需跑完整 CI。
+4. `.agents/instructions/delivery-mode.md` 新增“按需跑完整 CI”：在自己分支上手动触发 `ci.yml`，不加标签。
+5. `scripts/ci/check-policy.mjs` 的 `INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY`：策略里集成测试成员的事件必须恰好是 push 和 workflow_dispatch、别的成员不许按事件挑；工作流里 `tests` 的矩阵必须一字不差等于 `eventMatrixInclude` 生成的表达式。用改动前的 `ci.yml`（矩阵写死四台）跑这道检查会失败，见 `test/tooling/policy.test.mjs` 的 `[ADR-0353]` 一组。基准 main 上还没写事件的策略由 `upgradeIntegrationInCandidates` 补上，所以本 PR 自己的 PR 检查就按新规则跑。
+6. 验收（20 轮候选的等机器时间、整轮用时、每天因集成测试踢出的次数）在合入后量，量完把本文的 `implementation` 改成 `implemented`。

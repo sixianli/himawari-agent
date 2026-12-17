@@ -330,6 +330,14 @@
           },
           "minItems": 0
         },
+        "deferred": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
         "observed": {
           "type": "array",
           "items": {
