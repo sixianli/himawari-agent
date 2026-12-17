@@ -35,6 +35,7 @@ public struct GlassAvatar: View {
     public var body: some View {
         AvatarView(mood: mood, side: side)
             .frame(width: side, height: side)
+            .clipShape(Circle())
             .hmRaised(Circle(), fill: .ultraThinMaterial, shadow: DesignTokens.Shadows.puck)
             .overlay(Circle().strokeBorder(Color.hmGlassLine, lineWidth: DesignTokens.Chat.puckLine))
     }

@@ -43,25 +43,80 @@ struct AvatarTests {
         #expect(scene.facePaints < frames / 3, "idle repainted the face \(scene.facePaints) times in \(frames) frames")
     }
 
-    @Test func idleIsNeverFrozen() {
+    @Test func idleIsNeverFrozenYetStaysDarkAndOnTheGround() {
         let poses = run(.idle, seconds: 20)
-        #expect(poses.contains { $0.face.open > 0.1 || abs($0.face.side) > 0.3 || $0.face.browA > 0.3 }, "no small action in 20 seconds of idle")
+        #expect(poses.contains { $0.face.open > 0.36 || $0.face.round > 0.3 || abs($0.face.side) > 0.3 || $0.face.browA > 0.3 || abs($0.face.browLeft - $0.face.browRight) > 0.05 || abs($0.look.x) > 0.6 }, "no small action in 20 seconds of idle")
         #expect(poses.contains { $0.eyeOpenness < 0.3 }, "no blink in 20 seconds")
-        #expect(poses.allSatisfy { $0.stars.allSatisfy { $0 == 0 } })
-    }
-
-    @Test func sleepingClosesTheEyesAndShowsTheZs() throws {
-        let last = try #require(run(.offline, seconds: 3).last)
-        #expect(last.eyeOpenness <= 0.05)
-        #expect(last.mood.showsSymbol)
-        #expect(AvatarPainter.symbol(for: .offline, time: last.time, moodTime: last.moodTime, side: 64) != nil)
-    }
-
-    @Test func finishingThrowsStarsAndIdleShowsNoSymbol() throws {
-        let finished = try #require(run(.finished, seconds: 1.5).last)
-        #expect(finished.stars.contains { $0 > 0.1 })
+        #expect(poses.allSatisfy { $0.light.isDark }, "idle lit a glow or pollen behind the flower")
+        #expect(poses.allSatisfy { $0.rootY == 0 }, "idle hopped")
         #expect(!AvatarMood.idle.showsSymbol)
         #expect(AvatarPainter.symbol(for: .idle, time: 1, moodTime: 1, side: 64) == nil)
+    }
+
+    @Test func sleepingClosesTheEyesFoldsThePetalsAndShowsTheIcon() throws {
+        let idle = try #require(run(.idle, seconds: 3).last)
+        let asleep = try #require(run(.offline, seconds: 3).last)
+        let bend: (AvatarPose) -> Double = { pose in pose.petals.map(\.tilt).reduce(0, +) / Double(pose.petals.count) }
+        #expect(asleep.eyeOpenness <= 0.05)
+        #expect(bend(asleep) > bend(idle) + 0.6, "the petals did not close while asleep: \(bend(asleep)) against \(bend(idle)) awake")
+        #expect(asleep.light.halo > 0.1)
+        #expect(asleep.mood.showsSymbol)
+        #expect(AvatarPainter.symbol(for: .offline, time: asleep.time, moodTime: asleep.moodTime, side: 64) != nil)
+    }
+
+    @Test func finishingHopsOnceAndThrowsSunlight() {
+        let poses = run(.finished, seconds: 3)
+        let hops = zip([0.0] + poses.map(\.rootY), poses.map(\.rootY)).filter { $0 <= 0 && $1 > 0 }.count
+        #expect(hops == 1, "finishing hopped \(hops) times")
+        #expect(poses.suffix(60).allSatisfy { $0.light.sun > 0.5 }, "no sunlight behind the finished flower")
+        #expect(poses.contains { $0.light.sunMotes.contains { $0.size > 0.05 } })
+        #expect(poses.allSatisfy { $0.light.halo <= 0.01 })
+        #expect(AvatarPainter.symbol(for: .finished, time: 1, moodTime: 1, side: 64) != nil)
+    }
+
+    @Test func preparingNoLongerHopsOnATimer() {
+        let poses = run(.preparing, seconds: 5)
+        #expect(poses.allSatisfy { $0.rootY == 0 }, "preparing hopped")
+        #expect(poses.suffix(60).allSatisfy { $0.light.halo > 0.1 })
+    }
+
+    @Test func expressionsSettleWithoutOvershooting() {
+        let thinking = run(.thinking, seconds: 3)
+        #expect((thinking.map(\.face.side).max() ?? 0) <= 0.905, "the mouth swung past its side and came back")
+        let failed = run(.failed, seconds: 3)
+        #expect((failed.map(\.face.smile).min() ?? 0) >= -0.905, "the frown went past its target and came back")
+        #expect(failed.suffix(60).map(\.face.smile).allSatisfy { abs($0 + 0.9) < 0.01 }, "the lips still tremble when something failed")
+        let waiting = run(.waiting, seconds: 3)
+        #expect((waiting.map(\.bodyRotation.z).min() ?? 0) >= -0.26 * 0.6 - 0.003, "the head tilt went past its target and came back")
+    }
+
+    @Test func everyBusyStateLightsUpBehindTheFlower() {
+        for mood in AvatarMood.allCases where mood != .idle && mood != .finished {
+            let last = run(mood, seconds: 2).last
+            #expect((last?.light.halo ?? 0) > 0.1, "\(mood) has no light behind the flower")
+        }
+    }
+
+    @Test func iconsUseOnlyWhiteAndTheirDarkOutline() throws {
+        for mood in AvatarMood.allCases where mood != .idle {
+            for moment in [0.3, 1.1, 2.4] {
+                let image = try #require(AvatarPainter.symbol(for: mood, time: moment + 4, moodTime: moment, side: 128))
+                let bytes = pixels(image)
+                var white = 0
+                var stray: [Double] = []
+                for at in stride(from: 0, to: bytes.count, by: 4) {
+                    let alpha = Double(bytes[at + 3]) / 255
+                    guard alpha > 0.3 else { continue }
+                    let red = Double(bytes[at]) / 255 / alpha
+                    let green = Double(bytes[at + 1]) / 255 / alpha
+                    let blue = Double(bytes[at + 2]) / 255 / alpha
+                    if alpha > 0.9, min(red, green, blue) > 0.9 { white += 1 }
+                    if stray.isEmpty, red - blue > 0.36 || red + 0.04 < green || green + 0.04 < blue { stray = [red, green, blue] }
+                }
+                #expect(stray.isEmpty, "\(mood) at \(moment)s paints a color that is neither white nor its outline: \(stray)")
+                #expect(white > 20, "\(mood) at \(moment)s drew no white icon")
+            }
+        }
     }
 
     @Test func theSameSeedMovesTheSameWay() {
