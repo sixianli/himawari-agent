@@ -357,6 +357,39 @@ describe("five-project execution contract", () => {
       ["a", "b", "c", "d", "e"].map((n) => `test/integration/${n}.test.ts`),
     );
   });
+  it("有上次实测用时时，三片按用时分，合起来正好是全部集成测试文件", async () => {
+    const ran = [];
+    const durations = new Map(
+      ["a", "b", "c", "d", "e"].map((name, index) => [
+        `test/integration/${name}.test.ts`,
+        [10, 50, 40, 30, 20][index],
+      ]),
+    );
+    const shares = [];
+    for (const index of [1, 2, 3]) {
+      const { options } = await shardFixture();
+      const result = await runTests({
+        ...options,
+        projects: ["integration"],
+        shard: { index, count: 3 },
+        durations,
+      });
+      expect(result.exitCode).toBe(0);
+      const [[, args]] = mocks.execute.mock.calls;
+      const named = args.filter((arg) => arg.startsWith("test/integration/"));
+      shares.push(named);
+      ran.push(...named);
+      mocks.execute.mockReset();
+    }
+    expect(shares).toEqual([
+      ["test/integration/b.test.ts"],
+      ["test/integration/a.test.ts", "test/integration/c.test.ts"],
+      ["test/integration/d.test.ts", "test/integration/e.test.ts"],
+    ]);
+    expect(ran.sort()).toEqual(
+      ["a", "b", "c", "d", "e"].map((n) => `test/integration/${n}.test.ts`),
+    );
+  });
   it("[ADR-0275] 反向：分片里 vitest 多跑了不属于这一份的文件时失败", async () => {
     const { options } = await shardFixture({ reportAll: true });
     await expect(

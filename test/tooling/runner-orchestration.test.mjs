@@ -456,7 +456,7 @@ describe("共享runner的调度、来源和失败传播", () => {
     });
     expect(asked).toEqual([["integration"]]);
     expect([...state.related]).toEqual([["integration", []]]);
-    expect(state.shard).toEqual({ index: 2, count: 2 });
+    expect(state.shard).toEqual({ index: 2, count: 3 });
     expect(plain.relatedProjects).toEqual(["integration"]);
     await run("tests", {
       output: ".ci-output/tests-measure",
