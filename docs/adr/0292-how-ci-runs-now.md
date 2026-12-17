@@ -122,7 +122,7 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 ### 合并和 main 上的确认
 
 - 合并前 PR 最新提交上的 `ci/required` 和 `apple/iphone` 必须都是成功（跳过算通过）。CI 本身坏了（GitHub 故障，并已确认失败和这个 PR 无关）时，只有 Andy 明确说这次不等 CI，才能在没变绿时合并，线程把他的原话和失败原因写进 PR 描述。什么时候由线程自己合并，见[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)。
-- 合进 `main` 后，`main.yml` 先找合并 PR 最新的成功运行，从它 `ci/required` 的日志里取回汇总结论（`main-evidence.mjs discover`）：只对 `api.github.com` 带令牌，要求标记恰好一段、base64 合法、SHA-256 相符。取到并核对通过时走轻量确认；拿不到、PR 运行超过 24 小时、结果标着 `related`（`MAIN_GATE_RELATED_SCOPE`），或改了 `.github`、`ci`、`scripts/ci`（`MAIN_VALIDATION_CHANGED`）时跑全量。确认作业自己再取一次证据，核对不过时以 `MAIN_EVIDENCE_NO_LONGER_VALID` 失败。
+- 合进 `main` 后，`main.yml` 先找测过同一份内容的完整 CI，从它 `ci/required` 的日志里取回汇总结论（`main-evidence.mjs discover`）：先找合并队列的候选运行（`mq/` 分支上手动触发的 CI），它测的提交和这次 `main` 提交的源代码树（git 里一个提交全部文件内容的指纹）一模一样才算；找不到再找合并 PR 最新的成功运行，它测的必须正好是“合并前的 main + 这个 PR”。2026-12-18 起先找候选：所有 PR 都走队列以后，PR 自己那次运行测的是更早的 main，几乎每次都以 `MAIN_GATE_CONTEXT` 对不上，12-17 一天 36 次 `main` 推送里 25 次重跑了整套 CI（约 2245 机器分钟），上线也跟着多等约 40 分钟。证据下载：只对 `api.github.com` 带令牌，要求标记恰好一段、base64 合法、SHA-256 相符。取到并核对通过时走轻量确认；拿不到、PR 运行超过 24 小时、结果标着 `related`（`MAIN_GATE_RELATED_SCOPE`），或改了 `.github`、`ci`、`scripts/ci`（`MAIN_VALIDATION_CHANGED`）时跑全量。确认作业自己再取一次证据，核对不过时以 `MAIN_EVIDENCE_NO_LONGER_VALID` 失败。
 
 <a id="merge-queue"></a>
 
