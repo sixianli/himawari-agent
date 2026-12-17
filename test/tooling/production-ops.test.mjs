@@ -981,7 +981,16 @@ db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p4', 'runtime_hist
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p5', 'runtime_history', 'message:private:sha256-bb')");
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p7', 'runtime_history', 'snapshot:runtime-history-1')");
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p6', 'trace', 'runtime:run:main:7:message:runtime-payload:01J9')");
-db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);`,
+db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);
+db.exec("CREATE TABLE web_push_subscriptions (endpoint TEXT, state TEXT, failure_code TEXT, created_at TEXT, updated_at TEXT, last_delivered_at TEXT)");
+db.exec("INSERT INTO web_push_subscriptions VALUES ('https://push.example/secret-endpoint', 'active', NULL, '2026-11-20T00:00:00.000Z', '2026-11-25T00:00:00.000Z', '2026-11-24T00:00:00.000Z')");
+db.exec("INSERT INTO web_push_subscriptions VALUES ('https://push.example/other', 'paused', 'GONE', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z', NULL)");
+db.exec("CREATE TABLE web_push_outbox (kind TEXT, channel TEXT, created_at TEXT)");
+db.prepare("INSERT INTO web_push_outbox VALUES ('run', 'apns', ?)").run(at);
+db.exec("INSERT INTO web_push_outbox VALUES ('reminder', 'web_push', '2026-10-01T00:00:00.000Z')");
+db.exec("CREATE TABLE web_push_attempts (channel TEXT, status TEXT, updated_at TEXT)");
+db.prepare("INSERT INTO web_push_attempts VALUES ('apns', 'sent', ?)").run(at);
+db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T00:00:00.000Z')");`,
         database,
         now,
       ],
@@ -1028,6 +1037,17 @@ db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at)
     );
     expect(child.stdout).toContain("OPS_DB_TRACE_ALSO_ARTIFACT rows=1");
     expect(child.stdout).not.toContain("secret dinner");
+    expect(child.stdout).toContain(
+      'OPS_WEB_PUSH_SUBSCRIPTIONS [{"state":"active","failure":"none","n":1,"first_created":"2026-11-20T00:00:00.000Z","last_updated":"2026-11-25T00:00:00.000Z","last_delivered":"2026-11-24T00:00:00.000Z"},{"state":"paused","failure":"GONE","n":1,"first_created":"2026-11-01T00:00:00.000Z","last_updated":"2026-11-02T00:00:00.000Z","last_delivered":null}]',
+    );
+    expect(child.stdout).toContain(
+      `OPS_WEB_PUSH_OUTBOX [{"channel":"apns","kind":"run","n":1,"last_30d":1,"last_created":"${now}"},{"channel":"web_push","kind":"reminder","n":1,"last_30d":0,"last_created":"2026-10-01T00:00:00.000Z"}]`,
+    );
+    expect(child.stdout).toContain(
+      `OPS_WEB_PUSH_ATTEMPTS [{"channel":"apns","status":"sent","n":1,"last_30d":1,"last_updated":"${now}"},{"channel":"web_push","status":"gone","n":1,"last_30d":0,"last_updated":"2026-10-01T00:00:00.000Z"}]`,
+    );
+    expect(child.stdout).toContain("OPS_APNS_REGISTRATIONS absent");
+    expect(child.stdout).not.toContain("secret-endpoint");
     expect(child.stdout).toContain("OPS_DONE");
   });
 
