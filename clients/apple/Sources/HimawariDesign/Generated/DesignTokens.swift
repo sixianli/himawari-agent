@@ -405,6 +405,7 @@ public enum DesignTokens {
         public static let liftMargin: CGFloat = 16
         public static let liftMenuRow: CGFloat = 44
         public static let liftMenuWidth: CGFloat = 250
+        public static let liftPressSeconds: CGFloat = 0.5
         public static let liftScale: CGFloat = 0.94
         public static let listGap: CGFloat = 4
         public static let listIndent: CGFloat = 4
