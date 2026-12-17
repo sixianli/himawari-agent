@@ -26,7 +26,9 @@ struct StepRow: View {
                 .monospacedDigit()
         }
         .frame(minHeight: DesignTokens.Size.rowMinHeight)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(step.title))
+        .accessibilityValue(Text(L.format("tasks.step.took", StepLook.took(step))))
     }
 }
 
