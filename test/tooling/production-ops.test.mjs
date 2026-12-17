@@ -1728,6 +1728,12 @@ memory.run("memory-b", "payload:memory-text-should-not-print", "fact", 0, 0, 1, 
 const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE memory_change_batches (id TEXT, kind TEXT, status TEXT, attempts INTEGER, charged_attempts INTEGER, error_code TEXT, started_at TEXT, finished_at TEXT, source_through_at TEXT, undone_at TEXT)");
 db.exec("CREATE TABLE memory_cascade_requests (id INTEGER, outcome TEXT, requested_at TEXT, done_at TEXT)");
+db.exec("CREATE TABLE model_budget_allocations (account_id TEXT, operation_key TEXT, model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, status TEXT, reserved_at TEXT)");
+const allocation = db.prepare("INSERT INTO model_budget_allocations VALUES (?, ?, ?, ?, ?, ?, ?)");
+allocation.run("memory-batch:cascade:4", "agent-stream:1", "magpie:a", 100, 0, "settled", "2026-12-10T10:00:00.000Z");
+allocation.run("memory-batch:cascade:4", "agent-stream:1:2", "magpie:a", 100, 0, "settled", "2026-12-10T10:01:00.000Z");
+allocation.run("memory-batch:cascade:4", "agent-stream:1:3", "magpie:a", 100, 7, "settled", "2026-12-10T10:02:00.000Z");
+allocation.run("memory-batch:dream:done", "agent-stream:1", "magpie:a", 100, 9, "settled", "2026-12-11T18:00:00.000Z");
 const batch = db.prepare("INSERT INTO memory_change_batches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)");
 batch.run("dream:done", "dream", "completed", 1, 0, null, "2026-12-11T18:00:00.000Z", "2026-12-11T18:01:00.000Z", "2026-12-11T13:00:00.000Z");
 batch.run("dream:waiting", "dream", "failed", 1, 0, "AI_GATEWAY_AUTH_REJECTED", "2026-12-10T23:37:01.617Z", "2026-12-10T23:37:02.174Z", "2026-12-10T11:26:13.645Z");
@@ -1762,6 +1768,19 @@ request.run(4, "skipped", "2026-12-10T09:00:00.000Z", "2026-12-10T10:00:01.000Z"
     ).toEqual([
       ["dream:waiting", "failed", 0],
       ["cascade:4", "gave_up", 3],
+    ]);
+    expect(
+      line("OPS_MEMORY_BATCH_ALLOCATIONS").map((entry) => [
+        entry.batch,
+        entry.status,
+        entry.free,
+        entry.n,
+        entry.first_key,
+        entry.last_key,
+      ]),
+    ).toEqual([
+      ["cascade:4", "settled", 0, 1, "agent-stream:1:3", "agent-stream:1:3"],
+      ["cascade:4", "settled", 1, 2, "agent-stream:1", "agent-stream:1:2"],
     ]);
     expect(line("OPS_MEMORY_CASCADES").map((entry) => [entry.outcome, entry.n])).toEqual([
       ["cascaded", 1],

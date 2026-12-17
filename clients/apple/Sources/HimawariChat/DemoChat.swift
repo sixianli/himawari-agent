@@ -13,6 +13,8 @@ public struct DemoChatState {
     public var backgroundWork: BackgroundWork?
     public var written: [String: WrittenText] = [:]
     public var held: [String: [DoneAction]] = [:]
+    public var roundSummaries: [String: RoundSummary] = [:]
+    public var taskTrees: [String: TaskTree] = [:]
 
     public init() {}
 }
@@ -85,6 +87,8 @@ extension ChatStore {
         store.backgroundWork = state.backgroundWork
         store.written = state.written
         store.held = state.held
+        store.roundSummaries = state.roundSummaries
+        store.taskTrees = state.taskTrees
         if !state.held.isEmpty { store.heldActions = DemoHeldActions(state.held) }
         return store
     }
@@ -736,6 +740,106 @@ public extension DemoChatFixtures {
             ExecutionRecord(id: "s2b", sequence: 2, itemId: "table", kind: .tool, phase: .completed, name: "table", occurredAt: late.addingTimeInterval(240), activity: "列了价格对比表", activityIcon: "table"),
             ExecutionRecord(id: "s2c", sequence: 3, itemId: "calc", kind: .tool, phase: .started, name: "calc", occurredAt: late.addingTimeInterval(540), activity: "在算到酒店的时间", activityIcon: "calculator"),
         ]
+        return state
+    }
+
+    static let splitRunId = "run:split"
+    static let plainRunId = "run:plain"
+    static let untitledRunId = "run:untitled"
+    static let splitFollowUpRunId = "run:inbox:split"
+
+    private static func timed(runId: String, start: Date, _ items: [(item: String, name: String, activity: String, icon: String, seconds: Int)]) -> [ExecutionRecord] {
+        var records: [ExecutionRecord] = []
+        var at = start
+        for (index, step) in items.enumerated() {
+            records.append(ExecutionRecord(id: "\(runId)-\(index)-a", sequence: index * 2 + 1, itemId: step.item, kind: .tool, phase: .started, name: step.name, occurredAt: at, activity: step.activity, activityIcon: step.icon))
+            at = at.addingTimeInterval(Double(step.seconds))
+            records.append(ExecutionRecord(id: "\(runId)-\(index)-b", sequence: index * 2 + 2, itemId: step.item, kind: .tool, phase: .completed, name: step.name, occurredAt: at, activity: "", activityIcon: ""))
+        }
+        return records
+    }
+
+    static func taskRounds() -> DemoChatState {
+        var state = backgroundWork()
+        let asked = todayAt(9, 50)
+        let plainAt = todayAt(14, 48)
+        let untitledAt = todayAt(15, 2)
+        let back = todayAt(14, 42)
+        let base = thread(osakaThreadId, title: "周五去大阪", updated: untitledAt)
+        state.details[osakaThreadId] = detail(base, messages: [
+            message("t1", 1, role: "owner", runId: splitRunId, at: asked),
+            message("t2", 2, role: "agent", runId: splitRunId, at: asked.addingTimeInterval(20)),
+            message("t3", 3, role: "agent", runId: splitFollowUpRunId, at: back.addingTimeInterval(15)),
+            message("t4", 4, role: "owner", runId: plainRunId, at: plainAt),
+            message("t5", 5, role: "agent", runId: plainRunId, at: plainAt.addingTimeInterval(13)),
+            message("t6", 6, role: "owner", runId: untitledRunId, at: untitledAt),
+        ], runs: [(splitRunId, "completed"), (splitFollowUpRunId, "completed"), (plainRunId, "completed"), (untitledRunId, "running")])
+        state.texts.merge([
+            "text:t1": "嗯那个就是下个月三号要去大阪出差嘛，你帮我把机票和酒店都看一下，机票要早上的、靠窗，酒店最好在梅田附近，别太贵，然后行李能带多少也顺便查查",
+            "text:t2": "好，我分成机票和酒店两件事同时查，查完一起告诉你。",
+            "text:t3": "机票查好了：全日空 7:30 那班最合适，伊丹 8:40 到，含 20 公斤托运。酒店还在比。",
+            "text:t4": question,
+            "text:t5": answer,
+            "text:t6": "明天大阪会下雨吗",
+        ]) { $1 }
+        state.roundSummaries = [
+            splitRunId: RoundSummary(runId: splitRunId, title: "查 12 月 3 日去大阪的机票和酒店", subthreadCount: 2),
+            plainRunId: RoundSummary(runId: plainRunId, title: "周五几点出门去大阪", subthreadCount: 0),
+            untitledRunId: RoundSummary(runId: untitledRunId, title: nil, subthreadCount: 0),
+        ]
+        state.executions[splitRunId] = timed(runId: splitRunId, start: asked, [
+            ("calendar", "calendar", "看了日历", "calendar", 2),
+            ("open-flights", "subthread_open", "派出子任务「订去大阪的机票」", "affiliate", 1),
+            ("open-hotel", "subthread_open", "派出子任务「订梅田附近的酒店」", "affiliate", 1),
+        ])
+        state.executions[splitFollowUpRunId] = timed(runId: splitFollowUpRunId, start: back, [
+            ("result", "result_board_read", "看了子任务交回的结果", "clipboard-list", 2),
+            ("memory", "memory", "用了 1 条记忆", "affiliate", 3),
+        ])
+        state.executions[plainRunId] = steps(runId: plainRunId, start: plainAt)
+        typealias Sub = BackgroundWork.Subthread
+        let flights = Sub(
+            subthreadId: backgroundFlightsId,
+            status: .returned,
+            activity: .finished,
+            openedAt: asked.addingTimeInterval(8),
+            updatedAt: back,
+            runCount: 2,
+            spentMicros: 70_000,
+            budgetMicros: 300_000,
+            title: "订去大阪的机票",
+            runs: [
+                .init(runId: "run:sub-1", status: "completed", startedAt: todayAt(10, 5), updatedAt: todayAt(10, 9)),
+                .init(runId: "run:sub-2", status: "completed", startedAt: todayAt(14, 30), updatedAt: back),
+            ],
+            openedByRunId: splitRunId,
+            openedByStepId: "open-flights"
+        )
+        let hotel = Sub(
+            subthreadId: "thread-sub-0000000000000000000000000000000c",
+            status: .open,
+            activity: .running,
+            openedAt: asked.addingTimeInterval(12),
+            updatedAt: todayAt(14, 50),
+            spentMicros: 40_000,
+            budgetMicros: 300_000,
+            title: "订梅田附近的酒店",
+            runs: [.init(runId: "run:sub-hotel", status: "running", startedAt: todayAt(14, 45), updatedAt: todayAt(14, 50))],
+            openedByRunId: splitRunId,
+            openedByStepId: "open-hotel"
+        )
+        state.executions["run:sub-hotel"] = timed(runId: "run:sub-hotel", start: todayAt(14, 46), [
+            ("web", "web", "看了三家酒店的网页", "world-search", 8),
+        ])
+        let work = BackgroundWork(matters: [.init(matter: "12 月 3 日大阪出差", subthreads: [flights, hotel])])
+        state.backgroundWork = work
+        state.taskTrees[splitRunId] = TaskTree(work: work, runs: [
+            .init(runId: splitRunId, startedAt: asked, kind: .owner, causedBy: []),
+            .init(runId: splitFollowUpRunId, startedAt: back, kind: .followUp, causedBy: [backgroundFlightsId]),
+        ])
+        state.taskTrees[plainRunId] = TaskTree(work: BackgroundWork(matters: []), runs: [
+            .init(runId: plainRunId, startedAt: plainAt, kind: .owner, causedBy: []),
+        ])
         return state
     }
 }

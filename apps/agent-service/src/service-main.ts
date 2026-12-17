@@ -934,6 +934,7 @@ export async function startTenantRuntime(
       runs?.dispatcher.stopAccepting();
       runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
+      void runs?.roundTitleBackground?.stop().catch(() => undefined);
       runDrain = runs?.loop.stop(runStopTimeoutMs);
       void runDrain?.catch(() => undefined);
       runInterruption = runs?.coordinator.interruptAllExecutions("SERVICE_STOPPING");
@@ -952,6 +953,7 @@ export async function startTenantRuntime(
         await runs?.titles?.stop();
         runs?.memoryBackgroundStatus?.close();
         await stopWithin(runs?.memoryBackground?.stop(), runStopTimeoutMs);
+        await stopWithin(runs?.roundTitleBackground?.stop(), runStopTimeoutMs);
         await webPush?.stop();
         modelRoute?.close();
         applePushSender?.close();
@@ -4442,6 +4444,7 @@ export async function startTenantRuntime(
       await memoryWorker?.start();
       await runs.loop.start();
       runs.memoryBackground?.start();
+      runs.roundTitleBackground?.start();
       runs.memoryBackgroundStatus?.start();
       if (authorityLost) throw authorityLossError;
       await http.listen();

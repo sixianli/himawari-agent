@@ -432,6 +432,15 @@
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"
     },
     {
+      "feature": "任务列表和每一轮的过程、子任务树（ADR 0337）",
+      "scenes": ["next-8-tasks", "next-8-tasks-round-split", "next-8-tasks-round-plain"],
+      "checks": "任务列表每轮用模型起的标题，没起好的用原话开头，开过子任务的轮写“拆成 N 个子任务”、没开的不写；开过子任务的轮按“这一轮的步骤”和“收到…交回后”分段，子任务挂在开它的那一步下面、点进去是子任务页；没开子任务的轮只有步骤，没有子任务行和交回段",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
+        "HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage"
+      ]
+    },
+    {
       "feature": "删除感知记录：按天、按次删除",
       "scenes": [
         "next-7-delete-perception",

@@ -767,6 +767,14 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(packet_maker.rebuilds_keeping_rows(name, sql + '\nDELETE FROM model_budget_accounts;', tables), [])
         self.assertEqual(packet_maker.rebuilds_keeping_rows(name, sql.replace('INSERT INTO model_budget_accounts SELECT * FROM saved_model_budget_accounts;', ''), tables), [])
 
+    def test_I261217_4lui_the_round_title_budget_rebuild_keeps_every_account_row_and_anything_else_is_refused(self):
+        name = '20261217114721_round_title_budget.sql'
+        sql = (packet_maker.REPO / packet_maker.MIGRATIONS / name).read_text()
+        tables = ['model_budget_accounts']
+        self.assertEqual(packet_maker.rebuilds_keeping_rows(name, sql, tables), tables)
+        self.assertEqual(packet_maker.rebuilds_keeping_rows(name, sql + '\nUPDATE model_budget_accounts SET status = 1;', tables), [])
+        self.assertEqual(packet_maker.rebuilds_keeping_rows(name, sql.replace('INSERT INTO model_budget_accounts SELECT * FROM saved_model_budget_accounts;', ''), tables), [])
+
     def test_I261210_2nm3_every_migration_applied_after_the_preserved_table_check_existed_can_be_packed(self):
         applied_before_the_check = {'0007', '0015', '0018', '0022', '0024', '0025', '0026', '0029', '0030', '0032', '0033', '0040', '0043', '0049', '0051', '20261124212416'}
         identifiers = packet_maker.target_migration_ids('HEAD')
