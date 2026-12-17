@@ -202,6 +202,8 @@ final class AccessibilityAuditTests: XCTestCase {
             if let height = heightScrollingTo(identity, in: app), height >= finding.standardHeight * largestTextGrowth {
                 grew.insert(finding.element)
                 print("A11Y_AUDIT_SCALES \(scene) \(finding.element) -> \(Int(height))")
+            } else {
+                print("A11Y_AUDIT_NOT_SCALED \(scene) \(finding.element)")
             }
         }
         return initial.filter { !grew.contains($0.element) }
@@ -233,12 +235,13 @@ final class AccessibilityAuditTests: XCTestCase {
     private static func heightScrollingTo(_ identity: ElementIdentity, in app: XCUIApplication) -> CGFloat? {
         let predicate = NSPredicate(format: "label == %@ OR identifier == %@", identity.name, identity.name)
         let element = app.descendants(matching: identity.type).matching(predicate).firstMatch
-        _ = element.waitForExistence(timeout: 10)
-        for _ in 0...maxScrollPasses * 2 {
-            let window = app.windows.firstMatch.frame
-            if element.exists, window.intersects(element.frame) { return element.frame.height }
-            DemoApp.drag(app, contentUp: !(element.exists && element.frame.maxY <= window.minY))
-            Thread.sleep(forTimeInterval: 0.6)
+        _ = element.waitForExistence(timeout: 5)
+        for contentUp in [false, true] {
+            for _ in 0...maxScrollPasses * 2 {
+                if element.exists, app.windows.firstMatch.frame.intersects(element.frame) { return element.frame.height }
+                DemoApp.drag(app, contentUp: contentUp)
+                Thread.sleep(forTimeInterval: 0.6)
+            }
         }
         return element.exists ? element.frame.height : nil
     }
