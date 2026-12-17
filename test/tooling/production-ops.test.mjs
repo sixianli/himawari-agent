@@ -260,9 +260,22 @@ function runAsync(action, directory, extra) {
 describe("production-ops", () => {
   it("prints only content-free names and counts in the clear and seals the journal for the key holder", () => {
     const directory = temporary();
-    const { child, privateKey } = run("diagnose", directory);
+    const group = path.join(directory, "cgroup", "system.slice", "himawari-prod.service");
+    mkdirSync(group, { recursive: true });
+    writeFileSync(
+      path.join(group, "memory.stat"),
+      "anon 524288000\nfile 1073741824\nkernel 20971520\nshmem 0\nfile_mapped 1\n",
+    );
+    writeFileSync(path.join(group, "cgroup.procs"), `${process.pid}\n`);
+    const { child, privateKey } = run("diagnose", directory, {
+      HIMAWARI_OPS_CGROUP_ROOT: path.join(directory, "cgroup"),
+    });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("OPS_SERVICE himawari-prod.service ActiveState=active");
+    expect(child.stdout).toContain(
+      "OPS_SERVICE_MEMORY himawari-prod.service anon_mb=500 file_mb=1024 kernel_mb=20 shmem_mb=0 processes_rss_kb=" +
+        `${process.pid} `,
+    );
     expect(child.stdout).toContain('"event":"device.stream_opened"=1');
     expect(child.stdout).toContain('"code":"RUN_STUCK"=1');
     expect(child.stdout).not.toContain("secret dinner");

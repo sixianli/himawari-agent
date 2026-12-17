@@ -27,6 +27,7 @@ instance="${HIMAWARI_OPS_INSTANCE:-andy-production}"
 state_root="${HIMAWARI_OPS_STATE_ROOT:-/var/lib/himawari}"
 install_root="${HIMAWARI_OPS_INSTALL_ROOT:-/opt/himawari}"
 service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
+cgroup_root="${HIMAWARI_OPS_CGROUP_ROOT:-/sys/fs/cgroup}"
 backup_bin="${HIMAWARI_OPS_BACKUP:-/usr/local/sbin/himawari-backup}"
 backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.json}"
 python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
@@ -68,8 +69,21 @@ service_line() {
   echo "OPS_SERVICE $1 $("$systemctl_bin" show "$1" --no-pager -p ActiveState -p SubState -p ActiveEnterTimestamp -p NRestarts -p MainPID -p MemoryCurrent -p TasksCurrent 2>&1 | tr '\n' ' ')"
 }
 
+service_memory_line() {
+  local group="$cgroup_root/system.slice/$1" stat="memory_stat=unavailable" processes="" pid line
+  [[ -r "$group/memory.stat" ]] && stat="$(awk '$1=="anon"||$1=="file"||$1=="shmem"||$1=="kernel"{printf "%s_mb=%d ", $1, $2/1048576}' "$group/memory.stat")"
+  if [[ -r "$group/cgroup.procs" ]]; then
+    while read -r pid; do
+      line="$(ps -o pid=,rss=,args= -p "$pid" 2>/dev/null | tr -s ' ' | sed 's/^ //' | cut -c1-120)"
+      [[ -n "$line" ]] && processes+="$line;"
+    done < "$group/cgroup.procs"
+  fi
+  echo "OPS_SERVICE_MEMORY $1 ${stat% } processes_rss_kb=${processes:-unavailable}"
+}
+
 summary() {
   service_line "$unit"
+  service_memory_line "$unit"
   for side in $side_units; do service_line "$side"; done
   echo "OPS_HOST load=$(cut -d' ' -f1-3 /proc/loadavg) memory_available_mb=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo) root_free=$(df -h --output=avail / | tail -1 | tr -d ' ')"
   local errors warnings
