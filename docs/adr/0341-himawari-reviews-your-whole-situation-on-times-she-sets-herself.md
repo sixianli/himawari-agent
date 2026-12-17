@@ -37,9 +37,11 @@ verified_at: "17714ba58c91ab73be2fbbec6c5227a47bcd915b"
 - ChatGPT 定时任务、Claude Cowork 定时任务：用户自己定“每天几点做什么”，到点跑完通知用户（<https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt>，<https://support.claude.com/en/articles/13854387-schedule-recurring-tasks-in-claude-cowork>）。Himawari 已经有这一种。
 - Anthropic 的《Building always-on agents》：叫醒 agent 的除了外来事件和定时任务，还有 agent 给自己定的跟进，原话“A follow-up is a deadline that the agent sets for itself, such as checking in on a reply”，并且“it's better for the agent to start quiet and then earn more of the user's attention over time”（<https://claude.com/resources/articles/building-always-on-agents>）。
 - 开源个人 agent OpenClaw：在主会话里定期跑一轮“主动检查”，默认每 30 分钟一次，没有要说的就回 NO_REPLY，可限定只在白天跑（<https://docs.openclaw.ai/heartbeat>）。
-- Meta Muse（2026-09 发布）按你在已接应用里的习惯预判需要（<https://www.axios.com/2026/09/08/meta-debuts-muse-personal-ai-agent>）；Meta 另在测试按之前的对话主动发追问消息，目的是提高回访（<https://www.engadget.com/big-tech/meta-is-reportedly-training-its-ai-chatbots-to-send-unprompted-messages-143229039.html>）。
+- Claude Duet（Anthropic，2026-10 发布，12-10 结束预览）：原话“Claude Duet checks your connected accounts every few hours”“Each morning, it sends you a short brief on the most important items across your connected apps”“Throughout the day, it keeps tabs on those apps and messages you only when something needs your attention”，用户能“tell it what you want to hear about and how often”（<https://claude.com/resources/articles/claude-duet>）。正式版写着它“interrupts you less often”，并加了一个 Tasks 页集中列出进行中、存着和做过的任务（<https://claude.com/resources/articles/claude-duet-waitlist-lifted>）。用户看到的：早上一份简报，白天只有要他注意的事才来消息，所有任务在一处。
+- Meta Muse（2026-09 发布）：官方原话“Muse keeps working after people close the app, and comes back when something changes or when it needs approval”“it can make suggestions unprompted and act on details that person only mentioned once”（<https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/>）。第三方报道补充：它按时间和相关事件起来做事，自己判断新结果值不值得通知；会不经提问主动发消息，用户能调少、调多或关掉（<https://www.testingcatalog.com/meta-introduces-muse-as-a-proactive-personal-agent/>，不是 Meta 原文）。
+- Manus 2.0（2026-09）：主动靠用户自己设的自动化，按时间或按接入应用里的事件（新邮件、日历、Slack 等）开工，原话“Scheduled Tasks used to let Manus start work only at a set time”，现在也能在事情发生时开工（<https://manus.im/blog/introducing-manus-2-0>）；能设“Approval required”在发出前等用户确认（<https://manus.im/blog/introducing-automations>）。官方资料里没有找到它不经设置、自己起来看用户情况的做法；这一类 Himawari 已有（定时任务和条件任务）。
 
-共同点：做得出“主动”的产品，都有一种不靠外来事件、按时间起来把用户整体情况看一遍的机会（Pulse 的夜里一轮、OpenClaw 的定期检查），以及 agent 自己定的跟进。Himawari 两样都没有。用户在本方案下看到的：平时没事她不出声；到了她判断该说的时候（例如截止日前、开售那天、一件事拖了几天没回），主对话里出现一句话，说清为什么告诉你，下面挂可点的下一步。
+共同点：做得出“主动”的产品，都有一种不靠外来事件、按时间起来把用户整体情况看一遍的机会（Duet 每隔几小时一次加早上简报、Pulse 的夜里一轮、Muse 的后台、OpenClaw 的定期检查），以及 agent 自己定的跟进；而且用户能用一句话调它说什么、多久说一次（Duet、Muse）。Himawari 这几样都没有。用户在本方案下看到的：平时没事她不出声；到了她判断该说的时候（例如截止日前、开售那天、一件事拖了几天没回），主对话里出现一句话，说清为什么告诉你，下面挂可点的下一步。
 
 **根因还是表面。** 根因。Himawari 的知识和判断够用（你一问“今天有啥要注意的”，她能列出好几件她早就知道的事），缺的是一个“没人问时也去想”的时机：现在叫醒她的只有外来的事和你定的任务，而外来事件轮的问法是“这件事值不值得打扰”，只看这一件事。只改提示词让她“更主动一点”是表面修补，没有叫醒，她就没有机会主动。
 
@@ -87,7 +89,7 @@ verified_at: "17714ba58c91ab73be2fbbec6c5227a47bcd915b"
 分工照 Andy 2026-11-24 定的原则：要看情况判断的给主模型，规则固定的给程序。不加数量上限，不加只看一小块信息的小模型筛选。
 
 1. **加一种叫醒：回顾。** 收件箱新加来源 review（描述“你给自己定的回顾到了”，不是外来内容，不是主人发起）。回顾在主对话里跑，看得到主对话的全部历史和每轮照常附上的记忆、安排、等待清单、提案记录、“不该做”记录。事件正文的问法是：“现在没有新事。把你对用户的整体了解过一遍：接下来几天有什么要发生、有什么截止、有什么用户说过还没下文、有什么你能替他做的。有用户现在该知道、该拿主意、或你有把握能替他办的，用 `user_notify` 说，带上为什么现在说，能给下一步的用 `reply_options_create` 挂上；没有就不出声，最后写一句你这次看了什么、为什么不说。”“宁可闭嘴”的门槛照 ADR 0319 决定 7 不变。
-2. **回顾的时刻由她自己定，跟进也是回顾。** 新工具 review_schedule：at（时刻，带时区）、about（这次回顾专门看什么，可空；空就是整体看一遍）、basis（凭什么定这个时刻，引用哪几句话或哪几条记忆）。例如她告诉你火车票开售日，同时给开售那天定一个 about 写着这件事的回顾。程序只检查格式、时刻在未来；不写死间隔、不写死次数。每次回顾结束前她要定下一次（问法里写明，下一次定在多久由她按接下来的安排判断）。
+2. **回顾的时刻由她自己定，跟进也是回顾。** 新工具 review_schedule：at（时刻，带时区）、about（这次回顾专门看什么，可空；空就是整体看一遍）、basis（凭什么定这个时刻，引用哪几句话或哪几条记忆）。例如她告诉你火车票开售日，同时给开售那天定一个 about 写着这件事的回顾。程序只检查格式、时刻在未来；不写死间隔、不写死次数。每次回顾结束前她要定下一次（问法里写明，下一次定在多久由她按接下来的安排判断）。你用一句话说想听什么、不想听什么、多久一次、什么时候别来（例如“早上给我一份今天的要紧事”“白天别超过两三次”“夜里别说”），照现有的“一句话立规矩”存成规则；回顾的问法里附上这些规则，排时刻和开不开口都照它们办（对应 Duet 的“tell it what you want to hear about and how often”、Muse 的调少调多）。
 3. **回顾存成主对话的定时，出现在现有任务清单里。** 定时加一个目标“主对话”，到点往收件箱交一件 review 事件，而不是叫醒子线程。清单里显示成已有的“Himawari 想到的 · 跟进”（前提 5），你能看到她打算什么时候看什么、凭什么，能撤销；全部撤销就等于让她不再主动回顾。等待清单里附上排着的回顾；一个都没有时，附一句“你现在没有给自己排回顾”（程序只陈述事实，排不排她定）。上线时程序交一件回顾事件，让第一次回顾马上发生。
 4. **`scheduled_task_create` 去掉 `self`。** 她自己想到的跟进一律用 review_schedule，在主对话里看全上下文再决定；`scheduled_task_create` 只留给你要的、你同意的、要在子线程里办的周期任务。生产上 `self` 用过 0 次（前提 4），去掉不影响现有任务。
 5. **外来事件轮换问法。** 开头那句改成：“这件事来了，结合你对用户的整体了解看：有没有用户该知道、该拿主意、或你能替他办的。宁可闭嘴：拿不准、不要紧的不出声。”一批多件事时，问的是“这一批里有没有要紧的”，不是“这一批值不值得打扰”。
@@ -111,7 +113,7 @@ verified_at: "17714ba58c91ab73be2fbbec6c5227a47bcd915b"
 ## 放弃的做法
 
 - **只改提示词，让她“更主动”。** 没有叫醒就没有机会主动（前提 1、8）；这是表面修补。
-- **照 Pulse 固定每天夜里一次。** 简单，但时刻写死；开售日、截止日这种事要在当天或前几小时说，一天一次赶不上。时刻交给她按事情定。
+- **照 Pulse 固定每天夜里一次，或照 Duet 固定每隔几小时一次加早上简报。** 简单，但时刻写死；开售日、截止日这种事要在当天或前几小时说，一天一次赶不上，而每隔几小时一次大多空转。时刻交给她按事情定；你想要固定的早上简报，一句话就能定成规矩或定时任务，她也可以照 [ADR 0319](0319-proactive-proposals-and-conditional-tasks.md) 主动提议。
 - **照 OpenClaw 固定每 30 分钟检查一次。** 写死频率，大多数检查是空转，每次都是一轮完整的主对话费用。
 - **跟进继续用子线程。** 子线程看不到主对话（前提 4），到点只能把结果交回再让主对话判断，多一轮、还丢上下文。
 - **程序按日期扫记忆，找到“快到期”的就提醒。** 什么算截止、要不要提，是理解意思的事，程序只做校验（`.claude/rules/owner-standing-rules.md` 的“理解用户的意思交给模型”）。
