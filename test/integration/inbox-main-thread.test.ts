@@ -30,6 +30,8 @@ import {
   externalEventOrigin,
 } from "../../apps/agent-service/src/context-external-content.ts";
 import { ModelRouteMonitor } from "../../apps/agent-service/src/model-route-monitor.ts";
+import { ProductionActionTryUndo } from "../../apps/agent-service/src/production-action-control.ts";
+import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxRunRegistry,
@@ -827,6 +829,51 @@ describe("outside events in the main conversation", () => {
     ]);
     await f.finish(runId, "不用管");
     expect(await handled).toMatchObject({ status: "done", result: "handled" });
+  });
+
+  it("[ADR-0285] hands your 试着撤回 tap to her as its own run that answers you, never batched with a card answer", async () => {
+    const f = await fixture();
+    new ProductionActionTryUndo().registerSource(f.inbox.sources);
+    new ProductionApprovalAnswers({
+      threadOf: async () => null,
+      mainThread: { read: async () => f.mainThread.ensure() },
+    }).registerSource(f.inbox.sources);
+    await f.inbox.submit({
+      sourceKind: "approval_answer",
+      sourceRef: "run:card-already-gone",
+      sourceVersion: "approval:1:approved",
+      summary: "approved",
+      externalContent: false,
+    });
+    await f.inbox.submit({
+      sourceKind: "action_try_undo",
+      sourceRef: "action:issue-214",
+      sourceVersion: "1",
+      summary: "你在“做过的事”里点了试着撤回：在 GitHub 建了 issue #214",
+      externalContent: false,
+    });
+    const answer = await f.worker.claim();
+    expect(answer?.entries.map(({ sourceKind }) => sourceKind)).toEqual(["approval_answer"]);
+    if (!answer) throw new Error("no claim");
+    expect(await f.worker.handle(answer)).toMatchObject({ status: "done", result: "handled" });
+    const undo = await f.worker.claim();
+    expect(undo?.entries.map(({ sourceKind }) => sourceKind)).toEqual(["action_try_undo"]);
+    if (!undo) throw new Error("no claim");
+    const handled = f.worker.handle(undo);
+    const runId = await f.admitted();
+    const eventMessage = f.query<{ internal: number; content_ref: string }>(
+      "SELECT internal, content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+      runId,
+    )[0];
+    expect(eventMessage?.internal).toBe(1);
+    expect(await f.text(eventMessage?.content_ref ?? "")).toContain("issue #214");
+    await f.finish(runId, "我去关掉 issue #214，先给你看要调什么");
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(
+      f.query<{ outcome: string; runId: string }>(
+        "SELECT outcome, run_id AS runId FROM inbox_events WHERE source_kind = 'action_try_undo'",
+      ),
+    ).toEqual([{ outcome: "answered", runId }]);
   });
 
   it("names outside events by their kind, so the origin list does not grow with every event", () => {

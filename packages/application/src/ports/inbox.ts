@@ -23,6 +23,8 @@ export interface StoredInboxEvent {
   readonly updatedAt: string;
 }
 
+export { OWNER_INBOX_PRIORITY, OWNER_MESSAGE_INBOX_KIND } from "@himawari-agent/domain";
+
 export interface InboxConversation {
   readonly threadId: string | null;
   readonly fromOwner: boolean;
@@ -71,6 +73,7 @@ export interface InboxStorePort {
       readonly now: string;
       readonly limit: number;
       readonly skip?: readonly InboxConversation[];
+      readonly fromOwnerOnly?: boolean;
     },
   ): Promise<readonly StoredInboxEvent[]>;
   finish(
@@ -92,6 +95,9 @@ export interface InboxStorePort {
     },
   ): Promise<number>;
   unhandled(input: OwnerRuleScope & { readonly limit: number }): Promise<InboxUnhandled>;
+  releaseRunning(
+    input: OwnerRuleScope & { readonly sourceKind: string; readonly now: string },
+  ): Promise<number>;
   recoverStalled(
     input: OwnerRuleScope & {
       readonly stalledBefore: string;

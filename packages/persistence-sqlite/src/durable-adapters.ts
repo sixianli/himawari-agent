@@ -1164,6 +1164,7 @@ export class SqliteDurableAdapters {
       finish: (input) => this.context.write("inbox.finish", input),
       release: (input) => this.context.write("inbox.release", input),
       recoverStalled: (input) => this.context.write("inbox.recoverStalled", input),
+      releaseRunning: (input) => this.context.write("inbox.releaseRunning", input),
       usage: (input) => this.context.write("inbox.usage", input),
       settledSummaries: (input) => this.context.write("inbox.settledSummaries", input),
       summaryReferenced: (input) => this.context.write("inbox.summaryReferenced", input),
@@ -1675,7 +1676,7 @@ export class SqliteDurableAdapters {
       readFoldedOwnerMessages: (input) =>
         this.context.read("thread.readFoldedOwnerMessages", input),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
-      foldQueuedOwnerRuns: (input) => this.context.write("thread.foldQueuedOwnerRuns", { input }),
+      foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
       fork: (input) => this.context.write("thread.fork", { input }),

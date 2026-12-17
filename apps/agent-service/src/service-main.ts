@@ -21,7 +21,6 @@ import {
   ExecutionLiveFeed,
   enforceableOwnerRule,
   type IdGeneratorPort,
-  INBOX_LOOP_DEFAULTS,
   LegacyRunStorageConversion,
   MemoryCheckupService,
   MODEL_REQUEST_TEXT_RETENTION_DAYS,
@@ -114,8 +113,8 @@ import {
   createPiFilePreparationPool,
   getPiModelPresentation,
 } from "@himawari-agent/runtime-pi";
-import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
+import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
@@ -2262,21 +2261,8 @@ export async function startTenantRuntime(
       const steering = new ProductionOwnerSteering({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
-        threads: repository.threadRepository(),
         payloads,
         protector,
-        clock: { now: () => clock.now() },
-        limit: async () =>
-          Math.max(
-            0,
-            (configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun) - 1,
-          ),
-        onFailure: (error) =>
-          writeServiceDiagnostic(errorOutput, {
-            component: "agent-service",
-            event: "owner_follow_up.failed",
-            code: stableErrorCode(error),
-          }),
       });
       const appCode = configuredAppCode(configuration);
       const macChrome = configuration.runPolicy?.browser
@@ -4166,6 +4152,8 @@ export async function startTenantRuntime(
               read: (id: string) => requireValue(repository).memoryReminders().read(id),
             },
             ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
+            steering,
+            wakeRuns: () => runs?.loop.wakeup(),
           },
           onDiagnostic: (event: Record<string, string>) =>
             writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
