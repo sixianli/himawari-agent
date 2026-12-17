@@ -766,6 +766,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
       const opened: ProductionSubthreads = new ProductionSubthreads({
         ownerId,
         agentId,
+        timeZone: fixedTimeZone("Asia/Tokyo"),
         mainThread: {
           read: () => repository.threadRepository().readMain(ownerId, agentId),
         },
