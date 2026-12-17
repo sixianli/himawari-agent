@@ -457,6 +457,7 @@ describe("agent service startup ownership", () => {
       .map((line) => JSON.parse(line) as Record<string, unknown>);
     const steps = lines.filter((line) => line["event"] === "startup.step");
     expect(steps.map((line) => line["step"])).toEqual([
+      "sandbox-host-prepared",
       "state-opened",
       "authority-claimed",
       "worker-binding-read",
@@ -505,7 +506,12 @@ describe("agent service startup ownership", () => {
         .split("\n")
         .filter((line) => line.includes('"startup.step"'))
         .map((line) => (JSON.parse(line) as Record<string, unknown>)["step"]);
-      expect(steps.slice(0, 3)).toEqual(["standby", "state-opened", "authority-claimed"]);
+      expect(steps.filter((step) => step !== "sandbox-host-prepared").slice(0, 3)).toEqual([
+        "standby",
+        "state-opened",
+        "authority-claimed",
+      ]);
+      expect(steps.indexOf("sandbox-host-prepared")).toBeLessThan(steps.indexOf("state-opened"));
       expect(stdout).toContain('"service.ready"');
     } finally {
       await rm(runtime, { recursive: true, force: true });
@@ -544,6 +550,7 @@ describe("agent service startup ownership", () => {
     expect(boundary.sandbox).toHaveBeenCalledWith(
       expect.objectContaining({ host: expect.any(Promise) }),
     );
+    expect(stdout).toContain('"step":"sandbox-host-prepared"');
     signal?.();
     await settle();
     expect(await exit).toBe(0);

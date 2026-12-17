@@ -1077,7 +1077,10 @@ export async function startTenantRuntime(
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
     const sandboxHost = prepareSandboxHost(configuration, productionClock());
-    void sandboxHost.catch(() => undefined);
+    void sandboxHost.then(
+      () => writeStartupStep(output, "sandbox-host-prepared"),
+      () => undefined,
+    );
     repository = await SqliteProductStateRepository.open({
       standby: true,
       stateRoot: configuration.stateRoot,

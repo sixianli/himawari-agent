@@ -183,7 +183,14 @@ export async function runExecutionWorkerService(
         workerBootId,
         timing,
       }),
-      qualifyProductionWorkerDeployment({ configuration }),
+      qualifyProductionWorkerDeployment({ configuration }).then((qualification) => {
+        writeServiceDiagnostic(output, {
+          component: "execution-worker",
+          event: "startup.step",
+          step: "qualified",
+        });
+        return qualification;
+      }),
     );
     publishedLayout = layout;
     await writeWorkerQualifiedDeployment(layout, {
