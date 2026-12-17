@@ -94,6 +94,7 @@ export interface HttpGatewayServerOptions {
   readonly devices?: {
     readonly service: PairedDeviceService;
     readonly configuration: () => DeviceConfiguration;
+    readonly timeZones: DeviceApiRouteOptions["timeZones"];
     readonly audit: AuditLedgerPort;
     readonly onAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
     readonly push?: DevicePushPort;
@@ -551,6 +552,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.home ? { home: options.devices.home } : {}),
       devices: options.devices.service,
       configuration: options.devices.configuration,
+      timeZones: options.devices.timeZones,
       ...(options.devices.signIn ? { signIn: options.devices.signIn } : {}),
       ...(options.devices.perception ? { perception: options.devices.perception } : {}),
       ...(options.devices.actions ? { actions: options.devices.actions } : {}),
