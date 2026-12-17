@@ -659,6 +659,22 @@ describe("subthreads opened by the main conversation", () => {
     expect(HIMAWARI_IDENTITY).toContain("也每件开一个子线程同时去办");
   });
 
+  it("[ADR 0335] tells the model every field the scheduled task tool takes, and which hour moves with the owner", () => {
+    const tool = mainSubthreadDescriptors().find((entry) => entry.name === "scheduled_task_create");
+    const text = tool && "description" in tool ? tool.description : "";
+    const parameters = (tool && "parameters" in tool ? tool.parameters : {}) as {
+      properties: Record<string, { properties?: Record<string, unknown> }>;
+    };
+    const fields = Object.entries(parameters.properties).flatMap(([name, schema]) => [
+      name,
+      ...Object.keys(schema.properties ?? {}),
+    ]);
+    expect(fields).toContain("time_zone");
+    expect(fields.filter((name) => !text.includes(name))).toEqual([]);
+    expect(text).toContain("用户换了时区就按新地方的同一个钟点做");
+    expect(text).toContain("用户换时区它也不动");
+  });
+
   it("[ADR-0285] schedules a daily task in its own subthread and wakes it once per due time", async () => {
     const f = await fixture();
     const said = await f.ownerSays("umbrella", "每晚九点查一下明天要不要带伞");
