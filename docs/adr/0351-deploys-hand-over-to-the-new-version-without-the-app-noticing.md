@@ -10,7 +10,7 @@ covers: "scripts/delivery-mode/deploy.sh, scripts/delivery-mode/rollback.sh, scr
 verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 ---
 
-# ADR 0348：上线时新旧版本当面交接，App 感觉不到断线
+# ADR 0351：上线时新旧版本当面交接，App 感觉不到断线
 
 <a id="contents"></a>
 
