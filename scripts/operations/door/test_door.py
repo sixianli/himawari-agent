@@ -39,7 +39,11 @@ class SettingsTest(unittest.TestCase):
         data = instance()
         text = door.caddyfile(door.settings(INSTANCE))
         self.assertIn('http://:' + data['door']['listen'].rsplit(':', 1)[1] + ' {', text)
-        self.assertIn('\tbind ' + data['door']['listen'].rsplit(':', 1)[0] + '\n', text)
+        self.assertIn('\tbind fd/3\n', text)
+        socket_text = door.socket_unit(door.settings(INSTANCE))
+        self.assertIn('ListenStream=' + data['door']['listen'] + '\n', socket_text)
+        self.assertIn('Service=' + data['door']['unit'] + '\n', socket_text)
+        self.assertNotIn('__', socket_text)
         self.assertIn('reverse_proxy unix/' + data['door']['socket'] + ' {', text)
         runbook = (REPO / 'docs/runbooks/production-web-entry-runbook.md').read_text()
         self.assertIn('http://' + data['door']['listen'], runbook)
@@ -60,6 +64,8 @@ class SettingsTest(unittest.TestCase):
         self.assertIn('InaccessiblePaths=' + instance()['fixedByTemplate']['stateRoot'] + ' /etc/himawari', text)
         self.assertIn('Type=notify', text)
         self.assertIn('Restart=always', text)
+        self.assertIn('Requires=' + instance()['door']['socketUnit'] + '\n', text)
+        self.assertIn('grace_period ' + str(instance()['door']['shutdownGraceSeconds']) + 's', door.caddyfile(values))
         self.assertNotIn('__', text)
 
     def test_the_service_unit_keeps_the_socket_directory_private_and_alive_across_restarts(self):
@@ -134,18 +140,26 @@ class LiveDoorTest(unittest.TestCase):
         text = door.caddyfile(values).replace(door.ADMIN_SOCKET, self.work + '/admin.sock')
         Path(self.work + '/Caddyfile').write_text(text)
         environment = {**os.environ, 'HOME': self.work, 'XDG_DATA_HOME': self.work, 'XDG_CONFIG_HOME': self.work}
-        self.caddy = subprocess.Popen([CADDY, 'run', '--adapter', 'caddyfile', '--config', self.work + '/Caddyfile'], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.environment = {**os.environ, 'HOME': self.work, 'XDG_DATA_HOME': self.work, 'XDG_CONFIG_HOME': self.work}
+        self.listener = socket.socket()
+        self.listener.bind(('127.0.0.1', self.port))
+        self.listener.listen(128)
+        self.caddy = self.start_caddy()
+
+    def start_caddy(self):
+        listener = self.listener.fileno()
+        caddy = subprocess.Popen([CADDY, 'run', '--adapter', 'caddyfile', '--config', self.work + '/Caddyfile'], env=self.environment, pass_fds=(listener,), preexec_fn=lambda: os.dup2(listener, 3), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            with socket.socket() as probe:
-                if probe.connect_ex(('127.0.0.1', self.port)) == 0:
-                    return
+            if Path(self.work + '/admin.sock').exists():
+                return caddy
             time.sleep(0.1)
-        self.fail('caddy did not listen')
+        self.fail('caddy did not start')
 
     def tearDown(self):
         self.caddy.terminate()
         self.caddy.wait(10)
+        self.listener.close()
         shutil.rmtree(self.work, ignore_errors=True)
 
     def request(self, method, body, results):
@@ -192,6 +206,23 @@ class LiveDoorTest(unittest.TestCase):
         server.shutdown()
         server.server_close()
         self.assertEqual(200, results[0][0])
+
+    def test_a_request_sent_while_the_door_itself_restarts_waits_on_the_port_systemd_keeps(self):
+        server = self.serve()
+        self.caddy.terminate()
+        self.caddy.wait(10)
+        Path(self.work + '/admin.sock').unlink(missing_ok=True)
+        results = []
+        worker = threading.Thread(target=self.request, args=('POST', '{"text":"during restart"}', results))
+        worker.start()
+        time.sleep(1.0)
+        self.caddy = self.start_caddy()
+        worker.join(30)
+        server.shutdown()
+        server.server_close()
+        self.assertEqual(200, results[0][0])
+        self.assertEqual('{"text":"during restart"}', results[0][1]['body'])
+        self.assertGreater(results[0][2], 1.0)
 
 
 if __name__ == '__main__':

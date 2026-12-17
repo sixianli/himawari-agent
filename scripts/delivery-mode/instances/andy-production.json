@@ -26,7 +26,9 @@
       "version": "onnx-int8-v1",
       "disclosure": "local_only",
       "secretRef": null,
-      "capabilities": ["embedding"],
+      "capabilities": [
+        "embedding"
+      ],
       "cost": {
         "input": 0,
         "output": 0,
@@ -75,8 +77,14 @@
     "applePush": {
       "teamId": "WS6PVS5YQP",
       "keyId": "BG737TB8TB",
-      "topics": ["win.siyi.himawari.app", "win.siyi.himawari.mac"],
-      "environments": ["development", "production"],
+      "topics": [
+        "win.siyi.himawari.app",
+        "win.siyi.himawari.mac"
+      ],
+      "environments": [
+        "development",
+        "production"
+      ],
       "secret": {
         "ref": "apple-push",
         "version": "v1"
@@ -106,11 +114,15 @@
   },
   "door": {
     "unit": "himawari-door.service",
+    "socketUnit": "himawari-door.socket",
+    "socketUnitReason": "端口由 systemd 拿着，以文件描述符 3 交给 Caddy（Caddyfile 写 bind fd/3，Caddy 2.9 起支持，https://github.com/caddyserver/caddy/pull/6573）；门口自己重启或升级时新连接在内核里排队，不会被拒",
     "package": "caddy",
     "listen": "127.0.0.1:8400",
     "socket": "/run/himawari/active.sock",
     "cloudflareMarginSeconds": 5,
     "tryIntervalMilliseconds": 250,
+    "shutdownGraceSeconds": 10,
+    "shutdownGraceReason": "门口重启时等手上请求做完的上限；App 长连接到点被断后立即重连，新连接由 systemd 拿着的端口接住",
     "minimumVersion": "2.11.9",
     "minimumVersionReason": "Ubuntu 24.04 的 caddy 2.6.2 在 lb_try_duration 重试时丢掉 POST 请求体（http: invalid Read on closed Body，502），2.11.9 实测正常；见 scripts/operations/door/test_door.py",
     "installGuide": "https://caddyserver.com/docs/install#debian-ubuntu-raspbian",

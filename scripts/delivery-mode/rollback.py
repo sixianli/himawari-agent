@@ -20,7 +20,7 @@ def fail(code):
 def door_settings():
     instance = json.loads((HERE / 'instances' / (os.environ.get('HIMAWARI_DEPLOY_INSTANCE') or 'andy-production')).with_suffix('.json').read_text())
     door = instance.get('door')
-    return None if door is None else {'unit': door['unit'], 'listen': door['listen']}
+    return None if door is None else {'unit': door['unit'], 'socketUnit': door['socketUnit'], 'listen': door['listen']}
 
 
 def rollback_plan(packet):

@@ -33,6 +33,9 @@ def settings(instance_path):
         raise ValueError('DOOR_TRY_DURATION_NOT_POSITIVE: cloudflareOriginTimeoutSeconds minus cloudflareMarginSeconds must leave time to wait')
     return {
         'unit': door['unit'],
+        'socketUnit': door['socketUnit'],
+        'listen': door['listen'],
+        'graceSeconds': door['shutdownGraceSeconds'],
         'host': host,
         'port': int(port),
         'socket': door['socket'],
@@ -54,10 +57,11 @@ def caddyfile(values):
         '{',
         '\tadmin unix/' + ADMIN_SOCKET,
         '\tauto_https off',
+        '\tgrace_period ' + str(values['graceSeconds']) + 's',
         '}',
         '',
         'http://:' + str(values['port']) + ' {',
-        '\tbind ' + values['host'],
+        '\tbind fd/3',
         '\treverse_proxy unix/' + values['socket'] + ' {',
         '\t\tlb_try_duration ' + str(values['trySeconds']) + 's',
         '\t\tlb_try_interval ' + str(values['tryIntervalMilliseconds']) + 'ms',
@@ -71,6 +75,7 @@ def unit(values, caddy):
     text = (HERE / 'himawari-door.service').read_text()
     for key, value in {
         '__SERVICE_ACCOUNT__': values['serviceAccount'],
+        '__SOCKET_UNIT__': values['socketUnit'],
         '__CADDY__': caddy,
         '__CADDYFILE__': str(CADDYFILE),
         '__ADMIN_SOCKET__': ADMIN_SOCKET,
@@ -78,6 +83,11 @@ def unit(values, caddy):
     }.items():
         text = text.replace(key, value)
     return text
+
+
+def socket_unit(values):
+    text = (HERE / 'himawari-door.socket').read_text()
+    return text.replace('__LISTEN__', values['listen']).replace('__SERVICE_UNIT__', values['unit'])
 
 
 def run(arguments, check=True):
@@ -99,8 +109,8 @@ def write_if_changed(path, text, mode):
     return True
 
 
-def active(values):
-    return run([SYSTEMCTL, 'is-active', '--quiet', values['unit']], check=False).returncode == 0
+def active(values, unit_name=None):
+    return run([SYSTEMCTL, 'is-active', '--quiet', unit_name or values['unit']], check=False).returncode == 0
 
 
 def port_holder(values):
@@ -166,17 +176,22 @@ def install(values):
         staged.flush()
         run([caddy, 'validate', '--adapter', 'caddyfile', '--config', staged.name])
     config_changed = write_if_changed(CADDYFILE, text, 0o644)
+    socket_changed = write_if_changed(UNIT_DIRECTORY / values['socketUnit'], socket_unit(values), 0o644)
     unit_changed = write_if_changed(UNIT_DIRECTORY / values['unit'], unit(values, caddy), 0o644)
-    if unit_changed:
+    if unit_changed or socket_changed:
         run([SYSTEMCTL, 'daemon-reload'])
-    run([SYSTEMCTL, 'enable', values['unit']])
+    run([SYSTEMCTL, 'enable', values['socketUnit'], values['unit']])
     if active(values):
-        if unit_changed:
+        if socket_changed:
+            run([SYSTEMCTL, 'stop', values['unit'], values['socketUnit']])
+            run([SYSTEMCTL, 'start', values['socketUnit'], values['unit']])
+            wait_listening(values)
+        elif unit_changed:
             run([SYSTEMCTL, 'restart', values['unit']])
             wait_listening(values)
         elif config_changed:
             run([SYSTEMCTL, 'reload', values['unit']])
-    print('DOOR_INSTALLED ' + json.dumps({'unit': values['unit'], 'active': active(values), 'configChanged': config_changed, 'unitChanged': unit_changed}), flush=True)
+    print('DOOR_INSTALLED ' + json.dumps({'unit': values['unit'], 'active': active(values), 'configChanged': config_changed, 'unitChanged': unit_changed, 'socketChanged': socket_changed}), flush=True)
 
 
 def wait_listening(values, seconds=30):
@@ -192,15 +207,15 @@ def start(values):
     if active(values):
         print('DOOR_ALREADY_OPEN ' + values['unit'], flush=True)
         return
-    if port_holder(values):
+    if not active(values, values['socketUnit']) and port_holder(values):
         fail('PORT_TAKEN', values['host'] + ':' + str(values['port']) + ' is held by another process; a release that still listens on the port itself must stop first')
-    run([SYSTEMCTL, 'start', values['unit']])
+    run([SYSTEMCTL, 'start', values['socketUnit'], values['unit']])
     wait_listening(values)
     print('DOOR_OPENED ' + values['unit'] + ' ' + values['host'] + ':' + str(values['port']) + ' -> ' + values['socket'], flush=True)
 
 
 def stop(values):
-    run([SYSTEMCTL, 'stop', values['unit']], check=False)
+    run([SYSTEMCTL, 'stop', values['unit'], values['socketUnit']], check=False)
     print('DOOR_CLOSED ' + values['unit'], flush=True)
 
 

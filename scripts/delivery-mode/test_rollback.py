@@ -435,7 +435,7 @@ class HomepageTest(unittest.TestCase):
 
 
 class DoorTest(unittest.TestCase):
-    PLAN_DOOR = {'unit': 'himawari-door.service', 'listen': '127.0.0.1:8400'}
+    PLAN_DOOR = {'unit': 'himawari-door.service', 'socketUnit': 'himawari-door.socket', 'listen': '127.0.0.1:8400'}
 
     def plan(self, directory, http_section):
         config = Path(directory) / 'config.json'
@@ -453,7 +453,7 @@ class DoorTest(unittest.TestCase):
 
     def test_the_plan_names_the_door_from_the_instance_file(self):
         instance = json.loads((HERE / 'instances' / 'andy-production.json').read_text())
-        self.assertEqual(orchestrator.door_settings(), {'unit': instance['door']['unit'], 'listen': instance['door']['listen']})
+        self.assertEqual(orchestrator.door_settings(), {'unit': instance['door']['unit'], 'socketUnit': instance['door']['socketUnit'], 'listen': instance['door']['listen']})
 
     def test_restoring_a_release_that_listens_on_the_doors_port_closes_the_door_first(self):
         seen = self.calls('active')
@@ -461,7 +461,7 @@ class DoorTest(unittest.TestCase):
             plan = self.plan(directory, {'listenHost': '127.0.0.1', 'listenPort': 8400})
             self.assertIn('closed', remote.make_way_for_the_release(plan))
             self.assertIsNone(remote.open_door_for_the_release(plan))
-        self.assertEqual([['/usr/bin/systemctl', 'stop', 'himawari-door.service']], seen)
+        self.assertEqual([['/usr/bin/systemctl', 'stop', 'himawari-door.service', 'himawari-door.socket']], seen)
 
     def test_restoring_a_release_that_listens_on_the_socket_keeps_the_door_and_opens_it_if_closed(self):
         seen = self.calls('inactive')
@@ -469,7 +469,7 @@ class DoorTest(unittest.TestCase):
             plan = self.plan(directory, {'listenSocketPath': '/run/himawari/active.sock'})
             self.assertIsNone(remote.make_way_for_the_release(plan))
             self.assertEqual('opened', remote.open_door_for_the_release(plan))
-        self.assertEqual([['/usr/bin/systemctl', 'start', 'himawari-door.service']], seen)
+        self.assertEqual([['/usr/bin/systemctl', 'start', 'himawari-door.socket', 'himawari-door.service']], seen)
 
     def test_the_homepage_of_a_release_on_the_socket_is_read_through_the_socket(self):
         import socketserver

@@ -1,6 +1,7 @@
 [Unit]
 Description=Himawari door: holds the public port and forwards to the release on duty
-After=network.target
+Requires=__SOCKET_UNIT__
+After=network.target __SOCKET_UNIT__
 
 [Service]
 Type=notify

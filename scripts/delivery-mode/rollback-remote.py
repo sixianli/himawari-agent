@@ -234,7 +234,7 @@ def make_way_for_the_release(plan):
     http_section = json.loads(Path(plan['config']).read_text())['http']
     if http_section.get('listenPort') != door_port(plan):
         return None
-    subprocess.run(['/usr/bin/systemctl', 'stop', door['unit']], check=True, timeout=60, env=SYSTEM_ENV)
+    subprocess.run(['/usr/bin/systemctl', 'stop', door['unit'], door['socketUnit']], check=True, timeout=60, env=SYSTEM_ENV)
     return 'closed: the release being restored listens on ' + door['listen'] + ' itself'
 
 
@@ -244,7 +244,7 @@ def open_door_for_the_release(plan):
         return None
     if service(door['unit']).get('ActiveState') == 'active':
         return 'open'
-    subprocess.run(['/usr/bin/systemctl', 'start', door['unit']], check=True, timeout=60, env=SYSTEM_ENV)
+    subprocess.run(['/usr/bin/systemctl', 'start', door['socketUnit'], door['unit']], check=True, timeout=60, env=SYSTEM_ENV)
     return 'opened'
 
 
