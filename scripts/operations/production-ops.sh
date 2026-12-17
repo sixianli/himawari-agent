@@ -1109,6 +1109,40 @@ draft_layer_cleanup() {
   rm -rf "$scratch"
 }
 
+draft_layer_variant() {
+  local label="$1" status=0 host_upper started item
+  shift
+  echo "OPS_DRAFT_VARIANT $label"
+  "$docker_bin" rm -f "$name" > /dev/null 2>&1
+  rm -rf "$scratch/disk/home" "$scratch/disk/drafts" && mkdir -p "$scratch/disk/home" "$scratch/disk/drafts"
+  "$docker_bin" run -d --name "$name" --runtime "$runtime" --network none --memory 1g --memory-swap 1g --cpus 1 --pids-limit 256 \
+    --cap-drop ALL "${cap_args[@]}" "$@" \
+    --mount "type=bind,source=$scratch/disk/home,target=/home/himawari" \
+    --mount "type=bind,source=$scratch/disk/drafts,target=/var/lib/himawari-drafts" \
+    --env HOME=/home/himawari --workdir /home/himawari --init "$image" sleep infinity > /dev/null \
+    || refuse START_FAILED "could not start the probe computer" 70
+  draft_layer_inner | "$docker_bin" exec -i "$name" bash -s 2>&1 | grep -E '^OPS_DRAFT ' | cut -c1-600
+  status="${PIPESTATUS[1]}"
+  host_upper="$(find "$scratch/disk/drafts/a/upper" -mindepth 1 -printf '%P %y %Y\n' 2> /dev/null | sort | tr '\n' ';' | cut -c1-600)"
+  echo "OPS_DRAFT_HOST_UPPER ${host_upper:-empty}"
+  started="$(date +%s%N)"
+  "$docker_bin" restart -t 5 "$name" > /dev/null 2>&1
+  echo "OPS_DRAFT_RESTART_MS $(( ($(date +%s%N) - started) / 1000000 ))"
+  draft_layer_after_restart | "$docker_bin" exec -i "$name" bash -s 2>&1 | grep -E '^OPS_DRAFT ' | cut -c1-600
+  for item in true true true; do
+    started="$(date +%s%N)"
+    "$docker_bin" exec "$name" true > /dev/null 2>&1
+    echo "OPS_DRAFT_EXEC_MS plain $(( ($(date +%s%N) - started) / 1000000 ))"
+  done
+  for item in true true true; do
+    started="$(date +%s%N)"
+    "$docker_bin" exec "$name" unshare -Urm bash -c 'mkdir -p /var/lib/himawari-drafts/x/upper /var/lib/himawari-drafts/x/work && mount -t overlay overlay -o lowerdir=/home/himawari,upperdir=/var/lib/himawari-drafts/x/upper,workdir=/var/lib/himawari-drafts/x/work /home/himawari && true' > /dev/null 2>&1
+    echo "OPS_DRAFT_EXEC_MS draft $(( ($(date +%s%N) - started) / 1000000 ))"
+  done
+  "$docker_bin" rm -f "$name" > /dev/null 2>&1
+  return "$status"
+}
+
 draft_layer_probe() {
   local source settings runtime image caps security status=0
   source="$("$docker_bin" ps --all --filter label=io.himawari.computer --format '{{.Names}}' 2> /dev/null | head -1)"
@@ -1125,36 +1159,13 @@ draft_layer_probe() {
     && "$mount_bin" -o loop,nosuid,nodev "$scratch/disk.img" "$scratch/disk" && mkdir -p "$scratch/disk/home" "$scratch/disk/drafts" \
     || refuse SCRATCH_FAILED "could not make the scratch disk" 70
   echo "OPS_DRAFT_HOST_FS $(stat -f -c %T "$scratch/disk" 2> /dev/null)"
-  local cap_args=() security_args=() items=() item host_upper
+  local cap_args=() security_args=() items=() item
   IFS=',' read -ra items <<< "$caps"
   for item in "${items[@]}"; do [[ -n "$item" ]] && cap_args+=(--cap-add "$item"); done
   IFS=',' read -ra items <<< "$security"
   for item in "${items[@]}"; do [[ -n "$item" ]] && security_args+=(--security-opt "$item"); done
-  "$docker_bin" run -d --name "$name" --runtime "$runtime" --network none --memory 1g --memory-swap 1g --cpus 1 --pids-limit 256 \
-    --cap-drop ALL "${cap_args[@]}" "${security_args[@]}" \
-    --mount "type=bind,source=$scratch/disk/home,target=/home/himawari" \
-    --mount "type=bind,source=$scratch/disk/drafts,target=/var/lib/himawari-drafts" \
-    --env HOME=/home/himawari --workdir /home/himawari --init "$image" sleep infinity > /dev/null \
-    || refuse START_FAILED "could not start the probe computer" 70
-  draft_layer_inner | "$docker_bin" exec -i "$name" bash -s 2>&1 | grep -E '^OPS_DRAFT ' | cut -c1-600
-  status="${PIPESTATUS[1]}"
-  host_upper="$(find "$scratch/disk/drafts/a/upper" -mindepth 1 -printf '%P %y %Y\n' 2> /dev/null | sort | tr '\n' ';' | cut -c1-600)"
-  echo "OPS_DRAFT_HOST_UPPER ${host_upper:-empty}"
-  local started
-  started="$(date +%s%N)"
-  "$docker_bin" restart -t 5 "$name" > /dev/null 2>&1
-  echo "OPS_DRAFT_RESTART_MS $(( ($(date +%s%N) - started) / 1000000 ))"
-  draft_layer_after_restart | "$docker_bin" exec -i "$name" bash -s 2>&1 | grep -E '^OPS_DRAFT ' | cut -c1-600
-  for item in true true true; do
-    started="$(date +%s%N)"
-    "$docker_bin" exec "$name" true > /dev/null 2>&1
-    echo "OPS_DRAFT_EXEC_MS plain $(( ($(date +%s%N) - started) / 1000000 ))"
-  done
-  for item in true true true; do
-    started="$(date +%s%N)"
-    "$docker_bin" exec "$name" unshare -Urm bash -c 'mkdir -p /var/lib/himawari-drafts/x/upper /var/lib/himawari-drafts/x/work && mount -t overlay overlay -o lowerdir=/home/himawari,upperdir=/var/lib/himawari-drafts/x/upper,workdir=/var/lib/himawari-drafts/x/work /home/himawari && true' > /dev/null 2>&1
-    echo "OPS_DRAFT_EXEC_MS draft $(( ($(date +%s%N) - started) / 1000000 ))"
-  done
+  draft_layer_variant copied "${security_args[@]}" || status=$?
+  draft_layer_variant seccomp_unconfined "${security_args[@]}" --security-opt seccomp=unconfined || status=$?
   draft_layer_cleanup
   trap - EXIT
   return "$status"
