@@ -391,13 +391,15 @@
         "next-16-done-action-sent",
         "next-16-done-action-changed",
         "next-16-done-action-batch",
-        "next-16-done-action-memory"
+        "next-16-done-action-memory",
+        "next-18-done-action-file"
       ],
-      "checks": "清单每行写撤回状态，最下面有发出前等几秒；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文（改等待秒数要连真实服务器，还没测）",
+      "checks": "清单每行写撤回状态，最下面有发出前等几秒；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回（改等待秒数要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt",
         "HimawariUITests/SettingsPagesTests/testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll",
         "HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone",
+        "HimawariUITests/SettingsPagesTests/testAChangedFileInDoneActionsShowsItsLineCountsOpensTheChangesAndUndoesInOneTap",
         "HimawariUITests/SettingsPagesTests/testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari"
       ]
     },

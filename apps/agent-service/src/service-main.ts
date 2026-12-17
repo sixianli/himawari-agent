@@ -4145,6 +4145,10 @@ export async function startTenantRuntime(
             ruleSummary: async (ruleId) =>
               (await ownerRuleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ??
               null,
+            files: {
+              scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+              store: requireValue(repository).threadArtifacts(),
+            },
           }),
         threadTitle: async (threadId) => {
           const subthread = await requireValue(repository)
