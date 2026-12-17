@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type ClockPort,
@@ -296,7 +297,7 @@ export class ProductionMemoryControl {
     readonly payloads: PayloadStorePort;
     readonly protector: PayloadProtectorPort;
     readonly clock: ClockPort;
-    readonly timeZone?: string;
+    readonly timeZone: OwnerTimeZoneReader;
     readonly externalProposals?: Pick<
       ProductionMcpMemoryWriter,
       "listPending" | "pendingSummary" | "listBatches" | "undoBatch" | "respond"
@@ -1949,7 +1950,7 @@ export class ProductionMemoryControl {
         payloads: this.options.payloads,
         protector: this.options.protector,
         clock: this.options.clock,
-        ...(this.options.timeZone ? { timeZone: this.options.timeZone } : {}),
+        timeZone: this.options.timeZone,
       });
       try {
         const created = await writer.create({

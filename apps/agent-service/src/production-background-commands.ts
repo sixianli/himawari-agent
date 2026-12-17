@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ownerLocalTimestamp,
   type RunBackgroundHold,
@@ -98,7 +99,7 @@ type Receipt = (value: unknown) => Promise<{ readonly ref: string }>;
 export class ProductionBackgroundCommands {
   readonly #limits: BackgroundCommandLimits;
   readonly #now: () => string;
-  readonly #timeZone: string;
+  readonly #timeZone: OwnerTimeZoneReader;
   readonly #commands = new Map<string, BackgroundCommand>();
   readonly #listeners = new Map<string, (notice: RuntimeBackgroundCommandNotice) => boolean>();
   readonly #settledWaiters = new Map<string, Set<() => void>>();
@@ -106,7 +107,7 @@ export class ProductionBackgroundCommands {
   constructor(options: {
     readonly limits: BackgroundCommandLimits;
     readonly now: () => string;
-    readonly timeZone: string;
+    readonly timeZone: OwnerTimeZoneReader;
   }) {
     if (
       !Number.isSafeInteger(options.limits.waitMs) ||
@@ -203,7 +204,10 @@ export class ProductionBackgroundCommands {
         renderPrompt(BACKGROUND_HANDOFF_TASK, { taskRef }),
         BACKGROUND_HANDOFF_GUIDANCE.text,
         renderPrompt(BACKGROUND_HANDOFF_DEADLINE, {
-          deadline: ownerLocalTimestamp(new Date(deadlineAt).toISOString(), this.#timeZone),
+          deadline: ownerLocalTimestamp(
+            new Date(deadlineAt).toISOString(),
+            this.#timeZone.current(),
+          ),
         }),
       ].join("\n"),
     };

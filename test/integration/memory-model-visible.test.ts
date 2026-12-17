@@ -4,6 +4,7 @@ import {
   ContextFormationService,
   ContextProjectionService,
   type DataClassification,
+  fixedTimeZone,
   type ModelInvocationAdmissionInput,
   type ProductContextEnvelopeV1,
   type RuntimeEvent,
@@ -320,7 +321,7 @@ async function runChat(input: {
       secretSource: { productionSuitable: true, resolve: async () => "loopback-fixture-key" },
     }),
     cwd: process.cwd(),
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => NOW,
     admission: async (scope) => {
       const gate = allowAdmission(scope);

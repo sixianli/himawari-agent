@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ConversationTurn,
   type ConversationTurnStorePort,
@@ -62,7 +63,7 @@ export interface ConversationTurnServiceOptions {
   readonly onEmbeddingFailure?: (error: unknown) => void;
   readonly onIndexFailure?: (error: unknown) => void;
   readonly now: () => string;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
 }
 
 export type EmbedWithin = <T>(

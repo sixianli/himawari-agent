@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   ApplicationPortError,
+  fixedTimeZone,
   type PayloadRef,
   type RuntimeToolInvocation,
   ToolActionRegistry,
@@ -2644,7 +2645,7 @@ it("[I-261215-gshp] 网页原文里的 UTC 时间原样给模型，只有系统�
   };
   const tools = new ProductionRuntimeTools({
     ...base,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     publicFetch: route,
     fileRead: {
       ...base.fileRead,

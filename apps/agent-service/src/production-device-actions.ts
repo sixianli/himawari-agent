@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   DEVICE_ACTION_REGISTRY,
   type DecisionLedgerPort,
@@ -36,7 +37,7 @@ export interface ProductionDeviceActionsOptions {
   readonly protector: Pick<PayloadProtectorPort, "protect" | "unprotect">;
   readonly delivery: DeviceActionDeliveryPort;
   readonly configuration: () => PerceptionConfiguration;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly registry?: DeviceActionRegistry;
   readonly authorization?: DeviceActionAuthorizationPort;

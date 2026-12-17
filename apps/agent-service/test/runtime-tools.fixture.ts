@@ -10,6 +10,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   createApplicationServiceIdentityFactory,
+  fixedTimeZone,
   runArtifactKey,
 } from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
@@ -165,7 +166,7 @@ export function runtimeToolFixture(wallTime = 1000) {
   const outputs = new Map<string, PayloadRecord>();
   const receipts = new Map<string, FrozenCapabilityInvocationReceipt>();
   const options: ProductionRuntimeToolsOptions = {
-    timeZone: "UTC",
+    timeZone: fixedTimeZone("UTC"),
     ownerId: handle.ownerId,
     agentId: handle.agentId,
     capabilities: { get: async () => capability, getExecutionHandle: async () => handle },

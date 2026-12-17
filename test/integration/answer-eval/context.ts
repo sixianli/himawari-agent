@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   ContextFormationService,
   DurableMemoryService,
+  fixedTimeZone,
   type MemoryPort,
   modelVisibleClassifications,
   type OwnerProfilePort,
@@ -249,7 +250,6 @@ export async function assembleContext(
     embedder: new TermHashEmbedder(),
     embeddableClassifications: ["public", "private"],
     now: providerNow,
-    timeZone: dataset.timeZone,
   });
   let memoryClock = dataset.today;
   const durable = new DurableMemoryService({
@@ -287,7 +287,7 @@ export async function assembleContext(
     readText: async (record) => texts.get(record.contentRef),
     storeText: (input) => storeText(input.ref, input.text),
     digest: (text) => createHash("sha256").update(text).digest("hex"),
-    timeZone: dataset.timeZone,
+    timeZone: fixedTimeZone(dataset.timeZone),
   });
   const profileNow: string[] = [];
   const profile: OwnerProfilePort = {

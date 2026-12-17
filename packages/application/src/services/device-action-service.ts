@@ -32,6 +32,7 @@ import {
   type DeviceActionStorePort,
   type DevicePolicy,
 } from "../ports/device-actions.js";
+import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import type { PairedDevice, PairedDeviceScope } from "../ports/paired-devices.js";
 import type { DeviceMirrorItem, DeviceMirrorKind, PerceptionSense } from "../ports/perception.js";
 import { computeActionRisk } from "./action-policy-service.js";
@@ -107,7 +108,7 @@ export interface DeviceActionServiceOptions {
   readonly ledger: Pick<DecisionLedgerPort, "append">;
   readonly content: DeviceActionContentPort;
   readonly settings: () => DeviceActionSettings;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly newId: () => string;
   readonly onReadFailed?: (failure: DeviceActionReadFailure) => void;
@@ -249,7 +250,7 @@ export class DeviceActionService {
   #localTime = (milliseconds: number): string => {
     const parts = Object.fromEntries(
       new Intl.DateTimeFormat("en-CA", {
-        timeZone: this.#options.timeZone,
+        timeZone: this.#options.timeZone.current(),
         year: "numeric",
         month: "2-digit",
         day: "2-digit",

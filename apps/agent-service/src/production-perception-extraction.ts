@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ClockPort,
   type DeviceConfiguration,
@@ -37,7 +38,7 @@ export interface ProductionPerceptionExtractionOptions {
   readonly tag: () => Promise<EgressPlaceholderTag>;
   readonly configuration: () => PerceptionConfiguration;
   readonly deviceConfiguration: () => DeviceConfiguration;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly clock: ClockPort;
   readonly onReport?: (report: PerceptionExtractionReport) => void;
   readonly onFailure?: (error: unknown) => void;
@@ -82,14 +83,14 @@ export function createPerceptionExtractionService(
       (await options.reminders.list()).reminders.map((reminder) => ({
         id: reminder.reminderId,
         text: reminder.text,
-        due: localTimeText(reminder.dueAt, options.timeZone),
+        due: localTimeText(reminder.dueAt, options.timeZone.current()),
       })),
     ...(options.proposals ? { proposals: options.proposals } : {}),
     ...(options.onEpisode ? { onEpisode: options.onEpisode } : {}),
     configuration: options.configuration,
     maximumCharacters: () =>
       options.deviceConfiguration().limits[PERCEPTION_EXTRACT_SIZE_LIMIT_KEY],
-    timeZone: () => options.timeZone,
+    timeZone: options.timeZone,
     now: () => options.clock.now(),
     invocationId: (key) =>
       `perception-extract:${createHash("sha256").update(key).digest("hex").slice(0, 40)}`,

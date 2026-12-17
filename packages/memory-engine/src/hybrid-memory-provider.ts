@@ -38,7 +38,6 @@ export interface HybridMemoryProviderOptions {
     error: unknown,
     scope: { readonly ownerId: OwnerId; readonly agentId: AgentId },
   ) => void;
-  readonly timeZone?: string;
   readonly queryChunkChars?: number;
 }
 
@@ -76,10 +75,6 @@ export class HybridMemoryProvider implements MemoryProviderProjectionPort {
 
   get relevance(): RelevanceTuning {
     return this.#options.relevance ?? DEFAULT_RELEVANCE_TUNING;
-  }
-
-  get timeZone(): string | undefined {
-    return this.#options.timeZone;
   }
 
   get embeddableClassifications(): readonly RecordedClassification[] {

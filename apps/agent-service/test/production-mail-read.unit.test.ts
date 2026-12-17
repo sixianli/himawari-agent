@@ -1,4 +1,5 @@
 import type { ProactiveMail, RuntimeToolInvocation } from "@himawari-agent/application";
+import { fixedTimeZone } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import {
   MailReadInputError,
@@ -83,7 +84,7 @@ const reading = (
         return searchResult;
       },
     }),
-    timeZone,
+    fixedTimeZone(timeZone),
   );
   return { tool, asked, searched };
 };
@@ -147,7 +148,9 @@ describe("mail_read reads one whole mail thread for her", () => {
         status: kind,
       });
     expect(
-      await new ProductionMailRead(() => undefined, "UTC").run(call({ threadId: "t" })),
+      await new ProductionMailRead(() => undefined, fixedTimeZone("UTC")).run(
+        call({ threadId: "t" }),
+      ),
     ).toEqual({
       status: "unsupported",
     });
