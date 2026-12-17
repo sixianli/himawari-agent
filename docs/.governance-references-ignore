@@ -58,3 +58,6 @@ memoryAdmission
 
 # ADR 0331 已同意的“决定”一节里点名要删的待办清单；决定一节同意后不能改，文件已随门槛收尾的 PR 删除
 ci/classification-gates-pending.json
+
+# ADR 0307 拿 jose 库的公钥集下载冷却选项作对照；网页推送删掉后仓库不再直接依赖 jose
+cooldownDuration
