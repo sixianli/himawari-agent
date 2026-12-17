@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  fixedTimeZone,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   ThreadCommandService,
@@ -123,6 +124,7 @@ export async function runProductionTurn(
   const recordingFailure = vi.fn();
   const failure = vi.fn();
   const composed = createProductionRunComposition({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
       ownerId,

@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type ClockPort,
@@ -52,7 +53,7 @@ export interface ProductionMcpConnectionsControlOptions {
     readonly hookReads: number;
   };
   readonly hookReadsPerMinute: number;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly clock: ClockPort;
 }
 
@@ -114,7 +115,7 @@ export class ProductionMcpConnectionsControl {
       throw new Error("MCP_CONNECTIONS_OPERATION_NOT_INSTALLED");
     const scope = this.#scope(context?.authentication, query.scope);
     const now = this.#options.clock.now();
-    const window = mcpUsageWindow(mcpUsageDay(now, this.#options.timeZone));
+    const window = mcpUsageWindow(mcpUsageDay(now, this.#options.timeZone.current()));
     const connections = await this.#options.store.list(scope);
     const rows = await this.#options.store.usage({
       ...scope,

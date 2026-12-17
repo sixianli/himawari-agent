@@ -1,4 +1,4 @@
-import type { DataClassification } from "@himawari-agent/application";
+import type { DataClassification, OwnerTimeZoneReader } from "@himawari-agent/application";
 import { MEMORY_CATEGORY_NAMES } from "@himawari-agent/gateway-contracts";
 import { MEMORY_CLASSIFICATION, MEMORY_IMPORT_SPLIT } from "@himawari-agent/prompt-catalog";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
@@ -26,7 +26,7 @@ export interface MemoryClassifierOptions {
   readonly dailyLimitMicros: number;
   readonly batchCharacters: number;
   readonly outputTokensPerItem: number;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly newId: () => string;
   readonly onFailure: (error: unknown) => void;
@@ -175,7 +175,7 @@ export class ProductionMemoryClassifier {
 
   #today(): string {
     return new Intl.DateTimeFormat("en-CA", {
-      timeZone: this.#options.timeZone,
+      timeZone: this.#options.timeZone.current(),
       year: "numeric",
       month: "2-digit",
       day: "2-digit",

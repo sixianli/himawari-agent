@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fixedTimeZone } from "@himawari-agent/application";
 import {
   ContractValidationError,
   type DeveloperScreen,
@@ -223,9 +224,9 @@ async function developer(
   const control = new ProductionDeveloperControl({
     ownerId: "o",
     agentId: "a",
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     metrics: repository.developerMetrics(),
-    releaseHistory: releaseHistoryReader(releases, "Asia/Tokyo"),
+    releaseHistory: releaseHistoryReader(releases, fixedTimeZone("Asia/Tokyo")),
     evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
     question: payloadTextReader({
