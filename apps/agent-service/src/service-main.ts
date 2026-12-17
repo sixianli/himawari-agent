@@ -162,7 +162,9 @@ import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
 } from "./production-http-composition.js";
+import { inboxRetrySettings } from "./production-inbox-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
+import { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
@@ -277,6 +279,7 @@ import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
+import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
   inspectSandboxCommands,
   type SandboxCommandInventory,
@@ -797,6 +800,7 @@ export async function startTenantRuntime(
   let resourceRecoveryDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
   let modelRoute: ModelRouteMonitor | undefined;
+  let modelOutage: ModelOutageBreaker | undefined;
   let runStopTimeoutMs = 30_000;
   let runInterruption: Promise<void> | undefined;
   let httpClosing: Promise<void> | undefined;
@@ -1942,6 +1946,17 @@ export async function startTenantRuntime(
         threads: repository.threadRepository(),
         payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
         protector: recallProtector,
+      });
+      const unhandledBoard = new ProductionInboxUnhandledBoard({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: { unhandled: (input) => requireValue(repository).inbox().unhandled(input) },
+        mainThread: {
+          read: () =>
+            requireValue(repository)
+              .threadRepository()
+              .readMain(configuration.ownerId, configuration.agentId),
+        },
       });
       const approvalBoard = new ProductionApprovalBoard({
         ownerId: configuration.ownerId,
@@ -3568,6 +3583,13 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const monitor = modelRoute;
+      modelOutage = new ModelOutageBreaker({
+        settings: () => inboxRetrySettings(configuration),
+        refresh: () => monitor.refresh(),
+      });
+      const outage = modelOutage;
+      modelRoute.subscribe((reading) => outage.observe(reading));
       void modelRoute.refresh();
       const converted = await new LegacyRunStorageConversion({
         ownerId: configuration.ownerId,
@@ -3632,6 +3654,7 @@ export async function startTenantRuntime(
       runtimeTimers.add(runLogSweepTimer);
       runs = createProductionRunComposition({
         modelRoute,
+        ...(modelOutage ? { modelOutage } : {}),
         memorySnapshotCharacters,
         externalContent,
         ...(configuration.runPolicy?.toolRefusals
@@ -3989,6 +4012,7 @@ export async function startTenantRuntime(
           conditionBoard: (threadId, wokenByEvent) =>
             subthreads.conditionBoard(threadId, wokenByEvent),
           approvalBoard: (threadId) => approvalBoard.board(threadId),
+          unhandledBoard: (threadId) => unhandledBoard.board(threadId),
           skills: skillCatalog,
           runsInSubthread: async (runId) =>
             (await subthreads.conversation(runId))?.kind === "subthread",
@@ -4279,6 +4303,7 @@ export async function startTenantRuntime(
         },
         health,
         ...(modelRoute ? { modelRoute } : {}),
+        ...(modelOutage ? { modelOutage } : {}),
         ...(runs?.memoryBackgroundStatus
           ? { memoryBackgroundStatus: runs.memoryBackgroundStatus }
           : {}),

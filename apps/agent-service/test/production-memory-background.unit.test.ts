@@ -5,6 +5,7 @@ import {
   type MemoryWorkRequest,
   ProductionMemoryBackground,
 } from "../src/production-memory-background.js";
+import { ModelOutageBreaker } from "../src/retry-backoff.js";
 
 const emptyBacklog = async () =>
   ({ kind: "queue", count: 0, oldestAt: null, more: false }) as const;
@@ -19,7 +20,13 @@ const request = {
   correlationId: "correlation-background",
 } as unknown as MemoryWorkRequest;
 
-function world(options: { paused?: () => boolean; fallback?: MemoryWorkRequest } = {}) {
+function world(
+  options: {
+    paused?: () => boolean;
+    fallback?: MemoryWorkRequest;
+    model?: ModelOutageBreaker;
+  } = {},
+) {
   let now = Date.parse("2026-12-14T03:28:49.000Z");
   const timers: { run: () => void; at: number }[] = [];
   const failures: string[] = [];
@@ -34,6 +41,8 @@ function world(options: { paused?: () => boolean; fallback?: MemoryWorkRequest }
       work,
       settings: () => settings,
       clock: { now: () => new Date(now).toISOString() },
+      random: () => 0,
+      ...(options.model ? { model: options.model } : {}),
       paused: async () => options.paused?.() ?? false,
       context: async (latest) => latest ?? options.fallback,
       onFailure: (name, error) => failures.push(`${name}:${(error as Error).message}`),
@@ -255,4 +264,36 @@ it("reports when it last checked, when it checks next, and each retry with its c
     nextPassAt: "2026-12-14T03:30:49.000Z",
     retries: [],
   });
+});
+
+it("[I-261212-hijf] makes no memory model calls while the model refuses, tries again when the outage's wait is over, and runs as soon as the model answers", async () => {
+  const started = Date.parse("2026-12-14T03:28:49.000Z");
+  const at = (seconds: number) => new Date(started + seconds * 1000).toISOString();
+  const model = new ModelOutageBreaker({
+    settings: () => ({ firstRetryMs: 60_000, longestRetryMs: 3_600_000 }),
+    random: () => 0,
+  });
+  const ranAt: number[] = [];
+  const test = world({ fallback: request, model });
+  const background = test.make([
+    {
+      name: "memory-cascade",
+      run: async () => void ranAt.push(test.elapsedSeconds()),
+      backlog: emptyBacklog,
+      stop: () => {},
+    },
+  ]);
+  model.observe({ since: at(0), lastAt: at(0), httpStatus: 403 });
+  background.start();
+  await background.idle();
+  expect(ranAt).toEqual([]);
+  expect(test.nextTimerIn()).toBe(60_000);
+  await test.advance(background, 60_000);
+  expect(ranAt).toEqual([60]);
+  model.observe({ since: at(0), lastAt: at(60), httpStatus: 403 });
+  await test.advance(background, 60_000);
+  expect(ranAt).toEqual([60]);
+  model.observe(null);
+  await test.advance(background, 60_000);
+  expect(ranAt).toEqual([60, 180]);
 });

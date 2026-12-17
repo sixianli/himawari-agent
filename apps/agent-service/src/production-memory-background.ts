@@ -1,4 +1,5 @@
 import type { ClockPort, RuntimeRequest } from "@himawari-agent/application";
+import { type ModelOutageBreaker, retryDelayMs } from "./retry-backoff.js";
 
 export type MemoryWorkRequest = Pick<
   RuntimeRequest,
@@ -80,6 +81,8 @@ export interface ProductionMemoryBackgroundOptions {
   ) => Promise<MemoryWorkRequest | undefined>;
   readonly onFailure: (name: string, error: unknown) => void;
   readonly describeFailure: (error: unknown) => MemoryWorkFailure;
+  readonly model?: Pick<ModelOutageBreaker, "allows">;
+  readonly random?: () => number;
   readonly setTimer?: (run: () => void, ms: number) => { cancel(): void };
 }
 
@@ -209,6 +212,7 @@ export class ProductionMemoryBackground {
   async #pass(): Promise<void> {
     try {
       if (await this.#options.paused()) return;
+      if (this.#options.model && !this.#options.model.allows(this.#options.clock.now())) return;
       const request = await this.#options.context(this.#latest);
       if (!request) return;
       for (const work of this.#options.work) {
@@ -224,9 +228,10 @@ export class ProductionMemoryBackground {
           if (this.#stopping) return;
           const settings = this.#options.settings();
           const failures = (backoff?.failures ?? 0) + 1;
-          const delay = Math.min(
-            settings.longestRetryMs,
-            settings.firstRetryMs * 2 ** Math.min(failures - 1, 30),
+          const delay = retryDelayMs(
+            failures,
+            { firstRetryMs: settings.firstRetryMs, longestRetryMs: settings.longestRetryMs },
+            this.#options.random,
           );
           const failedAt = this.#now();
           this.#backoff.set(work.name, {
