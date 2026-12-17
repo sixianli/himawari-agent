@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 PROBE = HERE / 'handoff_probe.py'
 INSTANCE = HERE / 'instances/andy-production.json'
-RUN_50043717881 = HERE / 'fixtures/run-50043717881-deploy-steps.log'
+RUN_50043717881 = HERE / 'fixtures/run-50043717881-deploy-steps.txt'
 
 spec = importlib.util.spec_from_file_location('handoff_probe', PROBE)
 probe = importlib.util.module_from_spec(spec)
