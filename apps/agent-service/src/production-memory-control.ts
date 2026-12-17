@@ -33,7 +33,6 @@ import {
   type ProductMemoryStatePort,
   type RuleReviewOwnerStorePort,
   reviewMemoryVisible,
-  type SensitiveMemoryTopic,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
 import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
@@ -1231,7 +1230,6 @@ export class ProductionMemoryControl {
           revision: memory.revision,
           text,
           dataClassification: memory.dataClassification,
-          topic: memory.attributes?.sensitiveTopic ?? null,
           inference: memory.inference,
           sourceThreadId: memory.sourceThreadId,
           sourceMessageId: sourceMessageIds.get(memory.id) ?? null,
@@ -1569,7 +1567,6 @@ export class ProductionMemoryControl {
             from: candidate.from,
             category,
             subCategory: candidate.subCategory,
-            topic: null,
             flag,
             selectable: importFlagSelectable(flag),
             checked: flag === null,
@@ -1658,7 +1655,6 @@ export class ProductionMemoryControl {
     readonly contentRef: string;
     readonly category: MemoryCategory;
     readonly subCategory: string | null;
-    readonly topic: SensitiveMemoryTopic | null;
     readonly policyVersion: string;
     readonly importBatchId: string | null;
   }): Promise<ProductMemoryRecord> {
@@ -1706,13 +1702,12 @@ export class ProductionMemoryControl {
   }
 
   async #create(command: Command<"memory.create">) {
-    const { contentRef, category, subCategory, topic, pinned } = command.payload;
+    const { contentRef, category, subCategory, pinned } = command.payload;
     const saved = await this.#createMemory({
       id: `memory:owner:${command.idempotencyKey}` as MemoryId,
       contentRef,
       category,
       subCategory,
-      topic: topic ?? null,
       policyVersion: OWNER_POLICY_VERSION,
       importBatchId: null,
     });
@@ -1770,7 +1765,6 @@ export class ProductionMemoryControl {
         contentRef: item.contentRef,
         category: item.category,
         subCategory: item.subCategory,
-        topic: item.topic ?? null,
         policyVersion: IMPORT_POLICY_VERSION,
         importBatchId: batchId,
       });
@@ -1830,7 +1824,6 @@ export class ProductionMemoryControl {
           contentRef: item.contentRef,
           category: item.category,
           subCategory: null,
-          topic: null,
           policyVersion: IMPORT_POLICY_VERSION,
           importBatchId: batchId,
         });

@@ -657,7 +657,7 @@ describe("data export: no plaintext secrets outside the sealed file", () => {
     }
   });
 
-  it("[P1-6] topic-type sensitive memories stay readable while credentials are masked", async () => {
+  it("[P1-6] a health memory stays readable while credentials are masked", async () => {
     const source = await seeded();
     const { files } = await exportOf(source);
     const memories = decoder.decode(files.get("data/memories.jsonl"));

@@ -100,6 +100,49 @@ describe("repo hygiene check (ADR 0276)", () => {
     expect(result.output).toContain("REPO_HYGIENE_CHANGE_TOO_LARGE bytes=2700 limit=2500");
   });
 
+  it("judges a merge-queue candidate per PR: two PRs each under the change limit pass together (candidates 49986181650, 50012454356, 50018655296)", () => {
+    const root = repository({ config: oneKbConfig });
+    const pr = (name, files) => {
+      git(root, "checkout", "-q", "-b", name, "base");
+      commit(root, files);
+      return git(root, "rev-parse", "HEAD").trim();
+    };
+    const first = pr("pr-1", { "a.bin": bytes(900), "b.bin": bytes(900) });
+    const second = pr("pr-2", { "c.bin": bytes(900), "d.bin": bytes(900) });
+    git(root, "checkout", "-q", "work");
+    git(root, "merge", "-q", "--no-ff", "-m", `merge-queue: #1 ${first}`, first);
+    git(root, "merge", "-q", "--no-ff", "-m", `merge-queue: #2 ${second}`, second);
+    const result = run(root);
+    expect(result.output).not.toContain("REPO_HYGIENE_CHANGE_TOO_LARGE");
+    expect(result.status).toBe(0);
+    expect(result.output).toContain("REPO_HYGIENE_PASSED");
+    expect(result.output).toContain("prs=2");
+  });
+
+  it("still fails a merge-queue candidate when one of its PRs is over the change limit on its own, and names that PR", () => {
+    const root = repository({ config: oneKbConfig });
+    git(root, "checkout", "-q", "-b", "pr-big", "base");
+    commit(root, { "a.bin": bytes(900), "b.bin": bytes(900), "c.bin": bytes(900) });
+    const big = git(root, "rev-parse", "HEAD").trim();
+    git(root, "checkout", "-q", "work");
+    git(root, "merge", "-q", "--no-ff", "-m", `merge-queue: #7 ${big}`, big);
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("REPO_HYGIENE_CHANGE_TOO_LARGE pr=#7 bytes=2700 limit=2500");
+  });
+
+  it("keeps summing an ordinary branch that merged other work in, so only queue candidates are split per PR", () => {
+    const root = repository({ config: oneKbConfig });
+    git(root, "checkout", "-q", "-b", "side", "base");
+    commit(root, { "a.bin": bytes(900), "b.bin": bytes(900) });
+    git(root, "checkout", "-q", "work");
+    commit(root, { "c.bin": bytes(900) });
+    git(root, "merge", "-q", "--no-ff", "-m", "merge side", "side");
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("REPO_HYGIENE_CHANGE_TOO_LARGE bytes=2700 limit=2500");
+  });
+
   it("lets registered large paths through and leaves them out of the change total", () => {
     const root = repository({ config: oneKbConfig });
     commit(root, {

@@ -484,20 +484,45 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "inbox.review-due": {
+    "sha256": "dbfc5a4c844cf4f970dc6e9da3d9d02dc976941f41353f81317bc6db65ea0f47",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "inbox.review-due.about": {
+    "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "inbox.review-due.launch-basis": {
+    "sha256": "c634810c4560f2225b89dda82ddfd47dcfd9a5f22b8a04ed941eaa2c76c55cd8",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "inbox.review-due.rules": {
+    "sha256": "d53a2a3c3d0494f8b9b787f8c15d5b68d316bd2d61be193cdb1b23aee551c4eb",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "inbox.review-due.whole": {
+    "sha256": "56a3d7f6454a839b6e5a47b00a764f68962465b64821ec7db0c86b8be6ff7edb",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
   "inbox.time-zone-changed": {
     "sha256": "5658523e2206fd87edf61a3ee434d0212f76fca1e22e92f849d3da5b36b6211c",
     "changedIn": "ADR 0335 第 3 步",
-    "reason": "设备时区变了时告诉主对话，并带上钉在别处、7 天内要响的提醒"
+    "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
   },
   "inbox.time-zone-changed.pinned-reminder-line": {
     "sha256": "3cbe4bb930fb5bb9665911b68628547b59cac22ff934edd4e33a351cf3f80976",
     "changedIn": "ADR 0335 第 3 步",
-    "reason": "时区变了时列出一条钉在某地的提醒和换算后的时间"
+    "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
   },
   "inbox.time-zone-changed.pinned-reminders": {
     "sha256": "af8db0a28d47f37dfb5d207f1a0e1e117c550776387ae7a4e1f819101e40d54c",
     "changedIn": "ADR 0335 第 3 步",
-    "reason": "时区变了时，钉在某地的提醒清单前的说明"
+    "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
   },
   "inbox.unhandled-board.header": {
     "sha256": "fd584e6b6bd5956a183da5a223d212c4d0465a3819f011b916113380373b1632",
@@ -889,6 +914,16 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "missed.board.header": {
+    "sha256": "36918f3ecd383ec9d1b95c3944d5eabe4fd213f6d4bdef47eeec101d9071b38c",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "missed.board.line": {
+    "sha256": "e1145f3eec217eb5184dc7b3093d0c3fd95ffbb007582f2f2b4842cf138557bf",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
   "options.dismiss-label": {
     "sha256": "1a604648b817a010197f27a8cbcb80053eba98feb2eae59e13372688f24aac3e",
     "changedIn": "ADR 0285",
@@ -978,6 +1013,31 @@
     "sha256": "693762a6b2f60f490e1217f79dea053f4319292232d8043fc8194e949232ac0d",
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
+  },
+  "reviews.board.header": {
+    "sha256": "ffd18fefb380e30bcff11d178a904755cc722aff21cc80818d7d4913893a1b14",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "reviews.board.line": {
+    "sha256": "4e61d15d4dd96a1fd9f5eb0197f6b7fc869258f12a71903595f19c2e39002ca4",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "reviews.board.none": {
+    "sha256": "c0e39b5bb4b4819b1713b46e0172ac27ea98597af5231f631d29f712275006ff",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "reviews.board.paused": {
+    "sha256": "615e1a6a509941990c628a1e94ef9c821bbde2a2f836371d97d1f152002796fd",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "reviews.board.whole": {
+    "sha256": "db67eef2261c67d3b11ffc3d02610b862e1c3b605c26b704723689d615c859d9",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "rule.review": {
     "sha256": "95315ca61e0be8fad019006bd8c9d943113eff9cc0bcb2dba38d21326edeaca2",
@@ -1143,6 +1203,11 @@
     "sha256": "a3434b07edffccd5317c05341559fe8550ba0a0d727d19802d6dd394641bbbce",
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
+  },
+  "timers.review.whole": {
+    "sha256": "2b4abb8eedae638bb8df600d0a14b904983d1255fa0ea59d7c302303428ad5de",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "tool-result.background-handoff.deadline": {
     "sha256": "6a9faf1bc71845cbd0726d9027025e4c5819b629bb6876befab761bb95268df3",
@@ -1634,6 +1699,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.missed-record": {
+    "sha256": "ddabd19456a13e7a57a48af700681fac837f38a170f18607e0a3929f2b938ce0",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
   "tools.offer-options": {
     "sha256": "b9cb47be35f1bb3fd81fa76067c5f4b9341381a560de92453a57dee07c404de6",
     "changedIn": "I-261130-3mkp 先做后问",
@@ -2044,6 +2114,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.result.review.rejected": {
+    "sha256": "06810fc492c6a62d31de33e4971ac19fdc972f5212f9ac2631053c992bd2eabf",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
   "tools.result.rule-set.ask-owner": {
     "sha256": "080388b8167ad48797f2a903efbcab7b2c58aeb9da2e0c81ecb2e690e80a7636",
     "changedIn": "提示词改版 PR②",
@@ -2109,6 +2184,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.review-schedule": {
+    "sha256": "ebc4c59de6d2b83f8be111513dadf74264a4189b5ac3225f364826f8d64aecbc",
+    "changedIn": "ADR 0341 决定 1–4、8",
+    "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
   "tools.rule-list": {
     "sha256": "1e8f2110c3877704c17376957b111e5e78c29370e40bd3378269b06c02f857d3",
     "changedIn": "提示词改版 PR②",
@@ -2130,7 +2210,7 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.schedule-task": {
-    "sha256": "f47190c40d773aade86629d0296d99c82bc7375a8f34b0af4c61a653de6812fb",
+    "sha256": "a9d6e1dd4e605583f21fafb8943ee50f93e74f08e7c71db0bc3e7a41af8f65e0",
     "changedIn": "ADR 0335 第 3 步",
     "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
   },
