@@ -212,9 +212,11 @@ struct DeveloperBlocks: View {
             if let route = row.open {
                 Button { open(route) } label: { DeveloperRowView(row: row, opens: true) }
                     .buttonStyle(.pressable)
+                    .developerRowAccessibility(row)
             } else if let reveal = row.reveal, let opens = messageOpener?(reveal.threadId, reveal.messageId) {
                 Button(action: opens) { DeveloperRowView(row: row, opens: true) }
                     .buttonStyle(.pressable)
+                    .developerRowAccessibility(row)
                     .accessibilityIdentifier("developer.skippedMessage")
             } else {
                 DeveloperRowView(row: row, opens: false)
@@ -279,9 +281,11 @@ struct DeveloperHeadlineView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Text([item.label, item.sub].compactMap { $0 }.joined(separator: "，")))
+                .accessibilityValue(Text(item.value))
             }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -299,6 +303,29 @@ struct DeveloperTimelineView: View {
             }
         }
         return result
+    }
+
+    private func yLabelAnchor(_ number: Double?) -> UnitPoint {
+        if number == timeline.maximum { return .topTrailing }
+        if number == timeline.minimum { return .bottomTrailing }
+        return .trailing
+    }
+
+    private var spoken: String {
+        let values = points.map(\.value)
+        let range = M.developerTimelineRange(
+            from: DeveloperFormat.stamp(timeline.from),
+            to: DeveloperFormat.stamp(timeline.to))
+        guard let latest = points.last, let low = values.min(), let high = values.max() else {
+            return M.developerTimelineEmpty(range)
+        }
+        return M.developerTimelineSpoken(
+            range: range,
+            latest: DeveloperFormat.text(latest.value, timeline.format),
+            low: DeveloperFormat.text(low, timeline.format),
+            high: DeveloperFormat.text(high, timeline.format),
+            target: timeline.target.map { DeveloperFormat.text($0, timeline.format) },
+            red: values.filter(timeline.isRed).count)
     }
 
     private var targetColor: Color {
@@ -342,8 +369,6 @@ struct DeveloperTimelineView: View {
                     PointMark(x: .value("t", point.at), y: .value("v", point.value))
                         .symbolSize(DesignTokens.Size.scatterDot * DesignTokens.Size.scatterDot)
                         .foregroundStyle(timeline.isRed(point.value) ? Color.hmDanger : Color.hmText)
-                        .accessibilityLabel(DeveloperFormat.stamp(Int64(point.at.timeIntervalSince1970 * 1000)))
-                        .accessibilityValue(DeveloperFormat.text(point.value, timeline.format))
                 }
             }
             if let target = timeline.target {
@@ -357,7 +382,7 @@ struct DeveloperTimelineView: View {
         .chartYAxis {
             AxisMarks(position: .leading, values: [timeline.minimum, timeline.target, timeline.maximum].compactMap { $0 }) { value in
                 AxisGridLine()
-                AxisValueLabel {
+                AxisValueLabel(anchor: yLabelAnchor(value.as(Double.self))) {
                     if let number = value.as(Double.self) { Text(DeveloperFormat.text(number, timeline.format)) }
                 }
             }
@@ -372,6 +397,9 @@ struct DeveloperTimelineView: View {
             }
         }
         .frame(height: DesignTokens.Size.barChartHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(timeline.title ?? M.developerTimelineTitle))
+        .accessibilityValue(Text(spoken))
         .accessibilityIdentifier("developer.timeline")
     }
 }
@@ -576,7 +604,9 @@ struct DeveloperTextView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(text.label ?? text.body))
+        .accessibilityValue(Text(text.label == nil ? "" : text.body))
     }
 }
 
@@ -1004,6 +1034,14 @@ struct DeveloperRowView: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .developerRowAccessibility(row)
+    }
+}
+
+extension View {
+    func developerRowAccessibility(_ row: DeveloperRow) -> some View {
+        accessibilityLabel(Text([row.title, row.detail].compactMap { $0 }.joined(separator: "，")))
+            .accessibilityValue(Text([row.value, row.compare].compactMap { $0 }.joined(separator: " ")))
     }
 }
 
