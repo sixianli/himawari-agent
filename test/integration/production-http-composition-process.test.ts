@@ -80,11 +80,13 @@ let mainDiagnostics = "";
 const providerRequests: Array<{
   readonly path: string;
   readonly accept: string | undefined;
+  readonly receivedAt: number;
   body?: Readonly<Record<string, unknown>>;
   raw?: string;
 }> = [];
 type ChatReply = { readonly text: string } | { readonly tool: string; readonly input: object };
 let chatReply: ((input: Readonly<Record<string, unknown>>) => ChatReply) | undefined;
+let chatGate: Promise<void> | undefined;
 const answerFailedRead = (response: ServerResponse) => () => {
   if (response.destroyed || response.writableEnded) return;
   if (!response.headersSent) response.writeHead(500);
@@ -190,6 +192,7 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
     const capturedRequest = {
       path: requestPath,
       accept: typeof request.headers.accept === "string" ? request.headers.accept : undefined,
+      receivedAt: performance.now(),
     } as (typeof providerRequests)[number];
     providerRequests.push(capturedRequest);
     if (!providerAvailable) {
@@ -252,10 +255,11 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
     }
     if (requestPath === "/v1/chat/completions") {
       void readRequestBody(request)
-        .then((body) => {
+        .then(async (body) => {
           const input = JSON.parse(body);
           capturedRequest.body = input;
           capturedRequest.raw = body;
+          if (isAgentRequest({ path: requestPath, body: input })) await chatGate;
           const reply = chatReply?.(input) ?? { text: "安装后的持久回答" };
           response.writeHead(200, { "content-type": "text/event-stream" });
           response.write(
@@ -2748,3 +2752,73 @@ it("[FIRST-1] 全新安装、Himawari 还没记下任何事：第一句话就能
     await service.stop();
   }
 }, 180_000);
+
+async function threadRevision(
+  service: Awaited<ReturnType<typeof openInstalledMain>>,
+  threadId: string,
+) {
+  const detail = await service.query("thread.detail", { threadId, afterSequence: 0, limit: 100 });
+  return (detail.body as { payload: { thread: { revision: number } } }).payload.thread.revision;
+}
+
+it("[ADR-0285] answers three owner messages sent back to back in one run that sees all of them, through the inbox", async () => {
+  const service = await openInstalledMain();
+  const threadId = "thread-owner-inbox";
+  let release = () => {};
+  chatGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await service.command("thread.create", "owner-inbox-create", {
+      threadId,
+      answerLocale: "zh-CN",
+      resultRef: await service.upload("owner-inbox-create-payload", "create"),
+    });
+    const start = providerRequests.length;
+    const texts = ["第一句：明天下午", "第二句：三点和牙医", "第三句：提前半小时提醒我"];
+    const runIds: string[] = [];
+    for (const [index, content] of texts.entries()) {
+      runIds.push(
+        await service.submit({
+          threadId,
+          expectedRevision: await threadRevision(service, threadId),
+          name: `owner-inbox-${index}`,
+          content,
+        }),
+      );
+    }
+    release();
+    for (const runId of runIds) {
+      const { run } = await waitForRunToLeaveExecution(service, threadId, runId);
+      expect(run?.status).toBe("completed");
+    }
+    const final = agentRequests(start).at(-1);
+    if (!final) throw new Error("AGENT_REQUEST_MISSING");
+    for (const text of texts) expect(final.raw.split(text)).toHaveLength(2);
+    const database = openQualifiedDatabase(databasePath);
+    try {
+      const rows = database
+        .prepare(
+          "SELECT source_ref AS sourceRef, status, run_id AS runId FROM inbox_events WHERE source_kind = 'owner_message' AND thread_id = ?",
+        )
+        .all(threadId) as Array<{ sourceRef: string; status: string; runId: string | null }>;
+      expect(rows).toHaveLength(3);
+      expect(rows.every((row) => row.status === "done")).toBe(true);
+      expect(new Set(rows.map((row) => row.runId)).size).toBe(1);
+      const answered = rows[0]?.runId;
+      const answers = database
+        .prepare(
+          "SELECT COUNT(DISTINCT run_id) AS runs FROM thread_messages WHERE thread_id = ? AND role = 'agent'",
+        )
+        .get(threadId) as { runs: number };
+      expect(answers.runs).toBe(1);
+      expect(runIds).toContain(answered);
+    } finally {
+      database.close();
+    }
+  } finally {
+    release();
+    chatGate = undefined;
+    await service.stop();
+  }
+}, 120_000);
