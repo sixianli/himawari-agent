@@ -88,19 +88,21 @@ it("[UI-2] draws the home-screen icon from 105 seeds in one gold, with a generat
   expect(appIconSvg().match(/<circle /gu)).toHaveLength(105);
 });
 
-it("[UI-2] paints the icon as gold beads on polished dark glass: shaded seeds, a graded board and a thin top light", async () => {
+it("[UI-2] paints the icon flat: solid #1e1d1d board and plain gold seeds, with no gradient, light line or shadow", async () => {
   const generator = path.join(path.dirname(app), "scripts/make-app-icons.mjs");
-  const { appIconSvg } = await import(generator);
+  const { BOARD, SEED_GOLD, appIconSvg, launchMarkSvg } = await import(generator);
+  expect(BOARD).toEqual([30, 29, 29]);
   for (const svg of [appIconSvg(), appIconSvg({ mac: true }), appIconSvg({ gray: true })]) {
     const seeds = [...svg.matchAll(/<circle [^>]*fill="([^"]+)"/gu)].map((match) => match[1]);
     expect(seeds).toHaveLength(105);
-    for (const fill of seeds) expect(fill).toMatch(/^url\(#bead-/u);
-    expect(svg).toMatch(/<radialGradient id="bead-/u);
-    expect(svg).toMatch(/<linearGradient id="board"/u);
-    expect(svg).toMatch(/fill="url\(#board\)"/u);
-    expect(svg).toMatch(/<linearGradient id="rim"/u);
-    expect(svg).toMatch(/feDropShadow/u);
+    for (const fill of seeds) expect(fill).toMatch(/^rgb\(\d+,\d+,\d+\)$/u);
+    expect(svg).not.toMatch(/Gradient|url\(#(?!c\)|s\))/u);
   }
+  const iphone = appIconSvg();
+  expect(iphone).toContain('fill="rgb(30,29,29)"');
+  expect(iphone).toContain(`fill="rgb(${SEED_GOLD.join(",")})"`);
+  expect(iphone).not.toMatch(/feDropShadow|<filter/u);
+  for (const dark of [false, true]) expect(launchMarkSvg({ dark })).not.toMatch(/Gradient|bead/u);
 });
 
 it("[UI-2] opens on the glass mark the chat puck lands from, sized from the design tokens, in light and dark", async () => {

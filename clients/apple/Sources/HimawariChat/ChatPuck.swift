@@ -84,7 +84,7 @@ struct EmptyChatFlower: View {
 
     var body: some View {
         VStack(spacing: DesignTokens.Chat.emptyWordmarkGap) {
-            SunflowerMark(motion: .growingOnce(from: start), finish: .beads)
+            SunflowerMark(motion: .growingOnce(from: start))
                 .frame(width: DesignTokens.Chat.emptyMark, height: DesignTokens.Chat.emptyMark)
             Wordmark(size: DesignTokens.Chat.emptyWordmarkSize, lineHeight: DesignTokens.Avatar.wordmarkLineHeight)
         }
