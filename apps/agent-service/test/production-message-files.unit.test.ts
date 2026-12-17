@@ -19,6 +19,8 @@ const artifact = (
   overlapped: false,
   createdAt: "2026-11-29T16:00:00.000Z",
   deletedAt: null,
+  deletedRunId: null,
+  deletedToolCallId: null,
   ...patch,
 });
 

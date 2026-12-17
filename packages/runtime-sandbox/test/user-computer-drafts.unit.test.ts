@@ -1,0 +1,207 @@
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { type DraftPaths, draftKey, settleDraft } from "../src/user-computer/drafts.ts";
+
+const cleanups: string[] = [];
+afterEach(async () => {
+  for (const directory of cleanups.splice(0)) await rm(directory, { recursive: true, force: true });
+});
+
+const REPORT = {
+  scope: "workspace",
+  skipNames: ["node_modules", ".git"],
+  limit: 50,
+  hashLimitBytes: 1024 * 1024,
+};
+
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+async function put(root: string, file: string, text: string) {
+  await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+  await writeFile(path.join(root, file), text);
+}
+
+async function layers(): Promise<{ lower: string; paths: DraftPaths }> {
+  const root = await mkdtemp(path.join(tmpdir(), "draft-"));
+  cleanups.push(root);
+  const paths: DraftPaths = {
+    root: path.join(root, "draft"),
+    upper: path.join(root, "draft", "upper"),
+    work: path.join(root, "draft", "work"),
+    view: path.join(root, "view"),
+    state: path.join(root, "draft", "state.json"),
+  };
+  const lower = path.join(root, "home");
+  for (const directory of [lower, paths.upper, paths.view])
+    await mkdir(directory, { recursive: true });
+  await writeFile(
+    paths.state,
+    JSON.stringify({ openedAt: "2026-12-17T00:00:00.000Z", files: {}, settled: {} }),
+  );
+  return { lower, paths };
+}
+
+async function edit(
+  paths: DraftPaths,
+  file: string,
+  text: string | null,
+  directories: readonly string[] = [],
+) {
+  for (const directory of directories)
+    await mkdir(path.join(paths.upper, directory), { recursive: true });
+  if (text === null) {
+    await rm(path.join(paths.view, file), { recursive: true, force: true });
+    await mkdir(path.dirname(path.join(paths.upper, file)), { recursive: true });
+    return;
+  }
+  await put(paths.view, file, text);
+  await put(paths.upper, file, text);
+}
+
+async function mirror(lower: string, paths: DraftPaths, file: string, text: string) {
+  await put(lower, file, text);
+  await put(paths.view, file, text);
+}
+
+describe("草稿收进真文件", () => {
+  it("改、建、删都收进真文件，并按工作目录报出每个文件改了什么", async () => {
+    const { lower, paths } = await layers();
+    await mirror(lower, paths, "workspace/game.html", "line1\nline2\n");
+    await mirror(lower, paths, "workspace/old.html", "old\n");
+    await mirror(lower, paths, "workspace/keep.txt", "keep\n");
+    await edit(paths, "workspace/game.html", "line1\nLINE2\n");
+    await edit(paths, "workspace/new.txt", "new\n");
+    await edit(paths, "workspace/old.html", null);
+    await edit(paths, ".bashrc", "alias x=y\n");
+
+    const result = await settleDraft({ lower, paths, settleId: "call-1", report: REPORT });
+
+    expect(result.truncated).toBe(false);
+    expect([...result.changes].sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      {
+        path: "game.html",
+        kind: "modified",
+        sha256Before: sha("line1\nline2\n"),
+        sha256After: sha("line1\nLINE2\n"),
+        sizeBytes: 12,
+        conflict: false,
+      },
+      {
+        path: "new.txt",
+        kind: "created",
+        sha256Before: null,
+        sha256After: sha("new\n"),
+        sizeBytes: 4,
+        conflict: false,
+      },
+      {
+        path: "old.html",
+        kind: "deleted",
+        sha256Before: sha("old\n"),
+        sha256After: null,
+        sizeBytes: 4,
+        conflict: false,
+      },
+    ]);
+    expect(await readFile(path.join(lower, "workspace/game.html"), "utf8")).toBe("line1\nLINE2\n");
+    expect(await readFile(path.join(lower, "workspace/new.txt"), "utf8")).toBe("new\n");
+    expect(await readFile(path.join(lower, ".bashrc"), "utf8")).toBe("alias x=y\n");
+    await expect(stat(path.join(lower, "workspace/old.html"))).rejects.toThrow();
+    expect(await readFile(path.join(lower, "workspace/keep.txt"), "utf8")).toBe("keep\n");
+  });
+
+  it("同一次调用再收一次，结果原样返回，不重复报", async () => {
+    const { lower, paths } = await layers();
+    await edit(paths, "workspace/a.txt", "a\n");
+    const first = await settleDraft({ lower, paths, settleId: "call-1", report: REPORT });
+    const again = await settleDraft({ lower, paths, settleId: "call-1", report: REPORT });
+    const next = await settleDraft({ lower, paths, settleId: "call-2", report: REPORT });
+    expect(again).toEqual(first);
+    expect(first.changes).toHaveLength(1);
+    expect(next.changes).toEqual([]);
+  });
+
+  it("删掉整个目录，目录里每个文件都报删除", async () => {
+    const { lower, paths } = await layers();
+    await mirror(lower, paths, "workspace/dir/a.txt", "a\n");
+    await mirror(lower, paths, "workspace/dir/sub/b.txt", "b\n");
+    await edit(paths, "workspace/dir", null, ["workspace"]);
+    const result = await settleDraft({ lower, paths, settleId: "call-1", report: REPORT });
+    expect(result.changes.map((change) => [change.path, change.kind]).sort()).toEqual([
+      ["dir/a.txt", "deleted"],
+      ["dir/sub/b.txt", "deleted"],
+    ]);
+    await expect(stat(path.join(lower, "workspace/dir"))).rejects.toThrow();
+  });
+
+  it("不报跳过的目录和工作目录外的文件，但照样收进去", async () => {
+    const { lower, paths } = await layers();
+    await edit(paths, "workspace/node_modules/x/index.js", "x\n");
+    await edit(paths, ".cache/pip/y", "y\n");
+    const result = await settleDraft({ lower, paths, settleId: "call-1", report: REPORT });
+    expect(result.changes).toEqual([]);
+    expect(await readFile(path.join(lower, "workspace/node_modules/x/index.js"), "utf8")).toBe(
+      "x\n",
+    );
+    expect(await readFile(path.join(lower, ".cache/pip/y"), "utf8")).toBe("y\n");
+  });
+
+  it("收进去以后别的轮改了同一个文件，这一轮再改时不覆盖，报冲突", async () => {
+    const { lower, paths } = await layers();
+    await edit(paths, "workspace/a.txt", "mine 1\n");
+    await settleDraft({ lower, paths, settleId: "call-1", report: REPORT });
+    await writeFile(path.join(lower, "workspace/a.txt"), "theirs\n");
+    await edit(paths, "workspace/a.txt", "mine 2\n");
+    const result = await settleDraft({ lower, paths, settleId: "call-2", report: REPORT });
+    expect(result.changes).toEqual([
+      {
+        path: "a.txt",
+        kind: "modified",
+        sha256Before: sha("theirs\n"),
+        sha256After: sha("mine 2\n"),
+        sizeBytes: 7,
+        conflict: true,
+      },
+    ]);
+    expect(await readFile(path.join(lower, "workspace/a.txt"), "utf8")).toBe("theirs\n");
+    const later = await settleDraft({ lower, paths, settleId: "call-3", report: REPORT });
+    expect(later.changes).toEqual([]);
+    expect(await readFile(path.join(lower, "workspace/a.txt"), "utf8")).toBe("theirs\n");
+  });
+
+  it("符号链接原样收进去", async () => {
+    const { lower, paths } = await layers();
+    await mkdir(path.join(paths.upper, "workspace"), { recursive: true });
+    await mkdir(path.join(paths.view, "workspace"), { recursive: true });
+    await symlink("target.txt", path.join(paths.upper, "workspace/link"));
+    await symlink("target.txt", path.join(paths.view, "workspace/link"));
+    const result = await settleDraft({ lower, paths, settleId: "call-1", report: REPORT });
+    expect(result.changes.map((change) => [change.path, change.kind])).toEqual([
+      ["link", "created"],
+    ]);
+  });
+
+  it("超过上限只报前面的，并说明有省略", async () => {
+    const { lower, paths } = await layers();
+    for (const name of ["a", "b", "c"]) await edit(paths, `workspace/${name}.txt`, name);
+    const result = await settleDraft({
+      lower,
+      paths,
+      settleId: "call-1",
+      report: { ...REPORT, limit: 2 },
+    });
+    expect(result.changes).toHaveLength(2);
+    expect(result.truncated).toBe(true);
+    for (const name of ["a", "b", "c"])
+      expect(await readFile(path.join(lower, `workspace/${name}.txt`), "utf8")).toBe(name);
+  });
+
+  it("草稿名按运行号算，同一轮同一个名", () => {
+    expect(draftKey("run:inbox:5a43")).toBe(draftKey("run:inbox:5a43"));
+    expect(draftKey("run:inbox:5a43")).not.toBe(draftKey("run:inbox:5daa"));
+    expect(draftKey("run:inbox:5a43")).toMatch(/^[a-f0-9]{16}$/);
+  });
+});
