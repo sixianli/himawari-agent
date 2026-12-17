@@ -748,6 +748,17 @@ public extension DemoChatFixtures {
     static let untitledRunId = "run:untitled"
     static let splitFollowUpRunId = "run:inbox:split"
 
+    private static func timed(runId: String, start: Date, _ items: [(item: String, name: String, activity: String, icon: String, seconds: Int)]) -> [ExecutionRecord] {
+        var records: [ExecutionRecord] = []
+        var at = start
+        for (index, step) in items.enumerated() {
+            records.append(ExecutionRecord(id: "\(runId)-\(index)-a", sequence: index * 2 + 1, itemId: step.item, kind: .tool, phase: .started, name: step.name, occurredAt: at, activity: step.activity, activityIcon: step.icon))
+            at = at.addingTimeInterval(Double(step.seconds))
+            records.append(ExecutionRecord(id: "\(runId)-\(index)-b", sequence: index * 2 + 2, itemId: step.item, kind: .tool, phase: .completed, name: step.name, occurredAt: at, activity: "", activityIcon: ""))
+        }
+        return records
+    }
+
     static func taskRounds() -> DemoChatState {
         var state = backgroundWork()
         let asked = todayAt(9, 50)
@@ -776,15 +787,15 @@ public extension DemoChatFixtures {
             plainRunId: RoundSummary(runId: plainRunId, title: "周五几点出门去大阪", subthreadCount: 0),
             untitledRunId: RoundSummary(runId: untitledRunId, title: nil, subthreadCount: 0),
         ]
-        state.executions[splitRunId] = [
-            ExecutionRecord(id: "o1", sequence: 1, itemId: "calendar", kind: .tool, phase: .completed, name: "calendar", occurredAt: asked.addingTimeInterval(3), activity: "看了日历", activityIcon: "calendar"),
-            ExecutionRecord(id: "o2", sequence: 2, itemId: "open-flights", kind: .tool, phase: .completed, name: "subthread_open", occurredAt: asked.addingTimeInterval(8), activity: "开了子任务：订去大阪的机票", activityIcon: "subtask"),
-            ExecutionRecord(id: "o3", sequence: 3, itemId: "open-hotel", kind: .tool, phase: .completed, name: "subthread_open", occurredAt: asked.addingTimeInterval(12), activity: "开了子任务：订梅田附近的酒店", activityIcon: "subtask"),
-        ]
-        state.executions[splitFollowUpRunId] = [
-            ExecutionRecord(id: "f1", sequence: 1, itemId: "result", kind: .tool, phase: .completed, name: "result_board_read", occurredAt: back.addingTimeInterval(4), activity: "看了子任务交回的结果", activityIcon: "subtask"),
-            ExecutionRecord(id: "f2", sequence: 2, itemId: "memory", kind: .tool, phase: .completed, name: "memory", occurredAt: back.addingTimeInterval(9), activity: "用了 1 条记忆", activityIcon: "affiliate"),
-        ]
+        state.executions[splitRunId] = timed(runId: splitRunId, start: asked, [
+            ("calendar", "calendar", "看了日历", "calendar", 2),
+            ("open-flights", "subthread_open", "派出子任务「订去大阪的机票」", "affiliate", 1),
+            ("open-hotel", "subthread_open", "派出子任务「订梅田附近的酒店」", "affiliate", 1),
+        ])
+        state.executions[splitFollowUpRunId] = timed(runId: splitFollowUpRunId, start: back, [
+            ("result", "result_board_read", "看了子任务交回的结果", "clipboard-list", 2),
+            ("memory", "memory", "用了 1 条记忆", "affiliate", 3),
+        ])
         state.executions[plainRunId] = steps(runId: plainRunId, start: plainAt)
         typealias Sub = BackgroundWork.Subthread
         let flights = Sub(
@@ -817,9 +828,9 @@ public extension DemoChatFixtures {
             openedByRunId: splitRunId,
             openedByStepId: "open-hotel"
         )
-        state.executions["run:sub-hotel"] = [
-            ExecutionRecord(id: "h1", sequence: 1, itemId: "web", kind: .tool, phase: .completed, name: "web", occurredAt: todayAt(14, 46), activity: "看了三家酒店的网页", activityIcon: "world-search"),
-        ]
+        state.executions["run:sub-hotel"] = timed(runId: "run:sub-hotel", start: todayAt(14, 46), [
+            ("web", "web", "看了三家酒店的网页", "world-search", 8),
+        ])
         let work = BackgroundWork(matters: [.init(matter: "12 月 3 日大阪出差", subthreads: [flights, hotel])])
         state.backgroundWork = work
         state.taskTrees[splitRunId] = TaskTree(work: work, runs: [
