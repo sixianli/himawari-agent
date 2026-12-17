@@ -1,5 +1,6 @@
 import path from "node:path";
 import {
+  fixedTimeZone,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
@@ -135,7 +136,7 @@ function setup(
       : {}),
     recordUse: (use) =>
       store.recordUse({ ...perceptionScope, ...use, usedAtMs: Date.parse(h.clock.now()) }),
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => h.clock.now(),
   });
   const hookCalls = { authorize: 0, markExternalContent: 0 };

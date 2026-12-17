@@ -1,6 +1,6 @@
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
 
-export const THREAD_ARTIFACT_SOURCES = ["write", "edit", "bash", "upload"] as const;
+export const THREAD_ARTIFACT_SOURCES = ["write", "edit", "bash", "upload", "undo"] as const;
 export type ThreadArtifactSource = (typeof THREAD_ARTIFACT_SOURCES)[number];
 
 export const THREAD_ARTIFACT_KINDS = [
@@ -41,9 +41,14 @@ export interface ThreadArtifact {
   readonly overlapped: boolean;
   readonly createdAt: string;
   readonly deletedAt: string | null;
+  readonly deletedRunId: string | null;
+  readonly deletedToolCallId: string | null;
 }
 
-export type ThreadArtifactRegistration = Omit<ThreadArtifact, "version" | "turn" | "deletedAt">;
+export type ThreadArtifactRegistration = Omit<
+  ThreadArtifact,
+  "version" | "turn" | "deletedAt" | "deletedRunId" | "deletedToolCallId"
+>;
 
 export interface ThreadArtifactListQuery extends ThreadArtifactScope {
   readonly threadId: string | null;
@@ -77,6 +82,8 @@ export interface ThreadArtifactStorePort {
       readonly threadId: string;
       readonly paths: readonly string[];
       readonly deletedAt: string;
+      readonly runId: string;
+      readonly toolCallId: string;
     },
   ): Promise<number>;
 }

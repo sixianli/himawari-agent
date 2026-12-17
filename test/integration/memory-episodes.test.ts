@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fixedTimeZone } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createThreadId } from "@himawari-agent/domain";
 import {
   type Embedder,
@@ -155,7 +156,7 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
         texts.set(input.ref, input.text);
       },
       embedder,
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => now.value,
     });
     const summarize = (prompt: string, dataClassification: string) => {
@@ -331,7 +332,10 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           query,
-          scope: requestedTimeScope({ ...dates, includeHistory: false }, "Asia/Tokyo"),
+          scope: requestedTimeScope(
+            { ...dates, includeHistory: false },
+            fixedTimeZone("Asia/Tokyo"),
+          ),
           allowedClassifications: ["public", "private"],
           limit: 3,
         });

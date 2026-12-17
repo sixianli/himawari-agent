@@ -7,6 +7,7 @@ import {
   type DecisionKind,
   type DecisionLedgerWrite,
   DurableMemoryService,
+  fixedTimeZone,
   type MemoryCategory,
   type MemoryContentPort,
   type MemoryProviderProjectionPort,
@@ -897,6 +898,7 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
     const clock = new ManualClock(T0);
     const adapters = createReferenceAdapterSet({ scope, clock });
     const profile = new OwnerProfileService({
+      timeZone: fixedTimeZone("UTC"),
       state: {
         listActive: async () => PROFILE_RECORDS,
         numbers: async ({ memoryIds }) =>

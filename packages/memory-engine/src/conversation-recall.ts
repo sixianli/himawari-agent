@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type DataClassification,
   highestClassification,
@@ -48,7 +49,7 @@ function turnText(
   threadId: string,
   lines: readonly ConversationLine[],
   room: number,
-  timeZone: string | undefined,
+  timeZone: OwnerTimeZoneReader,
 ): string | undefined {
   const first = lines[0];
   if (!first) return undefined;
@@ -75,7 +76,7 @@ function turnText(
 
 export function conversationRecallText(
   hits: readonly ConversationTurnHit[],
-  options: { readonly maximumCharacters: number; readonly timeZone?: string },
+  options: { readonly maximumCharacters: number; readonly timeZone: OwnerTimeZoneReader },
 ): ConversationRecallText | undefined {
   const header = CONVERSATION_RECALL_HEADER.text;
   let room = options.maximumCharacters - characters(header);

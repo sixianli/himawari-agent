@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type DataClassification,
   highestClassification,
@@ -173,7 +174,7 @@ export interface ProductionPerceptionToolsOptions {
   readonly actions?: () => readonly DeviceActionDefinition[];
   readonly offered?: (device: PairedDevice) => Promise<readonly string[]>;
   readonly perform?: (request: DeviceActionRequest) => Promise<DeviceActionOutcome>;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly recordUse?: (use: {
     readonly runId: string;
@@ -245,11 +246,14 @@ function sortedEvidence(
 
 export class ProductionPerceptionTools {
   readonly #options: ProductionPerceptionToolsOptions;
-  readonly #timeZone: string;
+  readonly #zone: OwnerTimeZoneReader;
 
   constructor(options: ProductionPerceptionToolsOptions) {
     this.#options = options;
-    this.#timeZone = options.timeZone ?? "UTC";
+    this.#zone = options.timeZone;
+  }
+  get #timeZone(): string {
+    return this.#zone.current();
   }
 
   run(

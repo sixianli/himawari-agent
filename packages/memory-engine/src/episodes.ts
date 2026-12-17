@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type DataClassification,
@@ -93,7 +94,7 @@ export interface MemoryEpisodeServiceOptions {
   }) => Promise<void>;
   readonly embedder: Embedder | null;
   readonly now: () => string;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly idleMs?: number;
   readonly onEmbeddingFailure?: (error: unknown) => void;
 }
@@ -103,9 +104,9 @@ export interface RecentDaySummary {
   readonly text: string;
 }
 
-export function localDay(instant: string, timeZone = "UTC"): string {
+export function localDay(instant: string, zone: OwnerTimeZoneReader): string {
   return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
+    timeZone: zone.at(instant),
     year: "numeric",
     month: "2-digit",
     day: "2-digit",

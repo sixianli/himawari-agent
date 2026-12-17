@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ClockPort,
   type DecisionLedgerPort,
@@ -29,7 +30,7 @@ export interface ProductionUnneededBoardOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
 }
 
 function clip(text: string, limit: number): string {
@@ -71,7 +72,7 @@ export class ProductionUnneededBoard {
       if (said === undefined) continue;
       const reason = record.reasonRef ? await this.#text(record.reasonRef) : undefined;
       const line = renderPrompt(UNNEEDED_BOARD_LINE, {
-        date: ownerLocalDay(record.decidedAt, this.#options.timeZone),
+        date: ownerLocalDay(record.decidedAt, this.#options.timeZone.current()),
         text: clip(said, TEXT_LIMIT),
         reason:
           reason !== undefined && reason.trim().length > 0
