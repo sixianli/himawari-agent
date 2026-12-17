@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "6fe40306dbee"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrTXbP9eJvL56w2e6Aq6z8bL"
+approved_at: "2026-12-17T12:43:02Z"
+approved_choice: "可以，同意这一版原型"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0328-the-chat-top-shows-a-3d-himawari-that-moves-with-what-it-is-doing.md"
