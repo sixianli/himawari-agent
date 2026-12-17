@@ -6,7 +6,7 @@ import {
   type Model,
   type ThinkingLevelMap,
 } from "@earendil-works/pi-ai";
-import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
+import { anthropicMessagesApi, openAICompletionsApi } from "@earendil-works/pi-ai/compat";
 import type { CreateModelRuntimeOptions, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type {
   ModelDescriptor,
@@ -68,6 +68,7 @@ export interface ConfiguredPiModelDescriptor extends ModelDescriptor {
   readonly providerRouting?: ModelProviderRouting;
   readonly name: string;
   readonly api: "openai-completions";
+  readonly nativeApi?: "anthropic-messages";
   readonly baseUrl?: string;
   readonly reasoning: boolean;
   readonly reasoningRequired?: boolean;
@@ -209,6 +210,11 @@ function validateDescriptor(descriptor: ConfiguredPiModelDescriptor, index: numb
   if (descriptor.routingClass !== "primary")
     throw new TypeError("PI_MODEL_BINDING_REQUIRES_ONE_PRIMARY");
   if (descriptor.api !== "openai-completions") throw new TypeError(`${field}.api is unsupported`);
+  if (
+    descriptor.nativeApi !== undefined &&
+    (descriptor.nativeApi !== "anthropic-messages" || descriptor.provider !== "magpie")
+  )
+    throw new TypeError(`${field}.nativeApi is unsupported`);
   if (descriptor.input.length === 0 || !descriptor.input.includes("text")) {
     throw new TypeError(`${field}.input must include text`);
   }
@@ -260,23 +266,34 @@ function hostSecretAuth(): ApiKeyAuth {
   };
 }
 
-function providerModel(
-  descriptor: ConfiguredPiModelDescriptor,
-  baseUrl: string,
-): Model<"openai-completions"> {
+function messagesOrigin(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/u, "").replace(/\/v1$/u, "");
+}
+
+function providerModel(descriptor: ConfiguredPiModelDescriptor, baseUrl: string): Model<Api> {
   const levelMap = thinkingLevelMap(descriptor);
-  return {
+  const common = {
     id: descriptor.model,
     name: descriptor.name,
-    api: descriptor.api,
     provider: descriptor.provider,
-    baseUrl,
     reasoning: descriptor.reasoning,
     ...(levelMap === undefined ? {} : { thinkingLevelMap: levelMap }),
     input: [...descriptor.input],
     cost: { ...descriptor.cost },
     contextWindow: descriptor.contextWindow,
     maxTokens: descriptor.maxTokens,
+  };
+  if (descriptor.nativeApi === "anthropic-messages")
+    return {
+      ...common,
+      api: "anthropic-messages",
+      baseUrl: messagesOrigin(baseUrl),
+      compat: { supportsLongCacheRetention: true },
+    } as Model<Api>;
+  return {
+    ...common,
+    api: descriptor.api,
+    baseUrl,
     compat: {
       maxTokensField: "max_tokens",
       supportsUsageInStreaming: true,
@@ -284,9 +301,11 @@ function providerModel(
       ...(descriptor.reasoning && descriptor.provider === "vercel-ai-gateway"
         ? { thinkingFormat: "openrouter" as const }
         : {}),
-      ...(descriptor.provider === "magpie" ? { sendSessionAffinityHeaders: true } : {}),
+      ...(descriptor.provider === "magpie"
+        ? { sendSessionAffinityHeaders: true, supportsLongCacheRetention: false }
+        : {}),
     },
-  };
+  } as Model<Api>;
 }
 
 export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
@@ -389,7 +408,10 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
           baseUrl,
           auth: { apiKey: hostAuth },
           models: this.#descriptors.map((descriptor) => providerModel(descriptor, baseUrl)),
-          api: openAICompletionsApi(),
+          api: {
+            "openai-completions": openAICompletionsApi(),
+            "anthropic-messages": anthropicMessagesApi(),
+          },
         }),
       );
       await runtime.refresh({ allowNetwork: false });

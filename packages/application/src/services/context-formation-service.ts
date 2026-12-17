@@ -8,7 +8,11 @@ import type {
   SessionId,
   ThreadId,
 } from "@himawari-agent/domain";
-import { createMessageId, storedClassification } from "@himawari-agent/domain";
+import {
+  createMessageId,
+  isDataClassification,
+  storedClassification,
+} from "@himawari-agent/domain";
 import type {
   CorrelationId,
   DataClassification,
@@ -826,12 +830,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonEmptyText(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
-}
-
-function isDataClassification(value: unknown): value is DataClassification {
-  return (
-    value === "public" || value === "private" || value === "sensitive" || value === "restricted"
-  );
 }
 
 function isProductContextEnvelopeV1(value: unknown): value is ProductContextEnvelopeV1 {

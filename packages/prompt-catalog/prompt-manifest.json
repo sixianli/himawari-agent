@@ -484,6 +484,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "inbox.time-zone-changed": {
+    "sha256": "3cd38db03e656481173e4e118f30e2f3d2922955d81abe94f2cfe197eb32602d",
+    "changedIn": "ADR 0335 第 1 步",
+    "reason": "设备时区变了时告诉主对话"
+  },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
     "changedIn": "提示词改版 PR②",

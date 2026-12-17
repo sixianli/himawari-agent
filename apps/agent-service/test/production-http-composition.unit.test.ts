@@ -16,6 +16,7 @@ import {
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   MCP_CONNECTION_MAXIMUM,
+  OwnerTimeZoneBook,
 } from "@himawari-agent/application";
 import { DEVICE_LIMIT_KEYS, gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import {
@@ -259,6 +260,18 @@ function envelope(kind: "command" | "query", type: string) {
   };
 }
 
+async function ownerTimeZone(
+  repository: SqliteProductStateRepository,
+  configuration: { readonly ownerId: string; readonly agentId: string },
+) {
+  return OwnerTimeZoneBook.open({
+    store: repository.ownerTimeZones(),
+    scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+    configured: "UTC",
+    now: NOW.toISOString(),
+  });
+}
+
 describe("production HTTP composition", () => {
   it(
     "[R2-D22] authenticates an RS256 assertion, admits a durable Thread run, and replays after restart",
@@ -274,6 +287,7 @@ describe("production HTTP composition", () => {
       });
       const acceptedCommandPaths: string[] = [];
       let composition = await createProductionHttpComposition({
+        ownerTimeZone: await ownerTimeZone(repository, config),
         configuration: config,
         repository,
         authority: () => configAuthority,
@@ -475,6 +489,7 @@ describe("production HTTP composition", () => {
           now: () => NOW.toISOString(),
         });
         const restarted = await createProductionHttpComposition({
+          ownerTimeZone: await ownerTimeZone(repository, config),
           configuration: config,
           repository,
           authority: () => configAuthority,
@@ -560,6 +575,7 @@ describe("production HTTP composition", () => {
       onSummariesFailed: () => undefined,
     });
     const composition = await createProductionHttpComposition({
+      ownerTimeZone: await ownerTimeZone(repository, config),
       configuration: config,
       repository,
       authority: () => authority(config),
@@ -953,6 +969,7 @@ describe("production HTTP composition", () => {
         now: () => NOW.toISOString(),
       });
       const composition = await createProductionHttpComposition({
+        ownerTimeZone: await ownerTimeZone(repository, config),
         configuration: config,
         repository,
         authority: () => authority(config),
@@ -1213,6 +1230,7 @@ describe("production HTTP composition", () => {
         now: () => NOW.toISOString(),
       });
       const composition = await createProductionHttpComposition({
+        ownerTimeZone: await ownerTimeZone(repository, config),
         configuration: config,
         repository,
         authority: () => authority(config),
@@ -1508,6 +1526,7 @@ describe("production HTTP startup rejection contracts", () => {
     try {
       await expect(
         createProductionHttpComposition({
+          ownerTimeZone: await ownerTimeZone(repository, change(original)),
           configuration: change(original),
           repository,
           authority: () => (fenceChange ? fenceChange(authority(original)) : authority(original)),
@@ -1556,6 +1575,7 @@ describe("production HTTP startup rejection contracts", () => {
       now: () => NOW.toISOString(),
     });
     const composition = await createProductionHttpComposition({
+      ownerTimeZone: await ownerTimeZone(repository, ephemeral),
       configuration: ephemeral,
       repository,
       authority: () => authority(ephemeral),
@@ -1592,8 +1612,9 @@ describe("production HTTP startup rejection contracts", () => {
       minimumFreeBytes: 0,
       now: () => NOW.toISOString(),
     });
-    const create = () =>
+    const create = async () =>
       createProductionHttpComposition({
+        ownerTimeZone: await ownerTimeZone(repository, parsed),
         configuration: parsed,
         repository,
         authority: () => authority(parsed),
@@ -1850,6 +1871,7 @@ describe("[P1-1] device management through gateway v2", () => {
       now: () => NOW.toISOString(),
     });
     const composition = await createProductionHttpComposition({
+      ownerTimeZone: await ownerTimeZone(repository, config),
       configuration: config,
       repository,
       authority: () => authority(config),
@@ -2041,6 +2063,7 @@ describe("[ADR 0334] the owner signs in only the built-in way", () => {
       now: () => NOW.toISOString(),
     });
     const composition = await createProductionHttpComposition({
+      ownerTimeZone: await ownerTimeZone(repository, config),
       configuration: config,
       repository,
       authority: () => authority(config),

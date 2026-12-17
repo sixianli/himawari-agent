@@ -1,0 +1,385 @@
+import HimawariCore
+import HimawariDesign
+import QuickLook
+import SwiftUI
+
+struct FileVersionsPage: View {
+    let store: OwnerFilesStore
+    let file: OwnerFile
+    @State private var versions: [OwnerFile]?
+    @State private var failed = false
+
+    var body: some View {
+        List {
+            if let versions {
+                Section {
+                    ForEach(Array(versions.enumerated()), id: \.element.fileId) { index, version in
+                        let previous = versions.indices.contains(index + 1) ? versions[index + 1] : nil
+                        if let previous {
+                            NavigationLink {
+                                FileChangesPage(store: store, file: version, base: previous, offersScope: false)
+                            } label: {
+                                FileVersionRow(store: store, version: version, previous: previous)
+                            }
+                        } else {
+                            FileVersionRow(store: store, version: version, previous: nil)
+                        }
+                    }
+                } header: {
+                    Text(M.fileVersionsHint)
+                        .foregroundStyle(Color.hmMuted)
+                }
+            }
+        }
+        .overlay {
+            if versions == nil {
+                if failed {
+                    ContentUnavailableView(M.fileVersionsLoadFailed, systemImage: "exclamationmark.triangle")
+                } else {
+                    ProgressView()
+                }
+            }
+        }
+        .navigationTitle(file.name)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task {
+            do {
+                versions = try await store.versions(of: file).sorted { $0.version > $1.version }
+            } catch {
+                failed = true
+            }
+        }
+    }
+}
+
+private struct FileVersionRow: View {
+    let store: OwnerFilesStore
+    let version: OwnerFile
+    let previous: OwnerFile?
+    @State private var diff: OwnerFileDiff?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(M.fileVersion(version.version))
+                    .font(.body)
+                Text(version.createdAt.formatted(.dateTime.month().day().hour().minute()))
+                    .font(.subheadline)
+                    .foregroundStyle(Color.hmMuted)
+            }
+            Spacer(minLength: 0)
+            if previous == nil {
+                Text(M.fileVersionFirst)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.hmMuted)
+            } else if let diff, diff.kind == .lines {
+                DiffCounts(added: diff.added, removed: diff.removed)
+            }
+        }
+        .frame(minHeight: DesignTokens.Size.minTapTarget)
+        .accessibilityElement(children: .combine)
+        .task(id: version.fileId) {
+            guard let previous, diff == nil else { return }
+            diff = try? await store.changes(of: version, since: previous)
+        }
+    }
+}
+
+struct DiffCounts: View {
+    let added: Int
+    let removed: Int
+
+    var body: some View {
+        (Text("+\(added)").foregroundStyle(DiffPalette.addedText) + Text(" \u{2212}\(removed)").foregroundStyle(DiffPalette.removedText))
+            .font(.subheadline.monospacedDigit())
+            .accessibilityLabel(M.diffCountsSpoken(added: added, removed: removed))
+    }
+}
+
+enum DiffPalette {
+    static var addedText: Color { DesignTokens.Colors.success.color }
+    static var removedText: Color { DesignTokens.Colors.danger.color }
+    static var addedLine: Color { DesignTokens.Colors.diffAddedLine.color }
+    static var removedLine: Color { DesignTokens.Colors.diffRemovedLine.color }
+    static var addedWord: Color { DesignTokens.Colors.diffAddedWord.color }
+    static var removedWord: Color { DesignTokens.Colors.diffRemovedWord.color }
+}
+
+struct FileChangesPage: View {
+    enum Scope: Hashable {
+        case round
+        case earliest
+    }
+
+    let store: OwnerFilesStore
+    let file: OwnerFile
+    let base: OwnerFile?
+    let offersScope: Bool
+
+    @State private var scope: Scope = .round
+    @State private var earliest: OwnerFile?
+    @State private var diff: OwnerFileDiff?
+    @State private var failed = false
+    @State private var expanded: Set<Int> = []
+    @State private var afterLines: [String]?
+    @State private var opening: URL?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if offersScope, earliest != nil {
+                Picker(M.diffScope, selection: $scope) {
+                    Text(M.diffScopeRound).tag(Scope.round)
+                    Text(M.diffScopeEarliest).tag(Scope.earliest)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
+            }
+            content
+        }
+        .navigationTitle(file.name)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 0) {
+                    Text(file.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(M.diffChangedAt(file.createdAt))
+                        .font(.caption)
+                        .foregroundStyle(Color.hmMuted)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .quickLookPreview($opening)
+        .task {
+            guard offersScope else { return }
+            let lineage = (try? await store.versions(of: file)) ?? []
+            let first = lineage.min { $0.version < $1.version }
+            if let first, first.fileId != file.fileId, lineage.count > 2 { earliest = first }
+        }
+        .task(id: scope) {
+            diff = nil
+            failed = false
+            expanded = []
+            do {
+                diff = try await store.changes(of: file, since: scope == .earliest ? earliest : base)
+            } catch {
+                failed = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let diff {
+            switch diff.kind {
+            case .lines: lines(diff)
+            case .sideBySide: sideBySide(diff)
+            case .tooLarge: unavailable(diff, title: M.diffTooLarge, detail: M.diffSizes(before: diff.before?.sizeBytes ?? 0, after: diff.after.sizeBytes))
+            case .unavailable: unavailable(diff, title: M.diffUnavailable, detail: nil)
+            }
+        } else if failed {
+            ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+                .frame(maxHeight: .infinity)
+        } else {
+            ProgressView()
+                .frame(maxHeight: .infinity)
+        }
+    }
+
+    private func lines(_ diff: OwnerFileDiff) -> some View {
+        let rows = diff.rows(expanded: expanded, afterLines: afterLines)
+        let digits = String(max(diff.beforeLineCount, diff.afterLineCount, 1)).count
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                DiffCounts(added: diff.added, removed: diff.removed)
+                Spacer()
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+            Divider()
+            if rows.isEmpty {
+                ContentUnavailableView(M.diffNothing, systemImage: "equal")
+                    .frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(rows) { row in
+                            switch row {
+                            case .line(let line):
+                                DiffLineRow(line: line, digits: digits)
+                            case .folded(let id, let count):
+                                Button {
+                                    Task { await expand(id, diff: diff) }
+                                } label: {
+                                    Text(M.diffFolded(count))
+                                        .font(.footnote)
+                                        .foregroundStyle(Color.hmMuted)
+                                        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
+                                        .background(Color.hmFill)
+                                        .contentShape(Rectangle())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func expand(_ id: Int, diff: OwnerFileDiff) async {
+        if afterLines == nil {
+            guard let data = try? await store.content(of: diff.after) else { return }
+            afterLines = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+        }
+        expanded.insert(id)
+    }
+
+    private func sideBySide(_ diff: OwnerFileDiff) -> some View {
+        ScrollView {
+            if diff.after.kind == .image {
+                HStack(alignment: .top, spacing: 12) {
+                    DiffImage(store: store, file: diff.before, label: M.diffBefore, tint: DiffPalette.removedText)
+                    DiffImage(store: store, file: diff.after, label: M.diffAfter, tint: DiffPalette.addedText)
+                }
+                .padding()
+            } else {
+                unavailable(diff, title: M.diffNoLines, detail: nil)
+            }
+        }
+    }
+
+    private func unavailable(_ diff: OwnerFileDiff, title: String, detail: String?) -> some View {
+        VStack(spacing: 16) {
+            ContentUnavailableView {
+                Label(title, systemImage: "doc.text.magnifyingglass")
+            } description: {
+                if let detail { Text(detail) }
+            }
+            if diff.kind != .unavailable {
+                HStack(spacing: 12) {
+                    if let before = diff.before, before.canOpen {
+                        Button(M.diffOpenBefore) { open(before) }
+                            .buttonStyle(.bordered)
+                    }
+                    if diff.after.canOpen {
+                        Button(M.diffOpenAfter) { open(diff.after) }
+                            .buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func open(_ version: OwnerFile) {
+        Task { opening = try? await store.openCopy(version) }
+    }
+}
+
+private struct DiffLineRow: View {
+    let line: OwnerFileDiff.Line
+    let digits: Int
+    @ScaledMetric(relativeTo: .footnote) private var digitWidth = DesignTokens.Her.diffDigitWidth
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            number(line.oldNumber)
+            number(line.newNumber)
+            Text(sign)
+                .foregroundStyle(signColor)
+                .frame(width: digitWidth, alignment: .center)
+            Text(attributed)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        }
+        .font(.system(.footnote, design: .monospaced))
+        .padding(.vertical, 2)
+        .padding(.trailing, 8)
+        .background(background)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(M.diffLineSpoken(line))
+    }
+
+    private func number(_ value: Int?) -> some View {
+        Text(value.map(String.init) ?? "")
+            .foregroundStyle(Color.hmMuted)
+            .frame(width: digitWidth * CGFloat(digits + 1), alignment: .trailing)
+    }
+
+    private var sign: String {
+        switch line.change {
+        case .added: "+"
+        case .removed: "\u{2212}"
+        case .context: " "
+        }
+    }
+
+    private var signColor: Color {
+        line.change == .removed ? DiffPalette.removedText : DiffPalette.addedText
+    }
+
+    private var background: Color {
+        switch line.change {
+        case .added: DiffPalette.addedLine
+        case .removed: DiffPalette.removedLine
+        case .context: .clear
+        }
+    }
+
+    private var attributed: AttributedString {
+        var text = AttributedString()
+        for part in line.parts {
+            var piece = AttributedString(part.text)
+            if part.changed {
+                piece.backgroundColor = line.change == .removed ? DiffPalette.removedWord : DiffPalette.addedWord
+            }
+            text += piece
+        }
+        return text
+    }
+}
+
+private struct DiffImage: View {
+    let store: OwnerFilesStore
+    let file: OwnerFile?
+    let label: String
+    let tint: Color
+    @State private var picture: DataPicture?
+    @State private var loaded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(tint)
+            ZStack {
+                RoundedRectangle(cornerRadius: DesignTokens.Her.diffImageRadius, style: .continuous)
+                    .fill(Color.hmFill)
+                if let picture {
+                    picture
+                        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Her.diffImageRadius, style: .continuous))
+                } else if file != nil, !loaded {
+                    ProgressView()
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("\(label) \(file?.name ?? "")"))
+        .task(id: file?.fileId) {
+            defer { loaded = true }
+            guard let file, let data = try? await store.content(of: file) else { return }
+            let decoded = DataPicture(data: data)
+            if decoded.isReadable { picture = decoded }
+        }
+    }
+}

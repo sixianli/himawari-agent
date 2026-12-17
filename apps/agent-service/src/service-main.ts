@@ -28,6 +28,7 @@ import {
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
+  OwnerTimeZoneBook,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
@@ -1205,6 +1206,12 @@ export async function startTenantRuntime(
     ) {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
+    const ownerTimeZone = await OwnerTimeZoneBook.open({
+      store: activeRepository.ownerTimeZones(),
+      scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+      configured: configuration.runPolicy?.timeZone,
+      now: clock.now(),
+    });
     const agentServiceInstanceId = `agent-service:${configuration.deploymentId}`;
     const agentServiceBootId = `agent-service-boot:${randomUUID()}`;
     const recovery = await repository.startupRecovery({
@@ -4074,6 +4081,7 @@ export async function startTenantRuntime(
         clock,
       });
       http = await createProductionHttpComposition({
+        ownerTimeZone,
         actionControl,
         ...(computer?.placeFile ? { computer } : {}),
         actionHolds: actionHoldHub,

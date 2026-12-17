@@ -76,6 +76,28 @@ export const PERCEPTION_EPISODE_EVENT = templatePrompt({
   ],
 });
 
+export const TIME_ZONE_CHANGED_EVENT = templatePrompt({
+  id: "inbox.time-zone-changed",
+  purpose:
+    "用户手里设备的时区变了时送进主对话的那件事的正文：原来和现在的时区、哪台设备、从几点起；让模型知道之后的时间按新时区算，自己判断要不要告诉用户",
+  usedBy: ["apps/agent-service/src/production-time-zone-inbox.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户手里设备的时区变了：从 "),
+    slot("from"),
+    text(" 变成 "),
+    slot("to"),
+    text("（"),
+    slot("device"),
+    text("，当地时间 "),
+    slot("at"),
+    text(
+      " 起）。之后系统给你的时间、“今天”“明早”都按新时区算。用户多半是出门或回来了；有用户现在该知道的再开口，没有就不出声。",
+    ),
+  ],
+});
+
 export const TOOL_TELL_OWNER = fixedPrompt({
   id: "tools.tell-owner",
   purpose: "user_notify 工具的描述：被外来的事叫醒时怎样对主人开口、推不推到手机由谁定",

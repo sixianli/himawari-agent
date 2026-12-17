@@ -609,7 +609,7 @@ export function createProductionRealEval(deps: ProductionRealEvalDependencies): 
         memoryIds: profile.memoryIds,
         texts: profile.blocks.flatMap(({ payloadRef }) => texts.get(payloadRef) ?? []),
         dataClassification: highestClassification(
-          "public",
+          "private",
           profile.blocks.map(({ dataClassification }) => dataClassification),
         ),
       };
