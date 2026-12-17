@@ -3033,6 +3033,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         HIMAWARI_OPS_UMOUNT: path.join(bin, "umount"),
         HIMAWARI_OPS_RUNSC: path.join(directory, "no-runsc"),
         HIMAWARI_OPS_DRAFT_PROBE_ROOT: root,
+        HIMAWARI_OPS_DRAFT_BULK_FILES: "3",
+        HIMAWARI_OPS_DRAFT_BIG_MB: "1",
       },
       root,
       calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []),
@@ -3050,27 +3052,39 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toMatch(/OPS_DRAFT fake ran \d+/);
     expect(child.stdout).not.toContain("noise");
     expect(child.stdout.match(/^OPS_DRAFT_VARIANT .+$/gm)).toEqual([
-      "OPS_DRAFT_VARIANT copied",
-      "OPS_DRAFT_VARIANT seccomp_unconfined",
+      "OPS_DRAFT_VARIANT setfcap_seccomp_unconfined",
+      "OPS_DRAFT_VARIANT host_overlay",
     ]);
     const calls = host.calls();
     const runs = calls.filter((call) => call.startsWith("docker run "));
-    expect(runs).toHaveLength(2);
-    const [started, unconfined] = runs;
-    expect(started).not.toContain("seccomp");
-    expect(unconfined).toContain(
-      "--security-opt no-new-privileges --security-opt seccomp=unconfined",
+    expect(runs).toHaveLength(5);
+    const [inside, hosted, ...rounds] = runs;
+    expect(inside).toContain(
+      "--cap-drop ALL --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges --security-opt seccomp=unconfined --cap-add SETFCAP",
     );
-    const name = started.match(/--name (himawari-draft-probe-\S+)/)[1];
-    expect(started).toContain("--runtime runsc --network none");
-    expect(started).toContain(
-      "--cap-drop ALL --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges",
+    expect(inside).toMatch(/type=bind,source=\S+\/disk\/home,target=\/home\/himawari/);
+    expect(inside).toMatch(/type=bind,source=\S+\/disk\/drafts,target=\/var\/lib\/himawari-drafts/);
+    const name = inside.match(/--name (himawari-draft-probe-\S+)/)[1];
+    for (const started of [hosted, ...rounds]) {
+      expect(started).toContain("--runtime runsc --network none");
+      expect(started).toContain(
+        "--cap-drop ALL --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges --mount",
+      );
+      expect(started).not.toContain("seccomp");
+      expect(started).not.toContain("SETFCAP");
+      expect(started).toMatch(/type=bind,source=\S+\/disk\/view,target=\/home\/himawari/);
+      expect(started).not.toContain("himawari-drafts");
+    }
+    expect(hosted).toContain("computer-image@sha256:abc sleep infinity");
+    const overlays = calls.filter((call) => call.startsWith("mount -t overlay "));
+    expect(overlays).toHaveLength(4);
+    for (const overlay of overlays) {
+      expect(overlay).toMatch(/lowerdir=\S+\/disk\/home,upperdir=\S+\/disk\/drafts\/\w\/upper/);
+    }
+    expect(child.stdout).toMatch(
+      /^OPS_DRAFT real_untouched game_has_line2=1 old_exists=yes new_exists=no dir_exists=yes/m,
     );
-    expect(started).toMatch(/type=bind,source=\S+\/disk\/home,target=\/home\/himawari/);
-    expect(started).toMatch(
-      /type=bind,source=\S+\/disk\/drafts,target=\/var\/lib\/himawari-drafts/,
-    );
-    expect(started).toContain("computer-image@sha256:abc sleep infinity");
+    expect(child.stdout).toMatch(/^OPS_DRAFT commit exit=0 /m);
     expect(calls.some((call) => /^docker (stop|rm|restart) himawari-computer-abc/.test(call))).toBe(
       false,
     );
