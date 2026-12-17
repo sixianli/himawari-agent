@@ -8,7 +8,7 @@ import type {
   WebPushSendRequest,
   WebPushSendResult,
 } from "@himawari-agent/application";
-import { enforceableOwnerRule, herWordsPushKey } from "@himawari-agent/application";
+import { enforceableOwnerRule, fixedTimeZone, herWordsPushKey } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
   applyMigrations,
@@ -236,7 +236,7 @@ describe("[WP-3] web push dispatch", () => {
           titles.has(threadId) ? { title: titles.get(threadId) ?? null } : null,
         readMessage,
         publicOrigin: ORIGIN,
-        timeZone: "Asia/Shanghai",
+        timeZone: fixedTimeZone("Asia/Shanghai"),
         now: () => clock,
         onFailure: (error) => failures.push(error),
         ...extra,
@@ -705,7 +705,7 @@ describe("[WP-3] web push dispatch", () => {
     };
     const push = context.create({
       store: counted,
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       readPushRules: context.rules.read,
     });
     context.setClock(BEFORE_NIGHT);
@@ -748,7 +748,10 @@ describe("[WP-3] web push dispatch", () => {
 
   it("[HR-4] REVERSE: sends the same task result at once when no rule is set, and never holds an approval", async () => {
     const context = await setup();
-    const push = context.create({ timeZone: "Asia/Tokyo", readPushRules: context.rules.read });
+    const push = context.create({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      readPushRules: context.rules.read,
+    });
     context.setClock(BEFORE_NIGHT);
     await context.subscribe("phone", "zh-CN");
     await push.tick();
@@ -992,7 +995,10 @@ describe("[WP-3] web push dispatch", () => {
 
   it("[SAID-2] holds her words through the owner's quiet hours by default and sends them once when the hours end", async () => {
     const context = await setup();
-    const push = context.create({ timeZone: "Asia/Tokyo", readPushRules: context.rules.read });
+    const push = context.create({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      readPushRules: context.rules.read,
+    });
     context.setClock(BEFORE_NIGHT);
     await context.subscribe("phone", "zh-CN");
     context.rules.write("owner:night", NIGHT_JST);
@@ -1015,7 +1021,10 @@ describe("[WP-3] web push dispatch", () => {
 
   it("[SAID-2] holds her reply under a quiet-hours rule stored before her words existed, because her reply replaced the task result push", async () => {
     const context = await setup();
-    const push = context.create({ timeZone: "Asia/Tokyo", readPushRules: context.rules.read });
+    const push = context.create({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      readPushRules: context.rules.read,
+    });
     context.setClock(BEFORE_NIGHT);
     await context.subscribe("phone", "zh-CN");
     context.rules.write("owner:night-stored", {
@@ -1033,7 +1042,10 @@ describe("[WP-3] web push dispatch", () => {
 
   it("[SAID-2] REVERSE: a quiet-hours rule that leaves out task results lets her words through", async () => {
     const context = await setup();
-    const push = context.create({ timeZone: "Asia/Tokyo", readPushRules: context.rules.read });
+    const push = context.create({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      readPushRules: context.rules.read,
+    });
     context.setClock(BEFORE_NIGHT);
     await context.subscribe("phone", "zh-CN");
     context.rules.write("owner:night-old", {
@@ -1056,7 +1068,10 @@ describe("[WP-3] web push dispatch", () => {
 
   it("[SAID-3] does not push her reply while the owner has the app open, and does not send it later when quiet hours end", async () => {
     const context = await setup();
-    const push = context.create({ timeZone: "Asia/Tokyo", readPushRules: context.rules.read });
+    const push = context.create({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      readPushRules: context.rules.read,
+    });
     context.setClock(BEFORE_NIGHT);
     await context.subscribe("phone", "zh-CN");
     context.rules.write("owner:night", NIGHT_JST);
@@ -1077,7 +1092,7 @@ describe("[WP-3] web push dispatch", () => {
     const context = await setup();
     const reported: string[] = [];
     const push = context.create({
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       readPushRules: context.rules.read,
       onGateFailure: ({ sourceKey }) => reported.push(sourceKey),
     });
@@ -1103,7 +1118,7 @@ describe("[WP-3] web push dispatch", () => {
     const context = await setup();
     let reads = 0;
     const push = context.create({
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       readPushRules: async () => {
         reads += 1;
         return context.rules.read();
@@ -1125,7 +1140,10 @@ describe("[WP-3] web push dispatch", () => {
 
   it("[HR-4] releases held pushes at once when the rule is withdrawn", async () => {
     const context = await setup();
-    const push = context.create({ timeZone: "Asia/Tokyo", readPushRules: context.rules.read });
+    const push = context.create({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      readPushRules: context.rules.read,
+    });
     context.setClock(BEFORE_NIGHT);
     await context.subscribe("phone", "zh-CN");
     context.rules.write("owner:night", NIGHT_JST);
@@ -1145,7 +1163,7 @@ describe("[WP-3] web push dispatch", () => {
     const context = await setup();
     let withdraw = false;
     const push = context.create({
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       readPushRules: async () => {
         const rules = await context.rules.read();
         if (withdraw) context.rules.write("owner:night", NIGHT_JST, "retired");
@@ -1170,7 +1188,10 @@ describe("[WP-3] web push dispatch", () => {
 
   it("[HR-4] sends a device that subscribed during the hold only when the hold ends", async () => {
     const context = await setup();
-    const push = context.create({ timeZone: "Asia/Tokyo", readPushRules: context.rules.read });
+    const push = context.create({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      readPushRules: context.rules.read,
+    });
     context.setClock(BEFORE_NIGHT);
     await context.subscribe("phone", "zh-CN");
     context.rules.write("owner:night", NIGHT_JST);
@@ -1191,7 +1212,10 @@ describe("[WP-3] web push dispatch", () => {
 
   it("[HR-4] lets the owner's own reminder be held only when the rule names it, and keeps the held reminder alive past its six hours", async () => {
     const context = await setup();
-    const push = context.create({ timeZone: "Asia/Tokyo", readPushRules: context.rules.read });
+    const push = context.create({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      readPushRules: context.rules.read,
+    });
     context.setClock(BEFORE_NIGHT);
     await context.subscribe("phone", "zh-CN");
     context.rules.write("owner:night", NIGHT_JST);
@@ -1223,7 +1247,10 @@ describe("[WP-3] web push dispatch", () => {
 
   it("[HR-4] holds a push for a rule that needs review exactly as for an active one, and lengthens its life", async () => {
     const context = await setup();
-    const push = context.create({ timeZone: "Asia/Tokyo", readPushRules: context.rules.read });
+    const push = context.create({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      readPushRules: context.rules.read,
+    });
     context.setClock(BEFORE_NIGHT);
     await context.subscribe("phone", "zh-CN");
     context.rules.write("owner:night", NIGHT_JST, "needs_review");
@@ -1244,7 +1271,7 @@ describe("[WP-3] web push dispatch", () => {
     const context = await setup();
     const reported: string[] = [];
     const push = context.create({
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       readPushRules: async () => {
         throw new Error("rule store down");
       },

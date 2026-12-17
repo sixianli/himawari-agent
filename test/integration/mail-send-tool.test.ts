@@ -13,16 +13,15 @@ import { afterEach, expect, it } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import { announcingHolds } from "../../apps/agent-service/src/production-action-control.js";
+import { productionMailAttachmentFiles } from "../../apps/agent-service/src/production-mail-attachments.js";
 import {
   MAIL_SEND_CAPABILITY_REF,
   type MailSendOutcome,
   ProductionMailSend,
 } from "../../apps/agent-service/src/production-mail-send.js";
-import { productionMailAttachmentFiles } from "../../apps/agent-service/src/production-mail-attachments.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
-import { newProtector } from "./data-export-fixture.ts";
 import {
   AGENT_ID,
   OWNER_ID,
@@ -31,6 +30,7 @@ import {
   SERVICE_AUTHORITY,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
+import { newProtector } from "./data-export-fixture.ts";
 
 const DEADLINE = new Date(Date.parse(T1) + 600_000).toISOString();
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
@@ -124,6 +124,8 @@ async function setup(
         agentId: AGENT_ID,
         threadId: "thread-capability-invocation",
         paths: [filePath],
+        runId: "run-capability-invocation",
+        toolCallId: "call-delete",
         deletedAt: T1,
       });
     return registered.artifact;

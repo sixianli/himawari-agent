@@ -376,6 +376,8 @@ describe("HTTP Gateway contract and security boundary", () => {
       overlapped: false,
       createdAt: NOW,
       deletedAt: null,
+      deletedRunId: null,
+      deletedToolCallId: null,
     }));
     const store: ThreadArtifactStorePort = {
       register: async () => {

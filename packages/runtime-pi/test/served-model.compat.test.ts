@@ -8,6 +8,7 @@ import type {
   RuntimeToolDescriptor,
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
+import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
 import { afterEach, describe, expect, it } from "vitest";
 import { ConfiguredPiModelBindingPort, PiAgentRuntimeAdapter } from "../src/index.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
@@ -132,7 +133,7 @@ async function answers(servedModels: readonly (string | undefined)[]) {
     tools: new NoTools(),
     models,
     cwd: process.cwd(),
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => NOW,
     admission: async (scope) => allowAdmission(scope),
     logicalSlot: (run, ordinal) => `${run.runId}:served:${ordinal}`,

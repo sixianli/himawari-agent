@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   AutomaticMemoryService,
   type ClockPort,
@@ -223,7 +224,7 @@ export function parseMemoryCandidates(input: {
   readonly ownerMessage?: string;
   readonly supportVerdicts?: ReadonlyMap<string, boolean>;
   readonly sentAt?: string;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly subCategories?: Readonly<Record<string, readonly string[]>>;
   readonly knownPersonIds?: ReadonlySet<string>;
   readonly restore?: (text: string) => string;
@@ -408,7 +409,7 @@ export function parseMemoryCandidates(input: {
             value["dueAt"],
             value["repeat"],
             input.sentAt,
-            input.timeZone,
+            input.sentAt === undefined ? input.timeZone.current() : input.timeZone.at(input.sentAt),
             Number.isInteger(value["remindBefore"]) && (value["remindBefore"] as number) >= 0
               ? (value["remindBefore"] as number)
               : 0,

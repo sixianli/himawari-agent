@@ -19,7 +19,8 @@ import {
 } from "@himawari-agent/application";
 import { validatePublicFetchUrl } from "@himawari-agent/platform-node";
 import { redactForExternalText, redactForExternalUrl } from "@himawari-agent/sensitive-capture";
-import { isComputerTool } from "./production-computer-tools.js";
+import { isComputerTool, type ProductionDraftSettled } from "./production-computer-tools.js";
+import { conflictNote } from "./production-file-changes.js";
 import {
   approvalCardExpiry,
   executionBound,
@@ -28,7 +29,6 @@ import {
   type WorkflowAuthority,
 } from "./production-file-read-workflow.js";
 import { stageTiming } from "./production-stage-timing.js";
-import type { ThreadArtifactCandidate } from "./production-thread-artifacts.js";
 
 type Tool =
   | "read"
@@ -402,19 +402,11 @@ export async function executeProductionCodingRequest(
   if (services.computer && grant !== null && isComputerTool(tool)) {
     const finished = (await ctx.load("computer-result")) as RuntimeToolSettledResult | undefined;
     if (finished) {
-      await recordComputerArtifacts(
-        services,
-        ctx,
-        call,
-        binding.threadId,
-        grant,
-        tool,
-        args,
-        finished,
-      );
+      await recordFileChanges(services, ctx, call, binding.threadId, grant, tool, undefined);
       return finished;
     }
     if (await ctx.load("computer-dispatched")) {
+      const changes = await settleChanges(services, ctx, call, tool);
       const unknown: RuntimeToolSettledResult = {
         dispatchState: "possibly_sent",
         outcome: "result_unknown",
@@ -425,6 +417,7 @@ export async function executeProductionCodingRequest(
           "这次工具调用已经发到你的电脑里，但服务中途重启，没拿到结果，不知道有没有执行完。没有自动重做；需要的话先检查现状再决定。",
       };
       await ctx.save("computer-result", unknown);
+      await recordFileChanges(services, ctx, call, binding.threadId, grant, tool, changes);
       return unknown;
     }
     let relativePath: string | null = null;
@@ -445,6 +438,7 @@ export async function executeProductionCodingRequest(
     const startedAt = ctx.now();
     const executed = await services.computer.execute({
       ownerId: ctx.ownerId,
+      runId: call.runId,
       tool,
       toolCallId: call.toolCallId,
       hostId: binding.hostId,
@@ -456,26 +450,19 @@ export async function executeProductionCodingRequest(
       ...(ctx.signal ? { signal: ctx.signal } : {}),
     });
     await active();
+    const changes = await settleChanges(services, ctx, call, tool);
+    const note = changes === null ? draftFailureNote : conflictNote(changes ?? EMPTY_SETTLE);
     const settled: RuntimeToolSettledResult = {
       dispatchState: "accepted",
       executionTiming: { startedAt, endedAt: ctx.now() },
-      outcome: executed.isError ? "failed" : "succeeded",
+      outcome: executed.isError || changes === null ? "failed" : "succeeded",
       resultRef: null,
-      errorCode: executed.errorCode,
+      errorCode: changes === null ? "COMPUTER_DRAFT_FAILED" : executed.errorCode,
       externalActionId: null,
-      modelContent: executed.modelContent,
+      modelContent: note ? `${executed.modelContent}\n\n${note}` : executed.modelContent,
     };
     await ctx.save("computer-result", settled);
-    await recordComputerArtifacts(
-      services,
-      ctx,
-      call,
-      binding.threadId,
-      grant,
-      tool,
-      args,
-      settled,
-    );
+    await recordFileChanges(services, ctx, call, binding.threadId, grant, tool, changes);
     return settled;
   }
   const memory = webTool(tool) ? services.webMemory : undefined;
@@ -527,64 +514,70 @@ export async function executeProductionCodingRequest(
   return failed(tool === "web_search" ? "WEB_SEARCH_UNAVAILABLE" : "WEB_FETCH_UNAVAILABLE");
 }
 
-async function recordComputerArtifacts(
+const CHANGING_TOOLS: ReadonlySet<string> = new Set(["write", "edit", "bash"]);
+const EMPTY_SETTLE: ProductionDraftSettled = { changes: [], truncated: false };
+const draftFailureNote =
+  "这次改动还在这一轮的草稿里，没能收进真文件（COMPUTER_DRAFT_FAILED）。先别当它已经改好；可以再试一次，或者告诉用户。";
+
+async function settleChanges(
+  services: ProductionFileReadServices,
+  ctx: FileReadExecutionContext,
+  call: RuntimeToolInvocation,
+  tool: string,
+): Promise<ProductionDraftSettled | null | undefined> {
+  const files = services.computer?.files;
+  if (!files || !CHANGING_TOOLS.has(tool)) return undefined;
+  try {
+    return await files.settle({
+      ownerId: ctx.ownerId,
+      runId: call.runId,
+      settleId: call.toolCallId,
+    });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "computer.draft_settle_failed",
+        runId: call.runId,
+        toolCallId: call.toolCallId,
+        code: error instanceof Error ? error.message : "COMPUTER_DRAFT_FAILED",
+        at: ctx.now(),
+      }),
+    );
+    return null;
+  }
+}
+
+async function recordFileChanges(
   services: ProductionFileReadServices,
   ctx: FileReadExecutionContext,
   call: RuntimeToolInvocation,
   threadId: string,
   grant: HostDirectoryGrant,
   tool: string,
-  args: RuntimeToolInvocation["arguments"],
-  settled: RuntimeToolSettledResult,
+  known: ProductionDraftSettled | null | undefined,
 ): Promise<void> {
   const files = services.computer?.files;
   const saveCopy = ctx.saveCopy;
-  if (
-    !files ||
-    !saveCopy ||
-    !services.computerArtifacts ||
-    !["write", "edit", "bash"].includes(tool) ||
-    settled.outcome !== "succeeded" ||
-    (await ctx.load("computer-artifacts"))
-  )
-    return;
+  const recorder = services.fileChanges;
+  if (!files || !saveCopy || !recorder || !CHANGING_TOOLS.has(tool) || known === null) return;
+  const source = tool as ThreadArtifactSource;
+  recorder.remember(call.runId, { threadId, grant, source, saveCopy });
+  if (await ctx.load("computer-artifacts")) return;
   const deadlineAt = new Date(Date.parse(ctx.now()) + 60_000).toISOString();
   try {
-    let candidates: ThreadArtifactCandidate[];
-    if (tool === "bash") {
-      const startedAt = Date.parse(settled.executionTiming?.startedAt ?? ctx.now());
-      candidates = [
-        ...(await files.changedSince({
-          ownerId: ctx.ownerId,
-          sinceEpochSeconds: Math.floor(startedAt / 1000) - 5,
-          deadlineAt,
-          limit: 200,
-        })),
-      ];
-    } else if (typeof args["path"] === "string") {
-      candidates = [{ path: resolveHostFileReadPath(grant, args["path"]) }];
-    } else candidates = [];
-    const artifacts = services.computerArtifacts(files.reader(ctx.ownerId, deadlineAt));
-    if (candidates.length > 0)
-      await artifacts.record({
-        ownerId: ctx.ownerId,
-        agentId: ctx.agentId,
-        threadId,
-        runId: call.runId,
-        toolCallId: call.toolCallId,
-        source: tool as ThreadArtifactSource,
-        grant,
-        candidates,
-        overlapped: false,
-        saveCopy: (key, bytes, mediaType) => saveCopy(key, bytes, mediaType),
-      });
-    if (tool === "bash")
-      await artifacts.reconcileDeleted({
-        ownerId: ctx.ownerId,
-        agentId: ctx.agentId,
-        threadId,
-        grant,
-      });
+    const settled =
+      known ??
+      (await files.settle({ ownerId: ctx.ownerId, runId: call.runId, settleId: call.toolCallId }));
+    await recorder.record({
+      threadId,
+      runId: call.runId,
+      toolCallId: call.toolCallId,
+      source,
+      grant,
+      settled,
+      reader: files.reader(ctx.ownerId, deadlineAt),
+      saveCopy,
+    });
     await ctx.save("computer-artifacts", { at: ctx.now() });
   } catch (error) {
     console.error(

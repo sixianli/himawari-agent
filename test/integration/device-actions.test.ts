@@ -10,6 +10,7 @@ import {
   type DeviceActionRegistration,
   DeviceActionRegistry,
   type DeviceActionResolution,
+  fixedTimeZone,
   PERCEPTION_CONFIGURATION_DEFAULTS,
 } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
@@ -93,7 +94,7 @@ function setup(h: Harness) {
     readText: h.readText,
     configuration: () => h.perceptionConfiguration.current,
     ...h.actions.tools,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => h.clock.now(),
   });
   let calls = 0;
@@ -999,7 +1000,7 @@ describe("[iOS-9A] review round 2: replays, failed reports and reopening stay bo
       protector: h.protector,
       delivery: h.actions.hub,
       configuration: () => h.perceptionConfiguration.current,
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => h.clock.now(),
     });
     await expect(

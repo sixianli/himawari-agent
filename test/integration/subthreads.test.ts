@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   type ApprovalRequest,
+  fixedTimeZone,
   type PayloadProtectorPort,
   ProductThreadGatewayAdapter,
   type RuntimeRequest,
@@ -188,6 +189,7 @@ describe("subthreads opened by the main conversation", () => {
     });
     const reportedOrphans: string[] = [];
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       ...scope,
       mainThread,
       threads,
@@ -802,6 +804,7 @@ describe("subthreads opened by the main conversation", () => {
       [rent.id, rent],
     ]);
     const control = new ProductionTimerControl({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       subthreads: f.subthreads,
       scope,
       clock: { now: () => START },
@@ -948,6 +951,7 @@ describe("subthreads opened by the main conversation", () => {
     });
     await f.settle(wake);
     const control = new ProductionTimerControl({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       subthreads: f.subthreads,
       scope,
       clock: { now: () => START },
@@ -2585,6 +2589,7 @@ describe("subthreads opened by the main conversation", () => {
     ).value.task;
     await f.call(said.runId, "condition_task_update", { task: polled, met_note: "降到 4800" });
     const control = new ProductionTimerControl({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       subthreads: f.subthreads,
       scope,
       clock: { now: () => START },

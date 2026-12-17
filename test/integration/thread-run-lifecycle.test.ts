@@ -10,6 +10,7 @@ import {
   claimFromRunExecutionLease,
   type ExecuteCoordinatedRunInput,
   ExecutionLiveFeed,
+  fixedTimeZone,
   type ModelInvocationAdmissionPort,
   PORT_ERROR_CODES,
   type ProductMemoryRecord,
@@ -2641,6 +2642,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         queuePrepared = true;
       });
       const compositionOptions: Parameters<typeof createProductionRunComposition>[0] = {
+        timeZone: fixedTimeZone("UTC"),
         egress: testModelEgress(),
         prepareQueuedSandboxExecutions,
         configuration: {
@@ -4119,6 +4121,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     let toolCalls = 0;
     const failure = vi.fn();
     const options: Parameters<typeof createProductionRunComposition>[0] = {
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       configuration: {
         ownerId,
@@ -4989,6 +4992,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
     const failure = vi.fn();
     const composed = createProductionRunComposition({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       externalContent,
       configuration: {
@@ -5129,6 +5133,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
     const failure = vi.fn();
     const composed = createProductionRunComposition({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       live,
       conversationRecall: {
@@ -5325,7 +5330,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const labels: string[] = [];
     const background = new ProductionBackgroundCommands({
       limits: { waitMs: 20, maximumMs: 60_000 },
-      timeZone: "UTC",
+      timeZone: fixedTimeZone("UTC"),
       now: () => clock.now(),
     });
     let finishCommand: (text: string) => void = () => undefined;
@@ -5336,6 +5341,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const failure = vi.fn();
     const backgroundFailure = vi.fn();
     const composed = createProductionRunComposition({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       configuration: {
         ownerId,

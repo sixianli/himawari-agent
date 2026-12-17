@@ -240,6 +240,8 @@ describe("[FD-1] thread artifact storage", () => {
           threadId: "thread-1",
           paths: ["a.docx", "missing.docx"],
           deletedAt: "2026-10-28T05:05:00.000Z",
+          runId: "run-1",
+          toolCallId: "call-rm",
         }),
       ).toBe(1);
       const page = await store.list({
@@ -250,9 +252,18 @@ describe("[FD-1] thread artifact storage", () => {
         before: null,
         limit: 50,
       });
-      expect(page.items.map(({ path, deletedAt }) => [path, deletedAt !== null]).sort()).toEqual([
-        ["a.docx", true],
-        ["b.docx", false],
+      expect(
+        page.items
+          .map(({ path, deletedAt, deletedRunId, deletedToolCallId }) => [
+            path,
+            deletedAt !== null,
+            deletedRunId,
+            deletedToolCallId,
+          ])
+          .sort(),
+      ).toEqual([
+        ["a.docx", true, "run-1", "call-rm"],
+        ["b.docx", false, null, null],
       ]);
       const back = await store.register({
         ...scope,
@@ -268,6 +279,8 @@ describe("[FD-1] thread artifact storage", () => {
           threadId: "thread-2",
           paths: ["a.docx"],
           deletedAt: "2026-10-28T05:06:00.000Z",
+          runId: "run-1",
+          toolCallId: "call-rm",
         }),
       ).toBe(0);
     } finally {
@@ -426,6 +439,8 @@ describe("[FD-1] thread artifact storage", () => {
         threadId: "thread-2",
         paths: ["notes/plan.md"],
         deletedAt: "2026-10-28T05:03:00.000Z",
+        runId: "run-1",
+        toolCallId: "call-rm",
       });
       const threadTitle = classifiedThreadTitleReader({
         configuration: scope,

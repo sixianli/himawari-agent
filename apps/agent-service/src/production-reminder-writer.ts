@@ -7,6 +7,7 @@ import type {
   MemoryBookStorePort,
   MemoryReminder,
   MemoryReminderStorePort,
+  OwnerTimeZoneReader,
   PayloadProtectorPort,
   PayloadStorePort,
   ProductConfiguration,
@@ -137,7 +138,7 @@ export interface ProductionReminderWriterOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
 }
 
 export interface CreatedReminder {
@@ -214,7 +215,7 @@ export class ProductionReminderWriter {
       due,
       input.repeat,
       now,
-      this.#options.timeZone,
+      this.#options.timeZone.current(),
       input.remindBefore ?? 0,
     );
     if (!schedule) throw new ReminderInputError("REMINDER_TIME_INVALID");
@@ -359,7 +360,12 @@ export class ProductionReminderWriter {
   }
 
   schedulePreview(due: string, repeat: "none" | "yearly") {
-    return reminderSchedule(due, repeat, this.#options.clock.now(), this.#options.timeZone);
+    return reminderSchedule(
+      due,
+      repeat,
+      this.#options.clock.now(),
+      this.#options.timeZone.current(),
+    );
   }
 
   async moveSchedule(input: {
@@ -484,16 +490,19 @@ export function localTimeText(instant: string, timeZone: string): string {
 
 export interface ProductionReminderToolsOptions {
   readonly writer: Pick<ProductionReminderWriter, "create" | "list" | "cancel">;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
 }
 
 export class ProductionReminderTools {
   readonly #writer: ProductionReminderToolsOptions["writer"];
-  readonly #timeZone: string;
+  readonly #zone: OwnerTimeZoneReader;
 
   constructor(options: ProductionReminderToolsOptions) {
     this.#writer = options.writer;
-    this.#timeZone = options.timeZone ?? "UTC";
+    this.#zone = options.timeZone;
+  }
+  get #timeZone(): string {
+    return this.#zone.current();
   }
 
   #local(instant: string) {

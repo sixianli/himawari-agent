@@ -28,10 +28,15 @@ function validConfig(): Record<string, unknown> {
     image: { reference: "ghcr.io/example/computer", digest: `sha256:${"a".repeat(64)}` },
     stateDirectory: "/var/lib/himawari-computers",
     socket: { path: "/run/himawari-computers/computers.sock", groupId: 998 },
-    disk: { mode: "loop", sizeBytes: 10 * 1024 * MIB },
+    disk: { mode: "loop", sizeBytes: 10 * 1024 * MIB, draftSizeBytes: 4 * 1024 * MIB },
     resources: { memoryBytes: 2048 * MIB, cpus: 1, maxProcesses: 512 },
     admission: { startBytes: 512 * MIB, reserveBytes: 4096 * MIB, waitMs: 120_000, pollMs: 2000 },
-    idle: { stopAfterMs: 900_000, checkIntervalMs: 60_000, staleAfterMs: 2_592_000_000 },
+    idle: {
+      stopAfterMs: 900_000,
+      checkIntervalMs: 60_000,
+      staleAfterMs: 2_592_000_000,
+      draftAbandonAfterMs: 86_400_000,
+    },
     commandTimeoutMs: 60_000,
     stopGraceSeconds: 5,
     beforeStop: { argv: ["himawari-browser", "stop"], timeoutSeconds: 10 },
@@ -44,6 +49,7 @@ describe("电脑配置", () => {
     expect(parseUserComputerConfig(validConfig()).disk).toEqual({
       mode: "loop",
       sizeBytes: 10 * 1024 * MIB,
+      draftSizeBytes: 4 * 1024 * MIB,
     });
   });
 

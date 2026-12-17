@@ -1,3 +1,4 @@
+import { fixedTimeZone } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import {
   memoryClassificationFailureCode,
@@ -27,7 +28,7 @@ function harness(input: { dailyLimitMicros: number; batchCharacters: number; now
     dailyLimitMicros: input.dailyLimitMicros,
     batchCharacters: input.batchCharacters,
     outputTokensPerItem: 60,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => times.shift() ?? "2026-11-13T03:00:00.000Z",
     newId: () => "classify",
     onFailure: (error) => failures.push(error),

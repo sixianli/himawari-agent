@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type ClockPort,
@@ -93,7 +94,7 @@ export interface ProductionMcpSyncOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
 }
 
 type Raw = Record<string, unknown>;
@@ -306,7 +307,7 @@ export class ProductionMcpSync {
           entry: connection.entry,
           pushPolicy: "ask",
           now,
-          day: mcpUsageDay(now, this.#options.timeZone),
+          day: mcpUsageDay(now, this.#options.timeZone.current()),
           brakePermille: limits.delete_brake_permille,
           items,
           deletes: pushDeletes,

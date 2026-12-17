@@ -1,6 +1,16 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { type DockerCommand, dockerCli } from "../execution-backend/docker-command.ts";
 import type { UserComputerConfig } from "./config.ts";
@@ -10,6 +20,18 @@ import {
   prepareComputerDisk,
   removeComputerDisk,
 } from "./disk.ts";
+import {
+  type DraftPaths,
+  draftExists,
+  draftKey,
+  draftPaths,
+  draftStoreRoot,
+  mountDraft,
+  prepareDraftStore,
+  releaseDraftStore,
+  removeDraft,
+  settleDraft,
+} from "./drafts.ts";
 import {
   ANY_PUBLIC_SITE,
   type ComputerEgress,
@@ -25,6 +47,9 @@ import {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   USER_COMPUTER_KINDS,
+  type UserComputerDraftInput,
+  type UserComputerDraftSettleResult,
+  type UserComputerDrafts,
   UserComputerError,
   type UserComputerExecInput,
   type UserComputerExecResult,
@@ -78,6 +103,16 @@ async function present(file: string) {
     () => true,
     () => false,
   );
+}
+
+export function computerDraftKey(ownerId: string, draft: string): string {
+  return `${computerOwnerKey(ownerId)}-draft-${draftKey(draft)}`;
+}
+
+interface ComputerTarget {
+  readonly key: string;
+  readonly networkKey: string;
+  readonly home: string | null;
 }
 
 export function computerNames(ownerKey: string) {
@@ -167,7 +202,7 @@ function controlMode(line: string): "takeover" | "view" | null {
 }
 
 export class UserComputerManager
-  implements UserComputers, UserComputerWorkspaces, UserComputerLiveViews
+  implements UserComputers, UserComputerWorkspaces, UserComputerLiveViews, UserComputerDrafts
 {
   private readonly config: UserComputerConfig;
   private readonly docker: DockerCommand;
@@ -237,7 +272,19 @@ export class UserComputerManager
     if (input.runtime !== undefined && !runtime)
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "runtime");
     const kind = input.computer ?? "main";
-    const ownerKey = computerKey(input.ownerId, kind);
+    const target: ComputerTarget =
+      input.draft === undefined
+        ? {
+            key: computerKey(input.ownerId, kind),
+            networkKey: computerKey(input.ownerId, kind),
+            home: null,
+          }
+        : {
+            key: computerDraftKey(input.ownerId, input.draft),
+            networkKey: computerOwnerKey(input.ownerId),
+            home: null,
+          };
+    const ownerKey = target.key;
     const entry = this.entry(ownerKey);
     entry.activeCalls++;
     entry.lastActivityMs = this.now();
@@ -248,13 +295,18 @@ export class UserComputerManager
           await this.moveBrowserData(input.ownerId, disk.home);
           entry.browserDataMoved = true;
         }
-        return this.ensureRunning(ownerKey, entry, request.deadlineMs, runtime);
+        const home =
+          input.draft === undefined
+            ? null
+            : await this.openDraft(target.networkKey, input.draft).then((paths) => paths.view);
+        return this.ensureRunning({ ...target, home }, entry, request.deadlineMs, runtime);
       });
-      if (!entry.egress) throw new UserComputerError("COMPUTER_UNAVAILABLE", "出口代理没有准备好");
+      const egress = this.entry(target.networkKey).egress;
+      if (!egress) throw new UserComputerError("COMPUTER_UNAVAILABLE", "出口代理没有准备好");
       if (input.signal?.aborted) throw new UserComputerError("COMPUTER_CANCELLED");
-      const release = entry.egress.allowlist.open(request.targets);
+      const release = egress.allowlist.open(request.targets);
       try {
-        return await this.run(running.containerId, entry.egress.proxyUrl, input, request);
+        return await this.run(running.containerId, egress.proxyUrl, input, request);
       } finally {
         release();
       }
@@ -280,7 +332,12 @@ export class UserComputerManager
       const running = await this.withLock(entry, async () => {
         const container = await this.inspect(names.container);
         if (!container?.State.Running) return null;
-        return this.ensureRunning(ownerKey, entry, this.now() + this.config.commandTimeoutMs, null);
+        return this.ensureRunning(
+          { key: ownerKey, networkKey: ownerKey, home: null },
+          entry,
+          this.now() + this.config.commandTimeoutMs,
+          null,
+        );
       });
       const egress = entry.egress;
       if (!running || !egress) {
@@ -416,6 +473,129 @@ export class UserComputerManager
     });
   }
 
+  async settleDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult> {
+    return this.finishDraft(input, false);
+  }
+
+  async closeDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult> {
+    return this.finishDraft(input, true);
+  }
+
+  private async finishDraft(
+    input: UserComputerDraftInput,
+    close: boolean,
+  ): Promise<UserComputerDraftSettleResult> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    this.validateDraft(input);
+    const ownerKey = computerOwnerKey(input.ownerId);
+    const key = computerDraftKey(input.ownerId, input.draft);
+    const paths = draftPaths(this.config.stateDirectory, ownerKey, draftKey(input.draft));
+    const entry = this.entry(key);
+    return this.withLock(entry, async () => {
+      if (!(await draftExists(paths))) return { changes: [], truncated: false };
+      const lower = (await this.prepareDisk(ownerKey)).home;
+      const result = await settleDraft({
+        lower,
+        paths,
+        settleId: input.settleId,
+        report: input.report,
+      }).catch((cause: unknown) => {
+        throw new UserComputerError(
+          "COMPUTER_DRAFT_FAILED",
+          `草稿收进真文件失败：${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      });
+      if (close) await this.discardDraft(key, paths);
+      return result;
+    });
+  }
+
+  private validateDraft(input: UserComputerDraftInput) {
+    if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
+    for (const name of ["draft", "settleId"] as const)
+      if (typeof input[name] !== "string" || input[name] === "" || input[name].includes("\0"))
+        throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
+    const report = input.report;
+    if (
+      !report ||
+      typeof report.scope !== "string" ||
+      report.scope.startsWith("/") ||
+      report.scope.split("/").some((part) => part === "..") ||
+      !Array.isArray(report.skipNames) ||
+      report.skipNames.some((name) => typeof name !== "string") ||
+      !Number.isSafeInteger(report.limit) ||
+      report.limit < 0 ||
+      !Number.isSafeInteger(report.hashLimitBytes) ||
+      report.hashLimitBytes < 0
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "report");
+  }
+
+  private async openDraft(ownerKey: string, draft: string): Promise<DraftPaths> {
+    await this.prepareDisk(ownerKey);
+    await prepareDraftStore({
+      stateDirectory: this.config.stateDirectory,
+      ownerKey,
+      mode: this.config.disk.mode,
+      sizeBytes: this.config.disk.draftSizeBytes,
+      timeoutMs: this.config.commandTimeoutMs,
+    }).catch((cause: unknown) => {
+      throw new UserComputerError(
+        "COMPUTER_START_FAILED",
+        `准备草稿盘失败：${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    });
+    const paths = draftPaths(this.config.stateDirectory, ownerKey, draftKey(draft));
+    await mountDraft({
+      lower: computerDiskPaths(this.config.stateDirectory, ownerKey).home,
+      paths,
+      openedAt: new Date(this.now()).toISOString(),
+      timeoutMs: this.config.commandTimeoutMs,
+    }).catch((cause: unknown) => {
+      throw new UserComputerError(
+        "COMPUTER_START_FAILED",
+        `叠草稿层失败：${cause instanceof Error ? cause.message : String(cause)}`,
+      );
+    });
+    return paths;
+  }
+
+  private async discardDraft(key: string, paths: DraftPaths): Promise<void> {
+    const entry = this.entry(key);
+    await this.command(["container", "rm", "--force", computerNames(key).container]);
+    await removeDraft(paths, this.config.commandTimeoutMs);
+    if (entry.activeCalls === 0) this.entries.delete(key);
+  }
+
+  async discardAbandonedDrafts(): Promise<readonly string[]> {
+    const discarded: string[] = [];
+    const computers = path.join(this.config.stateDirectory, "computers");
+    for (const ownerKey of await readdir(computers).catch(() => [] as string[])) {
+      if (ownerKey.includes("-")) continue;
+      const store = draftStoreRoot(this.config.stateDirectory, ownerKey);
+      for (const key of await readdir(store).catch(() => [] as string[])) {
+        if (!/^[a-f0-9]{16}$/.test(key)) continue;
+        const paths = draftPaths(this.config.stateDirectory, ownerKey, key);
+        const computer = `${ownerKey}-draft-${key}`;
+        const entry = this.entries.get(computer);
+        const touched = await stat(paths.state).then(
+          (info) => info.mtimeMs,
+          () => 0,
+        );
+        const last = Math.max(entry?.lastActivityMs ?? 0, touched);
+        if ((entry?.activeCalls ?? 0) > 0) continue;
+        if (this.now() - last < this.config.idle.draftAbandonAfterMs) continue;
+        await this.withLock(this.entry(computer), async () => {
+          if (this.entry(computer).activeCalls > 0) return;
+          await this.discardDraft(computer, paths);
+          discarded.push(computer);
+        });
+      }
+    }
+    return discarded;
+  }
+
   async status(): Promise<readonly UserComputerStatus[]> {
     const containers = await this.listComputers();
     const states = await Promise.all(
@@ -450,6 +630,22 @@ export class UserComputerManager
   }
 
   async deleteComputer(ownerId: string): Promise<void> {
+    const ownerKey = computerOwnerKey(ownerId);
+    const store = draftStoreRoot(this.config.stateDirectory, ownerKey);
+    for (const key of await readdir(store).catch(() => [] as string[])) {
+      if (!/^[a-f0-9]{16}$/.test(key)) continue;
+      const computer = `${ownerKey}-draft-${key}`;
+      await this.withLock(this.entry(computer), async () => {
+        if (this.entry(computer).activeCalls > 0)
+          throw new UserComputerError("COMPUTER_UNAVAILABLE", "这台电脑正在用，不能删");
+        await this.discardDraft(computer, draftPaths(this.config.stateDirectory, ownerKey, key));
+      });
+    }
+    await releaseDraftStore({
+      stateDirectory: this.config.stateDirectory,
+      ownerKey,
+      timeoutMs: this.config.commandTimeoutMs,
+    });
     for (const kind of USER_COMPUTER_KINDS) await this.deleteOne(computerKey(ownerId, kind));
   }
 
@@ -494,6 +690,10 @@ export class UserComputerManager
           stopped.push(ownerKey);
         });
       }
+      for (const discarded of await this.discardAbandonedDrafts())
+        process.stderr.write(
+          `${JSON.stringify({ component: "user-computers", event: "computer.draft_abandoned", computer: discarded })}\n`,
+        );
     })();
     this.idleCheck = check.finally(() => {
       this.idleCheck = null;
@@ -517,6 +717,14 @@ export class UserComputerManager
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "cwd");
     if (input.computer !== undefined && !USER_COMPUTER_KINDS.includes(input.computer))
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "computer");
+    if (
+      input.draft !== undefined &&
+      (typeof input.draft !== "string" ||
+        input.draft === "" ||
+        input.draft.includes("\0") ||
+        input.computer === "browser")
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draft");
     if (
       input.computer === "browser" &&
       (input.argv.length !== 1 ||
@@ -652,14 +860,18 @@ export class UserComputerManager
   }
 
   private async ensureRunning(
-    ownerKey: string,
+    target: ComputerTarget,
     entry: Entry,
     deadlineMs: number,
     runtime: string | null,
   ) {
-    const names = computerNames(ownerKey);
-    const disk = await this.prepareDisk(ownerKey);
-    const { gateway, subnet } = await this.ensureNetwork(ownerKey, names.network);
+    const ownerKey = target.key;
+    const names = {
+      container: computerNames(ownerKey).container,
+      network: computerNames(target.networkKey).network,
+    };
+    const home = target.home ?? (await this.prepareDisk(ownerKey)).home;
+    const { gateway, subnet } = await this.ensureNetwork(target.networkKey, names.network);
     let container = await this.inspect(names.container);
     const labels = container?.Config.Labels ?? {};
     const mountedRuntime = labels[RUNTIME_LABEL] ?? null;
@@ -690,7 +902,7 @@ export class UserComputerManager
       const created = await this.command([
         "container",
         "create",
-        ...this.createArguments(ownerKey, names, disk.home, runtime ?? keptRuntime),
+        ...this.createArguments(ownerKey, names, home, runtime ?? keptRuntime),
       ]);
       if (created.exitCode !== 0)
         throw new UserComputerError("COMPUTER_START_FAILED", created.stderr.trim().slice(0, 500));
@@ -704,9 +916,10 @@ export class UserComputerManager
         throw new UserComputerError("COMPUTER_START_FAILED", started.stderr.trim().slice(0, 500));
       await this.writeState(ownerKey, { lastStartedAt: new Date(this.now()) });
     }
-    if (!entry.egress || entry.egressHost !== gateway) {
-      await entry.egress?.close();
-      entry.egress = await openComputerEgress(gateway, subnet, this.firewall).catch(
+    const network = this.entry(target.networkKey);
+    if (!network.egress || network.egressHost !== gateway) {
+      await network.egress?.close();
+      network.egress = await openComputerEgress(gateway, subnet, this.firewall).catch(
         (cause: unknown) => {
           throw new UserComputerError(
             "COMPUTER_START_FAILED",
@@ -714,7 +927,7 @@ export class UserComputerManager
           );
         },
       );
-      entry.egressHost = gateway;
+      network.egressHost = gateway;
     }
     return { containerId: container.Id, gateway };
   }
@@ -786,14 +999,21 @@ export class UserComputerManager
     );
     if (stopped.exitCode !== 0)
       throw new UserComputerError("COMPUTER_UNAVAILABLE", stopped.stderr.trim().slice(0, 500));
-    await entry.egress?.close();
+    if (!entry.egress) return;
+    const drafts = (await this.listComputers()).some(
+      (container) =>
+        container.State.Running &&
+        (container.Config.Labels?.[LABEL] ?? "").startsWith(`${ownerKey}-draft-`),
+    );
+    if (drafts) return;
+    await entry.egress.close();
     entry.egress = null;
     entry.egressHost = null;
   }
 
   private createArguments(
     ownerKey: string,
-    names: ReturnType<typeof computerNames>,
+    names: { readonly container: string; readonly network: string },
     home: string,
     runtime: string | null,
   ): string[] {
