@@ -3063,9 +3063,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       "--cap-drop ALL --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges --security-opt seccomp=unconfined --cap-add SETFCAP",
     );
     expect(inside).toMatch(/type=bind,source=\S+\/disk\/home,target=\/home\/himawari/);
-    expect(inside).toMatch(
-      /type=bind,source=\S+\/disk\/drafts,target=\/var\/lib\/himawari-drafts/,
-    );
+    expect(inside).toMatch(/type=bind,source=\S+\/disk\/drafts,target=\/var\/lib\/himawari-drafts/);
     const name = inside.match(/--name (himawari-draft-probe-\S+)/)[1];
     for (const started of [hosted, ...rounds]) {
       expect(started).toContain("--runtime runsc --network none");
@@ -3083,7 +3081,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     for (const overlay of overlays) {
       expect(overlay).toMatch(/lowerdir=\S+\/disk\/home,upperdir=\S+\/disk\/drafts\/\w\/upper/);
     }
-    expect(child.stdout).toMatch(/^OPS_DRAFT real_untouched game_has_line2=1 old_exists=yes new_exists=no dir_exists=yes/m);
+    expect(child.stdout).toMatch(
+      /^OPS_DRAFT real_untouched game_has_line2=1 old_exists=yes new_exists=no dir_exists=yes/m,
+    );
     expect(child.stdout).toMatch(/^OPS_DRAFT commit exit=0 /m);
     expect(calls.some((call) => /^docker (stop|rm|restart) himawari-computer-abc/.test(call))).toBe(
       false,
