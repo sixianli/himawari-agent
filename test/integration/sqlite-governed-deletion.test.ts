@@ -385,6 +385,12 @@ describe("SQLite governed deletion", () => {
 
   it("purges a real Thread graph and converges after a managed-target failure", async () => {
     const resource = await fixture();
+    expect(
+      scalar(
+        resource.databasePath,
+        "SELECT COUNT(*) FROM sqlite_master WHERE name = 'memory_approval_requests'",
+      ),
+    ).toBe(0);
     resource.failTarget("archive");
     const taskDatabase = openQualifiedDatabase(resource.databasePath);
     taskDatabase

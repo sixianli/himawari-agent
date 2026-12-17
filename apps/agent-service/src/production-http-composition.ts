@@ -29,6 +29,7 @@ import {
   type GatewayAuthenticationContext,
   type GatewayV2InboundMessage,
   GMAIL_SOURCE,
+  INBOX_LOOP_DEFAULTS,
   isModelVisible,
   MAIL_INBOX_SOURCE_KIND,
   type McpMemorySyncStorePort,
@@ -195,10 +196,15 @@ import {
   type ProductionObservation,
 } from "./production-observation.js";
 import {
+  ProductionOwnerMessages,
+  registerOwnerMessageSource,
+} from "./production-owner-messages.js";
+import {
   PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
   ProductionOwnerPreferencesControl,
 } from "./production-owner-preferences-control.js";
 import { ProductionOwnerRuleWriter } from "./production-owner-rules.js";
+import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { recordingOwnerStops } from "./production-owner-stops.js";
 import {
   PRODUCTION_PERCEPTION_OPERATIONS,
@@ -215,6 +221,7 @@ import {
   ProductionQuietHoursControl,
 } from "./production-quiet-hours-control.js";
 import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
+import type { ProductionReviews } from "./production-reviews.js";
 import { configuredWorkspaceGrant } from "./production-run-policy.js";
 import {
   PRODUCTION_SEARCH_OPERATIONS,
@@ -244,7 +251,6 @@ import {
 } from "./production-spoken-decisions.js";
 import {
   cancelSubthreadRuns,
-  DEFAULT_TIMER_TIME_ZONE,
   localTime,
   type ProductionSubthreads,
 } from "./production-subthreads.js";
@@ -399,9 +405,11 @@ export interface ProductionHttpCompositionOptions {
       readonly externalContent: Pick<ContextExternalContent, "mark">;
       readonly subthreads?: ProductionSubthreads;
       readonly reminders?: ProductionReminderInbox;
+      readonly reviews?: ProductionReviews;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
-      readonly timeZone?: string;
+      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver">;
+      readonly wakeRuns?: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
   };
@@ -906,10 +914,12 @@ export async function createProductionHttpComposition(
     now: clock,
   });
   const threads = repository.threadRepository();
+  let wakeInbox: () => void = () => undefined;
   const threadCommands = new ThreadCommandService({
     repository: threads,
     clock: { now: clock },
     authority: () => authorityForConfiguration(configuration, options.authority()),
+    ...(options.inbox?.mainThread ? { ownerInbox: { queued: () => wakeInbox() } } : {}),
   });
   const threadDeletion = new ThreadDeletionCoordinationService({
     repository: threads,
@@ -1142,28 +1152,45 @@ export async function createProductionHttpComposition(
     ...(options.threadDeletionDiagnostic ? { onDiagnostic: options.threadDeletionDiagnostic } : {}),
   });
   const mainThreadInbox = options.inbox?.mainThread;
-  const inboxDelivery =
-    options.inbox?.delivery ??
-    (mainThreadInbox
-      ? new ProductionInboxDelivery({
-          ownerId,
-          agentId,
-          mainThread,
-          threads,
-          commands: threadCommands,
-          runs: repository.runLifecycle(ownerId, agentId, authority),
-          ledger: repository.decisionLedger(),
-          externalContent: mainThreadInbox.externalContent,
-          registry: mainThreadInbox.registry,
-          payloads: repository.payloadStore(ownerId, agentId),
-          protector: payloadProtector,
-          clock: { now: clock },
-          ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
-          ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
-          checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
-          ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
-        })
-      : undefined);
+  let ownerSpoke: () => void = () => undefined;
+  const ownerMessages = mainThreadInbox
+    ? new ProductionOwnerMessages({
+        ownerId,
+        agentId,
+        threads,
+        ...(mainThreadInbox.steering ? { steering: mainThreadInbox.steering } : {}),
+        limit: () =>
+          configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
+        clock: { now: clock },
+        released: () => {
+          ownerSpoke();
+          mainThreadInbox.wakeRuns?.();
+        },
+      })
+    : undefined;
+  const mainInboxDelivery = mainThreadInbox
+    ? new ProductionInboxDelivery({
+        ownerId,
+        agentId,
+        mainThread,
+        threads,
+        commands: threadCommands,
+        runs: repository.runLifecycle(ownerId, agentId, authority),
+        ledger: repository.decisionLedger(),
+        externalContent: mainThreadInbox.externalContent,
+        registry: mainThreadInbox.registry,
+        payloads: repository.payloadStore(ownerId, agentId),
+        protector: payloadProtector,
+        clock: { now: clock },
+        ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
+        ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
+        checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
+        ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
+        ...(ownerMessages ? { ownerMessages } : {}),
+      })
+    : undefined;
+  if (mainInboxDelivery) ownerSpoke = () => mainInboxDelivery.ownerSpoke();
+  const inboxDelivery = options.inbox?.delivery ?? mainInboxDelivery;
   const inbox = productionInbox({
     configuration,
     repository,
@@ -1174,11 +1201,22 @@ export async function createProductionHttpComposition(
     ...(options.modelOutage ? { model: options.modelOutage } : {}),
     ...(options.inbox?.onDiagnostic ? { onDiagnostic: options.inbox.onDiagnostic } : {}),
   });
+  if (mainThreadInbox) {
+    registerOwnerMessageSource(inbox.inbox.sources);
+    const loop = inbox.loop;
+    if (loop) wakeInbox = () => loop.wake();
+  }
   const reminderInbox = mainThreadInbox?.reminders;
   if (reminderInbox) {
     reminderInbox.registerSource(inbox.inbox.sources);
     reminderInbox.attach(inbox.inbox);
     reminderInbox.start();
+  }
+  const reviews = mainThreadInbox?.reviews;
+  if (reviews) {
+    reviews.registerSource(inbox.inbox.sources);
+    reviews.attach(inbox.inbox);
+    reviews.start();
   }
   const approvalRuns = repository.runLifecycle(ownerId, agentId, authority);
   const approvalAnswers = mainThreadInbox
@@ -1201,8 +1239,7 @@ export async function createProductionHttpComposition(
         agentId,
         state: repository.productMemoryState(),
         mainThread,
-        formatTime: (iso) =>
-          localTime(iso, options.inbox?.mainThread?.timeZone ?? DEFAULT_TIMER_TIME_ZONE),
+        formatTime: (iso) => localTime(iso, options.ownerTimeZone.current()),
         clock: { now: clock },
         onFailure: (error: unknown) =>
           options.inbox?.onDiagnostic?.({
@@ -1308,9 +1345,7 @@ export async function createProductionHttpComposition(
           },
           storeText: async () => {},
           digest: (text) => createHash("sha256").update(text).digest("hex"),
-          ...(configuration.runPolicy?.timeZone
-            ? { timeZone: configuration.runPolicy.timeZone }
-            : {}),
+          timeZone: options.ownerTimeZone,
         }),
         basis: repository.memoryBasis(),
         changeBatches: {
@@ -1340,9 +1375,7 @@ export async function createProductionHttpComposition(
         payloads: memoryPayloads,
         protector: payloadProtector,
         clock: { now: clock },
-        ...(configuration.runPolicy?.timeZone
-          ? { timeZone: configuration.runPolicy.timeZone }
-          : {}),
+        timeZone: options.ownerTimeZone,
         ...(options.memory.mcpSync ? { mcpSync: options.memory.mcpSync } : {}),
         ...(options.memory.externalProposals
           ? { externalProposals: options.memory.externalProposals }
@@ -1435,9 +1468,7 @@ export async function createProductionHttpComposition(
         ownerId,
         agentId,
         settings: configuration.runPolicy?.searchAsk ?? DEFAULT_SEARCH_ASK,
-        ...(configuration.runPolicy?.timeZone
-          ? { timeZone: configuration.runPolicy.timeZone }
-          : {}),
+        timeZone: options.ownerTimeZone,
         provider: options.memory.search.provider,
         ...(options.memory.search.episodes ? { episodes: options.memory.search.episodes } : {}),
         perception: {
@@ -1524,7 +1555,7 @@ export async function createProductionHttpComposition(
     store: repository.perception(),
     deviceConfiguration: () => deviceConfiguration,
     configuration: () => perceptionConfiguration,
-    timeZone: () => configuration.runPolicy?.timeZone ?? "UTC",
+    timeZone: options.ownerTimeZone,
     protectText: async (input) =>
       (await payloadAdmission.protect({ ...input, contentType: "text/plain" })).payloadRef,
     uploadDirectory: path.join(configuration.stateRoot, "data", "device-uploads"),
@@ -1644,9 +1675,10 @@ export async function createProductionHttpComposition(
             ...(options.inbox.mainThread.timerReminders
               ? { reminders: options.inbox.mainThread.timerReminders }
               : {}),
-            ...(options.inbox.mainThread.timeZone
-              ? { timeZone: options.inbox.mainThread.timeZone }
+            ...(options.inbox.mainThread.reviews
+              ? { reviews: options.inbox.mainThread.reviews }
               : {}),
+            timeZone: options.ownerTimeZone,
             scope: { ownerId, agentId },
             clock: { now: clock },
           }),
@@ -1712,11 +1744,11 @@ export async function createProductionHttpComposition(
           developerControl: new ProductionDeveloperControl({
             ownerId,
             agentId,
-            timeZone: configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+            timeZone: options.ownerTimeZone,
             metrics: repository.developerMetrics(),
             releaseHistory: releaseHistoryReader(
               path.join(configuration.stateRoot, "releases"),
-              configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+              options.ownerTimeZone,
             ),
             evalRounds: evalRoundsReader(
               path.join(configuration.stateRoot, "evals", "rounds.jsonl"),
@@ -1792,7 +1824,7 @@ export async function createProductionHttpComposition(
                 hookReads: 0,
               },
             hookReadsPerMinute: options.mcpRead.read.hookReadsPerMinute,
-            timeZone: configuration.runPolicy?.timeZone ?? "UTC",
+            timeZone: options.ownerTimeZone,
             clock: { now: clock },
           }),
         }

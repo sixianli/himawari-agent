@@ -42,7 +42,7 @@
     },
     {
       "path": "clients/apple/App/Brand.xcassets/",
-      "reason": "App 图标和开屏图（ADR 0324）：1024 点的深色渐变底板和 105 颗带高光的金珠压缩后单张约 0.55MB，由 clients/apple/scripts/make-app-icons.mjs 生成，只在改图标时重写"
+      "reason": "App 图标和开屏图（ADR 0314）：1024 点的 105 粒种子图，立体金珠版单张约 0.55MB，改回平面后会变小，由 clients/apple/scripts/make-app-icons.mjs 生成，只在改图标时重写"
     }
   ]
 }

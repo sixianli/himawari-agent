@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type CacheAlertConfiguration,
   type ClockPort,
@@ -140,7 +141,7 @@ const SCREENS: Readonly<
 export interface ProductionDeveloperControlOptions {
   readonly ownerId: string;
   readonly agentId: string;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly metrics: Pick<DeveloperMetricsPort, "readFacts" | "readRun" | "readMachine">;
   readonly releaseHistory: () => Promise<ReleaseHistory>;
   readonly evalRounds: () => Promise<readonly EvalRound[]>;
@@ -198,7 +199,7 @@ export class ProductionDeveloperControl {
       );
     const spendSince = Math.min(
       from,
-      monthStart(now, this.#options.timeZone),
+      monthStart(now, this.#options.timeZone.current()),
       now - FORECAST_DAYS * DAY_MS,
     );
     const run = page.run ? await this.#runDetail(target) : null;
@@ -227,7 +228,7 @@ export class ProductionDeveloperControl {
       now,
       from,
       to,
-      timeZone: this.#options.timeZone,
+      timeZone: this.#options.timeZone.current(),
       facts,
       history,
       cacheAlert: this.#options.cacheAlert ?? DEFAULT_CACHE_ALERT,
@@ -432,8 +433,8 @@ export function evalRoundsReader(file: string) {
   return () => readEvalRounds(file);
 }
 
-export function releaseHistoryReader(directory: string, timeZone: string) {
-  return () => readReleaseHistory(directory, timeZone);
+export function releaseHistoryReader(directory: string, timeZone: OwnerTimeZoneReader) {
+  return () => readReleaseHistory(directory, timeZone.current());
 }
 
 export function payloadTextReader(options: {

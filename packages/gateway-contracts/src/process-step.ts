@@ -242,6 +242,16 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Waiting for a result",
     ja: "結果を待つ",
   }),
+  review_schedule: entry("calendar", {
+    "zh-CN": "给自己定回顾",
+    en: "Setting herself a review",
+    ja: "見直しを予定",
+  }),
+  missed_record: entry("list-check", {
+    "zh-CN": "记下一件本该早说的事",
+    en: "Noting something she should have said sooner",
+    ja: "早く言うべきだったことを記録",
+  }),
   scheduled_task_create: entry("calendar", {
     "zh-CN": "定一个跟进任务",
     en: "Scheduling a follow-up",

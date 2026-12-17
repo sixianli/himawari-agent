@@ -5,6 +5,7 @@ import type {
   McpConnectionScope,
   McpConnectionStorePort,
   McpUsageCounter,
+  OwnerTimeZoneReader,
 } from "@himawari-agent/application";
 
 export const MCP_CONNECTION_SUBJECT_PREFIX = "mcp-connection:";
@@ -31,7 +32,7 @@ export function mcpUsageDay(instant: string, timeZone: string): string {
 export interface McpUsageRecorder {
   readonly connections: Pick<McpConnectionStorePort, "addUsage" | "touch">;
   readonly scope: McpConnectionScope;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly onFailure: (error: unknown) => void;
 }
@@ -50,7 +51,7 @@ export async function recordMcpUsage(
     await recorder.connections.addUsage({
       ...recorder.scope,
       ...usage,
-      day: mcpUsageDay(recorder.now(), recorder.timeZone),
+      day: mcpUsageDay(recorder.now(), recorder.timeZone.current()),
     });
   } catch (error) {
     recorder.onFailure(error);

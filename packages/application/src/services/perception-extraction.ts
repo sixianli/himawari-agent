@@ -22,6 +22,7 @@ import {
   type ProductMemoryProposal,
   type ProductMemoryRecord,
 } from "../ports/memory-projection.js";
+import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import type {
   PerceptionConfiguration,
   PerceptionEpisode,
@@ -451,7 +452,7 @@ export interface PerceptionExtractionOptions {
   }) => Promise<void>;
   readonly configuration: () => PerceptionConfiguration;
   readonly maximumCharacters: () => number;
-  readonly timeZone: () => string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly invocationId: (key: string) => string;
 }
@@ -606,7 +607,7 @@ export class PerceptionExtractionService {
           types: [...new Set(sources.map(({ record }) => record.type))],
         });
       if (sources.every(({ text }) => text === null)) return await settle("done", null, null);
-      const timeZone = this.#options.timeZone();
+      const timeZone = this.#options.timeZone.current();
       const placeholders = new Map<string, string>();
       const openTodos = await this.#options.openTodos();
       const chunks = buildPerceptionExtractionChunks({
@@ -671,7 +672,7 @@ export class PerceptionExtractionService {
         return settle(
           "waiting_budget",
           "PERCEPTION_MODEL_BUDGET_REACHED",
-          ownerDayBounds(startedAt, this.#options.timeZone()).end,
+          ownerDayBounds(startedAt, this.#options.timeZone.current()).end,
         );
       const code = (error instanceof Error ? error.message : "PERCEPTION_EXTRACT_FAILED")
         .replace(/[^A-Za-z0-9_.:-]/gu, "_")

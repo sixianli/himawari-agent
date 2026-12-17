@@ -1,4 +1,8 @@
-import { DEVICE_ACTION_RECORD_STATES, ToolActionRegistry } from "@himawari-agent/application";
+import {
+  DEVICE_ACTION_RECORD_STATES,
+  fixedTimeZone,
+  ToolActionRegistry,
+} from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -97,7 +101,7 @@ async function setup(h: Harness) {
     readText: h.readText,
     configuration: () => h.perceptionConfiguration.current,
     ...h.actions.tools,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => h.clock.now(),
   });
   return async (runId: string, args: Record<string, unknown>, toolCallId: string) =>

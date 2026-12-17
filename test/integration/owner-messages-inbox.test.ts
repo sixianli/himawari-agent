@@ -1,0 +1,631 @@
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  INBOX_LOOP_DEFAULTS,
+  RunExecutionInputService,
+  ThreadCommandService,
+} from "@himawari-agent/application";
+import {
+  createAgentId,
+  createAuthorityLeaseId,
+  createDeploymentId,
+  createOwnerId,
+  createRunExecutionLeaseId,
+  createSessionId,
+  type ProductAuthorityFence,
+  type RunId,
+} from "@himawari-agent/domain";
+import {
+  openQualifiedDatabase,
+  SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
+import {
+  EnvelopePayloadProtector,
+  InMemoryDevelopmentSecretSource,
+} from "@himawari-agent/platform-node";
+import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
+import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
+import { afterEach, describe, expect, it } from "vitest";
+import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
+import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
+import {
+  ProductionOwnerMessages,
+  registerOwnerMessageSource,
+} from "../../apps/agent-service/src/production-owner-messages.ts";
+import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
+import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.ts";
+import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
+import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
+import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
+
+const ownerId = createOwnerId("owner-messages-inbox");
+const agentId = createAgentId("agent-messages-inbox");
+const deploymentId = createDeploymentId("deployment-messages-inbox");
+const authority: ProductAuthorityFence = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
+const lease = { leaseId: createAuthorityLeaseId("lease-messages-inbox"), fencingToken: 1 };
+const scope = { ownerId, agentId };
+
+describe("the owner's messages go through the inbox", () => {
+  useSqliteContractExecution("direct");
+  const roots: string[] = [];
+  const closers: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    await Promise.all(closers.splice(0).map((close) => close()));
+    await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  });
+
+  async function fixture(options: { readonly eventsPerRun?: number } = {}) {
+    const clock = new ManualClock("2026-09-04T00:00:00.000Z");
+    const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-owner-inbox-"));
+    roots.push(stateRoot);
+    await mkdir(path.join(stateRoot, "data"));
+    const databasePath = path.join(stateRoot, "data", "product.sqlite");
+    await copyMigratedDatabase(databasePath);
+    const database = openQualifiedDatabase(databasePath);
+    database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
+    database
+      .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+      .run(agentId, ownerId);
+    database
+      .prepare(`INSERT INTO deployments
+        (id, owner_id, agent_id, revision, status, authority_epoch, fencing_token)
+        VALUES (?, ?, ?, 0, 'active', 1, 1)`)
+      .run(deploymentId, ownerId, agentId);
+    database
+      .prepare(`INSERT INTO authority_leases
+        (id, owner_id, agent_id, deployment_id, holder_id, authority_epoch, fencing_token,
+          acquired_at, expires_at)
+        VALUES (?, ?, ?, ?, 'holder-owner-inbox', 1, 1, ?, '2026-09-05T00:00:00.000Z')`)
+      .run(lease.leaseId, ownerId, agentId, deploymentId, clock.now());
+    database.close();
+    const repository = await SqliteProductStateRepository.open({
+      stateRoot,
+      databasePath,
+      minimumFreeBytes: 0,
+      now: () => clock.now(),
+    });
+    closers.push(() => repository.close());
+    const protector = new EnvelopePayloadProtector({
+      keys: new InMemoryDevelopmentSecretSource({
+        "inbox-key@v1": new Uint8Array(32).fill(29),
+      }),
+      activeKey: { keyRef: "inbox-key", kekVersion: "v1", dekVersion: "v1" },
+    });
+    const payloads = repository.payloadStore(ownerId, agentId);
+    const put = async (ref: string, text: string) =>
+      payloads.put(
+        await protector.protect({
+          ownerId,
+          agentId,
+          ref,
+          dataClassification: "private",
+          contentType: "text/plain",
+          createdAt: clock.now(),
+          plaintext: new TextEncoder().encode(text),
+        }),
+      );
+    await put("result-owner-inbox", "ok");
+    let queued = 0;
+    const threads = repository.threadRepository();
+    const commands = new ThreadCommandService({
+      repository: threads,
+      clock,
+      authority: () => authority,
+      ownerInbox: {
+        queued: () => {
+          queued += 1;
+        },
+      },
+    });
+    const created = await commands.create({
+      ownerId,
+      agentId,
+      idempotencyKey: "owner-inbox-thread",
+      resultRef: "result-owner-inbox" as never,
+    });
+    const threadId = created.thread.id;
+    let revision = created.thread.revision;
+    const send = async (
+      name: string,
+      text: string,
+      extra: Partial<Parameters<typeof commands.admitOwnerMessage>[0]> = {},
+    ) => {
+      await put(`owner-${name}`, text);
+      const admitted = await commands.admitOwnerMessage({
+        ownerId,
+        agentId,
+        threadId,
+        expectedThreadRevision: revision,
+        sessionId: createSessionId(`session-${name}`),
+        idempotencyKey: `owner-${name}`,
+        contentRef: `owner-${name}` as never,
+        sourceProofRef: `proof:${name}`,
+        dataClassification: "private",
+        resultRef: "result-owner-inbox" as never,
+        ...extra,
+      });
+      revision = admitted.thread.revision;
+      return admitted;
+    };
+    const steering = new ProductionOwnerSteering({ ownerId, agentId, payloads, protector });
+    let released = 0;
+    const ownerMessages = new ProductionOwnerMessages({
+      ownerId,
+      agentId,
+      threads,
+      steering,
+      limit: () => options.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
+      clock,
+      released: () => {
+        released += 1;
+      },
+      pollMs: 1,
+    });
+    const store = repository.inbox();
+    const inbox = new ProductionInbox({ scope, store, payloads, protector, clock });
+    registerOwnerMessageSource(inbox.sources);
+    const breaker = new ModelOutageBreaker({
+      settings: () => ({ firstRetryMs: 60_000, longestRetryMs: 3_600_000 }),
+      random: () => 0,
+    });
+    const worker = new ProductionInboxWorker({
+      scope,
+      inbox,
+      store,
+      payloads,
+      protector,
+      clock,
+      delivery: {
+        deliver: async (input) => {
+          if (input.threadId === null) throw new Error("owner messages name their conversation");
+          return ownerMessages.deliver({
+            threadId: input.threadId,
+            events: input.events,
+            signal: input.signal,
+          });
+        },
+      },
+      runTimeoutMs: 60_000,
+      ...(options.eventsPerRun ? { eventsPerRun: options.eventsPerRun } : {}),
+      model: breaker,
+    });
+    const deliver = async () => {
+      const claim = await worker.claim();
+      if (!claim) return undefined;
+      return worker.handle(claim);
+    };
+    const query = <T>(sql: string, ...args: unknown[]): T[] => {
+      const db = openQualifiedDatabase(databasePath);
+      try {
+        return db.prepare(sql).all(...args) as T[];
+      } finally {
+        db.close();
+      }
+    };
+    const exec = (sql: string, ...args: unknown[]) => {
+      const db = openQualifiedDatabase(databasePath);
+      try {
+        db.prepare(sql).run(...args);
+      } finally {
+        db.close();
+      }
+    };
+    const dispatch = repository.runDispatch(ownerId, agentId, authority, lease, "owner-inbox");
+    const claimable = async () =>
+      (await dispatch.listClaimable({ now: clock.now(), limit: 50 })).map(({ runId }) => runId);
+    const status = async (runId: RunId | null | undefined) =>
+      runId
+        ? (await repository.runLifecycle(ownerId, agentId, authority).readRun(runId))?.run.status
+        : undefined;
+    const inputFor = async (runId: RunId) => {
+      const claimed = await dispatch.claim({
+        runId,
+        expectedRunRevision: 1,
+        expectedLeaseRevision: 0,
+        executionLeaseId: createRunExecutionLeaseId(`execution-${runId}`),
+        claimedAt: clock.now(),
+        expiresAt: "2026-09-05T00:00:00.000Z",
+      });
+      const source = await repository.runExecutionSource(ownerId, agentId).read(runId);
+      if (!source) throw new Error("missing source");
+      const held = await dispatch.assertHeld({
+        runId,
+        expectedLeaseRevision: claimed.revision,
+        executionLeaseId: createRunExecutionLeaseId(`execution-${runId}`),
+        at: clock.now(),
+      });
+      const service = new RunExecutionInputService({
+        maximumRunDurationMs: 60_000,
+        source: repository.runExecutionSource(ownerId, agentId),
+        artifacts: repository.runPayloadArtifactPort(ownerId, agentId, {
+          product: authority,
+          lease,
+        }),
+        payloads,
+        protector,
+        clock,
+        ids: createReferenceAdapterSet({ clock }).ids,
+        dispatch,
+        policy: async () => ({
+          modelRef: "primary-owner-inbox",
+          systemInstructionRef: "result-owner-inbox",
+          policyVersion: "production-policy-v1",
+          policies: [],
+          capabilities: [],
+          capabilityHandleRefs: [],
+          memoryLimit: 10,
+        }),
+        folds: threads,
+      });
+      const input = await service.create({
+        candidate: {
+          ...source,
+          runRevision: 1,
+          runStatus: "accepted" as const,
+          checkpointPhase: null,
+          leaseRevision: 0,
+          action: "start" as const,
+        },
+        lease: held,
+      });
+      const read = async (ref: string) => {
+        const payload = await payloads.get(ref as never);
+        if (!payload) return undefined;
+        return new TextDecoder().decode(await protector.unprotect({ ownerId, agentId, payload }));
+      };
+      return { source, input, text: await read(input.context.trigger.payloadRef) };
+    };
+    const rows = () =>
+      query<{ sourceRef: string; status: string; outcome: string | null; runId: string | null }>(
+        `SELECT source_ref AS sourceRef, status, outcome, run_id AS runId FROM inbox_events
+         WHERE source_kind = 'owner_message' ORDER BY created_at, rowid`,
+      );
+    return {
+      clock,
+      repository,
+      databasePath,
+      threadId,
+      send,
+      deliver,
+      worker,
+      breaker,
+      steering,
+      store,
+      payloads,
+      protector,
+      query,
+      exec,
+      claimable,
+      status,
+      inputFor,
+      rows,
+      queued: () => queued,
+      released: () => released,
+    };
+  }
+
+  it("[ADR-0285] writes the message and its inbox row together, and her run waits for the inbox", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "查东京天气");
+    expect(f.queued()).toBe(1);
+    expect(f.rows()).toEqual([
+      { sourceRef: first.message.id, status: "queued", outcome: null, runId: null },
+    ]);
+    expect(await f.claimable()).toEqual([]);
+    await f.deliver();
+    expect(f.rows()).toEqual([
+      {
+        sourceRef: first.message.id,
+        status: "done",
+        outcome: "answered",
+        runId: first.message.runId,
+      },
+    ]);
+    expect(f.released()).toBe(1);
+    expect(await f.claimable()).toEqual([first.message.runId]);
+  });
+
+  it("REVERSE: sending the same message twice keeps one message, one row and one run", async () => {
+    const f = await fixture();
+    const first = await f.send("same", "一");
+    const db = openQualifiedDatabase(f.databasePath);
+    const revision = (
+      db.prepare("SELECT revision FROM threads WHERE id = ?").get(f.threadId) as {
+        revision: number;
+      }
+    ).revision;
+    db.close();
+    const repeated = await new ThreadCommandService({
+      repository: f.repository.threadRepository(),
+      clock: f.clock,
+      authority: () => authority,
+      ownerInbox: { queued: () => undefined },
+    }).admitOwnerMessage({
+      ownerId,
+      agentId,
+      threadId: f.threadId,
+      expectedThreadRevision: revision - 1,
+      sessionId: createSessionId("session-same"),
+      idempotencyKey: "owner-same",
+      contentRef: "owner-same" as never,
+      sourceProofRef: "proof:same",
+      dataClassification: "private",
+      resultRef: "result-owner-inbox" as never,
+    });
+    expect(repeated.message.id).toBe(first.message.id);
+    expect(f.rows()).toHaveLength(1);
+    expect(f.query("SELECT id FROM runs")).toHaveLength(1);
+  });
+
+  it("[ADR-0285] answers three messages sent in a row in one run and completes the others", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "查东京天气");
+    const second = await f.send("b", "查今天科技新闻");
+    const third = await f.send("c", "查附近评分高的拉面店");
+    await f.deliver();
+    expect(f.rows().map(({ outcome, runId }) => [outcome, runId])).toEqual([
+      ["answered", first.message.runId],
+      ["folded", first.message.runId],
+      ["folded", first.message.runId],
+    ]);
+    expect(await f.claimable()).toEqual([first.message.runId]);
+    expect(await f.status(second.message.runId)).toBe("completed");
+    expect(await f.status(third.message.runId)).toBe("completed");
+    const run = await f.inputFor(first.message.runId as RunId);
+    expect(run.input.context.trigger.payloadRef).toBe(`fold-prompt:${first.message.runId}`);
+    expect(run.text).toContain(`<owner-message id="${first.message.id}">\n查东京天气`);
+    expect(run.text).toContain(`<owner-message id="${second.message.id}">\n查今天科技新闻`);
+    expect(run.text).toContain(`<owner-message id="${third.message.id}">\n查附近评分高的拉面店`);
+    expect(run.text?.split("查东京天气")).toHaveLength(2);
+    expect(run.text?.indexOf("查东京天气")).toBeLessThan(run.text?.indexOf("拉面店") ?? 0);
+  });
+
+  it("[ADR-0285] folds a message sent while the first still waits to start into that run", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "一");
+    await f.deliver();
+    const later = await f.send("b", "二");
+    await f.deliver();
+    expect(f.rows().map(({ outcome, runId }) => [outcome, runId])).toEqual([
+      ["answered", first.message.runId],
+      ["folded", first.message.runId],
+    ]);
+    const run = await f.inputFor(first.message.runId as RunId);
+    expect(run.text).toContain(`<owner-message id="${later.message.id}">\n二`);
+  });
+
+  it("[ADR-0285] steers a message sent while her answer runs into that run, once", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: { ref: string; modelContent: string }[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => {
+      notes.push(note);
+      return true;
+    });
+    const later = await f.send("b", "只要周六开门的");
+    await f.deliver();
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.modelContent).toBe(
+      `<owner-message id="${later.message.id}">\n只要周六开门的\n</owner-message>`,
+    );
+    expect(await f.status(later.message.runId)).toBe("completed");
+    const third = await f.send("c", "再加一条：要能刷卡");
+    await f.deliver();
+    stop();
+    expect(notes).toHaveLength(2);
+    expect(notes[1]?.modelContent).toContain("要能刷卡");
+    expect(f.rows().map(({ outcome, runId }) => [outcome, runId])).toEqual([
+      ["answered", firstRun],
+      ["steered", firstRun],
+      ["steered", firstRun],
+    ]);
+    expect(await f.status(third.message.runId)).toBe("completed");
+  });
+
+  it("marks a voice message and adds the spoken-turn note when steering it", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: string[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => notes.push(note.modelContent) > 0);
+    const voice = await f.send("b", "只要周六开门的", { sourceProofRef: "device-voice:phone-1" });
+    await f.deliver();
+    const talk = await f.send("c", "要能刷卡", { sourceProofRef: "device-talk:phone-1" });
+    await f.deliver();
+    stop();
+    expect(notes).toEqual([
+      `<owner-message id="${voice.message.id}" source="phone-voice">\n只要周六开门的\n</owner-message>`,
+      `<owner-message id="${talk.message.id}">\n要能刷卡\n</owner-message>\n\n${CHAT_OWNER_SPOKEN_TURN.text}`,
+    ]);
+  });
+
+  it("lists a file sent while her answer runs among the uploaded files", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我看看这份行程");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const stop = f.steering.subscribe(firstRun, () => true);
+    const later = await f.send(
+      "b",
+      '还有这个\n\n<file name="北海道.md" ref="owner-file" bytes="12" kind="text"/>',
+    );
+    await f.deliver();
+    stop();
+    const store = f.repository.threadArtifacts();
+    let next = 0;
+    const uploads = new ProductionUploadedFiles({
+      threads: f.repository.threadRepository(),
+      payloads: f.payloads,
+      protector: f.protector,
+      store,
+      ids: { next: (name: string) => `${name}-inbox-${++next}` },
+      now: () => f.clock.now(),
+    });
+    await uploads.start({ ownerId, agentId, threadId: f.threadId, runId: firstRun } as never);
+    const listed = await store.list({
+      ownerId,
+      agentId,
+      threadId: null,
+      kind: null,
+      search: null,
+      before: null,
+      origin: "uploaded",
+      limit: 10,
+    });
+    expect(listed.items.map(({ path: name, runId }) => [name, runId])).toEqual([
+      ["北海道.md", later.message.runId],
+    ]);
+  });
+
+  it("REVERSE: when the running answer cannot take the message, it gets its own run", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "一");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const stop = f.steering.subscribe(firstRun, () => false);
+    const later = await f.send("b", "二");
+    await f.deliver();
+    stop();
+    expect(await f.status(later.message.runId)).toBe("accepted");
+    expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+    expect(
+      await f.repository
+        .threadRepository()
+        .readFoldedOwnerMessages({ ownerId, agentId, runId: firstRun }),
+    ).toEqual([]);
+  });
+
+  it("REVERSE: does not steer into a run that waits on an approval card", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "一");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'awaiting_approval' WHERE id = ?", firstRun);
+    let called = false;
+    const stop = f.steering.subscribe(firstRun, () => {
+      called = true;
+      return true;
+    });
+    const later = await f.send("b", "二");
+    await f.deliver();
+    stop();
+    expect(called).toBe(false);
+    expect(await f.status(later.message.runId)).toBe("accepted");
+    expect(await f.claimable()).toContain(later.message.runId);
+  });
+
+  it("REVERSE: a message alone is not folded and keeps its own words", async () => {
+    const f = await fixture();
+    const only = await f.send("solo", "你好");
+    await f.deliver();
+    const run = await f.inputFor(only.message.runId as RunId);
+    expect(run.input.context.trigger.payloadRef).toBe(run.source.payloadRef);
+  });
+
+  it("REVERSE: stops at the per-run limit and starts a new run for the rest", async () => {
+    const f = await fixture({ eventsPerRun: 2 });
+    const first = await f.send("a", "一");
+    await f.send("b", "二");
+    const third = await f.send("c", "三");
+    await f.deliver();
+    await f.deliver();
+    expect(f.rows().map(({ outcome, runId }) => [outcome, runId])).toEqual([
+      ["answered", first.message.runId],
+      ["folded", first.message.runId],
+      ["answered", third.message.runId],
+    ]);
+    const run = await f.inputFor(first.message.runId as RunId);
+    expect(run.text).toContain("二");
+    expect(run.text).not.toContain("三");
+  });
+
+  it("REVERSE: never folds a message that chose a different model", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "一");
+    const other = await f.send("b", "二", {
+      modelSelection: { modelRef: "other-model", thinkingLevel: "low" },
+    });
+    await f.deliver();
+    expect(f.rows().map(({ outcome, runId }) => [outcome, runId])).toEqual([
+      ["answered", first.message.runId],
+      ["answered", other.message.runId],
+    ]);
+    expect(await f.status(other.message.runId)).toBe("accepted");
+  });
+
+  it("folds a message that named no model into the one before it, since it keeps that model", async () => {
+    const f = await fixture();
+    const chosen = { modelRef: "other-model", thinkingLevel: "low" } as const;
+    const first = await f.send("a", "一", { modelSelection: chosen });
+    const plain = await f.send("b", "二");
+    await f.deliver();
+    expect(await f.status(plain.message.runId)).toBe("completed");
+    const run = await f.inputFor(first.message.runId as RunId);
+    expect(run.source.modelSelection).toEqual(chosen);
+    expect(run.text).toContain("二");
+  });
+
+  it("REVERSE: never folds past an outside event queued between two owner messages", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "一");
+    await f.deliver();
+    const event = await f.send("event", "新邮件", {
+      triggerSource: "external_event",
+      internal: true,
+    });
+    const later = await f.send("c", "三");
+    await f.deliver();
+    expect(await f.status(event.message.runId)).toBe("accepted");
+    expect(await f.status(later.message.runId)).toBe("accepted");
+    expect(f.rows().map(({ sourceRef }) => sourceRef)).toEqual([
+      first.message.id,
+      later.message.id,
+    ]);
+    const run = await f.inputFor(first.message.runId as RunId);
+    expect(run.input.context.trigger.payloadRef).toBe(run.source.payloadRef);
+  });
+
+  it("REVERSE: a message stopped before the inbox reached it is recorded as cancelled and starts nothing", async () => {
+    const f = await fixture();
+    const only = await f.send("a", "算了");
+    f.exec("UPDATE runs SET status = 'cancelled' WHERE id = ?", only.message.runId);
+    await f.deliver();
+    expect(f.rows()).toEqual([
+      {
+        sourceRef: only.message.id,
+        status: "done",
+        outcome: "cancelled",
+        runId: only.message.runId,
+      },
+    ]);
+    expect(await f.claimable()).toEqual([]);
+  });
+
+  it("REVERSE: after a restart a message the old process had taken is delivered at once", async () => {
+    const f = await fixture();
+    const only = await f.send("a", "你好");
+    await f.store.claimBatch({ ...scope, now: f.clock.now(), limit: 10 });
+    expect(f.rows()[0]?.status).toBe("running");
+    expect(await f.claimable()).toEqual([]);
+    await f.deliver();
+    expect(f.rows()[0]).toMatchObject({ status: "done", runId: only.message.runId });
+    expect(await f.claimable()).toEqual([only.message.runId]);
+  });
+
+  it("[I-261212-hijf] still hands her the owner's message while the model is down", async () => {
+    const f = await fixture();
+    f.breaker.observe({ since: f.clock.now(), lastAt: f.clock.now(), httpStatus: 503 });
+    expect(f.breaker.allows(f.clock.now())).toBe(false);
+    const only = await f.send("a", "你还在吗");
+    await f.deliver();
+    expect(f.rows()[0]).toMatchObject({ status: "done", runId: only.message.runId });
+  });
+});

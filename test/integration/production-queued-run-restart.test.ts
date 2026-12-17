@@ -1,12 +1,13 @@
-import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   ActionPolicyService,
   ApprovalService,
   CapabilityHandleService,
   type CapabilityManifest,
+  fixedTimeZone,
   type GovernedGrantRecord,
 } from "@himawari-agent/application";
 import {
@@ -330,7 +331,7 @@ it.each([{ coding: false, scenario: "resume" }])(
         },
       };
       const tools = new ProductionRuntimeTools({
-        timeZone: "UTC",
+        timeZone: fixedTimeZone("UTC"),
         ...(coding
           ? {
               coding: {
@@ -438,6 +439,7 @@ it.each([{ coding: false, scenario: "resume" }])(
         }
       };
       return createProductionRunComposition({
+        timeZone: fixedTimeZone("UTC"),
         egress: testModelEgress(),
         repository: f.repository,
         configuration: {

@@ -2236,6 +2236,7 @@ it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row
     tasks: { conditions: {} } as never,
     devices: {} as never,
     settings: {} as never,
+    files: {} as never,
   });
   expect(new Set(handlers.keys())).toEqual(ONE_TAP_UNDO_CAPABILITY_REFS);
   const oneTap = productionToolActionRegistry().rows.filter(({ undo }) => undo === "program");

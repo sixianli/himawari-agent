@@ -8,6 +8,7 @@ import {
   type DataClassification,
   DEFAULT_MEMORY_ATTRIBUTES,
   DurableMemoryService,
+  fixedTimeZone,
   type MemoryCategory,
   OwnerProfileService,
   ruleBookFor,
@@ -277,7 +278,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       payloads,
       protector: adapters.payloadProtector,
       clock,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     await writer.create({ key: "dentist", text: DENTIST, due: "2026-11-12T10:00", repeat: "none" });
     const sensitiveReminder = async (key: string, text: string, due: string) => {
@@ -356,7 +357,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       },
       embedder: null,
       now: () => clock.now(),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const recall = new ProductionMemoryRecall({
       ...scope,
@@ -372,7 +373,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         throw new Error("RUN_EMBEDDING_NOT_EXPECTED");
       },
       now: () => clock.now(),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const embeddingContexts: { deadlineAt: string; aborted: boolean }[] = [];
     const failures: unknown[] = [];
@@ -394,7 +395,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
           return oauth.authorization.verifyAccessToken(token);
         },
       },
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       connections: repository.mcpConnections(),
       ...(options.hookReadsPerMinute ? { hookReadsPerMinute: options.hookReadsPerMinute } : {}),
       ...(options.readTools ? { readTools: options.readTools } : {}),
@@ -408,7 +409,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
             readText: async (record) => readText(record.contentRef),
             storeText: async () => undefined,
             digest: (text) => createHash("sha256").update(text).digest("hex"),
-            timeZone: TIME_ZONE,
+            timeZone: fixedTimeZone(TIME_ZONE),
           }).outline({ ...scope, maxClassification, now: clock.now() });
         },
         recall: (args, within, ceiling) => recall.recallOutsideRun(args, within, ceiling),

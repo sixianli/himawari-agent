@@ -34,6 +34,7 @@ export interface InboxSource {
   readonly fromOwner: boolean;
   readonly priority: number;
   readonly verbatim?: true;
+  readonly contentInThread?: true;
 }
 
 export interface InboxOptions {

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ClockPort,
   type ContextConversationRecallPort,
@@ -6,7 +7,6 @@ import {
   ContextProjectionService,
   type ExecutionLiveFeed,
   type IdGeneratorPort,
-  INBOX_LOOP_DEFAULTS,
   type IncrementalMemoryProductPort,
   type MemoryPort,
   type ModelEgress,
@@ -119,7 +119,7 @@ export interface ProductionRunCompositionOptions {
   readonly onTitleFailure?: (error: unknown) => void;
   readonly memoryCapture?: {
     readonly product: IncrementalMemoryProductPort;
-    readonly timeZone?: string;
+    readonly timeZone: OwnerTimeZoneReader;
     readonly generate: (
       request: MemoryWorkRequest,
       prompt: string,
@@ -217,7 +217,7 @@ export interface ProductionRunCompositionOptions {
   readonly instanceId: string;
   readonly cwd: string;
   readonly agentDir: string;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly memorySnapshotCharacters?: number;
   readonly onFailure: (failure: ProductionRunDispatchLoopFailure) => void;
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
@@ -351,7 +351,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.memorySnapshotCharacters
       ? { snapshotCharacterBudget: options.memorySnapshotCharacters }
       : {}),
-    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
+    timeZone: options.timeZone,
   });
   const context = timings.methods(
     new ContextFormationService({
@@ -540,7 +540,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     cwd: options.cwd,
     ...(configuration.runPolicy?.userComputers ? { toolsRunInComputer: true } : {}),
     agentDir: options.agentDir,
-    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
+    timeZone: options.timeZone,
     admission,
     measure: (runId, name, work) => timings.measure(runId, name, work),
     now: () => clock.now(),
@@ -659,7 +659,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           store: memoryBatchStore,
           state: repository.productMemoryState(),
           book: repository.memoryBook(),
-          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
+          timeZone: memoryCaptureOptions.timeZone,
           payloads,
           protector,
           clock,
@@ -679,7 +679,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           state: repository.productMemoryState(),
           rules: repository.ownerRules(),
           book: repository.memoryBook(),
-          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
+          timeZone: memoryCaptureOptions.timeZone,
           payloads,
           protector,
           clock,
@@ -887,11 +887,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatch,
     policy: options.policy,
     folds: repository.threadRepository(),
-    foldLimit: async () =>
-      Math.max(
-        0,
-        (configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun) - 1,
-      ),
   });
   const describeSettledRun = (result: {
     readonly checkpoint: {
