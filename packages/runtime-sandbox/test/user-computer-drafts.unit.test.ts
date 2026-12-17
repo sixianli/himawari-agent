@@ -44,12 +44,22 @@ async function layers(): Promise<{ lower: string; paths: DraftPaths }> {
   return { lower, paths };
 }
 
+async function begin(paths: DraftPaths) {
+  const marker = path.join(paths.root, "opened");
+  if (await stat(marker).catch(() => null)) return;
+  await writeFile(marker, "");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+
 async function edit(
   paths: DraftPaths,
   file: string,
   text: string | null,
   directories: readonly string[] = [],
 ) {
+  await begin(paths);
   for (const directory of directories)
     await mkdir(path.join(paths.upper, directory), { recursive: true });
   if (text === null) {
@@ -172,8 +182,51 @@ describe("草稿收进真文件", () => {
     expect(await readFile(path.join(lower, "workspace/a.txt"), "utf8")).toBe("theirs\n");
   });
 
+  it("另一轮在这一轮开始后先收进了同一个文件，这一轮没收过它也不覆盖，报冲突", async () => {
+    const { lower, paths } = await layers();
+    await mirror(lower, paths, "workspace/hello.txt", "original\n");
+    await begin(paths);
+    await writeFile(path.join(lower, "workspace/hello.txt"), "from other run\n");
+    await tick();
+    await edit(paths, "workspace/hello.txt", "from this run\n");
+    const result = await settleDraft({ lower, paths, settleId: "call-1", report: REPORT });
+    expect(result.changes).toMatchObject([
+      {
+        path: "hello.txt",
+        kind: "modified",
+        sha256Before: sha("from other run\n"),
+        conflict: true,
+      },
+    ]);
+    expect(await readFile(path.join(lower, "workspace/hello.txt"), "utf8")).toBe(
+      "from other run\n",
+    );
+  });
+
+  it("删目录时里面有别的轮新改过的文件：那个文件留着、报冲突，其余删掉", async () => {
+    const { lower, paths } = await layers();
+    await mirror(lower, paths, "workspace/dir/old.txt", "old\n");
+    await mirror(lower, paths, "workspace/dir/shared.txt", "v1\n");
+    await begin(paths);
+    await writeFile(path.join(lower, "workspace/dir/shared.txt"), "v2 from other run\n");
+    await tick();
+    await edit(paths, "workspace/dir", null, ["workspace"]);
+    const result = await settleDraft({ lower, paths, settleId: "call-1", report: REPORT });
+    expect(
+      result.changes.map(({ path: file, kind, conflict }) => [file, kind, conflict]).sort(),
+    ).toEqual([
+      ["dir/old.txt", "deleted", false],
+      ["dir/shared.txt", "deleted", true],
+    ]);
+    expect(await readFile(path.join(lower, "workspace/dir/shared.txt"), "utf8")).toBe(
+      "v2 from other run\n",
+    );
+    expect(await stat(path.join(lower, "workspace/dir/old.txt")).catch(() => null)).toBeNull();
+  });
+
   it("符号链接原样收进去", async () => {
     const { lower, paths } = await layers();
+    await begin(paths);
     await mkdir(path.join(paths.upper, "workspace"), { recursive: true });
     await mkdir(path.join(paths.view, "workspace"), { recursive: true });
     await symlink("target.txt", path.join(paths.upper, "workspace/link"));

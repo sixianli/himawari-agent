@@ -13,6 +13,7 @@ import {
   readlink,
   rename,
   rm,
+  rmdir,
   stat,
   symlink,
   utimes,
@@ -100,8 +101,10 @@ export async function mountDraft(input: {
   await mkdir(paths.upper, { recursive: true, mode: 0o755 });
   await mkdir(paths.work, { recursive: true, mode: 0o700 });
   await mkdir(paths.view, { recursive: true, mode: 0o755 });
-  if (!(await stat(paths.state).catch(() => null)))
+  if (!(await stat(paths.state).catch(() => null))) {
+    await writeFile(openedMarker(paths), "", { mode: 0o600 });
     await writeState(paths, { openedAt: input.openedAt, files: {}, settled: {} });
+  }
   await run(
     "mount",
     [
@@ -120,6 +123,10 @@ export async function removeDraft(paths: DraftPaths, timeoutMs: number): Promise
   if (await mountedOver(paths.view)) await run("umount", [paths.view], { timeout: timeoutMs });
   await rm(paths.view, { recursive: true, force: true });
   await rm(paths.root, { recursive: true, force: true });
+}
+
+function openedMarker(paths: DraftPaths): string {
+  return path.join(paths.root, "opened");
 }
 
 export async function releaseDraftStore(input: {
@@ -208,6 +215,8 @@ export async function settleDraft(input: {
   if (!state) return { changes: [], truncated: false };
   const previous = state.settled[input.settleId];
   if (previous) return previous;
+  const opened = (await lstat(openedMarker(paths), { bigint: true })).ctimeNs;
+  const changedSinceOpened = (info: BigIntStats) => info.ctimeNs > opened;
   const files: Record<string, CommittedFile> = { ...state.files };
   const held: Record<string, true> = { ...state.held };
   const changes: UserComputerDraftChange[] = [];
@@ -231,7 +240,7 @@ export async function settleDraft(input: {
     if (!info) return;
     if (info.isDirectory()) {
       for (const name of await readdir(target)) await removeLower(path.posix.join(relative, name));
-      await rm(target, { recursive: true, force: true });
+      if ((await readdir(target)).length === 0) await rmdir(target);
       return;
     }
     if (held[relative]) return;
@@ -239,7 +248,7 @@ export async function settleDraft(input: {
     const committed = files[relative];
     const before =
       shown !== null || committed ? await hashUnder(target, info, report.hashLimitBytes) : null;
-    if (committed && before !== committed.sha256) {
+    if (committed ? before !== committed.sha256 : changedSinceOpened(info)) {
       held[relative] = true;
       if (shown !== null)
         note({
@@ -288,7 +297,7 @@ export async function settleDraft(input: {
     let before: string | null = null;
     if (existing && !existing.isDirectory()) {
       before = await hashUnder(target, existing, report.hashLimitBytes);
-      if (committed && before !== committed.sha256) {
+      if (committed ? before !== committed.sha256 : changedSinceOpened(existing)) {
         held[relative] = true;
         if (shown !== null)
           note({

@@ -619,7 +619,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
       image: { reference: null, digest: toolsImage },
       stateDirectory: path.join(root, "state"),
       socket: { path: socketPath, groupId: null },
-      disk: { mode: "loop", sizeBytes: 512 * 1024 * 1024 },
+      disk: { mode: "loop", sizeBytes: 512 * 1024 * 1024, draftSizeBytes: 512 * 1024 * 1024 },
       resources: { memoryBytes: 1024 * 1024 * 1024, cpus: 1, maxProcesses: 256 },
       admission: { startBytes: 64 * 1024 * 1024, reserveBytes: 0, waitMs: 1000, pollMs: 250 },
       idle: {
@@ -889,7 +889,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       image: { reference: null, digest: toolsImage },
       stateDirectory: path.join(root, "state"),
       socket: { path: socketPath, groupId: null },
-      disk: { mode: "loop", sizeBytes: 512 * 1024 * 1024 },
+      disk: { mode: "loop", sizeBytes: 512 * 1024 * 1024, draftSizeBytes: 512 * 1024 * 1024 },
       resources: { memoryBytes: 1024 * 1024 * 1024, cpus: 1, maxProcesses: 256 },
       admission: { startBytes: 64 * 1024 * 1024, reserveBytes: 0, waitMs: 1000, pollMs: 250 },
       idle: {
