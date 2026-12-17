@@ -6,7 +6,7 @@ approved_version: "713213450b3a"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrVWFQ9UrwWFx8x7yc1UUegu"
 approved_at: "2026-12-17T12:36:24Z"
 approved_choice: "同意（版本 713213450b3a）"
-implementation: not_started
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0298-where-tools-run.md"

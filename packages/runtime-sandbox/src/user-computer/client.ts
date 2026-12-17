@@ -16,6 +16,7 @@ import {
 } from "./types.ts";
 
 export {
+  ANY_PUBLIC_SITE,
   BROWSER_PROGRAM,
   COMPUTER_HOME,
   COMPUTER_RUNTIME,

@@ -3,6 +3,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { createRunId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { ANY_PUBLIC_SITE } from "@himawari-agent/runtime-sandbox/computers";
 import { describe, expect, it } from "vitest";
 import { BrowserToolError } from "../../apps/agent-service/src/production-browser-tools.js";
 import {
@@ -103,7 +104,24 @@ describe("browser tool on real sites in the owner's own computer", () => {
   );
 
   it(
-    "reads a real site in the no-login public browser and follows its link without asking the owner, even after outside pages were read",
+    "[ADR-0350] loads the pictures a real page takes from another site in the no-login public browser",
+    async () => {
+      const opened = await use(
+        call("call:public-wiki-open", {
+          action: "open",
+          url: "https://en.wikipedia.org/wiki/Sunflower",
+        }),
+      );
+      const page = opened.value as { page: { url: string }; blockedHosts: string[] };
+      expect(new URL(page.page.url).hostname).toBe("en.wikipedia.org");
+      expect(page.blockedHosts).toEqual([]);
+      expect(computer.calls.at(-1)?.allowedDomains).toEqual([ANY_PUBLIC_SITE]);
+    },
+    CALL_MS * 2,
+  );
+
+  it(
+    "[ADR-0350] reads a real site in the no-login public browser and follows its link to another site without asking the owner, even after outside pages were read",
     async () => {
       await externalContent.mark(createRunId(RUN_ID), "browser_page");
       const opened = await use(
@@ -112,8 +130,11 @@ describe("browser tool on real sites in the owner's own computer", () => {
       const page = opened.value as { page: { url: string }; text: string };
       expect(page.page.url).toBe("https://example.com/");
       const link = refOf(page.text, /^link /u);
-      const clicked = use(call("call:public-example-click", { action: "click", ref: link }));
-      await expect(clicked).rejects.toMatchObject({ code: "BROWSER_SITE_NOT_ALLOWED" });
+      const clicked = await use(call("call:public-example-click", { action: "click", ref: link }));
+      expect(new URL((clicked.value as { page: { url: string } }).page.url).hostname).toMatch(
+        /(^|\.)iana\.org$/u,
+      );
+      expect(computer.calls.at(-1)?.allowedDomains).toEqual([ANY_PUBLIC_SITE]);
       expect(await pendingCount()).toBe(0);
       const cookies = path.join(home, ".himawari/browser/profile/Default/Cookies");
       if (existsSync(cookies)) {
@@ -127,7 +148,7 @@ describe("browser tool on real sites in the owner's own computer", () => {
   );
 
   it(
-    "still asks the owner before the public browser presses a button, because a button can submit something",
+    "[ADR-0350] after outside pages were read, still asks before the public browser presses a button the owner's words do not cover",
     async () => {
       const opened = await use(
         call("call:public-button-open", {

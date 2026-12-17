@@ -904,6 +904,20 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
   };
 }
 
+export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
+  return {
+    ...row,
+    reversible: true,
+    sideEffect: "none",
+    undo: "not_listed",
+    detail: detail({
+      zh: "在公开浏览器里操作网页",
+      en: "Act on a page in the public browser",
+      ja: "公開ブラウザでページを操作する",
+    }),
+  };
+}
+
 export function productionToolActionRegistry(
   extra: readonly ToolActionRow[] = [],
 ): ToolActionRegistry {
