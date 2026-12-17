@@ -26,7 +26,14 @@ function fixture() {
   const policy = { ...JSON.parse(bytes), bytes };
   const toolchainBytes = Buffer.from("fixture-toolchain");
   const identity = { before: sha(1), after: sha(2), head: sha(3), tree: sha(4) };
-  const candidate = { ...identity, pr: 42, runId: 123, attempt: 2, jobId: 789 };
+  const candidate = {
+    ...identity,
+    source: "pull_request",
+    pr: 42,
+    runId: 123,
+    attempt: 2,
+    jobId: 789,
+  };
   const context = {
     repository,
     event: "pull_request",
@@ -239,8 +246,9 @@ function gateLog(f = fixture()) {
     ].join("\n"),
   );
 }
+const noQueueRuns = { workflow_runs: [] };
 it("只选择真实合并 PR 的最新有效完整 CI，并从 ci/required 的日志取回汇总结论", async () => {
-  const data = apiData();
+  const data = [noQueueRuns, ...apiData()];
   const f = fixture();
   const requested = [];
   const result = await discoverEvidence({
@@ -252,7 +260,13 @@ it("只选择真实合并 PR 的最新有效完整 CI，并从 ci/required 的�
     },
     now: Date.parse("2026-09-15T01:00:00Z"),
   });
-  expect(result.candidate).toMatchObject({ pr: 42, runId: 123, attempt: 2, jobId: 789 });
+  expect(result.candidate).toMatchObject({
+    source: "pull_request",
+    pr: 42,
+    runId: 123,
+    attempt: 2,
+    jobId: 789,
+  });
   expect(result.gate).toEqual({ context: f.context, summary: f.summary });
   expect(requested).toEqual([`/repos/${repository}/actions/jobs/789/logs`]);
 });
@@ -283,6 +297,7 @@ it.each([
   if (mode === "two-gates-in-log") log = `${log}\n${gateLog()}`;
   if (mode === "digest-mismatch") log = log.replace(/[a-f0-9]{64}/u, "0".repeat(64));
   if (mode === "truncated-log") log = log.slice(0, log.indexOf("HIMAWARI_GATE_END"));
+  data.unshift(noQueueRuns);
   await expect(
     discoverEvidence({
       identity: fixture().identity,
@@ -291,6 +306,157 @@ it.each([
       now: Date.parse("2026-09-15T01:00:00Z"),
     }),
   ).rejects.toThrow(/^MAIN_/);
+});
+function queueFixture() {
+  const f = fixture();
+  f.candidate = {
+    ...f.identity,
+    source: "queue",
+    branch: "mq/50097366119-1",
+    runId: 123,
+    attempt: 2,
+    jobId: 789,
+  };
+  f.context = { ...f.context, event: "workflow_dispatch", baseSha: sha(7), headSha: sha(5) };
+  f.summary = { ...f.summary, ...f.context };
+  f.testedCommit = {
+    sha: sha(5),
+    tree: { sha: sha(4) },
+    parents: [{ sha: sha(8) }, { sha: sha(9) }],
+  };
+  return f;
+}
+describe("合并队列候选的完整 CI 当 main 的证据", () => {
+  it("候选提交的源代码树和 main 一样时，候选的完整 CI 算数", () => {
+    expect(verifyGate(queueFixture())).toMatchObject({
+      mode: "light",
+      source: "queue",
+      runId: 123,
+      testedSha: sha(5),
+    });
+  });
+  it.each([
+    [
+      "候选的树和 main 不一样",
+      (f) => {
+        f.testedCommit.tree.sha = sha(6);
+      },
+    ],
+    [
+      "不是队列的候选分支",
+      (f) => {
+        f.candidate.branch = "claude/some-branch";
+      },
+    ],
+    [
+      "测的不是运行的头提交",
+      (f) => {
+        f.context.headSha = sha(6);
+        f.summary.headSha = sha(6);
+      },
+    ],
+    [
+      "PR 事件冒充队列",
+      (f) => {
+        f.context.event = "pull_request";
+        f.summary.event = "pull_request";
+      },
+    ],
+    [
+      "只跑了相关测试",
+      (f) => {
+        f.summary.scope = "related";
+      },
+    ],
+    [
+      "运行编号对不上",
+      (f) => {
+        f.candidate.runId = 124;
+      },
+    ],
+  ])("拒绝%s", (_name, change) => {
+    const f = queueFixture();
+    change(f);
+    expect(() => verifyGate(f)).toThrow(/^MAIN_/);
+  });
+  const queueRun = (overrides = {}) => ({
+    id: 123,
+    run_attempt: 2,
+    status: "completed",
+    conclusion: "success",
+    event: "workflow_dispatch",
+    path: ".github/workflows/ci.yml",
+    repository: { full_name: repository },
+    head_branch: "mq/50097366119-1",
+    head_sha: sha(5),
+    updated_at: "2026-09-15T00:00:00Z",
+    ...overrides,
+  });
+  const routed = (routes) => async (endpoint) => {
+    const match = routes.find(([prefix]) => endpoint.startsWith(prefix));
+    if (!match) throw new Error(`unexpected ${endpoint}`);
+    return typeof match[1] === "function" ? match[1](endpoint) : match[1];
+  };
+  it("找源代码树和 main 一样的最新候选运行，跳过别的分支和树不同的候选", async () => {
+    const f = queueFixture();
+    const looked = [];
+    const result = await discoverEvidence({
+      identity: f.identity,
+      api: routed([
+        [
+          `/repos/${repository}/actions/workflows/ci.yml/runs?event=workflow_dispatch`,
+          {
+            workflow_runs: [
+              queueRun({ id: 130, head_branch: "claude/manual", head_sha: sha(6) }),
+              queueRun({ id: 129, head_sha: sha(7) }),
+              queueRun(),
+            ],
+          },
+        ],
+        [
+          `/repos/${repository}/git/commits/`,
+          (endpoint) => {
+            const commit = endpoint.split("/").pop();
+            looked.push(commit);
+            return { sha: commit, tree: { sha: commit === sha(5) ? sha(4) : sha(6) } };
+          },
+        ],
+        [`/repos/${repository}/actions/runs/123/attempts/2/jobs`, apiData()[2]],
+      ]),
+      logs: async () => gateLog(f),
+      now: Date.parse("2026-09-15T01:00:00Z"),
+    });
+    expect(looked).toEqual([sha(7), sha(5)]);
+    expect(result.candidate).toMatchObject({
+      source: "queue",
+      branch: "mq/50097366119-1",
+      runId: 123,
+      attempt: 2,
+      jobId: 789,
+    });
+    expect(verifyGate({ ...f, candidate: result.candidate, ...result.gate })).toMatchObject({
+      mode: "light",
+    });
+  });
+  it("没有树一样的候选时退回找合并 PR 自己的运行", async () => {
+    const f = fixture();
+    const [pulls, runs, jobs] = apiData();
+    const result = await discoverEvidence({
+      identity: f.identity,
+      api: routed([
+        [
+          `/repos/${repository}/actions/workflows/ci.yml/runs?event=workflow_dispatch`,
+          { workflow_runs: [queueRun({ updated_at: "2026-09-13T00:00:00Z" })] },
+        ],
+        [`/repos/${repository}/commits/${sha(2)}/pulls`, pulls],
+        [`/repos/${repository}/actions/workflows/ci.yml/runs?event=pull_request`, runs],
+        [`/repos/${repository}/actions/runs/123/attempts/2/jobs`, jobs],
+      ]),
+      logs: async () => gateLog(f),
+      now: Date.parse("2026-09-15T01:00:00Z"),
+    });
+    expect(result.candidate).toMatchObject({ source: "pull_request", pr: 42 });
+  });
 });
 describe("下载 ci/required 的日志", () => {
   const endpoint = `/repos/${repository}/actions/jobs/789/logs`;
@@ -417,11 +583,11 @@ it("真实 Git merge 识别；缺少证据和下载失败回到完整 CI", async
     testedSha: after,
   });
   rmSync(evidence, { recursive: true, force: true });
-  const discovery = apiData();
-  discovery[0][0].merge_commit_sha = after;
-  discovery[0][0].head.sha = head;
-  discovery[1].workflow_runs[0].head_sha = head;
-  discovery[1].workflow_runs[0].updated_at = new Date().toISOString();
+  const discovery = [noQueueRuns, ...apiData()];
+  discovery[1][0].merge_commit_sha = after;
+  discovery[1][0].head.sha = head;
+  discovery[2].workflow_runs[0].head_sha = head;
+  discovery[2].workflow_runs[0].updated_at = new Date().toISOString();
   expect(
     await main(["discover"], {
       root,
