@@ -73,7 +73,6 @@ import {
   createGmailReader,
   createGmailSender,
   createGoogleOAuth,
-  createWebPushSender,
   DeviceActionHub,
   DeviceNotificationHub,
   DevicePresence,
@@ -3285,15 +3284,7 @@ export async function startTenantRuntime(
             }),
         });
       }
-      const webPushConfiguration = configuration.runPolicy?.webPush;
-      const webPushSecret = webPushConfiguration
-        ? configuration.secretReferences.find(
-            ({ ref, purpose }) => ref === webPushConfiguration.secretRef && purpose === "web-push",
-          )
-        : undefined;
-      const notificationsConfigured =
-        (webPushConfiguration && webPushSecret) || configuration.runPolicy?.applePush;
-      if (notificationsConfigured && episodeProtector) {
+      if (configuration.runPolicy?.applePush && episodeProtector) {
         const pushRepository = repository;
         const messageUrgency = async (messageId: string) =>
           (
@@ -3384,17 +3375,6 @@ export async function startTenantRuntime(
           agentId: configuration.agentId,
           messageUrgency,
           store: pushRepository.webPush(),
-          ...(webPushConfiguration && webPushSecret
-            ? {
-                sender: createWebPushSender({
-                  privateKey: await pushSources.keys.resolve(
-                    webPushSecret.ref,
-                    webPushSecret.version,
-                  ),
-                  subject: webPushConfiguration.subject,
-                }),
-              }
-            : {}),
           presence: webPushPresence,
           readLocale: async () =>
             (
@@ -4111,7 +4091,6 @@ export async function startTenantRuntime(
         live,
         webPush: {
           presence: webPushPresence,
-          push: webPush,
           ...(applePush ? { applePush } : {}),
         },
         ...(deviceActions
