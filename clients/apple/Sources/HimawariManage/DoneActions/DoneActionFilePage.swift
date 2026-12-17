@@ -8,7 +8,7 @@ struct DoneActionFileCounts: View {
     @State private var diff: OwnerFileDiff?
 
     var body: some View {
-        Group {
+        ZStack {
             if let diff, diff.kind == .lines {
                 DiffCounts(added: diff.added, removed: diff.removed)
             }
