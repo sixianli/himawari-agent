@@ -102,8 +102,7 @@ it("[UI-2] paints the icon flat: solid #1e1d1d board and plain gold seeds, with 
   expect(iphone).toContain('fill="rgb(30,29,29)"');
   expect(iphone).toContain(`fill="rgb(${SEED_GOLD.join(",")})"`);
   expect(iphone).not.toMatch(/feDropShadow|<filter/u);
-  for (const dark of [false, true])
-    expect(launchMarkSvg({ dark })).not.toMatch(/Gradient|bead/u);
+  for (const dark of [false, true]) expect(launchMarkSvg({ dark })).not.toMatch(/Gradient|bead/u);
 });
 
 it("[UI-2] opens on the glass mark the chat puck lands from, sized from the design tokens, in light and dark", async () => {
