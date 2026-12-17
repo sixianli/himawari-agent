@@ -129,7 +129,7 @@ async function inspect(mode, invocationId) {
   assert.deepEqual(startupFailureEvents(records), [], "__PKT_LABEL_UPPER___STARTUP_FAILURE_EVENT_OBSERVED");
   const configuration = await new platform.JsonFileConfigurationPort(configurationPath).load();
   assert.equal(configuration.stateRoot, stateRoot, "__PKT_LABEL_UPPER___STARTUP_LOADED_STATE_ROOT_CHANGED");
-  const layout = { root: stateRoot, data: stateRoot + "/data", runtime: stateRoot + "/runtime", cache: stateRoot + "/cache", payloadCiphertext: stateRoot + "/data/payload-ciphertext", authorityFile: stateRoot + "/authority.json", agentServiceBootBindingFile: stateRoot + "/runtime/agent-service.boot.json" };
+  const layout = { root: stateRoot, data: stateRoot + "/data", runtime: configuration.runtimeDirectory, cache: stateRoot + "/cache", payloadCiphertext: stateRoot + "/data/payload-ciphertext", authorityFile: stateRoot + "/authority.json", agentServiceBootBindingFile: configuration.runtimeDirectory + "/agent-service.boot.json" };
   const [authority, agent, worker] = await Promise.all([platform.readAuthorityFile(layout), platform.readAgentServiceBootBinding(layout), platform.readWorkerServiceBootBinding(layout)]);
   assert.equal(authority.status, "active", "__PKT_LABEL_UPPER___STARTUP_AUTHORITY_NOT_ACTIVE");
   assert.equal(authority.authorityEpoch, authorityAtStop.authorityEpoch, "__PKT_LABEL_UPPER___STARTUP_AUTHORITY_EPOCH_CHANGED");
@@ -194,7 +194,7 @@ async function inspect(mode, invocationId) {
       }
     assert(listeners.length > 0 && listeners.every((item) => ["0100007F", "00000000000000000000000001000000"].includes(item.address) && item.uid === __PKT_SERVICE_UID__ && socketInodes.has(item.inode)), "__PKT_LABEL_UPPER___STARTUP_LISTENER_NOT_OWNED_LOOPBACK");
   }
-  const socket = lstatSync(stateRoot + "/runtime/execution.sock");
+  const socket = lstatSync(configuration.runtimeDirectory + "/execution.sock");
   assert(socket.isSocket() && socket.uid === __PKT_SERVICE_UID__ && socket.gid === __PKT_SERVICE_GID__ && (socket.mode & 0o7777) === 0o600, "__PKT_LABEL_UPPER___STARTUP_EXECUTION_SOCKET_CHANGED");
   return { schemaVersion: "himawari.__PKT_LABEL__-change-startup-verification.v1", passed: true, checkedAt: new Date().toISOString(), scope: "startup-readback-only-no-paid-request", configurationSha256: hash(configurationBytes), invocationId, pairRunId: spawned[0].pairRunId, mainPid, processes, authority: { ...authority, deploymentId: authority.id }, currentEpoch: authority.authorityEpoch, currentFencingToken: authority.fencingToken, agentBinding: agent, workerBinding: worker, agentReady: agentReady[0], workerReady: workerReady[0], ...readiness, listeners, catalog, actualSystemdCrashRestartVerified: false };
 }

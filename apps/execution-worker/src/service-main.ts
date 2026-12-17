@@ -148,7 +148,7 @@ export async function runExecutionWorkerService(
     const timing = resolveStartupTiming(dependencies);
     const args = parseServiceArguments(arguments_);
     const configuration = await new JsonFileConfigurationPort(args.configurationPath).load();
-    const layout = await initializeStateRoot(configuration.stateRoot);
+    const layout = await initializeStateRoot(configuration.stateRoot, configuration.runtimeDirectory);
     const authority = await readAuthorityFile(layout);
     if (
       authority.id !== configuration.deploymentId ||

@@ -66,6 +66,7 @@ import {
 } from "@himawari-agent/application";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import { assertMachineSecretFree } from "@himawari-agent/sensitive-capture";
+import { isRuntimePartition } from "./state-root-layout.js";
 
 export const CONFIGURATION_SCHEMA_VERSION = "himawari.configuration.v1" as const;
 
@@ -1760,8 +1761,11 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     "configuration.runtimeDirectory",
   );
   const cacheDirectory = absolutePath(input["cacheDirectory"], "configuration.cacheDirectory");
-  if (runtimeDirectory !== path.join(stateRoot, "runtime")) {
-    throw invalid("configuration.runtimeDirectory", "must be the state-root runtime partition");
+  if (!isRuntimePartition(stateRoot, runtimeDirectory)) {
+    throw invalid(
+      "configuration.runtimeDirectory",
+      "must be the state-root runtime partition or one release directory inside it",
+    );
   }
   if (cacheDirectory !== path.join(stateRoot, "cache")) {
     throw invalid("configuration.cacheDirectory", "must be the state-root cache partition");

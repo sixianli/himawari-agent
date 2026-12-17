@@ -1004,7 +1004,7 @@ export async function startTenantRuntime(
       throw new Error(SERVICE_RUNTIME_ERROR_CODES.PUBLIC_MODE_INCOMPLETE);
     runStopTimeoutMs = configuration.deadlines.providerRequestMs + 30_000;
     protector = configuredPayloadProtector(configuration, sources);
-    const layout = await initializeStateRoot(configuration.stateRoot);
+    const layout = await initializeStateRoot(configuration.stateRoot, configuration.runtimeDirectory);
     const authorityFile = await readAuthorityFile(layout);
     if (authorityFile.status !== "active") {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_INACTIVE);
