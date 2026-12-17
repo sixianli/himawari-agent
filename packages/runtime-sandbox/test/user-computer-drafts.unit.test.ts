@@ -1,12 +1,30 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import type { Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { type DraftPaths, draftKey, settleDraft } from "../src/user-computer/drafts.ts";
+import {
+  computerDiskPaths,
+  computerDraftKey,
+  computerOwnerKey,
+  draftKey,
+  parseUserComputerConfig,
+  serveUserComputers,
+  UserComputerClient,
+  UserComputerManager,
+} from "../src/index.ts";
+import {
+  type DraftPaths,
+  draftPaths,
+  prepareDraftLayers,
+  settleDraft,
+} from "../src/user-computer/drafts.ts";
 
 const cleanups: string[] = [];
+const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
   for (const directory of cleanups.splice(0)) await rm(directory, { recursive: true, force: true });
 });
 
@@ -257,4 +275,134 @@ describe("草稿收进真文件", () => {
     expect(draftKey("run:inbox:5a43")).not.toBe(draftKey("run:inbox:5daa"));
     expect(draftKey("run:inbox:5a43")).toMatch(/^[a-f0-9]{16}$/);
   });
+});
+
+const MIB = 1024 * 1024;
+
+const fakeDocker = (log: string) => `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
+if (args[0] === "network" && args[1] === "inspect") {
+  process.stdout.write(JSON.stringify({ Internal: true, IPAM: { Config: [{ Gateway: "127.0.0.1", Subnet: "127.0.0.0/8" }] } }));
+  process.exit(0);
+}
+if (args[0] === "container" && args[1] === "inspect") process.exit(1);
+process.exit(0);
+`;
+
+async function computersOverSocket() {
+  const directory = await mkdtemp(path.join(tmpdir(), "draft-computer-"));
+  cleanups.push(directory);
+  const executable = path.join(directory, "docker");
+  const log = path.join(directory, "docker.jsonl");
+  await writeFile(executable, fakeDocker(log));
+  await chmod(executable, 0o755);
+  const stateDirectory = path.join(directory, "state");
+  const config = parseUserComputerConfig({
+    schemaVersion: "user-computers.v1",
+    docker: { executable, host: null },
+    runtime: "runc",
+    image: { reference: null, digest: `sha256:${"a".repeat(64)}` },
+    stateDirectory,
+    socket: { path: path.join(directory, "computers.sock"), groupId: 0 },
+    disk: { mode: "directory", sizeBytes: 64 * MIB, draftSizeBytes: 64 * MIB },
+    resources: { memoryBytes: 256 * MIB, cpus: 1, maxProcesses: 64 },
+    admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 1000, pollMs: 100 },
+    idle: {
+      stopAfterMs: 900_000,
+      checkIntervalMs: 60_000,
+      staleAfterMs: 2_592_000_000,
+      draftAbandonAfterMs: 86_400_000,
+    },
+    commandTimeoutMs: 10_000,
+    stopGraceSeconds: 1,
+    beforeStop: null,
+    hostPaths: { runtimeRoots: [], seedRoots: [] },
+  });
+  const manager = new UserComputerManager(config, {
+    availableMemoryBytes: async () => 64 * 1024 * MIB,
+  });
+  const socketPath = path.join(directory, "client.sock");
+  const server: Server = await serveUserComputers(manager, socketPath);
+  closers.push(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await manager.close();
+  });
+  const ownerKey = computerOwnerKey("owner-1");
+  return {
+    client: new UserComputerClient(socketPath),
+    home: computerDiskPaths(stateDirectory, ownerKey).home,
+    draft: (run: string) => draftPaths(stateDirectory, ownerKey, draftKey(run)),
+    dockerCalls: async () =>
+      (await readFile(log, "utf8").catch(() => ""))
+        .split("\\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as string[]),
+  };
+}
+
+describe("草稿经客户端、服务端和电脑管理收进真文件", () => {
+  const input = (run: string, settleId: string) => ({
+    ownerId: "owner-1",
+    draft: run,
+    settleId,
+    report: REPORT,
+  });
+
+  it("这一轮写的文件收进主人家目录，轮结束时删掉草稿电脑和草稿层", async () => {
+    const { client, home, draft, dockerCalls } = await computersOverSocket();
+    const paths = draft("run-1");
+    await prepareDraftLayers(paths, "2026-12-17T00:00:00.000Z");
+    await tick();
+    await put(paths.upper, "workspace/garden.html", "<p>v1</p>");
+    await put(paths.view, "workspace/garden.html", "<p>v1</p>");
+
+    const settled = await client.settleDraft(input("run-1", "step-1"));
+    expect(settled).toEqual({
+      changes: [
+        {
+          path: "garden.html",
+          kind: "created",
+          sha256Before: null,
+          sha256After: sha("<p>v1</p>"),
+          sizeBytes: 9,
+          conflict: false,
+        },
+      ],
+      truncated: false,
+    });
+    expect(await readFile(path.join(home, "workspace/garden.html"), "utf8")).toBe("<p>v1</p>");
+
+    expect(await client.closeDraft(input("run-1", "run-end"))).toEqual({
+      changes: [],
+      truncated: false,
+    });
+    expect(await stat(paths.root).catch(() => null)).toBeNull();
+    expect(await dockerCalls()).toContainEqual([
+      "container",
+      "rm",
+      "--force",
+      `himawari-computer-${computerDraftKey("owner-1", "run-1")}`,
+    ]);
+    expect(await readFile(path.join(home, "workspace/garden.html"), "utf8")).toBe("<p>v1</p>");
+  }, 20_000);
+
+  it("没开过草稿的轮收进时什么都不报", async () => {
+    const { client } = await computersOverSocket();
+    expect(await client.settleDraft(input("run-never", "step-1"))).toEqual({
+      changes: [],
+      truncated: false,
+    });
+  }, 20_000);
+
+  it("草稿记录坏了时报草稿收进失败，原样传到客户端", async () => {
+    const { client, draft } = await computersOverSocket();
+    const paths = draft("run-2");
+    await prepareDraftLayers(paths, "2026-12-17T00:00:00.000Z");
+    await writeFile(paths.state, "{");
+    await expect(client.settleDraft(input("run-2", "step-1"))).rejects.toMatchObject({
+      code: "COMPUTER_DRAFT_FAILED",
+    });
+  }, 20_000);
 });

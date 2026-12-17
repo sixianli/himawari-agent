@@ -90,6 +90,16 @@ export async function prepareDraftStore(input: {
   return store;
 }
 
+export async function prepareDraftLayers(paths: DraftPaths, openedAt: string): Promise<void> {
+  await mkdir(paths.upper, { recursive: true, mode: 0o755 });
+  await mkdir(paths.work, { recursive: true, mode: 0o700 });
+  await mkdir(paths.view, { recursive: true, mode: 0o755 });
+  if (!(await stat(paths.state).catch(() => null))) {
+    await writeFile(openedMarker(paths), "", { mode: 0o600 });
+    await writeState(paths, { openedAt, files: {}, settled: {} });
+  }
+}
+
 export async function mountDraft(input: {
   readonly lower: string;
   readonly paths: DraftPaths;
@@ -98,13 +108,7 @@ export async function mountDraft(input: {
 }): Promise<void> {
   const { paths } = input;
   if (await mountedOver(paths.view)) return;
-  await mkdir(paths.upper, { recursive: true, mode: 0o755 });
-  await mkdir(paths.work, { recursive: true, mode: 0o700 });
-  await mkdir(paths.view, { recursive: true, mode: 0o755 });
-  if (!(await stat(paths.state).catch(() => null))) {
-    await writeFile(openedMarker(paths), "", { mode: 0o600 });
-    await writeState(paths, { openedAt: input.openedAt, files: {}, settled: {} });
-  }
+  await prepareDraftLayers(paths, input.openedAt);
   await run(
     "mount",
     [
@@ -154,16 +158,12 @@ interface DraftState {
   readonly held?: Record<string, true>;
 }
 
-export async function readDraftOpenedAt(paths: DraftPaths): Promise<string | null> {
-  return (await readState(paths))?.openedAt ?? null;
-}
-
 async function readState(paths: DraftPaths): Promise<DraftState | null> {
-  try {
-    return JSON.parse(await readFile(paths.state, "utf8")) as DraftState;
-  } catch {
-    return null;
-  }
+  const text = await readFile(paths.state, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  return text === null ? null : (JSON.parse(text) as DraftState);
 }
 
 async function writeState(paths: DraftPaths, state: DraftState): Promise<void> {

@@ -9,6 +9,7 @@ import {
   loadBundledMigrations,
   openQualifiedDatabase,
 } from "../src/index.ts";
+import { schemaCatalog } from "../src/schema-catalog.ts";
 
 const directories: string[] = [];
 
@@ -82,5 +83,9 @@ describe("thread artifact changes by run migration", () => {
     expect(() => add.run("half", "c4", "bash", 4, at, at, "r", null)).toThrow(/CHECK/);
     expect(() => add.run("no-time", "c5", "bash", 5, at, null, "r", "call:rm")).toThrow(/CHECK/);
     database.close();
+    expect(schemaCatalog.find((entry) => entry.table === "thread_artifact_sources")).toMatchObject({
+      productPort: "ThreadArtifactStorePort",
+      deletion: "kept for the life of the database",
+    });
   });
 });

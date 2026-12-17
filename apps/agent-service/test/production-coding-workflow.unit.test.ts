@@ -11,6 +11,7 @@ import {
   validateGovernedActionIntent,
 } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
+import { actionUndoHandlers, ONE_TAP_UNDO_CAPABILITY_REFS } from "../src/action-undo.js";
 import { executeProductionCodingRequest } from "../src/production-coding-workflow.js";
 import {
   FILE_CHANGE_CAPABILITY_REF,
@@ -880,7 +881,12 @@ describe("工具在主人自己的电脑里跑", () => {
       if (f.ctx.saveCopy) next.ctx.saveCopy = f.ctx.saveCopy;
       return executeProductionCodingRequest(call, tool, services, next.ctx);
     };
-    return { f, rows, copies, services, settle, ledger, undo, files, change, sha, step };
+    const handler = actionUndoHandlers({ files: undo }).get(FILE_CHANGE_CAPABILITY_REF);
+    const oneTap = async (entry: ActionLedgerEntry) => {
+      if (!handler) throw new Error("FILE_CHANGE_UNDO_NOT_REGISTERED");
+      return handler({ entry, output: async () => undefined, sessionId: undefined });
+    };
+    return { f, rows, copies, services, settle, ledger, oneTap, files, change, sha, step };
   }
 
   it("[产物] 电脑里 bash 做出来的文件登记成这一轮的产物，保存副本，并记进做过的事", async () => {
@@ -960,6 +966,7 @@ describe("工具在主人自己的电脑里跑", () => {
   });
 
   it("[撤回] 改过的文件一键撤回回到上一版，删掉的文件撤回后照副本放回原处", async () => {
+    expect(ONE_TAP_UNDO_CAPABILITY_REFS.has(FILE_CHANGE_CAPABILITY_REF)).toBe(true);
     const t = computerArtifactFixture({ "plan.md": "v1" });
     t.change([{ path: "plan.md", kind: "created" }]);
     const make = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "a" } };
@@ -970,7 +977,7 @@ describe("工具在主人自己的电脑里跑", () => {
     await t.step(edit, "bash");
     const edited = t.ledger.find((entry) => entry.toolCallId === "call:edit");
     expect(edited).toMatchObject({ undo: "program", detail: { zh: "改了 plan.md" } });
-    expect(await t.undo.undo(edited as ActionLedgerEntry, "undo:1")).toBe("undone");
+    expect(await t.oneTap(edited as ActionLedgerEntry)).toBe("undone");
     expect(t.files["plan.md"]).toBe("v1");
     expect(t.rows.at(-1)).toMatchObject({ source: "undo", sha256: t.sha("v1") });
 
@@ -980,7 +987,7 @@ describe("工具在主人自己的电脑里跑", () => {
     await t.step(remove, "bash");
     const removed = t.ledger.find((entry) => entry.toolCallId === "call:rm");
     expect(removed).toMatchObject({ undo: "program", detail: { zh: "删了 plan.md" } });
-    expect(await t.undo.undo(removed as ActionLedgerEntry, "undo:2")).toBe("undone");
+    expect(await t.oneTap(removed as ActionLedgerEntry)).toBe("undone");
     expect(t.files["plan.md"]).toBe("v1");
   });
 
@@ -991,11 +998,11 @@ describe("工具在主人自己的电脑里跑", () => {
     await executeProductionCodingRequest(make, "bash", t.services, t.f.ctx);
     const created = t.ledger[0] as ActionLedgerEntry;
     t.files["draft.md"] = "changed by hand";
-    expect(await t.undo.undo(created, "undo:1")).toBe("changed");
+    expect(await t.oneTap(created)).toBe("changed");
     expect(t.files["draft.md"]).toBe("changed by hand");
 
     t.files["draft.md"] = "mine";
-    expect(await t.undo.undo(created, "undo:2")).toBe("undone");
+    expect(await t.oneTap(created)).toBe("undone");
     expect(t.files["draft.md"]).toBeUndefined();
     expect(t.rows[0]?.deletedAt).toBe(now);
   });
