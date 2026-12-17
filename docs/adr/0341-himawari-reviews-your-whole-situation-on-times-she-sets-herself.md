@@ -1,14 +1,18 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "ac5129d1d123"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrAxnHHdADNJyZ3d99u3Zxzp"
+approved_at: "2026-12-17T02:08:48Z"
+approved_choice: "同意"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0319-proactive-proposals-and-conditional-tasks.md, docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
 date: "2026-12-17"
 covers: "packages/prompt-catalog/src/inbox.ts, packages/prompt-catalog/src/subthreads.ts, packages/prompt-catalog/src/chat.ts, apps/agent-service/src/production-inbox-worker.ts, apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-timer-control.ts, evals/proactive/**"
-verified_at: "17714ba58c91ab73be2fbbec6c5227a47bcd915b"
+verified_at: a0f2206a344b39eaf527a74fef8720def92a5d8a
 ---
 
 # ADR 0341：Himawari 按自己定的时刻回顾你的整体情况，主动不再只靠外来的事叫醒
