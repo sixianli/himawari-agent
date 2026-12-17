@@ -6,12 +6,11 @@ approved_version: "56b7738531d7"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrKWzVw9jKJ7gCTqcSpEmcoF"
 approved_at: "2026-12-13T03:22:44Z"
 approved_choice: "同意(版本 56b7738531d7)"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 date: "2026-12-13"
 covers: "packages/application/src/services/model-visibility.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/application/src/services/thread-execution-projection.ts, packages/application/src/services/automatic-memory-service.ts, apps/agent-service/src/production-mcp-memory-writer.ts, packages/persistence-sqlite/src/sqlite-external-memory-proposal-operations.ts, scripts/check-classification-gates.mjs"
-verified_at: "fb9fc1ff59b037ff47b9124ad41851bb212ecb0f"
+verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 ---
 
 # ADR 0331：只剩“密码密钥不给模型”一条，其余数据等级删掉
@@ -68,6 +67,7 @@ verified_at: "fb9fc1ff59b037ff47b9124ad41851bb212ecb0f"
 1. 第 1 个 PR 之二：存储层的等级互比改用 `sameClassification`，每个文件带一条新旧等级混合的测试。
 2. 第 2 个 PR：删掉记忆、外部接入、MCP 写入里按“敏感”分流的代码（pending 清单里的 3 个文件）和排名表；类型收窄成两个值，删掉模型配置里的 `allowedDataClassifications` 并改生产配置。
 3. 第 3 个 PR：门槛改成拦下任何 `"public"`、`"sensitive"` 等级写法，删掉 pending 清单；App 里写死的 `"private"` 默认值不变（本来就是两值之一）。
+4. 实际交付（2026-12-16 全部合并）：第 2 步拆成删配置栏（PR 1263）、删敏感记忆批准（PR 1265）、外部提议（PR 1273）、排名表和应用层顺序表（PR 1276、1281、1295、1297）、存储层读出折算（PR 1300、1301、1307、1308）、写入类型收窄（PR 1314）。第 3 步的门槛规则在 `scripts/check-classification-gates.mjs`：等级值的列表或联合类型里混着 public、sensitive（`CLASSIFICATION_LEGACY_LIST`），等级字段或等级函数用了这两个值（`CLASSIFICATION_LEGACY_VALUE`），SQL 里写这两个值（`CLASSIFICATION_LEGACY_SQL`）；只有 `packages/domain/src/data-classification.ts` 可以写旧值。端到端测试是 `test/integration/ios-e2e-backend.test.ts` 的“shows the steps of rounds that sensitive content was brought into”。
 
 <a id="options"></a>
 

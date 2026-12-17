@@ -59,10 +59,6 @@ elif ! xcodebuild build-for-testing \
   exit 1
 fi
 
-if [ -z "${HIMAWARI_E2E_DERIVED:-}" ]; then
-  "$here/wait-host-settled.sh"
-fi
-
 cleanup() {
   touch "$stop"
   if [ -n "${heartbeat_pid:-}" ]; then
@@ -92,7 +88,7 @@ trap cleanup EXIT
 ) >"$log" 2>&1 &
 backend_pid=$!
 
-for _ in $(seq 1 240); do
+for _ in $(seq 1 600); do
   [ -s "$ready" ] && break
   kill -0 "$backend_pid" 2>/dev/null || { cat "$log"; echo "IOS_E2E_BACKEND_EXITED"; exit 1; }
   sleep 0.5
@@ -105,6 +101,7 @@ bundle="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$derived/Build/
 xcrun simctl privacy "$udid" grant motion "$bundle"
 echo "IOS_E2E_MOTION_GRANTED $bundle"
 echo "IOS_E2E_BACKEND $control"
+"$here/wait-host-settled.sh"
 
 "$here/stop-idle-build-services.sh"
 "$here/stall-snapshot.sh" "$$" start >"$work/load-start.log" 2>&1 || true

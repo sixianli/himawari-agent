@@ -570,6 +570,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       url,
       token,
       clock,
+      stateRoot,
       createConnection,
       connections,
       usage,
@@ -1366,6 +1367,19 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       expect((await post(f.url, f.token, listTools)).status).toBe(401);
       expect(JSON.stringify(f.failures)).not.toContain(f.token);
       expect(await f.usage()).toEqual([]);
+    });
+
+    it("[ADR 0331] stores a new connection's read ceiling as private, never the old sensitive", async () => {
+      const f = await setup();
+      await f.createConnection("conn-second");
+      const database = openQualifiedDatabase(path.join(f.stateRoot, "product.sqlite"));
+      try {
+        expect(
+          database.prepare("SELECT DISTINCT read_ceiling FROM mcp_connections").pluck().all(),
+        ).toEqual(["private"]);
+      } finally {
+        database.close();
+      }
     });
 
     it("keeps one connection's counts apart from another's, and both read the same memories", async () => {

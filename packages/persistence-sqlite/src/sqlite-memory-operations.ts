@@ -31,6 +31,7 @@ import {
   type RecordedClassification,
   sameClassification,
   storedClassification,
+  storedValuesAtMost,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { isKnownMemorySourceType, PERCEPTION_MEMORY_SOURCE_ID } from "./memory-source-types.ts";
@@ -178,8 +179,8 @@ const DEFAULT_MEMORY_ATTRIBUTES: ProductMemoryAttributes = Object.freeze({
   supersededBy: null,
   evidenceVerified: false,
 });
-const MODEL_VISIBLE_CLASSIFICATIONS = new Set(["public", "private", "sensitive"]);
-const CLASSIFICATIONS = new Set(["public", "private", "sensitive", "restricted"]);
+const MODEL_VISIBLE_CLASSIFICATIONS = new Set<string>(storedValuesAtMost("private"));
+const CLASSIFICATIONS = new Set<string>(storedValuesAtMost("restricted"));
 const MAXIMUM_ENTITIES = 16;
 const MAXIMUM_INDEX_TERMS = 512;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;

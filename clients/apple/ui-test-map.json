@@ -390,6 +390,21 @@
       ]
     },
     {
+      "feature": "照片和文件：看一个文件每一版改了什么（ADR 0338 第 1 步）",
+      "scenes": [
+        "next-18-her-file-changes",
+        "next-18-her-file-versions",
+        "next-18-her-file-changes-image",
+        "next-18-her-file-changes-too-large"
+      ],
+      "checks": "改动页默认只列这一轮改的行，数对加删行数，删掉的行和加上的行各自写原来的字；没变的行折起来，点开才显示；切到“和最早一版比”多出早一轮的改动；版本列表里第 2、3 版能点开、第 1 版写“最早的版本”不能点；太大的文件和图片不出逐行的行，只给打开两版或左右对照（连真实服务器的差异查询由 sqlite-thread-artifacts 集成测试测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap",
+        "HimawariUITests/SettingsPagesTests/testFileVersionsLinkEachLaterVersionToItsChangesAndTheFirstToNothing",
+        "HimawariUITests/SettingsPagesTests/testFilesThatCannotBeComparedByLineShowNoLineRows"
+      ]
+    },
+    {
       "feature": "后台在办：“报销”子线程页",
       "scenes": ["next-8-background-quiet"],
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"

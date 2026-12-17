@@ -33,10 +33,21 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+function withoutCacheMarks(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutCacheMarks);
+  const fields = record(value);
+  if (fields === undefined) return value;
+  return Object.fromEntries(
+    Object.entries(fields)
+      .filter(([key]) => key !== "cache_control")
+      .map(([key, entry]) => [key, withoutCacheMarks(entry)]),
+  );
+}
+
 export function requestShapeOf(body: string): ModelRequestShape | undefined {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(body);
+    parsed = withoutCacheMarks(JSON.parse(body));
   } catch {
     return undefined;
   }

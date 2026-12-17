@@ -6,8 +6,6 @@ on:
       - synchronize
       - reopened
       - ready_for_review
-  push:
-    branches: [main]
   schedule:
     - cron: "0 18 * * *"
   workflow_dispatch:
@@ -60,6 +58,7 @@ jobs:
       e2e: ${{ steps.scope.outputs.e2e }}
       mac: ${{ steps.scope.outputs.mac }}
       scroll: ${{ steps.scope.outputs.scroll }}
+      audit_client: ${{ steps.scope.outputs.audit_client }}
       audit_scenes: ${{ steps.audit-scenes.outputs.scenes }}
       audit_shards: ${{ steps.audit-scenes.outputs.shards }}
       ui_tests_run: ${{ steps.ui-tests.outputs.run }}
@@ -102,29 +101,32 @@ jobs:
           fi
       - name: 记下这次运行测的是哪个提交，之后同一个 PR 的运行拿它比对改了什么
         run: echo "::notice title=apple-tested::APPLE_TESTED $GITHUB_SHA"
-      - name: 看这次改动有没有碰苹果客户端（iPhone 和 Mac）和端到端测试的后端实际引用到的文件，都没碰就不占 Mac 机器；PR 上再和同一个 PR 上次通过的运行测的提交比，之后没再碰就不重跑；main 上从这些检查上次全部通过的提交算起，凌晨审计从上次审计过的提交算起
+      - name: 看这次改动有没有碰苹果客户端（iPhone 和 Mac）和端到端测试的后端实际引用到的文件，都没碰就不占 Mac 机器；PR 上再和同一个 PR 上次通过的运行测的提交比，之后没再碰就不重跑；每天定时那次，iPhone 全套从它上次在定时运行里全部通过的提交算起，审计和测速从上次审计过的提交算起（ADR 0336：main 合并后不再跑）
         id: scope
         env:
-          BASE: ${{ github.event_name == 'push' && '--since-green' || github.event_name == 'schedule' && '--since-audit' || '' }}
+          BASE: ${{ github.event_name == 'schedule' && '--since-audit' || '' }}
           PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             node scripts/ci/apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            node scripts/ci/apple-scope.mjs --since-green "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            node scripts/ci/apple-scope.mjs "$BASE" "$GITHUB_SHA" | sed -n 's/^client=/audit_client=/p' >> "$GITHUB_OUTPUT"
           else
-            node scripts/ci/apple-scope.mjs "$BASE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            node scripts/ci/apple-scope.mjs "$BASE" "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT" | sed -n 's/^client=/audit_client=/p' >> "$GITHUB_OUTPUT"
           fi
   iphone:
     name: apple/iphone
     needs: changes
-    if: ${{ github.event_name != 'schedule' && inputs.only != 'scroll' && inputs.only != 'audit' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
+    if: ${{ inputs.only != 'scroll' && inputs.only != 'audit' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
     runs-on: macos-26
     timeout-minutes: 356
     env:
       CLIENT: ${{ needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
       MAC: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.mac == 'true' && inputs.only != 'iphone-e2e' }}
-      SCROLL: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.scroll == 'true' && inputs.only != 'iphone-e2e' }}
+      SCROLL: ${{ github.event_name != 'schedule' && needs.changes.outputs.client == 'true' && needs.changes.outputs.scroll == 'true' && inputs.only != 'iphone-e2e' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         timeout-minutes: 3
@@ -363,7 +365,7 @@ jobs:
   iphone-accessibility-build:
     name: apple/iphone-accessibility-build
     needs: [changes, iphone]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' && inputs.only != 'scroll' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.audit_client == 'true' && inputs.only != 'iphone-e2e' && inputs.only != 'scroll' }}
     runs-on: macos-26
     timeout-minutes: 60
     outputs:
@@ -393,7 +395,7 @@ jobs:
   iphone-accessibility:
     name: apple/iphone-accessibility ${{ matrix.shard }}
     needs: [changes, iphone-accessibility-build]
-    if: ${{ !cancelled() && needs.iphone-accessibility-build.result == 'success' && github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
+    if: ${{ !cancelled() && needs.iphone-accessibility-build.result == 'success' && github.event_name != 'pull_request' && needs.changes.outputs.audit_client == 'true' && inputs.only != 'iphone-e2e' }}
     runs-on: macos-26
     timeout-minutes: 60
     strategy:
@@ -476,7 +478,7 @@ jobs:
   scroll:
     name: apple/scroll
     needs: [changes, iphone-accessibility]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' && inputs.only != 'audit' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.audit_client == 'true' && inputs.only != 'iphone-e2e' && inputs.only != 'audit' }}
     runs-on: macos-26
     timeout-minutes: 150
     steps:
@@ -539,7 +541,7 @@ jobs:
   claim:
     name: apple/claim
     needs: [iphone, iphone-accessibility-build, iphone-accessibility, scroll]
-    if: ${{ failure() && (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' }}
+    if: ${{ failure() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -554,8 +556,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            node scripts/ci/main-claim.mjs apple.yml apple apple/iphone-accessibility-build apple/iphone-accessibility apple/scroll
-          else
-            node scripts/ci/main-claim.mjs apple.yml apple apple/iphone
-          fi
+          node scripts/ci/main-claim.mjs apple.yml apple apple/iphone apple/iphone-accessibility-build apple/iphone-accessibility apple/scroll

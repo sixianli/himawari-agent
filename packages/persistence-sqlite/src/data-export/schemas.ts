@@ -5,11 +5,13 @@ import {
   DEVICE_ACTION_RECORD_STATES,
 } from "@himawari-agent/application/device-actions";
 import { PROACTIVE_SOURCE_NAME_PATTERN } from "@himawari-agent/application/proactive-sources";
+import { storedValuesAtMost } from "@himawari-agent/domain";
 import type { JsonSchema } from "./schema.js";
 
 export const FORMAT_VERSION = "himawari.data-export.v6" as const;
 
-const CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
+const CLASSIFICATIONS = storedValuesAtMost("restricted");
+const MODEL_VISIBLE_CLASSIFICATIONS = storedValuesAtMost("private");
 const CATEGORIES = [
   "identity",
   "preference",
@@ -208,7 +210,7 @@ export const EXTERNAL_PROPOSAL_SCHEMA: JsonSchema = objectOf(
     textSha256: nullable({ type: "string", pattern: "^[0-9a-f]{64}$" }),
     normalization: text(1, 64),
     category: enumOf(EXTERNAL_PROPOSAL_CATEGORIES),
-    classification: enumOf(["private", "sensitive"]),
+    classification: enumOf(MODEL_VISIBLE_CLASSIFICATIONS),
     status: enumOf(EXTERNAL_PROPOSAL_STATUSES),
     receivedAt: timestamp,
     decidedAt: nullable(timestamp),
@@ -563,7 +565,7 @@ export const EVIDENCE_SCHEMA: JsonSchema = objectOf(
         modelRef: text(1, 256),
         promptId: text(1, 128),
         textDigest: { type: "string", pattern: "^[0-9a-f]{64}$" },
-        dataClassification: enumOf(["public", "private", "sensitive"]),
+        dataClassification: enumOf(MODEL_VISIBLE_CLASSIFICATIONS),
         costMicros: integer(0),
         durationMs: integer(0, 86_400_000),
         createdAt: timestamp,

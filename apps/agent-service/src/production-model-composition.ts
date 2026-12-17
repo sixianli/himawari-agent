@@ -239,6 +239,7 @@ function piGenerationDescriptor(
     ...(descriptor.baseUrl === undefined ? {} : { baseUrl: descriptor.baseUrl }),
     name: descriptor.name,
     api: descriptor.api,
+    ...(descriptor.nativeApi === undefined ? {} : { nativeApi: descriptor.nativeApi }),
     reasoning: descriptor.reasoning,
     ...(descriptor.reasoningRequired === undefined
       ? {}

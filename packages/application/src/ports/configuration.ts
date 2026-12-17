@@ -40,6 +40,7 @@ interface ConfiguredGenerationModelDescriptorBase extends ConfiguredModelDescrip
 export interface ConfiguredCompletionsGenerationModelDescriptor
   extends ConfiguredGenerationModelDescriptorBase {
   readonly api: "openai-completions";
+  readonly nativeApi?: "anthropic-messages";
   readonly reasoning: boolean;
   readonly reasoningRequired?: boolean;
   readonly thinkingLevels?: readonly string[];
@@ -474,10 +475,21 @@ export interface RunPolicyConfiguration {
   readonly freezeThreadPrompts?: boolean;
   readonly operator?: boolean;
   readonly cacheAlert?: CacheAlertConfiguration;
+  readonly fileDiff?: FileDiffConfiguration;
   readonly requestTextRetentionDays?: number;
   readonly machineSampleRetentionDays?: number;
   readonly dailySpendBudgetMicros?: number;
   readonly memoryLimit: number;
+}
+
+export const FILE_DIFF_CONFIGURATION_DEFAULTS: FileDiffConfiguration = Object.freeze({
+  maximumBytes: 1024 * 1024,
+  timeoutMilliseconds: 2000,
+});
+
+export interface FileDiffConfiguration {
+  readonly maximumBytes: number;
+  readonly timeoutMilliseconds: number;
 }
 
 export interface CacheAlertConfiguration {

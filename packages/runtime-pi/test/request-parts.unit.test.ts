@@ -188,6 +188,45 @@ describe("request parts", () => {
     ]);
   });
 
+  it("lists each tool result of an Anthropic user message that carries several on its own", () => {
+    const parts = requestPartsOf(
+      JSON.stringify({
+        model: "claude",
+        system: [{ type: "text", text: SYSTEM }],
+        messages: [
+          { role: "user", content: CURRENT_TURN },
+          {
+            role: "assistant",
+            content: [
+              { type: "tool_use", id: "a", name: "read", input: { path: "x" } },
+              { type: "tool_use", id: "b", name: "web_search", input: { q: "天气" } },
+            ],
+          },
+          {
+            role: "user",
+            content: [
+              { type: "tool_result", tool_use_id: "a", content: "文件内容" },
+              {
+                type: "tool_result",
+                tool_use_id: "b",
+                content: [{ type: "text", text: "晴" }],
+                cache_control: { type: "ephemeral", ttl: "1h" },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(
+      parts
+        ?.filter(({ kind }) => kind === "tool_result")
+        .map(({ name, weight }) => [name, weight > 0]),
+    ).toEqual([
+      ["read", true],
+      ["web_search", true],
+    ]);
+  });
+
   it("gives nothing for a body that is not a JSON request", () => {
     expect(requestPartsOf("not json")).toBeUndefined();
     expect(requestPartsOf("[1,2]")).toBeUndefined();

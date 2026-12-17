@@ -55,3 +55,6 @@ ReflectionExecutor
 
 # ADR 0333 已同意的“决定”一节里点名要删的旧名字；决定一节同意后不能改，名字已随 PR 1275 删除
 memoryAdmission
+
+# ADR 0331 已同意的“决定”一节里点名要删的待办清单；决定一节同意后不能改，文件已随门槛收尾的 PR 删除
+ci/classification-gates-pending.json

@@ -5,6 +5,7 @@ import type {
   AssistantMessage,
   AssistantMessageEvent,
   AssistantMessageEventStream,
+  CacheRetention,
   Context,
   Message,
   Model,
@@ -267,6 +268,7 @@ export interface PiAgentRuntimeAdapterDependencies {
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
   ) => void;
+  readonly cacheRetention?: (request: RuntimeRequest) => Promise<CacheRetention | undefined>;
   readonly onModelStreamFailed?: (
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
@@ -1343,6 +1345,7 @@ async function admitPiStream(
       const parts = requestShape.latestParts();
       const texts = requestShape.latestTexts();
       const occurredAt = new Date().toISOString();
+      const tiers = cacheReported ? await cacheFields.writeTiers() : undefined;
       try {
         await usageRecording.store.record({
           ownerId: request.ownerId,
@@ -1358,6 +1361,7 @@ async function admitPiStream(
           cacheReadTokens: cacheReported ? usage.cacheReadTokens : 0,
           cacheWriteTokens: cacheReported ? usage.cacheWriteTokens : 0,
           cacheReported,
+          ...(tiers === undefined ? {} : { cacheWriteTiers: tiers }),
           occurredAt,
           ...(shape === undefined ? {} : { requestShape: shape }),
           ...(parts === undefined ? {} : { requestParts: parts }),
@@ -1914,6 +1918,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             summaryContext ??
             himawariRequestContext(requested, systemPrompt, requestTools);
           if (shared) options = sharedSummaryOptions(options, lastRequest?.options);
+          else if (!summaryContext) {
+            const retention = await this.#dependencies.cacheRetention?.(request);
+            if (retention !== undefined) options = { ...options, cacheRetention: retention };
+          }
           await this.#historyWrites.get(request.runId);
           const replay = restored?.takeReplay();
           if (replay) return replay;

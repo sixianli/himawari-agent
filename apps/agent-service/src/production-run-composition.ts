@@ -570,6 +570,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }
       : {}),
     ...(options.onModelStreamFailed ? { onModelStreamFailed: options.onModelStreamFailed } : {}),
+    cacheRetention: async (request: RuntimeRequest) =>
+      request.threadId !== null &&
+      (await repository.threadRepository().readMain(ownerId, agentId)) === request.threadId
+        ? "long"
+        : undefined,
     ...(options.onCompactionSummaryRequest
       ? { onCompactionSummaryRequest: options.onCompactionSummaryRequest }
       : {}),
