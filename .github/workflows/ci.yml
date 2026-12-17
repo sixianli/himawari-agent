@@ -242,6 +242,7 @@ jobs:
     outputs:
       integration-1: ${{ steps.share.outputs.integration-1 }}
       integration-2: ${{ steps.share.outputs.integration-2 }}
+      integration-3: ${{ steps.share.outputs.integration-3 }}
       others: ${{ steps.share.outputs.others }}
     strategy:
       fail-fast: false
@@ -255,7 +256,7 @@ jobs:
             projects: [integration]
             shard:
               index: 1
-              count: 2
+              count: 3
           - key: integration-2
             runner: ubuntu-24.04
             os: linux
@@ -264,7 +265,16 @@ jobs:
             projects: [integration]
             shard:
               index: 2
-              count: 2
+              count: 3
+          - key: integration-3
+            runner: ubuntu-24.04
+            os: linux
+            arch: x64
+            node: 22.22.3
+            projects: [integration]
+            shard:
+              index: 3
+              count: 3
           - key: others
             runner: ubuntu-24.04
             os: linux
@@ -609,6 +619,12 @@ jobs:
           path: ${{ runner.temp }}/ci-share/${{ github.run_id }}/tests-integration-2
           key: ci-share-${{ github.run_id }}-tests-integration-2-${{ github.run_attempt }}
           restore-keys: ci-share-${{ github.run_id }}-tests-integration-2-
+      - name: 从本次运行的缓存取 tests-integration-3 的报告
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ${{ runner.temp }}/ci-share/${{ github.run_id }}/tests-integration-3
+          key: ci-share-${{ github.run_id }}-tests-integration-3-${{ github.run_attempt }}
+          restore-keys: ci-share-${{ github.run_id }}-tests-integration-3-
       - name: 从本次运行的缓存取 tests-others 的报告
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
