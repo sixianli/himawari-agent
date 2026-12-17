@@ -11,7 +11,7 @@ covers: "apps/agent-service/src/production-browser-tools.ts, apps/agent-service/
 verified_at: "e03a8ad67"
 ---
 
-# ADR 0349：不登录的公开浏览器只在有后果的动作前问你，打字、点按钮不再一步一问
+# ADR 0350：不登录的公开浏览器只在有后果的动作前问你，打字、点按钮不再一步一问
 
 <a id="contents"></a>
 
