@@ -69,6 +69,14 @@
       ]
     },
     {
+      "feature": "聊天里的文件卡：改过的文件下面一行“看改动 +加 −删”，点开看这一轮改了什么（ADR 0338 第 1 步）",
+      "scenes": ["next-18-chat-file-changes"],
+      "checks": "第 3 版的文件卡下有“看改动”一行，读屏说加了 3 行、删了 2 行；点开是这一轮的改动页，有改后的标题行，点“关闭”回到聊天；第 1 版的文件只有卡片，没有“看改动”",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",

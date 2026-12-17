@@ -199,3 +199,7 @@
 "browser.live.key.ArrowDown" = "Down";
 "browser.live.key.ArrowLeft" = "Left";
 "browser.live.key.ArrowRight" = "Right";
+"chat.file.changes" = "See Changes";
+"chat.file.changes.spoken" = "Changes to “%@”";
+"chat.file.changes.counted" = "Changes to “%@”, %@ lines added, %@ lines removed";
+"chat.file.changes.close" = "Close";
