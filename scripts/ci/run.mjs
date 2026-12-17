@@ -37,6 +37,7 @@ import { observeResources } from "./resources.mjs";
 import { redactText } from "./security-redaction.mjs";
 import { runTests } from "./test.mjs";
 import { planTestScope, zeroCounts } from "./test-scope.mjs";
+import { readDurations } from "./test-shards.mjs";
 import { cacheEnvironment } from "./verified-download.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
 import { unhandledErrorsReporter } from "./vitest-exit-summary.mjs";
@@ -105,6 +106,7 @@ export async function runCheck({
   baselineCandidate,
   coverage,
   comparison,
+  durations,
   hosted = process.env.GITHUB_ACTIONS === "true",
   planScope = planTestScope,
 }) {
@@ -471,6 +473,7 @@ export async function runCheck({
             projects: plainProjects,
             related,
             shard: measure ? undefined : member.shard,
+            durations: measure ? undefined : readDurations(durations),
             remainingBudgetMs: check.timeoutMinutes * 60_000 - (performance.now() - started),
           });
         } finally {
@@ -674,6 +677,7 @@ export async function main(argv = process.argv.slice(2)) {
       baselineCandidate: args["--baseline-candidate"],
       coverage: args["--coverage"],
       comparison: args["--comparison"] && path.resolve(args["--comparison"]),
+      durations: process.env.CI_TEST_DURATIONS && path.resolve(process.env.CI_TEST_DURATIONS),
     });
   } finally {
     process.stdout.write(`${stopHostLoad()}\n`);

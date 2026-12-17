@@ -19,6 +19,7 @@ on:
         type: string
 permissions:
   contents: read
+  actions: read
   pull-requests: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'push' && github.run_id || '' }}-${{ github.event.pull_request.draft == true && 'draft' || 'ready' }}
@@ -274,6 +275,7 @@ jobs:
       CI_NODE: ${{ matrix.node }}
       CI_MATRIX: ${{ matrix.key }}
       CI_BASE: ${{ inputs.base_sha || '' }}
+      CI_TEST_DURATIONS: .ci-output/durations/integration.json
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -330,8 +332,16 @@ jobs:
         env:
           CI_BUILD_DIGEST: ${{ needs.build.outputs.linux-x64 }}
         run: .ci-output/tools/bin/node scripts/ci/run-share.mjs get --name build-linux-x64 --digest "$CI_BUILD_DIGEST" --to .ci-output/input
+      - name: 取上次成功候选里集成测试每个文件的用时，用来按用时分片（取不到就按文件名轮流分）
+        if: ${{ startsWith(matrix.key, 'integration') }}
+        env:
+          HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
+        run: .ci-output/tools/bin/node scripts/ci/test-shards.mjs fetch --output "$CI_TEST_DURATIONS"
       - name: 执行共享检查
         run: .ci-output/tools/bin/node scripts/ci/run.mjs --check tests --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check --baseline-candidate initial-only --input .ci-output/input/result.json
+      - name: 把这一片集成测试每个文件的用时打进日志，供之后的运行分片
+        if: ${{ success() && startsWith(matrix.key, 'integration') }}
+        run: .ci-output/tools/bin/node scripts/ci/test-shards.mjs durations --from .ci-output/check --project integration
       - name: 核验公开输出白名单
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
