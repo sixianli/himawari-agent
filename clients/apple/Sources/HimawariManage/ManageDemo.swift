@@ -67,6 +67,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDoneActionTry = "next-16-done-action-try"
     case herDoneActionSent = "next-16-done-action-sent"
     case herDoneActionChanged = "next-16-done-action-changed"
+    case herDoneActionBatch = "next-16-done-action-batch"
+    case herDoneActionMemory = "next-16-done-action-memory"
     case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
     case herMemoryBackground = "next-17-memory-background"
     case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
@@ -137,7 +139,7 @@ public struct ManageDemoView: View {
         case .memoryTidyUps:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true)) }
         case .memoryBatch:
-            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true), opening: .batch("cascade:demo")) }
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(batches: true), opening: .batch(["cascade:demo"])) }
         case .herTimers:
             her([.timers])
         case .herTimersEmpty:
@@ -228,6 +230,10 @@ public struct ManageDemoView: View {
             her([.doneActions, .doneAction(DoneActionsStore.demoMailId)])
         case .herDoneActionChanged:
             her([.doneActions, .doneAction(DoneActionsStore.demoRuleId)])
+        case .herDoneActionBatch:
+            her([.doneActions, .doneActionBatch(DoneActionsStore.demoTidyRunId)])
+        case .herDoneActionMemory:
+            her([.doneActions, .doneAction(DoneActionsStore.demoMemoryUpdateId)])
         case .herFileVersions:
             NavigationStack { FileVersionsPage(store: FileChangesDemo.store(), file: FileChangesDemo.gardenV3) }
         case .herFileChanges:
@@ -305,11 +311,14 @@ extension DoneActionsStore {
     static let demoIssueId = "action-issue"
     static let demoMailId = "action-mail"
     static let demoRuleId = "action-rule"
+    static let demoTidyRunId = "run-tidy"
+    static let demoMemoryUpdateId = "action-memory-update"
 
     static func demo(_ entries: [DoneAction] = demoEntries()) -> DoneActionsStore {
         let snapshot = DoneActionsSnapshot(entries: entries, holdSeconds: 10, holdChoices: [0, 5, 10, 20, 30], generatedAt: Date())
+        let latest = DoneActionsDemoBackend(snapshot: snapshot)
         return DoneActionsStore(snapshot: snapshot) { ids, change in
-            let changed = snapshot.entries.map { entry -> DoneAction in
+            let changed = (latest.snapshot ?? snapshot).entries.map { entry -> DoneAction in
                 guard ids.contains(entry.entryId) else { return entry }
                 var next = entry
                 switch change {
@@ -321,7 +330,9 @@ extension DoneActionsStore {
                 }
                 return next
             }
-            return DoneActionsSnapshot(entries: changed, holdSeconds: snapshot.holdSeconds, holdChoices: snapshot.holdChoices, generatedAt: Date())
+            let next = DoneActionsSnapshot(entries: changed, holdSeconds: snapshot.holdSeconds, holdChoices: snapshot.holdChoices, generatedAt: Date())
+            latest.snapshot = next
+            return next
         }
     }
 
@@ -334,7 +345,10 @@ extension DoneActionsStore {
         return [
             DoneAction(entryId: demoCalendarId, threadId: "thread-dinner", threadTitle: "帮我约山田周五吃饭", tool: "device_action", detail: detail("在日历加日程", "Add a calendar event", "カレンダーに予定を追加"), title: "在日历加了“和山田吃饭”", state: .done, undo: .available, basis: .approved, createdAt: at(days: 0, 10, 42), settledAt: at(days: 0, 10, 42)),
             DoneAction(entryId: demoIssueId, threadId: "thread-crash", threadTitle: "把今天的崩溃记下来", tool: "connector_call", detail: detail("用连接的应用做事", "Use a connected app", "連携したアプリを使う"), title: "在 GitHub 建了 issue #214“登录页白屏”", state: .done, undo: .attempt, basis: .allowance, createdAt: at(days: 0, 9, 15), settledAt: at(days: 0, 9, 15)),
-            DoneAction(entryId: "action-memory", threadId: "thread-move", threadTitle: "搬家的事", tool: "memory_write", detail: detail("记住一件事", "Remember something", "ひとつ覚える"), title: "记住了“12 月搬到东京”", state: .done, undo: .available, basis: .policy, createdAt: at(days: 0, 8, 30), settledAt: at(days: 0, 8, 30)),
+            DoneAction(entryId: "action-forget-1", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "12 月 1 日下午三点考试"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
+            DoneAction(entryId: "action-forget-2", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "出门前提醒带伞"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
+            DoneAction(entryId: "action-forget-3", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "每天早上 7 点提醒起床"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
+            DoneAction(entryId: demoMemoryUpdateId, threadId: "thread-move", threadTitle: "搬家的事", tool: "memory_update", detail: detail("改一条记忆", "Update a memory", "記憶を更新"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 8, 30), settledAt: at(days: 0, 8, 30), runId: "run-move", ask: "我下个月搬到东京", target: DoneAction.Target(text: "2027 年 1 月搬到东京", before: "12 月搬到东京"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
             DoneAction(entryId: demoRuleId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "owner_rule_set", detail: detail("立规则", "Set a rule", "ルールを決める"), title: "立了规则“扣款邮件一律提醒”", state: .done, undo: .changed, basis: .approved, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7)),
             DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25)),
             DoneAction(entryId: demoMailId, threadId: "thread-quote", threadTitle: "回田中的报价", tool: "mail_send", detail: detail("发邮件", "Send mail", "メールを送る"), title: "给田中发了信“报价单”", preview: "田中さん、お世話になっております。報価单を添付いたしました。", state: .done, undo: .none, basis: .approved, createdAt: at(days: -1, 11, 2), settledAt: at(days: -1, 11, 2)),
@@ -720,7 +734,7 @@ enum ManageDemo {
     static var memoriesWithBatches: String {
         let batches = #"""
         "changeBatches":[
-          {"batchId":"cascade:demo","kind":"cascade","finishedAt":"\#(hoursAgo(2))","undone":false,"items":[
+          {"batchId":"cascade:demo","kind":"cascade","finishedAt":"\#(hoursAgo(2))","undone":false,"because":{"text":"12 月搬到新家","trashed":false},"items":[
             {"memoryId":"m5","action":"updated","text":"坐新干线喜欢靠窗","beforeText":"坐新干线喜欢靠过道","undone":false},
             {"memoryId":"m1","action":"updated","text":"从新家走到车站约 8 分钟","beforeText":"从家走到车站约 18 分钟","undone":false},
             {"memoryId":"m2","action":"unsure","text":"每周五下午和田中有例会","beforeText":null,"undone":false}]},

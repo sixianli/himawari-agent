@@ -79,6 +79,12 @@ enum DemoApp {
         return appears.exists
     }
 
+    static func singlePressSeconds(_ target: XCUIElement, for duration: TimeInterval, until appears: XCUIElement, patience: TimeInterval) -> TimeInterval? {
+        let start = Date()
+        target.press(forDuration: duration)
+        return appears.waitForExistence(timeout: patience) ? Date().timeIntervalSince(start) : nil
+    }
+
     static func longPress(at target: XCUICoordinate, for duration: TimeInterval, until appears: XCUIElement, attempts: Int = 3, patience: TimeInterval = 3) -> Bool {
         for _ in 0..<attempts {
             target.press(forDuration: duration)

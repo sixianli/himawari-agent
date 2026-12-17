@@ -1053,6 +1053,21 @@ const actionEntrySchema = object({
   settledAt: nullable(timestamp),
   holdUntil: nullable(timestamp),
   undoneAt: nullable(timestamp),
+  runId: machineString,
+  ask: nullable(codePointString(201)),
+  target: nullable(
+    object({
+      text: codePointString(2001),
+      before: nullable(codePointString(2001)),
+    }),
+  ),
+  basisNote: nullable(
+    object({
+      zh: codePointString(400),
+      en: codePointString(400),
+      ja: codePointString(400),
+    }),
+  ),
 });
 const actionsQuerySchema = object({
   ...envelope("query", "actions.read"),
@@ -2722,6 +2737,12 @@ const memoryOverviewSnapshotSchema = object({
         kind: enumeration(MEMORY_CHANGE_BATCH_KIND_NAMES),
         finishedAt: timestamp,
         undone: booleanValue,
+        because: nullable(
+          object({
+            text: nullable(boundedString(2000)),
+            trashed: booleanValue,
+          }),
+        ),
         items: array(
           object({
             memoryId: machineString,

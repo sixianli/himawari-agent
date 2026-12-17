@@ -104,6 +104,33 @@ final class ChatMessageMenuTests: XCTestCase {
         }
     }
 
+    func testOneOrdinaryLongPressOpensTheMenuOfALongAnswerAsReliablyAsOfAShortOne() {
+        let long = singlePresses(scene: "next-17-chat-long-answer", text: "第20站")
+        let short = singlePresses(scene: "04-chat", text: "8:50 出门")
+        XCTAssertEqual(short.filter { $0 != nil }.count, short.count, "single 0.6 second presses on a short answer did not all open its menu: \(short)")
+        XCTAssertEqual(long.filter { $0 != nil }.count, long.count, "single 0.6 second presses on a long answer opened its menu only \(long.filter { $0 != nil }.count) of \(long.count) times (seconds per press: \(long)); the short answer's: \(short)")
+    }
+
+    private func singlePresses(scene: String, text: String, tries: Int = 5) -> [TimeInterval?] {
+        let app = DemoApp.launch(scene)
+        let target = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "\(text) is not on screen in \(scene)")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { target.isHittable }, "\(text) cannot be touched in \(scene)")
+        let copy = app.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
+        var seconds: [TimeInterval?] = []
+        for index in 0..<tries {
+            seconds.append(DemoApp.singlePressSeconds(target, for: 0.6, until: copy, patience: 2))
+            attachScreenshot("\(scene)-press-\(index)", app: app)
+            if copy.exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
+                XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !copy.exists }, "the menu of \(text) did not close after tapping beside it")
+            }
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { target.isHittable }, "\(text) cannot be touched again in \(scene)")
+        }
+        app.terminate()
+        return seconds
+    }
+
     func testLongPressingAVeryLongAnswerLiftsItBarelySmallerAndItScrollsToTheEnd() {
         let app = DemoApp.launch("next-17-chat-long-answer")
         let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第20站")).firstMatch

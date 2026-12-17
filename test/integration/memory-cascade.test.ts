@@ -530,7 +530,42 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(world.pendingCount()).toBe(0);
   });
 
-  it("shows the cascade as one line under the reply of the run that made it, lists it on the memory page, and hides both once the batch is undone", async () => {
+  it("[I-261216-5cu7] merges every cascade of one reply into one line and counts a memory flagged by two of them once", async () => {
+    const world = await fixture();
+    const { school, park } = world.memories;
+    world.setSearch([school.memoryId]);
+    world.setAnswer({ changes: [{ number: school.number, action: "unsure" }] });
+    await world.moveToTokyo();
+    const [first] = await world.cascade.runPending(world.request);
+    await world.writer.update({
+      runId: "run-seed",
+      threadId: THREAD_ID,
+      ownerTexts: [OLD_WORDS, NEW_WORDS],
+      key: "owner-park",
+      number: park.number,
+      text: "主人搬到东京后不再去大阪城公园跑步",
+      quote: NEW_WORDS,
+    });
+    const [second] = await world.cascade.runPending(world.request);
+    expect(first?.batchId).toBeTruthy();
+    expect(second?.batchId).toBeTruthy();
+    expect(second?.batchId).not.toBe(first?.batchId);
+    const notices = memoryNoticesReader(world.store);
+    const shown = await notices.notices({
+      ...scope,
+      messages: [{ id: "reply", role: "agent", runId: "run-cascade" }],
+    } as never);
+    expect(shown.get("reply")).toEqual([
+      expect.objectContaining({
+        batchId: first?.batchId,
+        batchIds: [first?.batchId, second?.batchId],
+        kind: "cascade",
+        unsure: 1,
+      }),
+    ]);
+  });
+
+  it("[I-261216-5cu7] shows the cascade as one line under the reply of the run that made it, lists it on the memory page with the change that started it, and hides both once the batch is undone", async () => {
     const world = await fixture();
     const { route, errands, school } = world.memories;
     world.setSearch([school.memoryId]);
@@ -564,6 +599,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(shown.get("last-reply")).toEqual([
       {
         batchId,
+        batchIds: [batchId],
         kind: "cascade",
         changed: 2,
         trashed: 0,
@@ -580,7 +616,12 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       return world.undo(id);
     });
     const [listed] = await control.changeBatchViews();
-    expect(listed).toMatchObject({ batchId, kind: "cascade", undone: false });
+    expect(listed).toMatchObject({
+      batchId,
+      kind: "cascade",
+      undone: false,
+      because: { text: "主人2027年1月搬到东京", trashed: false },
+    });
     expect(listed?.items).toEqual([
       {
         memoryId: route.memoryId,

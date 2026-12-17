@@ -165,6 +165,49 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(undo.buttons["done-action-undo"].exists, "the undo button stays after undoing")
     }
 
+    func testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll() throws {
+        let app = DemoApp.launch("next-16-done-actions")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the done-actions page has no list")
+        let tidy = page.buttons["done-action-batch-run-tidy"]
+        XCTAssertTrue(tidy.waitForExistence(timeout: 5), "the three forgotten memories of one request have no row")
+        XCTAssertTrue(tidy.label.contains("作废了 3 条记忆"), "the request row does not say how many memories it forgot: \(tidy.label)")
+        XCTAssertTrue(tidy.label.contains("整理一下我的记忆"), "the request row does not quote what the owner asked: \(tidy.label)")
+        XCTAssertFalse(page.buttons["done-action-action-forget-1"].exists, "each forgotten memory still has its own row in the list")
+        XCTAssertTrue(page.buttons["done-action-action-calendar"].exists, "an action that is not a memory change lost its own row")
+        app.terminate()
+
+        let batch = DemoApp.launch("next-16-done-action-batch")
+        let umbrella = batch.buttons["done-action-action-forget-2"]
+        XCTAssertTrue(umbrella.waitForExistence(timeout: 10), "the request page does not list the forgotten memories")
+        XCTAssertTrue(umbrella.label.contains("出门前提醒带伞"), "a forgotten memory is not named: \(umbrella.label)")
+        XCTAssertTrue(batch.staticTexts["为什么没先问你：只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。"].exists, "the request page does not say why it did not ask first")
+        XCTAssertEqual(batch.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "照你立的规则")).count, 0, "a built-in default is shown as a rule the owner set")
+        umbrella.tap()
+        let restore = batch.buttons["done-action-undo"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5), "a forgotten memory has no restore button on its own page")
+        XCTAssertTrue(restore.label.contains("恢复这条记忆"), "the restore button does not say what it does: \(restore.label)")
+        restore.tap()
+        XCTAssertTrue(batch.staticTexts["已撤回"].waitForExistence(timeout: 5), "restoring did not mark the memory restored")
+        batch.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(umbrella.waitForExistence(timeout: 5), "going back does not return to the request page")
+        XCTAssertTrue(umbrella.label.contains("已恢复"), "the restored memory is not marked restored in the request: \(umbrella.label)")
+        let all = batch.buttons["done-action-batch-undo"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5), "the request page has no restore-all button")
+        XCTAssertTrue(all.label.contains("全部恢复"), "the restore-all button does not say what it does: \(all.label)")
+        all.tap()
+        XCTAssertTrue(batch.buttons["done-action-action-forget-1"].label.contains("已恢复"), "restore-all left a memory forgotten")
+        XCTAssertFalse(batch.buttons["done-action-batch-undo"].waitForExistence(timeout: 2), "restore-all stays after everything is restored")
+    }
+
+    func testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone() throws {
+        let app = DemoApp.launch("next-16-done-action-memory")
+        XCTAssertTrue(app.staticTexts["2027 年 1 月搬到东京"].waitForExistence(timeout: 10), "the changed memory's page does not say which memory it was")
+        XCTAssertTrue(app.staticTexts["12 月搬到东京"].exists, "the changed memory's page does not show what it said before")
+        XCTAssertTrue(app.staticTexts["只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。"].exists, "the page does not give the real reason it was done")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "照你立的规则")).count, 0, "a built-in default is shown as a rule the owner set")
+    }
+
     func testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari() throws {
         let sent = DemoApp.launch("next-16-done-action-sent")
         XCTAssertTrue(sent.staticTexts["撤不回"].waitForExistence(timeout: 10), "a sent mail does not say it can't be undone")

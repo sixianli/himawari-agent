@@ -132,6 +132,7 @@ const PINNABLE_CATEGORIES: ReadonlySet<MemoryCategory> = new Set([
   "rule",
 ]);
 const CHANGE_BATCHES_LISTED = 20;
+const CASCADE_BATCH_PREFIX = "cascade:";
 const CHANGE_BATCHES_SHOWN_MS = 7 * 24 * 60 * 60_000;
 
 function ruleSummary(parameters: unknown, ruleId: string): string {
@@ -271,7 +272,13 @@ export class ProductionMemoryControl {
     readonly changeBatches?: {
       readonly store: Pick<
         MemoryChangeBatchStorePort,
-        "list" | "listItems" | "listFlags" | "listRules" | "read" | "requestCascadeForNew"
+        | "list"
+        | "listItems"
+        | "listFlags"
+        | "listRules"
+        | "read"
+        | "requestCascadeForNew"
+        | "cascadeRequest"
       >;
       readonly undo: (batchId: string) => Promise<unknown>;
     };
@@ -721,11 +728,30 @@ export class ProductionMemoryControl {
         kind,
         finishedAt: batch.finishedAt,
         undone: batch.undoneAt !== null,
+        because: kind === "cascade" ? await this.#cascadeBecause(batch.id) : null,
         items: rows,
         rules,
       });
     }
     return views;
+  }
+
+  async #cascadeBecause(
+    batchId: string,
+  ): Promise<{ readonly text: string | null; readonly trashed: boolean } | null> {
+    const store = this.options.changeBatches?.store;
+    const id = Number(batchId.slice(CASCADE_BATCH_PREFIX.length));
+    if (!store || !batchId.startsWith(CASCADE_BATCH_PREFIX) || !Number.isSafeInteger(id) || id < 1)
+      return null;
+    const { ownerId, agentId } = this.options.configuration;
+    const request = await store.cascadeRequest({ ownerId, agentId, id });
+    if (!request) return null;
+    const memory = await this.options.state.read(request.memoryId);
+    const text =
+      memory && isModelVisible(memory.dataClassification)
+        ? singleLine(await this.readText(memory.contentRef).catch(() => "")) || null
+        : null;
+    return { text, trashed: request.trashed };
   }
 
   async #externalProposals(limit: number) {

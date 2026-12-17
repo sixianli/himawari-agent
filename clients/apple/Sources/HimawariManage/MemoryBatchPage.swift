@@ -4,29 +4,36 @@ import SwiftUI
 
 struct MemoryBatchPage: View {
     let store: MemoryStore
-    let batchId: String
+    let batchIds: [String]
+    var openMemory: (String) -> Void = { _ in }
     let back: () -> Void
     @State private var confirming = false
     @State private var working = false
     @State private var failed = false
     @State private var kept = 0
 
+    struct Row: Hashable {
+        let item: MemoryChangeBatch.Item
+        let because: String?
+        let showsKept: Bool
+    }
+
     var body: some View {
-        let batch = store.changeBatch(batchId)
-        SettingsPage(title: batch.map { M.batchTitle($0.kind) }) {
-            if let batch {
-                rows(batch.writes, label: M.batchChanged)
-                rows(batch.unsure, label: M.batchUnsure)
-                rows(batch.stale, label: M.batchStale)
-                ruleRows(batch.rules ?? [], showsKept: batch.undone)
-                if batch.undone {
+        let batches = batchIds.compactMap { store.changeBatch($0) }
+        SettingsPage(title: batches.first.map { M.batchTitle($0.kind) }) {
+            if !batches.isEmpty {
+                rows(Self.rows(batches, \.writes), label: M.batchChanged, foot: nil)
+                rows(Self.rows(batches, \.unsure), label: M.batchUnsure, foot: M.batchUnsureFoot)
+                rows(Self.rows(batches, \.stale), label: M.batchStale, foot: M.batchUnsureFoot)
+                ruleRows(batches.flatMap { $0.rules ?? [] }, showsKept: batches.allSatisfy(\.undone))
+                if batches.allSatisfy(\.undone) {
                     Text(M.batchUndone)
                         .hmType(DesignTokens.TypeScale.caption)
                         .foregroundStyle(Color.hmMuted)
                         .padding(.horizontal, DesignTokens.Allowance.footInset)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .outsideRowCard()
-                } else if batch.canUndo {
+                } else if batches.contains(where: { $0.canUndo && !$0.undone }) {
                     DestructiveRow(title: M.undoBatch) { confirming = true }
                         .disabled(working)
                 }
@@ -47,11 +54,36 @@ struct MemoryBatchPage: View {
         .alert(M.batchKept(kept), isPresented: Binding(get: { kept > 0 }, set: { if !$0 { kept = 0; back() } })) {}
     }
 
-    @ViewBuilder private func rows(_ items: [MemoryChangeBatch.Item], label: String) -> some View {
-        if !items.isEmpty {
-            SettingsGroup(label: label) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                    BatchItemRow(item: item, showsKept: store.changeBatch(batchId)?.undone == true)
+    static func rows(_ batches: [MemoryChangeBatch], _ pick: (MemoryChangeBatch) -> [MemoryChangeBatch.Item]) -> [Row] {
+        var seen = Set<String>()
+        var rows: [Row] = []
+        for batch in batches {
+            for item in pick(batch) where seen.insert(item.memoryId).inserted {
+                rows.append(Row(item: item, because: batch.because.flatMap(M.batchBecause), showsKept: batch.undone))
+            }
+        }
+        return rows
+    }
+
+    @ViewBuilder private func rows(_ rows: [Row], label: String, foot: String?) -> some View {
+        if !rows.isEmpty {
+            Section {
+                ForEach(rows, id: \.item.memoryId) { row in
+                    if row.item.action == .trashed {
+                        BatchItemRow(item: row.item, because: row.because, showsKept: row.showsKept)
+                    } else {
+                        Button { openMemory(row.item.memoryId) } label: {
+                            BatchItemRow(item: row.item, because: row.because, showsKept: row.showsKept)
+                        }
+                        .buttonStyle(.pressable)
+                        .accessibilityHint(M.batchUnsureFoot)
+                    }
+                }
+            } header: {
+                Text(label).foregroundStyle(Color.hmMuted)
+            } footer: {
+                if let foot {
+                    Text(foot).foregroundStyle(Color.hmMuted)
                 }
             }
         }
@@ -68,12 +100,16 @@ struct MemoryBatchPage: View {
     }
 
     private func undo() {
-        guard let batch = store.changeBatch(batchId) else { return }
+        let batches = batchIds.compactMap { store.changeBatch($0) }.filter { $0.canUndo && !$0.undone }
+        guard !batches.isEmpty else { return }
         working = true
         Task {
             defer { working = false }
             do {
-                let left = try await store.undoBatch(batch, reason: M.confirmUndoBatch)
+                var left = 0
+                for batch in batches {
+                    left += try await store.undoBatch(batch, reason: M.confirmUndoBatch)
+                }
                 if left > 0 { kept = left } else { back() }
             } catch {
                 failed = true
@@ -109,6 +145,7 @@ struct BatchRuleRow: View {
 
 struct BatchItemRow: View {
     let item: MemoryChangeBatch.Item
+    var because: String? = nil
     let showsKept: Bool
 
     var body: some View {
@@ -127,6 +164,7 @@ struct BatchItemRow: View {
     private var detail: String {
         var parts = [M.batchAction(item.action)]
         if let before = item.beforeText { parts.append(M.batchBefore(before)) }
+        if !item.isWrite, let because { parts.append(because) }
         if showsKept, item.isWrite, !item.undone { parts.append(M.batchItemKept) }
         return parts.joined(separator: " · ")
     }

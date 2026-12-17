@@ -8,7 +8,7 @@ struct MemoryNoticeLine: View {
 
     var body: some View {
         if let open {
-            Button { open(notice.batchId) } label: {
+            Button { open(notice.batchIds) } label: {
                 Text(Self.summary(notice) + L.text("chat.memory.dot") + L.text("chat.memory.view"))
                     .hmType(DesignTokens.TypeScale.caption)
                     .foregroundStyle(Color.hmMuted)

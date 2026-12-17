@@ -186,6 +186,8 @@ export class SqliteMemoryChangeBatchOperations {
         return this.pendingCascades(payload as Scope & { limit: number });
       case "memoryChangeBatch.cascadeBacklog":
         return this.cascadeBacklog(payload as Scope);
+      case "memoryChangeBatch.cascadeRequest":
+        return this.cascadeRequest(payload as Scope & { id: number });
       case "memoryChangeBatch.outcomesSince":
         return this.outcomesSince(payload as Scope & { since: string });
       case "memoryChangeBatch.requestCascadeForNew":
@@ -620,6 +622,23 @@ export class SqliteMemoryChangeBatchOperations {
         "trashed"
       > & { trashed: number })[]
     ).map((row) => Object.freeze({ ...row, trashed: row.trashed === 1 }));
+  }
+
+  private cascadeRequest(input: Scope & { id: number }): MemoryCascadeRequest | undefined {
+    if (!Number.isSafeInteger(input.id) || input.id < 1)
+      this.fail("PORT_INVALID_OPERATION", "Memory cascade request id is invalid");
+    const row = this.database
+      .prepare(
+        `SELECT id, memory_id AS memoryId, before_revision AS beforeRevision,
+          before_content_ref AS beforeContentRef, after_revision AS afterRevision, trashed,
+          requested_at AS requestedAt
+        FROM memory_cascade_requests
+        WHERE owner_id = ? AND agent_id = ? AND id = ?`,
+      )
+      .get(input.ownerId, input.agentId, input.id) as
+      | (Omit<MemoryCascadeRequest, "trashed"> & { trashed: number })
+      | undefined;
+    return row ? Object.freeze({ ...row, trashed: row.trashed === 1 }) : undefined;
   }
 
   private cascadeBacklog(input: Scope): MemoryCascadeBacklog {
