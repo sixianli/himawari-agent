@@ -91,6 +91,16 @@ import {
 } from "./text-admission.js";
 
 const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
+
+function supportedTimeZone(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
 const NOTIFICATION_ID = /^[A-Za-z0-9_-]{1,64}$/u;
 const SETTLED_MAXIMUM_IDS = 200;
 
@@ -159,6 +169,7 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "actions/result", signed: true },
   { method: "POST", path: "actions/open", signed: true },
   { method: "POST", path: "presence", signed: true },
+  { method: "POST", path: "time-zone", signed: true },
   { method: "POST", path: "notifications/settled", signed: true },
   { method: "POST", path: "actions/supported", signed: true },
   { method: "POST", path: "actions/undo", signed: true },
@@ -466,6 +477,15 @@ export interface DeviceApiRouteOptions {
       readonly scope: PairedDeviceScope;
       readonly ids: readonly string[];
     }) => Promise<readonly string[]>;
+  };
+  readonly timeZones: {
+    report(input: {
+      readonly deviceId: string;
+      readonly timeZone: string;
+      readonly usedAt: string;
+      readonly reportedAt: string;
+    }): Promise<unknown>;
+    current(): string;
   };
   readonly voiceGates?: () => VoiceGates;
   readonly prefetch?: UtterancePrefetchPort;
@@ -1494,6 +1514,28 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           Math.min(reported, serverTime.getTime()),
         );
         return options.sendJson(reply, 200, { ok: true, serverTime: serverTime.toISOString() });
+      });
+
+      device.post("/time-zone", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        const timeZone = body["timeZone"];
+        const usedAt = body["usedAt"];
+        if (
+          Object.keys(body).some((key) => key !== "timeZone" && key !== "usedAt") ||
+          !supportedTimeZone(timeZone) ||
+          typeof usedAt !== "string" ||
+          !ISO_MILLISECONDS.test(usedAt) ||
+          !Number.isFinite(Date.parse(usedAt))
+        )
+          options.rejectBody(400);
+        await options.timeZones.report({
+          deviceId: authenticated.device.id,
+          timeZone: timeZone as string,
+          usedAt: usedAt as string,
+          reportedAt: now().toISOString(),
+        });
+        return options.sendJson(reply, 200, { timeZone: options.timeZones.current() });
       });
 
       device.post("/notifications/settled", async (request, reply) => {
