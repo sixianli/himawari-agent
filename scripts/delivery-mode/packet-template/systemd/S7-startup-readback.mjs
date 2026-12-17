@@ -173,16 +173,27 @@ async function inspect(mode, invocationId) {
   assert.equal(realpathSync(`/proc/${mainPid}/exe`), realpathSync(node), "__PKT_LABEL_UPPER___STARTUP_SUPERVISOR_EXECUTABLE_CHANGED");
   const agentPid = processes.find((item) => item.name === "agent").pid;
   const socketInodes = new Set(readdirSync(`/proc/${agentPid}/fd`).map((entry) => { try { return /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${agentPid}/fd/${entry}`))?.[1]; } catch { return undefined; } }).filter(Boolean));
-  assert(["127.0.0.1", "::1"].includes(configuration.http.listenHost), "__PKT_LABEL_UPPER___STARTUP_HTTP_NOT_LOOPBACK");
   const listeners = [];
-  for (const source of ["/proc/net/tcp", "/proc/net/tcp6"])
-    for (const line of readFileSync(source, "utf8").trim().split("\n").slice(1)) {
+  if (configuration.http.listenSocketPath !== undefined) {
+    const door = lstatSync(configuration.http.listenSocketPath);
+    assert(door.isSocket() && door.uid === __PKT_SERVICE_UID__ && (door.mode & 0o7777) === 0o600, "__PKT_LABEL_UPPER___STARTUP_HTTP_SOCKET_CHANGED");
+    for (const line of readFileSync("/proc/net/unix", "utf8").trim().split("\n").slice(1)) {
       const fields = line.trim().split(/\s+/);
-      const [address, port] = fields[1].split(":");
-      if (fields[3] === "0A" && parseInt(port, 16) === configuration.http.listenPort)
-        listeners.push({ source, address, port: configuration.http.listenPort, uid: Number(fields[7]), inode: fields[9] });
+      if (fields[3] === "00010000" && fields[7] === configuration.http.listenSocketPath)
+        listeners.push({ source: "/proc/net/unix", path: fields[7], uid: door.uid, inode: fields[6] });
     }
-  assert(listeners.length > 0 && listeners.every((item) => ["0100007F", "00000000000000000000000001000000"].includes(item.address) && item.uid === __PKT_SERVICE_UID__ && socketInodes.has(item.inode)), "__PKT_LABEL_UPPER___STARTUP_LISTENER_NOT_OWNED_LOOPBACK");
+    assert(listeners.length > 0 && listeners.every((item) => socketInodes.has(item.inode)), "__PKT_LABEL_UPPER___STARTUP_LISTENER_NOT_OWNED_SOCKET");
+  } else {
+    assert(["127.0.0.1", "::1"].includes(configuration.http.listenHost), "__PKT_LABEL_UPPER___STARTUP_HTTP_NOT_LOOPBACK");
+    for (const source of ["/proc/net/tcp", "/proc/net/tcp6"])
+      for (const line of readFileSync(source, "utf8").trim().split("\n").slice(1)) {
+        const fields = line.trim().split(/\s+/);
+        const [address, port] = fields[1].split(":");
+        if (fields[3] === "0A" && parseInt(port, 16) === configuration.http.listenPort)
+          listeners.push({ source, address, port: configuration.http.listenPort, uid: Number(fields[7]), inode: fields[9] });
+      }
+    assert(listeners.length > 0 && listeners.every((item) => ["0100007F", "00000000000000000000000001000000"].includes(item.address) && item.uid === __PKT_SERVICE_UID__ && socketInodes.has(item.inode)), "__PKT_LABEL_UPPER___STARTUP_LISTENER_NOT_OWNED_LOOPBACK");
+  }
   const socket = lstatSync(stateRoot + "/runtime/execution.sock");
   assert(socket.isSocket() && socket.uid === __PKT_SERVICE_UID__ && socket.gid === __PKT_SERVICE_GID__ && (socket.mode & 0o7777) === 0o600, "__PKT_LABEL_UPPER___STARTUP_EXECUTION_SOCKET_CHANGED");
   return { schemaVersion: "himawari.__PKT_LABEL__-change-startup-verification.v1", passed: true, checkedAt: new Date().toISOString(), scope: "startup-readback-only-no-paid-request", configurationSha256: hash(configurationBytes), invocationId, pairRunId: spawned[0].pairRunId, mainPid, processes, authority: { ...authority, deploymentId: authority.id }, currentEpoch: authority.authorityEpoch, currentFencingToken: authority.fencingToken, agentBinding: agent, workerBinding: worker, agentReady: agentReady[0], workerReady: workerReady[0], ...readiness, listeners, catalog, actualSystemdCrashRestartVerified: false };

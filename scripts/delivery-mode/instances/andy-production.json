@@ -103,5 +103,20 @@
     "cloudflareOriginTimeoutSeconds": 125,
     "cloudflareOriginTimeoutSource": "https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-524/",
     "appGraceSource": "clients/apple/Sources/HimawariCore/OfflineNotice.swift"
+  },
+  "door": {
+    "unit": "himawari-door.service",
+    "package": "caddy",
+    "listen": "127.0.0.1:8400",
+    "socket": "/run/himawari/active.sock",
+    "cloudflareMarginSeconds": 5,
+    "tryIntervalMilliseconds": 250,
+    "minimumVersion": "2.11.9",
+    "minimumVersionReason": "Ubuntu 24.04 的 caddy 2.6.2 在 lb_try_duration 重试时丢掉 POST 请求体（http: invalid Read on closed Body，502），2.11.9 实测正常；见 scripts/operations/door/test_door.py",
+    "installGuide": "https://caddyserver.com/docs/install#debian-ubuntu-raspbian",
+    "aptKeyUrl": "https://dl.cloudsmith.io/public/caddy/stable/gpg.key",
+    "aptSigningFingerprint": "65760C51EDEA2017CEA2CA15155B6D79CA56EA34",
+    "aptKeyring": "/usr/share/keyrings/caddy-stable-archive-keyring.gpg",
+    "aptSource": "https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"
   }
 }

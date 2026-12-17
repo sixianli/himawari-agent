@@ -4444,8 +4444,10 @@ export async function startTenantRuntime(
       runs.memoryBackgroundStatus?.start();
       if (authorityLost) throw authorityLossError;
       await http.listen();
-      if (input.listen?.kind === "unix") {
-        boundListenPath = input.listen.path;
+      const listenSocketPath =
+        input.listen?.kind === "unix" ? input.listen.path : configuration.http?.listenSocketPath;
+      if (listenSocketPath !== undefined) {
+        boundListenPath = listenSocketPath;
       } else {
         const listenAddress = http.app.server.address();
         if (listenAddress === null || typeof listenAddress === "string")

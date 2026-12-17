@@ -1,6 +1,7 @@
 import base64
 import datetime
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -180,13 +181,38 @@ def prepare(plan):
     return result
 
 
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path, timeout):
+        super().__init__('localhost', timeout=timeout)
+        self.socket_path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.socket_path)
+
+
 def homepage_target(config_path):
     configuration = json.loads(Path(config_path).read_text())
-    http = configuration['http']
-    return {'url': 'http://' + http['listenHost'] + ':' + str(http['listenPort']) + '/health/ready', 'host': urllib.parse.urlsplit(configuration['publicOrigin']).netloc}
+    http_section = configuration['http']
+    host = urllib.parse.urlsplit(configuration['publicOrigin']).netloc
+    if 'listenSocketPath' in http_section:
+        return {'socket': http_section['listenSocketPath'], 'path': '/health/ready', 'host': host}
+    return {'url': 'http://' + http_section['listenHost'] + ':' + str(http_section['listenPort']) + '/health/ready', 'host': host}
 
 
 def homepage_status(target):
+    if 'socket' in target:
+        connection = UnixHTTPConnection(target['socket'], 10)
+        try:
+            connection.request('GET', target['path'], headers={'Host': target['host']})
+            response = connection.getresponse()
+            response.read()
+            return response.status
+        except (OSError, http.client.HTTPException):
+            return None
+        finally:
+            connection.close()
     try:
         with urllib.request.urlopen(urllib.request.Request(target['url'], headers={'Host': target['host']}), timeout=10) as response:
             return response.status
@@ -194,6 +220,32 @@ def homepage_status(target):
         return error.code
     except (urllib.error.URLError, OSError):
         return None
+
+
+def door_port(plan):
+    door = plan.get('door')
+    return None if door is None else int(door['listen'].rsplit(':', 1)[1])
+
+
+def make_way_for_the_release(plan):
+    door = plan.get('door')
+    if door is None:
+        return None
+    http_section = json.loads(Path(plan['config']).read_text())['http']
+    if http_section.get('listenPort') != door_port(plan):
+        return None
+    subprocess.run(['/usr/bin/systemctl', 'stop', door['unit']], check=True, timeout=60, env=SYSTEM_ENV)
+    return 'closed: the release being restored listens on ' + door['listen'] + ' itself'
+
+
+def open_door_for_the_release(plan):
+    door = plan.get('door')
+    if door is None or 'listenSocketPath' not in json.loads(Path(plan['config']).read_text())['http']:
+        return None
+    if service(door['unit']).get('ActiveState') == 'active':
+        return 'open'
+    subprocess.run(['/usr/bin/systemctl', 'start', door['unit']], check=True, timeout=60, env=SYSTEM_ENV)
+    return 'opened'
 
 
 def wait_for_homepage(target, timeout_seconds=180, interval_seconds=2):
@@ -242,6 +294,7 @@ def start(plan, settle_seconds=20, homepage_timeout_seconds=180):
     if not stopped(before):
         fail('ROLLBACK_SERVICE_NOT_STOPPED_BEFORE_START')
     lease = wait_out_unreleased_lease(plan['database']) if plan.get('database') else None
+    door_before = make_way_for_the_release(plan)
     subprocess.run(['/usr/bin/systemctl', 'start', plan['unit']], check=True, timeout=300, env=SYSTEM_ENV)
     deadline = time.monotonic() + 120
     while service(plan['unit']).get('SubState') != 'running':
@@ -258,7 +311,8 @@ def start(plan, settle_seconds=20, homepage_timeout_seconds=180):
     homepage = homepage_status(target)
     if homepage != 200:
         fail('ROLLBACK_HOMEPAGE_NOT_STABLE:' + str(homepage))
-    return {'serviceBefore': before, 'leaseWait': lease, 'serviceAfter': settled, 'homepage': {**target, 'status': homepage}}
+    door_after = open_door_for_the_release(plan)
+    return {'serviceBefore': before, 'leaseWait': lease, 'serviceAfter': settled, 'homepage': {**target, 'status': homepage}, 'door': {'before': door_before, 'after': door_after}}
 
 
 def fallback(plan, start_release=None):

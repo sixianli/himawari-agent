@@ -1,0 +1,33 @@
+[Unit]
+Description=Himawari door: holds the public port and forwards to the release on duty
+After=network.target
+
+[Service]
+Type=notify
+User=__SERVICE_ACCOUNT__
+Group=__SERVICE_ACCOUNT__
+ExecStart=__CADDY__ run --config __CADDYFILE__ --adapter caddyfile
+ExecReload=__CADDY__ reload --config __CADDYFILE__ --adapter caddyfile --address unix/__ADMIN_SOCKET__
+RuntimeDirectory=himawari-door
+RuntimeDirectoryMode=0700
+StateDirectory=himawari-door
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/himawari-door
+Environment=XDG_DATA_HOME=/var/lib/himawari-door
+Environment=XDG_CONFIG_HOME=/var/lib/himawari-door
+Restart=always
+RestartSec=1s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+InaccessiblePaths=__INACCESSIBLE__
+LimitNOFILE=1048576
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=himawari-door
+
+[Install]
+WantedBy=multi-user.target

@@ -434,5 +434,71 @@ class HomepageTest(unittest.TestCase):
             remote.wait_for_homepage(self.target('http://127.0.0.1:9/'), timeout_seconds=0.2, interval_seconds=0.05)
 
 
+class DoorTest(unittest.TestCase):
+    PLAN_DOOR = {'unit': 'himawari-door.service', 'listen': '127.0.0.1:8400'}
+
+    def plan(self, directory, http_section):
+        config = Path(directory) / 'config.json'
+        config.write_text(json.dumps({'publicOrigin': 'https://himawari.siyi.win', 'http': http_section}))
+        return {'config': str(config), 'door': self.PLAN_DOOR}
+
+    def calls(self, active='inactive'):
+        seen = []
+        original_run, original_service = remote.subprocess.run, remote.service
+        remote.subprocess.run = lambda arguments, **_: seen.append(arguments)
+        remote.service = lambda unit: {'ActiveState': active}
+        self.addCleanup(setattr, remote.subprocess, 'run', original_run)
+        self.addCleanup(setattr, remote, 'service', original_service)
+        return seen
+
+    def test_the_plan_names_the_door_from_the_instance_file(self):
+        instance = json.loads((HERE / 'instances' / 'andy-production.json').read_text())
+        self.assertEqual(orchestrator.door_settings(), {'unit': instance['door']['unit'], 'listen': instance['door']['listen']})
+
+    def test_restoring_a_release_that_listens_on_the_doors_port_closes_the_door_first(self):
+        seen = self.calls('active')
+        with tempfile.TemporaryDirectory() as directory:
+            plan = self.plan(directory, {'listenHost': '127.0.0.1', 'listenPort': 8400})
+            self.assertIn('closed', remote.make_way_for_the_release(plan))
+            self.assertIsNone(remote.open_door_for_the_release(plan))
+        self.assertEqual([['/usr/bin/systemctl', 'stop', 'himawari-door.service']], seen)
+
+    def test_restoring_a_release_that_listens_on_the_socket_keeps_the_door_and_opens_it_if_closed(self):
+        seen = self.calls('inactive')
+        with tempfile.TemporaryDirectory() as directory:
+            plan = self.plan(directory, {'listenSocketPath': '/run/himawari/active.sock'})
+            self.assertIsNone(remote.make_way_for_the_release(plan))
+            self.assertEqual('opened', remote.open_door_for_the_release(plan))
+        self.assertEqual([['/usr/bin/systemctl', 'start', 'himawari-door.service']], seen)
+
+    def test_the_homepage_of_a_release_on_the_socket_is_read_through_the_socket(self):
+        import socketserver
+
+        class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+            daemon_threads = True
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def address_string(self):
+                return 'unix'
+
+            def do_GET(self):
+                self.send_response(200 if self.headers['Host'] == 'himawari.siyi.win' and self.path == '/health/ready' else 403)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = directory + '/active.sock'
+            server = Server(path, Handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            plan = self.plan(directory, {'listenSocketPath': path})
+            target = remote.homepage_target(plan['config'])
+            self.assertEqual({'socket': path, 'path': '/health/ready', 'host': 'himawari.siyi.win'}, target)
+            self.assertEqual(200, remote.wait_for_homepage(target, timeout_seconds=2, interval_seconds=0.05))
+
+
 if __name__ == '__main__':
     unittest.main()
