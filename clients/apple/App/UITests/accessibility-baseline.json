@@ -197,7 +197,7 @@
   {
     "key": "19-senses-10-health-used|light|dynamicType",
     "count": 1,
-    "why": "导航栏右上角“完成”按钮：系统把导航栏按钮的字号封顶，Apple 的审计会报“部分不支持”。Andy 2026-12-12 同意原型方案：按 Apple 的做法用长按放大镜（accessibilityShowsLargeContentViewer，已加在 hmDoneButton 上）；同 next-14-her-no-developer"
+    "why": "导航栏右上角“完成”按钮：系统把导航栏按钮的字号封顶，Apple 的审计会报“部分不支持”。Andy 2026-12-12 同意原型方案：按 Apple 的做法用长按放大镜（2026-12-17 起“完成”改回系统导航栏按钮，系统自带长按放大镜）；同 next-14-her-no-developer"
   },
   {
     "key": "19-senses-2-intro|dark|contrast",
@@ -517,7 +517,7 @@
   {
     "key": "next-14-her-no-developer|light|dynamicType",
     "count": 1,
-    "why": "导航栏右上角“完成”按钮：系统把导航栏按钮的字号封顶，Apple 的审计会报“部分不支持”。Andy 2026-12-12 同意原型方案：按 Apple 的做法用长按放大镜（accessibilityShowsLargeContentViewer，已加在 hmDoneButton 上）"
+    "why": "导航栏右上角“完成”按钮：系统把导航栏按钮的字号封顶，Apple 的审计会报“部分不支持”。Andy 2026-12-12 同意原型方案：按 Apple 的做法用长按放大镜（2026-12-17 起“完成”改回系统导航栏按钮，系统自带长按放大镜）"
   },
   {
     "key": "next-16-chat-held|light|contrast",
