@@ -11,7 +11,7 @@
 <a id="when-to-use-it"></a>
 ## 判断
 
-- 只有“改回去代价大、后来的人会问为什么”的决定才写 ADR，正文一到两页；调参数、换机器规格这类写进提交说明。新 ADR 编号取 main 和还没合并的 PR 里最大的加一。
+- 只有“改回去代价大、后来的人会问为什么”的决定才写 ADR，正文一到两页；调参数、换机器规格这类写进提交说明。新 ADR 用 `npm run adr:new -- <短名> <标题>` 取号建文件，不手挑编号；撞了号 CI 的 `scripts/adr-number-claims.mjs` 会报红，后开的 PR 改号。
 - 要 Andy 同意的方案先写成 ADR 草稿（`decision_status: proposed`）开草稿 PR，用 `npm run adr:version -- <文件>` 算“决定”一节的版本号，决策卡上写 ADR 编号、PR 链接和这个版本号；给 Andy 看的 claude.ai 页面顶部写同一个版本号。决定一改版本号就变：同一回合撤旧卡、按新版本发新卡。Andy 在卡上同意后跑 `npm run adr:approve -- <文件> --version <卡上的版本> --card <卡编号> --at <同意时间> --choice "<选项原文>"`，它拒绝就说明方案在发卡后改过，不开工、重发卡。`npm run check:adr-approval` 拦草稿合并、新 ADR 没有同意记录、同意后“决定”一节又改过。
 - 决定变了，新 ADR 取代旧的：旧 ADR 在同一个改动里 `git rm`，新 ADR 的 `supersedes` 写旧文删除前那个提交的 GitHub 固定链接。只改了一部分时，把旧 ADR 里过期的几句换成一句指向新 ADR 的话。
 - 过期的文档直接删，不归档：做完或放弃的规格、退役的 Runbook、到了终态的想法和 Backlog 条目，在结束它的那次改动里删。删前改掉指向它的引用：只指向历史的去掉，读者还要看的改成固定链接，别处没有的仍有效事实先搬过去。判断过期以代码为准；还在编码中的设计（带 `implementation: in_progress`）不算过期。
