@@ -1,5 +1,6 @@
 import {
   ApplicationPortError,
+  type ModelBudgetAllocation,
   type ModelBudgetPort,
   type ModelInvocationAdmissionInput,
   type ModelInvocationExecutionContext,
@@ -9,7 +10,11 @@ import {
 } from "@himawari-agent/application";
 import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 
-const MAXIMUM_KEYS_PER_CALL = 32;
+const MAXIMUM_PAID_TRIES_PER_CALL = 32;
+
+function refusedFreeOfCharge(allocation: ModelBudgetAllocation): boolean {
+  return allocation.status === "settled" && allocation.actualCostMicros === 0;
+}
 
 export interface MemoryBatchClaim {
   readonly batchId: string;
@@ -52,7 +57,10 @@ export function memoryBatchAdmission(
           reservedAt: options.now(),
         });
       let admitted = await reserve();
-      for (let key = 2; admitted.replayed && key <= MAXIMUM_KEYS_PER_CALL; key++) {
+      let paidTries = 0;
+      for (let key = 2; admitted.replayed; key++) {
+        if (!refusedFreeOfCharge(admitted.allocation)) paidTries += 1;
+        if (paidTries >= MAXIMUM_PAID_TRIES_PER_CALL) break;
         identity = { parent, operationKey: `${base}:${key}` };
         admitted = await reserve();
       }
