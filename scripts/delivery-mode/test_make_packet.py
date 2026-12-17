@@ -884,6 +884,20 @@ class DerivedExpectationsTest(RenderedPacket):
         result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
 
+    def test_adr_0351_each_release_gets_its_own_runtime_directory_so_two_releases_can_run_side_by_side(self):
+        runtime = '/var/lib/himawari/state/runtime/twelfth-20261026'
+        packet = self.render(TARGET_HTTP_SOCKET_JSON=json.dumps(INSTANCE['door']['socket']), TARGET_RUNTIME_DIRECTORY_JSON=json.dumps(runtime))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'])
+        original['http'].update(listenHost='127.0.0.1', listenPort=8400)
+        self.assertEqual(runtime, static_root_configuration(packet)(original)['runtimeDirectory'])
+        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
+        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+        scratch = self.root / 'fixture-temp-runtime-directory'
+        scratch.mkdir()
+        result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assertIsNone(json.loads(TWELFTH['TARGET_RUNTIME_DIRECTORY_JSON']))
+
     def test_I120_the_switch_compares_with_the_authority_read_at_the_stop_as_the_maintenance_steps_do(self):
         for name, parameters in (('upgrade', {}),):
             with self.subTest(render=name):

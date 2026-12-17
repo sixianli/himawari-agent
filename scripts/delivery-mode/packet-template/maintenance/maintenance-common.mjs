@@ -201,6 +201,7 @@ export const approvedSpeech = Object.freeze(__PKT_TARGET_SPEECH_JSON__);
 export const approvedRunPolicyAdditions = Object.freeze(__PKT_TARGET_RUN_POLICY_JSON__);
 export const approvedSecretReferences = Object.freeze(__PKT_TARGET_SECRET_REFERENCES_JSON__);
 export const approvedHttpSocket = __PKT_TARGET_HTTP_SOCKET_JSON__;
+export const approvedRuntimeDirectory = __PKT_TARGET_RUNTIME_DIRECTORY_JSON__;
 
 function applyApprovedEmbedding(configuration) {
   if (approvedEmbeddingDescriptor === null) return;
@@ -261,6 +262,7 @@ export function staticRootConfiguration(original) {
     delete configuration.http.listenPort;
     configuration.http.listenSocketPath = approvedHttpSocket;
   }
+  if (approvedRuntimeDirectory !== null) configuration.runtimeDirectory = approvedRuntimeDirectory;
   for (const secret of approvedSecretReferences) configuration.secretReferences = [...(configuration.secretReferences ?? []).filter((entry) => entry?.ref !== secret.ref), structuredClone(secret)];
   return configuration;
 }
