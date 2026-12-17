@@ -1,4 +1,8 @@
-import { DEFAULT_SEARCH_ASK, type ProductMemoryRecord } from "@himawari-agent/application";
+import {
+  DEFAULT_SEARCH_ASK,
+  fixedTimeZone,
+  type ProductMemoryRecord,
+} from "@himawari-agent/application";
 import { HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionUndoService } from "../../apps/agent-service/src/action-undo.ts";
@@ -557,6 +561,7 @@ describe("手机搜索页问答经设备通道", () => {
   } as unknown as ProductMemoryRecord;
   const searchControl = () =>
     new ProductionSearchControl({
+      timeZone: fixedTimeZone("UTC"),
       ownerId: ownerId as ProductMemoryRecord["ownerId"],
       agentId: agentId as ProductMemoryRecord["agentId"],
       settings: DEFAULT_SEARCH_ASK,

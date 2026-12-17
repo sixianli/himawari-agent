@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   claimFromRunExecutionLease,
+  fixedTimeZone,
   ModelInvocationAdmissionService,
   type RuntimeEvent,
   type RuntimeRequest,
@@ -246,7 +247,7 @@ async function startHimawari() {
     },
     models,
     cwd: process.cwd(),
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => clock,
     admission: async () =>
       new ModelInvocationAdmissionService({

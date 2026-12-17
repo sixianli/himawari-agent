@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { MCP_SYNC_LIMIT_DEFAULTS } from "@himawari-agent/application";
+import { fixedTimeZone, MCP_SYNC_LIMIT_DEFAULTS } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
   applyMigrations,
@@ -75,7 +75,7 @@ describe("[P5-C] sync_memories storage and deletion rules", () => {
       payloads,
       protector: adapters.payloadProtector,
       clock: { now: () => NOW },
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
     });
     const raw = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
     closers.push(async () => {

@@ -2,6 +2,7 @@ import type { RunId } from "@himawari-agent/domain";
 import type { DataClassification } from "../ports/common.js";
 import type { ModelPort } from "../ports/intelligence.js";
 import type { OwnerRuleStorePort } from "../ports/owner-rules.js";
+import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import {
   type ProactiveConnection,
   type ProactiveCounts,
@@ -74,7 +75,7 @@ export interface ProactiveMailCheckOptions {
   readonly sender?: ProactiveMailSender;
   readonly inbox: MailInboxPort;
   readonly perCheckMs: number;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly ownerRules?: readonly RuleRecord[];
@@ -612,7 +613,12 @@ export class ProactiveMailCheckService {
           sourceKind: MAIL_INBOX_SOURCE_KIND,
           sourceRef: scoped(item.messageId),
           sourceVersion: scoped(item.messageId),
-          summary: mailInboxSummary(item, summaries, this.#options.timeZone, accountEmail),
+          summary: mailInboxSummary(
+            item,
+            summaries,
+            this.#options.timeZone.current(),
+            accountEmail,
+          ),
           externalContent: true,
         })
         .catch(() => ({ accepted: false }));

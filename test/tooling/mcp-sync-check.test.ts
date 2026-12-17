@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  fixedTimeZone,
   MCP_SYNC_RESERVED_PROJECT_ID,
   type McpMemorySyncStorePort,
   MEMORY_CATEGORIES,
@@ -134,7 +135,7 @@ describe("[P5-C][check] one list of external memory categories, one set of keys"
         } as never,
         protector: adapters.payloadProtector,
         clock: { now: () => NOW },
-        timeZone: "Asia/Tokyo",
+        timeZone: fixedTimeZone("Asia/Tokyo"),
       });
       const ids = [
         "~/.claude/projects/a b/memory/偏好.md",

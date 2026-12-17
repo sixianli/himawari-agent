@@ -15,6 +15,7 @@ import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 const columns = `a.id, a.thread_id AS threadId, a.run_id AS runId, a.tool_call_id AS toolCallId,
   a.source, a.path, a.kind, a.media_type AS mediaType, a.size_bytes AS sizeBytes, a.sha256,
   a.version, a.copy_ref AS copyRef, a.overlapped, a.created_at AS createdAt, a.deleted_at AS deletedAt,
+  a.deleted_run_id AS deletedRunId, a.deleted_tool_call_id AS deletedToolCallId,
   (SELECT count(*) FROM runs run JOIN runs earlier ON earlier.owner_id = run.owner_id
      AND earlier.agent_id = run.agent_id AND earlier.thread_id = run.thread_id
      AND (earlier.created_at < run.created_at OR (earlier.created_at = run.created_at AND earlier.id <= run.id))
@@ -88,6 +89,8 @@ export class SqliteThreadArtifactOperations {
             readonly threadId: string;
             readonly paths: readonly string[];
             readonly deletedAt: string;
+            readonly runId: string;
+            readonly toolCallId: string;
           },
         );
       default:
@@ -176,6 +179,8 @@ export class SqliteThreadArtifactOperations {
       readonly threadId: string;
       readonly paths: readonly string[];
       readonly deletedAt: string;
+      readonly runId: string;
+      readonly toolCallId: string;
     },
   ): number {
     if (input.paths.length === 0) return 0;
@@ -183,13 +188,15 @@ export class SqliteThreadArtifactOperations {
     return this.database
       .transaction(() => {
         const update = this.database.prepare(
-          `UPDATE thread_artifacts SET deleted_at = ?
+          `UPDATE thread_artifacts SET deleted_at = ?, deleted_run_id = ?, deleted_tool_call_id = ?
            WHERE owner_id = ? AND agent_id = ? AND thread_id = ? AND path = ? AND deleted_at IS NULL`,
         );
         let changed = 0;
         for (const path of input.paths)
           changed += update.run(
             input.deletedAt,
+            input.runId,
+            input.toolCallId,
             input.ownerId,
             input.agentId,
             input.threadId,

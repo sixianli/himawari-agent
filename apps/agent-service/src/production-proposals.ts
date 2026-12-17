@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type AuthorityFence,
   type ClockPort,
@@ -83,7 +84,7 @@ export interface ProductionProposalsOptions {
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
 }
 
 const digest = (value: unknown, length = 32) =>
@@ -271,7 +272,7 @@ export class ProductionProposals {
       if (!proposal || proposal.superseded || proposal.outcome?.kind === "accepted") continue;
       const line = renderPrompt(PROPOSAL_BOARD_LINE, {
         id: proposal.id,
-        date: ownerLocalDay(proposal.createdAt, this.#options.timeZone),
+        date: ownerLocalDay(proposal.createdAt, this.#options.timeZone.current()),
         summary: proposal.summary,
         basis: proposal.basis,
         state: this.#state(proposal.outcome),

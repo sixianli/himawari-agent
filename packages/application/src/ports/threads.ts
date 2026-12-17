@@ -47,13 +47,22 @@ export interface ThreadUpdateInput {
   readonly authority: ProductAuthorityFence;
 }
 
-export interface FoldQueuedOwnerRunsInput {
+export interface FoldOwnerRunsInput {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
-  readonly runId: RunId;
+  readonly runId?: RunId;
+  readonly folded: readonly RunId[];
   readonly limit: number;
   readonly now: string;
   readonly whileRunning?: true;
+}
+
+export type FoldHeadState = "open" | "starting" | "running" | "closed";
+
+export interface FoldOwnerRunsResult {
+  readonly head: FoldHeadState;
+  readonly runId: RunId | null;
+  readonly folded: readonly FoldedOwnerMessage[];
 }
 
 export interface FoldedOwnerMessage {
@@ -88,6 +97,7 @@ export interface AdmitOwnerMessageInput {
   readonly authority: ProductAuthorityFence;
   readonly internal?: true;
   readonly visibleAnswer?: true;
+  readonly inboxEntryId?: string;
 }
 
 export interface CommitAssistantMessageInput {
@@ -344,7 +354,7 @@ export interface ThreadRepositoryPort {
     message: ProductThreadMessage;
     receipt: ThreadMutationReceipt;
   }>;
-  foldQueuedOwnerRuns(input: FoldQueuedOwnerRunsInput): Promise<readonly FoldedOwnerMessage[]>;
+  foldOwnerRuns(input: FoldOwnerRunsInput): Promise<FoldOwnerRunsResult>;
   unfoldOwnerRun(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;

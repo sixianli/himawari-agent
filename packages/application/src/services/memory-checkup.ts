@@ -1,5 +1,5 @@
-import { MEMORY_SOURCE_REF_MAX_LENGTH, memorySourceState } from "@himawari-agent/gateway-contracts";
 import type { AgentId, MemoryGenerationId, MemoryId, OwnerId } from "@himawari-agent/domain";
+import { MEMORY_SOURCE_REF_MAX_LENGTH, memorySourceState } from "@himawari-agent/gateway-contracts";
 import {
   ApplicationPortError,
   type MemoryCheckupAction,
@@ -11,6 +11,7 @@ import {
   type ProductMemoryRecord,
   type ProductMemoryStatePort,
 } from "../ports/index.js";
+import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import type { DurableMemoryService } from "./durable-memory-service.js";
 import { startOfZonedDay } from "./proactive-rules.js";
 
@@ -180,7 +181,7 @@ export interface MemoryCheckupServiceOptions {
   readonly unusedDays: number;
   readonly lowConfidenceThreshold: (category: string | null) => number;
   readonly capacity: () => number;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly id: () => string;
 }
@@ -203,7 +204,7 @@ export class MemoryCheckupService {
   async week(): Promise<readonly MemoryCheckupItem[]> {
     const { scope, store } = this.#options;
     const now = this.#options.now();
-    const weekStart = checkupWeekStart(now, this.#options.timeZone);
+    const weekStart = checkupWeekStart(now, this.#options.timeZone.current());
     if (this.#emptyWeek === weekStart) return [];
     const existing = await store.listWeek({ ...scope, weekStart });
     if (existing.length > 0) return existing;

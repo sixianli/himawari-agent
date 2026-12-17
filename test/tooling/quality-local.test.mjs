@@ -500,12 +500,13 @@ describe("local shared-runner boundary", () => {
       "tests",
       "tests",
       "tests",
+      "tests",
       "tooling",
       "security",
     ]);
     expect(
       calls.filter((entry) => entry.checkId === "tests").map((entry) => entry.matrixKey),
-    ).toEqual(["integration-1", "integration-2", "others"]);
+    ).toEqual(["integration-1", "integration-2", "integration-3", "others"]);
     const consumers = calls.filter((entry) => entry.checkId === "tests");
     expect(new Set(consumers.map((entry) => entry.artifact)).size).toBe(1);
     expect(consumers[0].artifact).toContain("runtime.tar.gz");
@@ -558,7 +559,7 @@ describe("local shared-runner boundary", () => {
         "local_passed",
       );
       expect(state.calls.map((entry) => entry.checkId)).toEqual(
-        check === "tests" ? ["build", "tests", "tests", "tests"] : [check],
+        check === "tests" ? ["build", "tests", "tests", "tests", "tests"] : [check],
       );
     }
     state.calls = [];
@@ -567,7 +568,7 @@ describe("local shared-runner boundary", () => {
       artifact: "/fixture/existing.tar.gz",
       output: ".ci-output/local-coverage-artifact",
     });
-    expect(state.calls.map((entry) => entry.checkId)).toEqual(["tests", "tests", "tests"]);
+    expect(state.calls.map((entry) => entry.checkId)).toEqual(["tests", "tests", "tests", "tests"]);
     expect(state.calls.every((entry) => entry.artifact === "/fixture/existing.tar.gz")).toBe(true);
   });
   it("does not run artifact consumers after failed build and preserves failed check outcomes", async () => {

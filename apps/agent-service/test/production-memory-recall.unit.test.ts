@@ -3,6 +3,7 @@ import type {
   RuntimeRequest,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
+import { fixedTimeZone } from "@himawari-agent/application";
 import { expect, it, vi } from "vitest";
 import { ProductionMemoryRecall } from "../src/production-memory-recall.js";
 
@@ -78,7 +79,7 @@ function recall() {
       return operation();
     },
     now: () => now,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
   });
   return { service, search, episodes, slots };
 }
@@ -173,7 +174,7 @@ function recallWith(
     readText: async (memory) => entries.find(({ id }) => `text-${id}` === memory.contentRef)?.text,
     embedWithin: async (_invocation, _slot, operation) => operation(),
     now: () => now,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     ...(dedupeSameSource === undefined ? {} : { dedupeSameSource }),
   });
   return { service, search };
@@ -398,7 +399,7 @@ it("[P5-1] reports a failed confirmed search only after the tentative search has
     readText: async () => undefined,
     embedWithin: async (_invocation, _slot, operation) => operation(),
     now: () => now,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
   });
   await expect(
     service.recallOutsideRun({ query: "x", limit: 4 }, (_slot, op) => op(), "private"),

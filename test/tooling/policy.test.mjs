@@ -46,6 +46,7 @@ import {
   upgradeRunnerLabel,
   upgradeSelfHostedRunners,
   upgradeSplitTests,
+  upgradeThreeIntegrationShards,
   validateHostedRunners,
   validatePolicy,
   validateTestFileSource,
@@ -639,7 +640,7 @@ describe("CI policy contract", () => {
     expect(validatePolicy(policy)).toBe(policy);
     expect(validateWorkflow(policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it.each([
@@ -1215,7 +1216,7 @@ describe("CI policy contract", () => {
     expect(selected.policySha256).toBe(sha256(JSON.stringify(accepted)));
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it("暂停的 macOS 成员不进矩阵，也不进闸门要等的结果", () => {
@@ -1227,7 +1228,7 @@ describe("CI policy contract", () => {
       "Matrix members differ: build",
     );
     const ids = expectedMembers(policy).map((entry) => entry.id);
-    expect(ids).toHaveLength(8);
+    expect(ids).toHaveLength(9);
     expect(ids.some((id) => id.includes("macos-arm64"))).toBe(false);
   });
   it("把已接受的托管 runner 政策升级成 ci-vps 加暂停 macOS 一次", () => {
@@ -1328,7 +1329,7 @@ describe("CI policy contract", () => {
     expect(selected.policySha256).toBe(sha256(JSON.stringify(accepted)));
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it("[HR-11] 只升级完整的 hermes-home 写法，混写、未暂停 macOS、时限不对的照样被拒", () => {
@@ -1428,7 +1429,7 @@ describe("CI policy contract", () => {
     expect(selected.policySha256).toBe(sha256(JSON.stringify(accepted)));
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it.each([
@@ -1536,7 +1537,7 @@ describe("CI policy contract", () => {
     expect(selected.policySha256).toBe(sha256(JSON.stringify(accepted)));
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it("[ADR-0287] 只升级汇总作业在 ci-vps 的七作业写法，现行策略原样返回，别的写法照样被拒", () => {
@@ -1630,7 +1631,7 @@ describe("CI policy contract", () => {
     expect(toCurrentTests(value)).toBe(value);
     expect(() => validatePolicy(toCurrentTests(value))).toThrow();
   });
-  it("[ADR-0275] tests 拆成两份集成测试和其余项目三台并行，基准上的单台写法升级一次", () => {
+  it("[ADR-0275] tests 拆成三份集成测试和其余项目四台并行，基准上的单台写法升级一次", () => {
     expect(policy.checks.find((check) => check.id === "tests").members).toEqual(
       testsMembers.map((member) => ({ ...member, runner: linuxRunnerLabel })),
     );
@@ -1659,8 +1660,31 @@ describe("CI policy contract", () => {
     expect(selected.policySha256).toBe(sha256(JSON.stringify(single)));
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
+  });
+  it("集成测试从两片改成三片：基准上的两片写法升级成和 ci/policy.json 一样的三片，别的写法不动", () => {
+    const twoShards = clone();
+    const tests = twoShards.checks.find((check) => check.id === "tests");
+    tests.members = tests.members
+      .filter((member) => member.key !== "integration-3")
+      .map((member) =>
+        member.shard ? { ...member, shard: { index: member.shard.index, count: 2 } } : member,
+      );
+    expect(() => validatePolicy(twoShards)).toThrow("Incomplete matrix: tests");
+    expect(upgradeThreeIntegrationShards(twoShards)).toEqual(policy);
+    expect(upgradeThreeIntegrationShards(policy)).toBe(policy);
+    const reordered = structuredClone(twoShards);
+    reordered.checks.find((check) => check.id === "tests").members.reverse();
+    expect(upgradeThreeIntegrationShards(reordered)).toBe(reordered);
+    const { root, git } = fixtureRepository();
+    writeFileSync(path.join(root, "ci/policy.json"), JSON.stringify(twoShards));
+    writeFileSync(path.join(root, "ci/coverage-policy.json"), JSON.stringify(reviewedCoverage()));
+    git("add", "ci");
+    git("commit", "--quiet", "-m", "accepted two integration shards");
+    const selected = resolvePolicySource({ root });
+    expect(selected.policy).toEqual(policy);
+    expect(selected.policySha256).toBe(sha256(JSON.stringify(twoShards)));
   });
   it.each([
     [
@@ -1679,7 +1703,7 @@ describe("CI policy contract", () => {
     [
       "分片总数和份数不符",
       (members) => {
-        for (const member of members.slice(0, 2)) member.shard.count = 3;
+        for (const member of members.slice(0, 3)) member.shard.count = 4;
         return members;
       },
       "Tests project must run exactly once across members: integration",
@@ -1687,7 +1711,7 @@ describe("CI policy contract", () => {
     [
       "一个项目没人跑",
       (members) => {
-        members[2].projects = members[2].projects.filter((id) => id !== "e2e");
+        members[3].projects = members[3].projects.filter((id) => id !== "e2e");
         return members;
       },
       "Tests project must run exactly once across members: e2e",
@@ -1695,7 +1719,7 @@ describe("CI policy contract", () => {
     [
       "一个项目跑了两次",
       (members) => {
-        members[2].projects.push("integration");
+        members[3].projects.push("integration");
         return members;
       },
       "Tests project must run exactly once across members: integration",
@@ -1711,7 +1735,7 @@ describe("CI policy contract", () => {
     [
       "成员跑 tests 以外的项目",
       (members) => {
-        members[2].projects.push("tooling");
+        members[3].projects.push("tooling");
         return members;
       },
       "Split tests member runs a project outside tests: others",
@@ -1719,7 +1743,7 @@ describe("CI policy contract", () => {
     [
       "成员没写项目",
       (members) => {
-        delete members[2].projects;
+        delete members[3].projects;
         return members;
       },
       "Split tests member names no projects: others",
@@ -1783,7 +1807,7 @@ describe("CI policy contract", () => {
       ]);
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it("[ADR-0287] 三项检查还在共享 runner 上的写法一起升级成 ci-arm，现行策略原样返回，只有部分搬过去的混写照样被拒", () => {

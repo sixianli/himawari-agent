@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  type ActionLedgerEntry,
   type GovernedActionIntent,
   HOST_READ_ONLY_ERROR_CODES,
   HostReadOnlyError,
@@ -10,13 +11,18 @@ import {
   validateGovernedActionIntent,
 } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
+import { actionUndoHandlers, ONE_TAP_UNDO_CAPABILITY_REFS } from "../src/action-undo.js";
 import { executeProductionCodingRequest } from "../src/production-coding-workflow.js";
+import {
+  FILE_CHANGE_CAPABILITY_REF,
+  ProductionFileChanges,
+  ProductionFileChangeUndo,
+} from "../src/production-file-changes.js";
 import type {
   FileReadBinding,
   FileReadExecutionContext,
   ProductionFileReadServices,
 } from "../src/production-file-read-workflow.js";
-import { ProductionThreadArtifacts } from "../src/production-thread-artifacts.js";
 import { WebToolMemory } from "../src/web-tool-memory.js";
 import { invocation, now, runtimeToolFixture } from "./runtime-tools.fixture.js";
 
@@ -757,30 +763,99 @@ describe("工具在主人自己的电脑里跑", () => {
     expect(f.ctx.phase).not.toHaveBeenCalled();
   });
 
-  function computerArtifactFixture(
-    files: Record<string, string>,
-    changed: readonly { path: string; sizeBytes: number }[],
-    isError = false,
-  ) {
+  type Change = {
+    path: string;
+    kind: "created" | "modified" | "deleted";
+    sizeBytes?: number;
+    sha256Before?: string | null;
+    conflict?: boolean;
+  };
+
+  function computerArtifactFixture(files: Record<string, string>, isError = false) {
     const f = fixture();
     const { rows, store } = memoryArtifactStore();
     let counter = 0;
+    let pending: Change[] = [];
     const copies = new Map<string, { bytes: Uint8Array; contentType: string }>();
+    const copyRefs = new Map<string, Uint8Array>();
     f.ctx.saveCopy = async (key, bytes, contentType) => {
       copies.set(key, { bytes, contentType });
+      copyRefs.set(`copy:${key}`, bytes);
       return { ref: `copy:${key}` };
     };
     const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
       async () => ({ modelContent: "pi-result.v1", isError, errorCode: null }),
     );
-    const changedSince = vi.fn(async () => changed);
+    const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+    const settle = vi.fn(async () => {
+      const changes = pending.map((change) => {
+        const content = files[change.path];
+        return {
+          path: change.path,
+          kind: change.kind,
+          sha256Before: change.sha256Before ?? null,
+          sha256After: content === undefined ? null : sha(content),
+          sizeBytes: content === undefined ? null : (change.sizeBytes ?? content.length),
+          conflict: change.conflict ?? false,
+        };
+      });
+      pending = [];
+      return { changes, truncated: false };
+    });
+    const ledger: ActionLedgerEntry[] = [];
+    const ledgerStore = {
+      record: vi.fn(async (entry: ActionLedgerEntry) => {
+        ledger.push(entry);
+        return { entry, created: true };
+      }),
+      settle: vi.fn(async () => true),
+    };
+    const ids = { next: (scope: string) => `${scope}:${++counter}` };
+    const scope = { ownerId: f.ctx.ownerId, agentId: f.ctx.agentId };
+    const fileChanges = new ProductionFileChanges({
+      scope,
+      store,
+      ledger: ledgerStore as unknown as ConstructorParameters<
+        typeof ProductionFileChanges
+      >[0]["ledger"],
+      ids,
+      now: () => now,
+      warn: () => {},
+    });
+    const writer = {
+      sha256: vi.fn(async (path: string) => {
+        const content = files[path];
+        return content === undefined ? null : sha(content);
+      }),
+      write: vi.fn(async (path: string, bytes: Uint8Array) => {
+        files[path] = new TextDecoder().decode(bytes);
+      }),
+      remove: vi.fn(async (path: string) => {
+        delete files[path];
+      }),
+    };
+    const undo = new ProductionFileChangeUndo({
+      scope,
+      store,
+      payloads: { get: async (ref) => (copyRefs.has(ref) ? ({ ref } as never) : undefined) },
+      protector: {
+        unprotect: async ({ payload }) =>
+          copyRefs.get((payload as unknown as { ref: string }).ref) as Uint8Array,
+      },
+      writer: () => writer,
+      ids,
+      now: () => now,
+      deadlineMs: 120_000,
+    });
     const services = {
       ...f.services,
       authorize: allowRead(),
       computer: {
         execute,
         files: {
-          changedSince,
+          settle,
+          close: vi.fn(async () => ({ changes: [], truncated: false })),
+          writer: () => writer,
           reader: () => ({
             readFile: async ({ relativePath }: { relativePath: string }) => {
               const content = files[relativePath];
@@ -793,32 +868,45 @@ describe("工具在主人自己的电脑里跑", () => {
           }),
         },
       },
-      computerArtifacts: (
-        readers: ConstructorParameters<typeof ProductionThreadArtifacts>[0]["files"],
-      ) =>
-        new ProductionThreadArtifacts({
-          store,
-          files: readers,
-          ids: { next: (scope) => `${scope}:${++counter}` },
-          now: () => now,
-          warn: () => {},
-        }),
+      fileChanges,
     } as unknown as ProductionFileReadServices;
-    return { f, rows, copies, services, changedSince };
+    const change = (next: Change[]) => {
+      pending = next;
+    };
+    const step = (
+      call: RuntimeToolInvocation,
+      tool: Parameters<typeof executeProductionCodingRequest>[1],
+    ) => {
+      const next = fixture();
+      if (f.ctx.saveCopy) next.ctx.saveCopy = f.ctx.saveCopy;
+      return executeProductionCodingRequest(call, tool, services, next.ctx);
+    };
+    const handler = actionUndoHandlers({ files: undo }).get(FILE_CHANGE_CAPABILITY_REF);
+    const oneTap = async (entry: ActionLedgerEntry) => {
+      if (!handler) throw new Error("FILE_CHANGE_UNDO_NOT_REGISTERED");
+      return handler({ entry, output: async () => undefined, sessionId: undefined });
+    };
+    return { f, rows, copies, services, settle, ledger, oneTap, files, change, sha, step };
   }
 
-  it("[产物] 电脑里 bash 做出来的文件登记成这一轮的产物，并保存一份副本", async () => {
-    const { f, rows, copies, services, changedSince } = computerArtifactFixture(
-      { "snake.html": "<html>snake</html>", "node_modules/x.js": "x" },
-      [
-        { path: "snake.html", sizeBytes: 18 },
-        { path: "node_modules/x.js", sizeBytes: 1 },
-      ],
-    );
-    const call = { ...f.call, capabilityRef: "coding.bash", arguments: { command: "echo" } };
-    await executeProductionCodingRequest(call, "bash", services, f.ctx);
-    expect(changedSince).toHaveBeenCalledTimes(1);
-    expect(rows).toMatchObject([
+  it("[产物] 电脑里 bash 做出来的文件登记成这一轮的产物，保存副本，并记进做过的事", async () => {
+    const t = computerArtifactFixture({
+      "snake.html": "<html>snake</html>",
+      "node_modules/x.js": "x",
+    });
+    t.change([
+      { path: "snake.html", kind: "created" },
+      { path: "node_modules/x.js", kind: "created" },
+    ]);
+    const call = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "echo" } };
+    await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(t.settle).toHaveBeenCalledTimes(1);
+    expect(t.settle).toHaveBeenCalledWith({
+      ownerId: t.f.ctx.ownerId,
+      runId: call.runId,
+      settleId: call.toolCallId,
+    });
+    expect(t.rows).toMatchObject([
       {
         path: "snake.html",
         kind: "web",
@@ -827,64 +915,157 @@ describe("工具在主人自己的电脑里跑", () => {
         source: "bash",
       },
     ]);
-    expect(rows[0]?.copyRef).toMatch(/^copy:/);
-    expect(copies.size).toBe(1);
+    expect(t.rows[0]?.copyRef).toMatch(/^copy:/);
+    expect(t.copies.size).toBe(1);
+    expect(t.ledger).toMatchObject([
+      {
+        capabilityRef: FILE_CHANGE_CAPABILITY_REF,
+        runId: call.runId,
+        toolCallId: call.toolCallId,
+        preview: "snake.html",
+        undo: "program",
+        detail: { zh: "新建了 snake.html" },
+      },
+    ]);
   });
 
-  it("[产物] 电脑里后一条 bash 删掉了早先登记的文件，那条记录标成已删除，还在的文件不动", async () => {
-    const files: Record<string, string> = { "report-v1.docx": "v1", "notes.md": "n" };
-    const changed = [
-      { path: "report-v1.docx", sizeBytes: 2 },
-      { path: "notes.md", sizeBytes: 1 },
-    ];
-    const { f, rows, services } = computerArtifactFixture(files, changed);
-    const first = { ...f.call, capabilityRef: "coding.bash", arguments: { command: "make" } };
-    await executeProductionCodingRequest(first, "bash", services, f.ctx);
-    delete files["report-v1.docx"];
-    files["report.docx"] = "v2";
-    changed.splice(0, changed.length, { path: "report.docx", sizeBytes: 2 });
+  it("[产物] 电脑里后一条 bash 删掉了早先登记的文件，那条记录标成这一步删的，还在的文件不动", async () => {
+    const t = computerArtifactFixture({ "report-v1.docx": "v1", "notes.md": "n" });
+    t.change([
+      { path: "report-v1.docx", kind: "created" },
+      { path: "notes.md", kind: "created" },
+    ]);
+    const first = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "make" } };
+    await executeProductionCodingRequest(first, "bash", t.services, t.f.ctx);
+    delete t.files["report-v1.docx"];
+    t.files["report.docx"] = "v2";
+    t.change([
+      { path: "report-v1.docx", kind: "deleted", sha256Before: t.sha("v1") },
+      { path: "report.docx", kind: "created" },
+    ]);
     const second = fixture();
-    if (f.ctx.saveCopy) second.ctx.saveCopy = f.ctx.saveCopy;
+    if (t.f.ctx.saveCopy) second.ctx.saveCopy = t.f.ctx.saveCopy;
     const rename = {
-      ...f.call,
+      ...t.f.call,
       toolCallId: "call:rename",
       capabilityRef: "coding.bash",
       arguments: { command: "mv report-v1.docx report.docx" },
     };
-    await executeProductionCodingRequest(rename, "bash", services, second.ctx);
-    expect(rows.find((row) => row.path === "report-v1.docx")?.deletedAt).toBe(now);
-    expect(rows.find((row) => row.path === "notes.md")?.deletedAt).toBeNull();
-    expect(rows.find((row) => row.path === "report.docx")?.deletedAt).toBeNull();
+    await executeProductionCodingRequest(rename, "bash", t.services, second.ctx);
+    expect(t.rows.find((row) => row.path === "report-v1.docx")).toMatchObject({
+      deletedAt: now,
+      deletedRunId: rename.runId,
+      deletedToolCallId: "call:rename",
+    });
+    expect(t.rows.find((row) => row.path === "notes.md")?.deletedAt).toBeNull();
+    expect(t.rows.find((row) => row.path === "report.docx")?.deletedAt).toBeNull();
+    expect(t.ledger.filter((entry) => entry.toolCallId === "call:rename")).toMatchObject([
+      { preview: "report-v1.docx", undo: "program", detail: { zh: "删了 report-v1.docx" } },
+      { preview: "report.docx", undo: "program", detail: { zh: "新建了 report.docx" } },
+    ]);
+  });
+
+  it("[撤回] 改过的文件一键撤回回到上一版，删掉的文件撤回后照副本放回原处", async () => {
+    expect(ONE_TAP_UNDO_CAPABILITY_REFS.has(FILE_CHANGE_CAPABILITY_REF)).toBe(true);
+    const t = computerArtifactFixture({ "plan.md": "v1" });
+    t.change([{ path: "plan.md", kind: "created" }]);
+    const make = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "a" } };
+    await t.step(make, "bash");
+    t.files["plan.md"] = "v2";
+    t.change([{ path: "plan.md", kind: "modified", sha256Before: t.sha("v1") }]);
+    const edit = { ...make, toolCallId: "call:edit", arguments: { command: "b" } };
+    await t.step(edit, "bash");
+    const edited = t.ledger.find((entry) => entry.toolCallId === "call:edit");
+    expect(edited).toMatchObject({ undo: "program", detail: { zh: "改了 plan.md" } });
+    expect(await t.oneTap(edited as ActionLedgerEntry)).toBe("undone");
+    expect(t.files["plan.md"]).toBe("v1");
+    expect(t.rows.at(-1)).toMatchObject({ source: "undo", sha256: t.sha("v1") });
+
+    delete t.files["plan.md"];
+    t.change([{ path: "plan.md", kind: "deleted", sha256Before: t.sha("v1") }]);
+    const remove = { ...make, toolCallId: "call:rm", arguments: { command: "rm plan.md" } };
+    await t.step(remove, "bash");
+    const removed = t.ledger.find((entry) => entry.toolCallId === "call:rm");
+    expect(removed).toMatchObject({ undo: "program", detail: { zh: "删了 plan.md" } });
+    expect(await t.oneTap(removed as ActionLedgerEntry)).toBe("undone");
+    expect(t.files["plan.md"]).toBe("v1");
+  });
+
+  it("[撤回] 反向：撤回前文件又被改过就不覆盖，报 changed；新建的文件撤回就删掉", async () => {
+    const t = computerArtifactFixture({ "draft.md": "mine" });
+    t.change([{ path: "draft.md", kind: "created" }]);
+    const make = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "a" } };
+    await executeProductionCodingRequest(make, "bash", t.services, t.f.ctx);
+    const created = t.ledger[0] as ActionLedgerEntry;
+    t.files["draft.md"] = "changed by hand";
+    expect(await t.oneTap(created)).toBe("changed");
+    expect(t.files["draft.md"]).toBe("changed by hand");
+
+    t.files["draft.md"] = "mine";
+    expect(await t.oneTap(created)).toBe("undone");
+    expect(t.files["draft.md"]).toBeUndefined();
+    expect(t.rows[0]?.deletedAt).toBe(now);
+  });
+
+  it("[产物] 改了一个从没登记过的文件：记进做过的事但不能撤回（没有旧副本）", async () => {
+    const t = computerArtifactFixture({ "old.txt": "new" });
+    t.change([{ path: "old.txt", kind: "modified", sha256Before: t.sha("old") }]);
+    const call = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "x" } };
+    await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(t.ledger).toMatchObject([{ preview: "old.txt", undo: "none" }]);
+  });
+
+  it("[产物] 冲突的改动不登记、不记账，回给模型一句说明", async () => {
+    const t = computerArtifactFixture({ "a.md": "theirs" });
+    t.change([{ path: "a.md", kind: "modified", sha256Before: t.sha("x"), conflict: true }]);
+    const call = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "x" } };
+    const result = await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(t.rows).toHaveLength(0);
+    expect(t.ledger).toHaveLength(0);
+    expect(result.modelContent).toContain("a.md");
+    expect(result.modelContent).toContain("没有收进真文件");
+  });
+
+  it("[产物] 收进真文件失败时这一步算失败，不登记", async () => {
+    const t = computerArtifactFixture({ "a.md": "x" });
+    t.settle.mockRejectedValueOnce(new Error("COMPUTER_DRAFT_FAILED"));
+    const call = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "x" } };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    spy.mockRestore();
+    expect(result).toMatchObject({ outcome: "failed", errorCode: "COMPUTER_DRAFT_FAILED" });
+    expect(t.ledger).toHaveLength(0);
   });
 
   it("[产物] 电脑里 write 写出来的文件按路径登记，重放同一次调用不重复登记", async () => {
-    const { f, rows, services } = computerArtifactFixture({ "docs/plan.md": "# plan" }, []);
+    const t = computerArtifactFixture({ "docs/plan.md": "# plan" });
+    t.change([{ path: "docs/plan.md", kind: "created" }]);
     const call = {
-      ...f.call,
+      ...t.f.call,
       capabilityRef: "coding.write",
       arguments: { path: "/workspace/docs/plan.md", content: "# plan" },
     };
-    await executeProductionCodingRequest(call, "write", services, f.ctx);
-    await executeProductionCodingRequest(call, "write", services, f.ctx);
-    expect(rows).toMatchObject([{ path: "docs/plan.md", kind: "document", source: "write" }]);
-    expect(rows).toHaveLength(1);
+    await executeProductionCodingRequest(call, "write", t.services, t.f.ctx);
+    await executeProductionCodingRequest(call, "write", t.services, t.f.ctx);
+    expect(t.rows).toMatchObject([{ path: "docs/plan.md", kind: "document", source: "write" }]);
+    expect(t.rows).toHaveLength(1);
+    expect(t.ledger).toHaveLength(1);
   });
 
-  it("[产物] 反向：命令失败、只读工具、没有改动的命令都不登记任何产物", async () => {
-    const failed = computerArtifactFixture(
-      { "a.txt": "a" },
-      [{ path: "a.txt", sizeBytes: 1 }],
-      true,
-    );
+  it("[产物] 失败的命令改了的文件照样收进并记账；只读工具不收；没改动的命令什么都不记", async () => {
+    const failed = computerArtifactFixture({ "a.txt": "a" }, true);
+    failed.change([{ path: "a.txt", kind: "created" }]);
     await executeProductionCodingRequest(
-      { ...failed.f.call, capabilityRef: "coding.bash", arguments: { command: "false" } },
+      { ...failed.f.call, capabilityRef: "coding.bash", arguments: { command: "x; false" } },
       "bash",
       failed.services,
       failed.f.ctx,
     );
-    expect(failed.rows).toHaveLength(0);
+    expect(failed.rows).toHaveLength(1);
+    expect(failed.ledger).toHaveLength(1);
 
-    const reading = computerArtifactFixture({ "a.txt": "a" }, [{ path: "a.txt", sizeBytes: 1 }]);
+    const reading = computerArtifactFixture({ "a.txt": "a" });
+    reading.change([{ path: "a.txt", kind: "created" }]);
     await executeProductionCodingRequest(
       { ...reading.f.call, capabilityRef: "coding.read", arguments: { path: "/workspace/a.txt" } },
       "read",
@@ -892,9 +1073,9 @@ describe("工具在主人自己的电脑里跑", () => {
       reading.f.ctx,
     );
     expect(reading.rows).toHaveLength(0);
-    expect(reading.changedSince).not.toHaveBeenCalled();
+    expect(reading.settle).not.toHaveBeenCalled();
 
-    const quiet = computerArtifactFixture({}, []);
+    const quiet = computerArtifactFixture({});
     await executeProductionCodingRequest(
       { ...quiet.f.call, capabilityRef: "coding.bash", arguments: { command: "ls" } },
       "bash",
@@ -902,6 +1083,7 @@ describe("工具在主人自己的电脑里跑", () => {
       quiet.f.ctx,
     );
     expect(quiet.rows).toHaveLength(0);
+    expect(quiet.ledger).toHaveLength(0);
   });
 });
 
@@ -1192,7 +1374,14 @@ function memoryArtifactStore() {
         previous.sha256 === artifact.sha256
       )
         return { artifact: previous, created: false };
-      const row = { ...artifact, version: (previous?.version ?? 0) + 1, turn: 1, deletedAt: null };
+      const row: ThreadArtifact = {
+        ...artifact,
+        version: (previous?.version ?? 0) + 1,
+        turn: 1,
+        deletedAt: null,
+        deletedRunId: null,
+        deletedToolCallId: null,
+      };
       rows.push(row);
       return { artifact: row, created: true };
     },
@@ -1201,11 +1390,11 @@ function memoryArtifactStore() {
     versions: async ({ threadId, path }) =>
       rows.filter((row) => row.threadId === threadId && row.path === path),
     list: async () => ({ items: rows, nextCursor: null }),
-    markDeleted: async ({ threadId, paths, deletedAt }) => {
+    markDeleted: async ({ threadId, paths, deletedAt, runId, toolCallId }) => {
       let changed = 0;
       rows.forEach((row, index) => {
         if (row.threadId === threadId && paths.includes(row.path) && row.deletedAt === null) {
-          rows[index] = { ...row, deletedAt };
+          rows[index] = { ...row, deletedAt, deletedRunId: runId, deletedToolCallId: toolCallId };
           changed++;
         }
       });

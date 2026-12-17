@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   DurableMemoryService,
+  fixedTimeZone,
   modelVisibleCeiling,
   modelVisibleClassifications,
   OwnerProfileService,
@@ -199,7 +200,6 @@ export async function ingestStore(input: {
     embeddableClassifications: ["public", "private", "sensitive"],
     minimumSimilarity: input.minimumSimilarity,
     now,
-    timeZone: BENCHMARK_TIME_ZONE,
   });
   const memory = new DurableMemoryService({
     state: repository.productMemoryState(),
@@ -261,7 +261,7 @@ export async function ingestStore(input: {
     payloads,
     protector,
     clock: { now },
-    timeZone: BENCHMARK_TIME_ZONE,
+    timeZone: fixedTimeZone(BENCHMARK_TIME_ZONE),
     assertActive: async () => {},
     claimant: () => "lease:memory-benchmark",
     externalTag: async () => captureTag,
@@ -371,7 +371,7 @@ export async function ingestStore(input: {
     minimumSimilarity: input.minimumSimilarity,
     onIndexFailure: (error) => failures.push(`conversation-turn:${stableErrorCode(error)}`),
     onEmbeddingFailure: (error) => failures.push(`conversation-turn:${stableErrorCode(error)}`),
-    timeZone: BENCHMARK_TIME_ZONE,
+    timeZone: fixedTimeZone(BENCHMARK_TIME_ZONE),
     now,
   });
   const indexStarted = performance.now();
@@ -389,7 +389,7 @@ export async function ingestStore(input: {
     turns: turnIndex,
     pageCharacters,
     embedWithin: (_invocation, _slot, operation) => operation(),
-    timeZone: BENCHMARK_TIME_ZONE,
+    timeZone: fixedTimeZone(BENCHMARK_TIME_ZONE),
   });
   const capabilityOf = new Map(
     conversationToolDescriptors().map(({ name, capabilityRef }) => [name, capabilityRef]),
@@ -404,7 +404,7 @@ export async function ingestStore(input: {
       profileTexts.set(ref, text);
     },
     digest: (text) => createHash("sha256").update(text).digest("hex"),
-    timeZone: BENCHMARK_TIME_ZONE,
+    timeZone: fixedTimeZone(BENCHMARK_TIME_ZONE),
     ownerName: async () => store.ownerName,
   });
   const active = await repository.productMemoryState().listActive(ownerId, agentId);
@@ -466,7 +466,7 @@ export async function ingestStore(input: {
       });
       const shown = conversationRecallText(hits, {
         maximumCharacters: pageCharacters,
-        timeZone: BENCHMARK_TIME_ZONE,
+        timeZone: fixedTimeZone(BENCHMARK_TIME_ZONE),
       });
       if (!shown) return null;
       const sequences = hits

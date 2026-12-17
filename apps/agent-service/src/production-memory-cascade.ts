@@ -1,4 +1,4 @@
-import type { MemoryWorkRequest } from "./production-memory-background.js";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ClockPort,
   type DataClassification,
@@ -37,6 +37,7 @@ import {
   placeholderTable,
   restorePlaceholders,
 } from "@himawari-agent/sensitive-capture";
+import type { MemoryWorkRequest } from "./production-memory-background.js";
 import {
   captureErrorCode,
   type MemoryCaptureCall,
@@ -251,7 +252,7 @@ export interface ProductionMemoryCascadeOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly assertActive: () => Promise<void>;
   readonly claimant: () => string;
   readonly externalTag: () => Promise<(kind: EgressPlaceholderKind, value: string) => string>;
@@ -434,7 +435,7 @@ export class ProductionMemoryCascade {
   }
 
   #timeZone(): string {
-    return this.#options.timeZone ?? "UTC";
+    return this.#options.timeZone.current();
   }
 
   async #readText(request: MemoryWorkRequest, ref: string): Promise<string | undefined> {

@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 
@@ -125,15 +125,22 @@ describe("GitHub 审批读取边界", () => {
   });
 });
 
-it("CI 仅向需要读取审批的步骤提供现有只读令牌", () => {
+it("CI 仅向需要读取审批或读上次候选测试用时的步骤提供现有只读令牌", () => {
   const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
-  expect(workflow.permissions).toEqual({ contents: "read", "pull-requests": "read" });
+  expect(workflow.permissions).toEqual({
+    contents: "read",
+    actions: "read",
+    "pull-requests": "read",
+  });
   expect(workflow.env?.HIMAWARI_CI_GITHUB_TOKEN).toBeUndefined();
   let readers = 0;
   for (const job of Object.values(workflow.jobs)) {
     expect(job.env?.HIMAWARI_CI_GITHUB_TOKEN).toBeUndefined();
     for (const step of job.steps) {
-      const needsReview = /scripts\/ci\/publish\.mjs|--check security(?: |$)/.test(step.run ?? "");
+      const needsReview =
+        /scripts\/ci\/publish\.mjs|--check security(?: |$)|scripts\/ci\/test-shards\.mjs fetch /.test(
+          step.run ?? "",
+        );
       if (needsReview) {
         expect(step.env?.HIMAWARI_CI_GITHUB_TOKEN).toBe(`\${{ github.token }}`);
         readers += 1;

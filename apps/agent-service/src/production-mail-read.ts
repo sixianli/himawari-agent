@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ownerLocalInstant,
   ownerLocalTimestamp,
@@ -85,9 +86,9 @@ export function mailReadDescriptor(): RuntimeToolDescriptor {
 
 export class ProductionMailRead {
   readonly #reader: () => MailThreadReader | undefined;
-  readonly #timeZone: string;
+  readonly #timeZone: OwnerTimeZoneReader;
 
-  constructor(reader: () => MailThreadReader | undefined, timeZone: string) {
+  constructor(reader: () => MailThreadReader | undefined, timeZone: OwnerTimeZoneReader) {
     this.#reader = reader;
     this.#timeZone = timeZone;
   }
@@ -133,10 +134,10 @@ export class ProductionMailRead {
       status: "thread",
       account: read.account,
       threadId: threadId.trim(),
-      timeZone: this.#timeZone,
+      timeZone: this.#timeZone.current(),
       total: sorted.length,
       ...(kept.length < sorted.length ? { omittedEarlier: sorted.length - kept.length } : {}),
-      mails: kept.map((mail) => mailView(mail, this.#timeZone)),
+      mails: kept.map((mail) => mailView(mail, this.#timeZone.current())),
     };
   }
 
@@ -179,7 +180,7 @@ export class ProductionMailRead {
       ...(query !== undefined ? { query } : {}),
       ...(after ? { after: after.text } : {}),
       ...(before ? { before: before.text } : {}),
-      timeZone: this.#timeZone,
+      timeZone: this.#timeZone.current(),
       searchedAccounts: found.searchedAccounts,
       ...(found.unavailableAccounts.length > 0
         ? { unavailableAccounts: found.unavailableAccounts }
@@ -193,7 +194,7 @@ export class ProductionMailRead {
           id: mail.messageId,
           threadId: mail.threadId,
           from: mail.from,
-          receivedAt: ownerLocalTimestamp(mail.receivedAt, this.#timeZone),
+          receivedAt: ownerLocalTimestamp(mail.receivedAt, this.#timeZone.current()),
           subject: mail.subject,
           sentByOwner: mail.sentByOwner,
           snippet: plainModelText(mail.snippet, 600),
@@ -204,7 +205,7 @@ export class ProductionMailRead {
   #localTime(value: unknown): { readonly text: string; readonly at: number } | undefined | null {
     if (value === undefined) return undefined;
     if (typeof value !== "string" || value.length > LOCAL_TIME_LIMIT) return null;
-    const at = ownerLocalInstant(value, this.#timeZone);
+    const at = ownerLocalInstant(value, this.#timeZone.current());
     return at === null ? null : { text: value.trim(), at };
   }
 }

@@ -4,5 +4,6 @@ export * from "./durable-state.ts";
 export * from "./entities.ts";
 export * from "./errors.ts";
 export * from "./identifiers.ts";
+export * from "./inbox.ts";
 export * from "./run-state.ts";
 export * from "./thread.ts";

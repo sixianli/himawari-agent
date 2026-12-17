@@ -1,3 +1,4 @@
+import { fixedTimeZone } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import {
   parseMemoryCandidates,
@@ -26,6 +27,7 @@ describe("memory evidence from the Owner's own words", () => {
 
   it("[RULE-memory-visible] keeps verified candidates with their attributes, drops names that look like secrets and counts the rest", () => {
     const parsed = parseMemoryCandidates({
+      timeZone: fixedTimeZone("UTC"),
       output: JSON.stringify({
         memories: [
           {
@@ -103,6 +105,7 @@ describe("memory evidence from the Owner's own words", () => {
       supports: boolean | null = true,
     ) =>
       parseMemoryCandidates({
+        timeZone: fixedTimeZone("UTC"),
         output: JSON.stringify({
           memories: [
             {
@@ -229,6 +232,7 @@ describe("memory evidence from the Owner's own words", () => {
 
   it("turns a changed fact into a new memory that supersedes the old one", () => {
     const parsed = parseMemoryCandidates({
+      timeZone: fixedTimeZone("UTC"),
       output: JSON.stringify({
         memories: [
           {
@@ -281,6 +285,7 @@ describe("memory evidence from the Owner's own words", () => {
     });
     const parse = (memories: readonly unknown[]) =>
       parseMemoryCandidates({
+        timeZone: fixedTimeZone("UTC"),
         output: JSON.stringify({ memories }),
         sourceRef: "payload-owner",
         sourceClassification: "private",
@@ -318,6 +323,7 @@ describe("memory evidence from the Owner's own words", () => {
       quote: "以后回答都先说结论，这次也太长了",
     });
     const parsed = parseMemoryCandidates({
+      timeZone: fixedTimeZone("UTC"),
       output: JSON.stringify({
         memories: [rule("回答先说结论", true), rule("回答要简短", false)],
       }),
@@ -413,7 +419,7 @@ describe("memory evidence from the Owner's own words", () => {
       existingIds: new Set(),
       ownerMessage: "我周五下午三点要交季度报告",
       sentAt,
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
     });
     expect(parsed.candidates[0]?.reminder).toEqual({
       dueAt: "2026-10-30T07:00:00.000Z",

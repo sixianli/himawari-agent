@@ -24,6 +24,7 @@ import type {
   ProductMemoryStatePort,
 } from "../ports/index.js";
 import { memoryDateNote, memoryDatesOf, memoryLocalDate } from "../ports/memory-dates.js";
+import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import {
   classificationRank,
   highestClassification,
@@ -126,7 +127,7 @@ export interface OwnerProfileServiceOptions {
   readonly agendaCharacterBudget?: number;
   readonly reminders?: Pick<MemoryReminderStorePort, "listUpcoming">;
   readonly pins?: Pick<MemoryBookStorePort, "listProfilePins">;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly ownerName?: (input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -244,7 +245,7 @@ export class OwnerProfileService implements OwnerProfilePort {
         const text = (await this.#options.readText(memory))?.replace(/\s+/gu, " ").trim();
         if (!text) continue;
         const dateNote = dated
-          ? memoryDateNote(memoryDatesOf(memory), this.#options.timeZone ?? "UTC")
+          ? memoryDateNote(memoryDatesOf(memory), this.#options.timeZone.current())
           : "";
         lines.push({ memory, text, dateNote, length: text.length + dateNote.length + 3 });
       }
@@ -305,7 +306,7 @@ export class OwnerProfileService implements OwnerProfilePort {
     eligible: readonly ProductMemoryRecord[],
     declined: ReadonlySet<MemoryId>,
   ) {
-    const timeZone = this.#options.timeZone ?? "UTC";
+    const timeZone = this.#options.timeZone.current();
     const now = Date.parse(input.now);
     const until = new Date(now + AGENDA_HORIZON_MS).toISOString();
     const firstDay = memoryLocalDate(input.now, timeZone);
@@ -460,7 +461,7 @@ export class OwnerProfileService implements OwnerProfilePort {
           input,
           "owner-agenda",
           [
-            `用户接下来 7 天的安排（时间为用户当地时间，${this.#options.timeZone ?? "UTC"}）：`,
+            `用户接下来 7 天的安排（时间为用户当地时间，${this.#options.timeZone.current()}）：`,
             ...agenda.lines.map(({ text }) => `- ${text}`),
             ...(agenda.omitted > 0
               ? [renderPrompt(OWNER_AGENDA_OMITTED, { count: String(agenda.omitted) })]

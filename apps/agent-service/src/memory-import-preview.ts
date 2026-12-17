@@ -5,12 +5,10 @@ import {
   type MEMORY_IMPORT_PREVIEW_FLAGS,
   MEMORY_IMPORT_PREVIEW_ITEMS_MAXIMUM,
   type MEMORY_IMPORT_SOURCE_NAMES,
-  MEMORY_SENSITIVE_TOPICS,
 } from "@himawari-agent/gateway-contracts";
 
 export type ImportSource = (typeof MEMORY_IMPORT_SOURCE_NAMES)[number];
 export type ImportCategory = (typeof MEMORY_CATEGORY_NAMES)[number];
-export type ImportTopic = (typeof MEMORY_SENSITIVE_TOPICS)[number];
 export type ImportFileState = (typeof MEMORY_IMPORT_PREVIEW_FILE_STATES)[number];
 export type ImportFlag = (typeof MEMORY_IMPORT_PREVIEW_FLAGS)[number];
 
@@ -22,8 +20,6 @@ export interface ImportCandidate {
   readonly from: string;
   readonly category: ImportCategory;
   readonly subCategory: string | null;
-  readonly topic: ImportTopic | null;
-  readonly sensitive: boolean;
   readonly coding: boolean;
   readonly classified: boolean;
 }
@@ -67,8 +63,6 @@ export function parseMemoryText(name: string, text: string): readonly ImportCand
       from: fromLabel(name, section && section !== "agents" ? section : ""),
       category: coding ? "project" : "other",
       subCategory: coding ? (project || "Codex").slice(0, 32) : null,
-      topic: null,
-      sensitive: false,
       coding,
       classified: false,
     });
@@ -125,19 +119,12 @@ export function parseMemoryExport(name: string, text: string): readonly ImportCa
     const category = MEMORY_CATEGORY_NAMES.includes(entry["category"] as ImportCategory)
       ? (entry["category"] as ImportCategory)
       : "other";
-    const sensitive = entry["sensitive"] === true;
-    const topic = entry["sensitiveTopic"];
     const sub = entry["subCategory"];
     items.push({
       text: memoryText,
       from: fromLabel(name, ""),
       category,
       subCategory: typeof sub === "string" && sub ? sub.slice(0, 32) : null,
-      topic:
-        sensitive && MEMORY_SENSITIVE_TOPICS.includes(topic as ImportTopic)
-          ? (topic as ImportTopic)
-          : null,
-      sensitive,
       coding: false,
       classified: true,
     });

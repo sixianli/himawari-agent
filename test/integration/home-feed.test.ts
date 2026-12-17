@@ -6,6 +6,7 @@ import {
   createProactiveSeal,
   DEFAULT_HOME_FEED,
   DurableMemoryService,
+  fixedTimeZone,
   type HomeFeedConfiguration,
   type MemoryProviderProjectionPort,
   PROACTIVE_INSIGHT_LIST_MAXIMUM,
@@ -190,6 +191,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       clock,
     });
     const control = new ProductionMemoryControl({
+      timeZone: fixedTimeZone("UTC"),
       configuration: scope,
       state: repository.productMemoryState(),
       jobs: repository.memoryProjectionJobs(),
@@ -240,7 +242,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
             source: "gmail",
             store: proactiveStore,
             seal,
-            timeZone: "Asia/Tokyo",
+            timeZone: fixedTimeZone("Asia/Tokyo"),
             dailyCostMicros: 1_000_000,
             now: clock.now(),
             feedback: async () => [],
@@ -536,7 +538,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       threadTitle: titled,
       readMessage: async () => undefined,
       publicOrigin: "https://himawari.example",
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: clock.now,
       onFailure: (error) => failures.push(error),
     });

@@ -3,7 +3,6 @@ export interface MarkdownMemory {
   readonly status: string;
   readonly tentative: boolean;
   readonly category: string;
-  readonly sensitiveTopic: string | null;
   readonly recordedAt: string | null;
   readonly updatedAt: string;
   readonly content: { readonly text: string; readonly withheld?: true };
