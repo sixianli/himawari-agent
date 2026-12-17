@@ -910,11 +910,6 @@
     "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）"
   },
   {
-    "key": "next-9-timers-reminders|light|dynamicType",
-    "count": 1,
-    "why": "误报（2026-11-28 核对）：被报的是页脚说明“在主对话里说‘取消交房租的提醒’也行。”，它用系统的 .footnote 字体、放在系统 List 的 section footer 里，本身跟随动态字体；同页在最大字号下的截图（run 46087594795）里它和其他文字一起放大"
-  },
-  {
     "key": "next-9-timers-reminders|light|textClipped",
     "count": 1,
     "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）"

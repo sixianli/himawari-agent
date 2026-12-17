@@ -184,11 +184,15 @@ struct BrowserLiveView: View {
                 .accessibilityIdentifier("browser.live.keys")
             }
             Button(L.text("browser.live.giveBack")) { Task { await model.giveBack() } }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
                 .accessibilityIdentifier("browser.live.giveBack")
         } else if !model.ended {
             Button(L.text("browser.live.takeOver")) { Task { await model.takeOver() } }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
                 .disabled(model.phase != .live)
                 .accessibilityIdentifier("browser.live.takeOver")
         }

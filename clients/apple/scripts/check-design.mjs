@@ -89,6 +89,10 @@ const RULES = [
       /\.buttonStyle\(\s*\.plain\s*\)|\bPlainButtonStyle\(\)|\.buttonStyle\(\s*\.borderless\s*\)/u,
   },
   {
+    code: "pressable-button",
+    pattern: /\.buttonStyle\(\s*\.pressable\s*\)/u,
+  },
+  {
     code: "hidden-navigation-bar",
     pattern:
       /\btoolbar\(\s*\.hidden\s*,\s*for:\s*\.navigationBar|\.navigationBarHidden\(\s*true|\btoolbarVisibility\(\s*\.hidden\s*,\s*for:\s*\.navigationBar/u,

@@ -35,28 +35,16 @@ struct MessageOptionsView: View {
                     .hmType(DesignTokens.TypeScale.option)
                     .multilineTextAlignment(.leading)
             }
-            .foregroundStyle(item.isDismiss ? Color.hmMuted : Color.hmText)
+            .foregroundStyle(Color.hmText)
             .padding(.vertical, DesignTokens.Options.paddingVertical)
-            .padding(.horizontal, DesignTokens.Options.paddingHorizontal)
             .frame(minHeight: DesignTokens.Options.height)
-            .background(background(item), in: shape)
-            .overlay {
-                if item.action == nil && item.launch == nil { shape.strokeBorder(Color.hmSeparator) }
-            }
-            .frame(maxWidth: DesignTokens.Options.maxWidth, alignment: .leading)
-            .opacity(item.isOpen ? 1 : DesignTokens.Options.staleOpacity)
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: DesignTokens.Options.radius))
+        .frame(maxWidth: DesignTokens.Options.maxWidth, alignment: .leading)
+        .opacity(item.isOpen ? 1 : DesignTokens.Options.staleOpacity)
         .disabled(!tappable(item))
         .accessibilityHint(item.action?.summary ?? item.reason ?? "")
-    }
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: DesignTokens.Options.radius, style: .continuous)
-    }
-
-    private func background(_ item: MessageOptions.Item) -> Color {
-        Color.hmSurface
     }
 
     private func pick(_ item: MessageOptions.Item) {

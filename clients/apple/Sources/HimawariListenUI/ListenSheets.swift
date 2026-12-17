@@ -76,7 +76,6 @@ struct ListenLink: View {
                 .frame(minHeight: 44)
                 .padding(.horizontal, 12)
         }
-        .buttonStyle(.pressable)
     }
 }
 
@@ -122,7 +121,9 @@ public struct ListenIntroView: View {
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 6) {
                 Button(L.text("intro.start"), action: onStart)
-                    .buttonStyle(CapsuleButtonStyle(.primary, height: 56, fontSize: 17))
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
                 ListenLink(title: L.text("intro.later"), action: onLater)
             }
         }
@@ -256,7 +257,9 @@ public struct VoiceprintEnrollStatusView: View {
             if case let .failed(failure) = status {
                 VStack(spacing: 6) {
                     Button(L.text("enroll.retry"), action: onRetry)
-                        .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.large)
+                        .buttonSizing(.flexible)
                     if failure == .microphone {
                         ListenLink(title: L.text("enroll.openSettings"), action: onOpenSettings)
                     }

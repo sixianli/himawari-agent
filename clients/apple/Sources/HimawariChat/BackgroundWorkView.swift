@@ -133,12 +133,6 @@ public struct BackgroundWorkSheet: View {
     public var body: some View {
         NavigationStack {
             List {
-                Section {
-                } footer: {
-                    Text(L.text("background.subtitle"))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                }
                 ForEach(matters) { matter in
                     Section {
                         MatterRow(matter: matter)

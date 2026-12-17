@@ -1,7 +1,6 @@
 "senses.title" = "Let Himawari Sense";
 "senses.thisDevice" = "This iPhone";
 "senses.handedOver" = "Things you hand over";
-"senses.footnote" = "Each one can be turned off on its own. Once off, nothing new is recorded; what was already recorded stays in Sensed, where you can delete it.";
 "senses.close" = "Close";
 
 "item.location.name" = "Location";
@@ -135,7 +134,6 @@
 "delete.segment.episodes" = "By episode";
 "delete.segment.days" = "By day";
 "delete.segment.kinds" = "By kind";
-"delete.footer" = "Deleted from the server and from this iPhone.";
 "delete.confirmBody" = "Deleted from the server and from this iPhone. This can't be undone.";
 "delete.confirmEpisode" = "Delete the episode “%@”?";
 "delete.confirmThisEpisode" = "Delete this episode?";

@@ -92,7 +92,8 @@ struct ChecklistView: View {
                 HStack(spacing: DesignTokens.Mac.buttonGap) {
                     Spacer()
                     Button(L.text("checklist.notNow"), action: decline)
-                        .buttonStyle(MacButtonStyle(role: .secondary))
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
                     Button {
                         guard !asking else { return }
                         asking = true
@@ -108,7 +109,8 @@ struct ChecklistView: View {
                             Text(L.text("checklist.approve"))
                         }
                     }
-                    .buttonStyle(MacButtonStyle(role: .primary))
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.large)
                     .disabled(asking)
                 }
             }

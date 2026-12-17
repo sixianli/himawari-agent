@@ -112,7 +112,9 @@ struct SenseActions: View {
             Button(action: primaryAction) {
                 Text(primary)
             }
-            .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .buttonSizing(.flexible)
             .allowsHitTesting(!busy)
             Button(action: secondaryAction) {
                 Text(secondary)
@@ -121,7 +123,6 @@ struct SenseActions: View {
                     .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.pressable)
         }
         .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
     }

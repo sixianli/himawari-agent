@@ -238,7 +238,6 @@ struct SetupCodePage: View {
                                 .disabled(!ready)
                         }
                     }
-                    Text(L.text("signIn.code.footer"))
                 }
             }
         }
@@ -312,7 +311,6 @@ struct ServerSheet: View {
                         if failed {
                             Text(L.text("signIn.server.unreachable")).foregroundStyle(Color.hmDanger)
                         }
-                        Text(L.text("signIn.server.footer"))
                     }
                 }
                 if !model.serverIsDefault {

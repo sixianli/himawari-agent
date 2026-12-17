@@ -13,10 +13,6 @@ struct TimersPage: View {
         VStack(spacing: 0) {
             SheetHeader(title: M.timersTitle, leading: .back, action: back)
             List {
-                Section {
-                } header: {
-                    TimersNote(text: M.timersLead)
-                }
                 if store.phase == .failed, store.timers.isEmpty {
                     Section {
                         Text(M.timersLoadFailed)
@@ -32,10 +28,6 @@ struct TimersPage: View {
                     } header: {
                         TimersNote(text: M.timerKind(group.kind))
                     }
-                }
-                Section {
-                } footer: {
-                    TimersNote(text: M.timersFoot)
                 }
             }
             .scrollContentBackground(.hidden)

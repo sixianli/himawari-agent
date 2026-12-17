@@ -1390,7 +1390,6 @@ struct QueuedMessageRow: View {
                                 .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.pressable)
                     }
                 case .waiting, .sending:
                     Text(L.text("chat.queued.sending"))
@@ -1398,7 +1397,6 @@ struct QueuedMessageRow: View {
                 }
             }
             .hmType(DesignTokens.TypeScale.caption)
-            .buttonStyle(.pressable)
             .frame(minHeight: DesignTokens.Size.minTapTarget)
             .contentShape(Rectangle())
             .padding(.vertical, -(DesignTokens.Size.minTapTarget - (DesignTokens.TypeScale.caption.lineHeight ?? DesignTokens.Size.minTapTarget)) / 2)

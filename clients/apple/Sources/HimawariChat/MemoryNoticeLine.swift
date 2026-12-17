@@ -15,7 +15,6 @@ struct MemoryNoticeLine: View {
                     .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.pressable)
             .accessibilityLabel(Self.summary(notice))
             .accessibilityHint(L.text("chat.memory.view"))
         } else {

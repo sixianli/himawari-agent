@@ -145,7 +145,15 @@ it("rejects plain buttons whose empty space cannot be tapped", () => {
   ]) {
     expect(findViolations(line, "X.swift").map((v) => v.code)).toEqual(["plain-button"]);
   }
-  expect(findViolations(".buttonStyle(.pressable)", "X.swift")).toEqual([]);
+  expect(findViolations(".buttonStyle(.bordered)", "X.swift")).toEqual([]);
+});
+
+it("rejects the home-made pressable style on new buttons, so list rows and text buttons keep the system press feedback (ADR 0352)", () => {
+  for (const line of [".buttonStyle(.pressable)", ".buttonStyle( .pressable )"]) {
+    expect(findViolations(line, "X.swift").map((v) => v.code)).toEqual(["pressable-button"]);
+  }
+  expect(findViolations(".buttonStyle(.glass)", "X.swift")).toEqual([]);
+  expect(findViolations(".buttonStyle(.glassProminent)", "X.swift")).toEqual([]);
 });
 
 it("lets only the answer body use the system serif, New York, and still rejects custom fonts there", () => {

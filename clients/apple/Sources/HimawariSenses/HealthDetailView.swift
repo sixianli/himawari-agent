@@ -95,7 +95,6 @@ struct HealthDetailView: View {
                     .foregroundStyle(Color.hmText)
                     .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight, alignment: .leading)
             }
-            .buttonStyle(.pressable)
         }
     }
 
@@ -181,14 +180,13 @@ struct HealthDetailView: View {
     }
 
     private var deleteLink: some View {
-        Button { confirming = true } label: {
+        Button(role: .destructive) { confirming = true } label: {
             Text(L.text("health.deleteAll"))
                 .hmType(DesignTokens.TypeScale.body)
                 .foregroundStyle(Color.hmDanger)
                 .frame(minHeight: DesignTokens.Size.minTapTarget)
                 .padding(.horizontal, DesignTokens.Senses.footnotePaddingX)
         }
-        .buttonStyle(.pressable)
         .disabled(model.working == item)
     }
 

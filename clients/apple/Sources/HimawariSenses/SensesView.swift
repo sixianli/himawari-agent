@@ -44,10 +44,6 @@ public struct SensesView<Handover: View>: View {
                     GroupedSection(Text(L.text("senses.handedOver"))) {
                         handover
                     }
-                    Text(L.text("senses.footnote"))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .padding(.horizontal, DesignTokens.Senses.footnotePaddingX)
                 }
                 .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
             }

@@ -25,7 +25,6 @@ struct MemoryImportPastePage: View {
                 Button(action: copy) {
                     SettingsRow(icon: nil, title: M.copyPrompt, value: copied ? M.copied : nil)
                 }
-                .buttonStyle(.pressable)
             }
             SettingsGroup(label: M.aiStep2) {
                 TextEditor(text: $pasted)
@@ -150,7 +149,6 @@ struct ImportItemRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
         .disabled(!item.selectable)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(item.checked && item.selectable ? .isSelected : [])

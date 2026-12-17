@@ -33,10 +33,6 @@ public struct TasksPage: View {
                             .accessibilityIdentifier("tasks.round")
                         }
                     }
-                } footer: {
-                    Text(L.text("tasks.subtitle"))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
                 }
             }
         }
