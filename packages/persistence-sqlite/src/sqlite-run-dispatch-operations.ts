@@ -13,6 +13,7 @@ import {
   createOwnerId,
   createRunExecutionLeaseId,
   createRunId,
+  OWNER_MESSAGE_INBOX_KIND,
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -297,6 +298,16 @@ export class SqliteRunDispatchOperations {
              SELECT 1 FROM run_background_holds hold
              WHERE hold.owner_id = r.owner_id AND hold.agent_id = r.agent_id
                AND hold.run_id = r.id AND hold.released_at IS NULL
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM thread_messages held_message
+             JOIN inbox_events held ON held.owner_id = held_message.owner_id
+               AND held.agent_id = held_message.agent_id
+               AND held.source_kind = '${OWNER_MESSAGE_INBOX_KIND}'
+               AND held.source_ref = held_message.id
+             WHERE held_message.run_id = r.id AND held_message.owner_id = r.owner_id
+               AND held_message.agent_id = r.agent_id AND held_message.role = 'owner'
+               AND held.status IN ('queued', 'running')
            )
          ORDER BY r.created_at, r.id
          LIMIT @limit`,

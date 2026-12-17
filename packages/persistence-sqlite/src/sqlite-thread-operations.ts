@@ -3,7 +3,8 @@ import type {
   ClaimMainThreadInput,
   CommitAssistantMessageInput,
   FoldedOwnerMessage,
-  FoldQueuedOwnerRunsInput,
+  FoldOwnerRunsInput,
+  FoldOwnerRunsResult,
   ForkThreadInput,
   PostAgentMessageInput,
   ProductContextRunState,
@@ -12,7 +13,6 @@ import type {
   RunExecutionSource,
   ScheduledJob,
   ThreadCommittedMessagesByIdsQuery,
-  ThreadRunAnswersQuery,
   ThreadContextSnapshot,
   ThreadContextSnapshotQuery,
   ThreadCreateInput,
@@ -22,6 +22,7 @@ import type {
   ThreadGatewayEventRecord,
   ThreadListQuery,
   ThreadMutationReceipt,
+  ThreadRunAnswersQuery,
   ThreadRunBackgroundCommand,
   ThreadRunSummaryRecord,
   ThreadSearchProjectionInput,
@@ -45,7 +46,12 @@ import type {
   ThreadId,
   TurnId,
 } from "@himawari-agent/domain";
-import { sameClassification, storedClassification } from "@himawari-agent/domain";
+import {
+  OWNER_INBOX_PRIORITY,
+  OWNER_MESSAGE_INBOX_KIND,
+  sameClassification,
+  storedClassification,
+} from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -242,8 +248,8 @@ export class SqliteThreadOperations {
             }
           ).input,
         );
-      case "thread.foldQueuedOwnerRuns":
-        return this.foldQueuedOwnerRuns((payload as { input: FoldQueuedOwnerRunsInput }).input);
+      case "thread.foldOwnerRuns":
+        return this.foldOwnerRuns((payload as { input: FoldOwnerRunsInput }).input);
       case "thread.commitAssistantMessage":
         return this.commitAssistantMessage(
           (payload as { input: CommitAssistantMessageInput }).input,
@@ -1387,6 +1393,25 @@ export class SqliteThreadOperations {
           input.runId,
           input.internal === true ? 1 : 0,
         );
+      if (input.inboxEntryId !== undefined)
+        this.database
+          .prepare(
+            `INSERT INTO inbox_events (
+               id, owner_id, agent_id, source_kind, source_ref, source_version, external_content,
+               from_owner, priority, thread_id, summary_ref, status, attempts, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, '1', 0, 1, ?, ?, NULL, 'queued', 0, ?, ?)`,
+          )
+          .run(
+            input.inboxEntryId,
+            input.ownerId,
+            input.agentId,
+            OWNER_MESSAGE_INBOX_KIND,
+            input.messageId,
+            OWNER_INBOX_PRIORITY,
+            input.threadId,
+            input.occurredAt,
+            input.occurredAt,
+          );
       const nextRevision = current.revision + 1;
       this.database
         .prepare(
@@ -1474,85 +1499,130 @@ export class SqliteThreadOperations {
     return transaction.immediate();
   }
 
-  private foldQueuedOwnerRuns(input: FoldQueuedOwnerRunsInput): readonly FoldedOwnerMessage[] {
+  private foldHeadOf(input: FoldOwnerRunsInput): RunId | null {
+    const first = input.folded[0];
+    const row = this.database
+      .prepare(
+        `SELECT earlier.run_id AS runId
+         FROM turns later
+         JOIN turns earlier ON earlier.thread_id = later.thread_id
+           AND earlier.owner_id = later.owner_id AND earlier.agent_id = later.agent_id
+           AND earlier.turn_index < later.turn_index
+         JOIN runs r ON r.id = earlier.run_id
+         WHERE later.run_id = ? AND later.owner_id = ? AND later.agent_id = ?
+           AND r.status NOT IN ('completed', 'failed', 'cancelled')
+         ORDER BY earlier.turn_index DESC LIMIT 1`,
+      )
+      .get(first, input.ownerId, input.agentId) as { runId: RunId } | undefined;
+    return row?.runId ?? null;
+  }
+
+  private foldOwnerRuns(input: FoldOwnerRunsInput): FoldOwnerRunsResult {
     if (!Number.isSafeInteger(input.limit) || input.limit < 0) {
       this.fail("PORT_INVALID_OPERATION", "Fold limit must be a non-negative integer");
     }
-    const transaction = this.database.transaction(() => {
-      const existing = this.readFoldedOwnerMessages(input.ownerId, input.agentId, input.runId);
-      if (!input.whileRunning && existing.length > 0) return existing;
-      const alreadyFolded = new Set(existing.map(({ runId }) => runId as string));
+    if (!Array.isArray(input.folded) || input.folded.length === 0)
+      this.fail("PORT_INVALID_OPERATION", "Fold needs at least one Run");
+    const transaction = this.database.transaction((): FoldOwnerRunsResult => {
+      const headRunId = input.runId ?? this.foldHeadOf(input);
+      if (headRunId === null) return { head: "closed", runId: null, folded: [] };
       const head = this.database
         .prepare(
           `SELECT r.status AS status, r.thread_id AS threadId,
              json_remove(r.model_selection_json, '$.inherited') AS selection,
-             t.source_type AS sourceType, u.turn_index AS turnIndex
+             t.source_type AS sourceType, u.turn_index AS turnIndex,
+             EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = r.id) AS started,
+             EXISTS (SELECT 1 FROM run_execution_leases l WHERE l.run_id = r.id) AS leased
            FROM runs r
            JOIN triggers t ON t.id = r.trigger_id
            JOIN turns u ON u.run_id = r.id
            WHERE r.id = ? AND r.owner_id = ? AND r.agent_id = ?`,
         )
-        .get(input.runId, input.ownerId, input.agentId) as
+        .get(headRunId, input.ownerId, input.agentId) as
         | {
             status: string;
             threadId: string | null;
             selection: string | null;
             sourceType: string;
             turnIndex: number;
+            started: number;
+            leased: number;
           }
         | undefined;
-      if (
-        !head ||
-        head.threadId === null ||
-        head.status !== (input.whileRunning ? "running" : "accepted") ||
-        head.sourceType !== "user_message" ||
-        input.limit <= existing.length
-      )
-        return input.whileRunning ? [] : existing;
-      const later = this.database
-        .prepare(
-          `SELECT r.id AS runId, r.status AS status,
-             json_remove(r.model_selection_json, '$.inherited') AS selection,
-             t.source_type AS sourceType, t.source_id AS messageId,
-             EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = r.id) AS started
-           FROM turns u
-           JOIN runs r ON r.id = u.run_id AND r.owner_id = u.owner_id AND r.agent_id = u.agent_id
-           JOIN triggers t ON t.id = r.trigger_id
-           WHERE u.thread_id = ? AND u.owner_id = ? AND u.agent_id = ? AND u.turn_index > ?
-           ORDER BY u.turn_index`,
-        )
-        .all(head.threadId, input.ownerId, input.agentId, head.turnIndex) as {
-        runId: string;
-        status: string;
-        selection: string | null;
-        sourceType: string;
-        messageId: string;
-        started: number;
-      }[];
-      const followers: string[] = [];
-      for (const candidate of later) {
-        if (alreadyFolded.has(candidate.runId)) continue;
-        if (
-          followers.length + existing.length >= input.limit ||
-          candidate.status !== "accepted" ||
-          candidate.started === 1 ||
-          candidate.sourceType !== "user_message" ||
-          candidate.selection !== head.selection
-        )
-          break;
-        followers.push(candidate.runId);
-      }
-      const messageOf = this.database.prepare(
-        `SELECT m.id AS id FROM thread_messages m
-         JOIN triggers t ON t.source_id = m.id
-         JOIN runs r ON r.trigger_id = t.id
-         WHERE r.id = ? AND m.run_id = r.id AND m.role = 'owner' AND m.message_status = 'committed'`,
+      if (!head || head.threadId === null || head.sourceType !== "user_message")
+        return { head: "closed", runId: headRunId, folded: [] };
+      const state: FoldOwnerRunsResult["head"] =
+        head.status === "running"
+          ? "running"
+          : head.status === "building_context" ||
+              (head.status === "accepted" && (head.started === 1 || head.leased === 1))
+            ? "starting"
+            : head.status === "accepted"
+              ? "open"
+              : "closed";
+      if (state !== (input.whileRunning ? "running" : "open"))
+        return { head: state, runId: headRunId, folded: [] };
+      const existing = this.readFoldedOwnerMessages(input.ownerId, input.agentId, headRunId);
+      if (existing.length + input.folded.length > input.limit)
+        return { head: state, runId: headRunId, folded: [] };
+      const candidate = this.database.prepare(
+        `SELECT r.status AS status, r.thread_id AS threadId,
+           json_remove(r.model_selection_json, '$.inherited') AS selection,
+           t.source_type AS sourceType, u.turn_index AS turnIndex, m.id AS messageId,
+           EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = r.id) AS started,
+           EXISTS (SELECT 1 FROM run_message_folds f WHERE f.folded_run_id = r.id) AS folded
+         FROM runs r
+         JOIN triggers t ON t.id = r.trigger_id
+         JOIN turns u ON u.run_id = r.id
+         JOIN thread_messages m ON m.id = t.source_id AND m.run_id = r.id
+           AND m.role = 'owner' AND m.message_status = 'committed'
+         WHERE r.id = ? AND r.owner_id = ? AND r.agent_id = ?`,
       );
+      const between = this.database.prepare(
+        `SELECT u.run_id AS runId FROM turns u
+         WHERE u.thread_id = ? AND u.owner_id = ? AND u.agent_id = ?
+           AND u.turn_index > ? AND u.turn_index < ?`,
+      );
+      const joined = new Set<string>(existing.map(({ runId }) => runId));
+      const followers: { runId: RunId; messageId: string }[] = [];
+      for (const runId of input.folded) {
+        const row = candidate.get(runId, input.ownerId, input.agentId) as
+          | {
+              status: string;
+              threadId: string | null;
+              selection: string | null;
+              sourceType: string;
+              turnIndex: number;
+              messageId: string;
+              started: number;
+              folded: number;
+            }
+          | undefined;
+        if (
+          !row ||
+          row.threadId !== head.threadId ||
+          row.status !== "accepted" ||
+          row.started === 1 ||
+          row.folded === 1 ||
+          row.sourceType !== "user_message" ||
+          row.selection !== head.selection ||
+          row.turnIndex <= head.turnIndex ||
+          (
+            between.all(
+              head.threadId,
+              input.ownerId,
+              input.agentId,
+              head.turnIndex,
+              row.turnIndex,
+            ) as { runId: string }[]
+          ).some(({ runId: middle }) => !joined.has(middle))
+        )
+          return { head: state, runId: headRunId, folded: [] };
+        joined.add(runId);
+        followers.push({ runId, messageId: row.messageId });
+      }
       let position = existing.length;
-      const added: string[] = [];
-      for (const runId of followers) {
-        const message = messageOf.get(runId) as { id: string } | undefined;
-        if (!message) break;
+      for (const { runId, messageId } of followers) {
         position += 1;
         this.database
           .prepare(
@@ -1568,11 +1638,16 @@ export class SqliteThreadOperations {
               owner_id, agent_id, run_id, folded_run_id, message_id, position, folded_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(input.ownerId, input.agentId, input.runId, runId, message.id, position, input.now);
-        added.push(runId);
+          .run(input.ownerId, input.agentId, headRunId, runId, messageId, position, input.now);
       }
-      const all = this.readFoldedOwnerMessages(input.ownerId, input.agentId, input.runId);
-      return input.whileRunning ? all.filter(({ runId }) => added.includes(runId)) : all;
+      const added = new Set<string>(followers.map(({ runId }) => runId));
+      return {
+        head: state,
+        runId: headRunId,
+        folded: this.readFoldedOwnerMessages(input.ownerId, input.agentId, headRunId).filter(
+          ({ runId }) => added.has(runId),
+        ),
+      };
     });
     return transaction.immediate();
   }
