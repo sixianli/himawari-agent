@@ -1,5 +1,6 @@
 import {
   ApplicationPortError,
+  type ModelBudgetActiveParent,
   type ModelBudgetPort,
   type ModelInvocationAdmissionInput,
   type ModelInvocationExecutionContext,
@@ -28,16 +29,25 @@ export function memoryBatchAdmission(
   options: MemoryBatchAdmissionOptions,
   claim: MemoryBatchClaim,
 ): TrustedModelAdmissionGate {
-  const parent = {
-    kind: "memory-batch" as const,
-    batchId: claim.batchId,
-    claimedBy: claim.claimedBy,
-  };
+  return backgroundModelAdmission(
+    options,
+    { kind: "memory-batch", batchId: claim.batchId, claimedBy: claim.claimedBy },
+    `memory-batch:${claim.batchId}`,
+    "MEMORY_BATCH_MODEL_CALLS_EXHAUSTED",
+  );
+}
+
+export function backgroundModelAdmission(
+  options: MemoryBatchAdmissionOptions,
+  parent: Extract<ModelBudgetActiveParent, { kind: "memory-batch" | "round-titles" }>,
+  contextRunId: string,
+  exhaustedSite: string,
+): TrustedModelAdmissionGate {
   return Object.freeze({
     context: Object.freeze({
       ownerId: options.ownerId,
       agentId: options.agentId,
-      runId: `memory-batch:${claim.batchId}` as ModelInvocationExecutionContext["runId"],
+      runId: contextRunId as ModelInvocationExecutionContext["runId"],
     }),
     async begin(input: ModelInvocationAdmissionInput) {
       await options.assertActive();
@@ -57,10 +67,7 @@ export function memoryBatchAdmission(
         admitted = await reserve();
       }
       if (admitted.replayed || admitted.allocation.status !== "reserved")
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.CONFLICT,
-          "MEMORY_BATCH_MODEL_CALLS_EXHAUSTED",
-        );
+        throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, exhaustedSite);
       const permit: ModelInvocationPermit = {
         assertActive: options.assertActive,
         markStarted: async () => {

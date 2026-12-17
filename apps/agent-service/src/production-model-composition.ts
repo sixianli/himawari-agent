@@ -7,7 +7,6 @@ import type {
   ModelCostDescriptor,
   ModelDescriptor,
   ModelEgress,
-  ModelInvocationAdmissionPort,
   ModelInvocationAdmissionResolver,
   ModelPort,
   ModelRequestTextKeeperPort,
@@ -122,9 +121,9 @@ export interface ModelUsageRecording {
 export interface ProductionModelComposition {
   readonly model: ModelPort;
   generateTitle?(
-    request: RuntimeRequest,
+    request: AuxiliaryTextRequest,
     prompt: string,
-    admission: ModelInvocationAdmissionPort,
+    admission: TrustedModelAdmissionGate,
   ): Promise<string>;
   generateText?(
     request: AuxiliaryTextRequest,
@@ -662,7 +661,11 @@ export function createProductionModelComposition(
     piModels,
     transport: transport.pi,
     payloadBoundary,
-    generateTitle: (request: RuntimeRequest, prompt: string, gate: ModelInvocationAdmissionPort) =>
+    generateTitle: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+    ) =>
       generateText(request, prompt, gate, {
         purpose: "thread-title",
         invocationId: `thread-title:${request.runId}`,

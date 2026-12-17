@@ -42,7 +42,7 @@ import {
   TOOL_ACTIVITY_PARAMETER_NAME,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
@@ -53,6 +53,7 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionRoundTitles } from "../../apps/agent-service/src/production-round-titles.ts";
 import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
 import { subthreadLedgerRow } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import {
@@ -65,7 +66,6 @@ import {
   ProductionThreadTasks,
   SubthreadToolError,
 } from "../../apps/agent-service/src/production-thread-tasks.ts";
-import { ProductionThreadTitles } from "../../apps/agent-service/src/production-thread-titles.ts";
 import { ProductionTimerControl } from "../../apps/agent-service/src/production-timer-control.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
@@ -3441,28 +3441,21 @@ describe("subthreads opened by the main conversation", () => {
     f: Awaited<ReturnType<typeof fixture>>,
     generate: (prompt: string) => Promise<string>,
   ) => {
-    const failures: unknown[] = [];
-    const titles = new ProductionThreadTitles({
+    const work = new ProductionRoundTitles({
       threads: f.threads,
+      rounds: f.store,
       payloads: f.payloads,
       protector: f.protector,
       clock: { now: f.now },
-      authority: () => authority,
       assertActive: async () => {},
       externalTag: async () => (kind: string, value: string) => `${kind}${value.length}`,
-      generate: async (_request, prompt, onAdmitted) => {
-        onAdmitted();
-        return generate(prompt);
-      },
-      onFailure: (error) => failures.push(error),
-      rounds: f.store,
+      generate: (_request, prompt) => generate(prompt),
     });
-    const start = async (runId: string, settledWhen: () => Promise<boolean>) => {
+    const run = async (runId: string) => {
       const main = await f.mainThread.ensure();
-      await titles.start({ ...scope, threadId: main, runId } as RuntimeRequest);
-      await vi.waitFor(async () => expect(await settledWhen()).toBe(true));
+      await work.run({ ...scope, threadId: main, runId } as RuntimeRequest);
     };
-    return { start, failures, stop: () => titles.stop() };
+    return { run, backlog: () => work.backlog(scope) };
   };
 
   it("[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads", async () => {
@@ -3478,14 +3471,12 @@ describe("subthreads opened by the main conversation", () => {
     });
     await f.finish(main, hotels.runId);
     const prompts: string[] = [];
-    const { start, failures, stop } = roundTitles(f, async (prompt) => {
+    const { run, backlog } = roundTitles(f, async (prompt) => {
       prompts.push(prompt);
       return prompt.includes("酒店") ? "比较难波附近三家酒店" : "明天东京要不要带伞";
     });
-    const titled = async (...runIds: string[]) =>
-      (await f.subthreads.rounds(runIds)).every((round) => round.title !== null);
-    await start(hotels.runId, () => titled(umbrella.runId, hotels.runId));
-    expect(failures).toEqual([]);
+    expect(await backlog()).toEqual({ kind: "queue", count: 2, oldestAt: null, more: false });
+    await run(hotels.runId);
     expect(prompts).toHaveLength(2);
     expect(await f.subthreads.rounds([umbrella.runId, hotels.runId, "run:unknown"])).toEqual([
       { runId: umbrella.runId, title: "明天东京要不要带伞", subthreadCount: 0 },
@@ -3493,15 +3484,15 @@ describe("subthreads opened by the main conversation", () => {
       { runId: "run:unknown", title: null, subthreadCount: 0 },
     ]);
     expect((await f.threads.read(OWNER_ID, AGENT_ID, main))?.titleRef ?? null).toBeNull();
+    expect(await backlog()).toMatchObject({ count: 0 });
 
     const again = await f.ownerSays("again", "再查一下大阪的天气");
-    await start(again.runId, () => titled(again.runId));
-    await stop();
+    await run(again.runId);
     expect(prompts).toHaveLength(3);
     expect((await f.subthreads.rounds([again.runId]))[0]?.title).toBe("明天东京要不要带伞");
   });
 
-  it("[ADR-0337] REVERSE: a failed model call gives this round its opening words but leaves earlier rounds untitled for later, and a round started by a subthread's result gets no title", async () => {
+  it("[ADR-0337] REVERSE: a failed model call leaves every round untitled for the next try, an unusable answer falls back to the opening words, and a round started by a subthread's result gets no title", async () => {
     const f = await fixture({});
     const main = await f.mainThread.ensure();
     const said = await f.open("old", "比较难波三家酒店");
@@ -3518,19 +3509,26 @@ describe("subthreads opened by the main conversation", () => {
       "fresh",
       "帮我把今天收到的三封工作邮件挑出要回的并起草回复，语气客气一点",
     );
-    const { start, failures, stop } = roundTitles(f, async () => {
+    const failing = roundTitles(f, async () => {
       throw new Error("provider unavailable");
     });
-    await start(fresh.runId, async () => failures.length === 2);
-    await stop();
-    expect(failures).toHaveLength(2);
+    await expect(failing.run(fresh.runId)).rejects.toThrow("provider unavailable");
+    expect(await f.subthreads.rounds([fresh.runId, said.runId, followUp.runId])).toEqual([
+      { runId: fresh.runId, title: null, subthreadCount: 0 },
+      { runId: said.runId, title: null, subthreadCount: 1 },
+      { runId: followUp.runId, title: null, subthreadCount: 0 },
+    ]);
+    const rambling = roundTitles(f, async (prompt) =>
+      prompt.includes("邮件") ? "第一行\n第二行" : "比较难波三家酒店",
+    );
+    await rambling.run(fresh.runId);
     expect(await f.subthreads.rounds([fresh.runId, said.runId, followUp.runId])).toEqual([
       {
         runId: fresh.runId,
         title: "帮我把今天收到的三封工作邮件挑出要回的并起草回复…",
         subthreadCount: 0,
       },
-      { runId: said.runId, title: null, subthreadCount: 1 },
+      { runId: said.runId, title: "比较难波三家酒店", subthreadCount: 1 },
       { runId: followUp.runId, title: null, subthreadCount: 0 },
     ]);
   });
