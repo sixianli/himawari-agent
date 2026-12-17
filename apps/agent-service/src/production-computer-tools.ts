@@ -18,11 +18,17 @@ import {
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
   UserComputerClient,
+  type UserComputerDraftSettleResult,
+  type UserComputerDrafts,
   UserComputerError,
   type UserComputers,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
+import {
+  THREAD_ARTIFACT_COPY_LIMIT_BYTES,
+  THREAD_ARTIFACT_SKIPPED_DIRECTORIES,
+} from "./production-thread-artifacts.js";
 
 export const COMPUTER_TOOLS = ["read", "write", "edit", "bash", "find", "grep", "ls"] as const;
 export type ComputerToolName = (typeof COMPUTER_TOOLS)[number];
@@ -33,6 +39,7 @@ export function isComputerTool(tool: string): tool is ComputerToolName {
 
 export interface ProductionComputerToolInput {
   readonly ownerId: string;
+  readonly runId: string;
   readonly tool: ComputerToolName;
   readonly toolCallId: string;
   readonly hostId: string;
@@ -84,33 +91,40 @@ export interface ProductionComputerTools {
   readonly files?: ProductionComputerFiles;
 }
 
-export interface ProductionComputerChangedFile {
-  readonly path: string;
-  readonly sizeBytes: number;
-}
+export type ProductionDraftSettled = UserComputerDraftSettleResult;
 
 export interface ProductionComputerFiles {
-  changedSince(input: {
+  settle(input: {
     readonly ownerId: string;
-    readonly sinceEpochSeconds: number;
-    readonly deadlineAt: string;
-    readonly limit: number;
-  }): Promise<readonly ProductionComputerChangedFile[]>;
+    readonly runId: string;
+    readonly settleId: string;
+  }): Promise<ProductionDraftSettled>;
+  close(input: {
+    readonly ownerId: string;
+    readonly runId: string;
+  }): Promise<ProductionDraftSettled>;
   reader(ownerId: string, deadlineAt: string): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
+  writer(ownerId: string, deadlineAt: string): ProductionComputerFileWriter;
 }
 
-const CHANGED_FILE_PRUNE = [
-  ".git",
-  "node_modules",
-  "__pycache__",
-  ".cache",
-  ".venv",
-  ".pytest_cache",
-  ".mypy_cache",
-  ".next",
-  ".turbo",
-] as const;
-const CHANGED_FILE_LISTING_BYTES = 256 * 1024;
+export interface ProductionComputerFileWriter {
+  sha256(relativePath: string): Promise<string | null>;
+  write(relativePath: string, bytes: Uint8Array): Promise<void>;
+  remove(relativePath: string): Promise<void>;
+}
+
+export const DRAFT_REPORTED_CHANGES = 200;
+const DRAFT_CLOSE_SETTLE_ID = "run-end";
+const WRITE_CHUNK_BYTES = 4 * 1024 * 1024;
+
+const draftReport = Object.freeze({
+  scope: path.posix.relative(COMPUTER_HOME, COMPUTER_WORKSPACE),
+  skipNames: [...THREAD_ARTIFACT_SKIPPED_DIRECTORIES],
+  limit: DRAFT_REPORTED_CHANGES,
+  hashLimitBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES,
+});
+
+export const DRAFT_RUN_END_CALL = DRAFT_CLOSE_SETTLE_ID;
 
 const PLACE_CHUNK_BYTES = 4 * 1024 * 1024;
 const PLACE_CARD_SHARE = 4;
@@ -151,60 +165,39 @@ function computerFailure(error: unknown): ProductionComputerToolResult {
 }
 
 export function createProductionComputerFiles(options: {
-  readonly computers: UserComputers;
+  readonly computers: UserComputers & UserComputerDrafts;
 }): ProductionComputerFiles {
   const run = (
     ownerId: string,
     deadlineAt: string,
     argv: readonly string[],
     maxOutputBytes: number,
+    stdin?: Uint8Array,
   ) =>
     options.computers.exec({
       ownerId,
       argv,
+      ...(stdin ? { stdin } : {}),
       cwd: COMPUTER_WORKSPACE,
       allowedDomains: [],
       deadlineAt,
       maxOutputBytes,
     });
   return {
-    async changedSince(input) {
-      const prune = CHANGED_FILE_PRUNE.flatMap((name, index) =>
-        index === 0 ? ["-name", name] : ["-o", "-name", name],
-      );
-      const executed = await run(
-        input.ownerId,
-        input.deadlineAt,
-        [
-          "find",
-          ".",
-          "(",
-          ...prune,
-          ")",
-          "-prune",
-          "-o",
-          "-type",
-          "f",
-          "-newermt",
-          `@${Math.max(0, Math.floor(input.sinceEpochSeconds))}`,
-          "-printf",
-          "%s\\t%P\\0",
-        ],
-        CHANGED_FILE_LISTING_BYTES,
-      );
-      if (executed.exitCode !== 0) return [];
-      const found: ProductionComputerChangedFile[] = [];
-      for (const entry of new TextDecoder().decode(executed.stdout).split("\0")) {
-        const tab = entry.indexOf("\t");
-        if (tab < 1) continue;
-        const sizeBytes = Number(entry.slice(0, tab));
-        const path = entry.slice(tab + 1);
-        if (!Number.isSafeInteger(sizeBytes) || path === "") continue;
-        found.push({ path, sizeBytes });
-        if (found.length >= input.limit) break;
-      }
-      return found;
-    },
+    settle: (input) =>
+      options.computers.settleDraft({
+        ownerId: input.ownerId,
+        draft: input.runId,
+        settleId: input.settleId,
+        report: draftReport,
+      }),
+    close: (input) =>
+      options.computers.closeDraft({
+        ownerId: input.ownerId,
+        draft: input.runId,
+        settleId: DRAFT_CLOSE_SETTLE_ID,
+        report: draftReport,
+      }),
     reader(ownerId, deadlineAt) {
       return {
         async readFile({ relativePath, maximumBytes }) {
@@ -238,6 +231,65 @@ export function createProductionComputerFiles(options: {
         },
       };
     },
+    writer(ownerId, deadlineAt) {
+      const checked = async (
+        argv: readonly string[],
+        stdin?: Uint8Array,
+        maxOutputBytes = 4096,
+      ) => {
+        const executed = await run(ownerId, deadlineAt, argv, maxOutputBytes, stdin);
+        if (executed.exitCode !== 0)
+          throw new ComputerPlaceError(
+            new TextDecoder().decode(executed.stderr).trim().slice(-300),
+          );
+        return executed;
+      };
+      return {
+        async sha256(relativePath) {
+          const executed = await run(
+            ownerId,
+            deadlineAt,
+            [
+              "sh",
+              "-c",
+              'if [ -f "$1" ]; then sha256sum -- "$1"; fi',
+              "himawari-sha",
+              relativePath,
+            ],
+            512,
+          );
+          if (executed.exitCode !== 0)
+            throw new ComputerPlaceError(new TextDecoder().decode(executed.stderr).trim());
+          const digest = new TextDecoder().decode(executed.stdout).trim().split(/\s+/)[0] ?? "";
+          return /^[a-f0-9]{64}$/.test(digest) ? digest : null;
+        },
+        async write(relativePath, bytes) {
+          const part = path.posix.join(
+            path.posix.dirname(relativePath),
+            `.${path.posix.basename(relativePath)}.himawari-restore`,
+          );
+          for (
+            let offset = 0;
+            offset === 0 || offset < bytes.byteLength;
+            offset += WRITE_CHUNK_BYTES
+          )
+            await checked(
+              [
+                "sh",
+                "-c",
+                offset === 0 ? 'mkdir -p "$(dirname "$1")" && cat > "$1"' : 'cat >> "$1"',
+                "himawari-restore",
+                part,
+              ],
+              bytes.subarray(offset, offset + WRITE_CHUNK_BYTES),
+            );
+          await checked(["mv", "-f", "--", part, relativePath]);
+        },
+        async remove(relativePath) {
+          await checked(["rm", "-f", "--", relativePath]);
+        },
+      };
+    },
   };
 }
 
@@ -251,7 +303,7 @@ export function computerRuntimePath(runtimeRoot: string, hostPath: string): stri
 }
 
 export function createProductionComputerTools(options: {
-  readonly computers: UserComputers & UserComputerWorkspaces;
+  readonly computers: UserComputers & UserComputerWorkspaces & UserComputerDrafts;
   readonly runtimeRoot: () => string;
 }): ProductionComputerTools {
   const files = createProductionComputerFiles({ computers: options.computers });
@@ -381,6 +433,7 @@ export function createProductionComputerTools(options: {
       try {
         executed = await options.computers.exec({
           ownerId: input.ownerId,
+          draft: input.runId,
           argv,
           cwd: COMPUTER_WORKSPACE,
           allowedDomains: [],

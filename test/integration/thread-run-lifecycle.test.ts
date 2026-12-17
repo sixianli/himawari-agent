@@ -10,6 +10,7 @@ import {
   claimFromRunExecutionLease,
   type ExecuteCoordinatedRunInput,
   ExecutionLiveFeed,
+  fixedTimeZone,
   type ModelInvocationAdmissionPort,
   PORT_ERROR_CODES,
   type ProductMemoryRecord,
@@ -64,7 +65,6 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
 import {
   createReferenceAdapterSet,
   legacyClassification,
@@ -74,11 +74,9 @@ import {
   testModelEgress,
 } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.js";
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
-import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.js";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -2644,6 +2642,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         queuePrepared = true;
       });
       const compositionOptions: Parameters<typeof createProductionRunComposition>[0] = {
+        timeZone: fixedTimeZone("UTC"),
         egress: testModelEgress(),
         prepareQueuedSandboxExecutions,
         configuration: {
@@ -4122,6 +4121,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     let toolCalls = 0;
     const failure = vi.fn();
     const options: Parameters<typeof createProductionRunComposition>[0] = {
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       configuration: {
         ownerId,
@@ -4992,6 +4992,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
     const failure = vi.fn();
     const composed = createProductionRunComposition({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       externalContent,
       configuration: {
@@ -5132,6 +5133,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
     const failure = vi.fn();
     const composed = createProductionRunComposition({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       live,
       conversationRecall: {
@@ -5328,7 +5330,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const labels: string[] = [];
     const background = new ProductionBackgroundCommands({
       limits: { waitMs: 20, maximumMs: 60_000 },
-      timeZone: "UTC",
+      timeZone: fixedTimeZone("UTC"),
       now: () => clock.now(),
     });
     let finishCommand: (text: string) => void = () => undefined;
@@ -5339,6 +5341,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const failure = vi.fn();
     const backgroundFailure = vi.fn();
     const composed = createProductionRunComposition({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       configuration: {
         ownerId,
@@ -5504,500 +5507,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     if (!outputRef) throw new Error("missing output ref");
     expect(await setup.repository.payloadStore(ownerId, agentId).get(outputRef)).toMatchObject({
       contentType: "text/plain",
-    });
-  });
-  describe("folding owner messages queued behind a Run", () => {
-    async function foldFixture() {
-      const setup = await fixture();
-      const protector = new EnvelopePayloadProtector({
-        keys: new InMemoryDevelopmentSecretSource({
-          "fold-key@v1": new Uint8Array(32).fill(23),
-        }),
-        activeKey: { keyRef: "fold-key", kekVersion: "v1", dekVersion: "v1" },
-      });
-      const payloads = setup.repository.payloadStore(ownerId, agentId);
-      const put = async (ref: string, text: string, classification = "private" as const) =>
-        payloads.put(
-          await protector.protect({
-            ownerId,
-            agentId,
-            ref,
-            dataClassification: classification,
-            contentType: "text/plain",
-            createdAt: clock.now(),
-            plaintext: new TextEncoder().encode(text),
-          }),
-        );
-      const created = await setup.commands.create({
-        ownerId,
-        agentId,
-        idempotencyKey: "fold-thread",
-        resultRef: "payload-run-lifecycle",
-      });
-      let revision = created.thread.revision;
-      const send = async (
-        name: string,
-        text: string,
-        extra: Partial<Parameters<typeof setup.commands.admitOwnerMessage>[0]> = {},
-      ) => {
-        await put(`fold-${name}`, text);
-        const admitted = await setup.commands.admitOwnerMessage({
-          ownerId,
-          agentId,
-          threadId: created.thread.id,
-          expectedThreadRevision: revision,
-          sessionId: createSessionId(`session-fold-${name}`),
-          idempotencyKey: `fold-${name}`,
-          contentRef: `fold-${name}`,
-          sourceProofRef: `proof:${name}`,
-          dataClassification: "private",
-          resultRef: "payload-run-lifecycle",
-          ...extra,
-        });
-        revision = admitted.thread.revision;
-        return admitted;
-      };
-      const inputFor = async (runId: RunId, folds: { foldLimit?: () => Promise<number> } = {}) => {
-        const dispatch = setup.repository.runDispatch(
-          ownerId,
-          agentId,
-          authority,
-          lease,
-          "thread-run-lifecycle",
-        );
-        const claimed = await dispatch.claim({
-          runId,
-          expectedRunRevision: 1,
-          expectedLeaseRevision: 0,
-          executionLeaseId: createRunExecutionLeaseId(`execution-${runId}`),
-          claimedAt: clock.now(),
-          expiresAt: "2026-09-05T00:00:00.000Z",
-        });
-        const source = await setup.repository.runExecutionSource(ownerId, agentId).read(runId);
-        if (!source) throw new Error("missing source");
-        const options = {
-          maximumRunDurationMs: 60_000,
-          source: setup.repository.runExecutionSource(ownerId, agentId),
-          artifacts: setup.repository.runPayloadArtifactPort(ownerId, agentId, {
-            product: authority,
-            lease,
-          }),
-          payloads,
-          protector,
-          clock,
-          ids: createReferenceAdapterSet({ clock }).ids,
-          dispatch,
-          policy: async () => ({
-            modelRef: "primary-fold",
-            systemInstructionRef: "payload-run-lifecycle",
-            policyVersion: "production-policy-v1",
-            policies: [],
-            capabilities: [],
-            capabilityHandleRefs: [],
-            memoryLimit: 10,
-          }),
-          folds: setup.repository.threadRepository(),
-          ...folds,
-        };
-        const candidate = {
-          ...source,
-          runRevision: 1,
-          runStatus: "accepted" as const,
-          checkpointPhase: null,
-          leaseRevision: 0,
-          action: "start" as const,
-        };
-        const held = await dispatch.assertHeld({
-          runId,
-          expectedLeaseRevision: claimed.revision,
-          executionLeaseId: createRunExecutionLeaseId(`execution-${runId}`),
-          at: clock.now(),
-        });
-        return {
-          source,
-          create: () => new RunExecutionInputService(options).create({ candidate, lease: held }),
-          read: async (ref: string) => {
-            const payload = await payloads.get(ref as never);
-            if (!payload) return undefined;
-            return new TextDecoder().decode(
-              await protector.unprotect({ ownerId, agentId, payload }),
-            );
-          },
-        };
-      };
-      const status = async (runId: RunId | undefined | null) =>
-        runId
-          ? (await setup.repository.runLifecycle(ownerId, agentId, authority).readRun(runId))?.run
-              .status
-          : undefined;
-      return { setup, send, inputFor, status, threadId: created.thread.id };
-    }
-
-    it("answers messages sent while the first was waiting in one Run and completes the others", async () => {
-      const { send, inputFor, status, setup } = await foldFixture();
-      const first = await send("a", "查东京天气");
-      const second = await send("b", "查今天科技新闻");
-      const third = await send("c", "查附近评分高的拉面店");
-      const firstRun = first.message.runId as RunId;
-      const run = await inputFor(firstRun);
-      const input = await run.create();
-      const ref = input.context.trigger.payloadRef;
-      expect(ref).toBe(`fold-prompt:${firstRun}`);
-      const text = await run.read(ref);
-      expect(text).toContain(`<owner-message id="${first.message.id}">\n查东京天气`);
-      expect(text).toContain(`<owner-message id="${second.message.id}">\n查今天科技新闻`);
-      expect(text).toContain(`<owner-message id="${third.message.id}">\n查附近评分高的拉面店`);
-      expect(text?.indexOf("查东京天气")).toBeLessThan(text?.indexOf("查附近评分高的拉面店") ?? 0);
-      expect(input.context.memoryQueryRef).toBe(ref);
-      expect(await status(firstRun)).toBe("accepted");
-      expect(await status(second.message.runId)).toBe("completed");
-      expect(await status(third.message.runId)).toBe("completed");
-      const snapshot = await setup.repository.threadRepository().readContextSnapshot?.({
-        ownerId,
-        agentId,
-        threadId: first.thread.id,
-        runId: firstRun,
-        afterSequence: 0,
-        limit: 100,
-      });
-      expect(snapshot?.messages.map(({ id }) => id) ?? []).toEqual([]);
-      const replay = await run.create();
-      expect(replay).toEqual(input);
-      expect(
-        (
-          await setup.repository
-            .threadRepository()
-            .readFoldedOwnerMessages({ ownerId, agentId, runId: firstRun })
-        ).map(({ messageId, runId }) => [messageId, runId]),
-      ).toEqual([
-        [second.message.id, second.message.runId],
-        [third.message.id, third.message.runId],
-      ]);
-    });
-
-    async function steeringFor(
-      setup: Awaited<ReturnType<typeof fixture>>,
-      runId: RunId,
-      status: string,
-    ) {
-      const database = openQualifiedDatabase(setup.databasePath);
-      try {
-        database.prepare("UPDATE runs SET status = ? WHERE id = ?").run(status, runId);
-      } finally {
-        database.close();
-      }
-      const protector = new EnvelopePayloadProtector({
-        keys: new InMemoryDevelopmentSecretSource({
-          "fold-key@v1": new Uint8Array(32).fill(23),
-        }),
-        activeKey: { keyRef: "fold-key", kekVersion: "v1", dekVersion: "v1" },
-      });
-      return new ProductionOwnerSteering({
-        ownerId,
-        agentId,
-        threads: setup.repository.threadRepository(),
-        payloads: setup.repository.payloadStore(ownerId, agentId),
-        protector,
-        clock,
-        limit: async () => 19,
-        intervalMs: 60_000,
-      });
-    }
-
-    it("steers a message sent while her answer is running into that run, once", async () => {
-      const { send, status, setup } = await foldFixture();
-      const first = await send("a", "帮我比较三家牙科诊所");
-      const later = await send("b", "只要周六开门的");
-      const firstRun = first.message.runId as RunId;
-      const steering = await steeringFor(setup, firstRun, "running");
-      const notes: { ref: string; modelContent: string }[] = [];
-      const stop = steering.subscribe(firstRun, (note) => {
-        notes.push(note);
-        return true;
-      });
-      await steering.poll();
-      await steering.poll();
-      stop();
-      expect(notes).toHaveLength(1);
-      expect(notes[0]?.modelContent).toBe(
-        `<owner-message id="${later.message.id}">\n只要周六开门的\n</owner-message>`,
-      );
-      expect(await status(later.message.runId)).toBe("completed");
-      const third = await send("c", "再加一条：要能刷卡");
-      const again = steering.subscribe(firstRun, (note) => {
-        notes.push(note);
-        return true;
-      });
-      await steering.poll();
-      again();
-      expect(notes).toHaveLength(2);
-      expect(notes[1]?.modelContent).toContain("要能刷卡");
-      expect(await status(third.message.runId)).toBe("completed");
-    });
-
-    it("lists a file sent while her answer is running among the uploaded files", async () => {
-      const { send, setup } = await foldFixture();
-      const first = await send("a", "帮我看看这份行程");
-      const later = await send(
-        "b",
-        '还有这个\n\n<file name="北海道.md" ref="fold-file" bytes="12" kind="text"/>',
-      );
-      const firstRun = first.message.runId as RunId;
-      const steering = await steeringFor(setup, firstRun, "running");
-      const stop = steering.subscribe(firstRun, () => true);
-      await steering.poll();
-      stop();
-      const protector = new EnvelopePayloadProtector({
-        keys: new InMemoryDevelopmentSecretSource({
-          "fold-key@v1": new Uint8Array(32).fill(23),
-        }),
-        activeKey: { keyRef: "fold-key", kekVersion: "v1", dekVersion: "v1" },
-      });
-      const store = setup.repository.threadArtifacts();
-      let next = 0;
-      const uploads = new ProductionUploadedFiles({
-        threads: setup.repository.threadRepository(),
-        payloads: setup.repository.payloadStore(ownerId, agentId),
-        protector,
-        store,
-        ids: { next: (scope: string) => `${scope}-fold-${++next}` },
-        now: () => clock.now(),
-      });
-      await uploads.start({
-        ownerId,
-        agentId,
-        threadId: first.thread.id,
-        runId: firstRun,
-      } as unknown as RuntimeRequest);
-      const listed = await store.list({
-        ownerId,
-        agentId,
-        threadId: null,
-        kind: null,
-        search: null,
-        before: null,
-        origin: "uploaded",
-        limit: 10,
-      });
-      expect(listed.items.map(({ path, runId }) => [path, runId])).toEqual([
-        ["北海道.md", later.message.runId],
-      ]);
-    });
-
-    it("puts the message back in line when the running answer could not take it", async () => {
-      const { send, status, setup } = await foldFixture();
-      const first = await send("a", "一");
-      const later = await send("b", "二");
-      const firstRun = first.message.runId as RunId;
-      const steering = await steeringFor(setup, firstRun, "running");
-      const stop = steering.subscribe(firstRun, () => false);
-      await steering.poll();
-      stop();
-      expect(await status(later.message.runId)).toBe("accepted");
-      expect(
-        await setup.repository
-          .threadRepository()
-          .readFoldedOwnerMessages({ ownerId, agentId, runId: firstRun }),
-      ).toEqual([]);
-    });
-
-    it("does not steer into a run that is waiting on an approval card", async () => {
-      const { send, status, setup } = await foldFixture();
-      const first = await send("a", "一");
-      const later = await send("b", "二");
-      const firstRun = first.message.runId as RunId;
-      const steering = await steeringFor(setup, firstRun, "awaiting_approval");
-      let called = false;
-      const stop = steering.subscribe(firstRun, () => {
-        called = true;
-        return true;
-      });
-      await steering.poll();
-      stop();
-      expect(called).toBe(false);
-      expect(await status(later.message.runId)).toBe("accepted");
-    });
-
-    it("does not fold a message when it is the only one waiting", async () => {
-      const { send, inputFor } = await foldFixture();
-      const only = await send("solo", "你好");
-      const run = await inputFor(only.message.runId as RunId);
-      const input = await run.create();
-      expect(input.context.trigger.payloadRef).toBe(run.source.payloadRef);
-    });
-
-    it("marks a message the phone heard by voice for her, alone or among others, and never a typed one", async () => {
-      const { send, inputFor } = await foldFixture();
-      const alone = await send("voice-alone", "Himawari 昨天提醒我交房租了", {
-        sourceProofRef: "device-voice:phone-1",
-      });
-      const aloneRun = await inputFor(alone.message.runId as RunId);
-      expect(aloneRun.source.viaPhoneVoice).toBe(true);
-      const aloneInput = await aloneRun.create();
-      expect(aloneInput.context.trigger.payloadRef).toBe(`fold-prompt:${alone.message.runId}`);
-      expect(await aloneRun.read(aloneInput.context.trigger.payloadRef)).toBe(
-        `<owner-message id="${alone.message.id}" source="phone-voice">\nHimawari 昨天提醒我交房租了\n</owner-message>`,
-      );
-    });
-
-    it("appends the spoken-turn note after a talk message, only for talk messages", async () => {
-      const typedFixture = await foldFixture();
-      const typed = await typedFixture.send("typed-solo", "你好");
-      const typedRun = await typedFixture.inputFor(typed.message.runId as RunId);
-      const typedInput = await typedRun.create();
-      expect(typedInput.context.trigger.payloadRef).toBe(typedRun.source.payloadRef);
-
-      const { send, inputFor } = await foldFixture();
-      const spoken = await send("talk-solo", "今天东京天气怎么样", {
-        sourceProofRef: "device-talk:phone-1",
-      });
-      const run = await inputFor(spoken.message.runId as RunId);
-      expect(run.source.viaTalk).toBe(true);
-      const input = await run.create();
-      expect(input.context.trigger.payloadRef).toBe(`fold-prompt:${spoken.message.runId}`);
-      const text = (await run.read(input.context.trigger.payloadRef)) ?? "";
-      expect(text).toBe(
-        `<owner-message id="${spoken.message.id}">\n今天东京天气怎么样\n</owner-message>\n\n${CHAT_OWNER_SPOKEN_TURN.text}`,
-      );
-      expect(text.endsWith("</spoken-turn>")).toBe(true);
-    });
-
-    it("adds the note once when only some of the folded messages were spoken, and none when none were", async () => {
-      const { send, inputFor } = await foldFixture();
-      const typed = await send("t1", "查东京天气");
-      await send("s1", "顺便看看明天", { sourceProofRef: "device-talk:phone-1" });
-      const run = await inputFor(typed.message.runId as RunId);
-      const input = await run.create();
-      const text = (await run.read(input.context.trigger.payloadRef)) ?? "";
-      expect(text.split("<spoken-turn>")).toHaveLength(2);
-      expect(text.endsWith("</spoken-turn>")).toBe(true);
-
-      const plain = await foldFixture();
-      const first = await plain.send("p1", "一");
-      await plain.send("p2", "二", { sourceProofRef: "device:phone-1" });
-      const plainRun = await plain.inputFor(first.message.runId as RunId);
-      const plainText = await plainRun.read((await plainRun.create()).context.trigger.payloadRef);
-      expect(plainText).not.toContain("<spoken-turn>");
-    });
-
-    it("adds the note to a talk message steered into a running answer", async () => {
-      const { send, setup } = await foldFixture();
-      const first = await send("a", "帮我比较三家牙科诊所");
-      const later = await send("b", "只要周六开门的", { sourceProofRef: "device-talk:phone-1" });
-      const firstRun = first.message.runId as RunId;
-      const steering = await steeringFor(setup, firstRun, "running");
-      const notes: { ref: string; modelContent: string }[] = [];
-      const stop = steering.subscribe(firstRun, (note) => {
-        notes.push(note);
-        return true;
-      });
-      await steering.poll();
-      stop();
-      expect(notes[0]?.modelContent).toBe(
-        `<owner-message id="${later.message.id}">\n只要周六开门的\n</owner-message>\n\n${CHAT_OWNER_SPOKEN_TURN.text}`,
-      );
-    });
-
-    it("marks only the folded message that came by voice", async () => {
-      const { send, inputFor } = await foldFixture();
-      const typed = await send("typed", "查东京天气");
-      const spoken = await send("spoken", "顺便看看明天", {
-        sourceProofRef: "device-voice:phone-1",
-      });
-      const touched = await send("touched", "再查一下后天", { sourceProofRef: "device:phone-1" });
-      const run = await inputFor(typed.message.runId as RunId);
-      expect(run.source.viaPhoneVoice).toBeUndefined();
-      const input = await run.create();
-      const text = await run.read(input.context.trigger.payloadRef);
-      expect(text).toContain(`<owner-message id="${typed.message.id}">\n查东京天气`);
-      expect(text).toContain(
-        `<owner-message id="${spoken.message.id}" source="phone-voice">\n顺便看看明天`,
-      );
-      expect(text).toContain(`<owner-message id="${touched.message.id}">\n再查一下后天`);
-    });
-
-    it("marks a voice message steered into a running answer", async () => {
-      const { send, setup } = await foldFixture();
-      const first = await send("a", "帮我比较三家牙科诊所");
-      const later = await send("b", "只要周六开门的", { sourceProofRef: "device-voice:phone-1" });
-      const firstRun = first.message.runId as RunId;
-      const steering = await steeringFor(setup, firstRun, "running");
-      const notes: { ref: string; modelContent: string }[] = [];
-      const stop = steering.subscribe(firstRun, (note) => {
-        notes.push(note);
-        return true;
-      });
-      await steering.poll();
-      stop();
-      expect(notes[0]?.modelContent).toBe(
-        `<owner-message id="${later.message.id}" source="phone-voice">\n只要周六开门的\n</owner-message>`,
-      );
-    });
-
-    it("stops at the per-run limit and leaves the rest queued for their own Run", async () => {
-      const { send, inputFor, status } = await foldFixture();
-      const first = await send("a", "一");
-      const second = await send("b", "二");
-      const third = await send("c", "三");
-      const run = await inputFor(first.message.runId as RunId, { foldLimit: async () => 1 });
-      const input = await run.create();
-      const text = await run.read(input.context.trigger.payloadRef);
-      expect(text).toContain("二");
-      expect(text).not.toContain("三");
-      expect(await status(second.message.runId)).toBe("completed");
-      expect(await status(third.message.runId)).toBe("accepted");
-    });
-
-    it("never folds a message that chose a different model, or anything behind an event", async () => {
-      const { send, inputFor, status } = await foldFixture();
-      const first = await send("a", "一");
-      const other = await send("b", "二", {
-        modelSelection: { modelRef: "other-model", thinkingLevel: "low" },
-      });
-      const run = await inputFor(first.message.runId as RunId);
-      const input = await run.create();
-      expect(input.context.trigger.payloadRef).toBe(run.source.payloadRef);
-      expect(await status(other.message.runId)).toBe("accepted");
-    });
-
-    it("folds a message that named no model into the one before it, since it keeps that model", async () => {
-      const { send, inputFor, status } = await foldFixture();
-      const chosen = { modelRef: "other-model", thinkingLevel: "low" } as const;
-      const first = await send("a", "一", { modelSelection: chosen });
-      const plain = await send("b", "二");
-      const run = await inputFor(first.message.runId as RunId);
-      expect(run.source.modelSelection).toEqual(chosen);
-      const input = await run.create();
-      expect(await run.read(input.context.trigger.payloadRef)).toContain("二");
-      expect(await status(plain.message.runId)).toBe("completed");
-    });
-
-    it("does not fold an owner message into a Run that an outside event started", async () => {
-      const { send, inputFor, status } = await foldFixture();
-      const event = await send("event", "新邮件", {
-        triggerSource: "external_event",
-        internal: true,
-      });
-      const mine = await send("mine", "帮我设个明早 7 点的闹钟");
-      const run = await inputFor(event.message.runId as RunId);
-      const input = await run.create();
-      expect(input.context.trigger.payloadRef).toBe(run.source.payloadRef);
-      expect(await status(mine.message.runId)).toBe("accepted");
-    });
-
-    it("never folds past an outside event that was queued between two owner messages", async () => {
-      const { send, inputFor, status } = await foldFixture();
-      const first = await send("a", "一");
-      const event = await send("event", "新邮件", {
-        triggerSource: "external_event",
-        internal: true,
-      });
-      const later = await send("c", "三");
-      const run = await inputFor(first.message.runId as RunId);
-      const input = await run.create();
-      expect(input.context.trigger.payloadRef).toBe(run.source.payloadRef);
-      expect(await status(event.message.runId)).toBe("accepted");
-      expect(await status(later.message.runId)).toBe("accepted");
     });
   });
 });

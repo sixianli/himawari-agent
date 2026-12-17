@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ApprovalRequest,
   type GovernedApprovalRequest,
@@ -190,7 +191,7 @@ export interface ProductionWebPushOptions {
   >;
   readonly publicOrigin: string;
   readonly messageUrgency?: (messageId: string) => Promise<MessageUrgency | undefined>;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly readPushRules?: () => Promise<readonly RuleRecord[]>;
   readonly gate?: PushGate;
   readonly placement?: NotificationPlacement;
@@ -505,7 +506,7 @@ export class ProductionWebPush {
           decision = (this.#options.gate ?? DEFAULT_GATE).decide({
             pushClass,
             now,
-            timeZone: this.#options.timeZone ?? "UTC",
+            timeZone: this.#options.timeZone.current(),
             rules: await readPushRules(),
           });
         } catch {
@@ -678,7 +679,7 @@ export class ProductionWebPush {
 
   #formatTime(at: string, locale: WebPushLocale): string {
     return new Intl.DateTimeFormat(locale, {
-      timeZone: this.#options.timeZone ?? "UTC",
+      timeZone: this.#options.timeZone.current(),
       month: "numeric",
       day: "numeric",
       weekday: "short",

@@ -294,7 +294,6 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
       supersededBy: supersededBy !== null && memoryIds.has(supersededBy) ? supersededBy : null,
       useCount: num(row["use_count"]),
       evidenceVerified: flag(row["evidence_verified"]),
-      sensitiveTopic: optionalString(row["sensitive_topic"]),
       tentative: flag(row["tentative"]),
       stance: optionalString(row["stance"]),
       importBatchId: batch !== null && batchIds.has(batch) ? batch : null,

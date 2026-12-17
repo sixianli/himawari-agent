@@ -7,6 +7,7 @@ import {
   DurableMemoryService,
   EXTERNAL_PROPOSAL_REASON_CODES,
   enforceableOwnerRule,
+  fixedTimeZone,
   mailItemFacts,
   OwnerRuleReplay,
   readDailyReview,
@@ -217,7 +218,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       payloads,
       protector: adapters.payloadProtector,
       clock,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const recall = new ProductionMemoryRecall({
       ...scope,
@@ -228,7 +229,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
         throw new Error("RUN_EMBEDDING_NOT_EXPECTED");
       },
       now: () => clock.now(),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const realLedger = repository.decisionLedger();
     let activeScans = 0;
@@ -356,7 +357,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       payloads,
       protector: adapters.payloadProtector,
       clock,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const oauth = createMcpOAuth({
       scope,
@@ -377,7 +378,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
               sync: mcpSync,
             },
           }),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       connections: repository.mcpConnections(),
       requestTimeoutMs: 30_000,
       sources: {
@@ -1028,7 +1029,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       ledger: f.realLedger,
       overview: { decisions: [], audit: { items: [] } } as never,
       readMemoryText: async (ref) => f.readText(ref),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       now: NOW,
       budgetSeconds: 600,
       secondsPerItem: 5,
@@ -1440,6 +1441,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
   };
   const control = (f: Awaited<ReturnType<typeof setup>>) => {
     const memoryControl = new ProductionMemoryControl({
+      timeZone: fixedTimeZone("UTC"),
       configuration: scope,
       state: f.repository.productMemoryState(),
       jobs: f.repository.memoryProjectionJobs(),
@@ -1820,7 +1822,6 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     );
     const [saved] = await f.external();
     expect(saved?.dataClassification).toBe("private");
-    expect(saved?.attributes?.sensitiveTopic).toBeUndefined();
   });
 
   it("[P5-3] saves one memory when two waiting proposals are edited to the same text, and the client dialog links to an existing memory too", async () => {

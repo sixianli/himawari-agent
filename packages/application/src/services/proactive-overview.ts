@@ -1,4 +1,5 @@
 import type { DataClassification } from "../ports/common.js";
+import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import {
   PROACTIVE_INSIGHT_LIST_MAXIMUM,
   type ProactiveCounts,
@@ -119,7 +120,7 @@ export async function readProactiveOverview(options: {
   readonly source: ProactiveSource;
   readonly store: ProactiveStorePort;
   readonly seal: ProactiveSealPort;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly dailyCostMicros: number;
   readonly now: string;
   readonly feedback: (sentFrom: string) => Promise<readonly WebPushFeedback[]>;
@@ -143,7 +144,7 @@ export async function readProactiveOverview(options: {
       }),
     ),
   );
-  const today = startOfZonedDay(now, options.timeZone);
+  const today = startOfZonedDay(now, options.timeZone.current());
   const decisionsToday = await store.listDecisions({ ...scope, since: today, limit: 500 });
   const dailyLimitReached =
     (await store.costSince({ ...scope, since: today })) >= options.dailyCostMicros ||

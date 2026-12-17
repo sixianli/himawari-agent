@@ -23,6 +23,7 @@ import type {
   InboxStorePort,
   LedgerObservationPort,
   LegacyRunStoragePort,
+  MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
@@ -36,6 +37,7 @@ import type {
   MemoryProjectionJobStatePort,
   MemoryReminderStorePort,
   MemoryReviewStorePort,
+  MissedRecordStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
@@ -1157,6 +1159,23 @@ export class SqliteDurableAdapters {
     });
   }
 
+  mainThreadReviews(): MainThreadReviewStorePort {
+    return Object.freeze<MainThreadReviewStorePort>({
+      create: (input) => this.context.write("mainThreadReview.create", input),
+      listDue: (input) => this.context.read("mainThreadReview.listDue", input),
+      listOpen: (input) => this.context.read("mainThreadReview.listOpen", input),
+      read: (input) => this.context.read("mainThreadReview.read", input),
+      change: (input) => this.context.write("mainThreadReview.change", input),
+    });
+  }
+
+  missedRecords(): MissedRecordStorePort {
+    return Object.freeze<MissedRecordStorePort>({
+      create: (input) => this.context.write("mainThreadReview.missed.create", input),
+      latest: (input) => this.context.read("mainThreadReview.missed.latest", input),
+    });
+  }
+
   inbox(): InboxStorePort {
     return Object.freeze<InboxStorePort>({
       enqueue: (input) => this.context.write("inbox.enqueue", input),
@@ -1164,6 +1183,7 @@ export class SqliteDurableAdapters {
       finish: (input) => this.context.write("inbox.finish", input),
       release: (input) => this.context.write("inbox.release", input),
       recoverStalled: (input) => this.context.write("inbox.recoverStalled", input),
+      releaseRunning: (input) => this.context.write("inbox.releaseRunning", input),
       usage: (input) => this.context.write("inbox.usage", input),
       settledSummaries: (input) => this.context.write("inbox.settledSummaries", input),
       summaryReferenced: (input) => this.context.write("inbox.summaryReferenced", input),
@@ -1668,7 +1688,7 @@ export class SqliteDurableAdapters {
       readFoldedOwnerMessages: (input) =>
         this.context.read("thread.readFoldedOwnerMessages", input),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
-      foldQueuedOwnerRuns: (input) => this.context.write("thread.foldQueuedOwnerRuns", { input }),
+      foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
       fork: (input) => this.context.write("thread.fork", { input }),

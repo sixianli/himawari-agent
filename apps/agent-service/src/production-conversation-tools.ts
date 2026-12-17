@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type DataClassification,
   highestClassification,
@@ -93,7 +94,7 @@ export interface ProductionConversationToolsOptions {
     slot: string,
     operation: () => Promise<T>,
   ) => Promise<T>;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
 }
 
 export interface ConversationToolResult {
@@ -198,7 +199,7 @@ export class ProductionConversationTools {
     )
       throw new ConversationToolInputError();
     const page = args["page"] === undefined ? 1 : positiveInteger(args["page"], MAXIMUM_PAGE);
-    const timeZone = this.#options.timeZone ?? "UTC";
+    const timeZone = this.#options.timeZone.current();
     let scope: ReturnType<typeof requestedTimeScope>;
     try {
       scope = requestedTimeScope(
@@ -207,7 +208,7 @@ export class ProductionConversationTools {
           to: to as string | undefined,
           includeHistory: true,
         },
-        timeZone,
+        this.#options.timeZone,
       );
     } catch (error) {
       if (error instanceof RangeError) throw new ConversationToolInputError();
@@ -245,7 +246,7 @@ export class ProductionConversationTools {
       const head = {
         conversationId: hit.turn.threadId,
         sequence: hit.turn.firstSequence,
-        day: localDay(hit.turn.startedAt, timeZone),
+        day: localDay(hit.turn.startedAt, this.#options.timeZone),
       };
       const overhead = jsonLength({ ...head, lines: [], truncated: true }) + 1;
       const { lines, size, truncated } = this.#fitted(hit.lines, lineLimit, room - overhead);

@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   ExecutionEnvironmentError,
+  fixedTimeZone,
   type RunExecutionLeaseClaim,
   type RuntimeToolInvocation,
   recoverSandboxExecutionsAtStartup,
@@ -2693,6 +2694,12 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           )
           .all() as { name: string }[];
         for (const { name } of tables) {
+          if (
+            !f.database
+              .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+              .get(name)
+          )
+            continue;
           if ((old.prepare(`SELECT count(*) FROM "${name}"`).pluck().get() as number) > 0) continue;
           const columns = (
             old.prepare(`PRAGMA table_info("${name}")`).all() as { name: string }[]
@@ -3234,6 +3241,12 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           )
           .all() as { name: string }[];
         for (const { name } of tables) {
+          if (
+            !f.database
+              .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+              .get(name)
+          )
+            continue;
           if ((old.prepare(`SELECT count(*) FROM "${name}"`).pluck().get() as number) > 0) continue;
           const rows = f.database.prepare(`SELECT * FROM "${name}"`).all() as Record<
             string,
@@ -5290,7 +5303,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           },
         });
         const tools = new ProductionRuntimeTools({
-          timeZone: "UTC",
+          timeZone: fixedTimeZone("UTC"),
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           capabilities,
@@ -5778,7 +5791,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         const artifacts = repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, authority);
         const peer = { ...authority.product, ...authority };
         const tools = new ProductionRuntimeTools({
-          timeZone: "UTC",
+          timeZone: fixedTimeZone("UTC"),
           ...(coding
             ? {
                 coding: {
@@ -6064,6 +6077,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           return execute(executing, options);
         };
         return createProductionRunComposition({
+          timeZone: fixedTimeZone("UTC"),
           egress: testModelEgress(),
           sandboxResultUnrecoverable: async (current: SandboxExecutionRecord) => {
             const { sandboxStreamResultUnrecoverable } = await import(

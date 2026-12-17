@@ -1,5 +1,6 @@
 import { createServer, type Server, type Socket } from "node:net";
 import {
+  type DraftRequest,
   type EncodedExecResult,
   type ExecRequest,
   type LiveRequest,
@@ -8,6 +9,9 @@ import {
   type SeedRequest,
 } from "./client.ts";
 import {
+  type UserComputerDraftInput,
+  type UserComputerDraftSettleResult,
+  type UserComputerDrafts,
   UserComputerError,
   type UserComputerLiveViews,
   type UserComputerSeedInput,
@@ -19,14 +23,18 @@ import {
 const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 
 async function answer(
-  computers: UserComputers & UserComputerWorkspaces,
+  computers: UserComputers & UserComputerWorkspaces & UserComputerDrafts,
   input: unknown,
   signal: AbortSignal,
-): Promise<EncodedExecResult | UserComputerSeedResult> {
+): Promise<EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult> {
   if (!input || typeof input !== "object") throw new UserComputerError("COMPUTER_REQUEST_INVALID");
-  const request = input as Partial<ExecRequest | SeedRequest>;
+  const request = input as Partial<ExecRequest | SeedRequest | DraftRequest>;
   if (!request.params || typeof request.params !== "object")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
+  if (request.method === "settle")
+    return computers.settleDraft(request.params as UserComputerDraftInput);
+  if (request.method === "close")
+    return computers.closeDraft(request.params as UserComputerDraftInput);
   if (request.method === "seed") {
     const { ownerId, source } = request.params as Partial<UserComputerSeedInput>;
     if (typeof ownerId !== "string" || typeof source !== "string")
@@ -76,7 +84,10 @@ async function watch(
 }
 
 export function serveUserComputers(
-  computers: UserComputers & UserComputerWorkspaces & Partial<UserComputerLiveViews>,
+  computers: UserComputers &
+    UserComputerWorkspaces &
+    UserComputerDrafts &
+    Partial<UserComputerLiveViews>,
   socketPath: string,
 ): Promise<Server> {
   const server = createServer((socket) => {

@@ -43,6 +43,9 @@ export type InboxDeliveryResult =
       readonly outcome: string;
       readonly reasonCode: string;
       readonly runId: string | null;
+      readonly each?: Readonly<
+        Record<string, { readonly outcome: string; readonly runId: string | null }>
+      >;
     }
   | { readonly status: "retry"; readonly reasonCode: string }
   | { readonly status: "yield" };
@@ -96,6 +99,7 @@ export type InboxWorkStep =
 
 export class ProductionInboxWorker {
   readonly #options: InboxWorkerOptions;
+  #restarted = false;
 
   constructor(options: InboxWorkerOptions) {
     this.#options = options;
@@ -113,9 +117,21 @@ export class ProductionInboxWorker {
       .maintain({ runsLastUpToMs: this.#options.runTimeoutMs + RUN_SETTLE_MS })
       .catch((error: unknown) => this.#report("", error));
     await this.#options.delivery.sweep?.().catch((error: unknown) => this.#report("", error));
-    if (this.#options.model && !this.#options.model.allows(clock.now())) return undefined;
+    if (!this.#restarted) {
+      for (const source of this.#options.inbox.sources.list())
+        if (source.contentInThread)
+          await store.releaseRunning({ ...scope, sourceKind: source.kind, now: clock.now() });
+      this.#restarted = true;
+    }
+    const fromOwnerOnly = this.#options.model ? !this.#options.model.allows(clock.now()) : false;
     const limit = this.#options.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun;
-    const entries = await store.claimBatch({ ...scope, now: clock.now(), limit, skip });
+    const entries = await store.claimBatch({
+      ...scope,
+      now: clock.now(),
+      limit,
+      skip,
+      ...(fromOwnerOnly ? { fromOwnerOnly } : {}),
+    });
     const first = entries[0];
     if (!first) return undefined;
     return Object.freeze({ threadId: first.threadId, fromOwner: first.fromOwner, entries });
@@ -175,7 +191,7 @@ export class ProductionInboxWorker {
           await settle([entry.id], "failed", null, "source_unregistered", null);
           continue;
         }
-        const summary = await this.#summary(entry);
+        const summary = source.contentInThread ? "" : await this.#summary(entry);
         if (summary === undefined) {
           await settle([entry.id], "failed", null, "summary_missing", null);
           continue;
@@ -200,13 +216,24 @@ export class ProductionInboxWorker {
               return false;
             },
           );
-        const settled: Parameters<typeof settle> = storableResult(result)
-          ? [deliveredIds, "done", result.outcome, result.reasonCode, result.runId]
-          : [deliveredIds, "done", null, "result_invalid", null];
-        if (!storableResult(result))
-          this.#report(deliveredIds[0] ?? "", new Error("Inbox delivery result is invalid"));
-        if (!(await recorded(settled)) && !(await recorded(settled)))
-          return { status: "unsettled", entryIds: ids };
+        const groups = new Map<string, { result: typeof result; ids: string[] }>();
+        for (const id of deliveredIds) {
+          const own = result.each?.[id];
+          const each = own ? { ...result, outcome: own.outcome, runId: own.runId } : result;
+          const key = JSON.stringify([each.outcome, each.runId]);
+          const group = groups.get(key) ?? { result: each, ids: [] };
+          group.ids.push(id);
+          groups.set(key, group);
+        }
+        for (const group of groups.values()) {
+          const settled: Parameters<typeof settle> = storableResult(group.result)
+            ? [group.ids, "done", group.result.outcome, group.result.reasonCode, group.result.runId]
+            : [group.ids, "done", null, "result_invalid", null];
+          if (!storableResult(group.result))
+            this.#report(group.ids[0] ?? "", new Error("Inbox delivery result is invalid"));
+          if (!(await recorded(settled)) && !(await recorded(settled)))
+            return { status: "unsettled", entryIds: ids };
+        }
         return { status: "done", entryIds: ids, result: "handled" };
       }
       if (result.status === "yield") {

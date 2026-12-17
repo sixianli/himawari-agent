@@ -1,4 +1,8 @@
-import { DEFAULT_SEARCH_ASK, type ProductMemoryRecord } from "@himawari-agent/application";
+import {
+  DEFAULT_SEARCH_ASK,
+  fixedTimeZone,
+  type ProductMemoryRecord,
+} from "@himawari-agent/application";
 import { expect, it, vi } from "vitest";
 import { ProductionSearchControl, SEARCH_TEXT } from "../src/production-search.js";
 
@@ -74,6 +78,7 @@ function control(options: { episodes?: boolean } = {}) {
     },
   ]);
   const service = new ProductionSearchControl({
+    timeZone: fixedTimeZone("UTC"),
     ownerId,
     agentId,
     settings: { ...DEFAULT_SEARCH_ASK, askLimit: 5 },
@@ -132,7 +137,7 @@ it("writes the basis sentence on the server in the requested language", async ()
     ownerId,
     agentId,
     settings: DEFAULT_SEARCH_ASK,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     provider: {
       search: async () =>
         [{ productMemoryId: "m", providerRecordId: "provider-m", score: 1 }] as never,
@@ -165,6 +170,7 @@ it("never answers from a hidden, expired or tentative memory", async () => {
 
 function single(records: ProductMemoryRecord[], text: string, askLimit = 5) {
   return new ProductionSearchControl({
+    timeZone: fixedTimeZone("UTC"),
     ownerId,
     agentId,
     settings: { ...DEFAULT_SEARCH_ASK, askLimit },
@@ -230,6 +236,7 @@ it("keeps the answer inside the contract length and free of control characters",
 it("does not read any memory when no suggestions are wanted", async () => {
   const listActive = vi.fn(async () => []);
   const service = new ProductionSearchControl({
+    timeZone: fixedTimeZone("UTC"),
     ownerId,
     agentId,
     settings: DEFAULT_SEARCH_ASK,
@@ -280,6 +287,7 @@ it("without a question returns suggestions taken from the owner's own memories, 
 
 it("returns no suggestions when there are no memories to take them from", async () => {
   const empty = new ProductionSearchControl({
+    timeZone: fixedTimeZone("UTC"),
     ownerId,
     agentId,
     settings: DEFAULT_SEARCH_ASK,
@@ -295,6 +303,7 @@ it("returns no suggestions when there are no memories to take them from", async 
 
 it("limits suggestions and answer length by configuration", async () => {
   const f = new ProductionSearchControl({
+    timeZone: fixedTimeZone("UTC"),
     ownerId,
     agentId,
     settings: { ...DEFAULT_SEARCH_ASK, askLimit: 1, answerCharacters: 4 },

@@ -1,5 +1,5 @@
-import type { MemoryWorkBacklog, MemoryWorkRequest } from "./production-memory-background.js";
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ClockPort,
   type DataClassification,
@@ -33,6 +33,7 @@ import {
   restorePlaceholders,
 } from "@himawari-agent/sensitive-capture";
 import { toolResultCharacters } from "./production-conversation-tools.js";
+import type { MemoryWorkBacklog, MemoryWorkRequest } from "./production-memory-background.js";
 import {
   captureErrorCode,
   type MemoryCaptureCall,
@@ -308,7 +309,7 @@ export interface ProductionMemoryDreamOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly assertActive: () => Promise<void>;
   readonly claimant: () => string;
   readonly externalTag: () => Promise<(kind: EgressPlaceholderKind, value: string) => string>;
@@ -370,7 +371,7 @@ export class ProductionMemoryDream {
   }
 
   #timeZone(): string {
-    return this.#options.timeZone ?? "UTC";
+    return this.#options.timeZone.current();
   }
 
   async #readText(request: MemoryWorkRequest, ref: string): Promise<string | undefined> {
@@ -387,10 +388,10 @@ export class ProductionMemoryDream {
 
   #initialPosition(): MemoryChangeBatchPosition {
     const now = this.#options.clock.now();
-    const today = localDay(now, this.#timeZone());
+    const today = localDay(now, this.#options.timeZone);
     const yesterday = localDay(
       new Date(Date.parse(localDayStart(today, this.#timeZone()) ?? now) - 1).toISOString(),
-      this.#timeZone(),
+      this.#options.timeZone,
     );
     return { at: localDayStart(yesterday, this.#timeZone()) ?? now, messageId: "" };
   }
@@ -454,9 +455,9 @@ export class ProductionMemoryDream {
     const owners = visible.filter(({ role }) => role === "owner");
     const ownerCount = owners.length;
     if (ownerCount === 0) return { state: "waiting", ownerCount };
-    const today = localDay(this.#options.clock.now(), this.#timeZone());
+    const today = localDay(this.#options.clock.now(), this.#options.timeZone);
     const earlierDay = owners.some(
-      ({ committedAt }) => localDay(committedAt, this.#timeZone()) < today,
+      ({ committedAt }) => localDay(committedAt, this.#options.timeZone) < today,
     );
     if (ownerCount < settings.extraDreamOwnerMessages && !earlierDay)
       return { state: "waiting", ownerCount };
@@ -673,7 +674,7 @@ export class ProductionMemoryDream {
         category: memory.attributes?.category ?? "other",
         recordedOn: localDay(
           memory.attributes?.validFrom ?? memory.recordedAt ?? memory.updatedAt,
-          this.#timeZone(),
+          this.#options.timeZone,
         ),
         ...(checked.has(memory.id) ? { check: true as const } : {}),
       });

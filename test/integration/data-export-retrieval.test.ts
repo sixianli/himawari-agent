@@ -122,7 +122,6 @@ async function searchAll(
         embeddableClassifications: ["public", "private"],
         minimumSimilarity: 0.3,
         now: () => dataset.today,
-        timeZone: "Asia/Tokyo",
       }),
       content: {
         readText: async (ref: string) => {
