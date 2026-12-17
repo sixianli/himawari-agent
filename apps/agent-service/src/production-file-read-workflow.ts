@@ -23,8 +23,8 @@ import {
 import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture";
 import type { ApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
+import type { ProductionFileChanges } from "./production-file-changes.js";
 import type { ProductionHostWeb } from "./production-host-web.js";
-import type { ProductionThreadArtifacts } from "./production-thread-artifacts.js";
 import type { WebToolMemory } from "./web-tool-memory.js";
 
 export interface FileReadBinding {
@@ -64,9 +64,7 @@ export interface ProductionFileReadServices {
     input: Parameters<CapabilityHandleService["issue"]>[0],
   ): ReturnType<CapabilityHandleService["issue"]>;
   readonly computer?: ProductionComputerTools;
-  computerArtifacts?(
-    files: ConstructorParameters<typeof ProductionThreadArtifacts>[0]["files"],
-  ): ProductionThreadArtifacts;
+  readonly fileChanges?: ProductionFileChanges;
   readonly hostWeb?: ProductionHostWeb;
   readonly webMemory?: WebToolMemory;
   externalTag?(): Promise<ExternalRedactionOptions["tag"]>;

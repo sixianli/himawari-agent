@@ -17,13 +17,13 @@ import type { SqliteProductStateRepository } from "@himawari-agent/persistence-s
 import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture";
 import { createApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
+import { ProductionFileChanges } from "./production-file-changes.js";
 import type {
   ProductionFileReadServices,
   WebProviderSecretBinding,
 } from "./production-file-read-workflow.js";
 import type { ProductionHostWeb } from "./production-host-web.js";
 import { configuredModelDisclosureIdentity } from "./production-model-disclosure.js";
-import { ProductionThreadArtifacts } from "./production-thread-artifacts.js";
 import { configuredRouteCapabilityFacts } from "./production-tool-actions.js";
 import { PublicSearchAuthorization } from "./public-search-authorization.js";
 import { WebToolMemory } from "./web-tool-memory.js";
@@ -41,6 +41,7 @@ export function createProductionFileReadServices(options: {
     | "authorizationStore"
     | "capabilityStore"
     | "threadArtifacts"
+    | "actionLedger"
   >;
   readonly authority: () => CapabilityInvocationAuthority;
   readonly clock: ClockPort;
@@ -107,13 +108,13 @@ export function createProductionFileReadServices(options: {
     ...(options.computer ? { computer: options.computer } : {}),
     ...(options.computer?.files
       ? {
-          computerArtifacts: (files) =>
-            new ProductionThreadArtifacts({
-              store: repository.threadArtifacts(),
-              files,
-              ids,
-              now: () => clock.now(),
-            }),
+          fileChanges: new ProductionFileChanges({
+            scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+            store: repository.threadArtifacts(),
+            ledger: repository.actionLedger(),
+            ids,
+            now: () => clock.now(),
+          }),
         }
       : {}),
     ...(webMemory && options.hostWeb ? { hostWeb: options.hostWeb } : {}),

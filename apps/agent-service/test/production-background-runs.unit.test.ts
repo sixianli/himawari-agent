@@ -5,6 +5,7 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
+import { fixedTimeZone } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
 import { ProductionBackgroundCommands } from "../src/production-background-commands.js";
 import { ProductionBackgroundRuns } from "../src/production-background-runs.js";
@@ -62,7 +63,7 @@ function controlled() {
 function harness(records: BackgroundRunRecord[] = []) {
   const commands = new ProductionBackgroundCommands({
     limits: { waitMs: 10, maximumMs: 60_000 },
-    timeZone: "UTC",
+    timeZone: fixedTimeZone("UTC"),
     now: () => new Date().toISOString(),
   });
   const finished: FinishBackgroundRunInput[] = [];

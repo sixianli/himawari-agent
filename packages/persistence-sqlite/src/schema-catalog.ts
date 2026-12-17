@@ -1177,9 +1177,16 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "thread_artifacts",
     "ThreadArtifactStorePort",
-    "one row per version of a file Himawari wrote or changed in a conversation, or the owner attached to a message; a new version only when the content fingerprint changes",
+    "one row per version of a file Himawari wrote or changed in a conversation, or the owner attached to a message; a new version only when the content fingerprint changes; a deletion records which run and tool call removed it",
     "metadata_only",
     "cascade with Run deletion",
+  ),
+  entry(
+    "thread_artifact_sources",
+    "ThreadArtifactStorePort",
+    "reference list of how a file version came about (a tool, an upload, or an undo); a new source is one inserted row",
+    "metadata_only",
+    "kept for the life of the database",
   ),
   entry(
     "paired_device_kinds",
@@ -1712,13 +1719,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "pending to enqueued; one combined notification per check or per quiet period",
     "metadata_only",
     "cascade with Owner or Agent deletion",
-  ),
-  entry(
-    "memory_approval_requests",
-    "none",
-    "no longer written since ADR 0331; old rows stay until the owner decides whether to drop the table",
-    "metadata_only",
-    "cascade with source Run or generation deletion",
   ),
   entry(
     "github_installations",

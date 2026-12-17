@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   claimFromRunExecutionLease,
   DurableMemoryService,
+  fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
   type ProductMemoryRecord,
   type RuntimeRequest,
@@ -61,7 +62,10 @@ import { undoMemoryChangeBatch } from "../../apps/agent-service/src/production-m
 import { ProductionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.ts";
 import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
-import { auxiliaryModelComposition } from "../../apps/agent-service/test/auxiliary-model-composition.fixture.js";
+import {
+  auxiliaryGatewayResponse as answered,
+  auxiliaryModelComposition,
+} from "../../apps/agent-service/test/auxiliary-model-composition.fixture.js";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-memory-cascade");
@@ -83,6 +87,7 @@ const AUTHORITY: ProductAuthorityFence = {
 };
 const AUTHORITY_LEASE = { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 };
 const FAR_FUTURE = "2999-12-31T23:59:59.999Z";
+const MORE_REFUSALS_THAN_PAID_TRIES = 40;
 const PRICING = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 
 const embedder: Embedder = {
@@ -227,7 +232,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       payloads,
       protector,
       clock,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       assertActive: async () => {},
       claimant: () => AUTHORITY_LEASE_ID,
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
@@ -883,6 +888,81 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     });
   });
 
+  it("[I-261217-6bjw] follows a cascade after more refused model calls than one call slot may be paid for, since a refused call costs nothing", async () => {
+    const world = await fixture();
+    await world.moveToTokyo();
+    const { call, models } = chargeEachCallToItsBatch(world);
+    let refused = 0;
+    models.fetch.mockImplementation(async () => {
+      if (refused < MORE_REFUSALS_THAN_PAID_TRIES) {
+        refused += 1;
+        return new Response(
+          JSON.stringify({
+            type: "error",
+            error: {
+              type: "invalid_request_error",
+              message: "reasoning_effort: Extra inputs are not permitted",
+            },
+          }),
+          { status: 400 },
+        );
+      }
+      return answered(models.descriptor.model);
+    });
+    world.admitThrough(async ({ batchId }, request) => {
+      if (!batchId) throw new Error("MEMORY_BATCH_REQUIRED");
+      const before = refused;
+      try {
+        await call(batchId, AUTHORITY_LEASE_ID, request);
+      } catch (error) {
+        if (refused > before) throw new MemoryModelNotChargedError(error);
+        throw error;
+      }
+    });
+
+    for (let attempt = 0; attempt < MORE_REFUSALS_THAN_PAID_TRIES; attempt += 1)
+      await expect(world.cascade.runPending(world.request)).rejects.toThrow(
+        "AI_GATEWAY_REQUEST_REJECTED",
+      );
+    expect(world.cascadeRows()).toEqual([
+      { outcome: null, status: "failed", attempts: 1, chargedAttempts: 0 },
+    ]);
+
+    await world.cascade.runPending(world.request);
+
+    expect(world.cascadeRows()).toEqual([
+      { outcome: "cascaded", status: "completed", attempts: 1, chargedAttempts: 0 },
+    ]);
+  });
+
+  it("REVERSE [I-261217-6bjw] still stops one call slot of a batch after it was paid for the most times allowed", async () => {
+    const world = await fixture();
+    await world.moveToTokyo();
+    const [batchId] = cascadeRequestIds(world);
+    if (!batchId) throw new Error("Expected a pending cascade");
+    await world.store.begin({
+      ...scope,
+      kind: "cascade",
+      id: batchId,
+      startedAt: NOW,
+      claimedBy: AUTHORITY_LEASE_ID,
+    });
+    const { call, models } = chargeEachCallToItsBatch(world);
+    for (let paid = 0; paid < MORE_REFUSALS_THAN_PAID_TRIES; paid += 1) {
+      const outcome = await call(batchId, AUTHORITY_LEASE_ID).then(
+        () => "paid",
+        (error: unknown) => String((error as Error).message),
+      );
+      if (outcome !== "paid") {
+        expect(outcome).toContain("MEMORY_BATCH_MODEL_CALLS_EXHAUSTED");
+        expect(paid).toBe(32);
+        expect(models.fetch).toHaveBeenCalledTimes(32);
+        return;
+      }
+    }
+    throw new Error("A call slot was paid for without a limit");
+  });
+
   it("skips a cascade only after three tries the model was paid for", async () => {
     const world = await fixture();
     await world.moveToTokyo();
@@ -1124,7 +1204,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       dailyLimitMicros: 1_000,
       batchCharacters: 6000,
       outputTokensPerItem: 60,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       now: () => NOW,
       newId: () => "split",
       onFailure: () => {},

@@ -133,6 +133,16 @@ export interface PiModelTransportObservation {
 
 const REJECTION_DETAIL_LIMIT = 400;
 
+function thinkingOff(api: string): Record<string, unknown> {
+  if (api === "anthropic-messages") return { thinkingEnabled: false };
+  return {
+    onPayload: (payload: unknown) => ({
+      ...(payload as Record<string, unknown>),
+      reasoning_effort: "none",
+    }),
+  };
+}
+
 function statusFailure(status: number): { readonly code: string; readonly retryable: boolean } {
   if (status === 408) return { code: "AI_GATEWAY_REQUEST_TIMEOUT", retryable: true };
   if (status === 429) return { code: "AI_GATEWAY_RATE_LIMITED", retryable: true };
@@ -434,14 +444,7 @@ export class PiModelTransport {
           ? { onPayload: (payload: unknown) => gatewayPayload(payload, descriptor.providerRouting) }
           : {
               sessionId: request.runId,
-              ...(this.#disableThinking && binding.model.api === "openai-completions"
-                ? {
-                    onPayload: (payload: unknown) => ({
-                      ...(payload as Record<string, unknown>),
-                      reasoning_effort: "none",
-                    }),
-                  }
-                : {}),
+              ...(this.#disableThinking ? thinkingOff(binding.model.api) : {}),
             }),
         maxTokens: Math.min(this.#maxOutputTokens, binding.model.maxTokens),
         maxRetries: 0,

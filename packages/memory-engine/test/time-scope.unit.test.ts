@@ -1,3 +1,4 @@
+import { fixedTimeZone } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import { localDayStart, requestedTimeScope } from "../src/time-scope.ts";
 
@@ -6,29 +7,54 @@ describe("[T6] time scope the model asked for", () => {
     expect(
       requestedTimeScope(
         { from: "2026-09-10", to: "2026-09-20", includeHistory: false },
-        "Asia/Tokyo",
+        fixedTimeZone("Asia/Tokyo"),
       ),
     ).toEqual({
       includeHistory: true,
       from: "2026-09-09T15:00:00.000Z",
       to: "2026-09-20T14:59:59.999Z",
     });
-    expect(requestedTimeScope({ from: "2026-10-23", includeHistory: false }, "Asia/Tokyo")).toEqual(
-      {
-        includeHistory: true,
-        from: "2026-10-22T15:00:00.000Z",
-        to: "2026-10-23T14:59:59.999Z",
-      },
-    );
+    expect(
+      requestedTimeScope(
+        { from: "2026-10-23", includeHistory: false },
+        fixedTimeZone("Asia/Tokyo"),
+      ),
+    ).toEqual({
+      includeHistory: true,
+      from: "2026-10-22T15:00:00.000Z",
+      to: "2026-10-23T14:59:59.999Z",
+    });
+  });
+
+  it("[ADR 0335] reads each day in the zone the owner was in on that day", () => {
+    const landedInLondon = Date.parse("2026-12-15T10:00:00.000Z");
+    const travelled = {
+      current: () => "Europe/London",
+      at: (instant: string | number) =>
+        (typeof instant === "number" ? instant : Date.parse(instant)) < landedInLondon
+          ? "Asia/Tokyo"
+          : "Europe/London",
+      known: () => true,
+    };
+    expect(requestedTimeScope({ from: "2026-12-14", includeHistory: false }, travelled)).toEqual({
+      includeHistory: true,
+      from: "2026-12-13T15:00:00.000Z",
+      to: "2026-12-14T14:59:59.999Z",
+    });
+    expect(requestedTimeScope({ from: "2026-12-16", includeHistory: false }, travelled)).toEqual({
+      includeHistory: true,
+      from: "2026-12-16T00:00:00.000Z",
+      to: "2026-12-16T23:59:59.999Z",
+    });
   });
 
   it("does not guess a window when the model gave no dates", () => {
-    expect(requestedTimeScope({ includeHistory: true }, "Asia/Tokyo")).toEqual({
+    expect(requestedTimeScope({ includeHistory: true }, fixedTimeZone("Asia/Tokyo"))).toEqual({
       includeHistory: true,
       from: null,
       to: null,
     });
-    expect(requestedTimeScope({ includeHistory: false }, "Asia/Tokyo")).toEqual({
+    expect(requestedTimeScope({ includeHistory: false }, fixedTimeZone("Asia/Tokyo"))).toEqual({
       includeHistory: false,
       from: null,
       to: null,
@@ -43,9 +69,9 @@ describe("[T6] time scope the model asked for", () => {
   ])(
     "refuses a date that is not on the calendar or a window that ends before it starts: %j",
     (dates) => {
-      expect(() => requestedTimeScope({ ...dates, includeHistory: false }, "Asia/Tokyo")).toThrow(
-        "MEMORY_TIME_SCOPE_INVALID",
-      );
+      expect(() =>
+        requestedTimeScope({ ...dates, includeHistory: false }, fixedTimeZone("Asia/Tokyo")),
+      ).toThrow("MEMORY_TIME_SCOPE_INVALID");
     },
   );
 

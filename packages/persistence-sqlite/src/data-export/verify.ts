@@ -58,7 +58,6 @@ export interface ParsedMemory {
   readonly supersededBy: string | null;
   readonly useCount: number;
   readonly evidenceVerified: boolean;
-  readonly sensitiveTopic: string | null;
   readonly tentative: boolean;
   readonly stance: string | null;
   readonly importBatchId: string | null;

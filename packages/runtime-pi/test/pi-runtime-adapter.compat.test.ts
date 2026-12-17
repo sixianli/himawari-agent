@@ -36,6 +36,7 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
+import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_PROCESS_ICONS_SECTION,
   CHAT_TOOL_LOOP_STOPPED,
@@ -523,6 +524,7 @@ function createAdapter(
   onToolCallProgress?: PiAgentRuntimeAdapterDependencies["onToolCallProgress"],
 ) {
   return new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     ...(onToolCallStarted ? { onToolCallStarted } : {}),
     ...(onAssistantText ? { onAssistantText } : {}),
@@ -562,6 +564,7 @@ function createAdmissionAdapter(
     shapeContext,
   );
   return new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools: new RecordingRuntimeTools(),
@@ -2537,6 +2540,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     });
     const tools = new RecordingRuntimeTools();
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection,
       tools,
@@ -2679,6 +2683,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       },
     ];
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection,
       tools,
@@ -2815,6 +2820,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const projection = new RecordingProjection();
     const tools = new RecordingRuntimeTools();
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection,
       tools,
@@ -2909,6 +2915,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       },
     ];
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       promptBundles: {
         resolve: async ({ candidate }) => ({ generation: 1, ...candidate }),
       },
@@ -3035,6 +3042,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       },
     ];
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       promptBundles: {
         resolve: async () => ({
           generation: 1,
@@ -3173,6 +3181,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       },
     ];
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       promptBundles: {
         resolve: async () => ({
           generation: 1,
@@ -3256,6 +3265,7 @@ it("runs the actual pinned AgentSession with an opaque HTTP product session iden
   const model = await createFauxModelFixture("真实 Pi Session 回答");
   const projection = new RecordingProjection();
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection,
     tools: new RecordingRuntimeTools(),
@@ -3287,6 +3297,7 @@ it("[UI-17] sends the images of the current message to Pi as image content", asy
     },
   });
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection,
     tools: new RecordingRuntimeTools(),
@@ -3325,6 +3336,7 @@ it("replaces Pi's coding identity with the product policy, keeps Pi's tool snipp
     },
   ]);
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,
@@ -3372,6 +3384,7 @@ it("[ADR-0326] puts a Himawari tool's guidelines into the system prompt next to 
     },
   ]);
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,
@@ -3404,6 +3417,7 @@ it("does not load ambient prompt files or interpret product policy as a file pat
     await fsPromises.writeFile(policy, marker);
     const model = await createFauxModelFixture("只使用显式授权的文本");
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection: new RecordingProjection({ ...DEFAULT_CONTEXT, systemInstruction: policy }),
       tools: new RecordingRuntimeTools(),
@@ -3499,6 +3513,7 @@ it.each(["approved", "denied", "effect_without_receipt"] as const)(
     };
     const create = () =>
       new PiAgentRuntimeAdapter({
+        timeZone: fixedTimeZone("UTC"),
         egress: testModelEgress(),
         projection,
         tools,
@@ -3635,6 +3650,7 @@ it("[R2-L5] runs configured Gateway sessions without storing credentials in the 
     const projection = new RecordingProjection();
     let admitted = false;
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection,
       tools: new RecordingRuntimeTools(),
@@ -3749,6 +3765,7 @@ async function captureConfiguredModelRequest(options: {
   });
   try {
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection: new RecordingProjection(),
       tools: new RecordingRuntimeTools(),
@@ -3837,6 +3854,7 @@ it("preserves a denied tool call across native session restart and delivers only
   });
   const make = (projection: RecordingProjection, models: typeof firstModel.models) =>
     new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection,
       tools,
@@ -3938,7 +3956,7 @@ it("puts the turn time and owner material in the last user turn and saves that t
     tools: new RecordingRuntimeTools(),
     models: model.models,
     cwd: process.cwd(),
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => NOW,
     admission: async (scope) => allowAdmission(scope),
     logicalSlot: (r, n) => `${r.runId}:owner-material:${n}`,
@@ -4014,6 +4032,7 @@ it("waits for cancelled native history persistence before acknowledging cancel",
     },
   });
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: historyProjection,
     tools,
@@ -4042,6 +4061,7 @@ it("waits for cancelled native history persistence before acknowledging cancel",
     prompt: { id: "after-cancel", content: "只读取验收文件，不执行旧工具。", occurredAt: NOW },
   });
   const next = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: nextProjection,
     tools,
@@ -4073,6 +4093,7 @@ it("does not call the model when native history cannot be persisted", async () =
     },
   });
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection,
     tools: new RecordingRuntimeTools(),
@@ -4116,6 +4137,7 @@ it("does not execute a tool when saving its assistant request fails", async () =
     },
   });
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection,
     tools,
@@ -4140,6 +4162,7 @@ it("[TG-1] times the waits before a tool runs: history write, event backlog and 
   const tools = new RecordingRuntimeTools();
   const measured: string[] = [];
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new HistoryRecordingProjection({
       ...DEFAULT_CONTEXT,
@@ -4233,6 +4256,7 @@ it("restores already disclosed batch results across consecutive approvals withou
   };
   const create = () =>
     new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection,
       tools,
@@ -4342,6 +4366,7 @@ it.each([
     };
     const snapshots = new Map<string, string>();
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection: new HistoryRecordingProjection(),
       tools,
@@ -4384,6 +4409,7 @@ it("summarizes confirmed results once after a loop without declaring task succes
   const projection = new HistoryRecordingProjection();
   const tools = new RecordingRuntimeTools();
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection,
     tools,
@@ -4440,6 +4466,7 @@ it("[ADR-0257] stops the run after the configured refusals in a row, even when e
     modelContent: "操作未执行：action_rule_refused",
   }));
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection,
     tools,
@@ -4478,6 +4505,7 @@ it("[ADR-0257] counts a call the tool layer refuses before dispatch toward the r
     reasonCode: "OWNER_SCOPE",
   }));
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new HistoryRecordingProjection(),
     tools,
@@ -4519,6 +4547,7 @@ it("[ADR-0257] keeps going below the refusal limit", async () => {
     modelContent: "操作未执行：action_rule_refused",
   }));
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new HistoryRecordingProjection(),
     tools,
@@ -4600,6 +4629,7 @@ it.each([
       }),
     }));
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection: new RecordingProjection(),
       tools,
@@ -4661,6 +4691,7 @@ it("preserves loop detection across approval without counting local result repla
   let saved: unknown;
   const create = () =>
     new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection,
       tools,
@@ -4727,6 +4758,7 @@ it("preserves native cancellation provenance across repeated session restoration
     );
     const tools = new RecordingRuntimeTools();
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection,
       tools,
@@ -4760,6 +4792,7 @@ it("allows ordinary multi-step work and repeated reads below the loop threshold"
   );
   const tools = new RecordingRuntimeTools();
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,
@@ -4790,6 +4823,7 @@ it("does not execute tools or pay for a second summary if the finalizer requests
   const tools = new RecordingRuntimeTools();
   const projection = new RecordingProjection();
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection,
     tools,
@@ -4824,6 +4858,7 @@ it("keeps summary generation behind the model admission gate", async () => {
   const tools = new RecordingRuntimeTools();
   let admissions = 0;
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,
@@ -4862,6 +4897,7 @@ it("preserves owner cancellation during admission of the loop summary", async ()
   let admissions = 0;
   let cancellation: Promise<void> | undefined;
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,
@@ -4912,6 +4948,7 @@ it.each(["saved", "storage-failed"] as const)(
       };
     });
     const adapter = new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       projection,
       models: model.models,
@@ -5023,6 +5060,7 @@ it.each(["known", "rejected", "missing-reader", "wrong-call"] as const)(
     };
     const create = () =>
       new PiAgentRuntimeAdapter({
+        timeZone: fixedTimeZone("UTC"),
         egress: testModelEgress(),
         projection,
         tools,
@@ -5111,6 +5149,7 @@ it("forwards Pi cancellation to a product tool without persisting the signal in 
     },
   );
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     models: model.models,
@@ -5175,6 +5214,7 @@ it("links regenerated file calls through native Pi history and stops changing-co
       call.capabilityRef === "coding.write" ? "重新读取最新内容后生成新请求" : "其他人的修改",
   }));
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,
@@ -5309,6 +5349,7 @@ class BackgroundRuntimeTools extends RecordingRuntimeTools {
 
 function backgroundAdapter(tools: BackgroundRuntimeTools, model: { models: PiModelBindingPort }) {
   return new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,
@@ -5386,6 +5427,7 @@ it("[D5-NOTICE] delivers a background result that arrives as the last answer end
   const model = await createFauxModelFixture("先回答一次", undefined, [], ["已经看到后台结果"]);
   const tools = new BackgroundRuntimeTools();
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,
@@ -5458,6 +5500,7 @@ it("puts the owner's added words into the running answer before its next model c
     };
   });
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,
@@ -5505,6 +5548,7 @@ it("hands a photo the owner adds while the answer is running to the next model c
     };
   });
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,
@@ -5551,6 +5595,7 @@ it("keeps the answer already written when the owner's next messages arrive while
   );
   const projection = new RecordingProjection();
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection,
     tools,
@@ -5581,6 +5626,7 @@ it("[D7] pins Pi cache warming to streaming so a Pi upgrade cannot turn on idle 
   const model = await createFauxModelFixture("好");
   const modes: string[] = [];
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools: new RecordingRuntimeTools(),
@@ -5616,6 +5662,7 @@ it("hands tool images to the model next to the tool text", async () => {
     modelImages: [{ mimeType: "image/png", data: "iVBORw0KGgo=" }],
   }));
   const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     projection: new RecordingProjection(),
     tools,

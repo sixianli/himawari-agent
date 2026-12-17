@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   classificationRank,
   type DataClassification,
@@ -59,7 +60,7 @@ export interface ProductionMemoryRecallOptions {
     operation: () => Promise<T>,
   ) => Promise<T>;
   readonly now: () => string;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly dedupeSameSource?: boolean;
 }
 
@@ -131,11 +132,11 @@ export class ProductionMemoryRecall {
     ceiling?: DataClassification,
   ): Promise<RecallResult> {
     const input = argumentsOf(args);
-    const timeZone = this.#options.timeZone ?? "UTC";
+    const timeZone = this.#options.timeZone.current();
     const now = this.#options.now();
     let scope: MemoryTimeScope;
     try {
-      scope = requestedTimeScope(input, timeZone);
+      scope = requestedTimeScope(input, this.#options.timeZone);
     } catch (error) {
       if (error instanceof RangeError && error.message === "MEMORY_TIME_SCOPE_INVALID")
         throw new Error("MEMORY_RECALL_INPUT_INVALID");

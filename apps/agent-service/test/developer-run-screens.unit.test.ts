@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fixedTimeZone } from "@himawari-agent/application";
 import type { ModelRequestPart } from "@himawari-agent/application/model-usage";
 import {
   type DeveloperBlock,
@@ -249,9 +250,9 @@ async function developer() {
   const control = new ProductionDeveloperControl({
     ownerId: "o",
     agentId: "a",
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     metrics: repository.developerMetrics(),
-    releaseHistory: releaseHistoryReader(releases, "Asia/Tokyo"),
+    releaseHistory: releaseHistoryReader(releases, fixedTimeZone("Asia/Tokyo")),
     evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
     question: payloadTextReader({ ownerId, agentId, payloads, protector }),

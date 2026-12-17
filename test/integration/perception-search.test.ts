@@ -1,5 +1,9 @@
 import path from "node:path";
-import { DEFAULT_SEARCH_ASK, perceptionSearchEvidenceText } from "@himawari-agent/application";
+import {
+  DEFAULT_SEARCH_ASK,
+  fixedTimeZone,
+  perceptionSearchEvidenceText,
+} from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionSearchControl } from "../../apps/agent-service/src/production-search.ts";
@@ -30,6 +34,7 @@ function indexRows(h: Harness, recordId: string): number {
 
 function control(h: Harness) {
   return new ProductionSearchControl({
+    timeZone: fixedTimeZone("UTC"),
     ownerId,
     agentId,
     settings: DEFAULT_SEARCH_ASK,

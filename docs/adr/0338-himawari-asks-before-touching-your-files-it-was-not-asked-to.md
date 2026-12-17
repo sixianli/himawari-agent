@@ -53,7 +53,7 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 
 1. 工具登记表里命令一律算“运行代码”，不算删除，也不进“做过的事”：`apps/agent-service/src/production-tool-actions.ts` 第 186–192 行 `tool: "bash"`、`undo: "not_listed"`、`actionKind: "INSTALL_OR_EXECUTE_CODE"`。
 2. 工作区自动放行只在动作类型是删除时不放行：`apps/agent-service/src/workspace-auto-authorization.ts` 第 202 行 `intent.actionKind === "DELETE" ||`；同一个判断里没有任何一项看这一轮是不是外来事件引起的。登记表每行的 `mayFollowExternalContent` 字段（同上第 90 行等）在仓库里没有代码读它（`grep -rn mayFollowExternalContent apps packages` 只有登记表本身）。
-3. 命令改了哪些文件，系统在命令跑完后才知道：`apps/agent-service/src/production-coding-workflow.ts` `recordComputerArtifacts` 对命令用 `files.changedSince` 找改过的文件，再用 `artifacts.reconcileDeleted` 找不见了的文件并标删除。
+3. 命令改了哪些文件，系统在命令跑完后才知道：main `296c42dc` 上 [`production-coding-workflow.ts`](https://github.com/sixianli/himawari-agent/blob/296c42dcc49cf59eeffa1fd8fa90c12914385302/apps/agent-service/src/production-coding-workflow.ts) 的登记函数对命令用 `files.changedSince` 找改过的文件，再用 [`production-thread-artifacts.ts`](https://github.com/sixianli/himawari-agent/blob/296c42dcc49cf59eeffa1fd8fa90c12914385302/apps/agent-service/src/production-thread-artifacts.ts) 里找不见了的文件并标删除的函数（第 3 步实现后两者都换成草稿层收进时报的改动清单）。
 4. 你的文件每个版本都存了一份副本，删掉的仍能打开：`packages/persistence-sqlite/src/migrations/0060_thread_artifacts.sql` 的 `copy_ref` 列；`apps/agent-service/src/production-files-control.ts` 第 69 行 `deleted: artifact.deletedAt !== null` 把删掉的文件仍列出、标“已删”。所以任何一次改动或删除，都能从副本恢复到改之前。
 5. “做过的事”一键撤回只认登记过的几类动作，文件改动不在里面：`apps/agent-service/src/action-undo.ts` 第 154 行 `ONE_TAP_UNDO_CAPABILITY_REFS`。
 6. 外来事件轮最后写的文字你看不到：`packages/prompt-catalog/src/inbox.ts` 第 10 行“这一轮你最后写的文字用户看不到，只记作你这次的想法。要对用户说话，用 user_notify 工具。”

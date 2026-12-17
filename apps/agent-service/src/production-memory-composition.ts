@@ -211,9 +211,6 @@ export async function createProductionMemoryCompositionFromConfiguration(
     queryChunkChars: profile.queryChunkChars,
     embeddableClassifications: modelVisibleClassifications(),
     now: () => new Date().toISOString(),
-    ...(options.configuration.runPolicy?.timeZone
-      ? { timeZone: options.configuration.runPolicy.timeZone }
-      : {}),
     onVectorFailure: (error, scope) => {
       if (!searchCancelled(error)) options.onVectorFailure(error, scope);
     },

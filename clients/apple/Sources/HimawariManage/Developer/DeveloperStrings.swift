@@ -29,6 +29,25 @@ extension M {
             ja: "今月は昨日までに \(spent)、月末の見込み \(forecast)、月の上限 \(cap)",
             en: "Spent \(spent) this month through yesterday, \(forecast) expected by month end, cap \(cap)")
     }
+    static var developerTimelineTitle: String { text("曲线", ja: "推移", en: "Trend") }
+    static func developerTimelineRange(from start: String, to end: String) -> String {
+        text("\(start) 到 \(end)", ja: "\(start) から \(end)", en: "\(start) to \(end)")
+    }
+    static func developerTimelineEmpty(_ range: String) -> String {
+        text("\(range)，没有数据", ja: "\(range)、データなし", en: "\(range), no data")
+    }
+    static func developerTimelineSpoken(range: String, latest: String, low: String, high: String, target: String?, red: Int) -> String {
+        let zhTarget = target.map { "，目标 \($0)" } ?? ""
+        let jaTarget = target.map { "、目標 \($0)" } ?? ""
+        let enTarget = target.map { ", target \($0)" } ?? ""
+        let zhRed = red > 0 ? "，\(red) 个点超线" : ""
+        let jaRed = red > 0 ? "、\(red) 点が基準外" : ""
+        let enRed = red > 0 ? ", \(red) past the line" : ""
+        return text(
+            "\(range)，最新 \(latest)，最低 \(low)，最高 \(high)\(zhTarget)\(zhRed)",
+            ja: "\(range)、最新 \(latest)、最低 \(low)、最高 \(high)\(jaTarget)\(jaRed)",
+            en: "\(range), latest \(latest), low \(low), high \(high)\(enTarget)\(enRed)")
+    }
     static var developerContextFree: String { text("离自动压缩还剩", ja: "自動圧縮まで残り", en: "Left before auto-compaction") }
     static func developerContextMark(_ mark: String) -> String {
         switch mark {

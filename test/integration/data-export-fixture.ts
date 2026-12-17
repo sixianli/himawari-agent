@@ -109,7 +109,6 @@ interface MemorySeed {
   readonly tentative?: boolean;
   readonly recordedAt?: string;
   readonly supersededBy?: string | null;
-  readonly sensitiveTopic?: string | null;
   readonly batch?: string | null;
   readonly versions?: readonly {
     readonly kind: string;
@@ -126,9 +125,9 @@ export async function seedMemory(side: Side, seed: MemorySeed): Promise<void> {
       `INSERT INTO memory_records (
         id, owner_id, agent_id, revision, status, content_ref, classification, inference,
         confidence_permille, policy_version, updated_at, category, importance_permille,
-        use_count, evidence_verified, sensitive_topic, recorded_at, tentative, superseded_by,
+        use_count, evidence_verified, recorded_at, tentative, superseded_by,
         import_batch_id, stance, last_used_at, sub_category, valid_from
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 800, 'memory-policy-v1', ?, ?, 600, 3, 1, ?, ?, ?, ?, ?, 'neutral', ?, 'food', ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 800, 'memory-policy-v1', ?, ?, 600, 3, 1, ?, ?, ?, ?, 'neutral', ?, 'food', ?)`,
     )
     .run(
       seed.id,
@@ -140,7 +139,6 @@ export async function seedMemory(side: Side, seed: MemorySeed): Promise<void> {
       classification,
       seed.recordedAt ?? T0,
       seed.category ?? "preference",
-      seed.sensitiveTopic ?? null,
       seed.recordedAt ?? T0,
       seed.tentative ? 1 : 0,
       seed.supersededBy ?? null,
@@ -211,14 +209,12 @@ export async function seedEverything(side: Side): Promise<void> {
     text: "最近在看牙科，下周复诊",
     classification: "sensitive",
     category: "health",
-    sensitiveTopic: "health",
   });
   await seedMemory(side, {
     id: "m-card",
     text: `我的银行卡号是 ${SECRET_BANK_CARD}`,
     classification: "sensitive",
     category: "finance",
-    sensitiveTopic: "finance",
   });
   await seedMemory(side, {
     id: "m-pass",
