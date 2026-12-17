@@ -44,7 +44,7 @@ public enum DesignTokens {
         public static let text = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 1), dark: RGBA(red: 228 / 255, green: 228 / 255, blue: 225 / 255, alpha: 1))
         public static let badge = danger
         public static let codeComment = muted
-        public static let codeKeyword = sun
+        public static let codeKeyword = glyph
         public static let codeNumber = danger
         public static let codeString = success
         public static let codeType = glyph
