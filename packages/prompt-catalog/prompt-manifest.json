@@ -489,6 +489,16 @@
     "changedIn": "ADR 0335 第 1 步",
     "reason": "设备时区变了时告诉主对话"
   },
+  "inbox.unhandled-board.header": {
+    "sha256": "fd584e6b6bd5956a183da5a223d212c4d0465a3819f011b916113380373b1632",
+    "changedIn": "ADR 0341 决定 7",
+    "reason": "收件箱试满次数没处理成的事件留着，主对话每轮附上件数、来源和原因，她判断要不要告诉用户"
+  },
+  "inbox.unhandled-board.line": {
+    "sha256": "2bd6ff9210d3d10e7d4c40a30980e77f16529d4b4b53816cad04bc7410bd7ef1",
+    "changedIn": "ADR 0341 决定 7",
+    "reason": "收件箱试满次数没处理成的事件留着，主对话每轮附上件数、来源和原因，她判断要不要告诉用户"
+  },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
     "changedIn": "提示词改版 PR②",

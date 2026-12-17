@@ -387,3 +387,37 @@ export const ACTION_TRY_UNDO_EVENT = templatePrompt({
     ),
   ],
 });
+
+export const UNHANDLED_BOARD_HEADER = templatePrompt({
+  id: "inbox.unhandled-board.header",
+  purpose:
+    "主对话最后一条消息里的“没处理成的事”开头：收件箱里试满次数也没处理成、留着等放回的事件件数",
+  usedBy: ["apps/agent-service/src/production-inbox-unhandled-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("【没处理成的事】收件箱里有 "),
+    slot("count"),
+    text(
+      " 件事试满次数也没处理成，内容还留着，运维放回队列后会重新交给你（用户看不到这一块）。下面按来源和原因列出件数和最近一次的时间；要不要告诉用户由你判断。",
+    ),
+  ],
+});
+
+export const UNHANDLED_BOARD_LINE = templatePrompt({
+  id: "inbox.unhandled-board.line",
+  purpose: "“没处理成的事”里的一行：来源、原因、件数、最近一次的时间",
+  usedBy: ["apps/agent-service/src/production-inbox-unhandled-board.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("- 来源 "),
+    slot("source"),
+    text("，原因 "),
+    slot("reason"),
+    text("："),
+    slot("count"),
+    text(" 件，最近一次 "),
+    slot("latestAt"),
+  ],
+});

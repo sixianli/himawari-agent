@@ -956,6 +956,61 @@ db.exec("INSERT INTO command_results VALUES ('thread.create')");`,
       expect(child.stdout).not.toContain(leaked);
   });
 
+  it("inbox-requeue puts unhandled events whose content is still kept back in the queue with their tries reset, and leaves the rest alone", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE inbox_events (id TEXT, source_kind TEXT, summary_ref TEXT, status TEXT, outcome TEXT, reason_code TEXT, run_id TEXT, failures INTEGER, not_before TEXT, updated_at TEXT)");
+db.exec("INSERT INTO inbox_events VALUES ('kept', 'mail', 'inbox-summary:kept', 'failed', NULL, 'run_failed', 'run:inbox:1', 3, NULL, '2026-12-11T12:38:00.000Z')");
+db.exec("INSERT INTO inbox_events VALUES ('swept', 'mail', NULL, 'failed', NULL, 'stalled', NULL, 3, NULL, '2026-12-11T12:38:00.000Z')");
+db.exec("INSERT INTO inbox_events VALUES ('done', 'mail', NULL, 'done', 'silent', 'kept_silent', 'run:inbox:2', 0, NULL, '2026-12-11T12:38:00.000Z')");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status, seeded.stderr).toBe(0);
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const { child } = run("inbox-requeue", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toContain('{"source":"mail","reason":"run_failed","kept":1,"n":1}');
+    expect(child.stdout).toContain("OPS_INBOX_REQUEUED 1");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      `runuser -u ${os.userInfo().username}`,
+    );
+    const rows = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+console.log(JSON.stringify(new DatabaseSync(process.argv[1]).prepare("SELECT id, status, failures, reason_code AS reason, run_id AS run FROM inbox_events ORDER BY id").all()));`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(JSON.parse(rows.stdout)).toEqual([
+      { id: "done", status: "done", failures: 0, reason: "kept_silent", run: "run:inbox:2" },
+      { id: "kept", status: "queued", failures: 0, reason: null, run: null },
+      { id: "swept", status: "failed", failures: 3, reason: "stalled", run: null },
+    ]);
+  });
+
   it("db-size reports file size, the largest tables, payload bytes by purpose, day, trace event type and operation kind, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -2263,6 +2318,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const directory = temporary();
     const key = "magpie-secret-key-for-probe";
     const seen = [];
+    const shapes = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
       request.on("data", (chunk) => {
@@ -2283,6 +2339,26 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           return;
         }
         const parsed = JSON.parse(body);
+        if (parsed.system === undefined) {
+          shapes.push(parsed);
+          const refused = parsed.reasoning_effort !== undefined;
+          response.statusCode = refused ? 400 : 200;
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify(
+              refused
+                ? {
+                    type: "error",
+                    error: {
+                      type: "invalid_request_error",
+                      message: "reasoning_effort: Extra inputs are not permitted",
+                    },
+                  }
+                : { usage: { input_tokens: 9, output_tokens: 2 } },
+            ),
+          );
+          return;
+        }
         seen.push({
           url: request.url,
           key: request.headers["x-api-key"],
@@ -2374,6 +2450,28 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE plain_second .*"cache_read_input_tokens":5300/u);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE client_marks_first .*"ephemeral_1h_input_tokens":5300/u,
+    );
+    expect(
+      shapes.map(({ thinking, reasoning_effort, temperature }) => ({
+        thinking,
+        reasoning_effort,
+        temperature,
+      })),
+    ).toEqual([
+      {},
+      { thinking: { type: "disabled" } },
+      { reasoning_effort: "none" },
+      { thinking: { type: "disabled" }, reasoning_effort: "none" },
+      { thinking: { type: "between_tools" } },
+      { temperature: 0.2 },
+    ]);
+    for (const shape of shapes) {
+      expect(shape.model).toBe("claude-2/claude-sonnet-5-5");
+      expect(shape.max_tokens).toBe(16);
+    }
+    expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,
     );
     expect(result.stdout).not.toContain(key);
   });

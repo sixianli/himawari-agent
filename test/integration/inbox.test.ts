@@ -141,8 +141,8 @@ describe("inbox", () => {
       try {
         return handle
           .prepare(
-            `SELECT source_ref AS ref, status, outcome, attempts, run_id AS runId,
-               reason_code AS reasonCode
+            `SELECT source_ref AS ref, status, outcome, attempts, failures,
+               not_before AS notBefore, run_id AS runId, reason_code AS reasonCode
              FROM inbox_events ORDER BY created_at, rowid`,
           )
           .all() as {
@@ -150,6 +150,8 @@ describe("inbox", () => {
           status: string;
           outcome: string | null;
           attempts: number;
+          failures: number;
+          notBefore: string | null;
           runId: string | null;
           reasonCode: string | null;
         }[];
@@ -378,22 +380,27 @@ describe("inbox", () => {
     expect(third?.entries.map((entry) => entry.sourceRef)).toEqual(["a-2"]);
   });
 
-  it("puts events back on a failed run, gives up after the attempts run out, and yields without spending one", async () => {
-    const { make, worker, rows } = await fixture();
+  it("puts events back on a failed run after a wait, gives up after the attempts run out, and yields without spending one", async () => {
+    const { make, worker, rows, clock } = await fixture();
     const inbox = make();
     await inbox.submit(mail("a"));
     const retry = recorder(() => ({ status: "retry", reasonCode: "run_failed" }));
     const failing = worker(inbox, retry.delivery, { maxAttempts: 2 });
     await failing.handle((await failing.claim()) as never);
-    expect(rows()[0]).toMatchObject({ status: "queued", attempts: 1 });
+    expect(rows()[0]).toMatchObject({ status: "queued", attempts: 1, failures: 1 });
+    const retryAt = Date.parse(rows()[0]?.notBefore ?? "");
+    expect(retryAt - Date.parse(clock.value)).toBeGreaterThanOrEqual(60_000);
+    expect(retryAt - Date.parse(clock.value)).toBeLessThanOrEqual(72_000);
+    expect(await failing.claim()).toBeUndefined();
+    clock.value = new Date(retryAt).toISOString();
     await failing.handle((await failing.claim()) as never);
-    expect(rows()[0]).toMatchObject({ status: "failed", attempts: 2 });
+    expect(rows()[0]).toMatchObject({ status: "failed", attempts: 2, failures: 2 });
 
     await inbox.submit(mail("b"));
     const yielding = worker(inbox, recorder(() => ({ status: "yield" })).delivery);
     await yielding.handle((await yielding.claim()) as never);
     await yielding.handle((await yielding.claim()) as never);
-    expect(rows()[1]).toMatchObject({ ref: "b", status: "queued", attempts: 0 });
+    expect(rows()[1]).toMatchObject({ ref: "b", status: "queued", attempts: 2, failures: 0 });
   });
 
   it("treats a throwing delivery as a failed run and an unregistered source as failed", async () => {
@@ -410,7 +417,8 @@ describe("inbox", () => {
       { maxAttempts: 3 },
     );
     expect(await work.handle((await work.claim()) as never)).toMatchObject({ result: "retry" });
-    expect(rows()[0]).toMatchObject({ status: "queued", attempts: 1 });
+    expect(rows()[0]).toMatchObject({ status: "queued", attempts: 1, failures: 1 });
+    clock.value = rows()[0]?.notBefore ?? clock.value;
     const ownerOnly = new ProductionInbox({
       scope,
       store,
