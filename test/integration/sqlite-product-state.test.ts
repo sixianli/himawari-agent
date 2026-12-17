@@ -547,6 +547,46 @@ describe("SQLite product-state transaction boundary", () => {
     await reopened.close();
   });
 
+  it("[ADR 0351] lets a second release stand by beside the one holding the state root and take it over once that one closes", async () => {
+    const { stateRoot, databasePath, repository } = await integrationRepository("standby");
+    const standing = await SqliteProductStateRepository.open({
+      stateRoot,
+      databasePath,
+      minimumFreeBytes: 0,
+      standby: true,
+    });
+    expect(standing.standing).toBe(true);
+    await expect(standing.readAuthorityRevision()).rejects.toMatchObject({
+      code: SQLITE_PERSISTENCE_ERROR_CODES.REPOSITORY_STANDING_BY,
+    });
+    await expect(standing.promote()).rejects.toMatchObject({
+      code: SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED,
+    });
+    expect(standing.standing).toBe(true);
+    const revision = await repository.readAuthorityRevision();
+    await repository.close();
+    await standing.promote();
+    expect(standing.standing).toBe(false);
+    await expect(standing.readAuthorityRevision()).resolves.toEqual(revision);
+    await expect(
+      SqliteProductStateRepository.open({ stateRoot, databasePath, minimumFreeBytes: 0 }),
+    ).rejects.toMatchObject({ code: SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED });
+    await standing.close();
+    const neverTookOver = await SqliteProductStateRepository.open({
+      stateRoot,
+      databasePath,
+      minimumFreeBytes: 0,
+      standby: true,
+    });
+    await neverTookOver.close();
+    const reopened = await SqliteProductStateRepository.open({
+      stateRoot,
+      databasePath,
+      minimumFreeBytes: 0,
+    });
+    await reopened.close();
+  });
+
   it("rejects inactive deployments, stale epochs and stale fencing tokens", async () => {
     const paths = await newStateRoot();
     await seedAuthority({

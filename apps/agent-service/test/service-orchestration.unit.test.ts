@@ -1,4 +1,7 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: mock repository uses dynamic ports
+import { lstat, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { PassThrough } from "node:stream";
 import { EXECUTION_UDS_ERROR_CODES, ExecutionUdsError } from "@himawari-agent/platform-node";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -160,6 +163,7 @@ let configuration: ReturnType<typeof config>;
 let mockListenPort = 43117;
 let repository: {
   close: ReturnType<typeof vi.fn>;
+  promote: ReturnType<typeof vi.fn>;
   startupRecovery: ReturnType<typeof vi.fn>;
   [key: string]: unknown;
 };
@@ -270,6 +274,9 @@ beforeEach(() => {
   boundary.database.mockReturnValue({ close: vi.fn() });
   boundary.status.mockReturnValue({ quickCheck: "ok", sqliteVersion: "fixture" });
   repository = {
+    promote: vi.fn(async () => {
+      boundary.events.push("repository.promote");
+    }),
     close: vi.fn(async () => {
       boundary.events.push("repository.close");
     }),
@@ -461,6 +468,55 @@ describe("agent service startup ownership", () => {
       lines.indexOf(steps.at(-1) as Record<string, unknown>),
     );
   });
+  it("[ADR 0351] stands by while the running release holds the state root, then takes over and claims authority once it lets go", async () => {
+    const runtime = await mkdtemp(path.join(tmpdir(), "himawari-standby-"));
+    try {
+      boundary.initialize.mockResolvedValue({ data: "/fixture-state/data", runtime });
+      const marker = path.join(runtime, "agent-service.standby");
+      const markerSeen: boolean[] = [];
+      const locked = Object.assign(new Error("held"), { code: "SQLITE_STATE_ROOT_LOCKED" });
+      repository.promote
+        .mockImplementationOnce(async () => {
+          throw locked;
+        })
+        .mockImplementationOnce(async () => {
+          markerSeen.push((await lstat(marker).catch(() => undefined))?.isFile() === true);
+          throw locked;
+        });
+      const leaseHeld = Object.assign(new Error("live lease"), { code: "PORT_CONFLICT" });
+      lease.start.mockRejectedValueOnce(leaseHeld);
+      start();
+      for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
+        await vi.advanceTimersByTimeAsync(50);
+        await lstat(runtime);
+      }
+      expect(boundary.open.mock.calls[0]?.[0]).toMatchObject({ standby: true });
+      expect(repository.promote).toHaveBeenCalledTimes(3);
+      expect(markerSeen).toEqual([true]);
+      expect(await lstat(marker).catch(() => undefined)).toBeUndefined();
+      expect(lease.start).toHaveBeenCalledTimes(2);
+      const steps = stdout
+        .split("\n")
+        .filter((line) => line.includes('"startup.step"'))
+        .map((line) => (JSON.parse(line) as Record<string, unknown>)["step"]);
+      expect(steps.slice(0, 3)).toEqual(["standby", "state-opened", "authority-claimed"]);
+      expect(stdout).toContain('"service.ready"');
+    } finally {
+      await rm(runtime, { recursive: true, force: true });
+    }
+  });
+
+  it("[ADR 0351] does not wait on a state root it cannot open for another reason", async () => {
+    repository.promote.mockRejectedValueOnce(
+      Object.assign(new Error("corrupt"), { code: "SQLITE_STATE_ROOT_LOCK_CORRUPT" }),
+    );
+    start();
+    await settle();
+    expect(repository.promote).toHaveBeenCalledOnce();
+    expect(lease.start).not.toHaveBeenCalled();
+    expect(stdout).not.toContain('"standby"');
+  });
+
   it("recovers before publishing boot, connects the worker, then drains in dependency order", async () => {
     start();
     await settle();
@@ -472,7 +528,8 @@ describe("agent service startup ownership", () => {
       expect.anything(),
       expect.objectContaining({ workerBootId: "worker-boot", authorityLeaseId: "lease-entry" }),
     );
-    expect(boundary.events.slice(0, 3)).toEqual([
+    expect(boundary.events.slice(0, 4)).toEqual([
+      "repository.promote",
       "authority.start",
       "admission.start",
       "payload.start",

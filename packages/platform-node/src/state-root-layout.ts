@@ -115,6 +115,10 @@ async function ensureRestrictedDirectory(directory: string, resource: string): P
 
 const RELEASE_RUNTIME_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
+export function agentServiceStandbyMarker(layout: Pick<StateRootLayout, "runtime">): string {
+  return path.join(layout.runtime, "agent-service.standby");
+}
+
 export function isRuntimePartition(stateRoot: string, runtimeDirectory: string): boolean {
   const partition = path.join(stateRoot, "runtime");
   if (runtimeDirectory === partition) return true;

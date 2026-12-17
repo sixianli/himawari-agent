@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { lstat } from "node:fs/promises";
 import { EXECUTION_V2_SCHEMA_VERSION } from "@himawari-agent/execution-contracts";
 import {
+  agentServiceStandbyMarker,
   clearWorkerQualifiedDeployment,
   ExecutionUdsServer,
   initializeStateRoot,
@@ -89,7 +91,7 @@ async function waitForAgentBinding(input: {
   readonly authority: Awaited<ReturnType<typeof readAuthorityFile>>;
   readonly agentServiceBootId: string;
 }> {
-  const deadline = Date.now() + input.timing.startupWaitTimeoutMs;
+  let deadline = Date.now() + input.timing.startupWaitTimeoutMs;
   let publishedAuthority: Awaited<ReturnType<typeof readAuthorityFile>> | undefined;
   for (;;) {
     const authority = await readAuthorityFile(input.layout);
@@ -119,10 +121,16 @@ async function waitForAgentBinding(input: {
       return Object.freeze({ authority, agentServiceBootId: agentBinding.agentServiceBootId });
     }
     if (Date.now() >= deadline) {
-      throw new Error(EXECUTION_WORKER_SERVICE_ERROR_CODES.STARTUP_TIMEOUT);
+      if (!(await agentStandingBy(input.layout)))
+        throw new Error(EXECUTION_WORKER_SERVICE_ERROR_CODES.STARTUP_TIMEOUT);
+      deadline = Date.now() + input.timing.startupWaitTimeoutMs;
     }
     await new Promise<void>((resolve) => setTimeout(resolve, input.timing.startupRetryDelayMs));
   }
+}
+
+async function agentStandingBy(layout: Awaited<ReturnType<typeof initializeStateRoot>>) {
+  return (await lstat(agentServiceStandbyMarker(layout)).catch(() => undefined))?.isFile() === true;
 }
 
 async function bindingThenQualification<Binding, Qualified>(
@@ -148,7 +156,10 @@ export async function runExecutionWorkerService(
     const timing = resolveStartupTiming(dependencies);
     const args = parseServiceArguments(arguments_);
     const configuration = await new JsonFileConfigurationPort(args.configurationPath).load();
-    const layout = await initializeStateRoot(configuration.stateRoot, configuration.runtimeDirectory);
+    const layout = await initializeStateRoot(
+      configuration.stateRoot,
+      configuration.runtimeDirectory,
+    );
     const authority = await readAuthorityFile(layout);
     if (
       authority.id !== configuration.deploymentId ||

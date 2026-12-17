@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   CapabilityManifest,
@@ -59,6 +59,7 @@ import {
 import { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
 import {
   inspectDeploymentAuthorityReadOnly,
+  SQLITE_PERSISTENCE_ERROR_CODES,
   type SqliteExtraReadThreadBudget,
   SqliteProductStateRepository,
   sqliteLibraryVersion,
@@ -67,6 +68,7 @@ import {
   ActionHoldHub,
   APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
+  agentServiceStandbyMarker,
   assertProductionSecretSource,
   createApplePushSender,
   createGmailReader,
@@ -587,6 +589,48 @@ async function waitForWorkerBootBinding(input: {
   }
 }
 
+async function takeOverStateRoot(input: {
+  readonly repository: SqliteProductStateRepository;
+  readonly marker: string;
+  readonly output: NodeJS.WritableStream;
+}): Promise<void> {
+  let standing = false;
+  try {
+    for (;;) {
+      try {
+        await input.repository.promote();
+        return;
+      } catch (error) {
+        if (stableErrorCode(error) !== SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED)
+          throw error;
+      }
+      if (!standing) {
+        standing = true;
+        await writeFile(input.marker, `${process.pid}\n`, { mode: 0o600 });
+        writeStartupStep(input.output, "standby");
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
+    }
+  } finally {
+    if (standing) await rm(input.marker, { force: true });
+  }
+}
+
+async function claimAuthorityWhenFree(
+  lifecycle: ReturnType<typeof createProductionAuthorityLifecycle>,
+): Promise<void> {
+  const deadline = Date.now() + AUTHORITY_LEASE_DURATION_MS + AUTHORITY_RENEWAL_INTERVAL_MS;
+  for (;;) {
+    try {
+      await lifecycle.start();
+      return;
+    } catch (error) {
+      if (stableErrorCode(error) !== "PORT_CONFLICT" || Date.now() >= deadline) throw error;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
+  }
+}
+
 function lossCode(error: unknown): string {
   const code = stableErrorCode(error);
   return code === SERVICE_RUNTIME_ERROR_CODES.STARTUP_FAILED ? "AUTHORITY_LOSS_CODE_UNKNOWN" : code;
@@ -1004,7 +1048,10 @@ export async function startTenantRuntime(
       throw new Error(SERVICE_RUNTIME_ERROR_CODES.PUBLIC_MODE_INCOMPLETE);
     runStopTimeoutMs = configuration.deadlines.providerRequestMs + 30_000;
     protector = configuredPayloadProtector(configuration, sources);
-    const layout = await initializeStateRoot(configuration.stateRoot, configuration.runtimeDirectory);
+    const layout = await initializeStateRoot(
+      configuration.stateRoot,
+      configuration.runtimeDirectory,
+    );
     const authorityFile = await readAuthorityFile(layout);
     if (authorityFile.status !== "active") {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_INACTIVE);
@@ -1029,6 +1076,7 @@ export async function startTenantRuntime(
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
     repository = await SqliteProductStateRepository.open({
+      standby: true,
       stateRoot: configuration.stateRoot,
       databasePath: path.join(layout.data, "product.sqlite"),
       ...(input.shared?.extraReadThreadBudget
@@ -1066,6 +1114,11 @@ export async function startTenantRuntime(
           code: String((error as { code?: unknown })?.code ?? "UNKNOWN"),
         }),
     });
+    await takeOverStateRoot({
+      repository,
+      marker: agentServiceStandbyMarker(layout),
+      output,
+    });
     writeStartupStep(output, "state-opened");
     const activeRepository = repository;
     const clock = productionClock();
@@ -1102,7 +1155,7 @@ export async function startTenantRuntime(
         } catch {}
       },
     });
-    await authorityLifecycle.start();
+    await claimAuthorityWhenFree(authorityLifecycle);
     writeStartupStep(output, "authority-claimed");
     await recordReleaseStart({
       metrics: activeRepository.developerMetrics(),
