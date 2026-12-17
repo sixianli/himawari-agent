@@ -63,7 +63,7 @@ struct ChecklistView: View {
                                 Icon(.chevronRight, size: DesignTokens.Mac.chipIcon)
                                     .rotationEffect(.degrees(expanded ? 90 : 0))
                             }
-                            .foregroundStyle(Color.hmSun)
+                            .foregroundStyle(Color.hmText)
                             .padding(.vertical, DesignTokens.Mac.checklistRowPadding)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())

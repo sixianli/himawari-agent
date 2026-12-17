@@ -153,7 +153,7 @@ public struct DecisionRow: View {
         openLabel: String,
         busy: Bool,
         icon: IconName = .handStop,
-        statusTint: Color = .hmSun,
+        statusTint: Color = .hmMuted,
         open: @escaping () -> Void,
         respond: @escaping (Bool) -> Void
     ) {

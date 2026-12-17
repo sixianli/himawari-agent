@@ -93,7 +93,7 @@ struct EntryHero: View {
     var body: some View {
         VStack(spacing: DesignTokens.Handover.heroGap) {
             Icon(icon, size: DesignTokens.Handover.heroIcon)
-                .foregroundStyle(Color.hmSun)
+                .foregroundStyle(Color.hmText)
             Text(title)
                 .font(.system(.title, weight: .semibold))
                 .foregroundStyle(Color.hmText)

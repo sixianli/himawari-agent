@@ -41,7 +41,7 @@ struct MemoryEditSheet: View {
                 } label: {
                     Text(M.save)
                         .hmType(L.save)
-                        .foregroundStyle(Color.hmSun)
+                        .foregroundStyle(Color.hmText)
                         .frame(width: L.headerButton, height: L.headerButton, alignment: .trailing)
                 }
                 .buttonStyle(.pressable)
@@ -50,7 +50,6 @@ struct MemoryEditSheet: View {
             TextField("", text: $text, axis: .vertical)
                 .hmType(L.text)
                 .foregroundStyle(Color.hmText)
-                .tint(Color.hmSunBright)
                 .focused($focused)
                 .padding(.vertical, L.cardPaddingVertical)
                 .padding(.horizontal, L.cardPaddingHorizontal)

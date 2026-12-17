@@ -182,7 +182,6 @@ public struct MemoryRootView: View {
                 Toggle(isOn: Binding(get: { !overview.capturePaused }, set: { setRemembering($0) })) {
                     Text(M.rememberNew).foregroundStyle(Color.hmText)
                 }
-                .tint(Color.hmSun)
                 .himawariCard()
             }
             RecentBatchesList(batches: store.recentBatches) { openBatch = [$0] }

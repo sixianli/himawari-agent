@@ -1107,7 +1107,6 @@ struct ChatRowView: View, @MainActor Equatable {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .tint(Color.hmSun)
             .task(id: runId) { await actions.showExecution(runId) }
         } else {
             withPreview(runId: runId, line: line) {
@@ -1375,10 +1374,10 @@ struct QueuedMessageRow: View {
                             .foregroundStyle(Color.hmDanger)
                         Button(L.text("chat.queued.retry"), action: retry)
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.hmSun)
+                            .foregroundStyle(Color.hmText)
                         Button(L.text("chat.queued.discard"), action: discard)
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.hmSun)
+                            .foregroundStyle(Color.hmText)
                     }
                 case .waiting where !online || item.attempts > 0:
                     HStack(spacing: 12) {
@@ -1387,7 +1386,7 @@ struct QueuedMessageRow: View {
                         Button(action: retry) {
                             Text(L.text("chat.queued.retryNow"))
                                 .fontWeight(.semibold)
-                                .foregroundStyle(Color.hmSun)
+                                .foregroundStyle(Color.hmText)
                                 .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
                                 .contentShape(Rectangle())
                         }

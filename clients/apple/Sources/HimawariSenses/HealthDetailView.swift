@@ -92,7 +92,7 @@ struct HealthDetailView: View {
             Button(action: openSystemSettings) {
                 Text(L.text("health.openSettings"))
                     .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmSun)
+                    .foregroundStyle(Color.hmText)
                     .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.rowMinHeight, alignment: .leading)
             }
             .buttonStyle(.pressable)

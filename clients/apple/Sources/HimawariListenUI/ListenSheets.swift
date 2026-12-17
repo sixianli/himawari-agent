@@ -72,7 +72,7 @@ struct ListenLink: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 17))
-                .foregroundStyle(Color.hmSun)
+                .foregroundStyle(Color.hmText)
                 .frame(minHeight: 44)
                 .padding(.horizontal, 12)
         }
@@ -96,7 +96,7 @@ public struct ListenIntroView: View {
                 VStack(spacing: 22) {
                     VStack(spacing: 18) {
                         Icon(.earLarge, size: 72)
-                            .foregroundStyle(Color.hmSun)
+                            .foregroundStyle(Color.hmText)
                         Text(L.text("intro.hero"))
                             .font(.system(.title, weight: .semibold))
                             .multilineTextAlignment(.center)
@@ -186,7 +186,7 @@ public struct VoiceprintEnrollView: View {
                             .padding(.horizontal, 12)
                     }
                     .padding(.top, 14)
-                    VoiceLevels(levels: progress.levels, color: .hmSunBright)
+                    VoiceLevels(levels: progress.levels, color: .hmText)
                         .frame(height: 56)
                     Text(L.text(progress.tooShort ? "enroll.tooShort" : "enroll.hint"))
                         .font(.subheadline)
@@ -240,7 +240,7 @@ public struct VoiceprintEnrollStatusView: View {
                     .multilineTextAlignment(.center)
             case let .failed(failure):
                 Icon(.alertCircle, size: DesignTokens.Size.minTapTarget)
-                    .foregroundStyle(Color.hmSun)
+                    .foregroundStyle(Color.hmDanger)
                     .accessibilityHidden(true)
                 Text(L.text("enroll.failed.title"))
                     .font(.title2.weight(.semibold))

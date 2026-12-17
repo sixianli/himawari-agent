@@ -41,7 +41,7 @@ struct MacSettingsView: View {
                 row(icon: .plus) {
                     Button(L.text("settings.folder.add"), action: addFolders)
                         .buttonStyle(.pressable)
-                        .foregroundStyle(Color.hmSun)
+                        .foregroundStyle(Color.hmText)
                 } trailing: { EmptyView() }
             }
             header("settings.apps")
@@ -58,7 +58,7 @@ struct MacSettingsView: View {
                 row(icon: .plus) {
                     Button(L.text("settings.apps.add"), action: addApps)
                         .buttonStyle(.pressable)
-                        .foregroundStyle(Color.hmSun)
+                        .foregroundStyle(Color.hmText)
                 } trailing: {
                     tag(store.settings.apps.isEmpty ? L.text("settings.apps.none") : L.format("settings.apps.count", store.settings.apps.count))
                 }
@@ -229,7 +229,6 @@ struct MacSettingsView: View {
                 Text(Self.linked(L.text("settings.sees.fullDisk.step2")))
                     .hmType(DesignTokens.TypeScale.macSmall)
                     .foregroundStyle(Color.hmMuted)
-                    .tint(Color.hmSun)
                     .fixedSize(horizontal: false, vertical: true)
                     .environment(\.openURL, OpenURLAction { url in
                         guard url.scheme == Self.revealScheme else { return .systemAction }
@@ -278,7 +277,7 @@ struct MacSettingsView: View {
             Button(L.text(button)) { MacSettingsStore.openPrivacyPane(anchor) }
                 .buttonStyle(.pressable)
                 .hmType(DesignTokens.TypeScale.macSmall)
-                .foregroundStyle(Color.hmSun)
+                .foregroundStyle(Color.hmText)
         }
     }
 

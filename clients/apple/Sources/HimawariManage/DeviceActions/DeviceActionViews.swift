@@ -250,7 +250,6 @@ public struct InlineApprovalCard: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .tint(Color.hmSun)
             }
         }
         .task { await model.refresh() }
@@ -572,7 +571,7 @@ public struct PermissionPrimerView: View {
             case .authorized:
                 Text(L.text("permission.allowed"))
                     .hmType(DesignTokens.TypeScale.secondary)
-                    .foregroundStyle(Color.hmSun)
+                    .foregroundStyle(Color.hmMuted)
             case .notDetermined:
                 Text(L.text("permission.next"))
                     .hmType(DesignTokens.TypeScale.secondary)

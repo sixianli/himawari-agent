@@ -2,7 +2,7 @@
 status: active
 document_type: adr
 decision_status: accepted
-implementation: not_started
+implementation: in_progress
 approved_version: "f102453d686f"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr1XBcGUnUkq458EkLvzf8bG"
 approved_at: "2026-12-17T12:49:48Z"

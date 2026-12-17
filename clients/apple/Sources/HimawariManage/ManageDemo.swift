@@ -931,9 +931,9 @@ public enum FileChangesDemo {
 
     private static func picture(sun: Bool) -> Data {
         let view = Circle()
-            .fill(sun ? DesignTokens.Colors.sunBright.color : DesignTokens.Colors.success.color)
+            .fill(sun ? DesignTokens.Colors.muted.color : DesignTokens.Colors.success.color)
             .padding(DesignTokens.Size.pagePaddingX * (sun ? 2 : 5))
-            .background(sun ? DesignTokens.Colors.highlight.color : DesignTokens.Colors.successRing.color)
+            .background(sun ? DesignTokens.Colors.fill2.color : DesignTokens.Colors.successRing.color)
             .frame(width: DesignTokens.Size.bubbleMaxWidth, height: DesignTokens.Size.bubbleMaxWidth)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2

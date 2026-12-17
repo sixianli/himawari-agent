@@ -56,7 +56,7 @@ struct MessageOptionsView: View {
     }
 
     private func background(_ item: MessageOptions.Item) -> Color {
-        item.action == nil && item.launch == nil ? Color.hmSurface : Color.hmTile
+        Color.hmSurface
     }
 
     private func pick(_ item: MessageOptions.Item) {

@@ -489,7 +489,7 @@ struct VaultItemPage: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Button { replace(field) } label: {
-                    Text(M.vaultReplace).hmType(DesignTokens.TypeScale.rowAction).foregroundStyle(Color.hmSun)
+                    Text(M.vaultReplace).hmType(DesignTokens.TypeScale.rowAction).foregroundStyle(Color.hmText)
                 }
                 .buttonStyle(.pressable)
             }
@@ -699,7 +699,7 @@ public struct VaultApprovalView: View {
                 }
             }
             HStack(spacing: SL.rowTextGap) {
-                Icon(.check, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmSun)
+                Icon(.check, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmText)
                 Text(M.vaultMatches).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
             }
             Divider()

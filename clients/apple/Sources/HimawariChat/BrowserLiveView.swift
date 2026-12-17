@@ -77,10 +77,10 @@ struct BrowserLiveView: View {
         HStack(spacing: 10) {
             if driving {
                 Icon(.handStop, size: DesignTokens.IconSize.listRow)
-                    .foregroundStyle(Color.hmSun)
+                    .foregroundStyle(Color.hmText)
             } else {
                 Circle()
-                    .fill(Color.hmSun)
+                    .fill(Color.hmText)
                     .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
                     .accessibilityHidden(true)
             }
@@ -257,7 +257,7 @@ struct BrowserLivePreview: View {
                         .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius / 2, style: .continuous))
                 }
                 Circle()
-                    .fill(Color.hmSun)
+                    .fill(Color.hmText)
                     .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
                     .padding(3)
             }

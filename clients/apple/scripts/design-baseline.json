@@ -136,5 +136,41 @@
     "code": "swipe-without-menu",
     "count": 5,
     "why": "删除感知记录只能在行上左滑，没有长按菜单，也没核对过屏幕上另有按钮；改这页时补（第 89 条）"
+  },
+  {
+    "file": "Sources/HimawariDesign/Components.swift",
+    "code": "no-hand-drawn-button",
+    "count": 2,
+    "why": "ADR 0352 第 2 个 PR（清单 D 组）换成系统按钮样式，那个 PR 删掉这一条"
+  },
+  {
+    "file": "Sources/HimawariListenUI/ListenActivityWidget.swift",
+    "code": "no-hand-drawn-button",
+    "count": 1,
+    "why": "ADR 0352 第 2 个 PR（清单 D 组）换成系统按钮样式，那个 PR 删掉这一条"
+  },
+  {
+    "file": "Sources/HimawariMacUI/MacComponents.swift",
+    "code": "no-hand-drawn-button",
+    "count": 1,
+    "why": "ADR 0352 第 2 个 PR（清单 D 组）换成系统按钮样式，那个 PR 删掉这一条"
+  },
+  {
+    "file": "Sources/HimawariManage/Memory/MemoryDetailSheet.swift",
+    "code": "no-hand-drawn-button",
+    "count": 1,
+    "why": "ADR 0352 第 2 个 PR（清单 D1）改成列表按钮行，那个 PR 删掉这一条"
+  },
+  {
+    "file": "Sources/HimawariManage/Memory/RuleDetailSheet.swift",
+    "code": "no-hand-drawn-button",
+    "count": 1,
+    "why": "ADR 0352 第 2 个 PR（清单 D2）改成列表按钮行，那个 PR 删掉这一条"
+  },
+  {
+    "file": "Sources/HimawariManage/MemoryRootView.swift",
+    "code": "no-measured-sheet",
+    "count": 1,
+    "why": "ADR 0352 第 2 个 PR（清单 B1）把记忆详情改成推进去的页面，那个 PR 删掉这一条"
   }
 ]
