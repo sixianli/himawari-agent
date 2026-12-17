@@ -43,7 +43,7 @@ import Testing
 
     @Test func theConfigCarriesTheAttachmentLimitsAndAnOlderServerHasNone() throws {
         let base = #""heartbeatSeconds":30,"connectionMaxSeconds":600,"signatureToleranceSeconds":300,"limits":[]"#
-        let newer = try JSONDecoder().decode(DeviceConfiguration.self, from: Data(("{" + base + #","attachments":{"textCharacters":262144,"imageCharacters":1047552,"perMessage":10,"messageCharacters":65536,"fileBytes":209715200,"chunkBytes":786048}}"#).utf8))
+        let newer = try JSONDecoder().decode(DeviceConfiguration.self, from: Data(("{" + base + #","attachments":{"imageCharacters":1047552,"perMessage":10,"messageCharacters":65536,"fileBytes":209715200,"chunkBytes":786048}}"#).utf8))
         #expect(newer.attachments == limits)
         let older = try JSONDecoder().decode(DeviceConfiguration.self, from: Data(("{" + base + "}").utf8))
         #expect(older.attachments == nil)
