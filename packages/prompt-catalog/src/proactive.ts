@@ -1,0 +1,176 @@
+import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
+
+const REVIEWS = "apps/agent-service/src/production-reviews.ts";
+const MISSED = "apps/agent-service/src/production-missed-records.ts";
+
+export const REVIEW_DUE_EVENT = templatePrompt({
+  id: "inbox.review-due",
+  purpose:
+    "她给自己定的回顾到点时送进主对话的那件事的正文：这次专门看什么、当时为什么定这个时刻、用户立的规矩，以及回顾怎么做、结束前定下一次",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("你给自己定的回顾到了（定的时间："),
+    slot("due"),
+    text("；当时为什么定这个时刻："),
+    slot("basis"),
+    text("）。\n"),
+    slot("focus"),
+    text(
+      "\n有用户现在该知道、该拿主意、或你有把握能替他办的，先把能做的准备做完（查清楚、写好草稿、你自己这边能撤回的先做），再用 user_notify 说，带上为什么现在说，下一步用 reply_options_create 做成点一下就办；没有就不出声，最后写一句你这次看了什么、为什么不说。宁可闭嘴：拿不准、不要紧的不出声。\n结束前用 review_schedule 定下一次回顾，定在什么时候、看什么，按接下来的安排判断；正在跟的事各自定在该看的时刻。",
+    ),
+    slot("rules"),
+  ],
+});
+
+export const REVIEW_FOCUS_WHOLE = fixedPrompt({
+  id: "inbox.review-due.whole",
+  purpose: "回顾没有专门要看的事时，正文里说怎么把整体过一遍的那段",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "现在没有新事。把你对用户的整体了解过一遍：接下来几天有什么要发生、有什么截止、有什么用户说过还没下文、有什么你能替他做的。",
+});
+
+export const REVIEW_FOCUS_ABOUT = templatePrompt({
+  id: "inbox.review-due.about",
+  purpose: "回顾带着专门要看的事时，正文里写这件事并要她顺带把整体过一遍的那段",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("这次专门看："),
+    slot("about"),
+    text(
+      "\n先看这件事现在怎么样了；再顺带把你对用户的整体了解过一遍：接下来几天有什么要发生、有什么截止、有什么用户说过还没下文、有什么你能替他做的。",
+    ),
+  ],
+});
+
+export const REVIEW_RULES = templatePrompt({
+  id: "inbox.review-due.rules",
+  purpose: "回顾正文最后附上的用户立的规矩：排回顾的时刻和开不开口都照它们办",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("\n用户立过这些规矩，排时刻和开不开口都照它们办：\n"), slot("rules")],
+});
+
+export const REVIEW_LAUNCH_BASIS = fixedPrompt({
+  id: "inbox.review-due.launch-basis",
+  purpose: "回顾功能上线时系统交的第一次回顾，代替“为什么定这个时刻”的一句",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "这是回顾功能上线后的第一次回顾，是系统交的，不是你定的",
+});
+
+export const REVIEW_TASK_WHOLE = fixedPrompt({
+  id: "timers.review.whole",
+  purpose: "任务清单里一条没有专门要看的事的回顾，用户看到的“要做的事”",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "把整体情况过一遍，看有没有你该知道或该拿主意的事",
+});
+
+export const TOOL_REVIEW_SCHEDULE = fixedPrompt({
+  id: "tools.review-schedule",
+  purpose:
+    "review_schedule 工具的描述：她给自己定一次回顾，到点在主对话里看全部上下文再决定要不要开口；跟进也用它",
+  usedBy: [REVIEWS],
+  layer: "tools",
+  output: "free-text",
+  text: "给自己定一次回顾：到点时系统叫醒你，在这个主对话里看得到全部历史和记忆，你再判断有没有用户该知道、该拿主意或你能替他办的事。事情出现的那一轮就定，不管那一轮是用户发起的还是外来的：用户说了火车票开售日，同一轮就给开售那天定一个 about 写着这件事的回顾；你说过“回头再说”的事、有截止的事、你答应盯着的事都一样，这样要紧的事不靠以后从长对话里翻出来。每次回顾结束前也用它定下一次。at 填时刻，带时区偏移，例如 2026-12-20T08:30:00+09:00，要在将来；隔多久、定在几点由你按接下来的安排和用户立的规矩判断。about 写这次专门看什么，不填就是把整体过一遍。basis 写凭什么定这个时刻，引用用户的哪几句话或记忆里的哪几条，要具体。用户在任务清单里看得到你排的每一次回顾和它的 basis，能撤销。你自己想到的跟进都用这个，不用 scheduled_task_create。",
+});
+
+export const TOOL_RESULT_REVIEW_REJECTED = fixedPrompt({
+  id: "tools.result.review.rejected",
+  purpose: "review_schedule、missed_record 被拒绝时给模型的说明",
+  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "没有记下：参数不对，或者引用的消息、记忆不存在，或者时刻不在将来。按工具说明改好再试，不要编造编号。",
+});
+
+export const REVIEW_BOARD_HEADER = fixedPrompt({
+  id: "reviews.board.header",
+  purpose: "主对话最后一条消息里列出她排着的回顾的开头",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "【排着的回顾】你给自己定的、还没到的回顾（用户在任务清单里看得到，也能撤销）：",
+});
+
+export const REVIEW_BOARD_LINE = templatePrompt({
+  id: "reviews.board.line",
+  purpose: "排着的回顾里的一行：时刻、看什么、是否被用户暂停",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- "), slot("due"), text("："), slot("about"), slot("paused")],
+});
+
+export const REVIEW_BOARD_WHOLE = fixedPrompt({
+  id: "reviews.board.whole",
+  purpose: "排着的回顾里没有专门要看的事的那一条，代替“看什么”的一句",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "把整体过一遍",
+});
+
+export const REVIEW_BOARD_PAUSED = fixedPrompt({
+  id: "reviews.board.paused",
+  purpose: "排着的回顾里被用户暂停的那一条后面加的说明",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（用户暂停了，到点不会叫醒你）",
+});
+
+export const REVIEW_BOARD_NONE = fixedPrompt({
+  id: "reviews.board.none",
+  purpose: "她一个回顾都没排时，主对话最后一条消息里陈述这个事实的一句",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "【排着的回顾】你现在没有给自己排回顾。",
+});
+
+export const TOOL_MISSED_RECORD = fixedPrompt({
+  id: "tools.missed-record",
+  purpose:
+    "missed_record 工具的描述：用户问到一件事、她发现自己早就知道而本该早点主动说时记一条漏说",
+  usedBy: [MISSED],
+  layer: "tools",
+  output: "free-text",
+  text: "记一条漏说：用户问到一件事，你回答时发现这件事你早就知道，本该早点主动告诉用户（例如用户问“今天有啥要注意的”，你列出的事里有几件几天前就知道了）。是不是本该早说由你判断，每件该早说的事记一条，照常回答用户，不用在回答里提这条记录。what 写是哪件事；owner_messages 填你最早从用户哪几条消息知道的，用消息编号；memories 填从记忆里哪几条知道的，用记忆编号；两项至少填一项，系统只核对它们真实存在。should_have_said 写本该什么时候说，例如“12-14 早上知道截止日的那一轮”。最近的漏说记录会和“不该做”记录一起附在每轮最后，开口前两边都对照。",
+});
+
+export const MISSED_BOARD_HEADER = fixedPrompt({
+  id: "missed.board.header",
+  purpose: "主对话最后一条消息里的漏说记录开头：她最近记下的本该早说却没说的事",
+  usedBy: [MISSED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "【漏说记录】你最近记下的、本该早点主动说却等用户问了才说的事（用户看不到这一块，回用户时不要提）。开口之前对照一遍：同一类事这次该不该早点说，由你判断；和“不该做”记录一起看，两边都别犯。",
+});
+
+export const MISSED_BOARD_LINE = templatePrompt({
+  id: "missed.board.line",
+  purpose: "漏说记录里的一行：日期、哪件事、本该什么时候说",
+  usedBy: [MISSED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("- "),
+    slot("date"),
+    text(" 记下：“"),
+    slot("what"),
+    text("”，本该在“"),
+    slot("when"),
+    text("”说。"),
+  ],
+});

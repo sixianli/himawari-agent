@@ -1,0 +1,21 @@
+调用点：apps/agent-service/src/production-missed-records.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== missed.board.header ==
+用途：主对话最后一条消息里的漏说记录开头：她最近记下的本该早说却没说的事
+位置：last-user-message　输出：free-text
+----
+【漏说记录】你最近记下的、本该早点主动说却等用户问了才说的事（用户看不到这一块，回用户时不要提）。开口之前对照一遍：同一类事这次该不该早点说，由你判断；和“不该做”记录一起看，两边都别犯。
+
+== missed.board.line ==
+用途：漏说记录里的一行：日期、哪件事、本该什么时候说
+位置：last-user-message　输出：free-text
+运行时填入：date、what、when（下面用 ⟦名字⟧ 标出）
+----
+- ⟦date⟧ 记下：“⟦what⟧”，本该在“⟦when⟧”说。
+
+== tools.missed-record ==
+用途：missed_record 工具的描述：用户问到一件事、她发现自己早就知道而本该早点主动说时记一条漏说
+位置：tools　输出：free-text
+----
+记一条漏说：用户问到一件事，你回答时发现这件事你早就知道，本该早点主动告诉用户（例如用户问“今天有啥要注意的”，你列出的事里有几件几天前就知道了）。是不是本该早说由你判断，每件该早说的事记一条，照常回答用户，不用在回答里提这条记录。what 写是哪件事；owner_messages 填你最早从用户哪几条消息知道的，用消息编号；memories 填从记忆里哪几条知道的，用记忆编号；两项至少填一项，系统只核对它们真实存在。should_have_said 写本该什么时候说，例如“12-14 早上知道截止日的那一轮”。最近的漏说记录会和“不该做”记录一起附在每轮最后，开口前两边都对照。

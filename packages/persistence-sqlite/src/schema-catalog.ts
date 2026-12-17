@@ -1049,6 +1049,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner, Agent or the conversation",
   ),
   entry(
+    "main_thread_reviews",
+    "MainThreadReviewStorePort",
+    "one row per review Himawari set for herself in the main conversation: when it is due, whether it is waiting, paused, cancelled or already handed to the inbox and when, and the run that set it; what she means to look at and why she chose that time stay in protected payloads the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent",
+  ),
+  entry(
+    "missed_records",
+    "MissedRecordStorePort",
+    "one row per thing Himawari noticed she should have told the owner earlier: the run that noted it, how many of the owner's messages and memories it cites, and when; what the thing was, the cited words and memory numbers, and when she should have said it stay in one protected payload the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent",
+  ),
+  entry(
     "result_board_entries",
     "SubthreadStorePort",
     "append-only result board of a matter: one row per version of a named result a hidden conversation wrote for its sibling conversations, with protected payload links to its one-line summary and full text, their data classification and whether the writer had read outside content",

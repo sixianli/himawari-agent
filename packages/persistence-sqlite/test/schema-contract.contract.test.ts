@@ -74,6 +74,31 @@ describe("SQLite product schema contract", () => {
     expect(lifecycle).toContain("a failed event keeps it");
   });
 
+  it("[ADR-0341] catalogs the review and missed-record tables the migrations create, with their text kept in payloads", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-review-"));
+    temporaryDirectories.push(directory);
+    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    try {
+      applyMigrations(database, await loadBundledMigrations());
+      const created = database
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('main_thread_reviews', 'missed_records') ORDER BY name",
+        )
+        .all();
+      expect(created).toEqual([{ name: "main_thread_reviews" }, { name: "missed_records" }]);
+    } finally {
+      database.close();
+    }
+    expect(schemaCatalog.find(({ table }) => table === "main_thread_reviews")).toMatchObject({
+      productPort: "MainThreadReviewStorePort",
+      encryption: "payload_reference",
+    });
+    expect(schemaCatalog.find(({ table }) => table === "missed_records")).toMatchObject({
+      productPort: "MissedRecordStorePort",
+      encryption: "payload_reference",
+    });
+  });
+
   it("catalogues exactly the tables the migrations leave behind, so a dropped table leaves the catalogue too", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-tables-"));
     temporaryDirectories.push(directory);
