@@ -176,13 +176,22 @@ export function withAuthorityAtStop(binding) {
   return { ...binding, authority: sameHolderSinceFreeze(observed, binding.authority, "__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_AUTHORITY_CHANGED") };
 }
 
+function upgradeAuthorization(current) {
+  assert.deepEqual(current.authorization, current.frozen.authorization, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_AUTHORIZATION_CHANGED");
+  return { schemaVersion: "himawari.__PKT_LABEL__-change-preupgrade-authorization.v1", passed: true, checkedAt: new Date().toISOString(), configurationSha256: current.configurationSha256, s0ReadbackSha256: current.s0Sha256, authorization: current.authorization, workspace: current.workspace };
+}
+
 export function readPreUpgradeAuthorization(binding) {
   requireStopped();
   const current = readAuthorizationState(binding);
-  assert.deepEqual(current.authorization, current.frozen.authorization, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_AUTHORIZATION_CHANGED");
   assert.deepEqual(current.authority, binding.authority, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_AUTHORITY_CHANGED");
+  const authorization = upgradeAuthorization(current);
   requireStopped();
-  return { schemaVersion: "himawari.__PKT_LABEL__-change-preupgrade-authorization.v1", passed: true, checkedAt: new Date().toISOString(), configurationSha256: current.configurationSha256, s0ReadbackSha256: current.s0Sha256, authorization: current.authorization, workspace: current.workspace };
+  return authorization;
+}
+
+export function readLiveUpgradeAuthorization(binding) {
+  return upgradeAuthorization(readAuthorizationState(binding, { allowLiveWal: true }));
 }
 
 export function readPostSwitchAuthorization(binding) {

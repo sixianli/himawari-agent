@@ -26,7 +26,7 @@ TWELFTH_FROZEN = json.loads((FIXTURES / 'twelfth-frozen-sha256.json').read_text(
 TWELFTH_COMMIT = TWELFTH['COMMIT']
 MEMORY_PAGE_COMMIT = '4ca2d24c4af3dba5868a1d18ea882b371462845b'
 REMOVED_FILES = {'acceptance/S6-limited-host-acceptance.sh', 'acceptance/cloud/adaptation-manifest.json', 'acceptance/cloud/adapters/digest-installed-runtime.mjs', 'acceptance/cloud/adapters/failure-scene.py', 'acceptance/cloud/adapters/inspect-bwrap.mjs', 'acceptance/cloud/adapters/probe-authorized-network.mjs', 'acceptance/cloud/adapters/probe-foreground.mjs', 'acceptance/cloud/adapters/probe-linux-worker-loss.mjs', 'acceptance/cloud/adapters/probe-network-boundary.mjs', 'acceptance/cloud/adapters/probe-public-search.mjs', 'acceptance/cloud/adapters/proc-sampler.py', 'acceptance/cloud/adapters/scratch-root-check.mjs', 'acceptance/cloud/adapters/scratch-root.mjs', 'acceptance/cloud/basis-04-inventory.json', 'acceptance/cloud/basis-04/adaptation-manifest.json', 'acceptance/cloud/basis-04/candidate-inputs.json', 'acceptance/cloud/basis-04/check-entry-paths-06.py', 'acceptance/cloud/basis-04/commands-03.json', 'acceptance/cloud/basis-04/digest-installed-runtime.mjs', 'acceptance/cloud/basis-04/probe-authorized-network.mjs', 'acceptance/cloud/basis-04/probe-foreground.mjs', 'acceptance/cloud/basis-04/probe-linux-worker-loss.mjs', 'acceptance/cloud/basis-04/probe-network-boundary.mjs', 'acceptance/cloud/basis-04/proc-sampler.py', 'acceptance/cloud/basis-04/question-12-inputs.json', 'acceptance/cloud/basis-04/run-network-preparation.py', 'acceptance/cloud/basis-04/run-stage-03.py', 'acceptance/cloud/basis-04/scratch-root-check.mjs', 'acceptance/cloud/basis-04/scratch-root.mjs', 'acceptance/cloud/candidate-inputs.json', 'acceptance/cloud/carry-forward-audit.json', 'acceptance/cloud/check-entry-paths-06.py', 'acceptance/cloud/cloud-inputs.draft.json', 'acceptance/cloud/commands-03.json', 'acceptance/cloud/composition-scratch.patch', 'acceptance/cloud/composition-source-contract.json', 'acceptance/cloud/download-question-12.py', 'acceptance/cloud/finalize-cloud-inputs.py', 'acceptance/cloud/prepare-composition-source.py', 'acceptance/cloud/prepare-runtime-tools.py', 'acceptance/cloud/probe-source/packages/runtime-pi/scripts/probe-foreground.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-public-search.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/qualify-production.mjs', 'acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-controller.py', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-http.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-model.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs', 'acceptance/cloud/question-12-inputs.json', 'acceptance/cloud/r2l6-source-manifest.json', 'acceptance/cloud/run-cloud-acceptance.sh', 'acceptance/cloud/run-network-preparation.py', 'acceptance/cloud/run-question12-downloads.sh', 'acceptance/cloud/run-stage-03.py', 'acceptance/cloud/verify-failure-scene-fixtures.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'acceptance/helpers/run-hermes-rehearsal.py', 'acceptance/helpers/test-composition-source-copy.py', 'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/validate-r2l6-installed.mjs', 'install/S9-clean-transport.md', 'install/S9-clean-transport.py', 'install/verify-s9-clean-transport-fixtures.py', 'measurement/OWNED-SHA256SUMS', 'measurement/P11-single-read.md', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 'measurement/probe/observe.mjs', 'measurement/probe/read-driver.mjs', 'measurement/probe/run-service-probe.py', 's0-db/verify-catalog-runtime-switch.mjs', 'signing/catalog-binding-report.md', 'signing/cloud-capability-manifest.mjs', 'signing/cloud-protected-prepare.mjs', 'signing/cloud-seal.mjs', 'signing/cloud-system-tool-bindings.mjs', 'signing/collect-system-tools.mjs', 'signing/finalize-binding-inputs.py', 'signing/prepare-twelfth-snapshot.sh', 'signing/publish-runtime-protection.mjs', 'signing/publish-signing-materials.py', 'signing/sign-twelfth.sh', 'signing/validate-r2l6-installed.mjs', 'signing/verify-capability-manifest.mjs', 'signing/verify-finalize-capability-check.py'}
-ADDED_FILES = {'acceptance/S6-computer-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/copy-check.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'systemd/verify-startup-readiness-fixtures.mjs'}
+ADDED_FILES = {'acceptance/S6-computer-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/copy-check.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'systemd/verify-startup-readiness-fixtures.mjs', 'systemd/S7-handover.py'}
 RENAMED_FILES = {'systemd/fixtures/verify-doctor-fixtures.mjs': 'systemd/fixtures/verify-doctor.test.mjs', 'inputs/workspace-grant-binding.py': 'signing/workspace-grant-binding.py'}
 INTENDED_CHANGES = {
     'acceptance/OWNED-SHA256SUMS',
@@ -162,6 +162,78 @@ class RenderedPacket(unittest.TestCase):
         return packet
 
 
+class HandoverScriptTest(RenderedPacket):
+    TAG = '[ADR 0351]'
+
+    def handover(self):
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        compile(source, str(path), 'exec')
+        names = {'fail', 'generation_view', 'standing_by', 'serving'}
+        constants = {'STANDBY_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS'}
+        nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names or isinstance(node, ast.Assign) and {target.id for target in node.targets if isinstance(target, ast.Name)} & constants]
+        namespace = {'json': json}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        return namespace
+
+    def journal(self, *events):
+        entries = []
+        for at, pid, message in events:
+            entries.append(({'__REALTIME_TIMESTAMP': str(at * 1000000), '_PID': str(pid)}, message))
+        return entries
+
+    def supervisor(self, event, **fields):
+        return {'component': 'pair-supervisor', 'event': event, **fields}
+
+    def standby_journal(self, *extra):
+        return self.journal(
+            (1, 100, self.supervisor('pair.handover_received', requestId='r1', action='start-next')),
+            (1, 100, self.supervisor('pair.child_spawned', name='worker', generation='new', pid=201)),
+            (1, 100, self.supervisor('pair.child_spawned', name='agent', generation='new', pid=202)),
+            (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
+            (2, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
+            (2, 102, {'component': 'agent-service', 'event': 'sqlite.authority_renew'}),
+            (3, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'sandbox-host-prepared'}),
+            *extra,
+        )
+
+    def test_it_waits_until_both_new_processes_have_warmed_up_while_the_old_release_serves(self):
+        handover = self.handover()
+        view = handover['generation_view'](self.standby_journal(), 'r1')
+        self.assertEqual(view['pids'], {'worker': 201, 'agent': 202})
+        self.assertFalse(handover['standing_by'](view))
+        warmed = handover['generation_view'](self.standby_journal((4, 201, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'})), 'r1')
+        self.assertTrue(handover['standing_by'](warmed))
+        self.assertEqual(warmed['failures'], [])
+
+    def test_a_new_agent_that_opened_the_database_before_the_old_one_left_stops_the_handover(self):
+        handover = self.handover()
+        view = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'state-opened'})), 'r1')
+        with self.assertRaisesRegex(RuntimeError, 'NEW_RELEASE_TOOK_OVER_BEFORE_THE_OLD_ONE_LEFT'):
+            handover['standing_by'](view)
+
+    def test_the_old_pair_exiting_is_expected_and_a_failing_new_pair_is_not(self):
+        handover = self.handover()
+        retired = self.standby_journal(
+            (4, 201, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'}),
+            (5, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new')),
+            (5, 100, self.supervisor('pair.child_exit', name='agent', generation='old', pid=102, code=0)),
+            (5, 102, {'component': 'agent-service', 'event': 'service.stopped'}),
+            (6, 100, self.supervisor('pair.child_exit', name='worker', generation='old', pid=101, code=0)),
+            (6, 100, self.supervisor('pair.retired', generation='old', current='new')),
+            (7, 201, {'component': 'execution-worker', 'event': 'service.ready'}),
+            (8, 202, {'component': 'agent-service', 'event': 'service.ready'}),
+        )
+        view = handover['generation_view'](retired, 'r1')
+        self.assertEqual(view['failures'], [])
+        self.assertTrue(handover['serving'](view))
+        self.assertEqual(view['retiringAt'], 5)
+        broken = handover['generation_view'](self.standby_journal((4, 100, self.supervisor('pair.next_failed', generation='new', name='agent'))), 'r1')
+        self.assertEqual([failure['event'] for failure in broken['failures']], ['pair.next_failed'])
+        crashed = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.failed', 'code': 'X'})), 'r1')
+        self.assertEqual([failure['event'] for failure in crashed['failures']], ['startup.failed'])
+
+
 class StartupPhaseTest(RenderedPacket):
     TAG = '[PG-5]'
 
@@ -218,7 +290,7 @@ class StartupPhaseTest(RenderedPacket):
     def test_an_unnamed_readback_error_keeps_its_original_message_and_location_in_the_failure_line(self):
         packet = self.render()
         source = (packet / 'systemd' / 'S7-startup-readback.mjs').read_text()
-        call = 'process.stdout.write(JSON.stringify(await inspect(process.argv[2], process.argv[3])) + "\\n");'
+        call = 'process.stdout.write(JSON.stringify(await inspect(process.argv[2], process.argv[3], process.argv[4])) + "\\n");'
         self.assertIn(call, source)
         flat = re.sub(r'^import \{[^}]*\} from "\./[^"]+";\n', '', source, flags=re.M)
         self.assertNotIn('from "./', flat)
