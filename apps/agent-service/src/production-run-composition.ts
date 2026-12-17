@@ -103,10 +103,12 @@ import { ProductionThreadTitles } from "./production-thread-titles.js";
 import { createProductionTitledRuntime } from "./production-titled-runtime.js";
 import { createProductionToolResultRecovery } from "./production-tool-result-recovery.js";
 import { ProductionUploadedFiles } from "./production-uploaded-files.js";
+import type { ModelOutageBreaker } from "./retry-backoff.js";
 
 export interface ProductionRunCompositionOptions {
   readonly egress: ModelEgress;
   readonly modelRoute?: Pick<ModelRouteMonitor, "watch">;
+  readonly modelOutage?: ModelOutageBreaker;
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly generateTitle?: (
@@ -765,6 +767,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           paused: memoryPaused,
           context: (latest) => memoryBackgroundContext(latest),
           onFailure: (name, error) => memoryCaptureOptions.onBackgroundFailure?.(name, error),
+          ...(options.modelOutage ? { model: options.modelOutage } : {}),
           describeFailure: (error) => ({
             code: captureErrorCode(error),
             charged: !(error instanceof MemoryModelNotChargedError),
