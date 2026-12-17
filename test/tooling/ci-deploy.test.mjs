@@ -60,6 +60,7 @@ function workspace() {
     "deploy-preflight.py",
     "embedding-artifact-check.py",
     "deploy-target-paths.py",
+    "handoff_probe.py",
   ])
     cpSync(path.join(source, file), path.join(repo, "scripts/delivery-mode", file));
   cpSync(
@@ -684,9 +685,10 @@ describe("ci-deploy.sh", () => {
     expect(next.stderr).not.toContain("RUNNING_");
   });
 
-  function packetDeploy(deployScript, extra = {}) {
+  function packetDeploy(deployScript, extra = {}, prepare = () => {}) {
     const { repo, first } = workspace();
     const scripts = path.join(repo, "scripts/delivery-mode");
+    prepare(scripts);
     const packet = path.join(repo, "built-packet");
     const outputRoot = `${repo}-production-output`;
     const log = `${repo}-computers-remote.log`;
@@ -737,6 +739,34 @@ describe("ci-deploy.sh", () => {
     expect(lines.some((line) => line.includes("install-computers.sh' stop"))).toBe(false);
     expect(deploy).toBeGreaterThan(-1);
     expect(ensure).toBeGreaterThan(deploy);
+  });
+
+  it("[I-261129-45rf] while the handoff gate only records, a probe that cannot report does not fail a deploy that succeeded", () => {
+    const { child } = packetDeploy(
+      () => "exit 0\n",
+      {},
+      (scripts) => rmSync(path.join(scripts, "handoff_probe.py")),
+    );
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stderr).toContain("CI_DEPLOY_HANDOFF_PROBE_UNREADABLE");
+    expect(child.stderr).not.toContain("CI_DEPLOY_REFUSED");
+  });
+
+  it("[I-261129-45rf] REVERSE: once the handoff gate blocks, a probe that cannot report fails the deploy", () => {
+    const { child } = packetDeploy(
+      () => "exit 0\n",
+      {},
+      (scripts) => {
+        rmSync(path.join(scripts, "handoff_probe.py"));
+        const instance = path.join(scripts, "instances/andy-production.json");
+        const parsed = JSON.parse(readFileSync(instance, "utf8"));
+        parsed.handoffProbe.enforce = true;
+        writeFileSync(instance, JSON.stringify(parsed));
+      },
+    );
+    expect(child.status).toBe(9);
+    expect(child.stderr).toContain("CI_DEPLOY_REFUSED HANDOFF_GAP_OVER");
+    expect(child.stderr).not.toContain("CI_DEPLOY_HANDOFF_PROBE_UNREADABLE");
   });
 
   it("[I-120] a deploy that fails and rolls back starts the computers again on the release that runs afterwards", () => {

@@ -225,7 +225,10 @@ handoff_finish() {
   wait "$handoff_pid" 2>/dev/null
   handoff_pid=""
   [[ "$(instance_value handoffProbe.enforce)" == True ]] && enforce=1
-  /usr/bin/python3 -I "$here/handoff_probe.py" report --samples "$handoff_samples" --swift "$repo/$(instance_value handoffProbe.appGraceSource)" --enforce "$enforce"
+  /usr/bin/python3 -I "$here/handoff_probe.py" report --samples "$handoff_samples" --swift "$repo/$(instance_value handoffProbe.appGraceSource)" --enforce "$enforce" && return 0
+  [[ "$enforce" -eq 1 ]] && return 1
+  echo "CI_DEPLOY_HANDOFF_PROBE_UNREADABLE: the handoff probe could not report; recorded only because handoffProbe.enforce is false" >&2
+  return 0
 }
 
 handoff_start
