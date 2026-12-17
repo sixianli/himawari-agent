@@ -380,6 +380,7 @@ public enum DesignTokens {
         public static let codeHeaderPaddingTop: CGFloat = 8
         public static let codePadding: CGFloat = 12
         public static let codeRadius: CGFloat = 12
+        public static let composerSwapSeconds: CGFloat = 0.2
         public static let copiedToastLift: CGFloat = 10
         public static let copiedToastPaddingHorizontal: CGFloat = 14
         public static let copiedToastPaddingVertical: CGFloat = 7

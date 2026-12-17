@@ -339,6 +339,13 @@ public final class ChatStore {
             && TranscriptLayout.awaitsReply(runs: details[threadId]?.runs ?? [], acceptedNotShown: !acceptedMessages(in: threadId).isEmpty)
     }
 
+    public func isAnswering(in threadId: String) -> Bool {
+        isPreparing(in: threadId)
+            || sending.values.contains { $0.threadId == threadId }
+            || awaitsReply(in: threadId)
+            || isBusy(in: threadId)
+    }
+
     public func workingRun(in threadId: String) -> ThreadRunSummary? {
         details[threadId]?.runs.last(where: \.isWorking)
     }

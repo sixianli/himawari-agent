@@ -33,6 +33,7 @@ public struct ChatView: View {
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @State private var liveOpening: BrowserLiveOpening?
     @State private var stopping = false
+    @State private var stopWanted = false
     @State private var attachments: [ChatAttachment] = []
     @State private var attachOpen = false
     @State private var aboveComposerHeight: CGFloat = 0
@@ -211,6 +212,7 @@ public struct ChatView: View {
             text: $draft,
             focused: $inputFocused,
             sending: store.isPreparing(in: threadId),
+            answering: store.isAnswering(in: threadId),
             hasAttachments: !attachments.isEmpty,
             voice: voice != nil,
             dictating: dictating,
@@ -320,6 +322,8 @@ public struct ChatView: View {
             .onChange(of: attachmentIds) { _, _ in
                 sendRequestId = OutgoingMessage.newId()
             }
+            .onChange(of: store.workingRun(in: threadId)?.runId) { _, _ in stopOnceTheRunAppears() }
+            .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .task(id: copiedCount) {
                 guard copiedCount > 0 else { return }
                 try? await Task.sleep(for: .seconds(DesignTokens.Chat.copiedToastSeconds))
@@ -837,21 +841,41 @@ public struct ChatView: View {
     }
 
     private var stopAction: (() -> Void)? {
+        guard store.isAnswering(in: threadId) else { return nil }
         if store.isPreparing(in: threadId) { return { [store, threadId] in store.withdrawPreparing(in: threadId) } }
-        guard let stopRun, !stopping, let run = store.workingRun(in: threadId) else { return nil }
+        guard stopRun != nil, !stopping, !stopWanted else { return nil }
         return {
             Haptics.shared.report(.stopPressed)
-            stopping = true
-            Task {
-                defer { stopping = false }
-                do {
-                    try await stopRun(threadId, run)
-                } catch {
-                    attachProblem = L.text("chat.stop.failed")
-                }
-                await store.load(threadId)
+            guard let run = store.workingRun(in: threadId) else {
+                stopWanted = true
+                return
             }
+            stop(run)
         }
+    }
+
+    private func stop(_ run: ThreadRunSummary) {
+        guard let stopRun else { return }
+        stopWanted = false
+        stopping = true
+        Task {
+            defer { stopping = false }
+            do {
+                try await stopRun(threadId, run)
+            } catch {
+                attachProblem = L.text("chat.stop.failed")
+            }
+            await store.load(threadId)
+        }
+    }
+
+    private func stopOnceTheRunAppears() {
+        if !store.isAnswering(in: threadId) {
+            stopWanted = false
+            return
+        }
+        guard stopWanted, !stopping, let run = store.workingRun(in: threadId) else { return }
+        stop(run)
     }
 
     private func submit() {
