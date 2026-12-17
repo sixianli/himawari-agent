@@ -23,6 +23,7 @@ import {
 } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "../ports/common.js";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
+import { OWNER_MESSAGE_INBOX_KIND } from "../ports/inbox.js";
 import type { ClockPort } from "../ports/system.js";
 import type { ThreadRepositoryPort } from "../ports/threads.js";
 
@@ -59,6 +60,7 @@ export interface ThreadCommandServiceDependencies {
   readonly repository: ThreadRepositoryPort;
   readonly clock: ClockPort;
   readonly authority: () => ProductAuthorityFence;
+  readonly ownerInbox?: { readonly queued: () => void };
 }
 
 export class ThreadCommandService {
@@ -213,12 +215,26 @@ export class ThreadCommandService {
     const turnId = input.turnId ?? createTurnId(`turn:${identity}`);
     const runId = input.runId ?? createRunId(`run:${identity}`);
     const triggerId = createTriggerId(`trigger:${identity}`);
-    return this.dependencies.repository.admitOwnerMessage({
+    const ownerInbox =
+      (input.triggerSource ?? "user_message") === "user_message" && input.internal !== true
+        ? this.dependencies.ownerInbox
+        : undefined;
+    const admitted = await this.dependencies.repository.admitOwnerMessage({
       ...input,
       messageId,
       turnId,
       runId,
       triggerId,
+      ...(ownerInbox
+        ? {
+            inboxEntryId: `inbox:${fingerprintSuffix({
+              kind: OWNER_MESSAGE_INBOX_KIND,
+              ownerId: input.ownerId,
+              agentId: input.agentId,
+              messageId,
+            })}`,
+          }
+        : {}),
       idempotencyKey,
       semanticFingerprint: threadCommandFingerprint({
         type: "thread.message.submit",
@@ -235,6 +251,8 @@ export class ThreadCommandService {
       occurredAt,
       authority: this.dependencies.authority(),
     });
+    ownerInbox?.queued();
+    return admitted;
   }
 
   commitAssistantMessage(input: {

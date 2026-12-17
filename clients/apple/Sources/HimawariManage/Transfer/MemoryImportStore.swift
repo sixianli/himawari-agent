@@ -25,7 +25,6 @@ public struct MemoryImportItem: Decodable, Sendable, Identifiable, Hashable {
     public let from: String
     public let category: String
     public let subCategory: String?
-    public let topic: String?
     public let flag: String?
     public let selectable: Bool
     public var checked: Bool
@@ -219,7 +218,6 @@ public final class MemoryImportStore {
                             "contentRef": .string(item.contentRef),
                             "category": .string(item.category),
                             "subCategory": item.subCategory.map(JSONValue.string) ?? .null,
-                            "topic": item.topic.map(JSONValue.string) ?? .null,
                         ]
                     }),
                 ],

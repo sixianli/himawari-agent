@@ -1650,6 +1650,9 @@ db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'da
     expect(child.stdout).toContain(
       'OPS_MEMORY_BACKGROUND_FAILURES since="30 days ago" 2026-12-14/memory-dream/PORT_NOT_AUTHORITATIVE=1 2026-12-14/memory-episode/PORT_NOT_AUTHORITATIVE=2',
     );
+    expect(child.stdout).toContain(
+      'OPS_MEMORY_BACKGROUND_SITES since="30 days ago" memory-dream|PORT_NOT_AUTHORITATIVE|Model invocation admission is unavailable|1|2026-12-14T21:58:57.895Z;memory-episode|PORT_NOT_AUTHORITATIVE|Model invocation admission is unavailable|2|2026-12-14T22:58:56.347Z;',
+    );
     expect(child.stdout).not.toContain("should-not-print");
   });
 

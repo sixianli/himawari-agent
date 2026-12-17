@@ -2269,16 +2269,6 @@ const proactiveObservationStartCommandSchema = object({
   }),
 });
 
-export const MEMORY_SENSITIVE_TOPICS = [
-  "health",
-  "finance",
-  "beliefs",
-  "intimacy",
-  "third_party",
-  "location",
-  "legal",
-  "other",
-] as const;
 export const MEMORY_CATEGORY_NAMES = [
   "identity",
   "preference",
@@ -2458,7 +2448,6 @@ const memoryImportPreviewSnapshotSchema = object({
         from: boundedString(MEMORY_IMPORT_PREVIEW_FILE_NAME_MAXIMUM + 200),
         category: enumeration(MEMORY_CATEGORY_NAMES),
         subCategory: nullable(memoryLabelSchema),
-        topic: nullable(enumeration(MEMORY_SENSITIVE_TOPICS)),
         flag: nullable(enumeration(MEMORY_IMPORT_PREVIEW_FLAGS)),
         selectable: booleanValue,
         checked: booleanValue,
@@ -2706,7 +2695,6 @@ const memoryOverviewSnapshotSchema = object({
         revision: integer(1),
         text: boundedString(2000),
         dataClassification: classificationSchema,
-        topic: nullable(enumeration(MEMORY_SENSITIVE_TOPICS)),
         inference: booleanValue,
         sourceThreadId: nullable(machineString),
         sourceMessageId: nullable(machineString),
@@ -3111,7 +3099,6 @@ const memoryCreateCommandSchema = object({
     contentRef: machineString,
     category: enumeration(MEMORY_CATEGORY_NAMES),
     subCategory: nullable(memoryLabelSchema),
-    topic: nullable(enumeration(MEMORY_SENSITIVE_TOPICS)),
     pinned: booleanValue,
   }),
 });
@@ -3140,7 +3127,6 @@ const memoryImportItemsSchema = array(
     contentRef: machineString,
     category: enumeration(MEMORY_CATEGORY_NAMES),
     subCategory: nullable(memoryLabelSchema),
-    topic: nullable(enumeration(MEMORY_SENSITIVE_TOPICS)),
   }),
 );
 const memoryImportCommitCommandSchema = object({

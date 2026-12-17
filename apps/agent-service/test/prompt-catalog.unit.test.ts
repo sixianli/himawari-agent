@@ -449,4 +449,23 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
       `都不贴近时用 ${catalog.PROCESS_ACTIVITY_FALLBACK_ICON}。`,
     );
   });
+
+  it("[ADR-0341] lists the review and missed-record prompts in the catalog and trusts their fixed text", () => {
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      expect.arrayContaining([
+        "inbox.review-due",
+        "reviews.board.none",
+        "tools.review-schedule",
+        "tools.missed-record",
+        "missed.board.header",
+      ]),
+    );
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toEqual(
+      expect.arrayContaining([
+        catalog.TOOL_REVIEW_SCHEDULE.text,
+        catalog.TOOL_MISSED_RECORD.text,
+        catalog.MISSED_BOARD_HEADER.text,
+      ]),
+    );
+  });
 });

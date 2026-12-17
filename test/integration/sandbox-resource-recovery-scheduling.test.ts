@@ -1426,6 +1426,12 @@ it("migrates populated schema 42 without restarting old recovery or weakening it
       )
       .all() as { name: string }[];
     for (const { name } of tables) {
+      if (
+        !f.database
+          .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+          .get(name)
+      )
+        continue;
       if ((old.prepare(`SELECT count(*) FROM "${name}"`).pluck().get() as number) > 0) continue;
       const columns = (old.prepare(`PRAGMA table_info("${name}")`).all() as { name: string }[]).map(
         (c) => c.name,
