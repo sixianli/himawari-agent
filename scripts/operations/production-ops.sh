@@ -458,6 +458,18 @@ say("authorize_page", `status=${page.status} location=${location ? new URL(locat
 const database = new DatabaseSync(databasePath, { readOnly: true });
 say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" 2> /dev/null | head -1 | cut -d= -f3-)"
+  admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
+  if [[ -z "$serving" || ! -x "$serving/bin/himawari" || -z "$serving_path" ]]; then
+    echo "OPS_GMAIL_MCP release_unknown"
+  elif [[ -z "$admin_cli_dist" ]] || ! grep -rqF -- '"gmail.mcp-probe"' "$admin_cli_dist"; then
+    echo "OPS_GMAIL_MCP release_lacks_command ${serving##*/}"
+  else
+    gmail_outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" gmail mcp-probe --config "$config" --secret-dir "$state_root/state/secrets" 2>&1)"
+    echo "OPS_GMAIL_MCP exit=$? $(printf '%s' "$gmail_outcome" | tr '\n' ' ' | cut -c1-12000 | sed 's/ *$//')"
+  fi
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -2192,6 +2204,18 @@ for (const [window, filter] of [["all", "1"], ["7d", `p.created_at >= ${recent}`
 }
 const shared = one(`SELECT count(*) AS n FROM trace_events t JOIN run_payload_artifacts a ON a.payload_ref = t.payload_ref`);
 console.log(`OPS_DB_TRACE_ALSO_ARTIFACT rows=${shared.n}`);
+const rows = (sql) => {
+  try {
+    return database.prepare(sql).all();
+  } catch {
+    return "absent";
+  }
+};
+const listed = (value) => (value === "absent" ? "absent" : JSON.stringify(value));
+console.log(`OPS_WEB_PUSH_SUBSCRIPTIONS ${listed(rows(`SELECT state, coalesce(failure_code, 'none') AS failure, count(*) AS n, min(created_at) AS first_created, max(updated_at) AS last_updated, max(last_delivered_at) AS last_delivered FROM web_push_subscriptions GROUP BY 1, 2 ORDER BY 1, 2`))}`);
+console.log(`OPS_WEB_PUSH_OUTBOX ${listed(rows(`SELECT coalesce(channel, 'unrouted') AS channel, kind, count(*) AS n, sum(created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')) AS last_30d, max(created_at) AS last_created FROM web_push_outbox GROUP BY 1, 2 ORDER BY 1, 2`))}`);
+console.log(`OPS_WEB_PUSH_ATTEMPTS ${listed(rows(`SELECT coalesce(channel, 'web_push') AS channel, status, count(*) AS n, sum(updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')) AS last_30d, max(updated_at) AS last_updated FROM web_push_attempts GROUP BY 1, 2 ORDER BY 1, 2`))}`);
+console.log(`OPS_APNS_REGISTRATIONS ${listed(rows(`SELECT r.push_type AS push_type, r.status AS status, coalesce(d.status, 'no_device') AS device, d.companion_of IS NULL AS primary_device, count(*) AS n FROM apns_registrations r LEFT JOIN paired_devices d ON d.id = r.device_id GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4`))}`);
 JS
   ) || echo "OPS_DB_SIZE failed"
 }

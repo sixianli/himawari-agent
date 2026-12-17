@@ -130,3 +130,213 @@ export async function probeGmailMcp(options: GmailMcpProbeOptions): Promise<Gmai
     return failure("initialize", "network_error", null, word((error as { name?: unknown }).name));
   }
 }
+
+export const GMAIL_MCP_SELF_ENDPOINT = "https://gmailmcp.googleapis.com/mcp/v1self";
+
+export interface GmailMcpToolShape {
+  readonly name: string;
+  readonly readOnly: boolean | null;
+  readonly destructive: boolean | null;
+  readonly parameters: readonly string[];
+  readonly required: readonly string[];
+}
+
+export interface GmailMcpInspection {
+  readonly endpoint: string;
+  readonly step: "initialize" | "tools_list" | "sample_call" | "done";
+  readonly status: number | null;
+  readonly outcome: "ok" | "http_error" | "protocol_error" | "network_error";
+  readonly errorWord: string | null;
+  readonly errorReasons: readonly string[];
+  readonly protocolVersion: string | null;
+  readonly serverCapabilities: readonly string[];
+  readonly tools: readonly GmailMcpToolShape[];
+  readonly sampleCall: {
+    readonly tool: string;
+    readonly arguments: readonly string[];
+    readonly isError: boolean;
+    readonly errorWord: string | null;
+    readonly contentTypes: readonly string[];
+    readonly structuredKeys: readonly string[];
+    readonly firstListLength: number | null;
+  } | null;
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function errorReasons(message: Record<string, unknown> | null): string[] {
+  const details = record(message?.["error"])?.["details"];
+  if (!Array.isArray(details)) return [];
+  return details
+    .map((detail) => word(record(detail)?.["reason"]))
+    .filter((reason): reason is string => reason !== null)
+    .slice(0, 5);
+}
+
+function toolShape(tool: unknown): GmailMcpToolShape | null {
+  const entry = record(tool);
+  const name = word(entry?.["name"]);
+  if (!entry || !name) return null;
+  const annotations = record(entry["annotations"]);
+  const schema = record(entry["inputSchema"]);
+  const properties = record(schema?.["properties"]);
+  const required = Array.isArray(schema?.["required"]) ? (schema["required"] as unknown[]) : [];
+  const flag = (key: string) =>
+    typeof annotations?.[key] === "boolean" ? (annotations[key] as boolean) : null;
+  return {
+    name,
+    readOnly: flag("readOnlyHint"),
+    destructive: flag("destructiveHint"),
+    parameters: Object.keys(properties ?? {})
+      .map(word)
+      .filter((key): key is string => key !== null),
+    required: required.map(word).filter((key): key is string => key !== null),
+  };
+}
+
+function sampleArguments(tool: GmailMcpToolShape): Record<string, unknown> {
+  const sample: Record<string, unknown> = {};
+  if (tool.parameters.includes("query")) sample["query"] = "in:inbox";
+  for (const key of ["pageSize", "maxResults", "max_results", "page_size"])
+    if (tool.parameters.includes(key)) sample[key] = 1;
+  return sample;
+}
+
+export async function inspectGmailMcp(
+  options: GmailMcpProbeOptions & { readonly sampleTool?: string },
+): Promise<GmailMcpInspection> {
+  const call = options.fetch ?? fetch;
+  const endpoint = options.endpoint ?? GMAIL_MCP_ENDPOINT;
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${options.accessToken}`,
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+    "mcp-protocol-version": PROTOCOL_VERSION,
+  };
+  const post = (body: unknown) =>
+    call(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+  let state: GmailMcpInspection = {
+    endpoint,
+    step: "initialize",
+    status: null,
+    outcome: "network_error",
+    errorWord: null,
+    errorReasons: [],
+    protocolVersion: null,
+    serverCapabilities: [],
+    tools: [],
+    sampleCall: null,
+  };
+  const fail = (
+    outcome: GmailMcpInspection["outcome"],
+    status: number,
+    message: Record<string, unknown> | null,
+  ): GmailMcpInspection => ({
+    ...state,
+    status,
+    outcome,
+    errorWord: errorWord(message),
+    errorReasons: errorReasons(message),
+  });
+  try {
+    const initialized = await post({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: "himawari-probe", version: "1" },
+      },
+    });
+    const initMessage = await readJsonRpc(initialized);
+    if (!initialized.ok) return fail("http_error", initialized.status, initMessage);
+    if (!initMessage || initMessage["error"])
+      return fail("protocol_error", initialized.status, initMessage);
+    const initResult = record(initMessage["result"]);
+    state = {
+      ...state,
+      protocolVersion: word(initResult?.["protocolVersion"]),
+      serverCapabilities: Object.keys(record(initResult?.["capabilities"]) ?? {})
+        .map(word)
+        .filter((key): key is string => key !== null),
+      step: "tools_list",
+    };
+    const session = initialized.headers.get("mcp-session-id");
+    if (session) headers["mcp-session-id"] = session;
+    await post({ jsonrpc: "2.0", method: "notifications/initialized" }).then((answer) =>
+      answer.text(),
+    );
+    const listed = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    const listMessage = await readJsonRpc(listed);
+    if (!listed.ok) return fail("http_error", listed.status, listMessage);
+    const tools = record(listMessage?.["result"])?.["tools"];
+    if (!Array.isArray(tools)) return fail("protocol_error", listed.status, listMessage);
+    state = {
+      ...state,
+      status: listed.status,
+      tools: tools.map(toolShape).filter((tool): tool is GmailMcpToolShape => tool !== null),
+    };
+    const sample = state.tools.find(
+      (tool) => tool.name === (options.sampleTool ?? "search_threads"),
+    );
+    if (!sample) return { ...state, step: "done", outcome: "ok" };
+    state = { ...state, step: "sample_call" };
+    const argumentsUsed = sampleArguments(sample);
+    const called = await post({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: sample.name, arguments: argumentsUsed },
+    });
+    const callMessage = await readJsonRpc(called);
+    if (!called.ok) return fail("http_error", called.status, callMessage);
+    if (!callMessage || callMessage["error"])
+      return fail("protocol_error", called.status, callMessage);
+    const result = record(callMessage["result"]);
+    const content = Array.isArray(result?.["content"]) ? (result["content"] as unknown[]) : [];
+    const structured = record(result?.["structuredContent"]);
+    const firstList = Object.values(structured ?? {}).find(Array.isArray) as unknown[] | undefined;
+    const isError = result?.["isError"] === true;
+    const errorText = isError
+      ? content.map((item) => record(item)?.["text"]).find((text) => typeof text === "string")
+      : undefined;
+    return {
+      ...state,
+      step: "done",
+      status: called.status,
+      outcome: "ok",
+      sampleCall: {
+        tool: sample.name,
+        arguments: Object.keys(argumentsUsed),
+        isError,
+        errorWord:
+          typeof errorText === "string"
+            ? (errorText.match(/\b[A-Z][A-Z_]{3,63}\b/u)?.[0] ?? "other")
+            : null,
+        contentTypes: content
+          .map((item) => word(record(item)?.["type"]))
+          .filter((type): type is string => type !== null),
+        structuredKeys: Object.keys(structured ?? {})
+          .map(word)
+          .filter((key): key is string => key !== null),
+        firstListLength: firstList ? firstList.length : null,
+      },
+    };
+  } catch (error) {
+    return {
+      ...state,
+      outcome: "network_error",
+      errorWord: word((error as { name?: unknown }).name),
+    };
+  }
+}
