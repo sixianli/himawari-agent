@@ -8,6 +8,7 @@ import type {
   ClockPort,
   DataClassification,
   OwnerRuleScope,
+  OwnerTimeZoneReader,
   PayloadProtectorPort,
   PayloadStorePort,
   ResultEntryRecord,
@@ -136,7 +137,6 @@ export const RESULT_BOARD_EVENT_KIND = "result_board";
 export const SUBTHREAD_CONTINUE_EVENT_KIND = "subthread_continue";
 export const DEFAULT_SUBTHREAD_BUDGET_MICROS = 500_000;
 export const TIMER_EVENT_KIND = "timer";
-export const DEFAULT_TIMER_TIME_ZONE = "Asia/Tokyo";
 const TIMER_TICK_MS = 10_000;
 const TIMER_MISFIRE_GRACE_MS = 400 * 86_400_000;
 const TIMER_MIN_MINUTES = 5;
@@ -608,7 +608,7 @@ export interface ProductionSubthreadsOptions {
   readonly traces?: Pick<TraceStorePort, "readRun">;
   readonly ledger?: Pick<ActionLedgerStorePort, "list" | "withdraw">;
   readonly toolActions?: Pick<ToolActionRegistry, "forTool" | "forCapability">;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly timerTickMs?: number;
   readonly onTimerFailure?: (error: unknown) => void;
 }
@@ -2044,7 +2044,7 @@ export class ProductionSubthreads {
   }
 
   get #timeZone(): string {
-    return this.#options.timeZone ?? DEFAULT_TIMER_TIME_ZONE;
+    return this.#options.timeZone.current();
   }
 
   startTimers(): void {

@@ -1191,9 +1191,16 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "thread_artifacts",
     "ThreadArtifactStorePort",
-    "one row per version of a file Himawari wrote or changed in a conversation, or the owner attached to a message; a new version only when the content fingerprint changes",
+    "one row per version of a file Himawari wrote or changed in a conversation, or the owner attached to a message; a new version only when the content fingerprint changes; a deletion records which run and tool call removed it",
     "metadata_only",
     "cascade with Run deletion",
+  ),
+  entry(
+    "thread_artifact_sources",
+    "ThreadArtifactStorePort",
+    "reference list of how a file version came about (a tool, an upload, or an undo); a new source is one inserted row",
+    "metadata_only",
+    "kept for the life of the database",
   ),
   entry(
     "paired_device_kinds",

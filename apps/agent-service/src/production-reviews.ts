@@ -3,6 +3,7 @@ import type {
   ClockPort,
   MainThreadReview,
   MainThreadReviewStorePort,
+  OwnerTimeZoneReader,
   PayloadProtectorPort,
   PayloadStorePort,
   RuntimeToolDescriptor,
@@ -102,7 +103,7 @@ export interface ProductionReviewsOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
   readonly rules?: () => Promise<readonly string[]>;
   readonly intervalMs?: number;
@@ -206,7 +207,7 @@ export class ProductionReviews {
         sourceRef: review.id,
         sourceVersion: review.dueAt,
         summary: await this.#event({
-          due: localTime(review.dueAt, this.#options.timeZone),
+          due: localTime(review.dueAt, this.#options.timeZone.current()),
           basis,
           about,
         }),
@@ -272,7 +273,7 @@ export class ProductionReviews {
     return {
       value: {
         review: review.id,
-        at: localTime(review.dueAt, this.#options.timeZone),
+        at: localTime(review.dueAt, this.#options.timeZone.current()),
         status: review.status,
       },
     };
@@ -288,7 +289,7 @@ export class ProductionReviews {
       const about = review.aboutRef ? await this.#text(review.aboutRef) : undefined;
       lines.push(
         renderPrompt(REVIEW_BOARD_LINE, {
-          due: localTime(review.dueAt, this.#options.timeZone),
+          due: localTime(review.dueAt, this.#options.timeZone.current()),
           about: about === undefined ? REVIEW_BOARD_WHOLE.text : oneLine(about, BOARD_ABOUT_LIMIT),
           paused: review.status === "paused" ? REVIEW_BOARD_PAUSED.text : "",
         }),
@@ -311,7 +312,7 @@ export class ProductionReviews {
         task: [...(about ?? REVIEW_TASK_WHOLE.text)].slice(0, TASK_LIMIT).join(""),
         ownerWords: [...basis].slice(0, TASK_LIMIT).join(""),
         schedule: renderPrompt(TIMER_SCHEDULE_ONCE, {
-          at: localTime(review.dueAt, this.#options.timeZone),
+          at: localTime(review.dueAt, this.#options.timeZone.current()),
         }),
         createdBy: "self",
         status: review.status === "paused" ? "paused" : "active",

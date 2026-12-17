@@ -1,5 +1,6 @@
 import type {
   ClockPort,
+  OwnerTimeZoneReader,
   PerceptionEpisode,
   PerceptionRecordType,
   PerceptionScope,
@@ -14,7 +15,7 @@ const PERCEPTION_EPISODE_PRIORITY = 5;
 export interface ProductionPerceptionInboxOptions {
   readonly scope: PerceptionScope;
   readonly store: Pick<PerceptionStorePort, "readSettings">;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly clock: ClockPort;
 }
 
@@ -71,8 +72,8 @@ export class ProductionPerceptionInbox {
       sourceVersion: String(episode.recordCount),
       summary: renderPrompt(PERCEPTION_EPISODE_EVENT, {
         episodeId: episode.id,
-        from: localMinute(episode.startedAtMs, this.#options.timeZone),
-        to: localMinute(episode.endedAtMs + 60_000, this.#options.timeZone),
+        from: localMinute(episode.startedAtMs, this.#options.timeZone.current()),
+        to: localMinute(episode.endedAtMs + 60_000, this.#options.timeZone.current()),
         kinds: [...input.types].sort().join(", "),
       }),
       externalContent: true,

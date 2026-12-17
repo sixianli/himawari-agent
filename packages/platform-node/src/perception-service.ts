@@ -4,6 +4,7 @@ import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { createGunzip } from "node:zlib";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   DEVICE_MIRROR_EXTERNAL_ID_MAXIMUM,
@@ -110,7 +111,7 @@ export interface PerceptionServiceOptions {
   readonly store: PerceptionStorePort;
   readonly deviceConfiguration: () => DeviceConfiguration;
   readonly configuration: () => PerceptionConfiguration;
-  readonly timeZone: () => string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly protectText: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly idempotencyKey: string;
@@ -241,7 +242,7 @@ export class PerceptionService {
 
   async healthOverview(scope: PerceptionScope): Promise<HealthOverview> {
     const configuration = this.#options.configuration();
-    const timeZone = this.#options.timeZone();
+    const timeZone = this.#options.timeZone.current();
     const nowMs = this.#now().getTime();
     const day = 86_400_000;
     const shownDays = configuration.healthShownDays;
@@ -340,7 +341,8 @@ export class PerceptionService {
     return this.#options.store.reserveUsage({
       ...this.#scope(scope),
       key: "perception.model_cost.daily",
-      periodStart: ownerDayBounds(this.#now().toISOString(), this.#options.timeZone()).start,
+      periodStart: ownerDayBounds(this.#now().toISOString(), this.#options.timeZone.current())
+        .start,
       amount: amountMicros,
       limit: this.#limit(settings, "perception.model_cost.daily"),
     });
@@ -374,7 +376,7 @@ export class PerceptionService {
     const settings = await this.settings(scope);
     const senses = PERCEPTION_SENSES.filter((sense) => !settings.disabledSenses.includes(sense));
     const paused = settings.pausedUntil !== null && settings.pausedUntil > now.toISOString();
-    const day = ownerLocalDay(now.getTime(), this.#options.timeZone());
+    const day = ownerLocalDay(now.getTime(), this.#options.timeZone.current());
     return Object.freeze({
       state: senses.length === 0 ? "off" : paused ? "paused" : "sensing",
       pausedUntil: paused ? settings.pausedUntil : null,
@@ -602,7 +604,7 @@ export class PerceptionService {
         key: "device.perception.batch_records",
       });
     const now = this.#now();
-    const timeZone = this.#options.timeZone();
+    const timeZone = this.#options.timeZone.current();
     const parsed = input.records.map((raw) => this.#parseRecord(raw, now.getTime(), timeZone));
     if (new Set(parsed.map((record) => record.input.id)).size !== parsed.length)
       return invalid("duplicate_id");
@@ -1093,7 +1095,7 @@ export class PerceptionService {
         key: "device.track.batch_points",
       });
     const now = this.#now();
-    const timeZone = this.#options.timeZone();
+    const timeZone = this.#options.timeZone.current();
     const skew = this.#options.deviceConfiguration().signatureToleranceSeconds * 1000;
     const optional = (value: unknown, maximum: number): number | null | undefined => {
       if (value === undefined) return null;
@@ -1406,7 +1408,7 @@ export class PerceptionService {
         if (upload.gzip) return invalid("upload_encoding");
         const settings = await this.settings(scope);
         const now = this.#now();
-        const bounds = ownerDayBounds(now.toISOString(), this.#options.timeZone());
+        const bounds = ownerDayBounds(now.toISOString(), this.#options.timeZone.current());
         const final = path.join(this.#media(), grant.sha256);
         const image = grant.mediaKind === "image" || grant.mediaKind === "screen";
         const stored = await this.#exclusive(`media:${grant.sha256}`, async () => {
@@ -1494,7 +1496,7 @@ export class PerceptionService {
     const reported = USAGE_LIMIT_KEYS.filter((key) => USAGE_LIMITS[key].counter === "device");
     if (!onlyKeys(input.body, reported) || Object.keys(input.body).length === 0)
       return invalid("usage_report");
-    const bounds = ownerDayBounds(this.#now().toISOString(), this.#options.timeZone());
+    const bounds = ownerDayBounds(this.#now().toISOString(), this.#options.timeZone.current());
     for (const key of reported) {
       const value = input.body[key];
       if (value === undefined) continue;
@@ -1526,7 +1528,7 @@ export class PerceptionService {
     readonly limits: readonly UsageLimitView[];
   }> {
     const now = this.#now();
-    const bounds = ownerDayBounds(now.toISOString(), this.#options.timeZone());
+    const bounds = ownerDayBounds(now.toISOString(), this.#options.timeZone.current());
     const settings = await this.settings(scope);
     const rows = await this.#options.store.readUsage({
       ...this.#scope(scope),
@@ -1602,7 +1604,7 @@ export class PerceptionService {
     readonly types: readonly string[] | null;
     readonly cursor: string | null;
   }): Promise<PerceptionDayPage & { readonly day: string }> {
-    const day = input.day ?? ownerLocalDay(this.#now().getTime(), this.#options.timeZone());
+    const day = input.day ?? ownerLocalDay(this.#now().getTime(), this.#options.timeZone.current());
     if (!DAY_PATTERN.test(day)) return invalid("day");
     let types: PerceptionRecordType[] | null = null;
     if (input.sense !== null) {

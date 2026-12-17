@@ -13,6 +13,7 @@ import type {
 import {
   actionIntentFingerprint,
   DEVICE_HARD_LIMIT_KEYS,
+  fixedTimeZone,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   MCP_CONNECTION_MAXIMUM,
@@ -557,7 +558,7 @@ describe("production HTTP composition", () => {
       scope,
       clock,
       tokens: authorization,
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       connections: repository.mcpConnections(),
       requestTimeoutMs: 5_000,
       sources: {

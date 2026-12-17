@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type ClockPort,
   type MissedRecordStorePort,
+  type OwnerTimeZoneReader,
   ownerLocalDay,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -87,7 +88,7 @@ export interface ProductionMissedRecordsOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
 }
 
 function text(value: unknown, limit: number): string {
@@ -203,7 +204,7 @@ export class ProductionMissedRecords {
       if (raw === undefined) continue;
       const stored = JSON.parse(raw) as StoredMissed;
       const line = renderPrompt(MISSED_BOARD_LINE, {
-        date: ownerLocalDay(record.createdAt, this.#options.timeZone),
+        date: ownerLocalDay(record.createdAt, this.#options.timeZone.at(record.createdAt)),
         what: clip(stored.what, BOARD_WHAT_LIMIT),
         when: clip(stored.shouldHaveSaid, WHEN_LIMIT),
       });

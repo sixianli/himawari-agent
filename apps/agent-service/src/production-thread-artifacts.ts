@@ -5,9 +5,7 @@ import {
   HostReadOnlyError,
   type HostReadOnlyPort,
   type IdGeneratorPort,
-  THREAD_ARTIFACT_LIST_LIMIT,
   type ThreadArtifactKind,
-  type ThreadArtifactPage,
   type ThreadArtifactScope,
   type ThreadArtifactSource,
   type ThreadArtifactStorePort,
@@ -16,7 +14,7 @@ import {
 export const THREAD_ARTIFACT_COPY_LIMIT_BYTES = 32 * 1024 * 1024;
 export const THREAD_ARTIFACTS_PER_CALL = 50;
 
-const SKIPPED_DIRECTORIES = new Set([
+export const THREAD_ARTIFACT_SKIPPED_DIRECTORIES: readonly string[] = Object.freeze([
   ".git",
   "node_modules",
   "__pycache__",
@@ -27,6 +25,7 @@ const SKIPPED_DIRECTORIES = new Set([
   ".next",
   ".turbo",
 ]);
+const SKIPPED_DIRECTORIES = new Set(THREAD_ARTIFACT_SKIPPED_DIRECTORIES);
 
 const KINDS: Readonly<Record<string, readonly [ThreadArtifactKind, string]>> = {
   html: ["web", "text/html"],
@@ -157,57 +156,6 @@ export class ProductionThreadArtifacts {
     this.#now = options.now;
     this.#warn =
       options.warn ?? ((event: Record<string, unknown>) => console.error(JSON.stringify(event)));
-  }
-
-  async #isMissing(grant: HostDirectoryGrant, relativePath: string): Promise<boolean> {
-    try {
-      const kind = await this.#files.inspectEntry({ grant, relativePath });
-      return kind === null || kind === "directory";
-    } catch (error) {
-      if (
-        error instanceof HostReadOnlyError &&
-        error.code === HOST_READ_ONLY_ERROR_CODES.TARGET_MISSING
-      )
-        return true;
-      throw error;
-    }
-  }
-
-  async reconcileDeleted(input: {
-    readonly ownerId: ThreadArtifactScope["ownerId"];
-    readonly agentId: ThreadArtifactScope["agentId"];
-    readonly threadId: string;
-    readonly grant: HostDirectoryGrant;
-  }): Promise<number> {
-    const scope = { ownerId: input.ownerId, agentId: input.agentId };
-    const seen = new Set<string>();
-    const missing: string[] = [];
-    let before: string | null = null;
-    do {
-      const page: ThreadArtifactPage = await this.#store.list({
-        ...scope,
-        threadId: input.threadId,
-        kind: null,
-        origin: "generated",
-        search: null,
-        before,
-        limit: THREAD_ARTIFACT_LIST_LIMIT,
-      });
-      for (const artifact of page.items) {
-        if (seen.has(artifact.path)) continue;
-        seen.add(artifact.path);
-        if (artifact.deletedAt !== null || skipsThreadArtifact(artifact.path)) continue;
-        if (await this.#isMissing(input.grant, artifact.path)) missing.push(artifact.path);
-      }
-      before = page.nextCursor;
-    } while (before !== null);
-    if (missing.length === 0) return 0;
-    return this.#store.markDeleted({
-      ...scope,
-      threadId: input.threadId,
-      paths: missing,
-      deletedAt: this.#now(),
-    });
   }
 
   async record(input: ThreadArtifactRecording): Promise<number> {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { RunArtifactKey } from "@himawari-agent/application";
+import type { OwnerTimeZoneReader, RunArtifactKey } from "@himawari-agent/application";
 import {
   ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerSettledState,
@@ -667,7 +667,7 @@ export type ProductionRuntimeSandbox = Omit<SandboxAdmission, "prepare"> & {
 };
 
 export interface ProductionRuntimeToolsOptions {
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly steering?: Pick<ProductionOwnerSteering, "subscribe">;
   readonly completeSandboxToolResult?: (
     input: { runId: string; invocationId: string },
@@ -2258,7 +2258,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   ): Promise<RuntimeToolExecutionResult> {
     const result = await this.#executeInvocation(value, options);
     if (this.#codingTool(value) !== undefined || result.modelContent === "") return result;
-    const modelContent = localizeUtcInstants(result.modelContent, this.#options.timeZone);
+    const modelContent = localizeUtcInstants(result.modelContent, this.#options.timeZone.current());
     return modelContent === result.modelContent
       ? result
       : ({ ...result, modelContent } as RuntimeToolExecutionResult);

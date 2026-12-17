@@ -9,6 +9,7 @@ import {
   type ActionUndoResult,
   type ClockPort,
 } from "@himawari-agent/application";
+import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
   MEMORY_SAVE_CAPABILITY_REF,
@@ -166,6 +167,7 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   DEVICE_ACTION_CAPABILITY_REF,
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
+  FILE_CHANGE_CAPABILITY_REF,
 ]);
 
 export function actionUndoHandlers(options: {
@@ -203,9 +205,16 @@ export function actionUndoHandlers(options: {
       readonly sessionId: string | undefined;
     }): Promise<ActionUndoResult>;
   };
+  readonly files?: {
+    undo(entry: ActionLedgerEntry, undoId: string): Promise<ActionUndoResult>;
+  };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
-  const { memory, reminders, rules, tasks, devices, settings } = options;
+  const { memory, reminders, rules, tasks, devices, settings, files } = options;
+  if (files)
+    handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) =>
+      files.undo(entry, undoEntryId(entry.id)),
+    );
   if (memory) {
     handlers.set(MEMORY_SAVE_CAPABILITY_REF, async ({ entry }) =>
       memory.undoSave(`${entry.runId}:${entry.toolCallId}`),

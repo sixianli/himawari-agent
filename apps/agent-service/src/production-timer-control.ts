@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type ClockPort,
@@ -16,11 +17,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import type { ProductionReminderWriter } from "./production-reminder-writer.js";
 import { type ProductionReviews, REVIEW_ID_PREFIX } from "./production-reviews.js";
-import {
-  DEFAULT_TIMER_TIME_ZONE,
-  localTime,
-  type ProductionSubthreads,
-} from "./production-subthreads.js";
+import { localTime, type ProductionSubthreads } from "./production-subthreads.js";
 
 export const PRODUCTION_TIMER_OPERATIONS = Object.freeze(["timers.read", "timers.change"] as const);
 
@@ -57,13 +54,13 @@ export class ProductionTimerControl {
   readonly #scope: { readonly ownerId: string; readonly agentId: string };
   readonly #clock: ClockPort;
   readonly #reminders: TimerReminders | undefined;
-  readonly #timeZone: string;
+  readonly #timeZone: OwnerTimeZoneReader;
   readonly #reviews: Pick<ProductionReviews, "timers" | "change"> | undefined;
 
   constructor(options: {
     readonly reminders?: TimerReminders;
     readonly reviews?: Pick<ProductionReviews, "timers" | "change">;
-    readonly timeZone?: string;
+    readonly timeZone: OwnerTimeZoneReader;
     readonly subthreads: TimerSubthreads;
     readonly scope: { readonly ownerId: string; readonly agentId: string };
     readonly clock: ClockPort;
@@ -73,7 +70,7 @@ export class ProductionTimerControl {
     this.#clock = options.clock;
     this.#reminders = options.reminders;
     this.#reviews = options.reviews;
-    this.#timeZone = options.timeZone ?? DEFAULT_TIMER_TIME_ZONE;
+    this.#timeZone = options.timeZone;
   }
 
   async #reminderRows() {
@@ -82,7 +79,7 @@ export class ProductionTimerControl {
     const rows = [];
     for (const reminder of reminders) {
       const stored = await this.#reminders.read(reminder.reminderId);
-      const at = localTime(reminder.remindAt, this.#timeZone);
+      const at = localTime(reminder.remindAt, this.#timeZone.current());
       rows.push({
         timerId: reminder.reminderId,
         kind: "reminder",

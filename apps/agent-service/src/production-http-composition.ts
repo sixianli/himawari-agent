@@ -245,7 +245,6 @@ import {
 } from "./production-spoken-decisions.js";
 import {
   cancelSubthreadRuns,
-  DEFAULT_TIMER_TIME_ZONE,
   localTime,
   type ProductionSubthreads,
 } from "./production-subthreads.js";
@@ -403,7 +402,6 @@ export interface ProductionHttpCompositionOptions {
       readonly reviews?: ProductionReviews;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
-      readonly timeZone?: string;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
   };
@@ -1209,8 +1207,7 @@ export async function createProductionHttpComposition(
         agentId,
         state: repository.productMemoryState(),
         mainThread,
-        formatTime: (iso) =>
-          localTime(iso, options.inbox?.mainThread?.timeZone ?? DEFAULT_TIMER_TIME_ZONE),
+        formatTime: (iso) => localTime(iso, options.ownerTimeZone.current()),
         clock: { now: clock },
         onFailure: (error: unknown) =>
           options.inbox?.onDiagnostic?.({
@@ -1316,9 +1313,7 @@ export async function createProductionHttpComposition(
           },
           storeText: async () => {},
           digest: (text) => createHash("sha256").update(text).digest("hex"),
-          ...(configuration.runPolicy?.timeZone
-            ? { timeZone: configuration.runPolicy.timeZone }
-            : {}),
+          timeZone: options.ownerTimeZone,
         }),
         basis: repository.memoryBasis(),
         changeBatches: {
@@ -1348,9 +1343,7 @@ export async function createProductionHttpComposition(
         payloads: memoryPayloads,
         protector: payloadProtector,
         clock: { now: clock },
-        ...(configuration.runPolicy?.timeZone
-          ? { timeZone: configuration.runPolicy.timeZone }
-          : {}),
+        timeZone: options.ownerTimeZone,
         ...(options.memory.mcpSync ? { mcpSync: options.memory.mcpSync } : {}),
         ...(options.memory.externalProposals
           ? { externalProposals: options.memory.externalProposals }
@@ -1443,9 +1436,7 @@ export async function createProductionHttpComposition(
         ownerId,
         agentId,
         settings: configuration.runPolicy?.searchAsk ?? DEFAULT_SEARCH_ASK,
-        ...(configuration.runPolicy?.timeZone
-          ? { timeZone: configuration.runPolicy.timeZone }
-          : {}),
+        timeZone: options.ownerTimeZone,
         provider: options.memory.search.provider,
         ...(options.memory.search.episodes ? { episodes: options.memory.search.episodes } : {}),
         perception: {
@@ -1532,7 +1523,7 @@ export async function createProductionHttpComposition(
     store: repository.perception(),
     deviceConfiguration: () => deviceConfiguration,
     configuration: () => perceptionConfiguration,
-    timeZone: () => configuration.runPolicy?.timeZone ?? "UTC",
+    timeZone: options.ownerTimeZone,
     protectText: async (input) =>
       (await payloadAdmission.protect({ ...input, contentType: "text/plain" })).payloadRef,
     uploadDirectory: path.join(configuration.stateRoot, "data", "device-uploads"),
@@ -1655,9 +1646,7 @@ export async function createProductionHttpComposition(
             ...(options.inbox.mainThread.reviews
               ? { reviews: options.inbox.mainThread.reviews }
               : {}),
-            ...(options.inbox.mainThread.timeZone
-              ? { timeZone: options.inbox.mainThread.timeZone }
-              : {}),
+            timeZone: options.ownerTimeZone,
             scope: { ownerId, agentId },
             clock: { now: clock },
           }),
@@ -1723,11 +1712,11 @@ export async function createProductionHttpComposition(
           developerControl: new ProductionDeveloperControl({
             ownerId,
             agentId,
-            timeZone: configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+            timeZone: options.ownerTimeZone,
             metrics: repository.developerMetrics(),
             releaseHistory: releaseHistoryReader(
               path.join(configuration.stateRoot, "releases"),
-              configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+              options.ownerTimeZone,
             ),
             evalRounds: evalRoundsReader(
               path.join(configuration.stateRoot, "evals", "rounds.jsonl"),
@@ -1803,7 +1792,7 @@ export async function createProductionHttpComposition(
                 hookReads: 0,
               },
             hookReadsPerMinute: options.mcpRead.read.hookReadsPerMinute,
-            timeZone: configuration.runPolicy?.timeZone ?? "UTC",
+            timeZone: options.ownerTimeZone,
             clock: { now: clock },
           }),
         }

@@ -10,6 +10,7 @@ import type {
   McpConnectionStorePort,
   McpUsageCounter,
   OwnerProfileOutline,
+  OwnerTimeZoneReader,
   ProactiveSettings,
   RuleRecord,
   StoredOwnerRule,
@@ -389,7 +390,7 @@ export interface ProductionMcpReadOptions {
   readonly clock: ClockPort;
   readonly tokens: McpAccessTokens;
   readonly write?: McpWriteAccess;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly connections: Pick<McpConnectionStorePort, "touch" | "addUsage">;
   readonly hookReadsPerMinute?: number;
   readonly readTools?: readonly McpReadToolEntry[];
@@ -1499,7 +1500,7 @@ export class ProductionMcpRead {
         read,
         context: {
           clock: this.#options.clock,
-          timeZone: this.#options.timeZone,
+          timeZone: this.#options.timeZone.current(),
           requestTimeoutMs: this.#options.requestTimeoutMs,
           embedOutsideRun: this.#options.sources.embedOutsideRun,
           onSummariesFailed: this.#options.onSummariesFailed,

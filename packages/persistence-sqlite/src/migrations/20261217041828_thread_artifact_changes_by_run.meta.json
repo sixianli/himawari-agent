@@ -1,0 +1,5 @@
+{
+  "alters": ["thread_artifacts"],
+  "rebuilds": ["thread_artifacts"],
+  "removes": ["write", "edit", "bash", "upload"]
+}

@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   claimFromRunExecutionLease,
   DEFAULT_MEMORY_ATTRIBUTES,
+  fixedTimeZone,
   type MemoryReminder,
   type PayloadProtectorPort,
   ThreadCommandService,
@@ -207,7 +208,7 @@ describe("outside events in the main conversation", () => {
       },
     });
     const proposals = new ProductionProposals({
-      timeZone: "UTC",
+      timeZone: fixedTimeZone("UTC"),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       state: repository,
@@ -443,7 +444,7 @@ describe("outside events in the main conversation", () => {
       payloads,
       protector,
       clock: { now },
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       mainThread: { read: async () => mainThread.ensure() },
       rules: async () => rules,
     });
@@ -459,7 +460,7 @@ describe("outside events in the main conversation", () => {
       payloads,
       protector,
       clock: { now },
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
     });
     return {
       file,

@@ -1,4 +1,5 @@
 import * as application from "@himawari-agent/application";
+import { fixedTimeZone } from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
@@ -22,6 +23,7 @@ const memory = {
 
 const captured = (output: string) =>
   capture.parseMemoryCandidates({
+    timeZone: fixedTimeZone("UTC"),
     output,
     sourceRef: "payload-source",
     sourceClassification: "private",

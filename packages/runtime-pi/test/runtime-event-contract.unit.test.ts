@@ -5,6 +5,7 @@ import type {
   RuntimeRequest,
   RuntimeToolDescriptor,
 } from "@himawari-agent/application/runtime-port";
+import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
 import { describe, expect, it, vi } from "vitest";
 import {
   PiAgentRuntimeAdapter,
@@ -91,6 +92,7 @@ function fixture(
   const dispose = vi.fn();
   const abort = vi.fn();
   const dependencies: PiAgentRuntimeAdapterDependencies = {
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     cwd: process.cwd(),
     now: () => now,

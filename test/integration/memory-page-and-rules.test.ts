@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   DurableMemoryService,
   enforceableOwnerRule,
+  fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
   type ImportDuplicateAnswer,
   type MemoryExtractionAuditRecord,
@@ -329,7 +330,7 @@ describe("memory page, reminders and rules", () => {
       dailyLimitMicros: 1_000,
       batchCharacters: 6000,
       outputTokensPerItem: 60,
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       now: () => clock.value,
       newId: () => "classify",
       onFailure: (error) => classifyFailures.push(error),
@@ -365,6 +366,7 @@ describe("memory page, reminders and rules", () => {
       ledger: repository.decisionLedger(),
       book: repository.memoryBook(),
       profile: new OwnerProfileService({
+        timeZone: fixedTimeZone("UTC"),
         state: repository.productMemoryState(),
         pins: repository.memoryBook(),
         readText: async (record) => {
@@ -379,7 +381,7 @@ describe("memory page, reminders and rules", () => {
       payloads,
       protector: adapters.payloadProtector,
       clock: { now: () => clock.value },
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       onAudit: (record) => audits.push(record),
     });
     const reminderTools = new ProductionReminderTools({
@@ -392,9 +394,9 @@ describe("memory page, reminders and rules", () => {
         payloads,
         protector: adapters.payloadProtector,
         clock: { now: () => clock.value },
-        timeZone: "Asia/Shanghai",
+        timeZone: fixedTimeZone("Asia/Shanghai"),
       }),
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
     });
     const protect = async (
       ref: string,
