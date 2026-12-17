@@ -275,8 +275,11 @@ final class SettingsPagesTests: XCTestCase {
                 continue
             }
             let target = app.staticTexts.matching(NSPredicate(format: "label == %@", last.label)).firstMatch
+            let reached = last.frame.height > window.height
+                ? DemoApp.scrollUntilBottomOnScreen(target, in: app, swipes: 12)
+                : DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12)
             XCTAssertTrue(
-                DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12),
+                reached,
                 "\(scene): \"\(last.label)\" sits below the screen and swiping up never brought it into view"
             )
             print("UI_SCROLL_REACHED \(scene)")
