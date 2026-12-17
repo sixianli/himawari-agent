@@ -16,6 +16,7 @@ import type {
 } from "@himawari-agent/application/runtime-port";
 import {
   cacheMiss,
+  fixedTimeZone,
   type ModelRequestShape,
   type ModelRequestTextKeeperPort,
   type ModelUsageObservation,
@@ -454,7 +455,7 @@ async function conversation(
     tools: new SearchTools(),
     models,
     cwd: process.cwd(),
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => NOW,
     admission: async (scope) => allowAdmission(scope),
     logicalSlot: (run, ordinal) => `${run.runId}:prefix:${ordinal}`,
@@ -563,7 +564,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     ).toBe(false);
     expect(bodies[1]).toContain("明天是否需要带伞");
     expect(bodies[1]).toContain("主人住在东京都北区");
-    expect(bodies[2]).toContain("2026-11-02 09:50:00");
+    expect(bodies[2]).toContain("2026-11-02T09:50:00+09:00");
   });
 
   it("[MEMORY-DATE] writes each memory's date after it in the configured time zone and keeps later turns append-only", async () => {
@@ -659,13 +660,13 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         return {
           ...(await super.execute(invocation)),
           modelContent: '{"memories":[{"text":"主人对青霉素过敏","current":true}]}',
-          contentClassification: "sensitive" as const,
+          contentClassification: "private" as const,
         };
       }
     }
     const sensitive: RuntimeProjectionContextBlock = {
       ...memoryBlock("主人有高血压，每天吃药。", "memory-health"),
-      dataClassification: "sensitive",
+      dataClassification: "private",
     };
     const { bodies, requestsPerTurn } = await conversation(
       THREE_TURNS.map((turn, index) =>
@@ -912,7 +913,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(last(1)).not.toContain("以上运行环境说明");
     expect(last(1)).not.toContain("工作目录：");
     expect(last(2)).toContain("工作目录：本轮没有。");
-    expect(last(2)).toContain("2026-11-05 01:00:00 GMT+09:00，星期四。");
+    expect(last(2)).toContain("2026-11-05T01:00:00+09:00（用户时区 Asia/Tokyo），星期四。");
     expect(last(0).indexOf("工作目录：")).toBeGreaterThan(last(0).indexOf("1主人住在东京都北区。"));
     expect(last(0).indexOf("1主人住在东京都北区。")).toBeGreaterThan(0);
     expect(last(1)).not.toContain("1主人住在东京都北区。");
@@ -1405,7 +1406,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       tools: new SearchTools(),
       models,
       cwd: process.cwd(),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => NOW,
       admission: async (scope) => allowAdmission(scope),
       logicalSlot: (run, ordinal) => `${run.runId}:retry:${ordinal}`,

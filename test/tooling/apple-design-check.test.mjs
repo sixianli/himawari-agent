@@ -191,11 +191,22 @@ it("accepts token-based code", () => {
   }
 });
 
+const DIFF_BACKGROUNDS = ["diffAddedLine", "diffRemovedLine", "diffAddedWord", "diffRemovedWord"];
+
 const readable = (bg, fg) =>
   Object.fromEntries(
-    ["surface", "text", "muted", "sun", "danger", "success", "glyph", "onText", "speak"].map(
-      (name) => [name, ["surface", "onText"].includes(name) ? bg : fg],
-    ),
+    [
+      "surface",
+      "text",
+      "muted",
+      "sun",
+      "danger",
+      "success",
+      "glyph",
+      "onText",
+      "speak",
+      ...DIFF_BACKGROUNDS,
+    ].map((name) => [name, ["surface", "onText", ...DIFF_BACKGROUNDS].includes(name) ? bg : fg]),
   );
 const tokens = {
   color: {
@@ -367,6 +378,15 @@ it("rejects tap and long-press gestures that VoiceOver cannot reach", () => {
   ).toEqual(["gesture-without-button"]);
 });
 
+it("rejects swipe actions on a page that offers no context menu for them", () => {
+  const row =
+    "Row(item)\n.swipeActions(edge: .trailing) {\n  Button(M.restore) { restore(item) }\n}\n";
+  expect(findViolations(row, "X.swift").map((v) => v.code)).toEqual(["swipe-without-menu"]);
+  expect(
+    findViolations(`${row}.contextMenu {\n  Button(M.restore) { restore(item) }\n}\n`, "X.swift"),
+  ).toEqual([]);
+});
+
 it("rejects a hidden system navigation bar, an app-only appearance and fixed font sizes", () => {
   for (const [line, code] of [
     ["toolbar(.hidden, for: .navigationBar)", "hidden-navigation-bar"],
@@ -399,8 +419,17 @@ it("measures text contrast of the approved tokens in light and dark", () => {
     glyph: "#000000",
     speak: "#000000",
     onText: "#ffffff",
+    diffAddedLine: "rgba(0,128,0,0.12)",
+    diffRemovedLine: "rgba(128,0,0,0.12)",
+    diffAddedWord: "rgba(0,128,0,0.3)",
+    diffRemovedWord: "rgba(128,0,0,0.3)",
   };
   expect(findContrastProblems({ color: { light: palette } })).toEqual([]);
+  expect(
+    findContrastProblems({ color: { light: { ...palette, diffAddedWord: "#202020" } } }).map(
+      (p) => [p.fg, p.bg],
+    ),
+  ).toEqual([["text", "diffAddedWord"]]);
   const low = findContrastProblems({ color: { light: { ...palette, muted: "#999999" } } });
   expect(low.map((p) => [p.appearance, p.fg, p.bg])).toEqual([
     ["light", "muted", "bg"],

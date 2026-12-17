@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fixedTimeZone } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createThreadId } from "@himawari-agent/domain";
 import {
   type Embedder,
@@ -155,7 +156,7 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
         texts.set(input.ref, input.text);
       },
       embedder,
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => now.value,
     });
     const summarize = (prompt: string, dataClassification: string) => {
@@ -190,6 +191,16 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
         "private",
         "private",
       ]);
+      expect(
+        await resource.service.dueBacklog({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 5 }),
+      ).toEqual({
+        count: 2,
+        oldestEndedAt: due.map(({ endedAt }) => endedAt).sort()[0],
+        more: false,
+      });
+      expect(
+        await resource.service.dueBacklog({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 1 }),
+      ).toMatchObject({ count: 1, more: true });
       const summaries = [];
       for (const segment of due)
         summaries.push(await resource.service.summarize(segment, resource.summarize));
@@ -205,6 +216,9 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
       expect(
         await resource.service.dueSegments({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 5 }),
       ).toEqual([]);
+      expect(
+        await resource.service.dueBacklog({ ownerId: OWNER_ID, agentId: AGENT_ID, limit: 5 }),
+      ).toEqual({ count: 0, oldestEndedAt: null, more: false });
       now.value = "2026-10-25T05:00:00.000Z";
       expect(
         (
@@ -318,7 +332,10 @@ describe.each(["worker", "direct"] as const)("memory episodes through %s", (exec
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           query,
-          scope: requestedTimeScope({ ...dates, includeHistory: false }, "Asia/Tokyo"),
+          scope: requestedTimeScope(
+            { ...dates, includeHistory: false },
+            fixedTimeZone("Asia/Tokyo"),
+          ),
           allowedClassifications: ["public", "private"],
           limit: 3,
         });

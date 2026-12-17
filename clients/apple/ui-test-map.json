@@ -69,6 +69,14 @@
       ]
     },
     {
+      "feature": "聊天里的文件卡：改过的文件下面一行“看改动 +加 −删”，点开看这一轮改了什么（ADR 0338 第 1 步）",
+      "scenes": ["next-18-chat-file-changes"],
+      "checks": "第 3 版的文件卡下有“看改动”一行，读屏说加了 3 行、删了 2 行；点开是这一轮的改动页，有改后的标题行，点“关闭”回到聊天；第 1 版的文件只有卡片，没有“看改动”",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
@@ -241,6 +249,20 @@
       ]
     },
     {
+      "feature": "服务器状态里的“记忆后台整理”：一行状态、点进去看等着做、等着重试、最近 24 小时，能去记忆页的整理记录",
+      "scenes": [
+        "next-17-her-server-status-memory-stopped",
+        "next-17-memory-background",
+        "next-17-memory-background-backlog",
+        "next-17-memory-background-retry",
+        "next-17-memory-background-stopped"
+      ],
+      "checks": "服务列表有“记忆后台整理”一行，正常时写正常、点进去是“在跑，没有积压”、连带修改 0 条、没有“等着重试”也没有“有积压”，“看整理记录”打开记忆页；没在跑时页顶写“记忆后台整理没在跑”和“回答不受影响”、那一行写没在跑；被拒的连带修改列在“等着重试”，写原因和没花钱；积压在做时写“有积压，正在做”和条数，且没有“等着重试”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps"
+      ]
+    },
+    {
       "feature": "开发者入口、首页和服务器状态",
       "scenes": [
         "next-14-her-developer",
@@ -252,12 +274,26 @@
         "next-14-her-developer-memory",
         "next-14-her-developer-memory-clean",
         "next-14-her-developer-app",
-        "next-14-her-developer-hang"
+        "next-14-her-developer-hang",
+        "next-14-her-developer-run",
+        "next-14-her-developer-step",
+        "next-14-her-developer-cache",
+        "next-14-her-developer-misscall",
+        "next-14-her-developer-money",
+        "next-14-her-developer-server",
+        "next-14-her-developer-evals",
+        "next-14-her-developer-feature"
       ],
-      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），记忆整理页列出最近几次整理和跳过的消息（有跳过时每条可点、带箭头；没有时写“没有跳过的消息”），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；首字时间页有大数、每轮一个点的散点图，点图选一段列出那段的轮次，“慢在哪”拿全部轮次和最慢 10% 比三段；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行；App 页有最新一版的滚动掉帧和目标、苹果每天交的掉帧曲线、按版本和上一版比（变差的那版才标红），卡死一行点进去按卡在哪列出，再点进去是主线程调用栈（系统库灰字、我们自己的代码带文件行号）",
+      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），记忆整理页列出最近几次整理和跳过的消息（有跳过时每条可点、带箭头；没有时写“没有跳过的消息”），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；首字时间页有大数、每轮一个点的散点图，点图选一段列出那段的轮次，“慢在哪”拿全部轮次和最慢 10% 比三段；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行；App 页有最新一版的滚动掉帧和目标、苹果每天交的掉帧曲线、按版本和上一版比（变差的那版才标红），卡死一行点进去按卡在哪列出，再点进去是主线程调用栈（系统库灰字、我们自己的代码带文件行号）；所有轮次每一行都能点进这一轮：问题、结果、用时拆成模型/工具/准备、瀑布图（等你批准画斜线、不算用时）、钱花在哪、上下文占用（每部分点开看每一项，再点看原文）；瀑布图每一行点进这一步，模型调用有 token 和模型回的话，工具调用有输入和输出；缓存页有命中率和本该命中却没命中两个数、每天命中率曲线、没命中的钱按隔多久分四行，“5 分钟内又调”点进每一次，再点进去看和上一次从哪一段开始不一样、变了什么字（标红）；花费页有本月累计和月底预计对每月上限的图、最贵的几轮、白花的钱、按模型；工具页按工具列次数、一般用时和出错；你叫停或拒绝页列出这几轮；发给模型的内容页有每轮开头 token、最近一轮的上下文占用和最大的几轮；服务器页有在跑的版本、已合并没上线、可用时间和意外重启、上线记录（失败的上线单列，每一版点进这一版：上线时间、提交、评测退没退步、这一版期间的轮次）、机器资源五条曲线（CPU 带红色报警线）和其他依赖；模型服务页有调用出错率和服务商回第一个字两条曲线；评测页写几套比上一版退步、新错了哪几题，按功能分组每套一行，点进去按“这一版新错、时对时错、前几版弄坏的、一直错”列错的题；首页功能一组每个功能点进去是实际使用的几样数（每样点进去是这几轮）和它的评测",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames",
+        "HimawariUITests/SettingsPagesTests/testARunPageShowsItsTimeWaterfallAndContextAndEachRowOpensItsStep",
+        "HimawariUITests/SettingsPagesTests/testTheServerPageShowsReleasesAndMachineLoadAndOpensOneRelease",
+        "HimawariUITests/SettingsPagesTests/testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions",
+        "HimawariUITests/SettingsPagesTests/testAFeaturePageCountsRealUseAndOpensTheRunsBehindACount",
+        "HimawariUITests/SettingsPagesTests/testTheCachePageLeadsToEachAvoidableMissAndShowsWhatChanged",
+        "HimawariUITests/SettingsPagesTests/testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -296,11 +332,45 @@
       ]
     },
     {
+      "feature": "Himawari 页“任务”：一轮分出的子任务挂在开它的那一步下面，点进去是子任务页",
+      "scenes": [],
+      "checks": "让 Himawari 分一个子任务：任务列表那一行写“分了 1 个子任务”；点进去，子任务行在开它的那一步下面、写着子任务名，没有“读不到子任务”；点子任务，页顶写“主对话 › 子任务名”；没分子任务的那一轮没有子任务行、没有“收到…交回的结果后”一段",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage"
+      ]
+    },
+    {
       "feature": "Himawari 页“任务”：浏览器的每一步带当时的画面，点开看大图",
       "scenes": [],
       "checks": "用了浏览器的那一轮，点进那一步看到“当时的画面”，点画面放大、点“好”关上能回来；没截图的那一步（查资料）没有画面，也没有“当时的画面”这一组",
       "tests": [
         "HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture"
+      ]
+    },
+    {
+      "feature": "对话里“需要你来一下”：接手 Himawari 的浏览器，点进网页后交还",
+      "scenes": [],
+      "checks": "Himawari 请你接手时对话里出现卡片；点“我来”打开实时画面且你在操作，卡片还没同意；点进网页再点“交还给 Himawari”，回答带出你点过之后的页面标题，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”。反向：点“先不登录”不打开画面，回答说停下了，服务器记一次拒绝",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerTapIntoThePageAndHimawariGoesOnAfterGivingItBack",
+        "HimawariUITests/EndToEndTests/testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage"
+      ]
+    },
+    {
+      "feature": "接手卡上“输入账号密码”：在手机上填，直接登进云端浏览器",
+      "scenes": [],
+      "checks": "保险箱里没有的网站，Himawari 在你自己的浏览器登录页请你来时，卡片上有“输入账号密码”；填好点填入，回答说你在手机上填好了、页面到了登录后的地址，回答里没有你填的密码，也没打开实时画面，服务器记同意。反向：公共浏览器的接手卡没有这个按钮",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
+        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerTapIntoThePageAndHimawariGoesOnAfterGivingItBack"
+      ]
+    },
+    {
+      "feature": "Himawari 页“密码”：浏览器里登录着的网站，可以退出登录",
+      "scenes": [],
+      "checks": "你接手在自己的云端浏览器里登录过的网站，出现在“密码”页“浏览器里登录着的网站”下；点“退出登录”后它从列表里消失",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut"
       ]
     },
     {
@@ -319,11 +389,15 @@
         "next-16-done-action-undo",
         "next-16-done-action-try",
         "next-16-done-action-sent",
-        "next-16-done-action-changed"
+        "next-16-done-action-changed",
+        "next-16-done-action-batch",
+        "next-16-done-action-memory"
       ],
-      "checks": "清单每行写撤回状态，最下面有发出前等几秒；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮（改等待秒数要连真实服务器，还没测）",
+      "checks": "清单每行写撤回状态，最下面有发出前等几秒；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文（改等待秒数要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt",
+        "HimawariUITests/SettingsPagesTests/testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll",
+        "HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone",
         "HimawariUITests/SettingsPagesTests/testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari"
       ]
     },
@@ -333,6 +407,21 @@
       "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来（旧版本的切换要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral"
+      ]
+    },
+    {
+      "feature": "照片和文件：看一个文件每一版改了什么（ADR 0338 第 1 步）",
+      "scenes": [
+        "next-18-her-file-changes",
+        "next-18-her-file-versions",
+        "next-18-her-file-changes-image",
+        "next-18-her-file-changes-too-large"
+      ],
+      "checks": "改动页默认只列这一轮改的行，数对加删行数，删掉的行和加上的行各自写原来的字；没变的行折起来，点开才显示；切到“和最早一版比”多出早一轮的改动；版本列表里第 2、3 版能点开、第 1 版写“最早的版本”不能点；太大的文件和图片不出逐行的行，只给打开两版或左右对照（连真实服务器的差异查询由 sqlite-thread-artifacts 集成测试测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap",
+        "HimawariUITests/SettingsPagesTests/testFileVersionsLinkEachLaterVersionToItsChangesAndTheFirstToNothing",
+        "HimawariUITests/SettingsPagesTests/testFilesThatCannotBeComparedByLineShowNoLineRows"
       ]
     },
     {
@@ -483,6 +572,14 @@
       "feature": "动效：闪光、弹层",
       "scenes": ["motion-shimmer", "motion-sheet"],
       "uncovered": "只是动画，没有可操作的东西"
+    },
+    {
+      "feature": "回答像生产一样几个字几个字写出时，气泡不盖住上面的消息，最新一行一直在输入框上方；写完换成正式消息时原地不动",
+      "scenes": ["next-17-chat-live-tokens"],
+      "checks": "120 条的对话里发一条，回答每 16 毫秒来 4 个字、共 24 段，后台每次排版人为放慢到 64 毫秒（像较慢的手机，新字永远在排队），每 0.2 秒看一次：写的过程中屏幕上的回答要一段段长出来（最后一段之前至少看到 6 个不同的段号，24 段的四分之一）；回答第一段的顶边不高于你的消息底边；最新写出的那段连续两次都被输入框挡住或跑出屏幕就算失败。写完后照服务器的顺序收尾（先推这一轮结束，0.3 秒后读到正式消息，再过 0.25 秒文字才到），之后 2.5 秒里第 24 段不能消失、不能被输入框挡住、整段写完后上下移动不超过 2 点",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAnAnswerWrittenAFewCharactersAtATimeNeverCoversTheMessageAboveAndItsNewestLineStaysInView"
+      ]
     },
     {
       "feature": "聊天跟到最新：发送后新消息上屏、回答一行行写出时屏幕跟着往上走",

@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  fixedTimeZone,
   type PayloadProtectorPort,
   PORT_ERROR_CODES,
   ProductThreadGatewayAdapter,
@@ -61,7 +62,7 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 const directories: string[] = [];
 const closers: (() => Promise<void>)[] = [];
 
-async function fixture(extraRows: readonly ToolActionRow[] = []) {
+async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC") {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-options-"));
   directories.push(stateRoot);
   await mkdir(path.join(stateRoot, "data"));
@@ -117,6 +118,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = []) {
   const registry = productionToolActionRegistry(extraRows);
   let mainId: string | undefined;
   const options = new ProductionMessageOptions({
+    timeZone: fixedTimeZone(timeZone),
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     state: repository,
@@ -670,6 +672,15 @@ describe("options under her messages", () => {
     expect(board).toContain(`依据：“${SLEEP.basis}”`);
     expect(board).toContain("用户没有回应。");
     expect(await f.board("thread:subthread-elsewhere")).toBeUndefined();
+  });
+
+  it("[I-261215-gshp] 提议记录的日期按用户时区算：UTC 0 点在洛杉矶还是前一天", async () => {
+    const f: Fixture = await fixture([], "America/Los_Angeles");
+    const run = await f.ownerSays("我又没睡好");
+    const offered = await f.offer(run, [{ label: "好" }], "call-2", SLEEP);
+    const board = await f.board();
+    expect(board).toContain(`[${offered.proposal}] 2026-11-24 提议：`);
+    expect(board).not.toContain("2026-11-25");
   });
 
   it("[PROPOSAL-2] refuses a proposal with no basis and keeps the offer and the record empty", async () => {

@@ -7,6 +7,7 @@ import {
   generateDeviceTestKeyPair,
   SoftwarePasskey,
 } from "@himawari-agent/testing";
+import { WebSocket } from "ws";
 
 const DEVICE_API = "/api/device/v1";
 
@@ -56,6 +57,11 @@ export interface PendingApproval {
   readonly status: string;
   readonly semanticSnapshotHash: string;
   readonly finalRisk: string;
+  readonly display?: {
+    readonly displayTitle: string | null;
+    readonly bodyPreview: string | null;
+    readonly handOver: { readonly browser: string } | null;
+  } | null;
   readonly intent: {
     readonly runId: string;
     readonly capabilityRef: string;
@@ -185,9 +191,13 @@ export class ProductPathDevice {
     });
   }
 
-  async signIn(setupCode: string, name = "Release acceptance iPhone") {
+  async signIn(
+    setupCode: string,
+    name = "Release acceptance iPhone",
+    kind: "iphone" | "mac" = "iphone",
+  ) {
     const device = {
-      kind: "iphone",
+      kind,
       name,
       releaseChannel: "direct",
       devicePublicKey: this.#keys.publicKeySpkiBase64,
@@ -393,6 +403,20 @@ export class ProductPathDevice {
       },
       approval.finalRisk,
     );
+  }
+
+  browserLive(threadId: string, query: string): WebSocket {
+    const signed = this.#signed({
+      method: "GET",
+      path: `threads/${threadId}/browser/live`,
+      query,
+    });
+    const url = new URL(signed.url);
+    return new WebSocket(`wss://${url.hostname}:${this.#port}${url.pathname}${url.search}`, {
+      ca: this.#ca,
+      family: 4,
+      headers: { ...signed.headers, host: this.#host },
+    });
   }
 
   stream(

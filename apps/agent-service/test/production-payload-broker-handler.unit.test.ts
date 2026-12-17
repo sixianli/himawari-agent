@@ -1,4 +1,3 @@
-import type { RunArtifactKey } from "@himawari-agent/application";
 import type {
   CapabilityInvocationAuthority,
   CapabilityInvocationReceiptPort,
@@ -9,11 +8,13 @@ import type {
   PayloadProtectorPort,
   PayloadRecord,
   PayloadStorePort,
+  RunArtifactKey,
   RunPayloadArtifactCommitResult,
   SandboxExecutionJournalPort,
   SandboxExecutionRecord,
 } from "@himawari-agent/application";
 import { createApplicationServiceIdentityFactory } from "@himawari-agent/application";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   type PayloadBrokerInputReadRequest,
   type PayloadBrokerOutputWriteRequest,
@@ -140,7 +141,7 @@ const outputArtifact: RunPayloadArtifactCommitResult = {
     payloadRef: outputPayload.ref,
     contentDigest: outputPayload.contentDigest,
     contentType: outputPayload.contentType,
-    dataClassification: outputPayload.dataClassification,
+    dataClassification: storedClassification(outputPayload.dataClassification),
     createdAt: outputPayload.createdAt,
   },
 };

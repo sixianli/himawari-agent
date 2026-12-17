@@ -3,6 +3,7 @@ import type {
   MemoryGenerationId,
   MemoryId,
   OwnerId,
+  RecordedClassification,
   ThreadId,
 } from "@himawari-agent/domain";
 import type { SensitiveMemoryTopic } from "./automatic-memory.js";
@@ -338,7 +339,7 @@ export interface MemoryIndexStorePort {
     readonly agentId: AgentId;
     readonly model: string;
     readonly dimensions: number;
-    readonly embeddableClassifications: readonly DataClassification[];
+    readonly embeddableClassifications: readonly RecordedClassification[];
     readonly afterMemoryId: MemoryId | null;
     readonly limit: number;
   }): Promise<readonly MemoryId[]>;

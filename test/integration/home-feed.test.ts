@@ -6,12 +6,12 @@ import {
   createProactiveSeal,
   DEFAULT_HOME_FEED,
   DurableMemoryService,
+  fixedTimeZone,
   type HomeFeedConfiguration,
   type MemoryProviderProjectionPort,
   PROACTIVE_INSIGHT_LIST_MAXIMUM,
   type ProductMemoryRecord,
   readProactiveOverview,
-  type SensitiveMemoryApprovalRequest,
   type WebPushSendRequest,
 } from "@himawari-agent/application";
 import {
@@ -31,11 +31,14 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import { createReferenceAdapterSet, DeterministicIdGenerator } from "@himawari-agent/testing";
+import {
+  createReferenceAdapterSet,
+  DeterministicIdGenerator,
+  legacyClassification,
+} from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { HOME_TEXT, ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
 import { ProductionMcpMemoryWriter } from "../../apps/agent-service/src/production-mcp-memory-writer.ts";
-import { protectedMemoryCandidates } from "../../apps/agent-service/src/production-memory-candidates.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
 import { ProductionOwnerRuleWriter } from "../../apps/agent-service/src/production-owner-rules.ts";
 import {
@@ -145,7 +148,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
         await protector.protect({
           ...scope,
           ref,
-          dataClassification,
+          dataClassification: legacyClassification(dataClassification),
           contentType: "text/plain",
           plaintext: new TextEncoder().encode(text),
           createdAt: START,
@@ -188,11 +191,11 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       clock,
     });
     const control = new ProductionMemoryControl({
+      timeZone: fixedTimeZone("UTC"),
       configuration: scope,
       state: repository.productMemoryState(),
       jobs: repository.memoryProjectionJobs(),
       unitOfWork: repository.unitOfWork(),
-      approvals: repository.sensitiveMemoryApprovals(),
       memory,
       book: repository.memoryBook(),
       ledger: repository.decisionLedger(),
@@ -239,7 +242,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
             source: "gmail",
             store: proactiveStore,
             seal,
-            timeZone: "Asia/Tokyo",
+            timeZone: fixedTimeZone("Asia/Tokyo"),
             dailyCostMicros: 1_000_000,
             now: clock.now(),
             feedback: async () => [],
@@ -416,7 +419,9 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
               link: `https://mail.google.com/mail/u/0/#inbox/${mail.id}`,
             }),
             at: clock.now(),
-            ...(mail.dataClassification ? { dataClassification: mail.dataClassification } : {}),
+            ...(mail.dataClassification
+              ? { dataClassification: legacyClassification(mail.dataClassification) }
+              : {}),
           }),
           dueAt: mail.dueAt ?? null,
           priority: mail.priority === undefined ? ("high" as const) : mail.priority,
@@ -506,37 +511,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
         updatedAt: START,
       });
     };
-    const memoryRequest = async (id: string, text: string) => {
-      await put(`message-${id}`, text, "sensitive");
-      const request: SensitiveMemoryApprovalRequest = {
-        id,
-        ...scope,
-        runId: RUN_ID,
-        threadId: THREAD_ID,
-        generationId: GENERATION_ID,
-        sourceRef: `message-${id}`,
-        sourceClassification: "private",
-        candidateOrdinal: 0,
-        productMemoryId: createMemoryId(`memory-request-${id}`),
-        decision: "create",
-        existingMemoryId: null,
-        dataClassification: "sensitive",
-        policyVersion: "memory-policy-v1",
-        modelDescriptorRef: "model-fixture",
-        status: "pending",
-        deliveryState: "queued_no_ui",
-        requestedAt: at(-20),
-        decidedAt: null,
-        committedAt: null,
-      };
-      await repository.sensitiveMemoryApprovals().create(request);
-      await protectedMemoryCandidates({ payloads, protector, clock }).store({
-        request,
-        candidate: { text, sensitiveTopic: "health" } as never,
-      });
-      return request;
-    };
-
     const sender = {
       publicKey: "public-key",
       requests: [] as WebPushSendRequest[],
@@ -564,7 +538,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       threadTitle: titled,
       readMessage: async () => undefined,
       publicOrigin: "https://himawari.example",
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: clock.now,
       onFailure: (error) => failures.push(error),
     });
@@ -594,7 +568,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       proactiveStore,
       remember,
       remind,
-      memoryRequest,
       memory,
       control,
       push,
@@ -756,34 +729,10 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     expect(after.awaitingCount).toBe(0);
   });
 
-  it("shows a sensitive memory waiting for a yes with its own classification", async () => {
-    const f = await fixture();
-    const request = await f.memoryRequest("memory-request-1", "我的血压偏高");
-    const snapshot = await f.read();
-    expect(snapshot.awaitingCount).toBe(1);
-    expect(snapshot.items[0]).toMatchObject({
-      key: "memory_request:memory-request-1",
-      kind: "memory_confirm",
-      sentence: "我的血压偏高",
-      target: { type: "memory_request", id: "memory-request-1", threadId: THREAD_ID },
-      dataClassification: "sensitive",
-      rank: "awaiting",
-      actions: [
-        { action: "approved", label: "记下", polarity: "positive" },
-        { action: "rejected", label: "不记", polarity: "negative" },
-      ],
-    });
-    await f.repository
-      .sensitiveMemoryApprovals()
-      .resolve({ requestId: request.id, resolution: "rejected", decidedAt: NOW });
-    expect((await f.read()).awaitingCount).toBe(0);
-  });
-
   it("gives every action that runs a command a binding the server resolves back to that command, and none to the ones it cannot run", async () => {
     const f = await fixture();
     await f.recordMail([{ id: "bound", summary: "田中把会改到 15:00" }]);
     await f.remind("reminder-bound", "给妈妈打电话", at(-10), at(120));
-    await f.memoryRequest("memory-request-bound", "我的血压偏高");
     await f.createApproval("approval-bound");
     const snapshot = await f.read();
     const bindings = new Map<string, string | null>(
@@ -797,8 +746,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
         "approval:approval-bound/denied",
         "insight:insight-bound/done",
         "insight:insight-bound/mute",
-        "memory_request:memory-request-bound/approved",
-        "memory_request:memory-request-bound/rejected",
         "reminder:reminder-bound/dismiss",
         "reminder:reminder-bound/cancel",
         "reminder:reminder-bound/snooze",
@@ -818,12 +765,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       ok: true,
       type: "memory.reminder.respond",
       payload: { reminderId: "reminder-bound", action: "snooze" },
-    });
-    expect(await resolve("memory_request:memory-request-bound", "approved")).toMatchObject({
-      ok: true,
-      type: "memory.approval.respond",
-      payload: { requestId: "memory-request-bound", resolution: "approved", editedText: null },
-      dataClassification: "sensitive",
     });
     expect(await resolve("approval:approval-bound", "approved")).toMatchObject({
       ok: true,
@@ -1034,7 +975,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
   it("orders rule hits, then near deadlines, then the rest, the same on every read and after a restart of the reader", async () => {
     const f = await fixture();
     await f.createApproval("approval-far", { expiresAt: at(5 * 1440) });
-    await f.memoryRequest("memory-request-1", "我的血压偏高");
     await f.remind("reminder-due", "给妈妈打电话", at(-10), at(90));
     await f.recordMail([
       { id: "plain", summary: "普通邮件" },
@@ -1048,13 +988,12 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       ["insight:insight-due", "deadline"],
       ["approval:approval-far", "awaiting"],
       ["insight:insight-plain", "awaiting"],
-      ["memory_request:memory-request-1", "awaiting"],
       ["run:run-scheduled", "recency"],
     ];
     const first = await f.read();
     expect(first.items.map(({ key, rank }) => [key, rank])).toEqual(expected);
-    expect(first.awaitingCount).toBe(6);
-    expect(first.items.filter(({ awaitsOwner }) => awaitsOwner)).toHaveLength(6);
+    expect(first.awaitingCount).toBe(5);
+    expect(first.items.filter(({ awaitsOwner }) => awaitsOwner)).toHaveLength(5);
     const second = await f.read();
     expect(second.revision).toBe(first.revision);
     expect(second.items).toEqual(first.items);
@@ -1125,7 +1064,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     expect(f.sender.requests[0]?.payload).not.toContain("app_badge");
   });
 
-  it("carries the classification the mail check stored and the one of an upcoming reminder's memory", async () => {
+  it("[ADR 0331] reads a mail insight and an upcoming reminder's memory stored as sensitive before as private", async () => {
     const f = await fixture();
     await f.recordMail([
       { id: "health", summary: "体检结果出来了", dataClassification: "sensitive" },
@@ -1147,9 +1086,9 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     const snapshot = await f.read();
     expect(
       Object.fromEntries(snapshot.items.map((item) => [item.key, item.dataClassification])),
-    ).toEqual({ "insight:insight-health": "sensitive", "insight:insight-plain": "private" });
+    ).toEqual({ "insight:insight-health": "private", "insight:insight-plain": "private" });
     expect(snapshot.upcoming).toMatchObject([
-      { reminderId: "reminder-clinic", dataClassification: "sensitive" },
+      { reminderId: "reminder-clinic", dataClassification: "private" },
     ]);
   });
 
@@ -1269,13 +1208,12 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       .webPush()
       .writeKinds({ ...scope, kinds: ["reminder", "approval", "run"], now: NOW });
     await f.createApproval("approval-1", { expiresAt: at(60) });
-    await f.memoryRequest("memory-request-1", "我的血压偏高");
     await f.recordMail([{ id: "plain", summary: "普通邮件" }]);
     await f.remind("reminder-old", "七小时前到点的提醒", at(-7 * 60), at(-6 * 60));
     f.seedRun("run-scheduled", { sourceType: "schedule", status: "running", when: at(-1) });
 
     const snapshot = await f.read();
-    expect(snapshot.awaitingCount).toBe(4);
+    expect(snapshot.awaitingCount).toBe(3);
     await f.push.tick();
     await f.push.tick();
     expect(f.failures).toEqual([]);
@@ -1283,6 +1221,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       ({ payload }) =>
         (JSON.parse(payload) as { notification: Record<string, string> }).notification["app_badge"],
     );
-    expect(badges).toEqual(["4"]);
+    expect(badges).toEqual(["3"]);
   });
 });

@@ -35,6 +35,7 @@ import {
   type ProductAuthorityFence,
   RUN_STATUSES,
   type RunId,
+  storedClassification,
   transitionRun,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -64,7 +65,7 @@ type ExecutionLeaseGuardFactory = (input: {
 }) => ExecutionLeaseGuard;
 function classification(value: unknown): DataClassification {
   if (!isDataClassification(value)) throw new TypeError("Run completion classification is invalid");
-  return value;
+  return storedClassification(value);
 }
 
 function record(value: unknown): Record<string, unknown> {

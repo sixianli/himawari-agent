@@ -80,7 +80,24 @@ describe("protected runtime history", () => {
       messages: [...messages, { role: "user", content: "现在的天气怎么样？", timestamp: 4 }],
     });
     expect((await f.service.load(first, "private")).messages).toEqual(messages);
-    await expect(f.service.load(first, "public")).rejects.toThrow();
+  });
+
+  it("[ADR 0331] loads a history saved as sensitive before under the private ceiling and still keeps restricted history out", async () => {
+    const f = fixture();
+    const old = await f.service.save({
+      runId: createRunId("history-run-sensitive"),
+      dataClassification: "private",
+      messages,
+    });
+    expect((await f.service.load(old, "private")).messages).toEqual(messages);
+    const secret = await f.service.save({
+      runId: createRunId("history-run-restricted"),
+      dataClassification: "restricted",
+      messages,
+    });
+    await expect(f.service.load(secret, "private")).rejects.toThrow(
+      "RUNTIME_HISTORY_CLASSIFICATION_DENIED",
+    );
   });
 
   it("appends each new message once instead of rewriting the whole history", async () => {

@@ -41,6 +41,7 @@ import {
 import { ProductionApprovalBoard } from "../../apps/agent-service/src/production-approval-board.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
+  browserHandOverRow,
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.js";
@@ -1505,6 +1506,60 @@ it("[ADR-0257] sets the reminder without a card after outside content when the o
   }
 });
 
+it("[ADR-0330] asks the owner to take over the browser on a card every time, even when the owner's own words would let the same action through without one", async () => {
+  const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
+  const s = await setup({ ownerIntent: { check } });
+  try {
+    const row = s.registry.forTool("browser");
+    if (!row) throw new Error("browser row missing");
+    const handOverRow = browserHandOverRow(row);
+    const frozen = new Map<string, unknown>();
+    const freeze = async (key: string, value: unknown) => {
+      if (!frozen.has(key)) frozen.set(key, value);
+      return frozen.get(key);
+    };
+    const invocation = (toolCallId: string): RuntimeToolInvocation => ({
+      runId: RUN_ID,
+      toolCallId,
+      capabilityRef: row.capabilityRef as string,
+      capabilityHandleRef: null,
+      arguments: { action: "hand_over", browser: "owner", reason: "要拖滑块" },
+      dataClassification: "private",
+      executionDeadlineAt: DEADLINE,
+    });
+    const display = async () => ({
+      displayTitle: "需要你来一下",
+      bodyPreview: "要拖滑块",
+      origin: null,
+    });
+    const confirmed = await s.ownerScope.authorize(
+      invocation("call:hand-over-confirmed"),
+      handOverRow,
+      freeze,
+      undefined,
+      { display },
+    );
+    expect(confirmed.decision).toBe("ALLOW");
+    const calls = check.mock.calls.length;
+    const asked = await s.ownerScope.authorize(
+      invocation("call:hand-over-card"),
+      handOverRow,
+      freeze,
+      undefined,
+      { display, handOver: { browser: "owner", waitMs: 30_000 } },
+    );
+    expect(asked.decision).toBe("ASK");
+    expect(check.mock.calls.length).toBe(calls);
+    const card = (await s.approvals()).find(
+      (approval) => approval.status === "pending",
+    ) as GovernedApprovalRequest;
+    expect(card.display).toMatchObject({ handOver: { browser: "owner" } });
+    expect(card.recentAuthenticationRequired).toBe(false);
+  } finally {
+    await s.close();
+  }
+});
+
 it("[ADR-0257] follows the record that won a race for the same intent, so the action and the record never disagree", async () => {
   const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
   const s = await setup({ registry: notHimawariSideRegistry(), ownerIntent: { check } });
@@ -1867,6 +1922,7 @@ it("[ADR-0285] spending money, credential changes and actions that need the owne
     actionKind: "CREATE_OR_UPDATE",
     credentialOrAccessChange: false,
     deterministicFacts: [],
+    targets: [],
   };
   const approval = (intent: Record<string, unknown>) => ({
     id: "approval:x",
@@ -1883,6 +1939,7 @@ it("[ADR-0285] spending money, credential changes and actions that need the owne
       { deterministicFacts: [{ code: "owner_presence_required" }] },
       "ALLOWANCE_OWNER_PRESENCE_ONCE_ONLY",
     ],
+    [{ targets: [{ type: "browser-hand-over", ref: "owner" }] }, "ALLOWANCE_HAND_OVER_ONCE_ONLY"],
     [{ id: "coding:x" }, "ALLOWANCE_ACTION_ASKS_EVERY_TIME"],
   ] as const) {
     const allowances = new OwnerAllowances({
@@ -2179,6 +2236,7 @@ it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row
     tasks: { conditions: {} } as never,
     devices: {} as never,
     settings: {} as never,
+    files: {} as never,
   });
   expect(new Set(handlers.keys())).toEqual(ONE_TAP_UNDO_CAPABILITY_REFS);
   const oneTap = productionToolActionRegistry().rows.filter(({ undo }) => undo === "program");

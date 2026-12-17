@@ -1,4 +1,7 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
+  ownerLocalInstant,
+  ownerLocalTimestamp,
   type ProactiveMail,
   plainModelText,
   type RuntimeToolDescriptor,
@@ -10,6 +13,9 @@ import { TOOL_MAIL_READ } from "@himawari-agent/prompt-catalog";
 export const MAIL_READ_CAPABILITY_REF = "owner.mail.read";
 const THREAD_ID_LIMIT = 256;
 const QUERY_LIMIT = 500;
+const LOCAL_TIME_LIMIT = 16;
+const PAGE_TOKEN_LIMIT = 512;
+const SEARCH_ARGUMENTS = ["query", "after", "before", "pageToken"];
 const ACCOUNT_LIMIT = 320;
 const SEARCH_RESULTS = 20;
 const BODY_LIMIT = 6000;
@@ -39,7 +45,9 @@ export type MailSearch =
       readonly kind: "found";
       readonly mails: readonly ProactiveMail[];
       readonly mailAccounts: readonly string[];
+      readonly searchedAccounts: readonly string[];
       readonly unavailableAccounts: readonly string[];
+      readonly more: readonly { readonly account: string; readonly pageToken: string }[];
     }
   | { readonly kind: "not_connected" | "unsupported" | "failed" }
   | { readonly kind: "unknown_account"; readonly available: readonly string[] };
@@ -51,6 +59,7 @@ export interface MailThreadReader {
     limit: number,
     signal: AbortSignal,
     account?: string,
+    pageToken?: string,
   ): Promise<MailSearch>;
 }
 
@@ -65,6 +74,9 @@ export function mailReadDescriptor(): RuntimeToolDescriptor {
       properties: {
         threadId: { type: "string", minLength: 1, maxLength: THREAD_ID_LIMIT },
         query: { type: "string", minLength: 1, maxLength: QUERY_LIMIT },
+        after: { type: "string", minLength: 10, maxLength: LOCAL_TIME_LIMIT },
+        before: { type: "string", minLength: 10, maxLength: LOCAL_TIME_LIMIT },
+        pageToken: { type: "string", minLength: 1, maxLength: PAGE_TOKEN_LIMIT },
         account: { type: "string", minLength: 3, maxLength: ACCOUNT_LIMIT },
       },
       additionalProperties: false,
@@ -74,16 +86,19 @@ export function mailReadDescriptor(): RuntimeToolDescriptor {
 
 export class ProductionMailRead {
   readonly #reader: () => MailThreadReader | undefined;
+  readonly #timeZone: OwnerTimeZoneReader;
 
-  constructor(reader: () => MailThreadReader | undefined) {
+  constructor(reader: () => MailThreadReader | undefined, timeZone: OwnerTimeZoneReader) {
     this.#reader = reader;
+    this.#timeZone = timeZone;
   }
 
   async run(invocation: RuntimeToolInvocation): Promise<Record<string, unknown>> {
     const args = invocation.arguments;
     const names = Object.keys(args).filter((name) => name !== "account");
-    if (names.length !== 1 || !["threadId", "query"].includes(names[0] as string))
-      throw new MailReadInputError();
+    const searching = names.length > 0 && names.every((name) => SEARCH_ARGUMENTS.includes(name));
+    const reading = names.length === 1 && names[0] === "threadId";
+    if (!searching && !reading) throw new MailReadInputError();
     const requested = args["account"];
     if (
       requested !== undefined &&
@@ -93,43 +108,7 @@ export class ProductionMailRead {
     )
       throw new MailReadInputError();
     const account = typeof requested === "string" ? requested.trim() : undefined;
-    const query = args["query"];
-    if (query !== undefined) {
-      if (typeof query !== "string" || query.trim().length === 0 || query.length > QUERY_LIMIT)
-        throw new MailReadInputError();
-      const reader = this.#reader();
-      if (!reader) return { status: "unsupported" };
-      const found = await reader.searchMail(
-        query.trim(),
-        SEARCH_RESULTS,
-        AbortSignal.timeout(READ_TIMEOUT_MS),
-        account,
-      );
-      if (found.kind === "unknown_account")
-        return { status: "unknown_account", accounts: found.available };
-      if (found.kind !== "found") return { status: found.kind };
-      const several = new Set(found.mailAccounts).size > 1 || found.unavailableAccounts.length > 0;
-      return {
-        status: "found",
-        query: query.trim(),
-        ...(found.unavailableAccounts.length > 0
-          ? { unavailableAccounts: found.unavailableAccounts }
-          : {}),
-        mails: found.mails
-          .map((mail, index) => ({ mail, account: found.mailAccounts[index] as string }))
-          .sort((left, right) => right.mail.receivedAt.localeCompare(left.mail.receivedAt))
-          .map(({ mail, account: owner }) => ({
-            ...(several || account === undefined ? { account: owner } : {}),
-            id: mail.messageId,
-            threadId: mail.threadId,
-            from: mail.from,
-            receivedAt: mail.receivedAt,
-            subject: mail.subject,
-            sentByOwner: mail.sentByOwner,
-            snippet: plainModelText(mail.snippet, 600),
-          })),
-      };
-    }
+    if (searching) return this.#search(args, account);
     const threadId = args["threadId"];
     if (
       typeof threadId !== "string" ||
@@ -155,19 +134,94 @@ export class ProductionMailRead {
       status: "thread",
       account: read.account,
       threadId: threadId.trim(),
+      timeZone: this.#timeZone.current(),
       total: sorted.length,
       ...(kept.length < sorted.length ? { omittedEarlier: sorted.length - kept.length } : {}),
-      mails: kept.map(mailView),
+      mails: kept.map((mail) => mailView(mail, this.#timeZone.current())),
     };
+  }
+
+  async #search(
+    args: Readonly<Record<string, unknown>>,
+    account: string | undefined,
+  ): Promise<Record<string, unknown>> {
+    const query = optionalText(args["query"], QUERY_LIMIT);
+    const after = this.#localTime(args["after"]);
+    const before = this.#localTime(args["before"]);
+    const pageToken = optionalText(args["pageToken"], PAGE_TOKEN_LIMIT);
+    if (query === null || after === null || before === null || pageToken === null)
+      throw new MailReadInputError();
+    if (query === undefined && after === undefined && before === undefined)
+      throw new MailReadInputError();
+    if (after !== undefined && before !== undefined && before.at <= after.at)
+      throw new MailReadInputError();
+    if (pageToken !== undefined && account === undefined) throw new MailReadInputError();
+    const gmailQuery = [
+      query,
+      after ? `after:${Math.floor(after.at / 1_000)}` : undefined,
+      before ? `before:${Math.floor(before.at / 1_000)}` : undefined,
+    ]
+      .filter((part) => part !== undefined)
+      .join(" ");
+    const reader = this.#reader();
+    if (!reader) return { status: "unsupported" };
+    const found = await reader.searchMail(
+      gmailQuery,
+      SEARCH_RESULTS,
+      AbortSignal.timeout(READ_TIMEOUT_MS),
+      account,
+      pageToken,
+    );
+    if (found.kind === "unknown_account")
+      return { status: "unknown_account", accounts: found.available };
+    if (found.kind !== "found") return { status: found.kind };
+    return {
+      status: "found",
+      ...(query !== undefined ? { query } : {}),
+      ...(after ? { after: after.text } : {}),
+      ...(before ? { before: before.text } : {}),
+      timeZone: this.#timeZone.current(),
+      searchedAccounts: found.searchedAccounts,
+      ...(found.unavailableAccounts.length > 0
+        ? { unavailableAccounts: found.unavailableAccounts }
+        : {}),
+      ...(found.more.length > 0 ? { more: found.more } : {}),
+      mails: found.mails
+        .map((mail, index) => ({ mail, owner: found.mailAccounts[index] as string }))
+        .sort((left, right) => right.mail.receivedAt.localeCompare(left.mail.receivedAt))
+        .map(({ mail, owner }) => ({
+          account: owner,
+          id: mail.messageId,
+          threadId: mail.threadId,
+          from: mail.from,
+          receivedAt: ownerLocalTimestamp(mail.receivedAt, this.#timeZone.current()),
+          subject: mail.subject,
+          sentByOwner: mail.sentByOwner,
+          snippet: plainModelText(mail.snippet, 600),
+        })),
+    };
+  }
+
+  #localTime(value: unknown): { readonly text: string; readonly at: number } | undefined | null {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string" || value.length > LOCAL_TIME_LIMIT) return null;
+    const at = ownerLocalInstant(value, this.#timeZone.current());
+    return at === null ? null : { text: value.trim(), at };
   }
 }
 
-function mailView(mail: ProactiveMail) {
+function optionalText(value: unknown, limit: number): string | undefined | null {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.trim().length === 0 || value.length > limit) return null;
+  return value.trim();
+}
+
+function mailView(mail: ProactiveMail, timeZone: string) {
   const body = mail.body === null ? null : windowMailBody(mail.body, BODY_LIMIT);
   return {
     id: mail.messageId,
     from: mail.from,
-    receivedAt: mail.receivedAt,
+    receivedAt: ownerLocalTimestamp(mail.receivedAt, timeZone),
     subject: mail.subject,
     sentByOwner: mail.sentByOwner,
     attachments: mail.attachments.map(({ filename }) => filename),

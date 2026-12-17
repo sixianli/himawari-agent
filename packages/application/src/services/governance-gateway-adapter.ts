@@ -1,3 +1,12 @@
+import type { AgentId, OwnerId } from "@himawari-agent/domain";
+import { highestClassification } from "@himawari-agent/domain";
+import {
+  type DataClassification,
+  type GatewayV2Command,
+  type GatewayV2Query,
+  type GatewayV2Snapshot,
+  gatewayV2MessageSchema,
+} from "@himawari-agent/gateway-contracts";
 import type {
   ApprovalDisplayOrigin,
   ApprovalRequest,
@@ -20,21 +29,14 @@ import type {
   GatewayV2ReadModelPort,
   GatewayV2StreamItem,
 } from "../ports/gateway.js";
-import type { RecentAuthenticationGuardPort } from "../ports/recent-authentication.js";
 import type {
   GovernanceDependencyReadPort,
   GovernanceMutationReceipt,
   GovernanceMutationReceiptStorePort,
 } from "../ports/governance.js";
 import type { AuditLedgerPort } from "../ports/observability.js";
+import type { RecentAuthenticationGuardPort } from "../ports/recent-authentication.js";
 import type { ClockPort } from "../ports/system.js";
-import type { AgentId, OwnerId } from "@himawari-agent/domain";
-import {
-  gatewayV2MessageSchema,
-  type GatewayV2Command,
-  type GatewayV2Query,
-  type GatewayV2Snapshot,
-} from "@himawari-agent/gateway-contracts";
 import { approvalBodyPreview } from "./approval-display.js";
 import type { ApprovalService } from "./approval-service.js";
 import type { CapabilityLifecycleService } from "./capability-lifecycle-service.js";
@@ -90,14 +92,13 @@ const GOVERNANCE_COMMAND_TYPES = new Set<GatewayV2Command["type"]>([
   "capability.reactivate",
 ]);
 
-const CLASSIFICATION_ORDER = ["public", "private", "sensitive", "restricted"] as const;
-type GatewayClassification = (typeof CLASSIFICATION_ORDER)[number];
+type GatewayClassification = DataClassification;
 
 function maximumClassification(
   left: GatewayClassification,
   right: GatewayClassification,
 ): GatewayClassification {
-  return CLASSIFICATION_ORDER.indexOf(left) >= CLASSIFICATION_ORDER.indexOf(right) ? left : right;
+  return highestClassification(left, [right]);
 }
 
 function lowerRisk(value: string): "low" | "medium" | "high" | "critical" {
@@ -413,6 +414,17 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     threadTitle: origin.threadTitle,
                     task: origin.task ?? null,
                     subthread: origin.subthread ?? null,
+                  }
+                : null,
+              handOver: approval.display.handOver
+                ? {
+                    browser: approval.display.handOver.browser,
+                    signIn: approval.display.handOver.signIn
+                      ? {
+                          host: approval.display.handOver.signIn.host,
+                          fields: [...approval.display.handOver.signIn.fields],
+                        }
+                      : null,
                   }
                 : null,
             }

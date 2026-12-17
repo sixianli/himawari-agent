@@ -37,9 +37,11 @@ enum DemoScene: String, CaseIterable {
     case chatHeld = "next-16-chat-held"
     case chatLive = "next-17-chat-live"
     case chatLiveLong = "next-17-chat-live-long"
+    case chatLiveTokens = "next-17-chat-live-tokens"
     case chatArrivals = "next-17-chat-arrivals"
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
+    case chatFileChanges = "next-18-chat-file-changes"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -61,10 +63,21 @@ enum DemoScene: String, CaseIterable {
     case herDoneActionTry = "next-16-done-action-try"
     case herDoneActionSent = "next-16-done-action-sent"
     case herDoneActionChanged = "next-16-done-action-changed"
+    case herDoneActionBatch = "next-16-done-action-batch"
+    case herDoneActionMemory = "next-16-done-action-memory"
+    case herFileVersions = "next-18-her-file-versions"
+    case herFileChanges = "next-18-her-file-changes"
+    case herFileChangesImage = "next-18-her-file-changes-image"
+    case herFileChangesTooLarge = "next-18-her-file-changes-too-large"
     case herTransfer = "next-10-her-transfer"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
     case herServerStatusModelDown = "next-10-her-server-status-model-down"
+    case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
+    case herMemoryBackground = "next-17-memory-background"
+    case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
+    case herMemoryBackgroundRetry = "next-17-memory-background-retry"
+    case herMemoryBackgroundStopped = "next-17-memory-background-stopped"
     case herDeveloper = "next-14-her-developer"
     case herNoDeveloper = "next-14-her-no-developer"
     case herDeveloperFailed = "next-14-her-developer-failed"
@@ -73,6 +86,14 @@ enum DemoScene: String, CaseIterable {
     case herDeveloperHang = "next-14-her-developer-hang"
     case herDeveloperMemory = "next-14-her-developer-memory"
     case herDeveloperMemoryClean = "next-14-her-developer-memory-clean"
+    case herDeveloperRun = "next-14-her-developer-run"
+    case herDeveloperStep = "next-14-her-developer-step"
+    case herDeveloperCache = "next-14-her-developer-cache"
+    case herDeveloperMissCall = "next-14-her-developer-misscall"
+    case herDeveloperMoney = "next-14-her-developer-money"
+    case herDeveloperServer = "next-14-her-developer-server"
+    case herDeveloperEvals = "next-14-her-developer-evals"
+    case herDeveloperFeature = "next-14-her-developer-feature"
     case chatEmptyFlower = "next-6-chat-empty"
     case backgroundEntry = "next-8-background"
     case backgroundNone = "next-8-background-none"
@@ -231,12 +252,16 @@ struct DemoSceneView: View {
             DemoLiveChat()
         case .chatLiveLong:
             DemoLiveChat(turns: 60, firstWords: .milliseconds(80))
+        case .chatLiveTokens:
+            DemoLiveChat(turns: 60, answer: DemoChatFixtures.tokenAnswer, characters: DemoChatFixtures.tokenCharacters, interval: DemoChatFixtures.tokenInterval, finishesLikeTheServer: true, layoutTakes: DemoChatFixtures.tokenLayoutOnASlowerPhone)
         case .chatArrivals:
             DemoArrivingChat()
         case .chatFruits:
             chat(DemoChatFixtures.fruitList())
         case .chatLongAnswer:
             chat(DemoChatFixtures.longTrip())
+        case .chatFileChanges:
+            ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -282,7 +307,7 @@ struct DemoSceneView: View {
             subthread(DemoChatFixtures.backgroundFlightsId, opensExchanges: true)
         case .backgroundQuiet:
             NavigationStack {
-                SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), route: SubthreadRoute(matter: "报销", subthreadId: "thread-sub-0000000000000000000000000000000d"))
+                SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), subthreadId: "thread-sub-0000000000000000000000000000000d")
             }
         case .chatReplied:
             chat(DemoChatFixtures.replied())
@@ -367,7 +392,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .listenIntro, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged:
+        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperCache, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory:
             EmptyView()
         }
     }
@@ -379,7 +404,7 @@ struct DemoSceneView: View {
 
     private func subthread(_ id: String, opensExchanges: Bool) -> some View {
         NavigationStack {
-            SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), route: SubthreadRoute(matter: "12 月 3 日大阪出差", subthreadId: id), exchangesOpen: opensExchanges)
+            SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), subthreadId: id, exchangesOpen: opensExchanges)
         }
     }
 
@@ -392,11 +417,12 @@ struct DemoSceneView: View {
 struct DemoLiveChat: View {
     @State private var store: ChatStore
 
-    init(turns: Int = 12, firstWords: Duration = .milliseconds(600)) {
+    init(turns: Int = 12, firstWords: Duration = .milliseconds(600), answer: String = DemoChatFixtures.liveAnswer, characters: Int? = nil, interval: Duration = DemoChatFixtures.liveInterval, finishesLikeTheServer: Bool = false, layoutTakes: Duration = .zero) {
+        AnswerLayoutBench.streamingLayoutTakes = layoutTakes
         let store = ChatStore.demo(DemoChatFixtures.scrollLoad(.realistic, turns: turns))
         store.demoSend = { [weak store] said in
             guard let store else { return }
-            await DemoChatFixtures.liveTurn(store, said: said, firstWords: firstWords)
+            await DemoChatFixtures.liveTurn(store, said: said, firstWords: firstWords, answer: answer, characters: characters, interval: interval, finishesLikeTheServer: finishesLikeTheServer)
         }
         _store = State(initialValue: store)
     }

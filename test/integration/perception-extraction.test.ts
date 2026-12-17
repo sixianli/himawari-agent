@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   DurableMemoryService,
+  fixedTimeZone,
   memorySources,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_REASON_CODES,
@@ -13,6 +14,7 @@ import { createMemoryGenerationId, createThreadId } from "@himawari-agent/domain
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { sequentialPlaceholderTag } from "@himawari-agent/sensitive-capture";
+import { legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import { createPerceptionExtractionService } from "../../apps/agent-service/src/production-perception-extraction.ts";
@@ -120,7 +122,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
     payloads,
     protector: h.protector,
     clock: h.clock,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
   });
   const scripted: Scripted = { prompts: [], replies: [], costMicros: 120, estimateMicros: 200 };
   const model: PerceptionExtractionModel = {
@@ -145,7 +147,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
   const episodes = new ProductionPerceptionInbox({
     scope: perceptionScope,
     store: h.repository.perception(),
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     clock: h.clock,
   });
   episodes.registerSource(inbox.sources);
@@ -169,7 +171,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
     tag: async () => sequentialPlaceholderTag(),
     configuration: () => configuration.current,
     deviceConfiguration: () => h.configuration.current,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     clock: h.clock,
   });
   const closeEpisode = () =>
@@ -399,6 +401,38 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
         },
       },
     ]);
+  });
+
+  it("[ADR 0331] saves a reminder over text stored as sensitive before as a private memory", async () => {
+    const s = await setup();
+    const contentRef = "memory-content:reminder:legacy-clinic";
+    await s.h.repository.payloadStore(ownerId, agentId).put(
+      await s.h.protector.protect({
+        ownerId,
+        agentId,
+        ref: contentRef,
+        contentType: "text/plain",
+        dataClassification: legacyClassification("sensitive"),
+        plaintext: new TextEncoder().encode("去医院复诊"),
+        createdAt: s.h.clock.now(),
+      }),
+    );
+    const created = await s.reminders.create({
+      key: "legacy-clinic",
+      contentRef,
+      due: "2026-11-13T18:00",
+      repeat: "none",
+    });
+    const database = openQualifiedDatabase(path.join(s.h.stateRoot, "product.sqlite"));
+    try {
+      expect(
+        database
+          .prepare("SELECT classification FROM memory_records WHERE id = ?")
+          .get(created.memoryId),
+      ).toEqual({ classification: "private" });
+    } finally {
+      database.close();
+    }
   });
 
   it("hands next-step proposals and finished to-dos to the proposal port without acting on them", async () => {

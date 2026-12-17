@@ -758,6 +758,15 @@ class DerivedExpectationsTest(RenderedPacket):
         position = packet_maker.target_migration_ids('HEAD').index('20261210004401') + 1
         self.assertEqual(packet_maker.migration_ledger('HEAD', position - 1, position), [{'sequence': position, 'name': 'run_answer_visible', 'phase': 'expand'}])
 
+    def test_I261214_dt9k_the_memory_batch_budget_rebuild_keeps_every_account_row_and_anything_else_is_refused(self):
+        name = '20261214040056_memory_batch_budget.sql'
+        sql = (packet_maker.REPO / packet_maker.MIGRATIONS / name).read_text()
+        tables = ['model_budget_accounts']
+        self.assertEqual(packet_maker.rebuilds_keeping_rows(name, sql, tables), tables)
+        self.assertEqual(packet_maker.rebuilds_keeping_rows('0099_other.sql', sql, tables), [])
+        self.assertEqual(packet_maker.rebuilds_keeping_rows(name, sql + '\nDELETE FROM model_budget_accounts;', tables), [])
+        self.assertEqual(packet_maker.rebuilds_keeping_rows(name, sql.replace('INSERT INTO model_budget_accounts SELECT * FROM saved_model_budget_accounts;', ''), tables), [])
+
     def test_I261210_2nm3_every_migration_applied_after_the_preserved_table_check_existed_can_be_packed(self):
         applied_before_the_check = {'0007', '0015', '0018', '0022', '0024', '0025', '0026', '0029', '0030', '0032', '0033', '0040', '0043', '0049', '0051', '20261124212416'}
         identifiers = packet_maker.target_migration_ids('HEAD')
@@ -877,7 +886,7 @@ class DerivedExpectationsTest(RenderedPacket):
         switched = static_root_configuration(packet)(original)
         self.assertEqual(switched['modelDescriptors'][1], target)
         self.assertEqual(switched['modelDescriptors'][0]['ref'], 'deepseek-primary')
-        self.assertEqual(switched['memory'], {'adapter': 'mem0-oss', 'dimensions': 1024})
+        self.assertEqual(switched['memory'], {'dimensions': 1024})
         self.assertEqual(switched['runPolicy']['proactive'], {'modelRef': 'deepseek-primary'})
         fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
         self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
@@ -888,7 +897,7 @@ class DerivedExpectationsTest(RenderedPacket):
             static_root_configuration(packet)(without)
         unchanged = static_root_configuration(self.render())(copy.deepcopy(original))
         self.assertEqual(unchanged['modelDescriptors'][1], original['modelDescriptors'][1])
-        self.assertEqual(unchanged['memory'], original['memory'])
+        self.assertEqual(unchanged['memory'], {key: value for key, value in original['memory'].items() if key != 'adapter'})
 
     SPEECH_TARGET = {'adapter': 'dashscope-qwen-tts', 'magpieModelRef': 'deepseek-primary', 'provider': 'dashscope-intl', 'model': 'qwen3-tts-flash', 'voice': 'Serena', 'languageType': 'Chinese', 'firstAudioTimeoutMs': 1500, 'maximumCharacters': 600}
 
@@ -904,7 +913,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
         self.assertNotIn('speech', static_root_configuration(self.render())(copy.deepcopy(original)))
 
-    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50}}
+    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'handOver': {'waitSeconds': 600, 'controlSeconds': 600, 'warnSeconds': 60}}}
 
     def test_a_computers_target_turns_on_user_computers_and_the_browser_only(self):
         additions = json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET))
@@ -928,6 +937,10 @@ class DerivedExpectationsTest(RenderedPacket):
             {'browser': {key: value for key, value in browser.items() if key != 'maxTextChars'}},
             {'browser': {**browser, 'maxOutputBytes': -1}}, {'browser': {**browser, 'maxTextChars': 1.5}}, {'browser': {**browser, 'responseReserveMs': True}},
             {'browser': {key: value for key, value in browser.items() if key != 'stepImageQuality'}},
+            {'browser': {key: value for key, value in browser.items() if key != 'handOver'}},
+            {'browser': {**browser, 'handOver': {**browser['handOver'], 'warnSeconds': 600}}},
+            {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 0}}},
+            {'browser': {**browser, 'handOver': {**browser['handOver'], 'extra': 1}}},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_COMPUTERS_TARGET_INVALID'):
                 packet_maker.run_policy_target(candidate)
@@ -2034,7 +2047,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         retired = packet_maker.RETIRED_CONFIGURATION
         function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function').replace('__PKT_RETIRED_CONFIGURATION_JSON__', json.dumps(retired))
         self.assertNotIn('__PKT_', function)
-        aged = {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}}
+        aged = {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}}
         for path, keys in retired.items():
             section = aged
             for part in path.split('.'):
@@ -2051,7 +2064,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         self.assertEqual(removed, [path + '.' + key for path, keys in retired.items() for key in keys])
         for known in ('runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'):
             self.assertIn(known, removed)
-        self.assertEqual(configuration, {'http': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
+        self.assertEqual(configuration, {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
         self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
 
     def test_I120_the_retired_field_list_is_written_once_and_rendered_into_both_scripts(self):
@@ -2213,6 +2226,22 @@ class StartupFailureEventTest(unittest.TestCase):
     def test_a_failed_magpie_model_list_does_not_fail_the_switch(self):
         messages = [{'component': 'agent-service', 'event': 'magpie-models.discovery_failed', 'code': 'unknown'}, {'component': 'agent-service', 'event': 'service.ready'}]
         self.assertEqual(self.failure_events()(messages), [])
+
+    def failure_details(self):
+        nodes = template_definitions(self.RELATIVE, {'startup_failure_details'}, assignments={'STARTUP_FAILURE_TERMS', 'STARTUP_NON_FATAL_EVENTS', 'STARTUP_FAILURE_EVENT_FIELDS'})
+        return execute_definitions(self.RELATIVE, nodes, {})['startup_failure_details']
+
+    def test_the_switch_failure_names_the_events_that_stopped_it(self):
+        messages = [
+            {'component': 'agent-service', 'event': 'service.ready'},
+            {'component': 'agent-service', 'event': 'memory.embedding_catch_up_failed', 'code': 'EMBEDDING_LOCAL_UNAVAILABLE'},
+            {'component': 'agent-service', 'event': 'memory-background.failed', 'work': 'memory-cascade', 'code': 'PORT_NOT_AUTHORITATIVE', 'site': 'modelBudget.reserve', 'text': 'owner said hello'},
+            {'component': 'pair-supervisor', 'event': 'pair.child_exit', 'name': 'agent', 'code': 1, 'text': 'owner said hello', 'retry': True},
+        ]
+        self.assertEqual(self.failure_details()(messages), [{'component': 'agent-service', 'event': 'memory-background.failed', 'work': 'memory-cascade', 'code': 'PORT_NOT_AUTHORITATIVE', 'site': 'modelBudget.reserve'}, {'component': 'pair-supervisor', 'event': 'pair.child_exit', 'name': 'agent', 'code': 1}])
+        self.assertEqual(len(self.failure_details()([{'event': 'service.failed'}] * 9)), 5)
+        source = (PACKET_TEMPLATE / self.RELATIVE).read_text()
+        self.assertIn("SWITCH_STARTUP_FAILURE_EVENT:' + json.dumps(startup_failure_details(messages)", source)
 
     def journal_message(self):
         nodes = template_definitions(self.RELATIVE, {'journal_message'})

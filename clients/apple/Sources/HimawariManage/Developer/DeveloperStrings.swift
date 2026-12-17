@@ -12,6 +12,50 @@ extension M {
         case .custom: text("自定义", ja: "指定", en: "Custom")
         }
     }
+    static var developerExpanded: String { text("已展开", ja: "展開中", en: "Expanded") }
+    static var developerCollapsed: String { text("已收起", ja: "折りたたみ中", en: "Collapsed") }
+    static func developerTenThousands(_ count: Int) -> String {
+        text("\(count) 万", ja: "\(count) 万", en: "\(count * 10)k")
+    }
+    static func developerPerSecond(_ amount: String) -> String {
+        text("\(amount)/秒", ja: "\(amount)/秒", en: "\(amount)/s")
+    }
+    static func developerMonthlyCap(_ amount: String) -> String {
+        text("每月上限 \(amount)", ja: "月の上限 \(amount)", en: "Monthly cap \(amount)")
+    }
+    static func developerBudgetSpoken(spent: String, forecast: String, cap: String) -> String {
+        text(
+            "本月到昨天花了 \(spent)，月底预计 \(forecast)，每月上限 \(cap)",
+            ja: "今月は昨日までに \(spent)、月末の見込み \(forecast)、月の上限 \(cap)",
+            en: "Spent \(spent) this month through yesterday, \(forecast) expected by month end, cap \(cap)")
+    }
+    static var developerTimelineTitle: String { text("曲线", ja: "推移", en: "Trend") }
+    static func developerTimelineRange(from start: String, to end: String) -> String {
+        text("\(start) 到 \(end)", ja: "\(start) から \(end)", en: "\(start) to \(end)")
+    }
+    static func developerTimelineEmpty(_ range: String) -> String {
+        text("\(range)，没有数据", ja: "\(range)、データなし", en: "\(range), no data")
+    }
+    static func developerTimelineSpoken(range: String, latest: String, low: String, high: String, target: String?, red: Int) -> String {
+        let zhTarget = target.map { "，目标 \($0)" } ?? ""
+        let jaTarget = target.map { "、目標 \($0)" } ?? ""
+        let enTarget = target.map { ", target \($0)" } ?? ""
+        let zhRed = red > 0 ? "，\(red) 个点超线" : ""
+        let jaRed = red > 0 ? "、\(red) 点が基準外" : ""
+        let enRed = red > 0 ? ", \(red) past the line" : ""
+        return text(
+            "\(range)，最新 \(latest)，最低 \(low)，最高 \(high)\(zhTarget)\(zhRed)",
+            ja: "\(range)、最新 \(latest)、最低 \(low)、最高 \(high)\(jaTarget)\(jaRed)",
+            en: "\(range), latest \(latest), low \(low), high \(high)\(enTarget)\(enRed)")
+    }
+    static var developerContextFree: String { text("离自动压缩还剩", ja: "自動圧縮まで残り", en: "Left before auto-compaction") }
+    static func developerContextMark(_ mark: String) -> String {
+        switch mark {
+        case "hit": text("命中", ja: "ヒット", en: "Cached")
+        case "partial": text("部分命中", ja: "一部ヒット", en: "Partly cached")
+        default: text("全价", ja: "全額", en: "Full price")
+        }
+    }
     static var developerRangeTitle: String { text("时间范围", ja: "期間", en: "Time range") }
     static var developerRangeStart: String { text("开始", ja: "開始", en: "Start") }
     static var developerRangeEnd: String { text("结束", ja: "終了", en: "End") }

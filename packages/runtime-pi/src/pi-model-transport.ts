@@ -131,6 +131,18 @@ export interface PiModelTransportObservation {
   readonly costMicros: number;
 }
 
+const REJECTION_DETAIL_LIMIT = 400;
+
+function thinkingOff(api: string): Record<string, unknown> {
+  if (api === "anthropic-messages") return { thinkingEnabled: false };
+  return {
+    onPayload: (payload: unknown) => ({
+      ...(payload as Record<string, unknown>),
+      reasoning_effort: "none",
+    }),
+  };
+}
+
 function statusFailure(status: number): { readonly code: string; readonly retryable: boolean } {
   if (status === 408) return { code: "AI_GATEWAY_REQUEST_TIMEOUT", retryable: true };
   if (status === 429) return { code: "AI_GATEWAY_RATE_LIMITED", retryable: true };
@@ -352,6 +364,21 @@ export class PiModelTransport {
     const exchange = this.#egress.exchange(await this.#egressContextFor(request));
     const redactingFetch = exchange.wrapFetch(this.#fetch);
     const upstreamHeaders: Record<string, string> = {};
+    let rejectionDetail = "";
+    const logRequestRejected = (code: string) =>
+      console.error(
+        JSON.stringify({
+          event: "model.request_rejected",
+          code,
+          httpStatus: responseStatus,
+          invocationId: request.invocationId,
+          modelRef: request.modelRef,
+          api: binding.model.api,
+          detail: rejectionDetail,
+          upstream: upstreamHeaders,
+          at: new Date().toISOString(),
+        }),
+      );
     const statusFetch: FetchFunction = async (fetchInput, init) => {
       let response: Response;
       try {
@@ -362,6 +389,15 @@ export class PiModelTransport {
       }
       responseStatus = response.status;
       if (response.ok) responseAccepted = true;
+      else
+        rejectionDetail = (
+          await response
+            .clone()
+            .text()
+            .catch(() => "")
+        )
+          .replace(/[^\x20-\x7e]/gu, "?")
+          .slice(0, REJECTION_DETAIL_LIMIT);
       for (const name of ["x-magpie-model", "x-magpie-provider"]) {
         const value = response.headers.get(name);
         if (value) upstreamHeaders[name] = value.slice(0, 128);
@@ -408,14 +444,7 @@ export class PiModelTransport {
           ? { onPayload: (payload: unknown) => gatewayPayload(payload, descriptor.providerRouting) }
           : {
               sessionId: request.runId,
-              ...(this.#disableThinking
-                ? {
-                    onPayload: (payload: unknown) => ({
-                      ...(payload as Record<string, unknown>),
-                      reasoning_effort: "none",
-                    }),
-                  }
-                : {}),
+              ...(this.#disableThinking ? thinkingOff(binding.model.api) : {}),
             }),
         maxTokens: Math.min(this.#maxOutputTokens, binding.model.maxTokens),
         maxRetries: 0,
@@ -465,6 +494,7 @@ export class PiModelTransport {
         : isFailureStatus(responseStatus)
           ? statusFailure(responseStatus)
           : { code: "PI_MODEL_STREAM_ERROR", retryable: true };
+      if (isFailureStatus(responseStatus)) logRequestRejected(failure.code);
       yield failed(
         request,
         failure.code,
@@ -493,6 +523,7 @@ export class PiModelTransport {
         : isFailureStatus(responseStatus)
           ? statusFailure(responseStatus)
           : { code: "AI_GATEWAY_RESPONSE_ERROR", retryable: false };
+      if (isFailureStatus(responseStatus)) logRequestRejected(failure.code);
       yield failed(
         request,
         failure.code,

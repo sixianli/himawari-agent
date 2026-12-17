@@ -1,3 +1,4 @@
+import type { DataClassification } from "./common.js";
 import type { OwnerRuleScope } from "./owner-rules.js";
 
 export type SubthreadStatus = "open" | "returned" | "stopped";
@@ -26,9 +27,10 @@ export interface SubthreadRecord {
   readonly matter: string;
   readonly openKey: string;
   readonly openedByRunId: string;
+  readonly openedByToolCallId: string | null;
   readonly briefRef: string;
   readonly resultRef: string | null;
-  readonly classification: string;
+  readonly classification: DataClassification;
   readonly status: SubthreadStatus;
   readonly stuckAt: string | null;
   readonly progressRef: string | null;
@@ -59,11 +61,32 @@ export interface TaskTreeUsageFact {
   readonly occurredAt: string;
 }
 
+export interface UntitledRoundRecord {
+  readonly runId: string;
+  readonly contentRef: string;
+  readonly classification: DataClassification;
+}
+
+export interface RoundSummaryRecord {
+  readonly runId: string;
+  readonly titleRef: string | null;
+  readonly subthreadCount: number;
+}
+
+export interface TaskTreeRoundRunFact {
+  readonly runId: string;
+  readonly status: string;
+  readonly createdAt: string;
+  readonly causedBy: readonly string[];
+}
+
 export interface TaskTreeFacts {
   readonly mainRun: TaskTreeRunFact | undefined;
   readonly nodes: readonly SubthreadRecord[];
   readonly runs: readonly TaskTreeRunFact[];
   readonly usage: readonly TaskTreeUsageFact[];
+  readonly followUpRuns: readonly TaskTreeRoundRunFact[];
+  readonly followUpNodes: readonly SubthreadRecord[];
 }
 
 export type SubthreadTimerStatus = "active" | "paused" | "cancelled" | "finished";
@@ -126,7 +149,7 @@ export interface ResultEntryRecord {
   readonly version: number;
   readonly summaryRef: string;
   readonly bodyRef: string;
-  readonly classification: string;
+  readonly classification: DataClassification;
   readonly externalContent: boolean;
   readonly createdAt: string;
 }
@@ -163,7 +186,7 @@ export interface ThreadTaskRecord {
   readonly blockedBy: readonly number[];
   readonly assigneeThreadId: string | null;
   readonly contentRef: string;
-  readonly classification: string;
+  readonly classification: DataClassification;
   readonly revision: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -175,7 +198,7 @@ export interface ThreadTaskChangeRecord {
   readonly revision: number;
   readonly runId: string | null;
   readonly contentRef: string;
-  readonly classification: string;
+  readonly classification: DataClassification;
   readonly changedAt: string;
 }
 
@@ -184,7 +207,7 @@ export interface ThreadTaskWrite {
   readonly blockedBy: readonly number[];
   readonly assigneeThreadId: string | null;
   readonly contentRef: string;
-  readonly classification: string;
+  readonly classification: DataClassification;
 }
 
 export type ThreadTaskChangeOutcome =
@@ -204,8 +227,9 @@ export interface SubthreadStorePort {
       readonly title?: string;
       readonly openKey: string;
       readonly openedByRunId: string;
+      readonly openedByToolCallId?: string;
       readonly briefRef: string;
-      readonly classification: string;
+      readonly classification: DataClassification;
       readonly now: string;
     },
   ): Promise<{ readonly subthread: SubthreadRecord; readonly created: boolean }>;
@@ -276,6 +300,20 @@ export interface SubthreadStorePort {
   branchSpentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
   listOrphans(input: OwnerRuleScope): Promise<readonly string[]>;
   taskTreeFacts(input: OwnerRuleScope & { readonly runId: string }): Promise<TaskTreeFacts>;
+  recordRoundTitle(
+    input: OwnerRuleScope & {
+      readonly runId: string;
+      readonly threadId: string;
+      readonly titleRef: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  untitledRounds(
+    input: OwnerRuleScope & { readonly threadId: string; readonly limit: number },
+  ): Promise<readonly UntitledRoundRecord[]>;
+  roundSummaries(
+    input: OwnerRuleScope & { readonly runIds: readonly string[] },
+  ): Promise<readonly RoundSummaryRecord[]>;
   recordExchange(
     input: OwnerRuleScope & {
       readonly id: string;
@@ -383,7 +421,7 @@ export interface SubthreadStorePort {
       readonly name: string;
       readonly summaryRef: string;
       readonly bodyRef: string;
-      readonly classification: string;
+      readonly classification: DataClassification;
       readonly externalContent: boolean;
       readonly maxNames: number;
       readonly maxVersions: number;

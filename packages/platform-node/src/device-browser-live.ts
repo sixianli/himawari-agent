@@ -1,0 +1,199 @@
+import type { IncomingMessage, Server } from "node:http";
+import type { Duplex } from "node:stream";
+import {
+  ApplicationPortError,
+  type GatewayAuthenticationContext,
+  PORT_ERROR_CODES,
+} from "@himawari-agent/application";
+import { type WebSocket, WebSocketServer } from "ws";
+import {
+  DEVICE_BROWSER_CHROME_SOCKET_PATH,
+  type DeviceBrowserChromeOptions,
+  deviceBrowserChromeUpgrade,
+} from "./device-browser-chrome.js";
+import { DeviceSignatureError } from "./device-request-signature.js";
+import type { PairedDeviceService } from "./paired-device-service.js";
+
+export const DEVICE_BROWSER_LIVE_PATH =
+  /^\/api\/device\/v1\/threads\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/browser\/live$/u;
+export const DEVICE_BROWSER_LIVE_MESSAGE_BYTES = 64 * 1024;
+const LIVE_QUERY_KEYS = ["browser", "maxHeight", "maxWidth", "quality"] as const;
+const LIVE_SIZE = { minimum: 64, maximum: 4096 } as const;
+
+export type DeviceBrowserLiveMessage = Readonly<Record<string, unknown>>;
+
+export interface DeviceBrowserLive {
+  send(message: DeviceBrowserLiveMessage): void;
+  onMessage(listener: (message: DeviceBrowserLiveMessage) => void): void;
+  onClose(listener: () => void): void;
+  close(): void;
+}
+
+export interface DeviceBrowserLiveRequest {
+  readonly authentication: GatewayAuthenticationContext;
+  readonly threadId: string;
+  readonly browser: "owner" | "public";
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+  readonly quality: number;
+}
+
+export interface DeviceBrowserLiveOptions {
+  readonly publicOrigin: URL;
+  readonly devices: Pick<PairedDeviceService, "authenticate">;
+  readonly open?: (request: DeviceBrowserLiveRequest) => Promise<DeviceBrowserLive>;
+  readonly chrome?: DeviceBrowserChromeOptions;
+}
+
+class LiveRefused extends Error {
+  readonly statusCode: number;
+  constructor(statusCode: number) {
+    super(`DEVICE_BROWSER_LIVE_${statusCode}`);
+    this.statusCode = statusCode;
+  }
+}
+
+const STATUS_TEXT: Record<number, string> = {
+  400: "Bad Request",
+  401: "Unauthorized",
+  403: "Forbidden",
+  404: "Not Found",
+  500: "Internal Server Error",
+};
+
+function whole(text: string | undefined, minimum: number, maximum: number): number {
+  if (text === undefined || !/^[1-9][0-9]{0,3}$/u.test(text)) throw new LiveRefused(400);
+  const value = Number(text);
+  if (value < minimum || value > maximum) throw new LiveRefused(400);
+  return value;
+}
+
+export function readBrowserLiveQuery(rawQuery: string) {
+  const parameters = new URLSearchParams(rawQuery);
+  const keys = [...parameters.keys()].sort();
+  if (
+    keys.length !== LIVE_QUERY_KEYS.length ||
+    keys.some((key, index) => key !== LIVE_QUERY_KEYS[index])
+  )
+    throw new LiveRefused(400);
+  const browser = parameters.get("browser");
+  if (browser !== "owner" && browser !== "public") throw new LiveRefused(400);
+  return {
+    browser: browser as "owner" | "public",
+    maxWidth: whole(parameters.get("maxWidth") ?? undefined, LIVE_SIZE.minimum, LIVE_SIZE.maximum),
+    maxHeight: whole(
+      parameters.get("maxHeight") ?? undefined,
+      LIVE_SIZE.minimum,
+      LIVE_SIZE.maximum,
+    ),
+    quality: whole(parameters.get("quality") ?? undefined, 1, 100),
+  };
+}
+
+function statusOf(error: unknown): number {
+  if (error instanceof LiveRefused) return error.statusCode;
+  if (error instanceof DeviceSignatureError) return 401;
+  if (error instanceof ApplicationPortError && error.code === PORT_ERROR_CODES.NOT_FOUND)
+    return 404;
+  const code = (error as { statusCode?: unknown } | null)?.statusCode;
+  return typeof code === "number" && code >= 400 && code < 500 ? code : 500;
+}
+
+function refuse(socket: Duplex, statusCode: number) {
+  if (socket.destroyed) return;
+  socket.end(
+    `HTTP/1.1 ${statusCode} ${STATUS_TEXT[statusCode] ?? "Error"}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+  );
+}
+
+function header(request: IncomingMessage, name: string): string | undefined {
+  const value = request.headers[name];
+  return typeof value === "string" ? value : undefined;
+}
+
+function bridge(socket: WebSocket, live: DeviceBrowserLive) {
+  live.onMessage((message) => {
+    if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+  });
+  live.onClose(() => {
+    if (socket.readyState === socket.OPEN || socket.readyState === socket.CONNECTING)
+      socket.close(1000);
+  });
+  socket.on("message", (data, binary) => {
+    if (binary) {
+      socket.close(1003);
+      return;
+    }
+    let message: unknown;
+    try {
+      message = JSON.parse(data.toString());
+    } catch {
+      socket.close(1007);
+      return;
+    }
+    if (!message || typeof message !== "object" || Array.isArray(message)) {
+      socket.close(1007);
+      return;
+    }
+    live.send(message as DeviceBrowserLiveMessage);
+  });
+  socket.on("close", () => live.close());
+  socket.on("error", () => live.close());
+}
+
+export function attachDeviceBrowserLive(server: Server, options: DeviceBrowserLiveOptions): void {
+  const sockets = new WebSocketServer({
+    noServer: true,
+    maxPayload: DEVICE_BROWSER_LIVE_MESSAGE_BYTES,
+    perMessageDeflate: false,
+  });
+  const chrome = options.chrome ? deviceBrowserChromeUpgrade(options.chrome) : null;
+  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    socket.on("error", () => undefined);
+    void (async () => {
+      const url = request.url ?? "";
+      const index = url.indexOf("?");
+      const path = index < 0 ? url : url.slice(0, index);
+      const rawQuery = index < 0 ? "" : url.slice(index + 1);
+      try {
+        const authority = header(request, "host") ?? "";
+        if (authority !== options.publicOrigin.host) throw new LiveRefused(403);
+        if (path === DEVICE_BROWSER_CHROME_SOCKET_PATH && chrome) {
+          if (rawQuery !== "") throw new LiveRefused(400);
+          const refused = chrome(request, socket, head);
+          if (refused !== null) throw new LiveRefused(refused);
+          return;
+        }
+        const threadId = DEVICE_BROWSER_LIVE_PATH.exec(path)?.[1];
+        if (!threadId || request.method !== "GET" || !options.open) throw new LiveRefused(404);
+        const query = readBrowserLiveQuery(rawQuery);
+        const authenticated = await options.devices.authenticate({
+          request: {
+            method: "GET",
+            authority,
+            path,
+            rawQuery,
+            signatureInput: header(request, "signature-input"),
+            signature: header(request, "signature"),
+            contentDigest: header(request, "content-digest"),
+            contentType: header(request, "content-type"),
+            body: new Uint8Array(),
+          },
+          expectedAuthority: options.publicOrigin.host,
+        });
+        const live = await options.open({
+          authentication: authenticated.authentication,
+          threadId,
+          ...query,
+        });
+        if (socket.destroyed) {
+          live.close();
+          return;
+        }
+        sockets.handleUpgrade(request, socket, head, (connection) => bridge(connection, live));
+      } catch (error) {
+        refuse(socket, statusOf(error));
+      }
+    })();
+  });
+}

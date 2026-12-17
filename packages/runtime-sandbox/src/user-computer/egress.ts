@@ -22,6 +22,8 @@ export function normalizeAllowedDomains(domains: readonly string[]): readonly st
   return [...targets].sort();
 }
 
+export const ANY_PUBLIC_SITE = "*";
+
 export class CallAllowlist {
   private readonly calls = new Map<number, readonly string[]>();
   private next = 0;
@@ -35,7 +37,9 @@ export class CallAllowlist {
   }
 
   allows(target: string): boolean {
-    for (const targets of this.calls.values()) if (targets.includes(target)) return true;
+    const web = target.endsWith(":443") || target.endsWith(":80");
+    for (const targets of this.calls.values())
+      if (targets.includes(target) || (web && targets.includes(ANY_PUBLIC_SITE))) return true;
     return false;
   }
 }

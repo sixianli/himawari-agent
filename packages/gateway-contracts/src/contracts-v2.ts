@@ -1,3 +1,4 @@
+import { DATA_CLASSIFICATIONS } from "./contracts.js";
 import {
   developerScreenQueryPayloadSchema,
   developerScreenSnapshotPayloadSchema,
@@ -90,7 +91,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "decision.spoken.rate",
   "decision.stats.read",
   "decision.stats.snapshot",
-  "memory.approval.respond",
   "memory.batch.undo",
   "memory.reminder.respond",
   "memory.reminder.create",
@@ -195,6 +195,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "files.list.snapshot",
   "files.versions.read",
   "files.versions.snapshot",
+  "files.diff.read",
+  "files.diff.snapshot",
   "login.devices.read",
   "login.devices.snapshot",
   "login.device.revoke",
@@ -211,7 +213,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
 
 export type GatewayV2MessageType = (typeof GATEWAY_V2_MESSAGE_TYPES)[number];
 
-const classificationSchema = enumeration(["public", "private", "sensitive", "restricted"]);
+const classificationSchema = enumeration(DATA_CLASSIFICATIONS);
 const riskSchema = enumeration(["low", "medium", "high", "critical"]);
 const actorSchema = object({
   actorType: enumeration(["owner", "client", "scheduler", "external_adapter", "system"]),
@@ -1051,6 +1053,21 @@ const actionEntrySchema = object({
   settledAt: nullable(timestamp),
   holdUntil: nullable(timestamp),
   undoneAt: nullable(timestamp),
+  runId: machineString,
+  ask: nullable(codePointString(201)),
+  target: nullable(
+    object({
+      text: codePointString(2001),
+      before: nullable(codePointString(2001)),
+    }),
+  ),
+  basisNote: nullable(
+    object({
+      zh: codePointString(400),
+      en: codePointString(400),
+      ja: codePointString(400),
+    }),
+  ),
 });
 const actionsQuerySchema = object({
   ...envelope("query", "actions.read"),
@@ -1082,6 +1099,16 @@ const actionsHoldSetCommandSchema = object({
 });
 export const SERVER_STATUS_OVERALL = ["healthy", "degraded", "not_ready", "not_live"] as const;
 export const SERVER_STATUS_DEPENDENCY = ["healthy", "degraded", "blocked", "unavailable"] as const;
+export const MEMORY_BACKGROUND_STATES = [
+  "normal",
+  "paused",
+  "backlog",
+  "retrying",
+  "gave_up",
+  "not_running",
+] as const;
+export const MEMORY_BACKGROUND_WORK = ["memory-episode", "memory-dream", "memory-cascade"] as const;
+export const MEMORY_BACKGROUND_DREAM_STATES = ["off", "waiting", "due"] as const;
 export const HOME_KEY_MAXIMUM = 160;
 export const HOME_BINDING_MAXIMUM = 2048;
 export const HOME_ITEM_KINDS = [
@@ -1099,7 +1126,6 @@ export const HOME_TARGET_TYPES = [
   "memory",
   "thread",
   "approval",
-  "memory_request",
   "external_proposal",
   "rule",
   "connection",
@@ -1116,7 +1142,6 @@ export const HOME_SOURCE_NAMES = [
   "mail",
   "reminders",
   "approvals",
-  "memory_requests",
   "external_proposals",
   "rules",
   "done",
@@ -1132,7 +1157,6 @@ export const HOME_ACTIONS = [
   "cancel",
   "approved",
   "denied",
-  "rejected",
   "keep",
   "reject",
   "reconfirm",
@@ -1278,6 +1302,52 @@ const serverStatusSnapshotSchema = object({
       object({
         availableBytes: integer(0),
         totalBytes: integer(1),
+      }),
+    ),
+    memoryBackground: nullable(
+      object({
+        state: enumeration(MEMORY_BACKGROUND_STATES),
+        since: nullable(timestamp),
+        alertedAt: nullable(timestamp),
+        checkEveryMs: integer(1),
+        lateAfterMs: integer(1),
+        lastPassAt: nullable(timestamp),
+        nextPassAt: nullable(timestamp),
+        working: nullable(enumeration(MEMORY_BACKGROUND_WORK)),
+        workingSince: nullable(timestamp),
+        queue: array(
+          object({
+            name: enumeration(["memory-episode", "memory-cascade"] as const),
+            count: integer(0),
+            oldestAt: nullable(timestamp),
+            more: booleanValue,
+            late: booleanValue,
+          }),
+        ),
+        dream: nullable(
+          object({
+            state: enumeration(MEMORY_BACKGROUND_DREAM_STATES),
+            dueSince: nullable(timestamp),
+            lastCompletedAt: nullable(timestamp),
+            ownerMessagesSince: integer(0),
+            ownerMessagesNeeded: integer(0),
+            late: booleanValue,
+          }),
+        ),
+        retries: array(
+          object({
+            name: enumeration(MEMORY_BACKGROUND_WORK),
+            failures: integer(1),
+            failedAt: timestamp,
+            retryAt: timestamp,
+            code: machineString,
+            charged: booleanValue,
+          }),
+        ),
+        completedLastDay: integer(0),
+        gaveUpLastDay: integer(0),
+        gaveUpAfterAttempts: integer(1),
+        checkedAt: timestamp,
       }),
     ),
     generatedAt: timestamp,
@@ -1491,6 +1561,48 @@ const filesVersionsSnapshotSchema = object({
   payload: object({
     fileId: machineString,
     versions: array(fileListItemSchema),
+    generatedAt: timestamp,
+  }),
+});
+export const FILE_DIFF_KINDS = ["lines", "side_by_side", "too_large", "unavailable"] as const;
+export const FILE_DIFF_LINE_CHANGES = ["context", "added", "removed"] as const;
+const fileDiffTextSchema: Schema<string> = {
+  describe: () => ({ type: "string" }),
+  parse(input, path = "$") {
+    if (typeof input !== "string") throw new ContractValidationError(path, "expected a string");
+    return input;
+  },
+};
+const filesDiffQuerySchema = object({
+  ...envelope("query", "files.diff.read"),
+  payload: object({ fileId: machineString, baseFileId: nullable(machineString) }),
+});
+const fileDiffLineSchema = object({
+  change: enumeration(FILE_DIFF_LINE_CHANGES),
+  oldNumber: nullable(integer(1)),
+  newNumber: nullable(integer(1)),
+  parts: array(object({ text: fileDiffTextSchema, changed: booleanValue })),
+});
+const filesDiffSnapshotSchema = object({
+  ...envelope("snapshot", "files.diff.snapshot"),
+  payload: object({
+    fileId: machineString,
+    after: fileListItemSchema,
+    before: nullable(fileListItemSchema),
+    kind: enumeration(FILE_DIFF_KINDS),
+    added: integer(0),
+    removed: integer(0),
+    beforeLineCount: integer(0),
+    afterLineCount: integer(0),
+    hunks: array(
+      object({
+        oldStart: integer(0),
+        oldLines: integer(0),
+        newStart: integer(0),
+        newLines: integer(0),
+        lines: array(fileDiffLineSchema),
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
@@ -2259,8 +2371,6 @@ const memoryClassifySnapshotSchema = object({
       object({
         contentRef: machineString,
         category: enumeration(MEMORY_CATEGORY_NAMES),
-        classification: enumeration(["private", "sensitive"]),
-        topic: nullable(enumeration(MEMORY_SENSITIVE_TOPICS)),
         failed: booleanValue,
       }),
     ),
@@ -2627,6 +2737,12 @@ const memoryOverviewSnapshotSchema = object({
         kind: enumeration(MEMORY_CHANGE_BATCH_KIND_NAMES),
         finishedAt: timestamp,
         undone: booleanValue,
+        because: nullable(
+          object({
+            text: nullable(boundedString(2000)),
+            trashed: booleanValue,
+          }),
+        ),
         items: array(
           object({
             memoryId: machineString,
@@ -2723,16 +2839,6 @@ const memoryOverviewSnapshotSchema = object({
         ),
       }),
     ),
-    pending: array(
-      object({
-        requestId: machineString,
-        threadId: machineString,
-        sourceRef: boundedString(512),
-        text: boundedString(2000),
-        topic: enumeration(MEMORY_SENSITIVE_TOPICS),
-        requestedAt: timestamp,
-      }),
-    ),
     externalProposals: object({
       total: integer(0),
       items: array(
@@ -2762,7 +2868,7 @@ const memoryOverviewSnapshotSchema = object({
           connectionName: codePointString(64),
           projectName: nullable(codePointString(256)),
           category: codePointString(32),
-          classification: enumeration(["private", "sensitive"]),
+          classification: enumeration(["private"]),
           state: enumeration(["awaiting_project_approval", "awaiting_confirmation", "refused"]),
           version: integer(1),
           text: codePointString(MCP_SYNC_NOTE_TEXT_MAXIMUM, { allowLineBreaks: true }),
@@ -3106,14 +3212,6 @@ const memoryMcpSyncAttentionResolveCommandSchema = object({
   payload: object({
     attentionId: machineString,
     decision: enumeration(["release", "keep"]),
-  }),
-});
-const memoryApprovalRespondCommandSchema = object({
-  ...commandEnvelope("memory.approval.respond"),
-  payload: object({
-    requestId: machineString,
-    resolution: enumeration(["approved", "edited", "rejected"]),
-    editedText: nullable(boundedString(500)),
   }),
 });
 
@@ -3523,6 +3621,17 @@ const approvalDisplaySchema = object({
       threadTitle: nullable(approvalDisplayText(121)),
       task: nullable(approvalDisplayText(129)),
       subthread: nullable(approvalDisplayText(21)),
+    }),
+  ),
+  handOver: nullable(
+    object({
+      browser: enumeration(["owner", "public"]),
+      signIn: nullable(
+        object({
+          host: boundedString(253),
+          fields: array(enumeration(["username", "password"])),
+        }),
+      ),
     }),
   ),
 });
@@ -3946,6 +4055,8 @@ const schemasByType = {
   "files.list.snapshot": filesListSnapshotSchema,
   "files.versions.read": filesVersionsQuerySchema,
   "files.versions.snapshot": filesVersionsSnapshotSchema,
+  "files.diff.read": filesDiffQuerySchema,
+  "files.diff.snapshot": filesDiffSnapshotSchema,
   "login.devices.read": loginDevicesQuerySchema,
   "login.devices.snapshot": loginDevicesSnapshotSchema,
   "login.device.revoke": loginDeviceRevokeCommandSchema,
@@ -3979,7 +4090,6 @@ const schemasByType = {
   "decision.spoken.rate": decisionSpokenRateCommandSchema,
   "decision.stats.read": decisionStatsQuerySchema,
   "decision.stats.snapshot": decisionStatsSnapshotSchema,
-  "memory.approval.respond": memoryApprovalRespondCommandSchema,
   "memory.batch.undo": memoryBatchUndoCommandSchema,
   "memory.reminder.respond": memoryReminderRespondCommandSchema,
   "memory.reminder.create": memoryReminderCreateCommandSchema,

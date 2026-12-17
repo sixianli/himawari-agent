@@ -16,8 +16,12 @@ struct EndToEndBackend: Sendable {
         let opening: String
         let ending: String
         let longRequest: String
+        let longAnswerLines: Int
         let toolRequest: String
         let toolActivity: String
+        let splitRequest: String
+        let splitActivity: String
+        let splitTitle: String
         let approvalRequest: String
         let sent: String
         let notSent: String
@@ -25,6 +29,18 @@ struct EndToEndBackend: Sendable {
         let fileBody: String
         let browseRequest: String
         let browseActivity: String
+        let handOverRequest: String
+        let handedBack: String
+        let handOverDeclined: String
+        let ownerHandOverRequest: String
+        let signedInHost: String
+        let appSignInRequest: String
+        let signedInFromApp: String
+    }
+
+    struct Login: Decodable, Sendable {
+        let username: String
+        let password: String
     }
 
     struct Approval: Decodable, Sendable {
@@ -52,6 +68,10 @@ struct EndToEndBackend: Sendable {
 
     func answers() async throws -> Answers {
         try await call("GET", "answers")
+    }
+
+    func appSignInLogin() async throws -> Login {
+        try await call("GET", "app-sign-in")
     }
 
     func messages() async throws -> [StoredMessage] {
@@ -160,21 +180,27 @@ enum AppStrings {
     }()
 
     private static let manageTable: [String: String] = {
-        let file = appleRoot.appendingPathComponent("Sources/HimawariManage/ManageStrings.swift")
-        guard let source = try? String(contentsOf: file, encoding: .utf8),
-              let pattern = try? NSRegularExpression(pattern: #"static var ([A-Za-z]+): String \{ text\("([^"]+)""#)
+        let module = appleRoot.appendingPathComponent("Sources/HimawariManage")
+        guard let pattern = try? NSRegularExpression(pattern: #"static var ([A-Za-z]+): String \{\s*text\("([^"\\]+)""#),
+              let enumerator = FileManager.default.enumerator(at: module, includingPropertiesForKeys: nil)
         else { return [:] }
+        let files = enumerator.compactMap { $0 as? URL }
+            .filter { $0.pathExtension == "swift" }
+            .sorted { ($0.lastPathComponent == "ManageStrings.swift" ? 0 : 1, $0.path) < ($1.lastPathComponent == "ManageStrings.swift" ? 0 : 1, $1.path) }
         var found: [String: String] = [:]
-        for match in pattern.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
-            guard let name = Range(match.range(at: 1), in: source), let value = Range(match.range(at: 2), in: source) else { continue }
-            found[String(source[name])] = String(source[value])
+        for file in files {
+            guard let source = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            for match in pattern.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+                guard let name = Range(match.range(at: 1), in: source), let value = Range(match.range(at: 2), in: source) else { continue }
+                found[String(source[name])] = found[String(source[name])] ?? String(source[value])
+            }
         }
         return found
     }()
 
     static func manage(_ name: String, file: StaticString = #filePath, line: UInt = #line) -> String {
         guard let value = manageTable[name] else {
-            XCTFail("no \(language) string named \(name) in Sources/HimawariManage/ManageStrings.swift", file: file, line: line)
+            XCTFail("no \(language) string named \(name) in Sources/HimawariManage", file: file, line: line)
             return name
         }
         return value
@@ -253,11 +279,7 @@ extension XCUIApplication {
     }
 
     var sendButton: XCUIElement {
-        let label = AppStrings.text("chat.send")
-        let keyboard = keyboards.firstMatch
-        let keyboardFrame = (try? keyboard.snapshot().frame) ?? .null
-        let matches = buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
-        return matches.first { !keyboardFrame.intersects((try? $0.snapshot().frame) ?? .null) } ?? buttons[label].firstMatch
+        buttons["chat.send"].firstMatch
     }
 
     var himawariPageList: XCUIElement {

@@ -237,7 +237,7 @@ describe("[P1-1] signed device API", () => {
       .readSession(createSessionId(device?.webSessionId ?? ""));
     expect(internal?.recentAuthenticatedAt).toBe("1970-01-01T00:00:00.000Z");
     const guard = new RecentAuthenticationGuard({
-      identityState: h.repository.ownerIdentityState(),
+      identityState: h.ownerIdentity,
       sessionState: h.repository.sessionDeviceState(),
       policy: { maximumAgeMilliseconds: 10 * 60 * 1000, clockSkewMilliseconds: 0 },
       now: () => h.clock.now(),
@@ -482,37 +482,42 @@ describe("[P1-1] device messages and event stream", () => {
     await h.repository.close();
   });
 
-  it("drops an open stream at the next heartbeat after the device is revoked", async () => {
-    const h = await harness();
-    const client = await pairAndConfirm(h);
-    const request = signedRequest(h, client, {
-      method: "GET",
-      path: "/api/device/v1/stream",
-    });
-    const url = new URL(request.url);
-    const response = await h.app.inject({
-      method: "GET",
-      url: url.pathname + url.search,
-      headers: request.headers,
-      payloadAsStream: true,
-    });
-    const stream = response.stream();
-    const chunks: string[] = [];
-    const ended = new Promise<void>((resolve) => {
-      stream.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
-      stream.on("end", () => resolve());
-    });
-    await manageDevices(h, client, "revoke", {
-      deviceId: client.deviceId,
-      expectedRevision: client.revision,
-    });
-    await expect
-      .poll(() => chunks.join(""), { timeout: 15_000 })
-      .toContain("IDENTITY_SESSION_INVALID");
-    await ended;
-    stream.destroy();
-    await h.repository.close();
-  });
+  it.each([1, 30])(
+    "drops an open stream with a session problem after the device is revoked (heartbeat %is)",
+    async (heartbeatSeconds) => {
+      const h = await harness();
+      h.configuration.current = { ...h.configuration.current, heartbeatSeconds };
+      const client = await pairAndConfirm(h);
+      const request = signedRequest(h, client, {
+        method: "GET",
+        path: "/api/device/v1/stream",
+      });
+      const url = new URL(request.url);
+      const response = await h.app.inject({
+        method: "GET",
+        url: url.pathname + url.search,
+        headers: request.headers,
+        payloadAsStream: true,
+      });
+      const stream = response.stream();
+      const chunks: string[] = [];
+      const ended = new Promise<void>((resolve) => {
+        stream.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
+        stream.on("end", () => resolve());
+      });
+      await manageDevices(h, client, "revoke", {
+        deviceId: client.deviceId,
+        expectedRevision: client.revision,
+      });
+      await expect
+        .poll(() => chunks.join(""), { timeout: 15_000 })
+        .toContain("IDENTITY_SESSION_INVALID");
+      expect(chunks.join("")).not.toContain("PORT_NOT_AUTHORITATIVE");
+      await ended;
+      stream.destroy();
+      await h.repository.close();
+    },
+  );
 });
 
 describe("[P1-1] device client routes", () => {
@@ -939,63 +944,68 @@ describe("[P1-1] device client routes", () => {
     await h.repository.close();
   });
 
-  it("streams run progress for one conversation and stops after the device is revoked", async () => {
-    const h = await harness();
-    const client = await pairAndConfirm(h);
-    const created = await post(h, client, "threads", {
-      requestId: "device-request-0002",
-      answerLocale: "en",
-    });
-    const threadId = created.json().payload.threadId as string;
-    await post(h, client, "messages", {
-      messageId: "device-message-0011",
-      threadId,
-      expectedRevision: 1,
-      text: "hello",
-    });
-    const request = signedRequest(h, client, {
-      method: "GET",
-      path: `/api/device/v1/threads/${threadId}/execution-stream`,
-    });
-    const response = await h.app.inject({
-      method: "GET",
-      url: new URL(request.url).pathname,
-      headers: request.headers,
-      payloadAsStream: true,
-    });
-    expect(response.statusCode).toBe(200);
-    const stream = response.stream();
-    const chunks: string[] = [];
-    const streamErrors: string[] = [];
-    const ended = new Promise<void>((resolve) => {
-      stream.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
-      stream.on("error", (error: Error) => streamErrors.push(String(error)));
-      stream.on("end", () => resolve());
-    });
-    await expect
-      .poll(() => chunks.join(""), { timeout: 3000 })
-      .toContain("event: thread.execution_records");
-    expect(chunks.join("")).toContain(`"threadId":"${threadId}"`);
-    const revoked = await revokeDevice(h, client, client.revision);
-    expect({ status: revoked.status, body: revoked.body }).toMatchObject({
-      status: 200,
-      body: { device: { status: "revoked" } },
-    });
-    const revokedAt = Date.now();
-    try {
+  it.each([1, 30])(
+    "streams run progress for one conversation and stops with a session problem after the device is revoked (heartbeat %is)",
+    async (heartbeatSeconds) => {
+      const h = await harness();
+      h.configuration.current = { ...h.configuration.current, heartbeatSeconds };
+      const client = await pairAndConfirm(h);
+      const created = await post(h, client, "threads", {
+        requestId: "device-request-0002",
+        answerLocale: "en",
+      });
+      const threadId = created.json().payload.threadId as string;
+      await post(h, client, "messages", {
+        messageId: "device-message-0011",
+        threadId,
+        expectedRevision: 1,
+        text: "hello",
+      });
+      const request = signedRequest(h, client, {
+        method: "GET",
+        path: `/api/device/v1/threads/${threadId}/execution-stream`,
+      });
+      const response = await h.app.inject({
+        method: "GET",
+        url: new URL(request.url).pathname,
+        headers: request.headers,
+        payloadAsStream: true,
+      });
+      expect(response.statusCode).toBe(200);
+      const stream = response.stream();
+      const chunks: string[] = [];
+      const streamErrors: string[] = [];
+      const ended = new Promise<void>((resolve) => {
+        stream.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
+        stream.on("error", (error: Error) => streamErrors.push(String(error)));
+        stream.on("end", () => resolve());
+      });
       await expect
-        .poll(() => chunks.join(""), { timeout: 15_000 })
-        .toMatch(/IDENTITY_SESSION_INVALID|DEVICE_REVOKED/u);
-    } catch (error) {
-      throw new Error(
-        `stream did not report the revoke within ${Date.now() - revokedAt}ms; stream errors ${JSON.stringify(streamErrors)}; last output ${JSON.stringify(chunks.join("").slice(-2000))}`,
-        { cause: error },
-      );
-    }
-    await ended;
-    stream.destroy();
-    await h.repository.close();
-  });
+        .poll(() => chunks.join(""), { timeout: 3000 })
+        .toContain("event: thread.execution_records");
+      expect(chunks.join("")).toContain(`"threadId":"${threadId}"`);
+      const revoked = await revokeDevice(h, client, client.revision);
+      expect({ status: revoked.status, body: revoked.body }).toMatchObject({
+        status: 200,
+        body: { device: { status: "revoked" } },
+      });
+      const revokedAt = Date.now();
+      try {
+        await expect
+          .poll(() => chunks.join(""), { timeout: 15_000 })
+          .toContain("IDENTITY_SESSION_INVALID");
+      } catch (error) {
+        throw new Error(
+          `stream did not report the revoke within ${Date.now() - revokedAt}ms; stream errors ${JSON.stringify(streamErrors)}; last output ${JSON.stringify(chunks.join("").slice(-2000))}`,
+          { cause: error },
+        );
+      }
+      expect(chunks.join("")).not.toContain("PORT_NOT_AUTHORITATIVE");
+      await ended;
+      stream.destroy();
+      await h.repository.close();
+    },
+  );
 
   it("lets a new stream from the same device replace its oldest one when every slot is taken", async () => {
     const h = await harness();

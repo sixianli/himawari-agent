@@ -1,3 +1,4 @@
+import { fixedTimeZone } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import {
   memoryClassificationFailureCode,
@@ -20,8 +21,6 @@ function harness(input: { dailyLimitMicros: number; batchCharacters: number; now
         ).items.map(({ id }) => ({
           id,
           category: "preference",
-          classification: "private",
-          topic: null,
         }));
         return { output: JSON.stringify({ items }), costMicros: 40 };
       },
@@ -29,7 +28,7 @@ function harness(input: { dailyLimitMicros: number; batchCharacters: number; now
     dailyLimitMicros: input.dailyLimitMicros,
     batchCharacters: input.batchCharacters,
     outputTokensPerItem: 60,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => times.shift() ?? "2026-11-13T03:00:00.000Z",
     newId: () => "classify",
     onFailure: (error) => failures.push(error),
@@ -62,8 +61,6 @@ describe("[T5] memory classifier", () => {
     const blocked = await classifier.classify(["我喜欢游泳"]);
     expect(blocked[0]).toEqual({
       category: "other",
-      classification: "private",
-      topic: null,
       failed: true,
     });
     expect(prompts).toHaveLength(1);

@@ -2,11 +2,13 @@ import type {
   DataClassification,
   MemoryProviderProjectionPort,
   MemoryTimeScope,
+  OwnerTimeZoneReader,
   ProductMemoryRecord,
   ProductMemoryStatePort,
   SearchAskConfiguration,
 } from "@himawari-agent/application";
 import { isModelVisible, modelVisibleClassifications } from "@himawari-agent/application";
+import type { RecordedClassification } from "@himawari-agent/application/runtime-port";
 import type {
   GatewayV2Query,
   GatewayV2Snapshot,
@@ -86,7 +88,7 @@ export interface ProductionSearchOptions {
   readonly ownerId: ProductMemoryRecord["ownerId"];
   readonly agentId: ProductMemoryRecord["agentId"];
   readonly settings: SearchAskConfiguration;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly provider: Pick<MemoryProviderProjectionPort, "search">;
   readonly state: Pick<ProductMemoryStatePort, "readMany" | "listActive">;
   readonly episodes?: {
@@ -95,7 +97,7 @@ export interface ProductionSearchOptions {
       readonly agentId: ProductMemoryRecord["agentId"];
       readonly query: string;
       readonly scope: MemoryTimeScope | null;
-      readonly allowedClassifications: readonly DataClassification[];
+      readonly allowedClassifications: readonly RecordedClassification[];
       readonly limit: number;
       readonly lexicalOnly?: boolean;
     }): Promise<
@@ -364,7 +366,7 @@ export class ProductionSearchControl {
         ...basis,
         label: BASIS_LABELS[locale](
           labelKind,
-          dateParts(basis.at, now, this.#options.timeZone ?? "UTC"),
+          dateParts(basis.at, now, this.#options.timeZone.current()),
         ),
       })),
       asks: [],

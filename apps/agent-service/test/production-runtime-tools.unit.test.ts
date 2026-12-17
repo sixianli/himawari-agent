@@ -1,7 +1,8 @@
-import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
+import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   ApplicationPortError,
+  fixedTimeZone,
   type PayloadRef,
   type RuntimeToolInvocation,
   ToolActionRegistry,
@@ -11,11 +12,11 @@ import {
   SANDBOX_TOOL_MEMORY_LIMIT_BYTES,
 } from "@himawari-agent/execution-contracts";
 import { describe, expect, it, vi } from "vitest";
-import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import type {
   ProductionComputerToolInput,
   ProductionComputerToolResult,
 } from "../src/production-computer-tools.js";
+import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
 import {
@@ -936,11 +937,16 @@ describe("ProductionRuntimeTools", () => {
   });
   it("rejects reuse of a call identity with changed arguments", async () => {
     const f = fixture();
+    const handleOf = f.options.capabilities.getExecutionHandle;
+    vi.spyOn(f.options.capabilities, "getExecutionHandle").mockImplementation(async (ref) => {
+      const handle = await handleOf(ref);
+      return handle && { ...handle, inputRefs: [...handle.inputRefs, "input:tools-second"] };
+    });
     const tool = await exposed(f);
     await tool.execute(invocation);
-    await expect(tool.execute({ ...invocation, dataClassification: "public" })).rejects.toThrow(
-      "Tool call identity changed",
-    );
+    await expect(
+      tool.execute({ ...invocation, arguments: { inputRef: "input:tools-second" } }),
+    ).rejects.toThrow("Tool call identity changed");
     expect(f.request).toHaveBeenCalledTimes(2);
   });
 });
@@ -1091,9 +1097,9 @@ describe("runtime tool exposure and live authority", () => {
   it("rejects a higher data classification without creating execution artifacts", async () => {
     const f = fixture();
     const tool = await exposed(f);
-    await expect(tool.execute({ ...invocation, dataClassification: "restricted" })).rejects.toThrow(
-      "not authorized",
-    );
+    await expect(
+      tool.execute({ ...invocation, arguments: { inputRef: "input:tools-second" } }),
+    ).rejects.toThrow("not authorized");
     expect(f.request).not.toHaveBeenCalled();
     expect(f.artifacts.size).toBe(0);
   });
@@ -2621,4 +2627,42 @@ describe("[ADR-0322] settings changes are listed with the undo the owner can rea
       ownerPresenceRequired: true,
     });
   });
+});
+
+it("[I-261215-gshp] 网页原文里的 UTC 时间原样给模型，只有系统自己的工具结果换成用户时区", async () => {
+  const f = fixture();
+  const base = hostOptions(
+    f,
+    vi.fn(async () => ({ modelContent: "unused", isError: false, errorCode: null })),
+  );
+  const route = {
+    hostId: "host:test",
+    workerInstanceId: "worker-instance",
+    capabilityRef: "coding",
+    capabilityVersion: "1.0.0",
+    maximumBytes: 100 * 1024,
+    scopeSource: "private_temp" as const,
+  };
+  const tools = new ProductionRuntimeTools({
+    ...base,
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    publicFetch: route,
+    fileRead: {
+      ...base.fileRead,
+      hostWeb: {
+        execute: vi.fn(async () => ({
+          ok: true,
+          code: null,
+          output: "deployed at 2026-12-14T19:05:04Z",
+        })),
+      },
+    },
+  });
+  await tools.listAuthorized(invocation.runId, []);
+  const result = await tools.execute({
+    ...hostCodingCall(),
+    capabilityRef: "coding.web_fetch",
+    arguments: { url: "https://example.com/status" },
+  });
+  expect(result.modelContent).toContain("deployed at 2026-12-14T19:05:04Z");
 });

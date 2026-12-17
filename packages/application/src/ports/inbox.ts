@@ -17,6 +17,8 @@ export interface StoredInboxEvent {
   readonly reasonCode: string | null;
   readonly runId: string | null;
   readonly attempts: number;
+  readonly failures: number;
+  readonly notBefore: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -36,6 +38,18 @@ export interface InboxUsage {
   readonly byStatus: Readonly<Record<string, number>>;
 }
 
+export interface InboxUnhandledGroup {
+  readonly sourceKind: string;
+  readonly reasonCode: string;
+  readonly count: number;
+  readonly latestAt: string;
+}
+
+export interface InboxUnhandled {
+  readonly count: number;
+  readonly groups: readonly InboxUnhandledGroup[];
+}
+
 export interface InboxStorePort {
   enqueue(
     input: OwnerRuleScope & {
@@ -47,6 +61,7 @@ export interface InboxStorePort {
       readonly fromOwner: boolean;
       readonly priority: number;
       readonly threadId: string | null;
+      readonly subthreadId?: string | null;
       readonly summaryRef: string;
       readonly now: string;
     },
@@ -71,10 +86,12 @@ export interface InboxStorePort {
   release(
     input: OwnerRuleScope & {
       readonly ids: readonly string[];
-      readonly countAttempt: boolean;
+      readonly failed: boolean;
+      readonly retryAt: string | null;
       readonly now: string;
     },
   ): Promise<number>;
+  unhandled(input: OwnerRuleScope & { readonly limit: number }): Promise<InboxUnhandled>;
   recoverStalled(
     input: OwnerRuleScope & {
       readonly stalledBefore: string;

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { RunArtifactKey } from "@himawari-agent/application";
+import type { OwnerTimeZoneReader, RunArtifactKey } from "@himawari-agent/application";
 import {
   ACTION_WITHDRAWN_ERROR_CODE,
   type ActionLedgerSettledState,
@@ -23,6 +23,7 @@ import {
   type GovernedCapabilityExecutionHandle,
   highestClassification,
   type IdGeneratorPort,
+  localizeUtcInstants,
   MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
   type PayloadProtectorPort,
   type PayloadStorePort,
@@ -118,6 +119,7 @@ import {
 import {
   BROWSER_SITE_TARGET,
   BrowserToolError,
+  browserHandOverOutcome,
   browserToolDescriptors,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
@@ -243,7 +245,7 @@ import {
   SubthreadToolError,
   threadTaskDescriptors,
 } from "./production-thread-tasks.js";
-import { productionToolActionRegistry } from "./production-tool-actions.js";
+import { browserHandOverRow, productionToolActionRegistry } from "./production-tool-actions.js";
 import {
   type ProductionVaultTools,
   VaultToolInputError,
@@ -652,6 +654,7 @@ export type ProductionRuntimeSandbox = Omit<SandboxAdmission, "prepare"> & {
 };
 
 export interface ProductionRuntimeToolsOptions {
+  readonly timeZone: OwnerTimeZoneReader;
   readonly steering?: Pick<ProductionOwnerSteering, "subscribe">;
   readonly completeSandboxToolResult?: (
     input: { runId: string; invocationId: string },
@@ -744,6 +747,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       ? new ProductionBackgroundCommands({
           limits: options.backgroundCommands,
           now: () => options.clock.now(),
+          timeZone: options.timeZone,
         })
       : undefined;
   }
@@ -1102,7 +1106,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-app" && this.#options.apps)
       return (invocation, gate) => this.#app(invocation, gate);
     if (row.targetType === "owner-browser" && this.#options.browser)
-      return (invocation, gate) => this.#browser(invocation, gate);
+      return (invocation, gate, gateFor) =>
+        this.#browser(invocation, gate, gateFor?.(browserHandOverRow(row)));
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
     if (row.targetType === "himawari-skill" && this.#options.skills)
@@ -1254,6 +1259,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   async #browser(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
+    handOverGate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const browser = this.#options.browser;
     return this.#ownerScoped(
@@ -1270,6 +1276,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   display,
                 });
                 if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              handOver: async (handOver, display) => {
+                if (!handOverGate) reject();
+                const stopped = await handOverGate({ display, handOver });
+                const outcome = browserHandOverOutcome(stopped && (stopped.errorCode ?? ""));
+                if (!outcome) throw new OwnerScopeStop(stopped as RuntimeToolExecutionResult);
+                return outcome;
               },
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, BROWSER_EXTERNAL_ORIGIN);
@@ -2195,6 +2208,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   async execute(
     value: RuntimeToolInvocation,
     options: Parameters<RuntimeToolPort["execute"]>[1] = {},
+  ): Promise<RuntimeToolExecutionResult> {
+    const result = await this.#executeInvocation(value, options);
+    if (this.#codingTool(value) !== undefined || result.modelContent === "") return result;
+    const modelContent = localizeUtcInstants(result.modelContent, this.#options.timeZone.current());
+    return modelContent === result.modelContent
+      ? result
+      : ({ ...result, modelContent } as RuntimeToolExecutionResult);
+  }
+
+  async #executeInvocation(
+    value: RuntimeToolInvocation,
+    options: NonNullable<Parameters<RuntimeToolPort["execute"]>[1]>,
   ): Promise<RuntimeToolExecutionResult> {
     const signal = options.signal;
     signal?.throwIfAborted();

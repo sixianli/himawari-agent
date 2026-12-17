@@ -4,15 +4,16 @@ interface BackgroundStart {
   start(request: RuntimeRequest): Promise<void>;
 }
 
+interface MemoryBackgroundWake {
+  wake(request: RuntimeRequest): void;
+}
+
 export interface ProductionTitledRuntimeOptions {
   readonly runtime: AgentRuntimePort;
   readonly prepareQueuedSandboxExecutions?: (request: RuntimeRequest) => Promise<void>;
   readonly titles?: BackgroundStart;
   readonly uploads?: BackgroundStart;
-  readonly memoryEpisodes?: BackgroundStart;
-  readonly memoryDream?: BackgroundStart;
-  readonly memoryCascade?: BackgroundStart;
-  readonly memoryPaused: () => Promise<boolean>;
+  readonly memoryBackground?: MemoryBackgroundWake;
   readonly beforeCompleted?: (request: RuntimeRequest) => Promise<void>;
 }
 
@@ -27,7 +28,7 @@ const ADMISSION_BARRIER_EVENTS = new Set([
 export function createProductionTitledRuntime(
   options: ProductionTitledRuntimeOptions,
 ): AgentRuntimePort {
-  const { runtime, titles, memoryEpisodes, memoryDream, memoryCascade, memoryPaused } = options;
+  const { runtime, titles, memoryBackground } = options;
   return {
     cancel: (runId, reason) => runtime.cancel(runId, reason),
     async *run(request: RuntimeRequest) {
@@ -35,28 +36,23 @@ export function createProductionTitledRuntime(
       const uploadsRecorded = options.uploads?.start(request);
       let requested = false;
       let titleAdmission: Promise<void> | undefined;
-      let memoryAdmission: Promise<void> | undefined;
-      for await (const event of runtime.run(request)) {
-        if (!requested && event.type === "runtime.message" && event.role === "assistant") {
-          requested = true;
-          titleAdmission = titles?.start(request);
-          if (memoryEpisodes || memoryDream || memoryCascade)
-            memoryAdmission = memoryPaused().then(async (paused) => {
-              if (paused) return;
-              await memoryEpisodes?.start(request);
-              await memoryDream?.start(request);
-              await memoryCascade?.start(request);
-            });
+      try {
+        for await (const event of runtime.run(request)) {
+          if (!requested && event.type === "runtime.message" && event.role === "assistant") {
+            requested = true;
+            titleAdmission = titles?.start(request);
+          }
+          if (event.type === "runtime.completed" && options.beforeCompleted)
+            await options.beforeCompleted(request).catch(() => undefined);
+          if (ADMISSION_BARRIER_EVENTS.has(event.type)) {
+            await uploadsRecorded;
+            await options.uploads?.start(request);
+            await titleAdmission;
+          }
+          yield event;
         }
-        if (event.type === "runtime.completed" && options.beforeCompleted)
-          await options.beforeCompleted(request).catch(() => undefined);
-        if (ADMISSION_BARRIER_EVENTS.has(event.type)) {
-          await uploadsRecorded;
-          await options.uploads?.start(request);
-          await titleAdmission;
-          await memoryAdmission;
-        }
-        yield event;
+      } finally {
+        memoryBackground?.wake(request);
       }
     },
   };

@@ -7,6 +7,7 @@ import {
   createProactiveSeal,
   type DataClassification,
   DEFAULT_REVIEW_PREREVIEW,
+  fixedTimeZone,
   type ModelInvocationEvent,
   type ModelInvocationRequest,
   type ProactiveModelInvoker,
@@ -194,7 +195,7 @@ describe("[P4-8] model pre-rating in the running service", () => {
           },
           reviewMemoryUnusedDays: 90,
         },
-        timeZone: "Asia/Tokyo",
+        timeZone: fixedTimeZone("Asia/Tokyo"),
         store,
         seal,
         oauth,
@@ -398,7 +399,7 @@ describe("[P4-8] model pre-rating in the running service", () => {
 
   it("[P4-8][I-129][reverse] health and other sensitive subjects are never skipped", async () => {
     const h = await setup();
-    await h.skipped("secret-a", "想记住私密的 A", NOV_4_10AM_JST, "transient_ignored", "sensitive");
+    await h.skipped("secret-a", "想记住私密的 A", NOV_4_10AM_JST, "transient_ignored", "private");
     await h.skipped("plain", "我最近想吃牛肉", NOV_4_10AM_JST);
     expect(await h.service().prereview()).toMatchObject({
       attempted: 2,

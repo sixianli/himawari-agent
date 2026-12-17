@@ -1,0 +1,536 @@
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fixedTimeZone } from "@himawari-agent/application";
+import type { ModelRequestPart } from "@himawari-agent/application/model-usage";
+import {
+  type DeveloperBlock,
+  type DeveloperScreen,
+  type DeveloperScreenName,
+  gatewayV2MessageSchema,
+} from "@himawari-agent/gateway-contracts";
+import {
+  openQualifiedDatabase,
+  SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
+import {
+  EnvelopePayloadProtector,
+  InMemoryDevelopmentSecretSource,
+} from "@himawari-agent/platform-node";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  BUILT_DEVELOPER_SCREENS,
+  contextLimitsOf,
+  evalRoundsReader,
+  ProductionDeveloperControl,
+  payloadTextReader,
+  releaseHistoryReader,
+} from "../src/production-developer-control.js";
+import {
+  modelRequestTextReader,
+  ProductionModelRequestTexts,
+} from "../src/production-model-request-texts.js";
+
+const directories: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })),
+  );
+});
+
+const NOW = "2026-12-14T03:00:00.000Z";
+const RUN = "run:weather";
+const T0 = Date.parse("2026-12-14T01:00:00.000Z");
+const at = (ms: number) => new Date(T0 + ms).toISOString();
+
+const QUESTION = "明天适合去镰仓吗？\n顺便记到日历";
+const ANSWER = "明天晴，适合去。已经记到日历。";
+const TOOL_ARGUMENTS = '{"query":"鎌倉 天気 明日"}';
+const TOOL_RESULT = "鎌倉 明日 晴れ 最高 14℃";
+
+interface Text {
+  readonly section: ModelRequestPart["section"];
+  readonly kind: string;
+  readonly name: string;
+  readonly text: string;
+}
+
+const PREFIX: readonly Text[] = [
+  { section: "tools", kind: "tool", name: "web_search", text: '{"name":"web_search"}'.repeat(40) },
+  {
+    section: "system",
+    kind: "section",
+    name: "你是谁",
+    text: "# 你是谁\n你是 Himawari。".repeat(30),
+  },
+  { section: "history", kind: "owner", name: "owner-message", text: "周末想出去走走" },
+  { section: "history", kind: "assistant", name: "assistant", text: "想去哪里？" },
+  { section: "material", kind: "time", name: "time", text: "现在是 2026-12-14 10:00" },
+  { section: "message", kind: "owner", name: "owner-message", text: QUESTION },
+];
+const STEPS: readonly Text[] = [
+  { section: "steps", kind: "tool_call", name: "web_search", text: TOOL_ARGUMENTS },
+  { section: "steps", kind: "tool_result", name: "web_search", text: TOOL_RESULT },
+];
+
+function parts(texts: readonly Text[]): ModelRequestPart[] {
+  return texts.map((entry) => ({
+    section: entry.section,
+    kind: entry.kind,
+    name: entry.name,
+    weight: entry.text.length,
+    digest: createHash("sha256").update(entry.text).digest("hex").slice(0, 32),
+  }));
+}
+
+function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
+  database
+    .prepare(
+      `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+         source_id, payload_ref, source_proof_ref, occurred_at)
+       VALUES ('t-weather', 'o', 'a', 'th', 'k', 'user_message', 'question', 'question-ref',
+         'proof', ?)`,
+    )
+    .run(at(0));
+  database
+    .prepare(
+      `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+         status, created_at, updated_at)
+       VALUES (?, 'o', 'a', 'th', 'session', 't-weather', 0, 'completed', ?, ?)`,
+    )
+    .run(RUN, at(0), at(10_000));
+  const message = (id: string, sequence: number, role: string, ref: string, runId: string | null) =>
+    database
+      .prepare(
+        `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+           content_ref, classification, committed_at, run_id)
+         VALUES (?, 'o', 'a', 'th', 0, ?, ?, ?, 'private', ?, ?)`,
+      )
+      .run(id, sequence, role, ref, at(sequence), runId);
+  message("question", 1, "owner", "question-ref", null);
+  message("answer", 2, "agent", "answer-ref", RUN);
+  database
+    .prepare(
+      `INSERT INTO run_first_text_observations (owner_id, agent_id, run_id, first_text_at)
+       VALUES ('o', 'a', ?, ?)`,
+    )
+    .run(RUN, at(7_000));
+  const event = (sequence: number, type: string, ms: number) =>
+    database
+      .prepare(
+        `INSERT INTO trace_events (id, owner_id, agent_id, session_id, thread_id, run_id, sequence,
+           event_type, classification, payload_ref, occurred_at, recorded_at)
+         VALUES (?, 'o', 'a', 'session', 'th', ?, ?, ?, 'private', NULL, ?, ?)`,
+      )
+      .run(`e${sequence}`, RUN, sequence, type, at(ms), at(ms));
+  event(1, "memory.query", 100);
+  event(2, "memory.candidates", 500);
+  event(3, "memory.selection", 600);
+  event(4, "context.formed", 800);
+  const invocation = (id: string, start: number, end: number, cost: number) =>
+    database
+      .prepare(
+        `INSERT INTO model_invocation_identities (owner_id, agent_id, run_id, logical_slot,
+           sequence, invocation_id, model_ref, provider, model, data_classification, source,
+           ordinal, pricing_input, pricing_output, pricing_cache_read, pricing_cache_write,
+           pricing_fingerprint, estimated_cost_micros, budget_account_id, budget_operation_key,
+           authority_lease_id, authority_deployment_id, authority_epoch, authority_fencing_token,
+           execution_lease_id, execution_expected_lease_revision, execution_authority_lease_id,
+           execution_authority_fencing_token, execution_deployment_id, execution_authority_epoch,
+           execution_fencing_token, execution_consumer_id, status, reserved_at, started_at,
+           observed_at, settled_at, actual_cost_micros, reason_code)
+         VALUES ('o', 'a', @run, 'slot', @sequence, @id, 'm', 'opencode', 'deepseek', 'private',
+           'agent-stream', 1, 1, 1, 1, 1, 'f', 10, 'account', @id, 'lease', 'deployment', 1, 1,
+           'exec', 0, 'lease', 1, 'deployment', 1, 1, 'consumer', 'settled', @start, @start, NULL,
+           @end, @cost, NULL)`,
+      )
+      .run({ run: RUN, sequence: id === "m1" ? 1 : 2, id, start: at(start), end: at(end), cost });
+  invocation("m1", 1_000, 3_000, 600);
+  invocation("m2", 6_000, 9_000, 700);
+  database
+    .prepare(
+      `INSERT INTO tool_call_observations (owner_id, agent_id, run_id, tool_call_id, tool, outcome,
+         duration_ms, occurred_at)
+       VALUES ('o', 'a', ?, 'call-1', 'web_search', 'succeeded', 2500, ?)`,
+    )
+    .run(RUN, at(5_500));
+  database
+    .prepare(
+      `INSERT INTO approval_requests (id, owner_id, agent_id, run_id, revision, status, risk,
+         intent_ref, semantic_snapshot_hash, requested_at, decided_at)
+       VALUES ('ap', 'o', 'a', ?, 0, 'approved', 'low', 'intent', 'hash', ?, ?)`,
+    )
+    .run(RUN, at(3_500), at(4_500));
+}
+
+async function developer() {
+  const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-run-"));
+  directories.push(stateRoot);
+  const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+  database.pragma("foreign_keys = OFF");
+  try {
+    database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
+    database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
+    seed(database);
+  } finally {
+    database.close();
+  }
+  const protector = new EnvelopePayloadProtector({
+    keys: new InMemoryDevelopmentSecretSource({ "developer-kek@v1": new Uint8Array(32).fill(5) }),
+    activeKey: { keyRef: "developer-kek", kekVersion: "v1", dekVersion: "dek-v1" },
+  });
+  const ownerId = "o" as never;
+  const agentId = "a" as never;
+  const payloads = repository.payloadStore(ownerId, agentId);
+  for (const [ref, text] of [
+    ["question-ref", QUESTION],
+    ["answer-ref", ANSWER],
+  ] as const)
+    await payloads.put(
+      await protector.protect({
+        ownerId,
+        agentId,
+        ref,
+        dataClassification: "private",
+        contentType: "text/plain",
+        plaintext: new TextEncoder().encode(text),
+        createdAt: NOW,
+      }),
+    );
+  const texts = new ProductionModelRequestTexts({
+    ownerId,
+    agentId,
+    index: repository.modelRequestTexts(),
+    payloads,
+    protector,
+    clock: { now: () => NOW },
+    retentionDays: 30,
+  });
+  const record = async (
+    invocationId: string,
+    sent: readonly Text[],
+    cacheRead: number,
+    first: number,
+  ) => {
+    await repository.modelUsage().record({
+      ownerId,
+      agentId,
+      runId: RUN as never,
+      invocationId,
+      purpose: "chat",
+      source: "agent-stream",
+      provider: "opencode",
+      model: "deepseek",
+      inputTokens: 10_000,
+      outputTokens: 80,
+      cacheReadTokens: cacheRead,
+      cacheWriteTokens: 0,
+      cacheReported: true,
+      occurredAt: at(first + 500),
+      firstChunkAt: at(first),
+      requestParts: parts(sent),
+    });
+    await texts.keep({
+      ownerId,
+      agentId,
+      seenAt: at(first),
+      texts: parts(sent).map((part, index) => ({
+        digest: part.digest,
+        text: sent[index]?.text ?? "",
+      })),
+    });
+  };
+  await record("m1", PREFIX, 9_000, 1_800);
+  await record("m2", [...PREFIX, ...STEPS], 9_900, 7_000);
+  const releases = path.join(stateRoot, "releases");
+  await mkdir(releases);
+  const control = new ProductionDeveloperControl({
+    ownerId: "o",
+    agentId: "a",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
+    metrics: repository.developerMetrics(),
+    releaseHistory: releaseHistoryReader(releases, fixedTimeZone("Asia/Tokyo")),
+    evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
+    clock: { now: () => NOW },
+    question: payloadTextReader({ ownerId, agentId, payloads, protector }),
+    requestText: modelRequestTextReader({
+      ownerId,
+      agentId,
+      index: repository.modelRequestTexts(),
+      payloads,
+      protector,
+    }),
+    contextLimits: contextLimitsOf([
+      { provider: "opencode", model: "deepseek", contextWindow: 131_072 },
+    ]),
+  });
+  const read = async (screen: DeveloperScreenName, target: string | null) => {
+    const snapshot = await control.query(
+      gatewayV2MessageSchema.parse({
+        schemaVersion: "gateway.v2",
+        kind: "query",
+        type: "developer.screen.read",
+        messageId: "message-developer",
+        correlationId: "correlation-developer",
+        causationId: null,
+        dataClassification: "private",
+        risk: "low",
+        authorizationRef: null,
+        scope: { ownerId: "o", agentId: "a" },
+        authority: { deploymentId: "deployment", authorityEpoch: 1, fencingToken: 1 },
+        actor: { actorType: "owner", actorId: "o" },
+        payload: { screen, target, from: null, to: null },
+      }) as never,
+    );
+    expect(gatewayV2MessageSchema.parse(snapshot)).toEqual(snapshot);
+    if (snapshot.type !== "developer.screen.snapshot") throw new Error(snapshot.type);
+    return snapshot.payload as DeveloperScreen;
+  };
+  return { read, close: () => repository.close() };
+}
+
+function block<K extends DeveloperBlock["kind"]>(
+  screen: DeveloperScreen,
+  kind: K,
+  nth = 0,
+): Extract<DeveloperBlock, { kind: K }> {
+  const found = screen.blocks.filter((entry) => entry.kind === kind)[nth];
+  if (!found) throw new Error(`no ${kind} block`);
+  return found as Extract<DeveloperBlock, { kind: K }>;
+}
+
+describe("[ADR-0327] developer run, step and text screens", () => {
+  it("opens a run from the list and shows its question, answer, time split, waterfall, money and context", async () => {
+    const { read, close } = await developer();
+    try {
+      const runs = await read("runs", "all");
+      expect(block(runs, "card").rows[0]).toMatchObject({
+        title: "明天适合去镰仓吗？",
+        open: { screen: "run", target: RUN },
+      });
+      const run = await read("run", RUN);
+      expect(run).toMatchObject({ title: "这一轮", range: null });
+      expect(run.blocks.slice(0, 2)).toEqual([
+        { kind: "text", label: "问题", body: QUESTION, style: "answer", mark: null },
+        { kind: "text", label: "结果 · 完成", body: ANSWER, style: "answer", mark: null },
+      ]);
+      expect(block(run, "stack")).toMatchObject({
+        head: { left: "用时 9.0 秒", right: "花费 $0.0013" },
+        legend: [
+          { swatch: "model", label: "模型 5.0 秒" },
+          { swatch: "tool", label: "工具 1.5 秒" },
+          { swatch: "prep", label: "准备 1.0 秒" },
+        ],
+        caption: "另外等你批准 1.0 秒，不算进用时",
+      });
+      expect(block(run, "pairs").pairs).toEqual([
+        { key: "开始", value: "12-14 10:00:00", valueTone: "ink" },
+        { key: "模型调用", value: "2 次 · 第 6.0 秒 开始出回答", valueTone: "ink" },
+        { key: "版本", value: "版本没记下", valueTone: "ink" },
+      ]);
+      const waterfall = block(run, "waterfall");
+      expect(
+        waterfall.rows.map(({ name, sub, depth, label, open }) => ({
+          name,
+          sub,
+          depth,
+          label,
+          open,
+        })),
+      ).toEqual([
+        {
+          name: "准备",
+          sub: null,
+          depth: 0,
+          label: "1.0 秒",
+          open: { screen: "step", target: `${RUN}|0` },
+        },
+        {
+          name: "找记忆和以前的对话",
+          sub: null,
+          depth: 1,
+          label: "400 毫秒",
+          open: { screen: "step", target: `${RUN}|1` },
+        },
+        {
+          name: "挑记忆、拼上下文",
+          sub: null,
+          depth: 1,
+          label: "300 毫秒",
+          open: { screen: "step", target: `${RUN}|2` },
+        },
+        {
+          name: "模型 第 1 次",
+          sub: "调用 web_search",
+          depth: 0,
+          label: "2.0 秒 · 1 万 token · 命中 90%",
+          open: { screen: "step", target: `${RUN}|3` },
+        },
+        {
+          name: "web_search",
+          sub: null,
+          depth: 0,
+          label: "1.5 秒 · 等你 1.0 秒",
+          open: { screen: "step", target: `${RUN}|4` },
+        },
+        {
+          name: "模型 第 2 次",
+          sub: "写回答",
+          depth: 0,
+          label: "3.0 秒 · 1 万 token · 命中 99%",
+          open: { screen: "step", target: `${RUN}|5` },
+        },
+      ]);
+      expect(waterfall.rows[4]?.bars.map((bar) => [bar.swatch, bar.hatched])).toEqual([
+        ["tool", false],
+        ["wait", true],
+      ]);
+      expect(waterfall.rows[3]?.marks).toHaveLength(1);
+      expect(block(run, "pairs", 1).pairs.map((pair) => pair.value)).toEqual([
+        "20,000 token",
+        "95%",
+        "1,100 token",
+      ]);
+      const context = block(run, "context");
+      expect(context.parts.map((part) => [part.name, part.mark])).toEqual([
+        ["工具定义", "hit"],
+        ["系统提示", "hit"],
+        ["以前的对话", "hit"],
+        ["这一轮附上的资料", "hit"],
+        ["这一轮说的话", "hit"],
+        ["这一轮里前几步", "partial"],
+      ]);
+      expect(context.lines).toEqual([
+        { key: "超过这个数，先清掉较早的工具结果", value: "7.6 万" },
+        { key: "到这个数，自动压缩成摘要", value: "11.5 万" },
+        { key: "这个对话上次压缩", value: "还没压缩过" },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("shows a tool step's input and output, a model step's reply and an item's original text", async () => {
+    const { read, close } = await developer();
+    try {
+      const tool = await read("step", `${RUN}|4`);
+      expect(tool.title).toBe("web_search");
+      expect(block(tool, "pairs").pairs).toEqual([
+        { key: "类型", value: "工具调用", valueTone: "ink" },
+        { key: "开始于", value: "第 3.0 秒", valueTone: "ink" },
+        { key: "用时", value: "1.5 秒", valueTone: "ink" },
+        { key: "结果", value: "成功", valueTone: "ink" },
+        { key: "另外等你批准", value: "1.0 秒", valueTone: "ink" },
+      ]);
+      expect(tool.blocks.filter((entry) => entry.kind !== "pairs")).toEqual([
+        { kind: "section", title: "输入" },
+        { kind: "text", label: null, body: TOOL_ARGUMENTS, style: "mono", mark: null },
+        { kind: "section", title: "输出" },
+        { kind: "text", label: null, body: TOOL_RESULT, style: "mono", mark: null },
+      ]);
+      const model = await read("step", `${RUN}|3`);
+      expect(block(model, "pairs").pairs.map((pair) => `${pair.key}=${pair.value}`)).toEqual([
+        "类型=模型调用",
+        "开始于=第 1.0 秒",
+        "用时=2.0 秒",
+        "出第一个字=800 毫秒",
+        "模型=deepseek",
+        "输入 token=10,000",
+        "其中缓存命中=9,000（90%）",
+        "输出 token=80",
+        "花费=$0.0006",
+      ]);
+      expect(model.blocks.at(-1)).toEqual({
+        kind: "text",
+        label: null,
+        body: TOOL_ARGUMENTS,
+        style: "mono",
+        mark: null,
+      });
+      const answer = await read("step", `${RUN}|5`);
+      expect(answer.blocks.at(-1)).toEqual({
+        kind: "text",
+        label: null,
+        body: ANSWER,
+        style: "mono",
+        mark: null,
+      });
+      const prep = await read("step", `${RUN}|0`);
+      expect(block(prep, "card").rows.map((entry) => [entry.title, entry.value])).toEqual([
+        ["找记忆和以前的对话", "400 毫秒"],
+        ["挑记忆、拼上下文", "300 毫秒"],
+      ]);
+      const item = block(model, "context").parts[4]?.items[0];
+      expect(item?.name).toBe("你这一轮说的话");
+      if (!item?.open?.target) throw new Error("item does not open");
+      const text = await read("text", item.open.target);
+      expect(text).toMatchObject({ title: "你这一轮说的话", range: null });
+      expect(text.blocks).toEqual([
+        { kind: "text", label: null, body: QUESTION, style: "mono", mark: null },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("opens every row reachable from home, and every row leads to a page that is built", async () => {
+    const { read, close } = await developer();
+    try {
+      const routes = (screen: DeveloperScreen) =>
+        screen.blocks.flatMap((entry) => {
+          if (entry.kind === "card")
+            return entry.rows.flatMap((one) => (one.open ? [one.open] : []));
+          if (entry.kind === "scatter")
+            return entry.points.flatMap((point) => (point.row.open ? [point.row.open] : []));
+          if (entry.kind === "picker") return entry.options.map((option) => option.open);
+          if (entry.kind === "waterfall")
+            return entry.rows.flatMap((one) => (one.open ? [one.open] : []));
+          if (entry.kind === "context")
+            return entry.parts.flatMap((part) =>
+              part.items.flatMap((item) => (item.open ? [item.open] : [])),
+            );
+          return [];
+        });
+      const seen = new Set<string>();
+      const queue = [{ screen: "home" as DeveloperScreenName, target: null as string | null }];
+      const dangling: string[] = [];
+      while (queue.length) {
+        const next = queue.shift();
+        if (!next) break;
+        const key = `${next.screen}:${next.target}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const screen = await read(next.screen, next.target);
+        for (const route of routes(screen)) {
+          if (BUILT_DEVELOPER_SCREENS.has(route.screen)) queue.push(route);
+          else dangling.push(`${key} -> ${route.screen}`);
+        }
+      }
+      expect(dangling).toEqual([]);
+      expect(seen.size).toBeGreaterThan(10);
+      expect([...seen].map((key) => key.split(":")[0])).toEqual(
+        expect.arrayContaining(["home", "runs", "run", "step", "text"]),
+      );
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  it("says the run is gone instead of failing when the run is not recorded", async () => {
+    const { read, close } = await developer();
+    try {
+      const missing = await read("run", "run:missing");
+      expect(missing.blocks).toEqual([
+        {
+          kind: "card",
+          rows: [expect.objectContaining({ title: "找不到这一轮的记录", titleTone: "sub" })],
+        },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+});

@@ -3,6 +3,7 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
+import { fixedTimeZone } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
 import {
   BACKGROUND_COMMAND_REF_PREFIX,
@@ -56,6 +57,7 @@ function commands(waitMs = 20) {
   const receipts: unknown[] = [];
   const background = new ProductionBackgroundCommands({
     limits: { waitMs, maximumMs: 60_000 },
+    timeZone: fixedTimeZone("UTC"),
     now: () => new Date().toISOString(),
   });
   const receipt = async (value: unknown) => {

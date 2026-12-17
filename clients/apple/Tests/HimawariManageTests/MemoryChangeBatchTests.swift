@@ -127,3 +127,23 @@ final class MemoryChangeBatchTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 }
+
+final class MemoryBatchPageRowsTests: XCTestCase {
+    func testOneReplysBatchesListEachMemoryOnceAndSayWhichChangeStartedIt() throws {
+        let json = #"""
+        [
+          {"batchId":"cascade:17","kind":"cascade","finishedAt":"2026-12-14T03:28:00Z","undone":false,"because":{"text":"12 月搬到东京","trashed":false},"items":[
+            {"memoryId":"m2","action":"unsure","text":"每周五在大阪城公园跑步","beforeText":null,"undone":false}]},
+          {"batchId":"cascade:18","kind":"cascade","finishedAt":"2026-12-14T03:28:01Z","undone":false,"because":{"text":"不再去大阪城公园","trashed":true},"items":[
+            {"memoryId":"m2","action":"unsure","text":"每周五在大阪城公园跑步","beforeText":null,"undone":false},
+            {"memoryId":"m3","action":"unsure","text":"周末带女儿去公园","beforeText":null,"undone":false}]}
+        ]
+        """#
+        let batches = try JSONDecoder().decode([MemoryChangeBatch].self, from: Data(json.utf8))
+        let rows = MemoryBatchPage.rows(batches, \.unsure)
+        XCTAssertEqual(rows.map(\.item.memoryId), ["m2", "m3"], "a memory flagged by two batches of one reply shows twice")
+        XCTAssertEqual(rows.first?.because, M.batchBecause(MemoryChangeBatch.Because(text: "12 月搬到东京", trashed: false)))
+        XCTAssertNotEqual(rows.last?.because, rows.first?.because, "each memory does not say which change made it unsure")
+        XCTAssertTrue(MemoryBatchPage.rows(batches, \.writes).isEmpty, "unsure memories are listed as changed")
+    }
+}

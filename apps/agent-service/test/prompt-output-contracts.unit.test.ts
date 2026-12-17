@@ -1,4 +1,5 @@
 import * as application from "@himawari-agent/application";
+import { fixedTimeZone } from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
@@ -22,6 +23,7 @@ const memory = {
 
 const captured = (output: string) =>
   capture.parseMemoryCandidates({
+    timeZone: fixedTimeZone("UTC"),
     output,
     sourceRef: "payload-source",
     sourceClassification: "private",
@@ -230,8 +232,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     });
     expect(classification.parseMemoryClassifications(example, ["0"]).get("0")).toEqual({
       category: "preference",
-      classification: "private",
-      topic: null,
       failed: false,
     });
     expect(
@@ -246,7 +246,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
           ["0"],
         )
         .get("0"),
-    ).toEqual({ category: "health", classification: "private", topic: null, failed: false });
+    ).toEqual({ category: "health", failed: false });
     expect(() => classification.parseMemoryClassifications("好的", ["0"])).toThrow(
       "MEMORY_CLASSIFICATION_RESPONSE_INVALID",
     );

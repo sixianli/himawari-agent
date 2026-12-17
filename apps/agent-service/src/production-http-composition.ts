@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import type {
   CapabilityReactivationVerifierPort,
   DurableMemoryService,
   MemoryExtractionAuditRecord,
+  OwnerTimeZoneBook,
   PayloadProtectionRequest,
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
@@ -55,27 +56,21 @@ import {
   ThreadQueryService,
   type VaultService,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
+import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
 import type { ThreadExecutionEnvironment } from "@himawari-agent/gateway-contracts";
 import {
   SqliteGovernedDeletionAdapter,
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
-  CloudflareAccessJwtVerifier as AccessJwtVerifier,
   type ActionHoldHub,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
   assertProductionSecretSource,
   assertUnixSocketPathLength,
-  authenticateHttpRequest,
-  BoundedJwksFetcher,
   BrowserTextPayloadReader,
   BrowserThreadFiles,
-  BuiltInAuthenticationService,
   buildHttpGatewayServer,
-  CloudflareAccessIdentityClient,
-  type CloudflareAccessIdentityFetcher,
   type DeviceActionHub,
   type DeviceConnectionsPort,
   type DeviceGatewayAuditFailure,
@@ -83,41 +78,31 @@ import {
   type DevicePresence,
   DevicePushService,
   DeviceSignInService,
-  digestIdentityCredential,
   EnvelopePayloadProtector,
   FileSetupCodeSource,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
-  type HttpGatewayAuthenticationPort,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
   type HttpGatewayServerOptions,
   type HttpGatewaySlowRequest,
-  IDENTITY_GATEWAY_ERROR_CODES,
-  IdentityGatewayError,
-  type JwksFetcher,
-  OwnerBootstrapService,
   PairedDeviceService,
   type PairedDeviceWarning,
   type PerceptionLimitWarning,
   PerceptionService,
   type ProductionAppConnections,
-  ProductSessionAuthenticationService,
-  type ProductSessionAuthenticationServiceOptions,
   prepareUnixSocketPath,
   RuntimeHealthModel,
-  registerBuiltInIdentityRoutes,
-  registerIdentityAuthenticationRoutes,
   removeUnixSocketFile,
   ScopedThreadSearchTokenizer,
-  SessionBoundCsrfService,
   sealUnixSocket,
   ThreadSearchBackgroundIndexer,
   ThreadSearchProjector,
   type UnixSocketIdentity,
   type UtterancePrefetchPort,
 } from "@himawari-agent/platform-node";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
+import type { FastifyInstance } from "fastify";
 import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
@@ -141,6 +126,11 @@ import {
   PRODUCTION_CAPABILITY_OPERATIONS,
   PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS,
 } from "./production-approval-gateway.js";
+import {
+  deviceBrowser,
+  deviceBrowserLive,
+  type ProductionBrowserTools,
+} from "./production-browser-tools.js";
 import { productionChatFiles } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
@@ -151,6 +141,8 @@ import {
 } from "./production-data-export.js";
 import {
   appSymbolsReader,
+  contextLimitsOf,
+  evalRoundsReader,
   PRODUCTION_DEVELOPER_OPERATIONS,
   ProductionDeveloperControl,
   payloadTextReader,
@@ -170,6 +162,7 @@ import {
   PRODUCTION_LOGIN_DEVICE_OPERATIONS,
   ProductionLoginDevicesControl,
 } from "./production-login-devices-control.js";
+import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
 import { ProductionMainThread } from "./production-main-thread.js";
 import type { ProductionMcpAuthorization } from "./production-mcp-authorization.js";
 import { registerMcpAuthorizationRoutes } from "./production-mcp-authorization-routes.js";
@@ -179,6 +172,7 @@ import {
 } from "./production-mcp-connections-control.js";
 import type { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { type ProductionMcpRead, registerMcpReadRoute } from "./production-mcp-read.js";
+import type { MemoryBackgroundMonitor } from "./production-memory-background-status.js";
 import type { ProductionMemoryClassifier } from "./production-memory-classification.js";
 import type { ProductionQueryPrefetch } from "./production-memory-composition.js";
 import {
@@ -195,6 +189,7 @@ import {
 } from "./production-memory-search.js";
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
+import { modelRequestTextReader } from "./production-model-request-texts.js";
 import {
   PRODUCTION_OBSERVATION_OPERATIONS,
   type ProductionObservation,
@@ -212,7 +207,6 @@ import {
 import type { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import {
   PROACTIVE_GOOGLE_CALLBACK_PATH,
-  PROACTIVE_GOOGLE_START_PATH,
   PRODUCTION_PROACTIVE_OPERATIONS,
   type ProductionProactive,
 } from "./production-proactive.js";
@@ -250,11 +244,11 @@ import {
 } from "./production-spoken-decisions.js";
 import {
   cancelSubthreadRuns,
-  DEFAULT_TIMER_TIME_ZONE,
   localTime,
   type ProductionSubthreads,
 } from "./production-subthreads.js";
 import { ThreadDeletionRetry } from "./production-thread-deletion-retry.js";
+import { ProductionTimeZoneInbox } from "./production-time-zone-inbox.js";
 import {
   PRODUCTION_TIMER_OPERATIONS,
   ProductionTimerControl,
@@ -265,6 +259,7 @@ import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
   ProductionWebPushControl,
 } from "./production-web-push-control.js";
+import type { ModelOutageBreaker } from "./retry-backoff.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -303,6 +298,7 @@ export interface ProductionHttpCompositionSecretSources {
 }
 
 export interface ProductionHttpCompositionOptions {
+  readonly ownerTimeZone: OwnerTimeZoneBook;
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly listenUnixSocketPath?: string;
@@ -337,6 +333,11 @@ export interface ProductionHttpCompositionOptions {
   readonly actionHolds?: ActionHoldHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
+  readonly browserTools?: Pick<
+    ProductionBrowserTools,
+    "signedInSites" | "signOutSite" | "signInFromApp" | "ownerOnMac"
+  >;
+  readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -348,6 +349,8 @@ export interface ProductionHttpCompositionOptions {
   readonly onPerceptionLimitWarning?: (warning: PerceptionLimitWarning) => void;
   readonly health?: RuntimeHealthModel;
   readonly modelRoute?: Pick<ModelRouteMonitor, "probe">;
+  readonly modelOutage?: ModelOutageBreaker;
+  readonly memoryBackgroundStatus?: Pick<MemoryBackgroundMonitor, "refresh">;
   readonly executionEnvironment?: {
     readonly mode: ThreadExecutionEnvironment["mode"];
     readonly unavailableTools: () => Promise<ThreadExecutionEnvironment["unavailableTools"]>;
@@ -397,7 +400,6 @@ export interface ProductionHttpCompositionOptions {
       readonly reminders?: ProductionReminderInbox;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
-      readonly timeZone?: string;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
   };
@@ -414,19 +416,11 @@ export interface ProductionHttpCompositionOptions {
   readonly authority: () => ProductAuthorityFence;
   readonly executionAuthority?: () => import("@himawari-agent/application").AuthorityFence;
   readonly secretSources: ProductionHttpCompositionSecretSources;
-  readonly jwksFetcher?: JwksFetcher;
-  readonly identityFetcher?: CloudflareAccessIdentityFetcher;
   readonly now?: () => Date;
-  readonly createSessionId?: ProductSessionAuthenticationServiceOptions["createSessionId"];
-  readonly createDeviceId?: ProductSessionAuthenticationServiceOptions["createDeviceId"];
-  readonly createSessionToken?: () => string;
 }
 
 export interface ProductionHttpComposition {
   readonly app: FastifyInstance;
-  readonly authentication: HttpGatewayAuthenticationPort;
-  assertIdentityReady(): Promise<void>;
-  readonly csrf: SessionBoundCsrfService;
   readonly recentAuthentication: RecentAuthenticationGuard;
   readonly threadGateway: AgentThreadGatewayService;
   readonly threadAccess: ThreadGatewayAccessPolicyPort;
@@ -442,21 +436,6 @@ export interface ProductionHttpComposition {
 
 function compositionError(code: ProductionHttpCompositionErrorCode): never {
   throw new ProductionHttpCompositionError(code);
-}
-
-function configuredSecret(
-  configuration: ProductConfiguration,
-  ref: string,
-  purpose: string,
-): { readonly ref: string; readonly version: string } {
-  const matches = configuration.secretReferences.filter((entry) => entry.ref === ref);
-  if (matches.length !== 1 || matches[0]?.purpose !== purpose) {
-    return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_REFERENCE_INVALID);
-  }
-  const match = matches[0];
-  if (!match)
-    return compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_REFERENCE_INVALID);
-  return match;
 }
 
 function soleSecret(
@@ -484,87 +463,46 @@ function assertProductionConfiguration(configuration: ProductConfiguration): voi
     !Number.isSafeInteger(http.maximumBodyBytes) ||
     http.maximumBodyBytes < 1 ||
     http.maximumBodyBytes > 16 * 1024 * 1024 ||
-    !Number.isSafeInteger(http.maximumStaticAssetBytes) ||
-    http.maximumStaticAssetBytes < 1 ||
-    http.maximumStaticAssetBytes > 64 * 1024 * 1024 ||
     !Number.isSafeInteger(http.heartbeatMilliseconds) ||
     http.heartbeatMilliseconds < 10 ||
     http.heartbeatMilliseconds > 300_000
   ) {
     compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
-  if (identity.kind === "built-in") {
-    const origin = new URL(configuration.publicOrigin);
-    if (
-      origin.origin !== configuration.publicOrigin ||
-      (origin.protocol !== "https:" &&
-        !(
-          !configuration.publicMode &&
-          origin.protocol === "http:" &&
-          ["127.0.0.1", "[::1]", "localhost"].includes(origin.hostname)
-        ))
-    ) {
-      compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
-    }
-    return;
-  }
-  let publicOrigin: URL;
-  let issuer: URL;
-  let jwksUrl: URL;
-  try {
-    publicOrigin = new URL(configuration.publicOrigin);
-    issuer = new URL(identity.issuer);
-    jwksUrl = new URL(identity.jwksUrl);
-  } catch {
-    compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
-  }
+  const origin = URL.parse(configuration.publicOrigin);
   if (
-    publicOrigin.protocol !== "https:" ||
-    publicOrigin.origin !== configuration.publicOrigin ||
-    issuer.protocol !== "https:" ||
-    issuer.origin !== identity.issuer ||
-    issuer.username ||
-    issuer.password ||
-    (issuer.pathname !== "/" && issuer.pathname !== "") ||
-    jwksUrl.protocol !== "https:" ||
-    jwksUrl.username ||
-    jwksUrl.password ||
-    jwksUrl.search ||
-    jwksUrl.hash ||
-    jwksUrl.href !== new URL("/cdn-cgi/access/certs", issuer.origin).href
+    origin === null ||
+    origin.origin !== configuration.publicOrigin ||
+    (origin.protocol !== "https:" &&
+      !(
+        !configuration.publicMode &&
+        origin.protocol === "http:" &&
+        ["127.0.0.1", "[::1]", "localhost"].includes(origin.hostname)
+      ))
   ) {
     compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
 }
 
-function scopedIdentityState(
-  delegate: OwnerIdentityStatePort,
-  ownerId: OwnerId,
-): OwnerIdentityStatePort {
-  const assertOwner = (candidate: OwnerId): void => {
-    if (candidate !== ownerId) {
-      throw new IdentityGatewayError(IDENTITY_GATEWAY_ERROR_CODES.OWNER_NOT_BOUND);
-    }
-  };
-  const scoped: OwnerIdentityStatePort = {
-    bindFirstOwner: async (input: Parameters<OwnerIdentityStatePort["bindFirstOwner"]>[0]) => {
-      assertOwner(input.ownerId);
-      return delegate.bindFirstOwner(input);
-    },
-    readBySubject: async (externalSubjectRef: string) => {
-      const binding = await delegate.readBySubject(externalSubjectRef);
-      return binding?.ownerId === ownerId ? binding : undefined;
-    },
-    readByOwner: async (candidate: OwnerId) => {
-      if (candidate !== ownerId) return undefined;
-      return delegate.readByOwner(candidate);
-    },
-    repairBinding: async (input: Parameters<OwnerIdentityStatePort["repairBinding"]>[0]) => {
-      assertOwner(input.ownerId);
-      return delegate.repairBinding(input);
-    },
-  };
-  return Object.freeze(scoped);
+export function threadSearchKeyReference(configuration: ProductConfiguration): {
+  readonly ref: string;
+  readonly version: string;
+} {
+  return soleSecret(configuration, "thread-search");
+}
+
+function builtInOwnerIdentity(ownerId: OwnerId): OwnerIdentityStatePort {
+  const binding = Object.freeze({
+    ownerId,
+    externalSubjectRef: `built-in:${ownerId}`,
+    boundAt: new Date(0).toISOString(),
+    status: "active" as const,
+  });
+  return Object.freeze({
+    readBySubject: async (externalSubjectRef: string) =>
+      externalSubjectRef === binding.externalSubjectRef ? binding : undefined,
+    readByOwner: async (candidate: OwnerId) => (candidate === ownerId ? binding : undefined),
+  });
 }
 
 function activeSession(
@@ -657,7 +595,7 @@ export class ProductionHttpPayloadAdmission implements HttpGatewayPayloadAdmissi
     readonly authentication: GatewayAuthenticationContext;
     readonly idempotencyKey: string;
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: HttpGatewayPayloadContentType;
   }): Promise<{ readonly payloadRef: string }> {
     const session = await activeSession(this.#sessions, input.authentication, this.#ownerId);
@@ -715,14 +653,6 @@ export class ProductionHttpPayloadAdmission implements HttpGatewayPayloadAdmissi
     }
     return Object.freeze({ payloadRef });
   }
-}
-
-function escapeHtmlAttribute(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
 }
 
 function sha256(value: string | Uint8Array): string {
@@ -804,83 +734,28 @@ export function registerAppConnectionRoutes(
 export function registerProactiveRoutes(
   app: FastifyInstance,
   proactive: ProductionProactive,
-  input: {
-    readonly authentication: HttpGatewayAuthenticationPort;
-    readonly sessionCookieName: string;
-    readonly ownerId: string;
-  },
 ): void {
-  const owner = async (request: FastifyRequest) => {
-    const authentication = await authenticateHttpRequest(request, input).catch(() => undefined);
-    return authentication && authentication.ownerId === input.ownerId
-      ? `${authentication.subjectId}:${authentication.deviceId}`
-      : undefined;
-  };
-  const settingsPage = (reply: FastifyReply, outcome: string) =>
-    reply
-      .header("cache-control", "no-store")
-      .header("referrer-policy", "no-referrer")
-      .redirect(`/?settings=apps&gmail=${outcome}`, 303);
-  app.get(PROACTIVE_GOOGLE_START_PATH, async (request, reply) => {
-    const site = request.headers["sec-fetch-site"];
-    if (site !== undefined && site !== "same-origin" && site !== "none")
-      return reply.code(403).header("cache-control", "no-store").send();
-    const subject = await owner(request);
-    if (!subject) return reply.code(401).header("cache-control", "no-store").send();
-    return reply
-      .header("cache-control", "no-store")
-      .header("referrer-policy", "no-referrer")
-      .redirect(proactive.beginAuthorization(subject), 303);
-  });
   app.get(PROACTIVE_GOOGLE_CALLBACK_PATH, async (request, reply) => {
     const query = request.query as Record<string, unknown>;
     const text = (key: string) =>
       typeof query[key] === "string" && (query[key] as string).length <= 2048
         ? (query[key] as string)
         : null;
-    const app = proactive.appCallback({
+    const back = proactive.appCallback({
       state: text("state"),
       code: text("code"),
       error: text("error"),
     });
-    if (app !== undefined)
-      return reply
-        .header("cache-control", "no-store")
-        .header("referrer-policy", "no-referrer")
-        .redirect(app, 303);
-    const subject = await owner(request);
-    if (!subject) {
-      if (query["return"] !== undefined) return settingsPage(reply, "failed");
-      const sameSiteReturn = new URLSearchParams({ return: "1" });
-      for (const key of ["state", "code", "error"]) {
-        const value = text(key);
-        if (value !== null) sameSiteReturn.set(key, value);
-      }
-      return reply
-        .code(200)
-        .header("cache-control", "no-store")
-        .header("referrer-policy", "no-referrer")
-        .header("content-security-policy", "default-src 'none'; base-uri 'none'")
-        .type("text/html; charset=utf-8")
-        .send(
-          `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${escapeHtmlAttribute(`${PROACTIVE_GOOGLE_CALLBACK_PATH}?${sameSiteReturn}`)}"><title>Himawari</title>`,
-        );
-    }
-    return settingsPage(
-      reply,
-      await proactive.completeAuthorization({
-        owner: subject,
-        state: text("state"),
-        code: text("code"),
-        error: text("error"),
-      }),
-    );
+    if (back === undefined) return reply.code(400).header("cache-control", "no-store").send();
+    return reply
+      .header("cache-control", "no-store")
+      .header("referrer-policy", "no-referrer")
+      .redirect(back, 303);
   });
 }
 
 function routeOptions(
   configuration: ProductConfiguration,
-  identity: HttpGatewayAuthenticationPort,
   threadGateway: AgentThreadGatewayService,
   payloadAdmission: ProductionHttpPayloadAdmission,
   payloadRead: BrowserTextPayloadReader,
@@ -902,9 +777,7 @@ function routeOptions(
   }
   return {
     threadGateway,
-    authentication: identity,
     publicOrigin: configuration.publicOrigin,
-    sessionCookieName: http.sessionCookieName,
     maximumBodyBytes: http.maximumBodyBytes,
     heartbeatMilliseconds: http.heartbeatMilliseconds,
     health,
@@ -959,11 +832,7 @@ export async function createProductionHttpComposition(
   }
   const httpConfiguration = configuration.http;
   const identityConfiguration = configuration.identity;
-  if (
-    !httpConfiguration ||
-    !identityConfiguration ||
-    (!configuration.publicMode && identityConfiguration.kind !== "built-in")
-  ) {
+  if (!httpConfiguration || !identityConfiguration) {
     compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
   assertProductionConfiguration(configuration);
@@ -975,7 +844,6 @@ export async function createProductionHttpComposition(
   const ownerId = configuration.ownerId;
   const agentId = configuration.agentId;
   const operatorInstance = configuration.runPolicy?.operator === true;
-  const identityState = scopedIdentityState(repository.ownerIdentityState(), ownerId);
   const sessionsState = repository.sessionDeviceState();
   const deviceConfiguration = configuration.runPolicy?.device ?? {
     ...DEVICE_CONFIGURATION_DEFAULTS,
@@ -1021,127 +889,14 @@ export async function createProductionHttpComposition(
     payloads: repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
   });
-  const csrfKeyRef = configuredSecret(
-    configuration,
-    identityConfiguration.csrf.keySecretRef,
-    "identity-csrf",
-  );
-  const csrfKey = await secretSources.keys.resolve(csrfKeyRef.ref, csrfKeyRef.version);
-  if (csrfKey.byteLength < 32) {
-    compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_MATERIAL_INVALID);
-  }
-  let authentication: HttpGatewayAuthenticationPort;
-  let assertIdentityReady: () => Promise<void>;
-  let registerAuthentication: (
-    app: FastifyInstance,
-    csrf: SessionBoundCsrfService,
-    guard: RecentAuthenticationGuard,
-  ) => void;
-  if (identityConfiguration.kind === "built-in") {
-    const native = new BuiltInAuthenticationService({
-      ownerId,
-      state: repository.builtInIdentityState(ownerId, agentId),
-      policy: identityConfiguration,
-      now,
-      readFactor: async (ref) => {
-        const payload = await repository.payloadStore(ownerId, agentId).get(ref);
-        if (
-          !payload ||
-          payload.dataClassification !== "restricted" ||
-          payload.contentType !== "application/vnd.himawari.identity-factor"
-        )
-          throw new IdentityGatewayError(IDENTITY_GATEWAY_ERROR_CODES.SESSION_INVALID);
-        return payloadProtector.unprotect({ ownerId, agentId, payload });
-      },
-    });
-    authentication = native;
-    assertIdentityReady = () => native.assertReady();
-    registerAuthentication = (app, csrf, recentAuthentication) =>
-      registerBuiltInIdentityRoutes(app, {
-        publicOrigin: configuration.publicOrigin,
-        sessionCookieName: httpConfiguration.sessionCookieName,
-        sessions: native,
-        state: sessionsState,
-        csrf,
-        recentAuthentication,
-        now,
-        sessionAbsoluteMilliseconds: identityConfiguration.sessionAbsoluteMilliseconds,
-      });
-  } else {
-    const bootstrap = identityConfiguration.bootstrap;
-    let bootstrapTokenDigest = "";
-    if (bootstrap.enabled) {
-      if (bootstrap.tokenSecretRef === null) {
-        compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_REFERENCE_INVALID);
-      }
-      const bootstrapSecret = configuredSecret(
-        configuration,
-        bootstrap.tokenSecretRef,
-        "identity-bootstrap",
-      );
-      bootstrapTokenDigest = digestIdentityCredential(
-        await secretSources.provider.resolve(bootstrapSecret.ref, bootstrapSecret.version),
-      );
-    }
-    const jwksFetcher =
-      options.jwksFetcher ??
-      new BoundedJwksFetcher({
-        allowedUrl: identityConfiguration.jwksUrl,
-        timeoutMilliseconds: identityConfiguration.jwksTimeoutMilliseconds,
-        maximumBodyBytes: identityConfiguration.jwksMaximumBodyBytes,
-      });
-    const verifier = new AccessJwtVerifier({
-      issuer: identityConfiguration.issuer,
-      audience: identityConfiguration.audience,
-      jwksUrl: identityConfiguration.jwksUrl,
-      jwksFetcher,
-      now,
-      cacheMilliseconds: identityConfiguration.jwksCacheMilliseconds,
-      clockToleranceSeconds: identityConfiguration.clockToleranceSeconds,
-    });
-    const identity = new CloudflareAccessIdentityClient({
-      issuer: identityConfiguration.issuer,
-      subjectBinding: "user_uuid_equals_sub",
-      ...(options.identityFetcher === undefined ? {} : { fetcher: options.identityFetcher }),
-      now,
-      timeoutMilliseconds: identityConfiguration.identityLookupTimeoutMilliseconds,
-      maximumBodyBytes: identityConfiguration.identityLookupMaximumBodyBytes,
-    });
-    const externalAuthentication = new ProductSessionAuthenticationService({
-      verifier,
-      identityState,
-      sessionState: sessionsState,
-      recentAuthenticationProvider: identity,
-      now,
-      ...(options.createSessionId === undefined
-        ? {}
-        : { createSessionId: options.createSessionId }),
-      ...(options.createDeviceId === undefined ? {} : { createDeviceId: options.createDeviceId }),
-      createToken: options.createSessionToken ?? (() => randomBytes(32).toString("base64url")),
-    });
-    const bootstrapService = new OwnerBootstrapService({
-      enabled: bootstrap.enabled,
-      expiresAt: bootstrap.expiresAt,
-      tokenDigest: bootstrapTokenDigest,
-      identityState,
-      now,
-    });
-    authentication = externalAuthentication;
-    assertIdentityReady = () => verifier.assertReady();
-    registerAuthentication = (app) =>
-      registerIdentityAuthenticationRoutes(app, {
-        publicOrigin: configuration.publicOrigin,
-        verifier,
-        bootstrap: bootstrapService,
-        sessions: externalAuthentication,
-        sessionCookieName: httpConfiguration.sessionCookieName,
-      });
-  }
-  const csrf = new SessionBoundCsrfService({
-    key: new Uint8Array(csrfKey),
-    now,
-    ttlMilliseconds: identityConfiguration.csrf.ttlMilliseconds,
-  });
+  const strongSecret = async (reference: { readonly ref: string; readonly version: string }) => {
+    const material = await secretSources.keys.resolve(reference.ref, reference.version);
+    if (material.byteLength < 32)
+      compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.SECRET_MATERIAL_INVALID);
+    return material;
+  };
+  const searchKeyMaterial = await strongSecret(threadSearchKeyReference(configuration));
+  const identityState = builtInOwnerIdentity(ownerId);
   const recentAuthentication = new RecentAuthenticationGuard({
     identityState,
     sessionState: sessionsState,
@@ -1200,6 +955,7 @@ export async function createProductionHttpComposition(
           backgroundWork: {
             read: () => backgroundWork.backgroundWork(),
             taskTree: (runId: string) => backgroundWork.taskTree(runId),
+            rounds: (runIds: readonly string[]) => backgroundWork.rounds(runIds),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
               backgroundWork.stopByOwner(input),
           },
@@ -1208,7 +964,7 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
-    messageFiles: threadMessageFilesReader(repository.threadArtifacts()),
+    messageFiles: threadMessageFilesReader(repository.threadArtifacts(), threads),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
       const descriptor = configuration.modelDescriptors.find(
@@ -1316,7 +1072,9 @@ export async function createProductionHttpComposition(
     payloads: () => repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
   });
-  const searchKey = createHmac("sha256", csrfKey).update("himawari.search.key.v2").digest();
+  const searchKey = createHmac("sha256", searchKeyMaterial)
+    .update("himawari.search.key.v2")
+    .digest();
   const searchTokenizer = new ScopedThreadSearchTokenizer({
     keys: { resolve: async () => searchKey },
     projectionVersion: `thread-search-v2:${createHash("sha256").update(searchKey).digest("hex").slice(0, 24)}`,
@@ -1411,6 +1169,7 @@ export async function createProductionHttpComposition(
     protector: payloadProtector,
     clock,
     ...(inboxDelivery ? { delivery: inboxDelivery } : {}),
+    ...(options.modelOutage ? { model: options.modelOutage } : {}),
     ...(options.inbox?.onDiagnostic ? { onDiagnostic: options.inbox.onDiagnostic } : {}),
   });
   const reminderInbox = mainThreadInbox?.reminders;
@@ -1440,8 +1199,7 @@ export async function createProductionHttpComposition(
         agentId,
         state: repository.productMemoryState(),
         mainThread,
-        formatTime: (iso) =>
-          localTime(iso, options.inbox?.mainThread?.timeZone ?? DEFAULT_TIMER_TIME_ZONE),
+        formatTime: (iso) => localTime(iso, options.ownerTimeZone.current()),
         clock: { now: clock },
         onFailure: (error: unknown) =>
           options.inbox?.onDiagnostic?.({
@@ -1458,6 +1216,19 @@ export async function createProductionHttpComposition(
   if (perceptionInbox) {
     perceptionInbox.registerSource(inbox.inbox.sources);
     perceptionInbox.attach(inbox.inbox);
+  }
+  if (mainThreadInbox) {
+    const timeZoneInbox = new ProductionTimeZoneInbox({
+      timeZone: options.ownerTimeZone,
+      deviceName: async (deviceId) => (await repository.pairedDevices().readDevice(deviceId))?.name,
+      onFailure: (error) =>
+        options.inbox?.onDiagnostic?.({
+          event: "time_zone_inbox.failed",
+          error: error instanceof Error ? error.message.slice(0, 120) : "unknown",
+        }),
+    });
+    timeZoneInbox.registerSource(inbox.inbox.sources);
+    timeZoneInbox.attach(inbox.inbox);
   }
   const subthreads = mainThreadInbox?.subthreads;
   if (subthreads) {
@@ -1520,7 +1291,6 @@ export async function createProductionHttpComposition(
         configuration,
         state: repository.productMemoryState(),
         jobs: repository.memoryProjectionJobs(),
-        approvals: repository.sensitiveMemoryApprovals(),
         unitOfWork: repository.unitOfWork(),
         memory: options.memory.service,
         profile: new OwnerProfileService({
@@ -1535,9 +1305,7 @@ export async function createProductionHttpComposition(
           },
           storeText: async () => {},
           digest: (text) => createHash("sha256").update(text).digest("hex"),
-          ...(configuration.runPolicy?.timeZone
-            ? { timeZone: configuration.runPolicy.timeZone }
-            : {}),
+          timeZone: options.ownerTimeZone,
         }),
         basis: repository.memoryBasis(),
         changeBatches: {
@@ -1567,9 +1335,7 @@ export async function createProductionHttpComposition(
         payloads: memoryPayloads,
         protector: payloadProtector,
         clock: { now: clock },
-        ...(configuration.runPolicy?.timeZone
-          ? { timeZone: configuration.runPolicy.timeZone }
-          : {}),
+        timeZone: options.ownerTimeZone,
         ...(options.memory.mcpSync ? { mcpSync: options.memory.mcpSync } : {}),
         ...(options.memory.externalProposals
           ? { externalProposals: options.memory.externalProposals }
@@ -1587,7 +1353,6 @@ export async function createProductionHttpComposition(
     configuration: () => deviceConfiguration,
     ownerActive: async (scope) => {
       if (scope.ownerId !== ownerId || scope.agentId !== agentId) return false;
-      if (identityConfiguration.kind === "built-in") return true;
       return (await identityState.readByOwner(ownerId))?.status === "active";
     },
     ownerSubject: async (scope) => {
@@ -1638,7 +1403,7 @@ export async function createProductionHttpComposition(
       const payload = thread.titleRef ? await memoryPayloads.get(thread.titleRef) : undefined;
       if (!payload || payload.contentType !== "text/plain") return { title: null };
       return {
-        dataClassification: payload.dataClassification,
+        dataClassification: storedClassification(payload.dataClassification),
         title:
           new TextDecoder("utf-8", { fatal: true })
             .decode(await payloadProtector.unprotect({ ownerId, agentId, payload }))
@@ -1663,9 +1428,7 @@ export async function createProductionHttpComposition(
         ownerId,
         agentId,
         settings: configuration.runPolicy?.searchAsk ?? DEFAULT_SEARCH_ASK,
-        ...(configuration.runPolicy?.timeZone
-          ? { timeZone: configuration.runPolicy.timeZone }
-          : {}),
+        timeZone: options.ownerTimeZone,
         provider: options.memory.search.provider,
         ...(options.memory.search.episodes ? { episodes: options.memory.search.episodes } : {}),
         perception: {
@@ -1752,7 +1515,7 @@ export async function createProductionHttpComposition(
     store: repository.perception(),
     deviceConfiguration: () => deviceConfiguration,
     configuration: () => perceptionConfiguration,
-    timeZone: () => configuration.runPolicy?.timeZone ?? "UTC",
+    timeZone: options.ownerTimeZone,
     protectText: async (input) =>
       (await payloadAdmission.protect({ ...input, contentType: "text/plain" })).payloadRef,
     uploadDirectory: path.join(configuration.stateRoot, "data", "device-uploads"),
@@ -1872,9 +1635,7 @@ export async function createProductionHttpComposition(
             ...(options.inbox.mainThread.timerReminders
               ? { reminders: options.inbox.mainThread.timerReminders }
               : {}),
-            ...(options.inbox.mainThread.timeZone
-              ? { timeZone: options.inbox.mainThread.timeZone }
-              : {}),
+            timeZone: options.ownerTimeZone,
             scope: { ownerId, agentId },
             clock: { now: clock },
           }),
@@ -1921,6 +1682,13 @@ export async function createProductionHttpComposition(
         if (options.modelRoute) options.modelRoute.probe(probed);
         else health.observe(probed);
       },
+      ...(options.memoryBackgroundStatus
+        ? {
+            memoryBackground: options.memoryBackgroundStatus.refresh.bind(
+              options.memoryBackgroundStatus,
+            ),
+          }
+        : {}),
     }),
     appReportControl: new ProductionAppReportControl({
       ownerId,
@@ -1933,11 +1701,14 @@ export async function createProductionHttpComposition(
           developerControl: new ProductionDeveloperControl({
             ownerId,
             agentId,
-            timeZone: configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+            timeZone: options.ownerTimeZone,
             metrics: repository.developerMetrics(),
             releaseHistory: releaseHistoryReader(
               path.join(configuration.stateRoot, "releases"),
-              configuration.runPolicy?.timeZone ?? DEFAULT_TIMER_TIME_ZONE,
+              options.ownerTimeZone,
+            ),
+            evalRounds: evalRoundsReader(
+              path.join(configuration.stateRoot, "evals", "rounds.jsonl"),
             ),
             clock: { now: clock },
             ...(configuration.runPolicy?.cacheAlert
@@ -1953,6 +1724,22 @@ export async function createProductionHttpComposition(
               protector: payloadProtector,
             }),
             symbols: appSymbolsReader(path.join(configuration.stateRoot, "app-symbols")),
+            requestText: modelRequestTextReader({
+              ownerId,
+              agentId,
+              index: repository.modelRequestTexts(),
+              payloads: memoryPayloads,
+              protector: payloadProtector,
+            }),
+            contextLimits: contextLimitsOf(
+              configuration.modelDescriptors.map((descriptor) => ({
+                provider: descriptor.provider,
+                model: descriptor.model,
+                ...("contextWindow" in descriptor
+                  ? { contextWindow: descriptor.contextWindow }
+                  : {}),
+              })),
+            ),
           }),
         }
       : {}),
@@ -1994,7 +1781,7 @@ export async function createProductionHttpComposition(
                 hookReads: 0,
               },
             hookReadsPerMinute: options.mcpRead.read.hookReadsPerMinute,
-            timeZone: configuration.runPolicy?.timeZone ?? "UTC",
+            timeZone: options.ownerTimeZone,
             clock: { now: clock },
           }),
         }
@@ -2003,7 +1790,6 @@ export async function createProductionHttpComposition(
   const app = buildHttpGatewayServer({
     ...routeOptions(
       configuration,
-      authentication,
       threadGateway,
       payloadAdmission,
       payloadRead,
@@ -2055,7 +1841,31 @@ export async function createProductionHttpComposition(
           );
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
       },
+      ...(configuration.runPolicy?.userComputers && configuration.runPolicy.browser
+        ? {
+            ...(options.macChrome
+              ? {
+                  openBrowserChrome: (identity: MacChromeIdentity) =>
+                    (options.macChrome as MacChromeBridge).open(identity),
+                }
+              : {}),
+            openBrowserLive: deviceBrowserLive({
+              ownerId,
+              agentId,
+              threads: execution,
+              computers: new UserComputerClient(configuration.runPolicy.userComputers.socketPath),
+              control: {
+                limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
+                warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
+              },
+              ...(options.browserTools
+                ? { ownerOnMac: () => options.browserTools?.ownerOnMac() === true }
+                : {}),
+            }),
+          }
+        : {}),
       perception,
+      timeZones: options.ownerTimeZone,
       ...(options.deviceNotifications
         ? {
             notifications: {
@@ -2086,6 +1896,23 @@ export async function createProductionHttpComposition(
               scope.ownerId === ownerId && scope.agentId === agentId ? options.vault : undefined,
           }
         : {}),
+      ...(options.browserTools
+        ? (() => {
+            const port = deviceBrowser({
+              ownerId,
+              agentId,
+              threads: execution,
+              tools: options.browserTools,
+              ...(options.macChrome
+                ? { chrome: () => (options.macChrome as MacChromeBridge).status() }
+                : {}),
+            });
+            return {
+              browser: (scope: PairedDeviceScope) =>
+                scope.ownerId === ownerId && scope.agentId === agentId ? port : undefined,
+            };
+          })()
+        : {}),
       ...(options.proactive || options.appConnections
         ? {
             connections: (scope: PairedDeviceScope) =>
@@ -2102,18 +1929,8 @@ export async function createProductionHttpComposition(
     },
     ...(options.onSlowRequest ? { onSlowRequest: options.onSlowRequest } : {}),
   });
-  app.get("/api/identity/v1/method", async (_request, reply) =>
-    reply.header("cache-control", "no-store").send({
-      method: identityConfiguration.kind === "built-in" ? "built-in" : "cloudflare-access",
-    }),
-  );
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
-  if (options.proactive)
-    registerProactiveRoutes(app, options.proactive, {
-      authentication,
-      sessionCookieName: httpConfiguration.sessionCookieName,
-      ownerId,
-    });
+  if (options.proactive) registerProactiveRoutes(app, options.proactive);
   if (options.mcpRead) {
     registerMcpReadRoute(app, options.mcpRead.read);
     registerMcpAuthorizationRoutes(app, options.mcpRead.authorization, {
@@ -2121,7 +1938,6 @@ export async function createProductionHttpComposition(
       onFailure: options.mcpRead.onAuthorizationFailure,
     });
   }
-  registerAuthentication(app, csrf, recentAuthentication);
   const onCommandAccepted = options.onCommandAccepted;
   if (onCommandAccepted)
     app.addHook("onResponse", async (request, reply) => {
@@ -2136,9 +1952,6 @@ export async function createProductionHttpComposition(
   });
   return Object.freeze({
     app,
-    authentication,
-    assertIdentityReady,
-    csrf,
     recentAuthentication,
     threadGateway,
     threadAccess,

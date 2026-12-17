@@ -207,7 +207,6 @@ function config() {
     runPolicy: undefined as unknown,
     modelDescriptors,
     memory: {
-      adapter: "himawari-sqlite",
       version: "fixture",
       storagePath: "/fixture-state/memory",
       dimensions: 16,
@@ -336,6 +335,11 @@ beforeEach(() => {
     repointForkPin: vi.fn(async () => false),
   }));
   repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
+  repository["ownerTimeZones"] = vi.fn(() => ({
+    changes: vi.fn(async () => []),
+    seed: vi.fn(async () => null),
+    report: vi.fn(async () => ({ change: null, previous: null })),
+  }));
   boundary.open.mockResolvedValue(repository);
   lease = {
     start: vi.fn(async () => {
@@ -881,7 +885,6 @@ function web() {
   boundary.runs.mockReturnValue(runs);
   const http = {
     app: { addHook: vi.fn(), server: { address: () => ({ port: mockListenPort }) } },
-    assertIdentityReady: vi.fn(),
     listen: vi.fn(async () => {
       boundary.events.push("http.listen");
       return `http://127.0.0.1:${mockListenPort}`;
@@ -1045,47 +1048,38 @@ describe("web service composition and readiness", () => {
       expect(boundary.events.at(-1)).toBe("repository.close");
     },
   );
-  it.each([
-    "models",
-    "memory",
-    "identity",
-    "key",
-    "dispatch",
-    "listen",
-    "interrupt",
-    "drain",
-    "model-close",
-  ])("cleans up acquired resources after %s failure", async (kind) => {
-    const f = web();
-    if (kind === "models")
-      boundary.modelComposition.mockRejectedValue(new Error("MODEL_FIXTURE_FAILURE"));
-    if (kind === "memory")
-      boundary.memoryComposition.mockRejectedValue(new Error("MEMORY_FIXTURE_FAILURE"));
-    if (kind === "identity")
-      f.http.assertIdentityReady.mockRejectedValue(new Error("IDENTITY_FIXTURE_FAILURE"));
-    if (kind === "key") boundary.key.mockRejectedValue(new Error("HOST_SECRET_NOT_FOUND"));
-    if (kind === "dispatch") f.runs.loop.start.mockRejectedValue(new Error("RUN_START_FAILURE"));
-    if (kind === "listen") f.http.listen.mockRejectedValue(new Error("EADDRINUSE"));
-    if (kind === "interrupt")
-      f.runs.coordinator.interruptAllExecutions.mockRejectedValue(
-        new Error("RUN_INTERRUPT_FAILURE"),
-      );
-    if (kind === "drain") f.runs.loop.stop.mockResolvedValue({ drained: false });
-    if (kind === "model-close")
-      f.model.composition.close.mockRejectedValue(new Error("MODEL_CLOSE_FAILURE"));
-    start();
-    await settle();
-    if (kind === "interrupt" || kind === "drain" || kind === "model-close") {
-      signal?.();
+  it.each(["models", "memory", "key", "dispatch", "listen", "interrupt", "drain", "model-close"])(
+    "cleans up acquired resources after %s failure",
+    async (kind) => {
+      const f = web();
+      if (kind === "models")
+        boundary.modelComposition.mockRejectedValue(new Error("MODEL_FIXTURE_FAILURE"));
+      if (kind === "memory")
+        boundary.memoryComposition.mockRejectedValue(new Error("MEMORY_FIXTURE_FAILURE"));
+      if (kind === "key") boundary.key.mockRejectedValue(new Error("HOST_SECRET_NOT_FOUND"));
+      if (kind === "dispatch") f.runs.loop.start.mockRejectedValue(new Error("RUN_START_FAILURE"));
+      if (kind === "listen") f.http.listen.mockRejectedValue(new Error("EADDRINUSE"));
+      if (kind === "interrupt")
+        f.runs.coordinator.interruptAllExecutions.mockRejectedValue(
+          new Error("RUN_INTERRUPT_FAILURE"),
+        );
+      if (kind === "drain") f.runs.loop.stop.mockResolvedValue({ drained: false });
+      if (kind === "model-close")
+        f.model.composition.close.mockRejectedValue(new Error("MODEL_CLOSE_FAILURE"));
+      start();
       await settle();
-    }
-    expect(await exit).toBe(1);
-    expect(stderr).toContain('"event":"service.failed"');
-    expect(repository.close).toHaveBeenCalledOnce();
-    expect(lease.stop).toHaveBeenCalledOnce();
-    if (kind !== "models") expect(f.model.composition.close).toHaveBeenCalledOnce();
-    if (!["models", "memory"].includes(kind)) expect(f.memory.close).toHaveBeenCalledOnce();
-  });
+      if (kind === "interrupt" || kind === "drain" || kind === "model-close") {
+        signal?.();
+        await settle();
+      }
+      expect(await exit).toBe(1);
+      expect(stderr).toContain('"event":"service.failed"');
+      expect(repository.close).toHaveBeenCalledOnce();
+      expect(lease.stop).toHaveBeenCalledOnce();
+      if (kind !== "models") expect(f.model.composition.close).toHaveBeenCalledOnce();
+      if (!["models", "memory"].includes(kind)) expect(f.memory.close).toHaveBeenCalledOnce();
+    },
+  );
   it.each(["run", "memory"])("withdraws readiness when the %s consumer fails", async (kind) => {
     web();
     start();

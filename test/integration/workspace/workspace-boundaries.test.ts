@@ -158,6 +158,7 @@ it("lets the Agent reach each owner's computer only through the computer client"
   ).toBe(false);
   const computers = await import("@himawari-agent/runtime-sandbox/computers");
   expect(Object.keys(computers).sort()).toEqual([
+    "BROWSER_PROGRAM",
     "COMPUTER_HOME",
     "COMPUTER_RUNTIME",
     "COMPUTER_WORKSPACE",

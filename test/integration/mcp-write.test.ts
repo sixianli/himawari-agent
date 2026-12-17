@@ -7,6 +7,7 @@ import {
   DurableMemoryService,
   EXTERNAL_PROPOSAL_REASON_CODES,
   enforceableOwnerRule,
+  fixedTimeZone,
   mailItemFacts,
   OwnerRuleReplay,
   readDailyReview,
@@ -217,7 +218,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       payloads,
       protector: adapters.payloadProtector,
       clock,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const recall = new ProductionMemoryRecall({
       ...scope,
@@ -228,7 +229,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
         throw new Error("RUN_EMBEDDING_NOT_EXPECTED");
       },
       now: () => clock.now(),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const realLedger = repository.decisionLedger();
     let activeScans = 0;
@@ -356,7 +357,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       payloads,
       protector: adapters.payloadProtector,
       clock,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const oauth = createMcpOAuth({
       scope,
@@ -377,7 +378,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
               sync: mcpSync,
             },
           }),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       connections: repository.mcpConnections(),
       requestTimeoutMs: 30_000,
       sources: {
@@ -1028,7 +1029,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       ledger: f.realLedger,
       overview: { decisions: [], audit: { items: [] } } as never,
       readMemoryText: async (ref) => f.readText(ref),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       now: NOW,
       budgetSeconds: 600,
       secondsPerItem: 5,
@@ -1440,10 +1441,10 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
   };
   const control = (f: Awaited<ReturnType<typeof setup>>) => {
     const memoryControl = new ProductionMemoryControl({
+      timeZone: fixedTimeZone("UTC"),
       configuration: scope,
       state: f.repository.productMemoryState(),
       jobs: f.repository.memoryProjectionJobs(),
-      approvals: f.repository.sensitiveMemoryApprovals(),
       memory: f.memory,
       book: f.repository.memoryBook(),
       payloads: f.payloads,
@@ -2521,6 +2522,26 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       expect(await f.pending()).toEqual([]);
     });
 
+    it("[ADR 0331] shows a waiting project note stored as sensitive before as private in the Himawari page", async () => {
+      const f = await setup();
+      const client = await f.connect();
+      const web = control(f);
+      const note = "发布之前先跑 npm run check，再合并";
+      await callSync(client, {
+        entries: [{ id: "docs/release.md", text: note, kind: "project_note", project: "Himawari" }],
+      });
+      const database = openQualifiedDatabase(f.databasePath);
+      try {
+        database.exec("UPDATE mcp_sync_entries SET classification = 'sensitive'");
+      } finally {
+        database.close();
+      }
+      const waiting = (await web.overview()).mcpSync;
+      expect(waiting.entries.map(({ text, classification }) => [text, classification])).toEqual([
+        [note, "private"],
+      ]);
+    });
+
     it("hands project notes only to a search that names the project, after the owner approved it", async () => {
       const f = await setup();
       const client = await f.connect();
@@ -2598,6 +2619,32 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
       }
       const search = { query: "医院复查", project: "Health" };
       expect((await callFind(client, search)).notes).toHaveLength(1);
+    });
+
+    it("[ADR 0331] still hands over an approved project note stored as sensitive before, now that the read ceiling is private", async () => {
+      const f = await setup();
+      const client = await f.connect();
+      await callSync(client, {
+        entries: [
+          {
+            id: "health.md",
+            text: "主人每周三去医院复查",
+            kind: "project_note",
+            project: "Health",
+            category: "health",
+          },
+        ],
+      });
+      const database = openQualifiedDatabase(f.databasePath);
+      try {
+        database.exec(
+          "UPDATE mcp_project_approvals SET status = 'approved'; UPDATE mcp_sync_entries SET state = 'active', classification = 'sensitive'",
+        );
+      } finally {
+        database.close();
+      }
+      const found = await callFind(client, { query: "医院复查", project: "Health" });
+      expect(found.notes?.map(({ text }) => text)).toEqual(["主人每周三去医院复查"]);
     });
   });
 });

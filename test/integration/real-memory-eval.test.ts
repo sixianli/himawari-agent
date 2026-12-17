@@ -313,7 +313,7 @@ describe.each(["worker", "direct"] as const)("[P4-5] real memory eval through %s
           costMicros: 0,
         };
       },
-      profile: async () => ({ memoryIds: [], texts: [], dataClassification: "public" }),
+      profile: async () => ({ memoryIds: [], texts: [], dataClassification: "private" }),
     });
   }
 

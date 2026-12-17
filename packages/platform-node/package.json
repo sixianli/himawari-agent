@@ -20,16 +20,17 @@
     "@simplewebauthn/server": "14.1.0",
     "fastify": "5.12.1",
     "html-to-text": "9.0.5",
-    "jose": "6.2.10",
     "onnxruntime-node": "1.30.0",
     "otpauth": "9.5.2",
     "undici": "8.10.2",
-    "web-push": "3.6.7"
+    "web-push": "3.6.7",
+    "ws": "8.21.3"
   },
   "devDependencies": {
     "@modelcontextprotocol/server": "2.0.0",
     "@types/html-to-text": "9.0.4",
     "@types/web-push": "3.6.4",
+    "@types/ws": "8.18.2",
     "zod": "4.4.3"
   }
 }

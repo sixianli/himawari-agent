@@ -1,0 +1,166 @@
+Analysis of sampling Himawari (pid 27660) every 1 millisecond
+Process:         Himawari [27660]
+Path:            /Users/USER/Library/Developer/CoreSimulator/Devices/EDC6EEC2-B004-4673-96EA-C5EA1FF59B25/data/Containers/Bundle/Application/5C4AA78F-6BA1-4830-9FB2-F197475F1D6D/Himawari.app/Himawari
+Load Address:    0x104c7c000
+Identifier:      win.siyi.himawari.app
+Version:         0.1 (1)
+Code Type:       ARM64
+Platform:        iOS Simulator
+Parent Process:  launchd_sim [1724]
+Target Type:     live task
+
+Date/Time:       2026-12-14 21:13:07.138 +0000
+Launch Time:     2026-12-14 21:11:09.329 +0000
+OS Version:      macOS 26.7.3 (25G342)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+----
+
+Call graph:
+    188 Thread_76947   DispatchQueue_1: com.apple.main-thread  (serial)
+    + 188 start  (in dyld) + 6992  [0x10507c4e4]
+    +   188 start_sim  (in dyld_sim) + 20  [0x104ddf0e4]
+    +     188 __debug_main_executable_dylib_entry_point  (in Himawari.debug.dylib) + 12  [0x10902f7b0]  HimawariApp.swift:0
+    +       188 static HimawariApp.$main()  (in Himawari.debug.dylib) + 40  [0x10902f468]  /<compiler-generated>:0
+    +         188 static App.main()  (in SwiftUI) + 148  [0x1d2c5f094]
+    +           188 runApp<A>(_:)  (in SwiftUI) + 180  [0x1d2ecdd18]
+    +             188 closure #1 in KitRendererCommon(_:)  (in SwiftUI) + 164  [0x1d2ecdfa4]
+    +               188 UIApplicationMain  (in UIKitCore) + 120  [0x186b9f910]
+    +                 188 -[UIApplication _run]  (in UIKitCore) + 776  [0x1864a54cc]
+    +                   188 GSEventRunModal  (in GraphicsServices) + 116  [0x1933599c0]
+    +                     188 _CFRunLoopRunSpecificWithOptions  (in CoreFoundation) + 496  [0x18041c904]
+    +                       188 __CFRunLoopRun  (in CoreFoundation) + 1128  [0x180421978]
+    +                         188 __CFRunLoopServiceMachPort  (in CoreFoundation) + 156  [0x1804227c0]
+    +                           188 mach_msg  (in libsystem_kernel.dylib) + 20  [0x104fe4ef0]
+    +                             188 mach_msg_overwrite  (in libsystem_kernel.dylib) + 484  [0x104fecc44]
+    +                               188 mach_msg2_internal  (in libsystem_kernel.dylib) + 72  [0x104ff5e84]
+    +                                 188 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x104fe4b70]
+    188 Thread_78016: com.apple.uikit.eventfetch-thread
+    + 188 thread_start  (in libsystem_pthread.dylib) + 8  [0x104d8da34]
+    +   188 _pthread_start  (in libsystem_pthread.dylib) + 104  [0x104d9263c]
+    +     188 __NSThread__start__  (in Foundation) + 716  [0x181154edc]
+    +       188 -[UIEventFetcher threadMain]  (in UIKitCore) + 404  [0x1861d7ad4]
+    +         188 -[NSRunLoop(NSRunLoop) runUntilDate:]  (in Foundation) + 60  [0x18112fc68]
+    +           188 -[NSRunLoop(NSRunLoop) runMode:beforeDate:]  (in Foundation) + 208  [0x18112fa4c]
+    +             188 _CFRunLoopRunSpecificWithOptions  (in CoreFoundation) + 496  [0x18041c904]
+    +               188 __CFRunLoopRun  (in CoreFoundation) + 1128  [0x180421978]
+    +                 188 __CFRunLoopServiceMachPort  (in CoreFoundation) + 156  [0x1804227c0]
+    +                   188 mach_msg  (in libsystem_kernel.dylib) + 20  [0x104fe4ef0]
+    +                     188 mach_msg_overwrite  (in libsystem_kernel.dylib) + 484  [0x104fecc44]
+    +                       188 mach_msg2_internal  (in libsystem_kernel.dylib) + 72  [0x104ff5e84]
+    +                         188 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x104fe4b70]
+    188 Thread_78024
+    + 188 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x104d8da28]
+    +   188 _pthread_wqthread  (in libsystem_pthread.dylib) + 364  [0x104d8ec74]
+    +     188 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x104fe6698]
+    188 Thread_78025
+    + 188 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x104d8da28]
+    +   188 _pthread_wqthread  (in libsystem_pthread.dylib) + 364  [0x104d8ec74]
+    +     188 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x104fe6698]
+    188 Thread_78037
+    + 188 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x104d8da28]
+    +   188 _pthread_wqthread  (in libsystem_pthread.dylib) + 364  [0x104d8ec74]
+    +     188 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x104fe6698]
+    188 Thread_78180: AXSpeech
+    + 188 thread_start  (in libsystem_pthread.dylib) + 8  [0x104d8da34]
+    +   188 _pthread_start  (in libsystem_pthread.dylib) + 104  [0x104d9263c]
+    +     188 __NSThread__start__  (in Foundation) + 716  [0x181154edc]
+    +       188 ???  (in TextToSpeech)  load address 0x1bc007000 + 0x1b73c  [0x1bc02273c]
+    +         188 -[NSRunLoop(NSRunLoop) runMode:beforeDate:]  (in Foundation) + 208  [0x18112fa4c]
+    +           188 _CFRunLoopRunSpecificWithOptions  (in CoreFoundation) + 496  [0x18041c904]
+    +             188 __CFRunLoopRun  (in CoreFoundation) + 1128  [0x180421978]
+    +               188 __CFRunLoopServiceMachPort  (in CoreFoundation) + 156  [0x1804227c0]
+    +                 188 mach_msg  (in libsystem_kernel.dylib) + 20  [0x104fe4ef0]
+    +                   188 mach_msg_overwrite  (in libsystem_kernel.dylib) + 484  [0x104fecc44]
+    +                     188 mach_msg2_internal  (in libsystem_kernel.dylib) + 72  [0x104ff5e84]
+    +                       188 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x104fe4b70]
+    188 Thread_78247: com.apple.scenekit.scnview-renderer
+    + 188 thread_start  (in libsystem_pthread.dylib) + 8  [0x104d8da34]
+    +   188 _pthread_start  (in libsystem_pthread.dylib) + 104  [0x104d9263c]
+    +     188 __SCNRenderThread_start__  (in SceneKit) + 72  [0x1a3b74114]
+    +       188 __85-[SCNView(SCNDisplayLink) _initializeDisplayLinkWithScreen:policy:completionHandler:]_block_invoke  (in SceneKit) + 472  [0x1a3b7401c]
+    +         188 -[NSRunLoop(NSRunLoop) runMode:beforeDate:]  (in Foundation) + 208  [0x18112fa4c]
+    +           188 _CFRunLoopRunSpecificWithOptions  (in CoreFoundation) + 496  [0x18041c904]
+    +             188 __CFRunLoopRun  (in CoreFoundation) + 1128  [0x180421978]
+    +               188 __CFRunLoopServiceMachPort  (in CoreFoundation) + 156  [0x1804227c0]
+    +                 188 mach_msg  (in libsystem_kernel.dylib) + 20  [0x104fe4ef0]
+    +                   188 mach_msg_overwrite  (in libsystem_kernel.dylib) + 484  [0x104fecc44]
+    +                     188 mach_msg2_internal  (in libsystem_kernel.dylib) + 72  [0x104ff5e84]
+    +                       188 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x104fe4b70]
+    188 Thread_78445: com.apple.NSURLConnectionLoader
+    + 188 thread_start  (in libsystem_pthread.dylib) + 8  [0x104d8da34]
+    +   188 _pthread_start  (in libsystem_pthread.dylib) + 104  [0x104d9263c]
+    +     188 __NSThread__start__  (in Foundation) + 716  [0x181154edc]
+    +       188 +[__CFN_CoreSchedulingSetRunnable _run:]  (in CFNetwork) + 368  [0x184fb8020]
+    +         188 _CFRunLoopRunSpecificWithOptions  (in CoreFoundation) + 496  [0x18041c904]
+    +           188 __CFRunLoopRun  (in CoreFoundation) + 1128  [0x180421978]
+    +             188 __CFRunLoopServiceMachPort  (in CoreFoundation) + 156  [0x1804227c0]
+    +               188 mach_msg  (in libsystem_kernel.dylib) + 20  [0x104fe4ef0]
+    +                 188 mach_msg_overwrite  (in libsystem_kernel.dylib) + 484  [0x104fecc44]
+    +                   188 mach_msg2_internal  (in libsystem_kernel.dylib) + 72  [0x104ff5e84]
+    +                     188 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x104fe4b70]
+    188 Thread_79974: caulk::deferred_logger
+    + 188 thread_start  (in libsystem_pthread.dylib) + 8  [0x104d8da34]
+    +   188 _pthread_start  (in libsystem_pthread.dylib) + 104  [0x104d9263c]
+    +     188 caulk::thread_proxy<std::tuple<caulk::thread::attributes, void (caulk::concurrent::details::worker_thread::*)(), std::tuple<caulk::concurrent::details::worker_thread*>>>(void*)  (in caul
+    +       188 caulk::concurrent::details::worker_thread::run()  (in caulk) + 28  [0x1bbf29dfc]
+    +         188 caulk::semaphore::timed_wait(double)  (in caulk) + 220  [0x1bbf220f8]
+    +           188 semaphore_wait_trap  (in libsystem_kernel.dylib) + 8  [0x104fe4aec]
+    188 Thread_79975: caulk.messenger.shared:high
+    + 188 thread_start  (in libsystem_pthread.dylib) + 8  [0x104d8da34]
+    +   188 _pthread_start  (in libsystem_pthread.dylib) + 104  [0x104d9263c]
+    +     188 caulk::thread_proxy<std::tuple<caulk::thread::attributes, void (caulk::concurrent::details::worker_thread::*)(), std::tuple<caulk::concurrent::details::worker_thread*>>>(void*)  (in caul
+    +       188 caulk::concurrent::details::worker_thread::run()  (in caulk) + 28  [0x1bbf29dfc]
+    +         188 caulk::semaphore::timed_wait(double)  (in caulk) + 220  [0x1bbf220f8]
+    +           188 semaphore_wait_trap  (in libsystem_kernel.dylib) + 8  [0x104fe4aec]
+    188 Thread_79992: com.apple.UIKit.inProcessAnimationManager
+    + 188 thread_start  (in libsystem_pthread.dylib) + 8  [0x104d8da34]
+    +   188 _pthread_start  (in libsystem_pthread.dylib) + 104  [0x104d9263c]
+    +     188 __NSThread__start__  (in Foundation) + 716  [0x181154edc]
+    +       188 ???  (in UIKitCore)  load address 0x185289000 + 0x14b730  [0x1853d4730]
+    +         188 ???  (in UIKitCore)  load address 0x185289000 + 0x4a4494  [0x18572d494]
+    +           188 ???  (in UIKitCore)  load address 0x185289000 + 0x4a0634  [0x185729634]
+    +             188 _dispatch_semaphore_wait_slow  (in libdispatch.dylib) + 128  [0x1801883c0]
+    +               188 _dispatch_sema4_wait  (in libdispatch.dylib) + 24  [0x180187d60]
+    +                 188 semaphore_wait_trap  (in libsystem_kernel.dylib) + 8  [0x104fe4aec]
+    188 Thread_82731
+    + 188 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x104d8da28]
+    +   188 _pthread_wqthread  (in libsystem_pthread.dylib) + 364  [0x104d8ec74]
+    +     188 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x104fe6698]
+    188 Thread_82733
+    + 188 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x104d8da28]
+    +   188 _pthread_wqthread  (in libsystem_pthread.dylib) + 364  [0x104d8ec74]
+    +     188 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x104fe6698]
+    187 Thread_82726
+    + 187 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x104d8da28]
+    +   186 _pthread_wqthread  (in libsystem_pthread.dylib) + 364  [0x104d8ec74]
+    +   ! 186 __workq_kernreturn  (in libsystem_kernel.dylib) + 8  [0x104fe6698]
+    +   1 _pthread_wqthread  (in libsystem_pthread.dylib) + 344  [0x104d8ec60]
+    +     1 _dispatch_kevent_worker_thread  (in libdispatch.dylib) + 120  [0x18019a018]
+    1 Thread_82726   DispatchQueue_2: com.apple.libdispatch-manager  (serial)
+      1 start_wqthread  (in libsystem_pthread.dylib) + 8  [0x104d8da28]
+        1 _pthread_wqthread  (in libsystem_pthread.dylib) + 344  [0x104d8ec60]
+          1 _dispatch_kevent_worker_thread  (in libdispatch.dylib) + 588  [0x18019a1ec]
+            1 _dispatch_event_loop_drain_timers  (in libdispatch.dylib) + 472  [0x1801a8300]
+              1 _dispatch_event_loop_drain_timers.cold.3  (in libdispatch.dylib) + 48  [0x1801bf204]
+                1 _dispatch_root_queue_push  (in libdispatch.dylib) + 64  [0x1801946f8]
+
+Total number in stack (recursive counted multiple, when >=5):
+        7       _pthread_start  (in libsystem_pthread.dylib) + 104  [0x104d9263c]
+        7       start_wqthread  (in libsystem_pthread.dylib) + 8  [0x104d8da28]
+        7       thread_start  (in libsystem_pthread.dylib) + 8  [0x104d8da34]
+        6       __workq_kernreturn  (in libsystem_kernel.dylib) + 0  [0x104fe6690]
+        6       _pthread_wqthread  (in libsystem_pthread.dylib) + 364  [0x104d8ec74]
+        5       _CFRunLoopRunSpecificWithOptions  (in CoreFoundation) + 496  [0x18041c904]
+        5       __CFRunLoopRun  (in CoreFoundation) + 1128  [0x180421978]
+        5       __CFRunLoopServiceMachPort  (in CoreFoundation) + 156  [0x1804227c0]
+        5       mach_msg  (in libsystem_kernel.dylib) + 20  [0x104fe4ef0]
+        5       mach_msg2_internal  (in libsystem_kernel.dylib) + 72  [0x104ff5e84]
+        5       mach_msg2_trap  (in libsystem_kernel.dylib) + 0  [0x104fe4b68]
+        5       mach_msg_overwrite  (in libsystem_kernel.dylib) + 484  [0x104fecc44]
+
+Sort by top of stack, same collapsed (when >= 5):
+        __workq_kernreturn  (in libsystem_kernel.dylib)        1126
+        mach_msg2_trap  (in libsystem_kernel.dylib)        940
+        semaphore_wait_trap  (in libsystem_kernel.dylib)        564
+

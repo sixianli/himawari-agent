@@ -43,7 +43,11 @@ export {
   readUserComputerConfig,
   type UserComputerConfig,
 } from "./user-computer/config.ts";
+export { computerDiskPaths } from "./user-computer/disk.ts";
+export { draftKey } from "./user-computer/drafts.ts";
 export {
+  computerDraftKey,
+  computerKey,
   computerNames,
   computerOwnerKey,
   UserComputerManager,

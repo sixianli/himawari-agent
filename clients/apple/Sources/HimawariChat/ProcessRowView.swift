@@ -73,7 +73,7 @@ public struct ProcessRowView: View {
         case .preparing:
             ProcessLineLabel(icon: .working, text: L.text("process.preparing"), tint: .hmMuted, shimmering: true, breathing: true, since: since)
         case .thinking:
-            ProcessLineLabel(icon: .bulb, text: L.text("process.thinking"), tint: .hmMuted, shimmering: true, breathing: true, since: since)
+            ProcessLineLabel(icon: .thinking, text: L.text("process.thinking"), tint: .hmMuted, shimmering: true, spinning: true, since: since)
         case .answering:
             ProcessLineLabel(icon: .pencil, text: L.text("process.answering"), tint: .hmMuted, shimmering: true, breathing: true, since: since)
         case let .working(current, setback):
@@ -145,7 +145,7 @@ public struct ProcessRowView: View {
     }
 
     static func icon(_ icon: ProcessIcon) -> IconName {
-        IconName(rawValue: icon.rawValue) ?? .point
+        icon == .bulb ? .thinking : IconName(rawValue: icon.rawValue) ?? .point
     }
 }
 
@@ -207,13 +207,14 @@ struct ProcessLineLabel: View {
     let tint: Color
     let shimmering: Bool
     var breathing: Bool = false
+    var spinning: Bool = false
     var since: Date? = nil
     var writtenBytes: Int? = nil
     @Environment(\.listClock) private var listClock
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: DesignTokens.ProcessRow.gap) {
-            BreathingIcon(icon: icon, tint: tint, breathing: breathing)
+            BreathingIcon(icon: icon, tint: tint, breathing: breathing, spinning: spinning)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
             if since != nil || writtenBytes != nil {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -284,13 +285,16 @@ struct BreathingIcon: View {
     let icon: IconName
     let tint: Color
     let breathing: Bool
+    var spinning: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
 
     var body: some View {
-        if breathing, !reduceMotion, !stillFrames {
+        if breathing || spinning, !reduceMotion, !stillFrames {
             TimelineView(.animation) { context in
-                glyph.opacity(Self.opacity(at: context.date))
+                glyph
+                    .opacity(breathing ? Self.opacity(at: context.date) : 1)
+                    .rotationEffect(spinning ? Self.turn(at: context.date) : .zero)
             }
         } else {
             glyph
@@ -307,6 +311,11 @@ struct BreathingIcon: View {
         let low = Double(DesignTokens.ProcessRow.breathLowOpacity)
         let phase = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle) / cycle
         return low + (1 - low) * (0.5 - 0.5 * cos(2 * .pi * phase))
+    }
+
+    static func turn(at date: Date) -> Angle {
+        let cycle = Double(DesignTokens.ProcessRow.spinSeconds)
+        return .degrees(date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle) / cycle * 360)
     }
 }
 

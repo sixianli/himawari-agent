@@ -1,3 +1,4 @@
+import { fixedTimeZone } from "@himawari-agent/application";
 import "../fixtures/r2p2-entry-live-sandbox-probe.ts";
 import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -7,9 +8,9 @@ import {
   type ExecutionEnvironmentLifecyclePort,
   type ExecutionEnvironmentLocator,
   type ExecutionEnvironmentStopProof,
+  type HostDirectoryGrant,
   type HostFileOperationKind,
   hostDirectoryGrantStateKey,
-  type HostDirectoryGrant,
   RemoteExecutionBackend,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
@@ -20,29 +21,29 @@ import {
   PI_PREPARED_FILE_CONTRACT,
   PI_RUNNER_CONTRACT,
   PI_WRITE_VERIFIER,
-  sandboxScopeSchema,
-  SRT_TASK_ENVIRONMENT_BACKEND_REF,
-  SRT_TASK_ENVIRONMENT_GUARANTEES,
   type SandboxHostBinding,
   type SandboxOperationBinding,
+  SRT_TASK_ENVIRONMENT_BACKEND_REF,
+  SRT_TASK_ENVIRONMENT_GUARANTEES,
+  sandboxScopeSchema,
 } from "@himawari-agent/execution-contracts";
 import { resolveSandboxWorkspaceClaim } from "@himawari-agent/platform-node";
 import {
-  type JobHostRequest,
   JobHostPreparationError,
-  type SandboxJobSession,
+  type JobHostRequest,
   prepareSandboxJobSession,
+  type SandboxJobSession,
 } from "@himawari-agent/runtime-sandbox";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import Database from "better-sqlite3";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
+import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.ts";
 import { ProductionPayloadBrokerClient } from "../../apps/execution-worker/src/production-payload-broker-client.ts";
 import {
   SrtTaskEnvironmentBackend,
   srtTaskEnvironmentJobId,
 } from "../../apps/execution-worker/src/production-srt-task-environment-backend.ts";
-import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
-import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.ts";
 import { productionSandboxScope } from "../fixtures/production-sandbox-scope.ts";
 import { queuedLiveWorker } from "../fixtures/queued-live-worker.ts";
 import {
@@ -50,9 +51,9 @@ import {
   OWNER_ID,
   RUN_ID,
   SERVICE_AUTHORITY,
+  serviceRequest,
   T1,
   T2,
-  serviceRequest,
 } from "../fixtures/sqlite-capability-invocation-fixture.ts";
 
 vi.setConfig({ testTimeout: 180000, hookTimeout: 60000 });
@@ -1685,6 +1686,7 @@ describe("[R2-P2] resident workspace admission queues behind unresolved occupanc
     });
     const tool = () =>
       new ProductionRuntimeTools({
+        timeZone: fixedTimeZone("UTC"),
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         capabilities: f.repository.capabilityStore(OWNER_ID, AGENT_ID),

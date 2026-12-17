@@ -8,7 +8,6 @@ import type {
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
-  BuiltInIdentityStatePort,
   CapabilityExecutionHandleStorePort,
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
@@ -42,9 +41,9 @@ import type {
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
-  OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerTimeZoneStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -73,7 +72,6 @@ import type {
   SandboxJobJournalPort,
   SchedulerPort,
   SensitiveInterceptionStorePort,
-  SensitiveMemoryApprovalStatePort,
   SessionDeletionStatePort,
   SessionDeviceStatePort,
   SubthreadStorePort,
@@ -927,35 +925,6 @@ export class SqliteDurableAdapters {
     });
   }
 
-  builtInIdentityState(ownerId: OwnerId, agentId: AgentId): BuiltInIdentityStatePort {
-    const scope = { ownerId, agentId };
-    return Object.freeze<BuiltInIdentityStatePort>({
-      recordFailure: (input) =>
-        this.context.write("builtInIdentity.recordFailure", { ...scope, input }),
-      readAccount: () => this.context.read("builtInIdentity.readAccount", scope),
-      provision: (input) => this.context.write("builtInIdentity.provision", { ...scope, input }),
-      reserveAttempt: (input) =>
-        this.context.write("builtInIdentity.reserveAttempt", { ...scope, input }),
-      issueChallenge: (input) =>
-        this.context.write("builtInIdentity.issueChallenge", { ...scope, input }),
-      readChallenge: (digest) =>
-        this.context.read("builtInIdentity.readChallenge", { ...scope, digest }),
-      finish: (input) => this.context.write("builtInIdentity.finish", { ...scope, input }),
-      authenticate: (input) =>
-        this.context.write("builtInIdentity.authenticate", { ...scope, input }),
-    });
-  }
-
-  ownerIdentityState(): OwnerIdentityStatePort {
-    return Object.freeze<OwnerIdentityStatePort>({
-      bindFirstOwner: (input) => this.context.write("identity.bindFirstOwner", input),
-      readBySubject: (externalSubjectRef) =>
-        this.context.read("identity.readBySubject", { externalSubjectRef }),
-      readByOwner: (ownerId) => this.context.read("identity.readByOwner", { ownerId }),
-      repairBinding: (input) => this.context.write("identity.repairBinding", input),
-    });
-  }
-
   sessionDeviceState(): SessionDeviceStatePort {
     return Object.freeze<SessionDeviceStatePort>({
       readSession: (sessionId) => this.context.read("identity.readSession", { sessionId }),
@@ -1152,6 +1121,9 @@ export class SqliteDurableAdapters {
       branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
       listOrphans: (input) => this.context.read("subthread.listOrphans", input),
       taskTreeFacts: (input) => this.context.read("subthread.taskTreeFacts", input),
+      recordRoundTitle: (input) => this.context.write("subthread.recordRoundTitle", input),
+      untitledRounds: (input) => this.context.read("subthread.untitledRounds", input),
+      roundSummaries: (input) => this.context.read("subthread.roundSummaries", input),
       createTask: (input) => this.context.write("subthread.createTask", input),
       updateTask: (input) => this.context.write("subthread.updateTask", input),
       listTasks: (input) => this.context.read("subthread.listTasks", input),
@@ -1198,6 +1170,7 @@ export class SqliteDurableAdapters {
       clearSummary: (input) => this.context.write("inbox.clearSummary", input),
       recordUrgency: (input) => this.context.write("inbox.recordUrgency", input),
       readUrgency: (input) => this.context.write("inbox.readUrgency", input),
+      unhandled: (input) => this.context.read("inbox.unhandled", input),
     });
   }
 
@@ -1249,6 +1222,9 @@ export class SqliteDurableAdapters {
       markItemUndone: (input) => this.context.write("memoryChangeBatch.markItemUndone", input),
       markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
       pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),
+      cascadeBacklog: (input) => this.context.read("memoryChangeBatch.cascadeBacklog", input),
+      cascadeRequest: (input) => this.context.read("memoryChangeBatch.cascadeRequest", input),
+      outcomesSince: (input) => this.context.read("memoryChangeBatch.outcomesSince", input),
       requestCascadeForNew: (input) =>
         this.context.write("memoryChangeBatch.requestCascadeForNew", input),
       finishCascade: (input) => this.context.write("memoryChangeBatch.finishCascade", input),
@@ -1334,6 +1310,8 @@ export class SqliteDurableAdapters {
   developerMetrics(): DeveloperMetricsPort {
     return Object.freeze<DeveloperMetricsPort>({
       readFacts: (input) => this.context.read("developerMetrics.readFacts", input),
+      readRun: (input) => this.context.read("developerMetrics.readRun", input),
+      readMachine: (input) => this.context.read("developerMetrics.readMachine", input),
       recordReleaseStart: (input) =>
         this.context.write("developerMetrics.recordReleaseStart", input),
       recordOwnerStop: (input) => this.context.write("developerMetrics.recordOwnerStop", input),
@@ -1354,6 +1332,14 @@ export class SqliteDurableAdapters {
       removeExpired: (input) => this.context.write("pendingAuthorizations.removeExpired", input),
     });
   }
+  ownerTimeZones(): OwnerTimeZoneStorePort {
+    return Object.freeze<OwnerTimeZoneStorePort>({
+      changes: (input) => this.context.read("ownerTimeZones.changes", input),
+      seed: (input) => this.context.write("ownerTimeZones.seed", input),
+      report: (input) => this.context.write("ownerTimeZones.report", input),
+    });
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return Object.freeze<ModelRouteAlertPort>({
       read: (input) => this.context.read("modelRouteAlerts.read", input),
@@ -1487,6 +1473,11 @@ export class SqliteDurableAdapters {
       revokeDevice: (input) => this.context.write("pairedDevices.revokeDevice", input),
       recordNonce: (input) => this.context.write("pairedDevices.recordNonce", input),
       touchDevice: (input) => this.context.write("pairedDevices.touchDevice", input),
+      readSetupCodeLock: (input) => this.context.read("pairedDevices.readSetupCodeLock", input),
+      recordWrongSetupCode: (input) =>
+        this.context.write("pairedDevices.recordWrongSetupCode", input),
+      clearWrongSetupCodes: (input) =>
+        this.context.write("pairedDevices.clearWrongSetupCodes", input),
     });
   }
 
@@ -1654,17 +1645,6 @@ export class SqliteDurableAdapters {
     });
   }
 
-  sensitiveMemoryApprovals(): SensitiveMemoryApprovalStatePort {
-    return Object.freeze<SensitiveMemoryApprovalStatePort>({
-      create: (request) => this.context.write("memoryApproval.create", { request }),
-      read: (requestId) => this.context.read("memoryApproval.read", { requestId }),
-      resolve: (input) => this.context.write("memoryApproval.resolve", input),
-      markCommitted: (input) => this.context.write("memoryApproval.markCommitted", input),
-      listPending: (ownerId, threadId) =>
-        this.context.read("memoryApproval.listPending", { ownerId, threadId }),
-    });
-  }
-
   threadDistillationState(): ThreadDistillationStatePort {
     return Object.freeze<ThreadDistillationStatePort>({
       request: (work) => this.context.write("threadDistillation.request", { work }),
@@ -1711,6 +1691,7 @@ export class SqliteDurableAdapters {
       readContextSnapshot: (query) => this.context.read("thread.readContextSnapshot", { query }),
       readCommittedMessagesByIds: (query) =>
         this.context.read("thread.readCommittedMessagesByIds", { query }),
+      listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),
       listRuns: (ownerId, agentId, threadId) =>
         this.context.read("thread.listRuns", { ownerId, agentId, threadId }),
       listGatewayEvents: (ownerId, agentId, afterCursor, limit) =>

@@ -1,8 +1,10 @@
+import { DATA_CLASSIFICATIONS } from "./contracts.js";
 import {
   array,
   booleanValue,
   boundedString,
   ContractValidationError,
+  codePointString,
   enumeration,
   type InferSchema,
   integer,
@@ -50,6 +52,8 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.background_work_snapshot",
   "thread.task_tree",
   "thread.task_tree_snapshot",
+  "thread.rounds",
+  "thread.rounds_snapshot",
   "thread.search",
   "thread.lineage",
   "thread.checkpoint",
@@ -71,7 +75,7 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
 ] as const;
 export type ThreadGatewayMessageType = (typeof THREAD_GATEWAY_MESSAGE_TYPES)[number];
 
-const classificationSchema = enumeration(["public", "private", "sensitive", "restricted"]);
+const classificationSchema = enumeration(DATA_CLASSIFICATIONS);
 const scopeSchema = object({ ownerId: machineString, agentId: machineString });
 const authoritySchema = object({
   deploymentId: machineString,
@@ -439,6 +443,7 @@ export const messageFileV3Schema = object({
   kind: enumeration(["document", "code", "web", "image", "pdf", "data", "other"]),
   mediaType: boundedString(128),
   sizeBytes: integer(0),
+  version: integer(1),
 });
 export type MessageFileV3 = InferSchema<typeof messageFileV3Schema>;
 
@@ -446,6 +451,7 @@ export const MESSAGE_FILES_PER_MESSAGE = 20;
 
 export const messageMemoryNoticeV3Schema = object({
   batchId: machineString,
+  batchIds: array(machineString),
   kind: enumeration(["dream", "cascade"]),
   changed: integer(0),
   trashed: integer(0),
@@ -843,6 +849,8 @@ export const threadBackgroundWorkSchema = object({
         object({
           subthreadId: machineString,
           parentSubthreadId: nullable(machineString),
+          openedByRunId: machineString,
+          openedByStepId: nullable(machineString),
           layer: integer(2),
           waitingApproval: booleanValue,
           doing: nullable(object({ text: nullable(displayText), icon: displayText })),
@@ -858,7 +866,7 @@ export const threadBackgroundWorkSchema = object({
           ]),
           openedAt: timestamp,
           updatedAt: timestamp,
-          progress: nullable(boundedString(2000)),
+          progress: nullable(codePointString(2000, { allowLineBreaks: true })),
           progressAt: nullable(timestamp),
           runCount: integer(0),
           spentMicros: integer(0),
@@ -894,7 +902,7 @@ export const threadBackgroundWorkSchema = object({
                 "result",
                 "budget",
               ]),
-              text: boundedString(2000),
+              text: codePointString(2000, { allowLineBreaks: true }),
               at: timestamp,
             }),
           ),
@@ -902,8 +910,8 @@ export const threadBackgroundWorkSchema = object({
             object({
               number: integer(1),
               status: enumeration(["pending", "in_progress", "completed"]),
-              subject: nullable(boundedString(400)),
-              activeForm: nullable(boundedString(400)),
+              subject: nullable(codePointString(400, { allowLineBreaks: true })),
+              activeForm: nullable(codePointString(400, { allowLineBreaks: true })),
             }),
           ),
         }),
@@ -925,16 +933,45 @@ const threadTaskTreeQuerySchema = object({
   ...envelope("query", "thread.task_tree"),
   payload: object({ runId: machineString }),
 });
+export const threadTaskTreeRunsSchema = array(
+  object({
+    runId: machineString,
+    startedAt: timestamp,
+    kind: enumeration(["owner", "follow_up"]),
+    causedBy: array(machineString),
+  }),
+);
+export type ThreadTaskTreeRuns = InferSchema<typeof threadTaskTreeRunsSchema>;
 const threadTaskTreeSnapshotSchema = object({
   ...envelope("snapshot", "thread.task_tree_snapshot"),
   payload: object({
     runId: machineString,
     work: threadBackgroundWorkSchema,
+    runs: threadTaskTreeRunsSchema,
     generatedAt: timestamp,
   }),
 });
 
+const threadRoundsQuerySchema = object({
+  ...envelope("query", "thread.rounds"),
+  payload: object({ runIds: array(machineString) }),
+});
+export const threadRoundsSchema = array(
+  object({
+    runId: machineString,
+    title: nullable(boundedString(120)),
+    subthreadCount: integer(0),
+  }),
+);
+export type ThreadRounds = InferSchema<typeof threadRoundsSchema>;
+const threadRoundsSnapshotSchema = object({
+  ...envelope("snapshot", "thread.rounds_snapshot"),
+  payload: object({ rounds: threadRoundsSchema, generatedAt: timestamp }),
+});
+
 const schemasByType = {
+  "thread.rounds": threadRoundsQuerySchema,
+  "thread.rounds_snapshot": threadRoundsSnapshotSchema,
   "thread.background_work": threadBackgroundWorkQuerySchema,
   "thread.background_work_snapshot": threadBackgroundWorkSnapshotSchema,
   "thread.task_tree": threadTaskTreeQuerySchema,

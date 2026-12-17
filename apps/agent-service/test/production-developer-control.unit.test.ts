@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fixedTimeZone } from "@himawari-agent/application";
 import {
   ContractValidationError,
   type DeveloperScreen,
@@ -18,6 +19,8 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import type { FrameResolver } from "../src/developer-screens/call-stack.js";
 import {
+  contextLimitsOf,
+  evalRoundsReader,
   ProductionDeveloperControl,
   payloadTextReader,
   releaseHistoryReader,
@@ -221,9 +224,10 @@ async function developer(
   const control = new ProductionDeveloperControl({
     ownerId: "o",
     agentId: "a",
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     metrics: repository.developerMetrics(),
-    releaseHistory: releaseHistoryReader(releases, "Asia/Tokyo"),
+    releaseHistory: releaseHistoryReader(releases, fixedTimeZone("Asia/Tokyo")),
+    evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
     question: payloadTextReader({
       ownerId: "o" as never,
@@ -232,6 +236,7 @@ async function developer(
       protector,
     }),
     ...(resolveFrame ? { symbols: async () => resolveFrame } : {}),
+    contextLimits: contextLimitsOf([]),
   });
   const read = async (
     screen: DeveloperScreenName,
@@ -309,8 +314,14 @@ describe("[ADR-0327] developer home screen", () => {
           kind: "card",
           rows: [
             row("App", "闪退 1 次", { valueTone: "red", open: { screen: "app", target: null } }),
-            row("服务器", "意外重启 1 次 · 2026.1204.2", { valueTone: "red" }),
-            row("模型服务", "出错 25%", { valueTone: "red" }),
+            row("服务器", "意外重启 1 次 · 2026.1204.2", {
+              valueTone: "red",
+              open: { screen: "server", target: null },
+            }),
+            row("模型服务", "出错 25%", {
+              valueTone: "red",
+              open: { screen: "model", target: null },
+            }),
             row("记忆整理", "正常", {
               valueTone: "sub",
               open: { screen: "memory", target: null },
@@ -336,6 +347,7 @@ describe("[ADR-0327] developer home screen", () => {
               detail: "本该命中没命中 1 次",
               detailTone: "red",
               spark: { values: [1, null, 0.3, null, null, null, null, null], ticks: tick },
+              open: { screen: "cache", target: null },
             }),
           ],
         },
@@ -343,13 +355,37 @@ describe("[ADR-0327] developer home screen", () => {
         {
           kind: "card",
           rows: [
-            row("工具出错", "1 / 2 次"),
-            row("你叫停或拒绝", "1 / 2 轮"),
+            row("评测退步", "没有成绩", { open: { screen: "evals", target: null } }),
+            row("工具出错", "1 / 2 次", { open: { screen: "tools", target: null } }),
+            row("你叫停或拒绝", "1 / 2 轮", { open: { screen: "quality", target: null } }),
             row("本月花费", "$2.50 / $155", {
+              open: { screen: "money", target: null },
               spark: {
                 values: [500_000, 0, 2_000_000, 0, 0, 0, 0, 0],
                 ticks: tick,
               },
+            }),
+          ],
+        },
+        { kind: "section", title: "功能" },
+        {
+          kind: "card",
+          rows: [
+            row("长期记忆", "没有成绩", {
+              detail: "评测漏掉",
+              open: { screen: "feature", target: "memory" },
+            }),
+            row("接应用办事", "50%", {
+              detail: "工具失败率",
+              open: { screen: "feature", target: "apps" },
+            }),
+            row("主动", "—", {
+              detail: "提案被拒或没理",
+              open: { screen: "feature", target: "proactive" },
+            }),
+            row("拆任务", "0 次", {
+              detail: "子任务失败",
+              open: { screen: "feature", target: "tasks" },
             }),
           ],
         },
@@ -378,8 +414,8 @@ describe("[ADR-0327] developer home screen", () => {
           kind: "card",
           rows: [
             row("App", "正常", { valueTone: "sub", open: { screen: "app", target: null } }),
-            row("服务器", "正常", { valueTone: "sub" }),
-            row("模型服务", "正常", { valueTone: "sub" }),
+            row("服务器", "正常", { valueTone: "sub", open: { screen: "server", target: null } }),
+            row("模型服务", "正常", { valueTone: "sub", open: { screen: "model", target: null } }),
             row("记忆整理", "正常", {
               valueTone: "sub",
               open: { screen: "memory", target: null },
@@ -398,13 +434,38 @@ describe("[ADR-0327] developer home screen", () => {
               open: { screen: "ttft", target: null },
               spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
             }),
+            row("评测退步", "没有成绩", { open: { screen: "evals", target: null } }),
             row("缓存命中率", "—", {
+              open: { screen: "cache", target: null },
               spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
             }),
-            row("工具出错", "0 / 0 次"),
-            row("你叫停或拒绝", "0 / 0 轮"),
+            row("工具出错", "0 / 0 次", { open: { screen: "tools", target: null } }),
+            row("你叫停或拒绝", "0 / 0 轮", { open: { screen: "quality", target: null } }),
             row("本月花费", "$0.00 / $155", {
+              open: { screen: "money", target: null },
               spark: { values: [0, 0, 0, 0, 0, 0, 0, 0], ticks: [] },
+            }),
+          ],
+        },
+        { kind: "section", title: "功能" },
+        {
+          kind: "card",
+          rows: [
+            row("长期记忆", "没有成绩", {
+              detail: "评测漏掉",
+              open: { screen: "feature", target: "memory" },
+            }),
+            row("接应用办事", "—", {
+              detail: "工具失败率",
+              open: { screen: "feature", target: "apps" },
+            }),
+            row("主动", "—", {
+              detail: "提案被拒或没理",
+              open: { screen: "feature", target: "proactive" },
+            }),
+            row("拆任务", "0 次", {
+              detail: "子任务失败",
+              open: { screen: "feature", target: "tasks" },
             }),
           ],
         },
@@ -424,7 +485,7 @@ describe("[ADR-0327] developer home screen", () => {
     }
   });
 
-  it("keeps the range inside now and 400 days and refuses screens that are not built", async () => {
+  it("keeps the range inside now and 400 days and refuses a one-item page without its item", async () => {
     const { read, close } = await developer(null);
     try {
       const day = 86_400_000;
@@ -440,6 +501,8 @@ describe("[ADR-0327] developer home screen", () => {
         ContractValidationError,
       );
       await expect(read("step")).rejects.toThrow(ContractValidationError);
+      await expect(read("version")).rejects.toThrow(ContractValidationError);
+      await expect(read("version", {}, "not-a-release")).rejects.toThrow(ContractValidationError);
     } finally {
       await close();
     }
@@ -595,9 +658,18 @@ describe("[ADR-0327] developer failure screens", () => {
         {
           kind: "card",
           rows: [
-            row("12-07 12:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
-            row("12-06 11:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
-            row("12-05 09:00", "2026-12-04-c333333333333", { valueTone: "sub" }),
+            row("12-07 12:00", "2026-12-04-c333333333333", {
+              valueTone: "sub",
+              open: { screen: "run", target: "unexplained" },
+            }),
+            row("12-06 11:00", "2026-12-04-c333333333333", {
+              valueTone: "sub",
+              open: { screen: "run", target: "limited-chat" },
+            }),
+            row("12-05 09:00", "2026-12-04-c333333333333", {
+              valueTone: "sub",
+              open: { screen: "run", target: "limited-inbox" },
+            }),
           ],
         },
       ]);
@@ -641,10 +713,12 @@ describe("[ADR-0327] developer failure screens", () => {
           kind: "card",
           rows: [
             row("对话", "失败", {
+              open: { screen: "run", target: "limited-chat" },
               detail: "12-06 11:00 · 1.5 分钟 · 工具 0 次 · 2026-12-04-c333333333333",
               valueTone: "red",
             }),
             row("收件箱", "失败", {
+              open: { screen: "run", target: "limited-inbox" },
               detail: "12-05 09:00 · 30.0 秒 · 工具 0 次 · 2026-12-04-c333333333333",
               valueTone: "red",
             }),
@@ -656,6 +730,7 @@ describe("[ADR-0327] developer failure screens", () => {
         kind: "card",
         rows: [
           row("帮我把周报发给老板", "失败", {
+            open: { screen: "run", target: "unexplained" },
             detail: "12-07 12:00 · 5.0 秒 · 工具 0 次 · 2026-12-04-c333333333333",
             valueTone: "red",
           }),
@@ -764,7 +839,10 @@ describe("[ADR-0327] developer first-text screen", () => {
               scale: 0.2,
               lead: null,
               parts: [],
-              row: row("对话", "3.0 秒", { detail: "12-01 14:00 · 对话" }),
+              row: row("对话", "3.0 秒", {
+                detail: "12-01 14:00 · 对话",
+                open: { screen: "run", target: "chat-fast" },
+              }),
             },
             {
               t: Date.parse("2026-12-03T01:00:00.000Z"),
@@ -777,6 +855,7 @@ describe("[ADR-0327] developer first-text screen", () => {
                 { swatch: "model", share: 5 / 15 },
               ],
               row: row("先调工具 6.0 秒 · web_search ×2", "15.0 秒", {
+                open: { screen: "run", target: "chat-slow" },
                 detail: "12-03 10:00 · 对话",
                 valueTone: "red",
               }),
@@ -840,8 +919,15 @@ describe("[ADR-0327] developer first-text screen", () => {
         {
           kind: "card",
           rows: [
-            row("对话", "15.0 秒", { detail: "12-03 10:00", valueTone: "red" }),
-            row("对话", "3.0 秒", { detail: "12-01 14:00" }),
+            row("对话", "15.0 秒", {
+              detail: "12-03 10:00",
+              valueTone: "red",
+              open: { screen: "run", target: "chat-slow" },
+            }),
+            row("对话", "3.0 秒", {
+              detail: "12-01 14:00",
+              open: { screen: "run", target: "chat-fast" },
+            }),
           ],
         },
       ]);
@@ -1444,6 +1530,7 @@ describe("model outage plan v2: developer memory consolidation screen", () => {
           label: null,
           body: "点一条回到对话里的那句话。模型断线时整理会等着，不会跳过；只有同一条消息花钱试满 3 次还失败才会出现在这里。",
           style: "body",
+          mark: null,
         },
       ]);
       const home = await read("home");

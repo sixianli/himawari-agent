@@ -95,7 +95,6 @@ export interface ThreadMessageFilesPort {
     readonly agentId: ReturnType<typeof createAgentId>;
     readonly threadId: string;
     readonly messages: readonly ProductThreadMessage[];
-    readonly moreMessagesFollow: boolean;
   }): Promise<ReadonlyMap<string, readonly MessageFileV3[]>>;
 }
 
@@ -138,9 +137,13 @@ export interface ProductThreadGatewayAdapterDependencies {
   };
   readonly backgroundWork?: {
     read(): Promise<import("@himawari-agent/gateway-contracts").ThreadBackgroundWork>;
-    taskTree?(
-      runId: string,
-    ): Promise<import("@himawari-agent/gateway-contracts").ThreadBackgroundWork>;
+    taskTree?(runId: string): Promise<{
+      readonly work: import("@himawari-agent/gateway-contracts").ThreadBackgroundWork;
+      readonly runs: import("@himawari-agent/gateway-contracts").ThreadTaskTreeRuns;
+    }>;
+    rounds?(
+      runIds: readonly string[],
+    ): Promise<import("@himawari-agent/gateway-contracts").ThreadRounds>;
     stop?(input: {
       readonly threadId: string;
       readonly matter: string | null;
@@ -192,6 +195,7 @@ interface WatchedExecutionRun {
 }
 
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "cancelled"]);
+const MAX_ROUNDS_PER_QUERY = 200;
 
 interface ThreadCommandOutcome {
   readonly receipt: ThreadMutationReceipt;
@@ -470,10 +474,27 @@ export class ProductThreadGatewayAdapter
             PORT_ERROR_CODES.NOT_AUTHORITATIVE,
             "THREAD_TASK_TREE_NOT_INSTALLED",
           );
-        const work = await taskTree(query.payload.runId);
+        const { work, runs } = await taskTree(query.payload.runId);
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.task_tree_snapshot"),
-          payload: { runId: query.payload.runId, work, generatedAt },
+          payload: { runId: query.payload.runId, work, runs, generatedAt },
+        });
+      }
+      case "thread.rounds": {
+        const rounds = this.#dependencies.backgroundWork?.rounds;
+        if (!rounds)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_ROUNDS_NOT_INSTALLED",
+          );
+        if (query.payload.runIds.length > MAX_ROUNDS_PER_QUERY)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.INVALID_OPERATION,
+            "THREAD_ROUNDS_TOO_MANY",
+          );
+        return parseResult({
+          ...responseEnvelope(query, "snapshot", "thread.rounds_snapshot"),
+          payload: { rounds: await rounds(query.payload.runIds), generatedAt },
         });
       }
       case "thread.execution_environment": {
@@ -541,7 +562,6 @@ export class ProductThreadGatewayAdapter
               agentId,
               threadId: result.thread.id,
               messages: result.messages,
-              moreMessagesFollow: nextSequence !== null,
             })
           : new Map<string, readonly MessageFileV3[]>();
         const spoken = this.#dependencies.spokenMessages

@@ -4,6 +4,7 @@ import {
   createOwnerId,
   createRunId,
   createThreadId,
+  storedClassification,
 } from "@himawari-agent/domain";
 import { processStep, type ThreadExecutionRecord } from "@himawari-agent/gateway-contracts";
 import {
@@ -959,6 +960,21 @@ export class ThreadExecutionProjection {
     );
   }
 
+  async threadVisible(input: {
+    ownerId: string;
+    agentId: string;
+    threadId: string;
+  }): Promise<boolean> {
+    const thread = await this.dependencies.threads.read(
+      createOwnerId(input.ownerId),
+      createAgentId(input.agentId),
+      createThreadId(input.threadId),
+    );
+    return (
+      thread !== null && thread !== undefined && ["active", "archived"].includes(thread.status)
+    );
+  }
+
   async readToolImage(input: {
     ownerId: string;
     agentId: string;
@@ -1027,7 +1043,7 @@ export class ThreadExecutionProjection {
     if (
       !payload ||
       payload.contentType !== "application/json" ||
-      !admits(payload.dataClassification)
+      !admits(storedClassification(payload.dataClassification))
     )
       throw new Error("DISPLAY_PAYLOAD_UNAVAILABLE");
     const bytes = await this.dependencies.protector.unprotect({

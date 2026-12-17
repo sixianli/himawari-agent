@@ -31,7 +31,7 @@ final class ChatOptionsTests: XCTestCase {
 
     func testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot() {
         let app = DemoApp.launch("next-13-chat-memory-notice")
-        XCTAssertTrue(app.buttons["顺带改了 2 条记忆，1 条拿不准"].firstMatch.waitForExistence(timeout: 10), "the reply does not say the cascade changed memories")
+        XCTAssertTrue(app.buttons["顺带改了 2 条记忆，1 条可能要改"].firstMatch.waitForExistence(timeout: 10), "the reply does not say the cascade changed memories")
         XCTAssertTrue(app.buttons["整理时作废了 1 条记忆"].firstMatch.exists, "the reply does not say the tidy-up removed a memory")
         app.terminate()
         let plain = DemoApp.launch("04-chat")
@@ -44,9 +44,12 @@ final class ChatOptionsTests: XCTestCase {
         let bar = app.staticTexts["held-bar"]
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "three waiting mails show no countdown above the composer")
         XCTAssertTrue(bar.label.hasSuffix("秒后发出 3 件"), "the countdown does not say how many will go out: \(bar.label)")
+        let takeBack = app.buttons["held-withdraw"].frame
+        XCTAssertGreaterThanOrEqual(min(takeBack.width, takeBack.height), 44, "the take-back button is only \(takeBack.size) points, smaller than a 44-point finger target")
         app.buttons["held-withdraw"].tap()
         XCTAssertTrue(app.buttons["held-pick-held-1"].waitForExistence(timeout: 5), "taking back three mails does not let the owner pick which")
         XCTAssertTrue(app.buttons["held-withdraw-picked"].label == "全部撤回，一件都不做", "all three are not picked at first")
+        XCTAssertGreaterThanOrEqual(app.buttons["held-withdraw-picked"].frame.height, 44, "the take-back-picked button is shorter than a 44-point finger target")
         app.buttons["held-pick-held-0"].tap()
         app.buttons["held-pick-held-1"].tap()
         XCTAssertEqual(app.buttons["held-withdraw-picked"].label, "撤回 1 件，其余照做")

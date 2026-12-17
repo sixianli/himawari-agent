@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   claimFromRunExecutionLease,
+  fixedTimeZone,
   ModelInvocationAdmissionService,
   type RuntimeEvent,
   type RuntimeRequest,
@@ -27,7 +28,10 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { ConfiguredPiModelBindingPort, PiAgentRuntimeAdapter } from "@himawari-agent/runtime-pi";
 import { afterEach, describe, expect, it } from "vitest";
-import { watchModelCharge } from "../../apps/agent-service/src/model-charge-watch.ts";
+import {
+  type ModelChargeWatch,
+  watchModelCharge,
+} from "../../apps/agent-service/src/model-charge-watch.ts";
 import { testModelEgress } from "../../packages/runtime-pi/test/helpers/model-egress.ts";
 
 const OWNER_ID = createOwnerId("owner-refused-call");
@@ -224,7 +228,7 @@ async function turnWithOneRetry(first: FirstReply) {
       clock: { now: () => NOW },
       registry: [{ ...binding.descriptor, ...binding.admissionCost }],
     });
-    const watches: ReturnType<typeof watchModelCharge>[] = [];
+    const watches: ModelChargeWatch<typeof admission>[] = [];
     const adapter = new PiAgentRuntimeAdapter({
       egress: testModelEgress(),
       projection: {
@@ -248,7 +252,7 @@ async function turnWithOneRetry(first: FirstReply) {
       },
       models,
       cwd: process.cwd(),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => NOW,
       admission: async () => watches.at(-1)?.gate,
       logicalSlot: (_request, ordinal) => `agent-stream:${ordinal}`,

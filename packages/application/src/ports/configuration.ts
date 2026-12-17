@@ -40,6 +40,7 @@ interface ConfiguredGenerationModelDescriptorBase extends ConfiguredModelDescrip
 export interface ConfiguredCompletionsGenerationModelDescriptor
   extends ConfiguredGenerationModelDescriptorBase {
   readonly api: "openai-completions";
+  readonly nativeApi?: "anthropic-messages";
   readonly reasoning: boolean;
   readonly reasoningRequired?: boolean;
   readonly thinkingLevels?: readonly string[];
@@ -72,7 +73,6 @@ export type ConfiguredModelDescriptor =
   | ConfiguredEmbeddingModelDescriptor;
 
 export interface ConfiguredMemoryDescriptor {
-  readonly adapter: "himawari-sqlite";
   readonly version: string;
   readonly storagePath: string;
   readonly dimensions: number;
@@ -82,6 +82,14 @@ export interface ConfiguredMemoryDescriptor {
   readonly write?: ConfiguredMemoryWrite;
   readonly dream?: ConfiguredMemoryDream;
   readonly cascade?: ConfiguredMemoryCascade;
+  readonly background?: ConfiguredMemoryBackground;
+}
+
+export interface ConfiguredMemoryBackground {
+  readonly checkEveryMs?: number;
+  readonly firstRetryMs?: number;
+  readonly longestRetryMs?: number;
+  readonly lateAfterChecks?: number;
 }
 
 export interface ConfiguredMemoryCascade {
@@ -140,11 +148,8 @@ export const APPROVAL_WAIT_DEFAULT_MS = 7 * 24 * 60 * 60 * 1000;
 export interface HttpConfiguration {
   readonly listenHost: string;
   readonly listenPort: number;
-  readonly sessionCookieName: string;
   readonly maximumBodyBytes: number;
-  readonly maximumStaticAssetBytes: number;
   readonly heartbeatMilliseconds: number;
-  readonly previewOrigin?: string;
 }
 
 export interface RecentAuthenticationConfiguration {
@@ -152,42 +157,10 @@ export interface RecentAuthenticationConfiguration {
   readonly clockSkewMilliseconds: number;
 }
 
-export interface IdentityBootstrapConfiguration {
-  readonly enabled: boolean;
-  readonly expiresAt: string;
-  readonly tokenSecretRef: string | null;
-}
-
-export interface IdentityCsrfConfiguration {
-  readonly keySecretRef: string;
-  readonly ttlMilliseconds: number;
-}
-
-export interface CloudflareIdentityConfiguration {
-  readonly kind?: "cloudflare-access";
-  readonly issuer: string;
-  readonly audience: string;
-  readonly jwksUrl: string;
-  readonly jwksCacheMilliseconds: number;
-  readonly jwksTimeoutMilliseconds: number;
-  readonly jwksMaximumBodyBytes: number;
-  readonly clockToleranceSeconds: number;
-  readonly identityLookupTimeoutMilliseconds: number;
-  readonly identityLookupMaximumBodyBytes: number;
-  readonly recentAuthentication: RecentAuthenticationConfiguration;
-  readonly bootstrap: IdentityBootstrapConfiguration;
-  readonly csrf: IdentityCsrfConfiguration;
-}
-
-export interface BuiltInIdentityConfiguration {
+export interface IdentityConfiguration {
   readonly kind: "built-in";
-  readonly sessionIdleMilliseconds: number;
-  readonly sessionAbsoluteMilliseconds: number;
   readonly recentAuthentication: RecentAuthenticationConfiguration;
-  readonly csrf: IdentityCsrfConfiguration;
 }
-
-export type IdentityConfiguration = CloudflareIdentityConfiguration | BuiltInIdentityConfiguration;
 
 export interface CapabilityDeploymentConfiguration {
   readonly snapshotPath: string;
@@ -378,6 +351,8 @@ export interface RealEvalConfiguration {
 export interface InboxConfiguration {
   readonly stalledAfterMinutes?: number;
   readonly maxAttempts?: number;
+  readonly firstRetrySeconds?: number;
+  readonly longestRetryMinutes?: number;
   readonly summaryCharacters?: number;
   readonly idleSeconds?: number;
   readonly runTimeoutMinutes?: number;
@@ -400,6 +375,8 @@ export const INBOX_SETTING_DEFINITIONS = Object.freeze([
   { key: "eventsPerRun", unit: "count", minimum: 1, maximum: 200, defaultValue: 20 },
   { key: "stalledAfterMinutes", unit: "minutes", minimum: 1, maximum: 1440, defaultValue: 30 },
   { key: "maxAttempts", unit: "times", minimum: 1, maximum: 20, defaultValue: 3 },
+  { key: "firstRetrySeconds", unit: "seconds", minimum: 1, maximum: 3600, defaultValue: 60 },
+  { key: "longestRetryMinutes", unit: "minutes", minimum: 1, maximum: 1440, defaultValue: 60 },
   {
     key: "summaryCharacters",
     unit: "characters",
@@ -437,6 +414,8 @@ export const INBOX_LOOP_DEFAULTS = Object.freeze({
   idleSeconds: inboxSettingDefinition("idleSeconds").defaultValue,
   runTimeoutMinutes: inboxSettingDefinition("runTimeoutMinutes").defaultValue,
   eventsPerRun: inboxSettingDefinition("eventsPerRun").defaultValue,
+  firstRetrySeconds: inboxSettingDefinition("firstRetrySeconds").defaultValue,
+  longestRetryMinutes: inboxSettingDefinition("longestRetryMinutes").defaultValue,
 });
 
 export interface ToolRefusalConfiguration {
@@ -466,6 +445,13 @@ export interface BrowserConfiguration {
   readonly maxTextChars: number;
   readonly responseReserveMs: number;
   readonly stepImageQuality: number;
+  readonly handOver: BrowserHandOverConfiguration;
+}
+
+export interface BrowserHandOverConfiguration {
+  readonly waitSeconds: number;
+  readonly controlSeconds: number;
+  readonly warnSeconds: number;
 }
 
 export interface RunPolicyConfiguration {
@@ -495,10 +481,21 @@ export interface RunPolicyConfiguration {
   readonly freezeThreadPrompts?: boolean;
   readonly operator?: boolean;
   readonly cacheAlert?: CacheAlertConfiguration;
+  readonly fileDiff?: FileDiffConfiguration;
   readonly requestTextRetentionDays?: number;
   readonly machineSampleRetentionDays?: number;
   readonly dailySpendBudgetMicros?: number;
   readonly memoryLimit: number;
+}
+
+export const FILE_DIFF_CONFIGURATION_DEFAULTS: FileDiffConfiguration = Object.freeze({
+  maximumBytes: 1024 * 1024,
+  timeoutMilliseconds: 2000,
+});
+
+export interface FileDiffConfiguration {
+  readonly maximumBytes: number;
+  readonly timeoutMilliseconds: number;
 }
 
 export interface CacheAlertConfiguration {

@@ -66,6 +66,16 @@ struct AnswerLink: Sendable {
     let text: String
     let rects: [CGRect]
     let underlines: [CGRect]
+
+    var spoken: String {
+        let shown = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard shown.isEmpty || URL(string: shown) == url || shown == url.absoluteString, let host = url.host() else {
+            return shown.isEmpty ? url.absoluteString : shown
+        }
+        let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let words = url.pathComponents.filter { $0 != "/" }
+        return ([site] + words).joined(separator: " ")
+    }
 }
 
 final class AnswerTextBox: @unchecked Sendable {
@@ -506,6 +516,18 @@ enum AnswerLayoutEngine {
         return AnswerTableBox(frame: CGRect(x: 0, y: top, width: width, height: y), contentSize: CGSize(width: contentWidth, height: y), cells: cells, separators: separators, rows: spokenRows)
     }
 }
+
+#if DEBUG
+public enum AnswerLayoutBench {
+    nonisolated(unsafe) public static var streamingLayoutTakes: Duration = .zero
+
+    static func takeAsLongAsASlowerPhone() {
+        let (seconds, attoseconds) = streamingLayoutTakes.components
+        let wait = Double(seconds) + Double(attoseconds) / 1e18
+        if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+    }
+}
+#endif
 
 final class AnswerLayouts: @unchecked Sendable {
     static let shared = AnswerLayouts()

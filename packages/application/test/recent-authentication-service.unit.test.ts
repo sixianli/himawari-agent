@@ -1,15 +1,4 @@
 import {
-  PORT_ERROR_CODES,
-  RecentAuthenticationGuard,
-  type GatewayAuthenticationContext,
-  type OwnerIdentityBindingRecord,
-  type OwnerIdentityStatePort,
-  type ProductDeviceRecord,
-  type ProductSessionRecord,
-  type RecentAuthenticationEvidence,
-  type SessionDeviceStatePort,
-} from "../src/index.js";
-import {
   createDeviceId,
   createOwnerId,
   createSessionId,
@@ -18,6 +7,17 @@ import {
   type SessionId,
 } from "@himawari-agent/domain";
 import { describe, expect, it } from "vitest";
+import {
+  type GatewayAuthenticationContext,
+  type OwnerIdentityBindingRecord,
+  type OwnerIdentityStatePort,
+  PORT_ERROR_CODES,
+  type ProductDeviceRecord,
+  type ProductSessionRecord,
+  type RecentAuthenticationEvidence,
+  RecentAuthenticationGuard,
+  type SessionDeviceStatePort,
+} from "../src/index.js";
 
 const NOW = "2026-08-28T00:00:00.000Z";
 const ownerId = createOwnerId("owner-recent-auth");
@@ -161,7 +161,7 @@ function authentication(overrides: Partial<GatewayAuthenticationContext> = {}) {
 
 function evidence(overrides: Partial<RecentAuthenticationEvidence> = {}) {
   return {
-    source: "cloudflare_access_login_time" as const,
+    source: "device_confirmation_key" as const,
     externalSubjectRef,
     ownerId,
     deviceId,
@@ -207,7 +207,7 @@ describe("RecentAuthenticationGuard", () => {
         authentication: current,
         expectedAuthenticationRef: authenticationRef,
       }),
-    ).resolves.toMatchObject({ source: "cloudflare_access_login_time" });
+    ).resolves.toMatchObject({ source: "device_confirmation_key" });
     await expect(
       guard.assertRecentAuthentication({
         authentication: current,

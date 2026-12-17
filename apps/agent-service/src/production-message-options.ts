@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { DataClassification } from "@himawari-agent/application";
+import type { DataClassification, OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ACTION_KIND_RISK_BASELINE,
   ApplicationPortError,
@@ -184,6 +184,7 @@ export interface ProductionMessageOptionsOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
+  readonly timeZone: OwnerTimeZoneReader;
 }
 
 function clip(text: string, limit: number): string {

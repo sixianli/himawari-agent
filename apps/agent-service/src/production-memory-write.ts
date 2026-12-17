@@ -19,6 +19,7 @@ import {
   type RuntimeToolInvocation,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   TOOL_MEMORY_FORGET,
   TOOL_MEMORY_SAVE,
@@ -325,7 +326,7 @@ export class ProductionMemoryWriter {
     const payload = await this.#options.payloads.get(ref);
     if (!payload || payload.dataClassification === "restricted")
       throw new MemoryWriteError("MEMORY_WRITE_UNAVAILABLE");
-    return payload.dataClassification;
+    return storedClassification(payload.dataClassification);
   }
 
   async #checked(
@@ -618,6 +619,38 @@ export class ProductionMemoryWriter {
     const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
     await this.#options.memory.trash(target.id, generation);
     return { number: input.number, memoryId: target.id, replayed: false };
+  }
+
+  async describe(
+    action: MemoryWriteAction,
+    key: string,
+    number: number | undefined,
+  ): Promise<{ readonly text: string; readonly before: string | null } | undefined> {
+    const written = `memory-content:chat:${hash(key)}`;
+    if (action === "save") {
+      const record = await this.#options.state.read(`memory:chat:${hash(key)}` as MemoryId);
+      if (!this.#owned(record)) return undefined;
+      const text = await this.#readText(written);
+      return text === undefined ? undefined : { text, before: null };
+    }
+    if (number === undefined) return undefined;
+    const memoryId = await this.#options.state.byNumber({ ...this.#scope(), number });
+    const record = memoryId ? await this.#options.state.read(memoryId) : undefined;
+    if (!this.#owned(record)) return undefined;
+    if (action === "forget") {
+      const text = await this.#readText(record.contentRef);
+      return text === undefined ? undefined : { text, before: null };
+    }
+    const history = await this.#options.state.listHistory({
+      ...this.#scope(),
+      memoryIds: [record.id],
+    });
+    const at = history.findLastIndex(({ contentRef }) => contentRef === written);
+    const text = await this.#readText(written);
+    if (text === undefined) return undefined;
+    const previous = at > 0 ? history[at - 1] : undefined;
+    const before = previous ? ((await this.#readText(previous.contentRef)) ?? null) : null;
+    return { text, before };
   }
 
   async undoSave(key: string): Promise<ActionUndoResult> {

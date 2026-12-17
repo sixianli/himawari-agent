@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RealEvalRunRecord } from "@himawari-agent/application";
+import { fixedTimeZone } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
   GATEWAY_V2_SCHEMA_VERSION,
@@ -299,6 +300,7 @@ describe.each(["worker", "direct"] as const)("spoken decisions through %s", (exe
     };
     const board = (mainThread: string | undefined) =>
       new ProductionUnneededBoard({
+        timeZone: fixedTimeZone("UTC"),
         ...scope,
         ledger,
         mainThread: { read: async () => mainThread },

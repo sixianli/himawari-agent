@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   ContextFormationService,
   DurableMemoryService,
+  fixedTimeZone,
   type MemoryPort,
   modelVisibleClassifications,
   type OwnerProfilePort,
@@ -21,6 +22,7 @@ import {
   createThreadId,
   type OwnerId,
   type ProductThreadMessage,
+  storedClassification,
   type ThreadId,
 } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider, indexTerms } from "@himawari-agent/memory-engine";
@@ -32,7 +34,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { vi } from "vitest";
-import type { CaseMemory, AnswerCase, AnswerDataset } from "./cases.ts";
+import type { AnswerCase, AnswerDataset, CaseMemory } from "./cases.ts";
 
 export const OWNER_ID = createOwnerId("owner-ai-gateway-live-qualification");
 export const AGENT_ID = createAgentId("agent-ai-gateway-live-qualification");
@@ -248,7 +250,6 @@ export async function assembleContext(
     embedder: new TermHashEmbedder(),
     embeddableClassifications: ["public", "private"],
     now: providerNow,
-    timeZone: dataset.timeZone,
   });
   let memoryClock = dataset.today;
   const durable = new DurableMemoryService({
@@ -286,7 +287,7 @@ export async function assembleContext(
     readText: async (record) => texts.get(record.contentRef),
     storeText: (input) => storeText(input.ref, input.text),
     digest: (text) => createHash("sha256").update(text).digest("hex"),
-    timeZone: dataset.timeZone,
+    timeZone: fixedTimeZone(dataset.timeZone),
   });
   const profileNow: string[] = [];
   const profile: OwnerProfilePort = {
@@ -351,7 +352,7 @@ export async function assembleContext(
       role: message.role === "owner" ? ("user" as const) : ("assistant" as const),
       payloadRef: message.contentRef as never,
       occurredAt: message.committedAt,
-      dataClassification: message.dataClassification,
+      dataClassification: storedClassification(message.dataClassification),
       sequence: message.sequence,
     })),
     sourceWatermark: historyMessages.length > 0 ? historyMessages.length : null,

@@ -1,5 +1,7 @@
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { describe, expect, it } from "vitest";
+import { fixedTimeZone } from "../src/index.js";
+import type { DataClassification } from "../src/ports/common.js";
 import type { DecisionLedgerEntry } from "../src/ports/decision-ledger.js";
 import {
   type DailyReviewPoolItem,
@@ -317,7 +319,7 @@ describe("[all decisions] which memories the review page may show", () => {
       overview: overview([]),
       readMemoryText: async () => undefined,
       readMemory: async () => ({ text: "牛肉\u202E123", hidden: false }),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,
@@ -334,7 +336,7 @@ describe("[all decisions] which memories the review page may show", () => {
       overview: overview([]),
       readMemoryText: async () => undefined,
       readMemory: async () => ({ text: "😀".repeat(300), hidden: false }),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,
@@ -351,7 +353,7 @@ describe("[all decisions] which memories the review page may show", () => {
       overview: overview([]),
       readMemoryText: async () => undefined,
       readMemory: async () => ({ text: `a${"😀".repeat(200)}`, hidden: false }),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,
@@ -379,7 +381,7 @@ describe("[all decisions] which memories the review page may show", () => {
       overview: overview([]),
       readMemoryText: async () => undefined,
       readMemory: async () => ({ text: "😀".repeat(100), hidden: false }),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,
@@ -410,7 +412,7 @@ describe("[all decisions] which memories the review page may show", () => {
       readMemoryText: async () => undefined,
       readMemory: async (id) =>
         id === "old" ? { text: "", hidden: true } : { text: "新记忆原文", hidden: false },
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,
@@ -444,7 +446,7 @@ describe("[P3-8] held memory conflicts in the daily review", () => {
       overview: overview([]),
       readMemoryText: async () => undefined,
       readMemory: async (id) => memories[id],
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 50,
       secondsPerItem: 5,
@@ -468,7 +470,7 @@ describe("[P0-6] reading the daily review", () => {
       ledger: { listReviewPool: async () => entries },
       overview: view,
       readMemoryText: async (ref) => (ref === "ok" ? "  我最近\n想吃牛肉 " : undefined),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,
@@ -516,7 +518,7 @@ describe("[P0-6] reading the daily review", () => {
         reads += 1;
         return "should not be read";
       },
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,
@@ -634,7 +636,7 @@ describe("[P0-6] reading the daily review", () => {
       overview: overview([]),
       readMemoryText: async () => "不该显示的原文",
       readMemory: async (id) => memories[id],
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,
@@ -728,7 +730,7 @@ describe("[P4-8] what the model prereview may see", () => {
       overview: view,
       readMemoryText: async (ref) => (ref in classified ? `正文 ${ref}` : undefined),
       readMemoryClassification: async (ref) => classified[ref],
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
     }).then((result) => ({ result, ratedSince }));
   };
@@ -806,7 +808,7 @@ describe("[P4-8] decisions the prereview cannot see", () => {
       ] as unknown as ProactiveOverview["decisions"]),
       readMemoryText: async () => undefined,
       readMemory: async () => ({ text: "x", hidden: false, dataClassification: "private" }),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
     });
     expect(subjects).toEqual([]);
@@ -826,8 +828,12 @@ describe("[P4-8] decisions the prereview cannot see", () => {
         readMemory: async () =>
           dataClassification === undefined
             ? { text: "我最近想吃牛肉", hidden: false }
-            : { text: "我最近想吃牛肉", hidden: false, dataClassification },
-        timeZone: "Asia/Tokyo",
+            : {
+                text: "我最近想吃牛肉",
+                hidden: false,
+                dataClassification: dataClassification as DataClassification,
+              },
+        timeZone: fixedTimeZone("Asia/Tokyo"),
         now: NOW,
       });
     expect(
@@ -863,7 +869,7 @@ describe("[P4-6] memory checkup in the daily review", () => {
       overview: overview([]),
       readMemoryText: async () => undefined,
       readMemory: async () => ({ text: "牛奶", hidden: false }),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 10,
       secondsPerItem: 5,
@@ -907,7 +913,7 @@ describe("[P4-6] memory checkup in the daily review", () => {
       overview: overview([]),
       readMemoryText: async () => undefined,
       readMemory: async () => ({ text: "牛奶", hidden: false }),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,
@@ -927,7 +933,7 @@ describe("[P4-6] memory checkup in the daily review", () => {
       overview: overview([]),
       readMemoryText: async () => undefined,
       readMemory: async () => ({ text: "牛奶", hidden: false }),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,
@@ -950,7 +956,7 @@ describe("[P4-6] memory checkup in the daily review", () => {
       overview: overview([]),
       readMemoryText: async () => undefined,
       readMemory: async () => ({ text: "牛奶", hidden: false }),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: NOW,
       budgetSeconds: 120,
       secondsPerItem: 5,

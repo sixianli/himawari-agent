@@ -7,6 +7,8 @@ const STORED = Object.freeze({
 
 type KnownClassification = keyof typeof STORED;
 
+export type RecordedClassification = KnownClassification;
+
 export type StoredClassification = (typeof STORED)[KnownClassification];
 
 function known(value: string): value is KnownClassification {
@@ -15,6 +17,10 @@ function known(value: string): value is KnownClassification {
 
 export function isDataClassification(value: unknown): value is KnownClassification {
   return typeof value === "string" && known(value);
+}
+
+export function isStoredClassification(value: unknown): value is StoredClassification {
+  return value === "private" || value === "restricted";
 }
 
 export function storedClassification(value: string): StoredClassification {
@@ -44,4 +50,10 @@ export function highestClassification(
     if (classificationRank(value) > classificationRank(highest))
       highest = storedClassification(value);
   return highest;
+}
+
+export function storedValuesAtMost(ceiling: string): readonly KnownClassification[] {
+  return (Object.keys(STORED) as KnownClassification[]).filter(
+    (value) => classificationRank(value) <= classificationRank(ceiling),
+  );
 }

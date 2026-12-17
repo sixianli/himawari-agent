@@ -12,6 +12,7 @@ import {
   type ApprovalRequest,
   type BackgroundWorkActivityRegistration,
   type DeviceActionRecord,
+  type GovernedApprovalRequest,
   HER_WORDS_PUSH_PREFIX,
   type MemoryReminder,
   type MessageUrgency,
@@ -33,6 +34,7 @@ import {
   isBackgroundWorkLive,
 } from "./background-work-activity.js";
 import type { ModelRouteAnnouncement } from "./model-route-monitor.js";
+import type { MemoryBackgroundAnnouncement } from "./production-memory-background-status.js";
 import {
   type PushCompanionChannel,
   type PushContent,
@@ -114,6 +116,12 @@ export const APPLE_PUSH_TEXT = {
     modelUpTitle: "Himawari 的模型已恢复",
     modelUpBody: (minutes: number) =>
       `从第一次被拒到恢复，约 ${minutes < 60 ? `${minutes} 分钟` : `${Math.round(minutes / 60)} 小时`}`,
+    memoryBackgroundDownTitle: "记忆后台整理没在跑",
+    memoryBackgroundDownBody: (since: string) =>
+      `${since} 之后一次都没检查。回答不受影响，但连带修改、做梦和片段总结都停着。恢复后会再通知你`,
+    memoryBackgroundUpTitle: "记忆后台整理恢复了",
+    memoryBackgroundUpBody: (minutes: number) =>
+      `停了约 ${minutes < 60 ? `${minutes} 分钟` : `${Math.round(minutes / 60)} 小时`}，停着时排上的会接着做`,
   },
   en: {
     approve: "Approve",
@@ -137,6 +145,12 @@ export const APPLE_PUSH_TEXT = {
     modelUpTitle: "Himawari's model is back",
     modelUpBody: (minutes: number) =>
       `About ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`} from the first refusal to recovery`,
+    memoryBackgroundDownTitle: "Background memory upkeep isn't running",
+    memoryBackgroundDownBody: (since: string) =>
+      `No check since ${since}. Answers are fine, but linked changes, dreaming and conversation summaries are on hold. You'll hear again when it recovers.`,
+    memoryBackgroundUpTitle: "Background memory upkeep is running again",
+    memoryBackgroundUpBody: (minutes: number) =>
+      `It was stopped for about ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`}. Work queued meanwhile will be done next.`,
   },
   ja: {
     approve: "承認",
@@ -160,6 +174,12 @@ export const APPLE_PUSH_TEXT = {
     modelUpTitle: "Himawari のモデルが復旧しました",
     modelUpBody: (minutes: number) =>
       `最初の拒否から復旧まで約 ${minutes < 60 ? `${minutes} 分` : `${Math.round(minutes / 60)} 時間`}`,
+    memoryBackgroundDownTitle: "記憶のバックグラウンド整理が止まっています",
+    memoryBackgroundDownBody: (since: string) =>
+      `${since} 以降、一度も確認していません。回答には影響しませんが、連動修正・夢・会話のまとめが止まっています。復旧したらまたお知らせします`,
+    memoryBackgroundUpTitle: "記憶のバックグラウンド整理が復旧しました",
+    memoryBackgroundUpBody: (minutes: number) =>
+      `約 ${minutes < 60 ? `${minutes} 分` : `${Math.round(minutes / 60)} 時間`}止まっていました。止まっている間に積まれた分を続けて行います`,
   },
 } as const satisfies Record<WebPushLocale, unknown>;
 
@@ -363,6 +383,33 @@ export function applePushModelRoutePayload(input: {
       v: 1,
       tag: MODEL_ROUTE_COLLAPSE_ID,
       kind: MODEL_ROUTE_PUSH_KIND,
+      state: input.state,
+      navigate: "/",
+      actions: [],
+    },
+  });
+}
+
+export const MEMORY_BACKGROUND_PUSH_KIND = "memory_background" as const;
+const MEMORY_BACKGROUND_COLLAPSE_ID = "memory-background";
+
+export function applePushMemoryBackgroundPayload(input: {
+  readonly title: string;
+  readonly body: string;
+  readonly state: "down" | "up";
+}): string {
+  return JSON.stringify({
+    aps: {
+      alert: { title: input.title, body: input.body },
+      sound: "default",
+      "thread-id": MEMORY_BACKGROUND_PUSH_KIND,
+      "interruption-level": "active",
+      category: "himawari.plain",
+    },
+    himawari: {
+      v: 1,
+      tag: MEMORY_BACKGROUND_COLLAPSE_ID,
+      kind: MEMORY_BACKGROUND_PUSH_KIND,
       state: input.state,
       navigate: "/",
       actions: [],
@@ -675,6 +722,57 @@ export class ProductionApplePush implements PushCompanionChannel {
     }
   }
 
+  async announceMemoryBackground(
+    announcement: MemoryBackgroundAnnouncement,
+    timeZone: string,
+  ): Promise<void> {
+    const registrations = (
+      await this.#options.store.listRegistrations({ ...this.#scope(), pushType: "alert" })
+    ).filter((registration) => registration.status === "active" && this.#configured(registration));
+    const now = this.#options.now();
+    for (const registration of registrations) {
+      const text = APPLE_PUSH_TEXT[registration.locale];
+      const result = await this.#transmit("alert", MEMORY_BACKGROUND_PUSH_KIND, {
+        token: registration.token,
+        environment: registration.environment,
+        topic: registration.topic,
+        pushType: "alert",
+        priority: 10,
+        expiresAtSeconds: Math.floor(Date.parse(now) / 1_000) + MODEL_ROUTE_LIFETIME_SECONDS,
+        collapseId: MEMORY_BACKGROUND_COLLAPSE_ID,
+        payload: applePushMemoryBackgroundPayload(
+          announcement.state === "down"
+            ? {
+                state: "down",
+                title: text.memoryBackgroundDownTitle,
+                body: text.memoryBackgroundDownBody(
+                  new Intl.DateTimeFormat(registration.locale, {
+                    timeZone,
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hourCycle: "h23",
+                  }).format(new Date(announcement.since)),
+                ),
+              }
+            : {
+                state: "up",
+                title: text.memoryBackgroundUpTitle,
+                body: text.memoryBackgroundUpBody(
+                  Math.max(
+                    1,
+                    Math.round(
+                      (Date.parse(announcement.recoveredAt) - Date.parse(announcement.since)) /
+                        60_000,
+                    ),
+                  ),
+                ),
+              },
+        ),
+      });
+      await this.#applyRegistrationOutcome(registration, result, now);
+    }
+  }
+
   async announceModelRoute(announcement: ModelRouteAnnouncement): Promise<void> {
     const registrations = (
       await this.#options.store.listRegistrations({ ...this.#scope(), pushType: "alert" })
@@ -815,6 +913,7 @@ export class ProductionApplePush implements PushCompanionChannel {
     approval: ApprovalRequest | undefined,
   ): Promise<readonly ApplePushAction[]> {
     if (entry.item.kind !== "approval" || !approval) return [];
+    if ((approval as GovernedApprovalRequest).display?.handOver) return [];
     const ownerPresence =
       (approval as ApprovalRequest & { recentAuthenticationRequired?: boolean })
         .recentAuthenticationRequired === true;

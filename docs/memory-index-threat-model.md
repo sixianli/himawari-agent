@@ -4,7 +4,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-11-11"
 covers: "packages/persistence-sqlite/src/data-export/snapshot.ts, packages/persistence-sqlite/src/sqlite-recovery-point.ts, test/integration/data-export.test.ts, test/integration/sqlite-recovery-point.test.ts"
-verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
+verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 ---
 
 # 记忆检索索引的威胁模型

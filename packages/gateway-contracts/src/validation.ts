@@ -140,7 +140,12 @@ export function codePointString(
   options: { readonly allowLineBreaks?: boolean } = {},
 ): Schema<string> {
   return {
-    describe: () => ({ type: "string", minLength: 1, maxLength: maximum }),
+    describe: () => ({
+      type: "string",
+      minLength: 1,
+      maxLength: maximum,
+      ...(options.allowLineBreaks === true ? { lineBreaks: true } : {}),
+    }),
     parse(input, path = "$") {
       if (typeof input !== "string") fail(path, `expected a 1-${maximum} character string`);
       const characters = [...(input as string)];

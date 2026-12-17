@@ -1,21 +1,20 @@
-import type { MemoryPersonLinkMention, MemoryPersonMention } from "./memory-book.js";
-import type { MemoryReminderSchedule } from "./memory-reminders.js";
 import type {
   AgentId,
   MemoryGenerationId,
   MemoryId,
   OwnerId,
-  RunId,
   ThreadId,
 } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { DecisionLedgerWrite } from "./decision-ledger.js";
+import type { MemoryPersonLinkMention, MemoryPersonMention } from "./memory-book.js";
 import type {
   MemoryCategory,
   ProductMemoryAttributes,
   ProductMemoryProposal,
   ProductMemoryRecord,
 } from "./memory-projection.js";
+import type { MemoryReminderSchedule } from "./memory-reminders.js";
 
 export type ExtractedMemoryKind =
   | "durable_fact"
@@ -73,47 +72,6 @@ export interface IncrementalMemoryProductPort {
   ): Promise<ProductMemoryRecord>;
 }
 
-export interface SensitiveMemoryApprovalRequest {
-  readonly id: string;
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly runId: RunId;
-  readonly threadId: ThreadId;
-  readonly generationId: MemoryGenerationId;
-  readonly sourceRef: string;
-  readonly sourceClassification: DataClassification;
-  readonly candidateOrdinal: number;
-  readonly productMemoryId: MemoryId;
-  readonly decision: ExtractedMemoryCandidate["decision"];
-  readonly existingMemoryId: MemoryId | null;
-  readonly dataClassification: "sensitive" | "restricted";
-  readonly policyVersion: string;
-  readonly modelDescriptorRef: string;
-  readonly status: "pending" | "approved" | "edited" | "rejected" | "expired" | "committed";
-  readonly deliveryState: "deliverable" | "queued_no_ui";
-  readonly requestedAt: string;
-  readonly decidedAt: string | null;
-  readonly committedAt: string | null;
-}
-
-export interface SensitiveMemoryApprovalStatePort {
-  create(request: SensitiveMemoryApprovalRequest): Promise<SensitiveMemoryApprovalRequest>;
-  read(requestId: string): Promise<SensitiveMemoryApprovalRequest | undefined>;
-  resolve(input: {
-    readonly requestId: string;
-    readonly resolution: "approved" | "edited" | "rejected" | "expired";
-    readonly decidedAt: string;
-  }): Promise<SensitiveMemoryApprovalRequest>;
-  markCommitted(input: {
-    readonly requestId: string;
-    readonly committedAt: string;
-  }): Promise<SensitiveMemoryApprovalRequest>;
-  listPending(
-    ownerId: OwnerId,
-    threadId: ThreadId | null,
-  ): Promise<readonly SensitiveMemoryApprovalRequest[]>;
-}
-
 export const SENSITIVE_MEMORY_TOPICS = [
   "health",
   "finance",
@@ -126,14 +84,6 @@ export const SENSITIVE_MEMORY_TOPICS = [
 ] as const;
 
 export type SensitiveMemoryTopic = (typeof SENSITIVE_MEMORY_TOPICS)[number];
-
-export interface SensitiveMemoryCandidatePort {
-  store(input: {
-    readonly request: SensitiveMemoryApprovalRequest;
-    readonly candidate: ExtractedMemoryCandidate;
-  }): Promise<void>;
-  read(request: SensitiveMemoryApprovalRequest): Promise<ExtractedMemoryCandidate | undefined>;
-}
 
 export interface MemoryExtractionAuditRecord {
   readonly ownerId: OwnerId;
@@ -154,13 +104,8 @@ export interface MemoryExtractionAuditRecord {
     | "transient_ignored"
     | "confidence_below_threshold"
     | "tentative_kept"
-    | "approval_requested"
-    | "background_reference_queued"
     | "explicitly_approved"
-    | "auto_committed"
-    | "approval_rejected"
-    | "approval_expired"
-    | "approval_committed";
+    | "auto_committed";
   readonly secretFindings: readonly { readonly ruleId: string; readonly count: number }[];
   readonly occurredAt: string;
 }

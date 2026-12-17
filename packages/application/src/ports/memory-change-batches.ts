@@ -1,7 +1,7 @@
 import type { AgentId, MemoryId, OwnerId, ThreadId } from "@himawari-agent/domain";
 import type { DataClassification } from "./common.js";
 
-export type MemoryChangeBatchKind = "dream" | "cascade";
+export type MemoryChangeBatchKind = "dream" | "cascade" | "episode";
 
 export type MemoryChangeFlag = "stale" | "unsure";
 
@@ -34,6 +34,7 @@ export interface MemoryChangeBatch {
   readonly undoneAt: string | null;
   readonly sourceThreadId: string | null;
   readonly sourceRunId: string | null;
+  readonly claimedBy: string | null;
 }
 
 export interface MemoryChangeBatchResumable {
@@ -98,6 +99,17 @@ export interface MemoryChangeBatchScope {
   readonly agentId: AgentId;
 }
 
+export interface MemoryCascadeBacklog {
+  readonly count: number;
+  readonly oldestAt: string | null;
+}
+
+export interface MemoryChangeBatchOutcomes {
+  readonly completed: number;
+  readonly gaveUp: number;
+  readonly lastCompletedAt: Readonly<Partial<Record<MemoryChangeBatchKind, string>>>;
+}
+
 export interface MemoryChangeBatchStorePort {
   position(
     input: MemoryChangeBatchScope & { readonly kind: MemoryChangeBatchKind },
@@ -116,6 +128,7 @@ export interface MemoryChangeBatchStorePort {
       readonly id: string;
       readonly kind: MemoryChangeBatchKind;
       readonly startedAt: string;
+      readonly claimedBy: string;
       readonly sourceThreadId?: string;
       readonly sourceRunId?: string;
     },
@@ -156,6 +169,13 @@ export interface MemoryChangeBatchStorePort {
   pendingCascades(
     input: MemoryChangeBatchScope & { readonly limit: number },
   ): Promise<readonly MemoryCascadeRequest[]>;
+  cascadeBacklog(input: MemoryChangeBatchScope): Promise<MemoryCascadeBacklog>;
+  cascadeRequest(
+    input: MemoryChangeBatchScope & { readonly id: number },
+  ): Promise<MemoryCascadeRequest | undefined>;
+  outcomesSince(
+    input: MemoryChangeBatchScope & { readonly since: string },
+  ): Promise<MemoryChangeBatchOutcomes>;
   requestCascadeForNew(
     input: MemoryChangeBatchScope & {
       readonly memoryId: MemoryId;

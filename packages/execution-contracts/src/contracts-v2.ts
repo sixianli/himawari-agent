@@ -1,3 +1,4 @@
+import { DATA_CLASSIFICATIONS } from "./contracts.ts";
 import {
   environmentOperationRequestPayloadSchema,
   environmentOperationResultPayloadSchema,
@@ -48,7 +49,7 @@ export const EXECUTION_V2_MESSAGE_TYPES = [
 
 export type ExecutionV2MessageType = (typeof EXECUTION_V2_MESSAGE_TYPES)[number];
 
-const classificationSchema = enumeration(["public", "private", "sensitive", "restricted"]);
+const classificationSchema = enumeration(DATA_CLASSIFICATIONS);
 const riskSchema = enumeration(["low", "medium", "high", "critical"]);
 const scopeSchema = object({
   deploymentId: machineString,

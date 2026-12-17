@@ -18,6 +18,29 @@ import Testing
         return calendar
     }
 
+    @Test func memoryChangesOfOneRequestShareOneRowAndOtherActionsKeepTheirOwn() throws {
+        let json = """
+        {"payload":{"generatedAt":"2026-12-14T03:00:00.000Z","more":false,"holdSeconds":10,"holdChoices":[0,10],"entries":[
+          {"entryId":"f-1","threadId":"t","threadTitle":null,"tool":"memory_delete","detail":{"zh":"作废一条记忆","en":"Forget a memory","ja":"記憶を無効化"},"title":null,"preview":null,"state":"done","undo":"available","basis":"rule","errorCode":null,"createdAt":"2026-12-14T02:44:43.000Z","settledAt":"2026-12-14T02:44:43.000Z","holdUntil":null,"undoneAt":null,"runId":"run-tidy","ask":"整理一下我的我的记忆","target":{"text":"出门前提醒带伞","before":null},"basisNote":{"zh":"只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。","en":"e","ja":"j"}},
+          {"entryId":"mail","threadId":"t","threadTitle":null,"tool":"mail_send","detail":{"zh":"发邮件","en":"Send mail","ja":"メールを送る"},"title":null,"preview":null,"state":"done","undo":"none","basis":"approved","errorCode":null,"createdAt":"2026-12-14T02:44:42.000Z","settledAt":null,"holdUntil":null,"undoneAt":null,"runId":"run-tidy","ask":"整理一下我的我的记忆","target":null,"basisNote":null},
+          {"entryId":"f-2","threadId":"t","threadTitle":null,"tool":"memory_delete","detail":{"zh":"作废一条记忆","en":"Forget a memory","ja":"記憶を無効化"},"title":null,"preview":null,"state":"done","undo":"undone","basis":"rule","errorCode":null,"createdAt":"2026-12-14T02:44:40.000Z","settledAt":"2026-12-14T02:44:40.000Z","holdUntil":null,"undoneAt":null,"runId":"run-tidy","ask":"整理一下我的我的记忆","target":{"text":"12/1 考试","before":null},"basisNote":null},
+          {"entryId":"u-1","threadId":"t","threadTitle":null,"tool":"memory_update","detail":{"zh":"改一条记忆","en":"Update a memory","ja":"記憶を更新"},"title":null,"preview":null,"state":"done","undo":"available","basis":"rule","errorCode":null,"createdAt":"2026-12-14T01:00:00.000Z","settledAt":null,"holdUntil":null,"undoneAt":null,"runId":"run-import","ask":null,"target":{"text":"住在东京","before":"住在大阪"},"basisNote":null}
+        ]}}
+        """
+        let snapshot = try DoneActionsSnapshot.decode(Data(json.utf8))
+        let groups = DoneActionList.groups(snapshot.entries, now: Date(timeIntervalSince1970: 1_797_217_200), calendar: tokyo)
+        let rows = try #require(groups.first).rows
+        #expect(rows.map(\.id) == ["memories:run-tidy", "mail", "memories:run-import"])
+        guard case let .memories(tidy) = rows[0] else { Issue.record("the forgotten memories are not one row"); return }
+        #expect(tidy.count(.forgotten) == 2)
+        #expect(tidy.ask == "整理一下我的我的记忆")
+        #expect(tidy.undoable.map(\.entryId) == ["f-1"])
+        #expect(tidy.entries.first?.target == DoneAction.Target(text: "出门前提醒带伞"))
+        #expect(tidy.entries.first?.basisNote?.zh.hasPrefix("只动你自己的数据") == true)
+        guard case let .memories(imported) = rows[2] else { Issue.record("the changed memory is not its own row"); return }
+        #expect(imported.entries.first?.target?.before == "住在大阪")
+    }
+
     @Test func decodesEveryUndoStateAndKeepsTheServerTimestampForPaging() throws {
         let snapshot = try DoneActionsSnapshot.decode(Data(Self.snapshot.utf8))
         #expect(snapshot.entries.map(\.undo) == [.available, .attempt, .withdrawable, .changed])

@@ -1,4 +1,4 @@
-import type { DataClassification, SensitiveMemoryTopic } from "@himawari-agent/application";
+import type { DataClassification, OwnerTimeZoneReader } from "@himawari-agent/application";
 import { MEMORY_CATEGORY_NAMES } from "@himawari-agent/gateway-contracts";
 import { MEMORY_CLASSIFICATION, MEMORY_IMPORT_SPLIT } from "@himawari-agent/prompt-catalog";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
@@ -8,8 +8,6 @@ export type MemoryClassificationCategory = (typeof MEMORY_CATEGORY_NAMES)[number
 
 export interface MemoryClassification {
   readonly category: MemoryClassificationCategory;
-  readonly classification: "private" | "sensitive";
-  readonly topic: SensitiveMemoryTopic | null;
   readonly failed: boolean;
 }
 
@@ -28,7 +26,7 @@ export interface MemoryClassifierOptions {
   readonly dailyLimitMicros: number;
   readonly batchCharacters: number;
   readonly outputTokensPerItem: number;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly newId: () => string;
   readonly onFailure: (error: unknown) => void;
@@ -46,15 +44,11 @@ export function memoryClassificationFailureCode(error: unknown): string {
 
 export const UNCLASSIFIED: MemoryClassification = Object.freeze({
   category: "other",
-  classification: "private",
-  topic: null,
   failed: true,
 });
 
 export const CREDENTIAL_TEXT: MemoryClassification = Object.freeze({
   category: "other",
-  classification: "private",
-  topic: null,
   failed: false,
 });
 
@@ -101,7 +95,7 @@ export function parseMemoryClassifications(
         ? value["category"]
         : "other"
     ) as MemoryClassificationCategory;
-    results.set(id, { category, classification: "private", topic: null, failed: false });
+    results.set(id, { category, failed: false });
   }
   return results;
 }
@@ -181,7 +175,7 @@ export class ProductionMemoryClassifier {
 
   #today(): string {
     return new Intl.DateTimeFormat("en-CA", {
-      timeZone: this.#options.timeZone,
+      timeZone: this.#options.timeZone.current(),
       year: "numeric",
       month: "2-digit",
       day: "2-digit",

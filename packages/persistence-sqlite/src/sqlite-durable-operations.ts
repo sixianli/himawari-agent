@@ -31,7 +31,6 @@ import type {
   GovernedCapabilityExecutionHandle,
   GovernedGrantRecord,
   GrantRecord,
-  OwnerIdentityBindingRecord,
   PayloadRecord,
   ProductDeviceRecord,
   ProductSessionRecord,
@@ -85,7 +84,6 @@ import {
   terminalRunStatuses,
 } from "./sqlite-authorization-reservations.ts";
 import { SqliteAutomaticActionReview } from "./sqlite-automatic-action-review.ts";
-import { SqliteBuiltInIdentityOperations } from "./sqlite-built-in-identity.ts";
 import { SqliteCapabilityInvocationOperations } from "./sqlite-capability-invocation-operations.ts";
 import { SqliteCheckpointOperations } from "./sqlite-checkpoint-operations.ts";
 import { SqliteConversationTurnOperations } from "./sqlite-conversation-turn-operations.ts";
@@ -95,6 +93,7 @@ import { SqliteDeveloperMetricsOperations } from "./sqlite-developer-metrics-ope
 import { SqliteDeviceActionOperations } from "./sqlite-device-action-operations.ts";
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
 import { SqliteInboxOperations } from "./sqlite-inbox-operations.ts";
+import { SqliteLegacyRunStorageOperations } from "./sqlite-legacy-run-storage-operations.ts";
 import { SqliteMcpConnectionOperations } from "./sqlite-mcp-connection-operations.ts";
 import { SqliteMcpMemorySyncOperations } from "./sqlite-mcp-memory-sync-operations.ts";
 import { SqliteMcpOAuthOperations } from "./sqlite-mcp-oauth-operations.ts";
@@ -107,13 +106,13 @@ import { SqliteMemoryOperations, type SqliteVectorEngine } from "./sqlite-memory
 import { SqliteMemoryReminderOperations } from "./sqlite-memory-reminder-operations.ts";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
-import { SqliteLegacyRunStorageOperations } from "./sqlite-legacy-run-storage-operations.ts";
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
 import { SqliteLedgerObservationOperations } from "./sqlite-observation-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
+import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operations.ts";
 import { SqlitePairedDeviceOperations } from "./sqlite-paired-device-operations.ts";
 import { SqlitePendingAuthorizationOperations } from "./sqlite-pending-authorization-operations.ts";
 import { SqlitePerceptionOperations } from "./sqlite-perception-operations.ts";
@@ -252,13 +251,6 @@ interface BackgroundOccurrenceRow {
   readonly workLeaseExpiresAt: string | null;
   readonly lastErrorCode: string | null;
   readonly recordJson: string | null;
-}
-
-interface IdentityBindingRow {
-  readonly ownerId: string;
-  readonly externalSubjectRef: string;
-  readonly boundAt: string;
-  readonly status: OwnerIdentityBindingRecord["status"];
 }
 
 interface ProductDeviceRow {
@@ -442,6 +434,7 @@ export class SqliteDurableOperations {
   private readonly ledgerObservation: SqliteLedgerObservationOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
+  private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
   private readonly modelUsage: SqliteModelUsageOperations;
   private readonly runObservations: SqliteRunObservationOperations;
   private readonly modelRequestTexts: SqliteModelRequestTextOperations;
@@ -457,7 +450,6 @@ export class SqliteDurableOperations {
   private readonly threadPromptBundles: SqliteThreadPromptBundleOperations;
   private readonly sensitiveInterceptions: SqliteSensitiveInterceptionOperations;
   private readonly memoryBook: SqliteMemoryBookOperations;
-  private readonly builtInIdentity: SqliteBuiltInIdentityOperations;
   private readonly thread: SqliteThreadOperations;
   private readonly runs: SqliteRunLifecycleOperations;
   private readonly automaticReviews: SqliteAutomaticActionReview;
@@ -474,7 +466,6 @@ export class SqliteDurableOperations {
     vectorEngine: SqliteVectorEngine = "javascript",
     proactiveSources?: readonly SqliteProactiveSource[],
   ) {
-    this.builtInIdentity = new SqliteBuiltInIdentityOperations(database, fail, assertDiskHeadroom);
     this.automaticReviews = new SqliteAutomaticActionReview(
       database,
       fail,
@@ -582,6 +573,7 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
     );
     this.modelRouteAlerts = new SqliteModelRouteAlertOperations(database, fail, assertDiskHeadroom);
+    this.ownerTimeZones = new SqliteOwnerTimeZoneOperations(database, fail, assertDiskHeadroom);
     this.modelUsage = new SqliteModelUsageOperations(database, fail, assertDiskHeadroom);
     this.runObservations = new SqliteRunObservationOperations(database, fail, assertDiskHeadroom);
     this.modelRequestTexts = new SqliteModelRequestTextOperations(
@@ -712,8 +704,6 @@ export class SqliteDurableOperations {
   }
 
   private executeOperation(operation: string, payload: unknown): unknown {
-    if (operation.startsWith("builtInIdentity."))
-      return this.builtInIdentity.execute(operation, payload);
     if (operation.startsWith("runDispatch.")) {
       return this.executeRunDispatch(operation, payload);
     }
@@ -748,7 +738,6 @@ export class SqliteDurableOperations {
     if (
       operation.startsWith("memory.") ||
       operation.startsWith("memoryJob.") ||
-      operation.startsWith("memoryApproval.") ||
       operation.startsWith("memoryIndex.") ||
       operation.startsWith("memoryEpisode.")
     ) {
@@ -796,6 +785,8 @@ export class SqliteDurableOperations {
       return this.ownerPreferences.execute(operation, payload);
     if (operation.startsWith("modelRouteAlerts."))
       return this.modelRouteAlerts.execute(operation, payload);
+    if (operation.startsWith("ownerTimeZones."))
+      return this.ownerTimeZones.execute(operation, payload);
     if (operation.startsWith("modelUsage.")) return this.modelUsage.execute(operation, payload);
     if (operation.startsWith("runObservations."))
       return this.runObservations.execute(operation, payload);
@@ -1147,20 +1138,6 @@ export class SqliteDurableOperations {
       case "deletion.save":
         return this.saveDeletion(
           payload as { record: SessionDeletionRecord; expectedRevision: number },
-        );
-      case "identity.bindFirstOwner":
-        return this.bindFirstOwner(
-          payload as { ownerId: string; externalSubjectRef: string; boundAt: string },
-        );
-      case "identity.readBySubject":
-        return this.readIdentityBySubject(
-          (payload as { externalSubjectRef: string }).externalSubjectRef,
-        );
-      case "identity.readByOwner":
-        return this.readIdentityByOwner((payload as { ownerId: string }).ownerId);
-      case "identity.repairBinding":
-        return this.repairIdentityBinding(
-          payload as { ownerId: string; externalSubjectRef: string; repairedAt: string },
         );
       case "identity.readSession":
         return this.readProductSession((payload as { sessionId: string }).sessionId);
@@ -5044,104 +5021,6 @@ export class SqliteDurableOperations {
         input.record.id,
       );
     return input.record;
-  }
-
-  private identityBindingFromRow(
-    row: IdentityBindingRow | undefined,
-  ): OwnerIdentityBindingRecord | undefined {
-    return row
-      ? {
-          ownerId: row.ownerId as OwnerId,
-          externalSubjectRef: row.externalSubjectRef,
-          boundAt: row.boundAt,
-          status: row.status,
-        }
-      : undefined;
-  }
-
-  private bindFirstOwner(input: {
-    ownerId: string;
-    externalSubjectRef: string;
-    boundAt: string;
-  }): OwnerIdentityBindingRecord {
-    this.assertDiskHeadroom();
-    const transaction = this.database.transaction(() => {
-      const bindingCount = (
-        this.database.prepare("SELECT COUNT(*) AS count FROM owner_identity_bindings").get() as {
-          readonly count: number;
-        }
-      ).count;
-      if (bindingCount !== 0) {
-        this.fail("PORT_CONFLICT", "Owner bootstrap has already been consumed");
-      }
-      const owners = this.database.prepare("SELECT id FROM owners ORDER BY id LIMIT 2").all() as {
-        readonly id: string;
-      }[];
-      if (owners.length > 1 || (owners.length === 1 && owners[0]?.id !== input.ownerId)) {
-        this.fail("PORT_CONFLICT", "Owner bootstrap requires one stable product Owner");
-      }
-      if (owners.length === 0) {
-        this.database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(input.ownerId);
-      }
-      this.database
-        .prepare(
-          `INSERT INTO owner_identity_bindings (
-            owner_id, external_subject_ref, bound_at, status
-          ) VALUES (?, ?, ?, 'active')`,
-        )
-        .run(input.ownerId, input.externalSubjectRef, input.boundAt);
-      return this.readIdentityByOwner(input.ownerId);
-    });
-    const result = transaction.immediate();
-    if (!result) this.fail("PORT_INVALID_OPERATION", "Owner bootstrap did not persist a binding");
-    return result;
-  }
-
-  private readIdentityBySubject(
-    externalSubjectRef: string,
-  ): OwnerIdentityBindingRecord | undefined {
-    return this.identityBindingFromRow(
-      this.database
-        .prepare(
-          `SELECT owner_id AS ownerId, external_subject_ref AS externalSubjectRef,
-            bound_at AS boundAt, status
-          FROM owner_identity_bindings WHERE external_subject_ref = ?`,
-        )
-        .get(externalSubjectRef) as IdentityBindingRow | undefined,
-    );
-  }
-
-  private readIdentityByOwner(ownerId: string): OwnerIdentityBindingRecord | undefined {
-    return this.identityBindingFromRow(
-      this.database
-        .prepare(
-          `SELECT owner_id AS ownerId, external_subject_ref AS externalSubjectRef,
-            bound_at AS boundAt, status
-          FROM owner_identity_bindings WHERE owner_id = ?`,
-        )
-        .get(ownerId) as IdentityBindingRow | undefined,
-    );
-  }
-
-  private repairIdentityBinding(input: {
-    ownerId: string;
-    externalSubjectRef: string;
-    repairedAt: string;
-  }): OwnerIdentityBindingRecord {
-    this.assertDiskHeadroom();
-    const result = this.database
-      .prepare(
-        `UPDATE owner_identity_bindings
-        SET external_subject_ref = ?, bound_at = ?, status = 'active'
-        WHERE owner_id = ?`,
-      )
-      .run(input.externalSubjectRef, input.repairedAt, input.ownerId);
-    if (result.changes !== 1) {
-      this.fail("PORT_NOT_FOUND", `Owner identity binding ${input.ownerId} not found`);
-    }
-    const binding = this.readIdentityByOwner(input.ownerId);
-    if (!binding) this.fail("PORT_INVALID_OPERATION", "Repaired identity binding disappeared");
-    return binding;
   }
 
   private productDeviceFromRow(row: ProductDeviceRow | undefined): ProductDeviceRecord | undefined {

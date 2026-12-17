@@ -2,7 +2,9 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  claimFromRunExecutionLease,
   DEFAULT_MEMORY_ATTRIBUTES,
+  fixedTimeZone,
   type MemoryReminder,
   type PayloadProtectorPort,
   ThreadCommandService,
@@ -13,6 +15,7 @@ import {
   createDeploymentId,
   createMemoryId,
   createOwnerId,
+  createRunExecutionLeaseId,
   createRunId,
   createSessionId,
   type ProductAuthorityFence,
@@ -27,11 +30,13 @@ import {
   ContextExternalContent,
   externalEventOrigin,
 } from "../../apps/agent-service/src/context-external-content.ts";
+import { ModelRouteMonitor } from "../../apps/agent-service/src/model-route-monitor.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxRunRegistry,
   ProductionInboxDelivery,
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
+import { ProductionInboxUnhandledBoard } from "../../apps/agent-service/src/production-inbox-unhandled-board.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import {
@@ -48,6 +53,7 @@ import {
   TellOwnerInputError,
   tellOwnerDescriptor,
 } from "../../apps/agent-service/src/production-tell-owner.ts";
+import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -72,7 +78,9 @@ describe("outside events in the main conversation", () => {
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
-  async function fixture(options: { readonly reminderGraceMs?: number } = {}) {
+  async function fixture(
+    options: { readonly reminderGraceMs?: number; readonly modelOutage?: boolean } = {},
+  ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-inbox-main-"));
     directories.push(stateRoot);
     await mkdir(path.join(stateRoot, "data"));
@@ -191,6 +199,7 @@ describe("outside events in the main conversation", () => {
       },
     });
     const proposals = new ProductionProposals({
+      timeZone: fixedTimeZone("UTC"),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       state: repository,
@@ -222,6 +231,23 @@ describe("outside events in the main conversation", () => {
     });
     reminders.registerSource(inbox.sources);
     reminders.attach(inbox);
+    const monitor = new ModelRouteMonitor({
+      scope,
+      store: repository.modelRouteAlerts(),
+      observe: () => undefined,
+      now,
+      onFailure: (error) => {
+        throw error;
+      },
+      setTimer: () => ({}),
+      clearTimer: () => undefined,
+    });
+    const modelOutage = new ModelOutageBreaker({
+      settings: () => ({ firstRetryMs: 60_000, longestRetryMs: 3_600_000 }),
+      refresh: () => monitor.refresh(),
+      random: () => 0,
+    });
+    monitor.subscribe((outage) => modelOutage.observe(outage));
     const worker = new ProductionInboxWorker({
       scope,
       inbox,
@@ -231,6 +257,77 @@ describe("outside events in the main conversation", () => {
       clock: { now },
       delivery,
       runTimeoutMs: 60_000,
+      random: () => 0,
+      ...(options.modelOutage ? { model: modelOutage } : {}),
+    });
+    const identities = repository.modelInvocationIdentityPort(OWNER_ID, AGENT_ID, authority, {
+      leaseId: LEASE_ID,
+      fencingToken: 1,
+    });
+    const callModel = async (
+      runId: ReturnType<typeof createRunId>,
+      answer: { readonly refused: number } | { readonly costMicros: number },
+    ) => {
+      const revision = query<{ revision: number }>(
+        "SELECT revision FROM runs WHERE id = ?",
+        runId,
+      )[0]?.revision;
+      const claimed = await repository
+        .runDispatch(OWNER_ID, AGENT_ID, authority, { leaseId: LEASE_ID, fencingToken: 1 }, "inbox")
+        .claim({
+          runId,
+          expectedRunRevision: revision ?? 0,
+          expectedLeaseRevision: 0,
+          executionLeaseId: createRunExecutionLeaseId(`execution:${runId}`),
+          claimedAt: now(),
+          expiresAt: "2026-11-26T00:00:00.000Z",
+        });
+      const executionLease = claimFromRunExecutionLease(claimed);
+      const begun = await identities.begin({
+        runId,
+        modelRef: "primary",
+        provider: "magpie",
+        model: "group/main",
+        modelVersion: "v1",
+        dataClassification: "private",
+        logicalSlot: "turn-1:1",
+        source: "agent-stream",
+        ordinal: 1,
+        estimatedCostMicros: 100,
+        pricing: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+        executionLease,
+        authority,
+        authorityLease: { leaseId: LEASE_ID, fencingToken: 1 },
+        reservedAt: now(),
+      });
+      if (begun.disposition !== "fresh") throw new Error("model call was not admitted");
+      const transition = {
+        runId,
+        invocationId: begun.identity.invocationId,
+        budgetOperationKey: begun.identity.budgetOperationKey,
+        executionLease,
+        at: now(),
+      };
+      await identities.markStarted(transition);
+      if ("refused" in answer)
+        await identities.settleRejected({ ...transition, httpStatus: answer.refused });
+      else await identities.settle({ ...transition, actualCostMicros: answer.costMicros });
+      await monitor.refresh();
+    };
+    const failRun = (runId: ReturnType<typeof createRunId>) => {
+      const handle = openQualifiedDatabase(file);
+      try {
+        handle.prepare("UPDATE runs SET status = 'failed' WHERE id = ?").run(runId);
+      } finally {
+        handle.close();
+      }
+    };
+    const unhandledBoard = new ProductionInboxUnhandledBoard({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store,
+      mainThread: { read: async () => mainThread.ensure() },
+      describe: (kind) => inbox.sources.get(kind)?.describe,
     });
     const text = async (ref: string) => {
       const payload = await payloads.get(ref as never);
@@ -332,6 +429,9 @@ describe("outside events in the main conversation", () => {
     };
     return {
       repository,
+      callModel,
+      failRun,
+      unhandledBoard,
       memories,
       remember,
       inbox,
@@ -857,5 +957,91 @@ describe("outside events in the main conversation", () => {
     const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
     expect(visible.map(({ id }) => id)).toEqual([messageId]);
     expect(f.query("SELECT 1 FROM web_push_outbox")).toHaveLength(1);
+  });
+  it("[I-261212-hijf] keeps an outside event through a model outage instead of giving up after three refused tries, then handles it once the model answers", async () => {
+    const f = await fixture({ modelOutage: true });
+    await f.mail("gmail:outage", "发件人 school@example.com：今天截止的请假表");
+    const row = () =>
+      f.query<{ status: string; failures: number; reason_code: string | null }>(
+        "SELECT status, failures, reason_code FROM inbox_events",
+      )[0];
+    const minute = 60_000;
+    let waited = 0;
+    for (let refused = 1; refused <= 5; refused += 1) {
+      const claim = await f.worker.claim();
+      if (!claim) throw new Error(`no claim on try ${refused}`);
+      const handled = f.worker.handle(claim);
+      const runId = await f.admitted();
+      await f.callModel(runId, { refused: 403 });
+      f.failRun(runId);
+      expect(await handled).toMatchObject({ status: "done", result: "retry" });
+      expect(row()).toMatchObject({ status: "queued", failures: 0 });
+      expect(await f.worker.claim()).toBeUndefined();
+      const pause = minute * 2 ** (refused - 1);
+      f.clock.value = new Date(Date.parse(f.clock.value) + pause - 1000).toISOString();
+      expect(await f.worker.claim()).toBeUndefined();
+      f.clock.value = new Date(Date.parse(f.clock.value) + 1000).toISOString();
+      waited += pause;
+    }
+    expect(waited).toBe(31 * minute);
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim after the outage");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    await f.callModel(runId, { costMicros: 20 });
+    await f.finish(runId, "已经过了，不再打扰");
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(row()).toMatchObject({ status: "done", failures: 0 });
+    expect(f.query("SELECT 1 FROM runs WHERE id LIKE 'run:inbox:%'")).toHaveLength(6);
+  });
+
+  it("REVERSE: counts a failure the model was paid for, waits longer each time, and keeps the event and its reason when the tries run out", async () => {
+    const f = await fixture({ modelOutage: true });
+    await f.mail("gmail:broken", "一封每次都处理失败的邮件");
+    const row = () =>
+      f.query<{
+        status: string;
+        failures: number;
+        reason_code: string | null;
+        summary_ref: string | null;
+      }>("SELECT status, failures, reason_code, summary_ref FROM inbox_events")[0];
+    for (const [tries, wait] of [
+      [1, 60_000],
+      [2, 120_000],
+    ] as const) {
+      const claim = await f.worker.claim();
+      if (!claim) throw new Error(`no claim on try ${tries}`);
+      const handled = f.worker.handle(claim);
+      const runId = await f.admitted();
+      await f.callModel(runId, { costMicros: 30 });
+      f.failRun(runId);
+      expect(await handled).toMatchObject({ status: "done", result: "retry" });
+      expect(row()).toMatchObject({ status: "queued", failures: tries });
+      f.clock.value = new Date(Date.parse(f.clock.value) + wait - 1000).toISOString();
+      expect(await f.worker.claim()).toBeUndefined();
+      f.clock.value = new Date(Date.parse(f.clock.value) + 1000).toISOString();
+    }
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no third claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    await f.callModel(runId, { costMicros: 30 });
+    f.failRun(runId);
+    expect(await handled).toMatchObject({ status: "done", result: "retry" });
+    expect(row()).toMatchObject({ status: "failed", failures: 3, reason_code: "run_failed" });
+    expect(row()?.summary_ref).not.toBeNull();
+    await f.inbox.maintain();
+    expect(row()?.summary_ref).not.toBeNull();
+    const main = await f.mainThread.ensure();
+    const board = await f.unhandledBoard.board(main);
+    expect(board).toContain("1 件事试满次数也没处理成");
+    expect(board).toContain("来源 新邮件，原因 run_failed：1 件");
+    expect(await f.unhandledBoard.board("thread:somewhere-else")).toBeUndefined();
+  });
+
+  it("REVERSE: shows no unhandled board when every event was handled", async () => {
+    const f = await fixture({ modelOutage: true });
+    const main = await f.mainThread.ensure();
+    expect(await f.unhandledBoard.board(main)).toBeUndefined();
   });
 });

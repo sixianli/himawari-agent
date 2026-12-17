@@ -13,6 +13,10 @@ import {
 } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import type {
+  UserComputerClient,
+  UserComputerLiveMessage,
+} from "@himawari-agent/runtime-sandbox/computers";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { chromium } from "@playwright/test";
 import { afterAll, beforeAll, expect } from "vitest";
@@ -25,9 +29,13 @@ import {
   type BrowserComputer,
   type BrowserComputerExecInput,
   type BrowserComputerExecResult,
+  browserHandOverOutcome,
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.js";
-import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.js";
+import {
+  browserHandOverRow,
+  productionToolActionRegistry,
+} from "../../apps/agent-service/src/production-tool-actions.js";
 import { openNetworkEgress } from "../../packages/runtime-sandbox/src/network-egress.ts";
 import { PREINSTALLED_CHROMIUM } from "./chromium-launch.ts";
 import { repositoryRoot } from "./product-path-harness.ts";
@@ -39,28 +47,40 @@ import {
   SERVICE_AUTHORITY,
 } from "./sqlite-capability-invocation-fixture.js";
 
-const PROGRAM = path.join(
+export const PROGRAM = path.join(
   repositoryRoot,
   "packages/runtime-sandbox/computer-image/himawari-browser.mjs",
 );
 export const CALL_MS = 90_000;
 const RESERVE_MS = 5_000;
 
-function chromiumEnv(): Record<string, string> {
-  const browsers = {
+export const NO_CHROMIUM = "NO_CHROMIUM";
+
+export function findChromium(
+  configured: string | undefined,
+  candidates: readonly string[],
+): string {
+  const executable = configured || candidates.find((candidate) => existsSync(candidate));
+  if (!executable)
+    throw new Error(
+      `${NO_CHROMIUM}: 这台机器上没有 Chromium（找过 ${candidates.join("、")}），先跑 npx playwright install chromium`,
+    );
+  return executable;
+}
+
+export function chromiumExecutable(): string {
+  return findChromium(process.env["HIMAWARI_CHROMIUM_PATH"], [
+    chromium.executablePath(),
+    PREINSTALLED_CHROMIUM,
+  ]);
+}
+
+export function chromiumEnv(): Record<string, string> {
+  return {
     PLAYWRIGHT_BROWSERS_PATH:
       process.env["PLAYWRIGHT_BROWSERS_PATH"] || path.join(homedir(), ".cache", "ms-playwright"),
+    HIMAWARI_BROWSER_EXECUTABLE: chromiumExecutable(),
   };
-  const configured = process.env["HIMAWARI_CHROMIUM_PATH"];
-  const managed = chromium.executablePath();
-  const executable =
-    configured ||
-    (existsSync(managed)
-      ? managed
-      : existsSync(PREINSTALLED_CHROMIUM)
-        ? PREINSTALLED_CHROMIUM
-        : "");
-  return executable ? { ...browsers, HIMAWARI_BROWSER_EXECUTABLE: executable } : browsers;
 }
 
 export async function freePort(): Promise<number> {
@@ -75,11 +95,62 @@ export async function freePort(): Promise<number> {
   });
 }
 
+export function liveOnThisMachine(
+  environment: () => Record<string, string>,
+): Pick<UserComputerClient, "live"> {
+  return {
+    live: ({ ownerId: _ownerId, ...first }) => {
+      const child = spawn(process.execPath, [PROGRAM, "live"], {
+        env: environment(),
+        stdio: ["pipe", "pipe", "ignore"],
+      });
+      const listeners: ((message: UserComputerLiveMessage) => void)[] = [];
+      const closers: (() => void)[] = [];
+      let closed = false;
+      let buffer = "";
+      child.stdin.on("error", () => undefined);
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        buffer += chunk;
+        for (;;) {
+          const end = buffer.indexOf("\n");
+          if (end < 0) break;
+          const message = JSON.parse(buffer.slice(0, end)) as UserComputerLiveMessage;
+          buffer = buffer.slice(end + 1);
+          for (const listener of listeners) listener(message);
+        }
+      });
+      child.once("close", () => {
+        closed = true;
+        for (const closer of closers) closer();
+      });
+      child.stdin.write(`${JSON.stringify(first)}\n`);
+      return {
+        send: (message) => {
+          if (!closed) child.stdin.write(`${JSON.stringify(message)}\n`);
+        },
+        onMessage: (listener) => {
+          listeners.push(listener);
+        },
+        onClose: (listener) => {
+          if (closed) listener();
+          else closers.push(listener);
+        },
+        close: () => {
+          child.stdin.end();
+        },
+      };
+    },
+  };
+}
+
 export class ComputerOnThisMachine implements BrowserComputer {
   readonly calls: BrowserComputerExecInput[] = [];
   readonly home: string;
   readonly #port: number;
   readonly #token = "a".repeat(64);
+  pageProxy: string | null = null;
+  trustedSpki: string | null = null;
 
   constructor(home: string, port: number) {
     this.home = home;
@@ -87,7 +158,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
   }
 
   run(argv: readonly string[], stdin: Uint8Array, deadlineAt: string) {
-    const proxy = `http://job:${this.#token}@127.0.0.1:${this.#port}`;
+    const proxy = this.pageProxy ?? `http://job:${this.#token}@127.0.0.1:${this.#port}`;
     return new Promise<BrowserComputerExecResult>((resolve, reject) => {
       const child = spawn(process.execPath, [PROGRAM, ...argv], {
         env: {
@@ -96,6 +167,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
           HTTP_PROXY: proxy,
           HTTPS_PROXY: proxy,
           ...chromiumEnv(),
+          ...(this.trustedSpki ? { HIMAWARI_BROWSER_TRUSTED_SPKI: this.trustedSpki } : {}),
         },
         stdio: ["pipe", "pipe", "pipe"],
       });
@@ -121,7 +193,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
   async exec(input: BrowserComputerExecInput): Promise<BrowserComputerExecResult> {
     this.calls.push(input);
     const egress =
-      input.allowedDomains.length > 0
+      input.allowedDomains.length > 0 && this.pageProxy === null
         ? await openNetworkEgress(input.allowedDomains, async () => {}, {
             host: "127.0.0.1",
             port: this.#port,
@@ -215,6 +287,7 @@ export function installBrowserToolHarness(): void {
       maxTextChars: 20_000,
       responseReserveMs: RESERVE_MS,
       stepImageQuality: 50,
+      handOverWaitMs: 60_000,
       acceptsImages: (modelRef) => modelRef === "model-with-images",
       now: () => Date.now(),
       readLocale: async () =>
@@ -259,9 +332,9 @@ export class Stopped extends Error {
   }
 }
 
-export async function use(invocation: RuntimeToolInvocation) {
+export async function use(invocation: RuntimeToolInvocation, browserTools = tools) {
   if (!row) throw new Error("browser row missing");
-  return tools.run(invocation, {
+  return browserTools.run(invocation, {
     authorizeSites: async (sites, display) => {
       const decision = await ownerScope.authorize(
         invocation,
@@ -274,6 +347,27 @@ export async function use(invocation: RuntimeToolInvocation) {
         { targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })), display },
       );
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+    },
+    handOver: async (handOver, display) => {
+      const decision = await ownerScope.authorize(
+        invocation,
+        browserHandOverRow(row),
+        async (key, value) => {
+          if (!frozen.has(key)) frozen.set(key, value);
+          return frozen.get(key);
+        },
+        undefined,
+        { display, handOver },
+      );
+      const outcome = browserHandOverOutcome(
+        decision.decision === "ALLOW"
+          ? undefined
+          : decision.decision === "DENY"
+            ? decision.reasonCode
+            : "",
+      );
+      if (!outcome) throw new Stopped(JSON.stringify(decision).slice(0, 300));
+      return outcome;
     },
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");

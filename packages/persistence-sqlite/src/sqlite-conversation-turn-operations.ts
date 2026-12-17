@@ -12,6 +12,9 @@ import {
   highestClassification,
   isDataClassification,
   type OwnerId,
+  type RecordedClassification,
+  storedClassification,
+  storedValuesAtMost,
   type ThreadId,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
@@ -23,7 +26,7 @@ import {
   vectorBlob,
 } from "./sqlite-memory-operations.ts";
 
-const MODEL_VISIBLE = new Set(["public", "private", "sensitive"]);
+const MODEL_VISIBLE = new Set<string>(storedValuesAtMost("private"));
 const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
 const turnColumns = `c.id AS id, c.owner_id AS ownerId, c.agent_id AS agentId,
@@ -43,10 +46,11 @@ const spanScope = `c.owner_id = @ownerId AND c.agent_id = @agentId
   AND EXISTS (SELECT 1 FROM threads t WHERE t.id = c.thread_id AND t.status = 'open'
     AND t.origin = 'owner')`;
 
-type TurnRow = Omit<ConversationTurn, "ownerId" | "agentId" | "threadId"> & {
+type TurnRow = Omit<ConversationTurn, "ownerId" | "agentId" | "threadId" | "dataClassification"> & {
   readonly ownerId: string;
   readonly agentId: string;
   readonly threadId: string;
+  readonly dataClassification: RecordedClassification;
 };
 
 function validTime(value: unknown): value is string {
@@ -144,6 +148,7 @@ export class SqliteConversationTurnOperations {
       ownerId: row.ownerId as OwnerId,
       agentId: row.agentId as AgentId,
       threadId: row.threadId as ThreadId,
+      dataClassification: storedClassification(row.dataClassification),
     });
   }
 

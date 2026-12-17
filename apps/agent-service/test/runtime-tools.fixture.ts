@@ -10,8 +10,10 @@ import type {
 } from "@himawari-agent/application";
 import {
   createApplicationServiceIdentityFactory,
+  fixedTimeZone,
   runArtifactKey,
 } from "@himawari-agent/application";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import type { ExecutionV2Event, ExecutionV2Request } from "@himawari-agent/execution-contracts";
 import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
 import { expect, vi } from "vitest";
@@ -164,6 +166,7 @@ export function runtimeToolFixture(wallTime = 1000) {
   const outputs = new Map<string, PayloadRecord>();
   const receipts = new Map<string, FrozenCapabilityInvocationReceipt>();
   const options: ProductionRuntimeToolsOptions = {
+    timeZone: fixedTimeZone("UTC"),
     ownerId: handle.ownerId,
     agentId: handle.agentId,
     capabilities: { get: async () => capability, getExecutionHandle: async () => handle },
@@ -288,7 +291,7 @@ export function runtimeToolFixture(wallTime = 1000) {
           payloadRef: input.payload.ref,
           contentDigest: input.payload.contentDigest,
           contentType: input.payload.contentType,
-          dataClassification: input.payload.dataClassification,
+          dataClassification: storedClassification(input.payload.dataClassification),
           createdAt: now,
         };
         artifacts.set(input.operationKey, artifact);

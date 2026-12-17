@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   DurableMemoryService,
   enforceableOwnerRule,
+  fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
   type ImportDuplicateAnswer,
   type MemoryExtractionAuditRecord,
@@ -28,7 +29,7 @@ import {
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { TOOL_RESULT_RULE_ASK_OWNER } from "@himawari-agent/prompt-catalog";
-import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionMemoryClassifier } from "../../apps/agent-service/src/production-memory-classification.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
@@ -329,7 +330,7 @@ describe("memory page, reminders and rules", () => {
       dailyLimitMicros: 1_000,
       batchCharacters: 6000,
       outputTokensPerItem: 60,
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       now: () => clock.value,
       newId: () => "classify",
       onFailure: (error) => classifyFailures.push(error),
@@ -356,7 +357,6 @@ describe("memory page, reminders and rules", () => {
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       state: repository.productMemoryState(),
       jobs: repository.memoryProjectionJobs(),
-      approvals: repository.sensitiveMemoryApprovals(),
       actionRules,
       unitOfWork: repository.unitOfWork(),
       memory,
@@ -366,6 +366,7 @@ describe("memory page, reminders and rules", () => {
       ledger: repository.decisionLedger(),
       book: repository.memoryBook(),
       profile: new OwnerProfileService({
+        timeZone: fixedTimeZone("UTC"),
         state: repository.productMemoryState(),
         pins: repository.memoryBook(),
         readText: async (record) => {
@@ -380,7 +381,7 @@ describe("memory page, reminders and rules", () => {
       payloads,
       protector: adapters.payloadProtector,
       clock: { now: () => clock.value },
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       onAudit: (record) => audits.push(record),
     });
     const reminderTools = new ProductionReminderTools({
@@ -393,9 +394,9 @@ describe("memory page, reminders and rules", () => {
         payloads,
         protector: adapters.payloadProtector,
         clock: { now: () => clock.value },
-        timeZone: "Asia/Shanghai",
+        timeZone: fixedTimeZone("Asia/Shanghai"),
       }),
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
     });
     const protect = async (
       ref: string,
@@ -408,7 +409,7 @@ describe("memory page, reminders and rules", () => {
           ownerId: OWNER_ID,
           agentId: agentId as never,
           ref,
-          dataClassification,
+          dataClassification: legacyClassification(dataClassification),
           contentType: "text/plain",
           plaintext: new TextEncoder().encode(text),
           createdAt: T0,
@@ -3387,7 +3388,7 @@ describe("memory page, reminders and rules", () => {
       ({ importBatchId }) => importBatchId === "memory-import-sensitive-1",
     );
     expect(imported.map(({ text, dataClassification }) => [text, dataClassification])).toEqual([
-      ["pwd: hunter2abc", "sensitive"],
+      ["pwd: hunter2abc", "private"],
     ]);
   });
 
@@ -3665,8 +3666,6 @@ describe("memory page, reminders and rules", () => {
     const sorted = (contentRef: string, category: string, failed = false) => ({
       contentRef,
       category,
-      classification: "private",
-      topic: null,
       failed,
     });
     context.classifyOutputs.push(

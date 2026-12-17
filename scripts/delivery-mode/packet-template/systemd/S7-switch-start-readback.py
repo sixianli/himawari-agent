@@ -54,8 +54,14 @@ def journal_message(entry):
     except json.JSONDecodeError:
         return None
 
+STARTUP_FAILURE_EVENT_FIELDS = ('component', 'event', 'name', 'work', 'code', 'site', 'reasonCode', 'diagnosticCode', 'errorCode', 'phase', 'step')
+
 def startup_failure_events(messages):
     return [value.get('event', '') for value in messages if isinstance(value, dict) and value.get('event') not in STARTUP_NON_FATAL_EVENTS and any(term in str(value.get('event', '')).lower() for term in STARTUP_FAILURE_TERMS)]
+
+def startup_failure_details(messages):
+    failed = [value for value in messages if isinstance(value, dict) and value.get('event') not in STARTUP_NON_FATAL_EVENTS and any(term in str(value.get('event', '')).lower() for term in STARTUP_FAILURE_TERMS)]
+    return [{key: value[key] for key in STARTUP_FAILURE_EVENT_FIELDS if isinstance(value.get(key), (str, int)) and not isinstance(value.get(key), bool)} for value in failed[:5]]
 
 def both_services_ready(messages):
     return all(any(isinstance(value, dict) and value.get('component') == component and value.get('event') == 'service.ready' for value in messages) for component in ['agent-service', 'execution-worker'])
@@ -172,6 +178,21 @@ def static_root_configuration(original):
         if isinstance(section, dict):
             for key in keys:
                 section.pop(key, None)
+    identity = expected.get('identity')
+    if identity is not None:
+        if not isinstance(identity, dict) or not isinstance(identity.get('recentAuthentication'), dict):
+            raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_ORIGINAL_IDENTITY_CHANGED')
+        csrf_ref = (identity.get('csrf') or {}).get('keySecretRef')
+        bootstrap_ref = (identity.get('bootstrap') or {}).get('tokenSecretRef')
+        expected['identity'] = {'kind': 'built-in', 'recentAuthentication': copy.deepcopy(identity['recentAuthentication'])}
+        references = []
+        for entry in expected.get('secretReferences') or []:
+            if isinstance(entry, dict) and entry.get('purpose') == 'identity-bootstrap' and entry.get('ref') == bootstrap_ref:
+                continue
+            if isinstance(entry, dict) and entry.get('purpose') == 'identity-csrf' and entry.get('ref') == csrf_ref:
+                entry = {**entry, 'purpose': 'thread-search'}
+            references.append(entry)
+        expected['secretReferences'] = references
     next(entry for entry in expected['modelDescriptors'] if isinstance(entry, dict) and entry.get('ref') == '__PKT_MODEL_REF__').update(contextWindow=__PKT_TARGET_CONTEXT_WINDOW__, maxTokens=__PKT_TARGET_MAX_TOKENS__)
     expected['runPolicy']['publicFetch']['maximumBytes'] = __PKT_TARGET_PUBLIC_FETCH_BYTES__
     approved_embedding = json.loads('__PKT_TARGET_EMBEDDING_JSON__')
@@ -301,7 +322,7 @@ try:
                 messages.append(message)
         failure_events = startup_failure_events(messages)
         if failure_events:
-            raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_STARTUP_FAILURE_EVENT')
+            raise RuntimeError('__PKT_LABEL_UPPER___SWITCH_STARTUP_FAILURE_EVENT:' + json.dumps(startup_failure_details(messages), sort_keys=True)[:1000])
         if both_services_ready(messages):
             break
         if time.monotonic() >= deadline:

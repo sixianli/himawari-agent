@@ -13,7 +13,6 @@ import type {
   AuthorizationStorePort,
   AutomaticReviewStorePort,
   BackgroundWorkStatePort,
-  BuiltInIdentityStatePort,
   CapabilityExecutionHandleStorePort,
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
@@ -53,9 +52,9 @@ import type {
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
-  OwnerIdentityStatePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerTimeZoneStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -82,7 +81,6 @@ import type {
   SandboxJobJournalPort,
   SchedulerPort,
   SensitiveInterceptionStorePort,
-  SensitiveMemoryApprovalStatePort,
   SessionDeletionStatePort,
   SessionDeviceStatePort,
   StateRecord,
@@ -635,14 +633,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.sessionDeletionState();
   }
 
-  builtInIdentityState(ownerId: OwnerId, agentId: AgentId): BuiltInIdentityStatePort {
-    return this.durable.builtInIdentityState(ownerId, agentId);
-  }
-
-  ownerIdentityState(): OwnerIdentityStatePort {
-    return this.durable.ownerIdentityState();
-  }
-
   sessionDeviceState(): SessionDeviceStatePort {
     return this.durable.sessionDeviceState();
   }
@@ -799,6 +789,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.runObservations();
   }
 
+  ownerTimeZones(): OwnerTimeZoneStorePort {
+    return this.durable.ownerTimeZones();
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return this.durable.modelRouteAlerts();
   }
@@ -825,10 +819,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   memoryProjectionJobs(): MemoryProjectionJobStatePort {
     return this.durable.memoryProjectionJobs();
-  }
-
-  sensitiveMemoryApprovals(): SensitiveMemoryApprovalStatePort {
-    return this.durable.sensitiveMemoryApprovals();
   }
 
   threadDistillationState(): ThreadDistillationStatePort {

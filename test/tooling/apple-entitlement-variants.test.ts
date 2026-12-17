@@ -5,9 +5,10 @@ import { expect, it } from "vitest";
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../clients/apple/App");
 const project = readFileSync(path.join(app, "Himawari.xcodeproj/project.pbxproj"), "utf8");
-const lines = [...project.matchAll(/CODE_SIGN_ENTITLEMENTS = "([^"]+)";/gu)].flatMap(
-  (m) => m[1] ?? [],
-);
+const macEntitlements = "$(HIMAWARI_MAC_ENTITLEMENTS)";
+const lines = [...project.matchAll(/CODE_SIGN_ENTITLEMENTS = "([^"]+)";/gu)]
+  .flatMap((m) => m[1] ?? [])
+  .filter((line) => line !== macEntitlements);
 const templates = [...new Set(lines)];
 
 const resolve = (template: string, suffix: string) =>
@@ -46,7 +47,23 @@ it("covers exactly the three signed targets, each configuration declaring the en
   expect(new Set(templates.map((t) => t.split("/")[0]))).toEqual(
     new Set(["iOS", "ShareExtension", "SafariExtension"]),
   );
-  expect([...project.matchAll(/CODE_SIGN_ENTITLEMENTS =/gu)].length).toBe(lines.length);
+  expect([...project.matchAll(/CODE_SIGN_ENTITLEMENTS =/gu)].length).toBe(lines.length + 2);
+});
+
+it("[I-261214-kokt] gives the Mac app its entitlements only through its own target, so packages built with it get none", () => {
+  const blocks = [...project.matchAll(/buildSettings = \{([\s\S]*?)\n\t\t\t\};/gu)].map(
+    (m) => m[1] ?? "",
+  );
+  const withMac = blocks.filter((b) =>
+    b.includes(`CODE_SIGN_ENTITLEMENTS = "${macEntitlements}";`),
+  );
+  expect(withMac.length).toBe(2);
+  for (const block of withMac) {
+    expect(block).toContain("PRODUCT_BUNDLE_IDENTIFIER = win.siyi.himawari.mac;");
+  }
+  const release = readFileSync(path.join(app, "../scripts/mac-release.sh"), "utf8");
+  expect(release).not.toContain("CODE_SIGN_ENTITLEMENTS");
+  expect(existsSync(path.join(app, "macOS/HimawariMac.entitlements"))).toBe(true);
 });
 
 it("leaves HIMAWARI_APP_GROUP only in the project-level configurations so clearing it reaches every target", () => {

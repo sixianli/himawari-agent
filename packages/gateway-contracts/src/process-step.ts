@@ -9,6 +9,7 @@ interface ProcessStepEntry {
   readonly text: Words;
   readonly about?: { readonly field: string; readonly shape: Shape; readonly text: Words };
   readonly writesWholeFile?: true;
+  readonly actions?: Readonly<Record<string, Omit<ProcessStepEntry, "icon" | "actions">>>;
 }
 
 const MENTION_LIMIT = 40;
@@ -21,7 +22,7 @@ function file(text: Words): ProcessStepEntry["about"] {
   return { field: "path", shape: "file", text };
 }
 
-function plain(field: string, text: Words): ProcessStepEntry["about"] {
+function plain(field: string, text: Words): NonNullable<ProcessStepEntry["about"]> {
   return { field, shape: "plain", text };
 }
 
@@ -78,15 +79,31 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       text: { "zh-CN": "打开 {}", en: "Opening {}", ja: "{} を開く" },
     },
   ),
-  browser: entry(
-    "world",
-    { "zh-CN": "用浏览器", en: "Using the browser", ja: "ブラウザを使う" },
-    {
-      field: "url",
-      shape: "host",
-      text: { "zh-CN": "用浏览器打开 {}", en: "Browsing {}", ja: "ブラウザで {} を開く" },
+  browser: {
+    ...entry(
+      "world",
+      { "zh-CN": "用浏览器", en: "Using the browser", ja: "ブラウザを使う" },
+      {
+        field: "url",
+        shape: "host",
+        text: { "zh-CN": "用浏览器打开 {}", en: "Browsing {}", ja: "ブラウザで {} を開く" },
+      },
+    ),
+    actions: {
+      hand_over: {
+        text: {
+          "zh-CN": "请你接手浏览器",
+          en: "Asking you to take over",
+          ja: "操作の交代をお願い",
+        },
+        about: plain("reason", {
+          "zh-CN": "请你接手：{}",
+          en: "Asking you to take over: {}",
+          ja: "交代のお願い：{}",
+        }),
+      },
     },
-  ),
+  },
   authorized_: entry("terminal-2", {
     "zh-CN": "执行已授权的操作",
     en: "Running an approved action",
@@ -424,8 +441,13 @@ export function processStep(
   locale: string,
   input: Readonly<Record<string, unknown>> = {},
 ): { readonly text: string; readonly icon: string } | undefined {
-  const step = entryFor(toolName);
-  if (!step) return undefined;
+  const tool = entryFor(toolName);
+  if (!tool) return undefined;
+  const action = input["action"];
+  const step =
+    typeof action === "string" && tool.actions && Object.hasOwn(tool.actions, action)
+      ? { ...tool, ...tool.actions[action] }
+      : tool;
   const words = stepLocale(locale);
   const named = step.about ? mention(input[step.about.field], step.about.shape) : "";
   return {

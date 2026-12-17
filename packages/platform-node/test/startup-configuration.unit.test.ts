@@ -16,7 +16,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   CONFIGURATION_ERROR_CODES,
   CONFIGURATION_SCHEMA_VERSION,
-  DEVICE_ACCESS_SECRET_PURPOSES,
   DRAIN_PHASES,
   initializeStateRoot,
   JsonFileConfigurationPort,
@@ -83,7 +82,6 @@ function config(stateRoot: string): Record<string, unknown> {
       },
     ],
     memory: {
-      adapter: "himawari-sqlite",
       version: "3.3.1",
       storagePath: path.join(stateRoot, "data", "memory"),
       dimensions: 4096,
@@ -721,258 +719,123 @@ describe("strict product configuration", () => {
     ).toThrowError();
   });
 
-  it("parses bounded public HTTP and identity configuration without defaults", () => {
-    const stateRoot = path.join(tmpdir(), "himawari-config-public");
+  it("[ADR 0334] accepts only the built-in way and exactly one named search key", () => {
+    const stateRoot = path.join(tmpdir(), "himawari-config-built-in-only");
     const input = config(stateRoot);
     input["http"] = {
       listenHost: "127.0.0.1",
       listenPort: 8787,
-      sessionCookieName: "himawari_session",
-      maximumBodyBytes: 262_144,
-      maximumStaticAssetBytes: 8 * 1024 * 1024,
-      heartbeatMilliseconds: 15_000,
+      maximumBodyBytes: 262144,
+      heartbeatMilliseconds: 15000,
     };
-    input["identity"] = {
-      issuer: "https://team.cloudflareaccess.com",
-      audience: "access-audience-v1",
-      jwksUrl: "https://team.cloudflareaccess.com/cdn-cgi/access/certs",
-      jwksCacheMilliseconds: 300_000,
-      jwksTimeoutMilliseconds: 2_000,
-      jwksMaximumBodyBytes: 65_536,
-      clockToleranceSeconds: 30,
-      identityLookupTimeoutMilliseconds: 2_000,
-      identityLookupMaximumBodyBytes: 65_536,
-      recentAuthentication: {
-        maximumAgeMilliseconds: 900_000,
-        clockSkewMilliseconds: 30_000,
-      },
-      bootstrap: {
-        enabled: true,
-        expiresAt: "2099-01-01T00:00:00.000Z",
-        tokenSecretRef: "identity-bootstrap",
-      },
-      csrf: {
-        keySecretRef: "identity-csrf",
-        ttlMilliseconds: 1_800_000,
-      },
+    const recentAuthentication = { maximumAgeMilliseconds: 900000, clockSkewMilliseconds: 30000 };
+    input["identity"] = { kind: "built-in", recentAuthentication };
+    const references = input["secretReferences"] as Record<string, unknown>[];
+    const at = "2026-09-10T00:00:00.000Z";
+    const rejected = (reason: RegExp) => {
+      let error: unknown;
+      try {
+        parseProductConfiguration(input, at);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toMatchObject({ details: { reason: expect.stringMatching(reason) } });
     };
-    (input["secretReferences"] as unknown[]).push(
-      { ref: "identity-bootstrap", version: "v1", purpose: "identity-bootstrap", scope: "agent" },
-      { ref: "identity-csrf", version: "v1", purpose: "identity-csrf", scope: "agent" },
-    );
-    const parsed = parseProductConfiguration(input, "2026-08-27T00:00:00.000Z");
+    rejected(/thread-search/);
+    references.push({
+      ref: "identity-csrf",
+      version: "v1",
+      purpose: "thread-search",
+      scope: "agent",
+    });
+    const parsed = parseProductConfiguration(input, at);
+    expect(parsed.identity).toEqual({ kind: "built-in", recentAuthentication });
     expect(parsed.http).toEqual(input["http"]);
-    const http = input["http"] as Record<string, unknown>;
-    expect(() =>
-      parseProductConfiguration(
-        { ...input, http: { ...http, staticRoot: path.join(stateRoot, "browser") } },
-        "2026-08-27T00:00:00.000Z",
-      ),
-    ).toThrowError(
-      expect.objectContaining({
-        details: expect.objectContaining({ field: "configuration.http.staticRoot" }),
-      }),
-    );
-    expect(
-      parseProductConfiguration(
-        { ...input, http: { ...http, previewOrigin: "https://files.example.test" } },
-        "2026-08-27T00:00:00.000Z",
-      ).http?.previewOrigin,
-    ).toBe("https://files.example.test");
-    for (const previewOrigin of [
-      "http://files.example.test",
-      "https://files.example.test/",
-      "https://files.example.test/preview",
-      "https://user@files.example.test",
-      "files.example.test",
-      new URL(String(input["publicOrigin"])).origin,
-    ]) {
-      expect(
-        () =>
-          parseProductConfiguration(
-            { ...input, http: { ...http, previewOrigin } },
-            "2026-08-27T00:00:00.000Z",
-          ),
-        previewOrigin,
-      ).toThrowError(
+    references.push({ ref: "search-two", version: "v1", purpose: "thread-search", scope: "agent" });
+    rejected(/thread-search/);
+    references.pop();
+    for (const kind of ["cloudflare-access", undefined]) {
+      input["identity"] = { kind, recentAuthentication };
+      expect(() => parseProductConfiguration(input, at), String(kind)).toThrow(
         expect.objectContaining({
-          details: expect.objectContaining({ field: "configuration.http.previewOrigin" }),
+          details: expect.objectContaining({ field: "configuration.identity.kind" }),
         }),
       );
     }
-    expect(parsed.identity).toMatchObject({
-      issuer: "https://team.cloudflareaccess.com",
-      jwksUrl: "https://team.cloudflareaccess.com/cdn-cgi/access/certs",
-      recentAuthentication: {
-        maximumAgeMilliseconds: 900_000,
-        clockSkewMilliseconds: 30_000,
-      },
-    });
+    input["identity"] = { kind: "built-in" };
+    expect(() => parseProductConfiguration(input, at)).toThrow();
   });
 
-  it("accepts built-in accounts without external identity fields and rejects unbounded sessions", () => {
-    const stateRoot = path.join(tmpdir(), "himawari-config-built-in");
-    const input = config(stateRoot);
-    input["http"] = {
+  it("[ADR 0334] refuses the retired login and web keys as unknown fields", () => {
+    const stateRoot = path.join(tmpdir(), "himawari-config-retired-login-keys");
+    const at = "2026-09-10T00:00:00.000Z";
+    const http = {
       listenHost: "127.0.0.1",
       listenPort: 8787,
-      sessionCookieName: "himawari_session",
       maximumBodyBytes: 262144,
-      maximumStaticAssetBytes: 8388608,
       heartbeatMilliseconds: 15000,
+    };
+    const identity = {
+      kind: "built-in",
+      recentAuthentication: { maximumAgeMilliseconds: 900000, clockSkewMilliseconds: 30000 },
+    };
+    for (const [section, key, value] of [
+      ["http", "sessionCookieName", "himawari_session"],
+      ["http", "maximumStaticAssetBytes", 8388608],
+      ["http", "previewOrigin", "https://files.example.test"],
+      ["identity", "sessionIdleMilliseconds", 86400000],
+      ["identity", "sessionAbsoluteMilliseconds", 604800000],
+      ["identity", "csrf", { keySecretRef: "identity-csrf", ttlMilliseconds: 1800000 }],
+      ["identity", "issuer", "https://team.cloudflareaccess.com"],
+      ["identity", "audience", "access-audience-v1"],
+      ["identity", "jwksUrl", "https://team.cloudflareaccess.com/cdn-cgi/access/certs"],
+      ["identity", "jwksCacheMilliseconds", 300000],
+      ["identity", "clockToleranceSeconds", 30],
+      ["identity", "identityLookupTimeoutMilliseconds", 2000],
+      [
+        "identity",
+        "bootstrap",
+        { enabled: false, expiresAt: "2099-01-01T00:00:00.000Z", tokenSecretRef: null },
+      ],
+      ["memory", "adapter", "himawari-sqlite"],
+    ] as const) {
+      const input = config(stateRoot);
+      input["http"] = http;
+      input["identity"] = identity;
+      (input["secretReferences"] as unknown[]).push({
+        ref: "identity-csrf",
+        version: "v1",
+        purpose: "thread-search",
+        scope: "agent",
+      });
+      input[section] = { ...(input[section] as Record<string, unknown>), [key]: value };
+      expect(() => parseProductConfiguration(input, at), `${section}.${key}`).toThrow(
+        expect.objectContaining({
+          code: "CONFIGURATION_UNKNOWN_FIELD",
+          details: { field: `configuration.${section}.${key}` },
+        }),
+      );
+    }
+  });
+
+  it("rejects a public listen address", () => {
+    const input = config(path.join(tmpdir(), "himawari-config-public-invalid"));
+    input["http"] = {
+      listenHost: "0.0.0.0",
+      listenPort: 8787,
+      maximumBodyBytes: 262_144,
+      heartbeatMilliseconds: 15_000,
     };
     input["identity"] = {
       kind: "built-in",
-      sessionIdleMilliseconds: 86400000,
-      sessionAbsoluteMilliseconds: 604800000,
-      recentAuthentication: { maximumAgeMilliseconds: 900000, clockSkewMilliseconds: 30000 },
-      csrf: { keySecretRef: "identity-csrf", ttlMilliseconds: 1800000 },
+      recentAuthentication: { maximumAgeMilliseconds: 900_000, clockSkewMilliseconds: 30_000 },
     };
     (input["secretReferences"] as unknown[]).push({
       ref: "identity-csrf",
       version: "v1",
-      purpose: "identity-csrf",
+      purpose: "thread-search",
       scope: "agent",
     });
-    expect(parseProductConfiguration(input, "2026-09-10T00:00:00.000Z").identity).toEqual(
-      input["identity"],
-    );
-    input["identity"] = {
-      ...(input["identity"] as Record<string, unknown>),
-      sessionIdleMilliseconds: 0,
-    };
-    expect(() => parseProductConfiguration(input, "2026-09-10T00:00:00.000Z")).toThrow();
-  });
-
-  it("accepts an explicit HTTPS origin port only when the fixed endpoint matches it", () => {
-    const stateRoot = path.join(tmpdir(), "himawari-config-explicit-port");
-    const input = config(stateRoot);
-    input["http"] = {
-      listenHost: "127.0.0.1",
-      listenPort: 8787,
-      sessionCookieName: "himawari_session",
-      maximumBodyBytes: 262_144,
-      maximumStaticAssetBytes: 8 * 1024 * 1024,
-      heartbeatMilliseconds: 15_000,
-    };
-    input["identity"] = {
-      issuer: "https://team.cloudflareaccess.com:8443",
-      audience: "access-audience-v1",
-      jwksUrl: "https://team.cloudflareaccess.com:8443/cdn-cgi/access/certs",
-      jwksCacheMilliseconds: 300_000,
-      jwksTimeoutMilliseconds: 2_000,
-      jwksMaximumBodyBytes: 65_536,
-      clockToleranceSeconds: 30,
-      identityLookupTimeoutMilliseconds: 2_000,
-      identityLookupMaximumBodyBytes: 65_536,
-      recentAuthentication: {
-        maximumAgeMilliseconds: 900_000,
-        clockSkewMilliseconds: 30_000,
-      },
-      bootstrap: {
-        enabled: true,
-        expiresAt: "2099-01-01T00:00:00.000Z",
-        tokenSecretRef: "identity-bootstrap",
-      },
-      csrf: {
-        keySecretRef: "identity-csrf",
-        ttlMilliseconds: 1_800_000,
-      },
-    };
-    (input["secretReferences"] as unknown[]).push(
-      { ref: "identity-bootstrap", version: "v1", purpose: "identity-bootstrap", scope: "agent" },
-      { ref: "identity-csrf", version: "v1", purpose: "identity-csrf", scope: "agent" },
-    );
-
-    const parsed = parseProductConfiguration(input, "2026-08-27T00:00:00.000Z");
-    if (parsed.identity?.kind === "built-in") throw new Error("Expected external identity");
-    expect(parsed.identity?.issuer).toBe("https://team.cloudflareaccess.com:8443");
-    expect(parsed.identity?.jwksUrl).toBe(
-      "https://team.cloudflareaccess.com:8443/cdn-cgi/access/certs",
-    );
-
-    const crossPort = structuredClone(input) as Record<string, unknown>;
-    crossPort["identity"] = {
-      ...(crossPort["identity"] as Record<string, unknown>),
-      jwksUrl: "https://team.cloudflareaccess.com:9443/cdn-cgi/access/certs",
-    };
-    expect(() => parseProductConfiguration(crossPort, "2026-08-27T00:00:00.000Z")).toThrowError(
-      expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-    );
-
-    const crossHost = structuredClone(input) as Record<string, unknown>;
-    crossHost["identity"] = {
-      ...(crossHost["identity"] as Record<string, unknown>),
-      jwksUrl: "https://other.example:8443/cdn-cgi/access/certs",
-    };
-    expect(() => parseProductConfiguration(crossHost, "2026-08-27T00:00:00.000Z")).toThrowError(
-      expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-    );
-  });
-
-  it.each([
-    ["configuration.http.listenHost", { http: { listenHost: "0.0.0.0" } }],
-    ["configuration.identity.issuer", { identity: { issuer: "http://team.cloudflareaccess.com" } }],
-    ["configuration.identity.jwksUrl", { identity: { jwksUrl: "https://other.example/certs" } }],
-    [
-      "configuration.identity.recentAuthentication.maximumAgeMilliseconds",
-      { identity: { recentAuthentication: { maximumAgeMilliseconds: undefined } } },
-    ],
-  ])("rejects unsafe or incomplete public field %s", (_field, override) => {
-    const stateRoot = path.join(tmpdir(), "himawari-config-public-invalid");
-    const input = config(stateRoot);
-    const complete = {
-      http: {
-        listenHost: "127.0.0.1",
-        listenPort: 8787,
-        sessionCookieName: "himawari_session",
-        maximumBodyBytes: 262_144,
-        maximumStaticAssetBytes: 8 * 1024 * 1024,
-        heartbeatMilliseconds: 15_000,
-      },
-      identity: {
-        issuer: "https://team.cloudflareaccess.com",
-        audience: "access-audience-v1",
-        jwksUrl: "https://team.cloudflareaccess.com/cdn-cgi/access/certs",
-        jwksCacheMilliseconds: 300_000,
-        jwksTimeoutMilliseconds: 2_000,
-        jwksMaximumBodyBytes: 65_536,
-        clockToleranceSeconds: 30,
-        identityLookupTimeoutMilliseconds: 2_000,
-        identityLookupMaximumBodyBytes: 65_536,
-        recentAuthentication: {
-          maximumAgeMilliseconds: 900_000,
-          clockSkewMilliseconds: 30_000,
-        },
-        bootstrap: {
-          enabled: true,
-          expiresAt: "2099-01-01T00:00:00.000Z",
-          tokenSecretRef: "identity-bootstrap",
-        },
-        csrf: { keySecretRef: "identity-csrf", ttlMilliseconds: 1_800_000 },
-      },
-    };
-    input["http"] = { ...complete.http, ...((override as { http?: object }).http ?? {}) };
-    input["identity"] = {
-      ...complete.identity,
-      ...((override as { identity?: object }).identity ?? {}),
-    };
-    if (
-      (override as { identity?: { recentAuthentication?: object } }).identity?.recentAuthentication
-    ) {
-      input["identity"] = {
-        ...(input["identity"] as object),
-        recentAuthentication: {
-          ...complete.identity.recentAuthentication,
-          ...((override as { identity?: { recentAuthentication?: object } }).identity
-            ?.recentAuthentication ?? {}),
-        },
-      };
-    }
-    (input["secretReferences"] as unknown[]).push(
-      { ref: "identity-bootstrap", version: "v1", purpose: "identity-bootstrap", scope: "agent" },
-      { ref: "identity-csrf", version: "v1", purpose: "identity-csrf", scope: "agent" },
-    );
     expect(() => parseProductConfiguration(input, new Date().toISOString())).toThrowError(
       expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
     );
@@ -1236,6 +1099,28 @@ it("[ADR-0327] reads the cache hit-rate alert lines in permille and rejects anyt
     { floorPermille: 850, dropPermille: 50, extra: 1 },
   ]) {
     raw["runPolicy"] = { ...policy, cacheAlert };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
+it("[iOS] reads the file diff limits from the run policy and rejects a partial or unknown one", () => {
+  const raw = config("/tmp/himawari-file-diff-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.fileDiff).toBe(
+    undefined,
+  );
+  raw["runPolicy"] = { ...policy, fileDiff: { maximumBytes: 2048, timeoutMilliseconds: 500 } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.fileDiff).toEqual({
+    maximumBytes: 2048,
+    timeoutMilliseconds: 500,
+  });
+  for (const fileDiff of [
+    { maximumBytes: 0, timeoutMilliseconds: 500 },
+    { maximumBytes: 2048 },
+    { maximumBytes: 2048, timeoutMilliseconds: 500, extra: 1 },
+  ]) {
+    raw["runPolicy"] = { ...policy, fileDiff };
     expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
   }
 });
@@ -1710,6 +1595,7 @@ describe("每人一台电脑的配置", () => {
       maxTextChars: 20_000,
       responseReserveMs: 5_000,
       stepImageQuality: 50,
+      handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
@@ -1730,6 +1616,7 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 50,
+        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
     ],
@@ -1737,7 +1624,27 @@ describe("每人一台电脑的配置", () => {
     ["缺截图质量", { maxOutputBytes: 8192, maxTextChars: 1000, responseReserveMs: 0 }],
     [
       "截图质量超过 100",
-      { maxOutputBytes: 8192, maxTextChars: 1000, responseReserveMs: 0, stepImageQuality: 101 },
+      {
+        maxOutputBytes: 8192,
+        maxTextChars: 1000,
+        responseReserveMs: 0,
+        stepImageQuality: 101,
+        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+      },
+    ],
+    [
+      "缺接手设置",
+      { maxOutputBytes: 8192, maxTextChars: 1000, responseReserveMs: 0, stepImageQuality: 50 },
+    ],
+    [
+      "接手前提醒不短于接手时限",
+      {
+        maxOutputBytes: 8192,
+        maxTextChars: 1000,
+        responseReserveMs: 0,
+        stepImageQuality: 50,
+        handOver: { waitSeconds: 600, controlSeconds: 60, warnSeconds: 60 },
+      },
     ],
     [
       "输出上限太小",
@@ -2088,44 +1995,12 @@ it("requires the proactive check to name a Gmail client and rejects the removed 
   }
 });
 
-it("[P5-3] accepts the MCP entry only behind Cloudflare Access, with its own audience and no shared secret", () => {
+it("[P5-3] accepts inbox settings only in range and refuses the removed MCP audience", () => {
   const raw = config("/tmp/himawari-mcp-access-config");
   const policy = {
     version: "1",
     memoryLimit: 10,
   };
-  const accessIdentity = {
-    issuer: "https://team.cloudflareaccess.com",
-    audience: "access-audience-v1",
-    jwksUrl: "https://team.cloudflareaccess.com/cdn-cgi/access/certs",
-    jwksCacheMilliseconds: 300_000,
-    jwksTimeoutMilliseconds: 2_000,
-    jwksMaximumBodyBytes: 65_536,
-    clockToleranceSeconds: 30,
-    identityLookupTimeoutMilliseconds: 2_000,
-    identityLookupMaximumBodyBytes: 65_536,
-    recentAuthentication: { maximumAgeMilliseconds: 900_000, clockSkewMilliseconds: 30_000 },
-    bootstrap: {
-      enabled: true,
-      expiresAt: "2099-01-01T00:00:00.000Z",
-      tokenSecretRef: "identity-bootstrap",
-    },
-    csrf: { keySecretRef: "identity-csrf", ttlMilliseconds: 1_800_000 },
-  };
-  raw["secretReferences"] = [
-    ...(raw["secretReferences"] as unknown[]),
-    { ref: "identity-bootstrap", version: "v1", purpose: "identity-bootstrap", scope: "agent" },
-    { ref: "identity-csrf", version: "v1", purpose: "identity-csrf", scope: "agent" },
-  ];
-  raw["http"] = {
-    listenHost: "127.0.0.1",
-    listenPort: 8787,
-    sessionCookieName: "himawari_session",
-    maximumBodyBytes: 262_144,
-    maximumStaticAssetBytes: 8 * 1024 * 1024,
-    heartbeatMilliseconds: 15_000,
-  };
-  raw["identity"] = accessIdentity;
   for (const inbox of [
     {},
     { eventsPerRun: 1 },
@@ -2311,38 +2186,6 @@ it("[ADR-0331] refuses a model that still lists data classifications", () => {
       }),
     }),
   );
-});
-
-it("[P1-1] accepts the device access client id and secret only as one declared pair", () => {
-  const at = "2026-11-12T00:00:00.000Z";
-  const withAccess = (purposes: readonly string[]) => {
-    const raw = config("/tmp/himawari-device-access");
-    raw["secretReferences"] = [
-      ...(raw["secretReferences"] as Record<string, unknown>[]),
-      ...purposes.map((purpose, index) => ({
-        ref: `device-access-${index}`,
-        version: "v1",
-        purpose,
-        scope: "agent",
-      })),
-    ];
-    return () => parseProductConfiguration(raw, at);
-  };
-  expect(withAccess([])).not.toThrow();
-  expect(withAccess([...DEVICE_ACCESS_SECRET_PURPOSES])).not.toThrow();
-  for (const purposes of [
-    ["device-access-client-id"],
-    ["device-access-client-secret"],
-    [...DEVICE_ACCESS_SECRET_PURPOSES, "device-access-client-id"],
-    [...DEVICE_ACCESS_SECRET_PURPOSES, ...DEVICE_ACCESS_SECRET_PURPOSES],
-  ])
-    expect(withAccess(purposes), purposes.join(",")).toThrow(
-      expect.objectContaining({
-        details: expect.objectContaining({
-          reason: expect.stringContaining("device access client id and secret"),
-        }),
-      }),
-    );
 });
 
 it("accepts the approval preview length only from 1 to 2000 characters and leaves it unset by default", () => {

@@ -34,14 +34,19 @@ describe("Apple 工作流按改动决定要不要占 Mac 机器", () => {
     expect(touchesAppleClient(["scripts/ci/apple-scope.mjs"])).toBe(true);
     expect(touchesAppleClient(["scripts/ci/main-green.mjs"])).toBe(true);
   });
-  it("main 上从 Apple 检查上次全部通过的提交算起；查不到或查询出错时返回空，照跑", async () => {
+  it("每天定时的 iPhone 全套从它上次在定时运行里全部通过的提交算起（ADR 0336）；查不到或查询出错时返回空，照跑", async () => {
     const seen = [];
     const find = async (input) => {
       seen.push(input);
       return "a".repeat(40);
     };
     expect(await sinceGreenBase({ repo: "o/r", runId: "9", find })).toBe("a".repeat(40));
-    expect(seen[0]).toMatchObject({ repo: "o/r", workflow: "apple.yml", runId: "9" });
+    expect(seen[0]).toMatchObject({
+      repo: "o/r",
+      workflow: "apple.yml",
+      runId: "9",
+      event: "schedule",
+    });
     expect(seen[0].prefixes).toEqual(mainCheckPrefixes);
     expect(await sinceGreenBase({ repo: "o/r", runId: "9", find: async () => null })).toBeNull();
     expect(
@@ -214,9 +219,9 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
     expect(await decideEndToEnd(files, { workspaces })).toBe(true);
   });
   it("后端引用链深处的文件也认得出", async () => {
-    expect(
-      await backendImportsChange(["packages/persistence-sqlite/src/built-in-identity-recovery.ts"]),
-    ).toBe(true);
+    expect(await backendImportsChange(["packages/persistence-sqlite/src/state-root-lock.ts"])).toBe(
+      true,
+    );
     expect(await backendImportsChange(["scripts/operations/production-ops.sh"])).toBe(false);
   });
   it("只改文档不跑；根目录配置、端到端测试本身、工作区里的非代码文件一律照跑", () => {

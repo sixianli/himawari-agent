@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ApprovalRequest,
+  type GovernedApprovalRequest,
   HER_WORDS_PUSH_PREFIX,
   herWordsPushKey,
   isModelVisible,
@@ -49,6 +51,7 @@ export const WEB_PUSH_TEXT = {
     reminder: "Himawari 提醒",
     privateReminder: "你有一条私密提醒",
     approval: "等你审批",
+    handOver: "需要你来一下",
     risk: { low: "低风险", medium: "中风险", high: "高风险", critical: "极高风险" },
     herWords: "Himawari",
     privateMessage: "你有一条私密消息",
@@ -66,6 +69,7 @@ export const WEB_PUSH_TEXT = {
     reminder: "Himawari reminder",
     privateReminder: "You have a private reminder",
     approval: "Waiting for your approval",
+    handOver: "Himawari needs you for a moment",
     risk: { low: "Low risk", medium: "Medium risk", high: "High risk", critical: "Critical risk" },
     herWords: "Himawari",
     privateMessage: "You have a private message",
@@ -83,6 +87,7 @@ export const WEB_PUSH_TEXT = {
     reminder: "Himawari リマインダー",
     privateReminder: "非公開のリマインダーがあります",
     approval: "承認待ち",
+    handOver: "少し代わってほしい",
     risk: { low: "低リスク", medium: "中リスク", high: "高リスク", critical: "最高リスク" },
     herWords: "Himawari",
     privateMessage: "非公開のメッセージがあります",
@@ -223,7 +228,7 @@ export interface ProductionWebPushOptions {
   >;
   readonly publicOrigin: string;
   readonly messageUrgency?: (messageId: string) => Promise<MessageUrgency | undefined>;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly readPushRules?: () => Promise<readonly RuleRecord[]>;
   readonly gate?: PushGate;
   readonly placement?: NotificationPlacement;
@@ -630,7 +635,7 @@ export class ProductionWebPush {
           decision = (this.#options.gate ?? DEFAULT_GATE).decide({
             pushClass,
             now,
-            timeZone: this.#options.timeZone ?? "UTC",
+            timeZone: this.#options.timeZone.current(),
             rules: await readPushRules(),
           });
         } catch {
@@ -753,6 +758,17 @@ export class ProductionWebPush {
       if (title === undefined) return { expired: true };
       const risk =
         "finalRisk" in approval ? (approval as { finalRisk: RiskLevel }).finalRisk : undefined;
+      const handOver = (approval as GovernedApprovalRequest).display;
+      if (handOver?.handOver)
+        return {
+          expired: false,
+          build: (locale) => ({
+            title: WEB_PUSH_TEXT[locale].handOver,
+            body: handOver.bodyPreview ?? title ?? WEB_PUSH_TEXT[locale].untitled,
+            navigate: threadUrl(item.threadId),
+            lang: locale,
+          }),
+        };
       return {
         expired: false,
         build: (locale) => ({
@@ -792,7 +808,7 @@ export class ProductionWebPush {
 
   #formatTime(at: string, locale: WebPushLocale): string {
     return new Intl.DateTimeFormat(locale, {
-      timeZone: this.#options.timeZone ?? "UTC",
+      timeZone: this.#options.timeZone.current(),
       month: "numeric",
       day: "numeric",
       weekday: "short",

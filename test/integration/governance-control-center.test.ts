@@ -68,7 +68,7 @@ const RECENT_AUTHENTICATION: RecentAuthenticationGuardPort = {
       );
     }
     return {
-      source: "provider_step_up",
+      source: "device_confirmation_key",
       externalSubjectRef: "fixture:owner-subject",
       ownerId: OWNER_ID,
       deviceId: AUTHENTICATION_DEVICE_ID,

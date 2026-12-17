@@ -1,0 +1,657 @@
+import { snapshotScript } from "./browser-page-scripts.mjs";
+
+const HOST = "win.siyi.himawari.chrome";
+const PROTOCOL = "himawari.chrome.v1";
+const SOCKET_PATH = "/api/device/v1/browser/chrome/socket";
+const REF_ATTRIBUTE = "data-himawari-ref";
+const REF_PATTERN = /^(?:f([1-9][0-9]{0,2}))?e([1-9][0-9]{0,5})$/;
+const KEEPALIVE_MS = 20_000;
+const QUICK_RETRY_MS = [1_000, 5_000, 15_000];
+const RECONNECT_ALARM = "himawari-reconnect";
+const SETTLE_MS = 5_000;
+const ACTING_TAIL_MS = 300;
+const DEBUGGER_VERSION = "1.3";
+const MODIFIERS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
+const NAMED_KEYS = {
+  Enter: { code: "Enter", keyCode: 13, text: "\r" },
+  Tab: { code: "Tab", keyCode: 9 },
+  Escape: { code: "Escape", keyCode: 27 },
+  Backspace: { code: "Backspace", keyCode: 8 },
+  Delete: { code: "Delete", keyCode: 46 },
+  ArrowUp: { code: "ArrowUp", keyCode: 38 },
+  ArrowDown: { code: "ArrowDown", keyCode: 40 },
+  ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
+  ArrowRight: { code: "ArrowRight", keyCode: 39 },
+  Home: { code: "Home", keyCode: 36 },
+  End: { code: "End", keyCode: 35 },
+  PageUp: { code: "PageUp", keyCode: 33 },
+  PageDown: { code: "PageDown", keyCode: 34 },
+  Space: { code: "Space", keyCode: 32, key: " ", text: " " },
+};
+
+class BrowserError extends Error {
+  constructor(code, detail) {
+    super(code);
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+let socket = null;
+let connecting = null;
+let quickRetry = 0;
+let keepalive = null;
+
+const session = {
+  run: null,
+  tabId: null,
+  groupId: null,
+  stopped: false,
+  mainFrameId: null,
+  frames: new Map(),
+  allowed: new Set(),
+  blocked: new Set(),
+  denied: null,
+  loading: false,
+  loadWaiters: [],
+};
+
+function send(message) {
+  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+function askHost() {
+  return new Promise((resolve) => {
+    let answered = false;
+    let port;
+    try {
+      port = chrome.runtime.connectNative(HOST);
+    } catch {
+      resolve(null);
+      return;
+    }
+    port.onMessage.addListener((message) => {
+      answered = true;
+      resolve(message);
+      port.disconnect();
+    });
+    port.onDisconnect.addListener(() => {
+      if (!answered) resolve(null);
+    });
+    port.postMessage({ type: "token" });
+  });
+}
+
+function retryLater() {
+  const wait = QUICK_RETRY_MS[quickRetry];
+  if (wait === undefined) return;
+  quickRetry += 1;
+  setTimeout(connect, wait);
+}
+
+async function connect() {
+  if (socket || connecting) return;
+  connecting = (async () => {
+    const answer = await askHost();
+    if (!answer || typeof answer.origin !== "string" || typeof answer.token !== "string") {
+      retryLater();
+      return;
+    }
+    let url;
+    try {
+      url = new URL(SOCKET_PATH, answer.origin);
+    } catch {
+      retryLater();
+      return;
+    }
+    url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
+    const ws = new WebSocket(url.href, [PROTOCOL, `token.${answer.token}`]);
+    await new Promise((resolve) => {
+      ws.onopen = () => {
+        socket = ws;
+        quickRetry = 0;
+        send({
+          type: "hello",
+          extension: chrome.runtime.getManifest().version,
+          chrome: /Chrome\/([0-9.]+)/.exec(navigator.userAgent)?.[1] ?? "",
+        });
+        keepalive = setInterval(() => send({ type: "ping" }), KEEPALIVE_MS);
+        resolve();
+      };
+      ws.onmessage = (event) => {
+        let message;
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        void handle(message);
+      };
+      ws.onclose = () => {
+        if (socket === ws) socket = null;
+        clearInterval(keepalive);
+        keepalive = null;
+        resolve();
+        retryLater();
+      };
+    });
+  })().finally(() => {
+    connecting = null;
+  });
+}
+
+async function handle(message) {
+  if (!message || typeof message !== "object") return;
+  if (message.type === "request" && typeof message.id === "string") {
+    let response;
+    try {
+      response = await act(message.request ?? {});
+    } catch (error) {
+      response = {
+        ok: false,
+        error: {
+          code: session.stopped
+            ? "BROWSER_OWNER_STOPPED"
+            : error instanceof BrowserError
+              ? error.code
+              : "BROWSER_ACTION_FAILED",
+          ...(error instanceof BrowserError
+            ? error.detail === undefined
+              ? {}
+              : { detail: String(error.detail).slice(0, 300) }
+            : {
+                detail: String(error?.message ?? error)
+                  .split("\n")[0]
+                  .slice(0, 300),
+              }),
+        },
+      };
+    }
+    send({ type: "response", id: message.id, response });
+    return;
+  }
+  if (message.type === "release" && typeof message.run === "string")
+    await release(message.run, message.close === true);
+}
+
+function target() {
+  return { tabId: session.tabId };
+}
+
+function command(method, params = {}) {
+  return chrome.debugger.sendCommand(target(), method, params);
+}
+
+function withTimeout(promise, ms, code) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new BrowserError(code)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function settled() {
+  session.loading = false;
+  const waiters = session.loadWaiters.splice(0);
+  for (const resolve of waiters) resolve();
+}
+
+function waitForLoad(ms) {
+  if (!session.loading) return Promise.resolve();
+  return withTimeout(
+    new Promise((resolve) => session.loadWaiters.push(resolve)),
+    ms,
+    "BROWSER_NAVIGATION_TIMEOUT",
+  ).catch(() => undefined);
+}
+
+function throwIfDenied() {
+  if (session.denied) {
+    const host = session.denied;
+    session.denied = null;
+    throw new BrowserError("BROWSER_SITE_NOT_ALLOWED", host);
+  }
+}
+
+function hostOf(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:"
+      ? parsed.hostname.toLowerCase()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+async function tabAlive() {
+  if (session.tabId === null) return null;
+  try {
+    const tab = await chrome.tabs.get(session.tabId);
+    return tab.groupId === session.groupId ? tab : null;
+  } catch {
+    return null;
+  }
+}
+
+async function ensureTab() {
+  const alive = await tabAlive();
+  if (alive) return alive;
+  const windows = await chrome.windows.getAll({ windowTypes: ["normal"] });
+  const focused = windows.find((window) => window.focused) ?? windows[0];
+  const windowId =
+    focused?.id ?? (await chrome.windows.create({ url: "about:blank", focused: true })).id;
+  const tab = await chrome.tabs.create({ windowId, url: "about:blank", active: true });
+  const groupId = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId } });
+  await chrome.tabGroups.update(groupId, {
+    title: chrome.i18n.getMessage("groupTitle"),
+    color: "yellow",
+  });
+  session.tabId = tab.id;
+  session.groupId = groupId;
+  session.mainFrameId = null;
+  session.frames = new Map();
+  await chrome.debugger.attach(target(), DEBUGGER_VERSION);
+  await command("Page.enable");
+  const tree = await command("Page.getFrameTree");
+  session.mainFrameId = tree.frameTree.frame.id;
+  await command("Fetch.enable", {
+    patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }],
+  });
+  await chrome.storage.session.set({ himawari: { tabId: tab.id, groupId, run: session.run } });
+  return chrome.tabs.get(tab.id);
+}
+
+async function guard(message) {
+  if (session.tabId === null) return;
+  await chrome.scripting
+    .executeScript({ target: { tabId: session.tabId, allFrames: true }, files: ["page-guard.js"] })
+    .catch(() => undefined);
+  if (message)
+    await chrome.tabs.sendMessage(session.tabId, { type: message }).catch(() => undefined);
+}
+
+async function acting(work) {
+  await chrome.tabs
+    .sendMessage(session.tabId, { type: "himawari-acting", on: true })
+    .catch(() => undefined);
+  try {
+    return await work();
+  } finally {
+    setTimeout(() => {
+      if (session.tabId !== null)
+        chrome.tabs
+          .sendMessage(session.tabId, { type: "himawari-acting", on: false })
+          .catch(() => undefined);
+    }, ACTING_TAIL_MS);
+  }
+}
+
+async function afterAction(timeoutMs) {
+  await new Promise((resolve) => setTimeout(resolve, ACTING_TAIL_MS));
+  await waitForLoad(Math.min(timeoutMs, SETTLE_MS));
+  throwIfDenied();
+}
+
+async function frameList() {
+  const frames = (await chrome.webNavigation.getAllFrames({ tabId: session.tabId })) ?? [];
+  const main = frames.find((frame) => frame.frameId === 0);
+  const others = frames.filter((frame) => frame.frameId !== 0);
+  return [...(main ? [main] : []), ...others];
+}
+
+async function inFrame(frameId, func, args) {
+  const [answer] = await chrome.scripting.executeScript({
+    target: { tabId: session.tabId, frameIds: [frameId] },
+    func,
+    args,
+  });
+  return answer?.result;
+}
+
+async function result(request, withText) {
+  const tab = await chrome.tabs.get(session.tabId);
+  let text = "";
+  if (withText) {
+    const parts = [];
+    const frames = new Map();
+    for (const [index, frame] of (await frameList()).entries()) {
+      const prefix = index === 0 ? "" : `f${index}`;
+      frames.set(prefix, frame.frameId);
+      const content = await inFrame(frame.frameId, snapshotScript, [
+        { attribute: REF_ATTRIBUTE, prefix },
+      ]).catch(() => "");
+      if (content) parts.push(index === 0 ? content : `[frame ${prefix} ${frame.url}]\n${content}`);
+    }
+    session.frames = frames;
+    text = parts.join("\n");
+  }
+  const truncated = text.length > request.maxTextChars;
+  return {
+    ok: true,
+    page: { url: tab.url ?? "", title: tab.title ?? "" },
+    ...(withText
+      ? { text: truncated ? text.slice(0, request.maxTextChars) : text, truncated }
+      : {}),
+    blockedHosts: [...session.blocked].sort(),
+  };
+}
+
+function locate(ref) {
+  const match = REF_PATTERN.exec(String(ref));
+  if (!match) throw new BrowserError("BROWSER_INPUT_INVALID", "ref");
+  const prefix = match[1] ? `f${match[1]}` : "";
+  const frameId = session.frames.get(prefix);
+  if (frameId === undefined) throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
+  return frameId;
+}
+
+function pointOf(attribute, ref) {
+  const found = document.querySelectorAll(`[${attribute}="${ref}"]`);
+  if (found.length !== 1) return null;
+  const element = found[0];
+  element.scrollIntoView({ block: "center", inline: "center" });
+  const box = element.getBoundingClientRect();
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}
+
+function clickIn(attribute, ref) {
+  const found = document.querySelectorAll(`[${attribute}="${ref}"]`);
+  if (found.length !== 1) return false;
+  found[0].click();
+  return true;
+}
+
+function focusIn(attribute, ref, text) {
+  const found = document.querySelectorAll(`[${attribute}="${ref}"]`);
+  if (found.length !== 1) return { found: false };
+  const element = found[0];
+  element.scrollIntoView({ block: "center", inline: "center" });
+  if (element.tagName === "SELECT") {
+    const index = [...element.options].findIndex((option) => option.text.trim() === text.trim());
+    if (index < 0) return { found: true, select: true, chosen: false };
+    element.selectedIndex = index;
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
+    return { found: true, select: true, chosen: true };
+  }
+  element.focus();
+  if (element.tagName === "INPUT" || element.tagName === "TEXTAREA") element.select();
+  else if (element.isContentEditable) {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+  return { found: true, select: false };
+}
+
+function keyEvents(key) {
+  const parts = String(key).split("+");
+  const main = parts.pop();
+  let modifiers = 0;
+  for (const part of parts) {
+    if (!(part in MODIFIERS)) throw new BrowserError("BROWSER_INPUT_INVALID", "key");
+    modifiers |= MODIFIERS[part];
+  }
+  const named = NAMED_KEYS[main];
+  let description;
+  if (named) description = { key: named.key ?? main, ...named };
+  else if (/^[A-Za-z0-9]$/.test(main))
+    description = {
+      key: main,
+      code: /[0-9]/.test(main) ? `Digit${main}` : `Key${main.toUpperCase()}`,
+      keyCode: main.toUpperCase().charCodeAt(0),
+      text: main,
+    };
+  else throw new BrowserError("BROWSER_INPUT_INVALID", "key");
+  const typed =
+    description.text !== undefined && (modifiers & (MODIFIERS.Control | MODIFIERS.Meta)) === 0;
+  const base = {
+    modifiers,
+    key: description.key,
+    code: description.code,
+    windowsVirtualKeyCode: description.keyCode,
+  };
+  return [
+    {
+      ...base,
+      type: typed ? "keyDown" : "rawKeyDown",
+      ...(typed ? { text: description.text } : {}),
+    },
+    { ...base, type: "keyUp" },
+  ];
+}
+
+async function press(key) {
+  for (const event of keyEvents(key)) await command("Input.dispatchKeyEvent", event);
+}
+
+async function stepImage(request, response) {
+  if (request.stepImageQuality === undefined || session.tabId === null) return response;
+  const shot = await withTimeout(
+    command("Page.captureScreenshot", { format: "jpeg", quality: request.stepImageQuality }),
+    Math.min(request.timeoutMs, SETTLE_MS),
+    "BROWSER_SCREENSHOT_TIMEOUT",
+  ).catch(() => null);
+  return shot ? { ...response, stepImage: { mimeType: "image/jpeg", data: shot.data } } : response;
+}
+
+function validate(request) {
+  if (!request || typeof request !== "object") throw new BrowserError("BROWSER_INPUT_INVALID");
+  if (!Number.isSafeInteger(request.timeoutMs) || request.timeoutMs < 1)
+    throw new BrowserError("BROWSER_INPUT_INVALID", "timeoutMs");
+  if (!Number.isSafeInteger(request.maxTextChars) || request.maxTextChars < 1)
+    throw new BrowserError("BROWSER_INPUT_INVALID", "maxTextChars");
+}
+
+async function act(request) {
+  validate(request);
+  if (request.action === "status") {
+    if (session.stopped || !(await tabAlive())) return { ok: true };
+    return result(request, false);
+  }
+  if (request.action === "open") {
+    if (typeof request.run !== "string") throw new BrowserError("BROWSER_INPUT_INVALID", "run");
+    if (session.run !== null && session.run !== request.run) await release(session.run, false);
+    if (!Array.isArray(request.allowedHosts))
+      throw new BrowserError("BROWSER_INPUT_INVALID", "allowedHosts");
+    if (hostOf(request.url) === null) throw new BrowserError("BROWSER_INPUT_INVALID", "url");
+    session.run = request.run;
+    session.stopped = false;
+    session.allowed = new Set(request.allowedHosts.map((host) => String(host).toLowerCase()));
+    session.blocked = new Set();
+    session.denied = null;
+    await ensureTab();
+    session.loading = true;
+    const navigated = await command("Page.navigate", { url: request.url });
+    if (navigated.errorText) {
+      settled();
+      throwIfDenied();
+      throw new BrowserError("BROWSER_NAVIGATION_FAILED", navigated.errorText);
+    }
+    if (!navigated.loaderId) settled();
+    await waitForLoad(request.timeoutMs);
+    throwIfDenied();
+    await guard("himawari-working");
+    return stepImage(request, await result(request, true));
+  }
+  if (session.stopped) throw new BrowserError("BROWSER_OWNER_STOPPED");
+  if (!(await tabAlive())) throw new BrowserError("BROWSER_NO_PAGE");
+  session.blocked = new Set();
+  session.denied = null;
+  if (Array.isArray(request.allowedHosts))
+    session.allowed = new Set(request.allowedHosts.map((host) => String(host).toLowerCase()));
+  if (request.action === "read") return result(request, true);
+  if (request.action === "screenshot") {
+    const shot = await withTimeout(
+      command("Page.captureScreenshot", { format: "png" }),
+      request.timeoutMs,
+      "BROWSER_SCREENSHOT_TIMEOUT",
+    );
+    return {
+      ...(await result(request, false)),
+      screenshot: { mimeType: "image/png", data: shot.data },
+    };
+  }
+  if (request.action === "back") {
+    const history = await command("Page.getNavigationHistory");
+    const previous = history.entries[history.currentIndex - 1];
+    if (previous) {
+      session.loading = true;
+      await command("Page.navigateToHistoryEntry", { entryId: previous.id });
+      await waitForLoad(request.timeoutMs);
+      throwIfDenied();
+    }
+    return stepImage(request, await result(request, true));
+  }
+  if (request.action === "press") {
+    await acting(() => press(request.key));
+    await afterAction(request.timeoutMs);
+    return stepImage(request, await result(request, true));
+  }
+  if (request.action === "click") {
+    const frameId = locate(request.ref);
+    if (frameId === 0) {
+      const point = await inFrame(0, pointOf, [REF_ATTRIBUTE, request.ref]);
+      if (!point) throw new BrowserError("BROWSER_REF_UNKNOWN", request.ref);
+      await acting(async () => {
+        const at = { x: point.x, y: point.y, button: "left", clickCount: 1 };
+        await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+        await command("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+        await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+      });
+    } else {
+      const clicked = await acting(() => inFrame(frameId, clickIn, [REF_ATTRIBUTE, request.ref]));
+      if (!clicked) throw new BrowserError("BROWSER_REF_UNKNOWN", request.ref);
+    }
+    await afterAction(request.timeoutMs);
+    return stepImage(request, await result(request, true));
+  }
+  if (request.action === "type") {
+    if (typeof request.text !== "string") throw new BrowserError("BROWSER_INPUT_INVALID", "text");
+    const frameId = locate(request.ref);
+    await acting(async () => {
+      const focused = await inFrame(frameId, focusIn, [REF_ATTRIBUTE, request.ref, request.text]);
+      if (!focused?.found) throw new BrowserError("BROWSER_REF_UNKNOWN", request.ref);
+      if (focused.select && !focused.chosen)
+        throw new BrowserError("BROWSER_ACTION_FAILED", "option");
+      if (!focused.select) {
+        if (request.text === "") await press("Backspace");
+        else await command("Input.insertText", { text: request.text });
+      }
+      if (request.submit === true) await press("Enter");
+    });
+    await afterAction(request.timeoutMs);
+    return stepImage(request, await result(request, true));
+  }
+  throw new BrowserError("BROWSER_INPUT_INVALID", "action");
+}
+
+async function forget() {
+  for (const resolve of session.loadWaiters.splice(0)) resolve();
+  session.tabId = null;
+  session.groupId = null;
+  session.mainFrameId = null;
+  session.frames = new Map();
+  session.loading = false;
+  await chrome.storage.session.remove("himawari");
+}
+
+async function stop() {
+  if (session.stopped || session.tabId === null) return;
+  session.stopped = true;
+  const tabId = session.tabId;
+  await forget();
+  await chrome.debugger.detach({ tabId }).catch(() => undefined);
+  await chrome.tabs.ungroup(tabId).catch(() => undefined);
+  await chrome.tabs.sendMessage(tabId, { type: "himawari-stopped" }).catch(() => undefined);
+  send({ type: "stopped", run: session.run });
+}
+
+async function release(run, close) {
+  if (session.run !== run) return;
+  const tabId = session.tabId;
+  await forget();
+  if (tabId !== null) {
+    await chrome.debugger.detach({ tabId }).catch(() => undefined);
+    if (close) await chrome.tabs.remove(tabId).catch(() => undefined);
+    else {
+      await chrome.tabs.ungroup(tabId).catch(() => undefined);
+      await chrome.tabs.sendMessage(tabId, { type: "himawari-released" }).catch(() => undefined);
+    }
+  }
+  session.run = null;
+  session.stopped = false;
+}
+
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  if (source.tabId !== session.tabId) return;
+  if (method === "Fetch.requestPaused") {
+    const host = hostOf(params.request.url);
+    const mainFrame = params.frameId === session.mainFrameId;
+    if (!mainFrame || host === null || session.allowed.has(host)) {
+      command("Fetch.continueRequest", { requestId: params.requestId }).catch(() => undefined);
+      return;
+    }
+    session.blocked.add(host);
+    session.denied = host;
+    command("Fetch.failRequest", {
+      requestId: params.requestId,
+      errorReason: "BlockedByClient",
+    }).catch(() => undefined);
+    return;
+  }
+  if (method === "Page.frameStartedLoading" && params.frameId === session.mainFrameId)
+    session.loading = true;
+  if (
+    (method === "Page.domContentEventFired" ||
+      (method === "Page.frameStoppedLoading" && params.frameId === session.mainFrameId)) &&
+    session.loading
+  )
+    settled();
+});
+
+chrome.debugger.onDetach.addListener((source) => {
+  if (source.tabId === session.tabId && !session.stopped) void stop();
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === session.tabId) void stop();
+});
+
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (tabId === session.tabId && "groupId" in change && change.groupId !== session.groupId)
+    void stop();
+});
+
+chrome.webNavigation.onDOMContentLoaded.addListener((details) => {
+  if (details.tabId === session.tabId && !session.stopped) void guard(null);
+});
+
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (message?.type === "himawari-stop" && sender.tab?.id === session.tabId) void stop();
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === RECONNECT_ALARM) {
+    quickRetry = 0;
+    void connect();
+  }
+});
+
+chrome.runtime.onStartup.addListener(() => void connect());
+chrome.runtime.onInstalled.addListener(() => void connect());
+chrome.alarms.create(RECONNECT_ALARM, { periodInMinutes: 0.5 });
+void (async () => {
+  const saved = (await chrome.storage.session.get("himawari")).himawari;
+  if (saved && typeof saved.tabId === "number") {
+    await chrome.debugger.detach({ tabId: saved.tabId }).catch(() => undefined);
+    await chrome.tabs.ungroup(saved.tabId).catch(() => undefined);
+    await chrome.storage.session.remove("himawari");
+  }
+  await connect();
+})();

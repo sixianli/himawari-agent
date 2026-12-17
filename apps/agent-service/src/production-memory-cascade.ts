@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ClockPort,
   type DataClassification,
@@ -19,7 +20,6 @@ import {
   type ProductMemoryStatePort,
   parseOwnerRuleParameters,
   RuleTypeError,
-  type RuntimeRequest,
   ruleChangeNeedsOwner,
 } from "@himawari-agent/application";
 import {
@@ -37,6 +37,7 @@ import {
   placeholderTable,
   restorePlaceholders,
 } from "@himawari-agent/sensitive-capture";
+import type { MemoryWorkRequest } from "./production-memory-background.js";
 import {
   captureErrorCode,
   type MemoryCaptureCall,
@@ -47,8 +48,6 @@ import type { ProductionMemoryWriter } from "./production-memory-write.js";
 type MemoryId = ProductMemoryRecord["id"];
 
 export const CASCADE_KIND = "cascade" as const;
-
-const REFUSED_RETRY_INTERVAL_MS = 10 * 60_000;
 
 export interface CascadeSettings {
   readonly enabled: boolean;
@@ -245,7 +244,7 @@ export interface ProductionMemoryCascadeOptions {
   readonly writer: Pick<ProductionMemoryWriter, "update">;
   readonly rules?: Pick<OwnerRuleStorePort, "list">;
   readonly search: (
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     query: string,
     limit: number,
   ) => Promise<readonly { readonly productMemoryId: MemoryId }[]>;
@@ -253,13 +252,13 @@ export interface ProductionMemoryCascadeOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly assertActive: () => Promise<void>;
+  readonly claimant: () => string;
   readonly externalTag: () => Promise<(kind: EgressPlaceholderKind, value: string) => string>;
   readonly generate: (
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     prompt: string,
-    onAdmitted: () => void,
     call: MemoryCaptureCall,
   ) => Promise<string>;
   readonly onResult?: (result: CascadeResult) => void;
@@ -286,7 +285,7 @@ interface RuleCandidate {
 }
 
 interface CascadePlan {
-  readonly request: RuntimeRequest;
+  readonly request: MemoryWorkRequest;
   readonly changed: ProductMemoryRecord;
   readonly changedNumber: number;
   readonly trashed: boolean;
@@ -311,47 +310,17 @@ function oneLine(text: string): string {
 
 export class ProductionMemoryCascade {
   readonly #options: ProductionMemoryCascadeOptions;
-  #pending: Promise<void> | undefined;
-  #refusedAt = Number.NEGATIVE_INFINITY;
   #stopping = false;
 
   constructor(options: ProductionMemoryCascadeOptions) {
     this.#options = options;
   }
 
-  start(request: RuntimeRequest): Promise<void> {
-    if (
-      this.#stopping ||
-      !this.#options.settings().enabled ||
-      request.continuationRef ||
-      request.knownToolResult ||
-      this.#pending ||
-      Date.parse(this.#options.clock.now()) - this.#refusedAt < REFUSED_RETRY_INTERVAL_MS
-    )
-      return Promise.resolve();
-    let onAdmitted = () => {};
-    const admitted = new Promise<void>((resolve) => {
-      onAdmitted = resolve;
-    });
-    this.#pending = this.runPending(request, onAdmitted)
-      .then(() => undefined)
-      .catch(this.#options.onFailure)
-      .finally(() => {
-        onAdmitted();
-        this.#pending = undefined;
-      });
-    return admitted;
-  }
-
-  async stop(): Promise<void> {
+  stop(): void {
     this.#stopping = true;
-    await this.#pending;
   }
 
-  async runPending(
-    request: RuntimeRequest,
-    onAdmitted: () => void = () => {},
-  ): Promise<readonly CascadeResult[]> {
+  async runPending(request: MemoryWorkRequest): Promise<readonly CascadeResult[]> {
     const settings = this.#options.settings();
     if (!settings.enabled || this.#stopping) return [];
     const { ownerId, agentId } = request;
@@ -362,14 +331,20 @@ export class ProductionMemoryCascade {
       limit: settings.requestsPerPass,
     });
     const results: CascadeResult[] = [];
+    let failure: { readonly error: unknown } | undefined;
     for (const item of pending) {
       if (this.#stopping) break;
-      const result = await this.#follow(request, item, settings, onAdmitted);
-      if (result) {
-        results.push(result);
-        this.#options.onResult?.(result);
+      try {
+        const result = await this.#follow(request, item, settings);
+        if (result) {
+          results.push(result);
+          this.#options.onResult?.(result);
+        }
+      } catch (error) {
+        failure ??= { error };
       }
     }
+    if (failure) throw failure.error;
     return results;
   }
 
@@ -384,10 +359,9 @@ export class ProductionMemoryCascade {
   }
 
   async #follow(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     item: MemoryCascadeRequest,
     settings: CascadeSettings,
-    onAdmitted: () => void,
   ): Promise<CascadeResult | undefined> {
     if (
       await this.#options.store.writtenByBatch({
@@ -405,6 +379,7 @@ export class ProductionMemoryCascade {
       kind: CASCADE_KIND,
       id: `cascade:${item.id}`,
       startedAt: this.#options.clock.now(),
+      claimedBy: this.#options.claimant(),
       ...(request.threadId ? { sourceThreadId: request.threadId } : {}),
       sourceRunId: request.runId,
     });
@@ -425,13 +400,12 @@ export class ProductionMemoryCascade {
       return undefined;
     }
     try {
-      const result = await this.#cascade(plan, batch, settings, onAdmitted);
+      const result = await this.#cascade(plan, batch, settings);
       await this.#finish(batch, "completed", null, false);
       await done("cascaded");
       return result;
     } catch (error) {
-      const charged = !(error instanceof MemoryModelNotChargedError);
-      if (!charged) this.#refusedAt = Date.parse(this.#options.clock.now());
+      const charged = !(error instanceof MemoryModelNotChargedError) && !this.#stopping;
       const gaveUp = charged && batch.chargedAttempts + 1 >= MEMORY_CHANGE_BATCH_MAX_ATTEMPTS;
       await this.#finish(
         batch,
@@ -461,10 +435,10 @@ export class ProductionMemoryCascade {
   }
 
   #timeZone(): string {
-    return this.#options.timeZone ?? "UTC";
+    return this.#options.timeZone.current();
   }
 
-  async #readText(request: RuntimeRequest, ref: string): Promise<string | undefined> {
+  async #readText(request: MemoryWorkRequest, ref: string): Promise<string | undefined> {
     const payload = await this.#options.payloads.get(ref);
     if (!payload || payload.contentType !== "text/plain") return undefined;
     const text = new TextDecoder("utf-8", { fatal: true }).decode(
@@ -479,7 +453,7 @@ export class ProductionMemoryCascade {
   }
 
   async #numbers(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     ids: readonly MemoryId[],
   ): Promise<Map<MemoryId, number>> {
     const numbers = new Map<MemoryId, number>();
@@ -493,7 +467,7 @@ export class ProductionMemoryCascade {
     return numbers;
   }
 
-  #usable(request: RuntimeRequest, record: ProductMemoryRecord | undefined): boolean {
+  #usable(request: MemoryWorkRequest, record: ProductMemoryRecord | undefined): boolean {
     return (
       record !== undefined &&
       record.status === "active" &&
@@ -505,7 +479,7 @@ export class ProductionMemoryCascade {
     );
   }
 
-  async #ruleCandidates(request: RuntimeRequest): Promise<readonly RuleCandidate[]> {
+  async #ruleCandidates(request: MemoryWorkRequest): Promise<readonly RuleCandidate[]> {
     if (!this.#options.rules) return [];
     const stored = await this.#options.rules.list({
       ownerId: request.ownerId,
@@ -527,7 +501,7 @@ export class ProductionMemoryCascade {
   }
 
   async #plan(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     item: MemoryCascadeRequest,
     settings: CascadeSettings,
   ): Promise<CascadePlan | undefined> {
@@ -641,7 +615,6 @@ export class ProductionMemoryCascade {
     plan: CascadePlan,
     batch: MemoryChangeBatch,
     settings: CascadeSettings,
-    onAdmitted: () => void,
   ): Promise<{ readonly text: string; readonly fresh: boolean }> {
     if (batch.outputRef) {
       const payload = await this.#options.payloads.get(batch.outputRef);
@@ -659,7 +632,8 @@ export class ProductionMemoryCascade {
     }
     if (this.#stopping) throw new Error("MEMORY_CASCADE_STOPPING");
     await this.#options.assertActive();
-    const text = await this.#options.generate(plan.request, plan.prompt, onAdmitted, {
+    const text = await this.#options.generate(plan.request, plan.prompt, {
+      batchId: batch.id,
       invocationId: `${batch.id}:${batch.attempts}`,
       retryToolCall: false,
       maxOutputTokens: settings.maximumOutputTokens,
@@ -688,9 +662,8 @@ export class ProductionMemoryCascade {
     plan: CascadePlan,
     batch: MemoryChangeBatch,
     settings: CascadeSettings,
-    onAdmitted: () => void,
   ): Promise<CascadeResult> {
-    const output = await this.#output(plan, batch, settings, onAdmitted);
+    const output = await this.#output(plan, batch, settings);
     const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
       trusted: TRUSTED_PROMPT_TEXTS,
       jsonEmbedded: true,
@@ -808,7 +781,7 @@ export class ProductionMemoryCascade {
   }
 
   async #basis(
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     memoryId: MemoryId,
     basisId: MemoryId,
   ): Promise<readonly number[]> {

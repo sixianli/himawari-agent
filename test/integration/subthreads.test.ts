@@ -3,14 +3,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   type ApprovalRequest,
+  fixedTimeZone,
   type PayloadProtectorPort,
   ProductThreadGatewayAdapter,
+  type RuntimeRequest,
   SessionTraceRecorder,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
   ThreadForkService,
   ThreadQueryService,
 } from "@himawari-agent/application";
+import { toolResultOutcome } from "@himawari-agent/application/run-observations";
 import {
   createAgentId,
   createAuthorityLeaseId,
@@ -39,8 +42,7 @@ import {
   TOOL_ACTIVITY_PARAMETER_NAME,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { toolResultOutcome } from "@himawari-agent/application/run-observations";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
@@ -63,6 +65,7 @@ import {
   ProductionThreadTasks,
   SubthreadToolError,
 } from "../../apps/agent-service/src/production-thread-tasks.ts";
+import { ProductionThreadTitles } from "../../apps/agent-service/src/production-thread-titles.ts";
 import { ProductionTimerControl } from "../../apps/agent-service/src/production-timer-control.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
@@ -186,6 +189,7 @@ describe("subthreads opened by the main conversation", () => {
     });
     const reportedOrphans: string[] = [];
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       ...scope,
       mainThread,
       threads,
@@ -564,6 +568,9 @@ describe("subthreads opened by the main conversation", () => {
     };
     return {
       repository,
+      payloads,
+      protector,
+      now,
       traceTool,
       spend,
       reportedOrphans,
@@ -797,6 +804,7 @@ describe("subthreads opened by the main conversation", () => {
       [rent.id, rent],
     ]);
     const control = new ProductionTimerControl({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       subthreads: f.subthreads,
       scope,
       clock: { now: () => START },
@@ -943,6 +951,7 @@ describe("subthreads opened by the main conversation", () => {
     });
     await f.settle(wake);
     const control = new ProductionTimerControl({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       subthreads: f.subthreads,
       scope,
       clock: { now: () => START },
@@ -1830,7 +1839,7 @@ describe("subthreads opened by the main conversation", () => {
       kind: "progress",
       text: "公开信息：查到三个航班",
     });
-    const board = (await f.subthreads.statusBoard(main, "public")) ?? "";
+    const board = (await f.subthreads.statusBoard(main, "private")) ?? "";
     expect(board).toContain("TK1234567");
     expect(board).toContain("task 1 [pending]");
     await f.settle(delivered);
@@ -1936,6 +1945,12 @@ describe("subthreads opened by the main conversation", () => {
     expect(
       f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_kind = 'subthread_continue'"),
     ).toEqual([{ n: 0 }]);
+    const notBefore = f.query<{ notBefore: string }>(
+      "SELECT not_before AS notBefore FROM inbox_events WHERE run_id IS NULL AND status = 'queued'",
+    )[0]?.notBefore;
+    if (!notBefore) throw new Error("the failed run left no retry time");
+    expect(await f.worker.claim()).toBeUndefined();
+    f.setNow(notBefore);
     const retried = await f.started(opened.subthread);
     fail(retried.runId, "RUN_EXECUTION_DEADLINE_EXCEEDED");
     expect(await retried.handled).toMatchObject({ status: "done", result: "handled" });
@@ -2574,6 +2589,7 @@ describe("subthreads opened by the main conversation", () => {
     ).value.task;
     await f.call(said.runId, "condition_task_update", { task: polled, met_note: "降到 4800" });
     const control = new ProductionTimerControl({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       subthreads: f.subthreads,
       scope,
       clock: { now: () => START },
@@ -3331,7 +3347,7 @@ describe("subthreads opened by the main conversation", () => {
   it("[ADR-0320] gives the App one main conversation round's task tree in the background work row shape, even after it finished", async () => {
     const { f, ownerRun, upper, sibling, child, grandchild } = await threeLayers();
     const tree = await f.subthreads.taskTree(ownerRun);
-    const rows = tree.matters.flatMap((matter) => matter.subthreads);
+    const rows = tree.work.matters.flatMap((matter) => matter.subthreads);
     expect(rows.map((row) => [row.subthreadId, row.parentSubthreadId, row.layer])).toEqual([
       [upper, null, 2],
       [child, upper, 3],
@@ -3345,7 +3361,7 @@ describe("subthreads opened by the main conversation", () => {
       live.filter((row) => rows.some((mine) => mine.subthreadId === row.subthreadId)),
     );
     await f.call(ownerRun, "subthread_stop", { subthread: upper, reason: "不找了" });
-    const stopped = (await f.subthreads.taskTree(ownerRun)).matters.flatMap(
+    const stopped = (await f.subthreads.taskTree(ownerRun)).work.matters.flatMap(
       (matter) => matter.subthreads,
     );
     expect(stopped.map((row) => [row.subthreadId, row.status])).toEqual([
@@ -3353,7 +3369,170 @@ describe("subthreads opened by the main conversation", () => {
       [child, "stopped"],
       [grandchild, "stopped"],
     ]);
-    expect(await f.subthreads.taskTree("run:missing")).toEqual({ matters: [] });
+    expect(await f.subthreads.taskTree("run:missing")).toEqual({ work: { matters: [] }, runs: [] });
+  });
+
+  it("[ADR-0337] lists every main conversation run of one round: the owner's run, the run that took a subthread's result, and the subthread that run opened", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const said = await f.open("hotels", "比较难波三家酒店");
+    const second = (
+      (await f.call(said.runId, "subthread_open", {
+        ...BRIEF,
+        title: "查第二家",
+        owner_messages: [said.messageId],
+      })) as { value: { subthread: string } }
+    ).value.subthread;
+    await f.finish(main, said.runId);
+    const first = await f.started(said.subthread);
+    await f.call(first.runId, "subthread_return", {
+      conclusion: "第一家每晚 1.8 万日元",
+      criteria: ["价格：查了"],
+    });
+    await f.settle(first);
+    const followUp = await f.started(main);
+    const third = (
+      (await f.call(followUp.runId, "subthread_open", {
+        ...BRIEF,
+        title: "查第三家",
+        owner_messages: [said.messageId],
+      })) as { value: { subthread: string } }
+    ).value.subthread;
+    await f.settle(followUp);
+    const other = await f.open("eyes", "再找一家眼科");
+    await f.finish(main, other.runId);
+
+    const tree = await f.subthreads.taskTree(said.runId);
+    expect(tree.runs).toEqual([
+      { runId: said.runId, startedAt: expect.any(String), kind: "owner", causedBy: [] },
+      {
+        runId: followUp.runId,
+        startedAt: expect.any(String),
+        kind: "follow_up",
+        causedBy: [said.subthread],
+      },
+    ]);
+    const rows = tree.work.matters.flatMap((matter) => matter.subthreads);
+    expect(rows.map((row) => [row.subthreadId, row.openedByRunId])).toEqual(
+      expect.arrayContaining([
+        [said.subthread, said.runId],
+        [second, said.runId],
+        [third, followUp.runId],
+      ]),
+    );
+    expect(rows.map((row) => row.subthreadId)).not.toContain(other.subthread);
+    expect(rows.every((row) => row.openedByStepId?.startsWith("tool:"))).toBe(true);
+    expect(
+      f.query<{ subthread_id: string | null; run_id: string | null }>(
+        "SELECT subthread_id, run_id FROM inbox_events WHERE source_ref LIKE 'result:%'",
+      ),
+    ).toEqual([{ subthread_id: said.subthread, run_id: followUp.runId }]);
+
+    const alone = await f.subthreads.taskTree(other.runId);
+    expect(alone.runs).toEqual([
+      { runId: other.runId, startedAt: expect.any(String), kind: "owner", causedBy: [] },
+    ]);
+    expect(
+      alone.work.matters.flatMap((matter) => matter.subthreads).map((row) => row.subthreadId),
+    ).toEqual([other.subthread]);
+  });
+
+  const roundTitles = (
+    f: Awaited<ReturnType<typeof fixture>>,
+    generate: (prompt: string) => Promise<string>,
+  ) => {
+    const failures: unknown[] = [];
+    const titles = new ProductionThreadTitles({
+      threads: f.threads,
+      payloads: f.payloads,
+      protector: f.protector,
+      clock: { now: f.now },
+      authority: () => authority,
+      assertActive: async () => {},
+      externalTag: async () => (kind: string, value: string) => `${kind}${value.length}`,
+      generate: async (_request, prompt, onAdmitted) => {
+        onAdmitted();
+        return generate(prompt);
+      },
+      onFailure: (error) => failures.push(error),
+      rounds: f.store,
+    });
+    const start = async (runId: string, settledWhen: () => Promise<boolean>) => {
+      const main = await f.mainThread.ensure();
+      await titles.start({ ...scope, threadId: main, runId } as RuntimeRequest);
+      await vi.waitFor(async () => expect(await settledWhen()).toBe(true));
+    };
+    return { start, failures, stop: () => titles.stop() };
+  };
+
+  it("[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const umbrella = await f.ownerSays("umbrella", "明天东京要不要带伞，帮我看下");
+    await f.finish(main, umbrella.runId);
+    const hotels = await f.open("hotels", "比较难波附近三家酒店，看价格和离车站远近");
+    await f.call(hotels.runId, "subthread_open", {
+      ...BRIEF,
+      title: "查第二家",
+      owner_messages: [hotels.messageId],
+    });
+    await f.finish(main, hotels.runId);
+    const prompts: string[] = [];
+    const { start, failures, stop } = roundTitles(f, async (prompt) => {
+      prompts.push(prompt);
+      return prompt.includes("酒店") ? "比较难波附近三家酒店" : "明天东京要不要带伞";
+    });
+    const titled = async (...runIds: string[]) =>
+      (await f.subthreads.rounds(runIds)).every((round) => round.title !== null);
+    await start(hotels.runId, () => titled(umbrella.runId, hotels.runId));
+    expect(failures).toEqual([]);
+    expect(prompts).toHaveLength(2);
+    expect(await f.subthreads.rounds([umbrella.runId, hotels.runId, "run:unknown"])).toEqual([
+      { runId: umbrella.runId, title: "明天东京要不要带伞", subthreadCount: 0 },
+      { runId: hotels.runId, title: "比较难波附近三家酒店", subthreadCount: 2 },
+      { runId: "run:unknown", title: null, subthreadCount: 0 },
+    ]);
+    expect((await f.threads.read(OWNER_ID, AGENT_ID, main))?.titleRef ?? null).toBeNull();
+
+    const again = await f.ownerSays("again", "再查一下大阪的天气");
+    await start(again.runId, () => titled(again.runId));
+    await stop();
+    expect(prompts).toHaveLength(3);
+    expect((await f.subthreads.rounds([again.runId]))[0]?.title).toBe("明天东京要不要带伞");
+  });
+
+  it("[ADR-0337] REVERSE: a failed model call gives this round its opening words but leaves earlier rounds untitled for later, and a round started by a subthread's result gets no title", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const said = await f.open("old", "比较难波三家酒店");
+    await f.finish(main, said.runId);
+    const child = await f.started(said.subthread);
+    await f.call(child.runId, "subthread_return", {
+      conclusion: "第一家每晚 1.8 万日元",
+      criteria: ["价格：查了"],
+    });
+    await f.settle(child);
+    const followUp = await f.started(main);
+    await f.settle(followUp);
+    const fresh = await f.ownerSays(
+      "fresh",
+      "帮我把今天收到的三封工作邮件挑出要回的并起草回复，语气客气一点",
+    );
+    const { start, failures, stop } = roundTitles(f, async () => {
+      throw new Error("provider unavailable");
+    });
+    await start(fresh.runId, async () => failures.length === 2);
+    await stop();
+    expect(failures).toHaveLength(2);
+    expect(await f.subthreads.rounds([fresh.runId, said.runId, followUp.runId])).toEqual([
+      {
+        runId: fresh.runId,
+        title: "帮我把今天收到的三封工作邮件挑出要回的并起草回复…",
+        subthreadCount: 0,
+      },
+      { runId: said.runId, title: null, subthreadCount: 1 },
+      { runId: followUp.runId, title: null, subthreadCount: 0 },
+    ]);
   });
 
   it("[ADR-0320] REVERSE: a run that opened no first-layer subthread sums up to an empty tree, and an unknown run to nothing", async () => {
@@ -3367,6 +3546,78 @@ describe("subthreads opened by the main conversation", () => {
       stop: null,
     });
     expect(await f.subthreads.taskTreeSummary("run:missing")).toBeUndefined();
+  });
+
+  it("[ADR 0331] reads subthreads, tasks and results stored as sensitive before as private", async () => {
+    const { f, child } = await threeLayers();
+    const now = new Date().toISOString();
+    const created = await f.store.createTask({
+      ...scope,
+      threadId: child,
+      task: {
+        status: "pending",
+        blockedBy: [],
+        assigneeThreadId: null,
+        contentRef: "payload-task-old",
+        classification: "private",
+      },
+      runId: null,
+      now,
+    });
+    expect(created.outcome).toBe("changed");
+    const recorded = await f.store.recordResult({
+      ...scope,
+      writerThreadId: child,
+      name: "老结果",
+      summaryRef: "payload-result-summary-old",
+      bodyRef: "payload-result-body-old",
+      classification: "private",
+      externalContent: false,
+      maxNames: 10,
+      maxVersions: 10,
+      now,
+    });
+    expect(recorded.outcome).toBe("recorded");
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      for (const table of [
+        "subthreads",
+        "thread_tasks",
+        "thread_task_changes",
+        "result_board_entries",
+      ])
+        handle.prepare(`UPDATE ${table} SET classification = 'sensitive'`).run();
+    } finally {
+      handle.close();
+    }
+    const record = await f.store.read({ ...scope, threadId: child });
+    expect(record?.classification).toBe("private");
+    if (!record?.parentThreadId) throw new Error("EXPECTED_PARENT");
+    expect(
+      (await f.store.list({ ...scope, parentThreadId: record.parentThreadId })).map(
+        ({ classification }) => classification,
+      ),
+    ).toEqual(["private"]);
+    expect(
+      (await f.store.listTasks({ ...scope, threadId: child })).map(
+        ({ classification }) => classification,
+      ),
+    ).toEqual(["private"]);
+    expect(
+      (await f.store.listTaskChanges({ ...scope, threadId: child, limit: 10 })).map(
+        ({ classification }) => classification,
+      ),
+    ).toEqual(["private"]);
+    expect(
+      (
+        await f.store.listResults({
+          ...scope,
+          parentThreadId: record.parentThreadId,
+          matter: record.matter,
+          writerThreadId: child,
+        })
+      ).map(({ classification }) => classification),
+    ).toEqual(["private"]);
   });
 
   it("[ADR-0320] finds subthreads left going under a finished one and stops them, and the patrol leaves a healthy tree alone", async () => {

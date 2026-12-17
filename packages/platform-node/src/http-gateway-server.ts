@@ -33,6 +33,11 @@ import {
   registerDeviceApiRoutes,
   type UtterancePrefetchPort,
 } from "./device-api-routes.js";
+import {
+  type DeviceBrowserChromeOptions,
+  DeviceBrowserChromeTokens,
+} from "./device-browser-chrome.js";
+import { attachDeviceBrowserLive, type DeviceBrowserLiveOptions } from "./device-browser-live.js";
 import { type DeviceGatewayAuditFailure, DeviceGatewayError } from "./device-gateway.js";
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
@@ -56,28 +61,6 @@ export const HTTP_GATEWAY_ERROR_CODES = Object.freeze({
   SCOPE_REJECTED: "HTTP_GATEWAY_SCOPE_REJECTED",
   STATIC_NOT_FOUND: "HTTP_GATEWAY_STATIC_NOT_FOUND",
 } as const);
-
-export interface HttpGatewayAuthenticationInput {
-  readonly accessAssertion: string | null;
-  readonly sessionToken: string | null;
-  readonly method: string;
-  readonly path: string;
-}
-
-export interface HttpGatewayAuthenticationPort {
-  revalidate?(authentication: GatewayAuthenticationContext): Promise<void>;
-  authenticate(input: HttpGatewayAuthenticationInput): Promise<GatewayAuthenticationContext>;
-}
-
-export interface HttpGatewayCsrfPort {
-  verify(input: {
-    readonly authentication: GatewayAuthenticationContext;
-    readonly token: string | null;
-    readonly method: string;
-    readonly path: string;
-  }): Promise<boolean>;
-  issue?(authentication: GatewayAuthenticationContext): Promise<string>;
-}
 
 export interface HttpGatewayHealthPort {
   publicSnapshot(): {
@@ -105,14 +88,13 @@ export interface HttpGatewayServerOptions {
   readonly payloadAdmission?: HttpGatewayPayloadAdmissionPort;
   readonly payloadRead?: HttpGatewayPayloadReadPort;
   readonly files?: HttpGatewayFilesPort;
-  readonly authentication: HttpGatewayAuthenticationPort;
   readonly publicOrigin: string;
-  readonly sessionCookieName?: string;
   readonly maximumBodyBytes?: number;
   readonly heartbeatMilliseconds?: number;
   readonly devices?: {
     readonly service: PairedDeviceService;
     readonly configuration: () => DeviceConfiguration;
+    readonly timeZones: DeviceApiRouteOptions["timeZones"];
     readonly audit: AuditLedgerPort;
     readonly onAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
     readonly push?: DevicePushPort;
@@ -133,6 +115,9 @@ export interface HttpGatewayServerOptions {
     readonly speech?: SpeechSynthesisPort;
     readonly exportArchive?: DeviceApiRouteOptions["exportArchive"];
     readonly readExecutionImage?: DeviceApiRouteOptions["readExecutionImage"];
+    readonly openBrowserLive?: DeviceBrowserLiveOptions["open"];
+    readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
+    readonly browser?: DeviceApiRouteOptions["browser"];
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
     readonly chatModels?: DeviceApiRouteOptions["chatModels"];
@@ -159,7 +144,7 @@ export interface HttpGatewayPayloadAdmissionPort {
     readonly authentication: GatewayAuthenticationContext;
     readonly idempotencyKey: string;
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: HttpGatewayPayloadContentType;
   }): Promise<{ readonly payloadRef: string }>;
 }
@@ -171,7 +156,7 @@ export interface HttpGatewayPayloadReadPort {
     readonly payloadRef: string;
   }): Promise<{
     readonly content: string;
-    readonly dataClassification: "public" | "private" | "sensitive" | "restricted";
+    readonly dataClassification: "private" | "restricted";
     readonly contentType: "text/plain" | "text/x-himawari-image";
   }>;
 }
@@ -198,21 +183,6 @@ class HttpGatewayError extends Error {
 function header(request: FastifyRequest, name: string): string | null {
   const value = request.headers[name];
   return typeof value === "string" ? value : null;
-}
-
-function cookie(request: FastifyRequest, name: string): string | null {
-  const source = header(request, "cookie");
-  if (!source) return null;
-  for (const pair of source.split(";")) {
-    const index = pair.indexOf("=");
-    if (index < 0) continue;
-    const key = pair.slice(0, index).trim();
-    if (key !== name) continue;
-    const value = pair.slice(index + 1).trim();
-    if (!value || value.length > 4096) return null;
-    return value;
-  }
-  return null;
 }
 
 function requestPath(request: FastifyRequest): string {
@@ -255,6 +225,20 @@ function heartbeatFrame(intervalMilliseconds: number) {
   return serializeSse({ event: "gateway.heartbeat", data: { intervalMilliseconds } });
 }
 
+const IDENTITY_SESSION_INVALID_FRAME = serializeSse({
+  event: "gateway.stream_error",
+  data: { code: "IDENTITY_SESSION_INVALID" },
+});
+
+async function identityStillValid(revalidate: () => Promise<void>): Promise<boolean> {
+  try {
+    await revalidate();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function* streamThreadGatewayEvents(input: {
   readonly revalidate: () => Promise<void>;
   readonly gateway: AgentThreadGatewayPort;
@@ -283,6 +267,10 @@ async function* streamThreadGatewayEvents(input: {
           }),
         ]);
       } catch (error) {
+        if (!(await identityStillValid(input.revalidate))) {
+          yield IDENTITY_SESSION_INVALID_FRAME;
+          return;
+        }
         if (error instanceof ApplicationPortError) {
           yield serializeSse({
             event:
@@ -301,13 +289,8 @@ async function* streamThreadGatewayEvents(input: {
         throw error;
       }
       if (timer) clearTimeout(timer);
-      try {
-        await input.revalidate();
-      } catch {
-        yield serializeSse({
-          event: "gateway.stream_error",
-          data: { code: "IDENTITY_SESSION_INVALID" },
-        });
+      if (!(await identityStillValid(input.revalidate))) {
+        yield IDENTITY_SESSION_INVALID_FRAME;
         return;
       }
       if (result.kind === "heartbeat") {
@@ -359,6 +342,10 @@ async function* streamThreadExecutionEvents(input: {
           }),
         ]);
       } catch (error) {
+        if (!(await identityStillValid(input.revalidate))) {
+          yield IDENTITY_SESSION_INVALID_FRAME;
+          return;
+        }
         if (error instanceof ApplicationPortError) {
           yield error.code === PORT_ERROR_CODES.NOT_FOUND
             ? serializeSse({
@@ -372,13 +359,8 @@ async function* streamThreadExecutionEvents(input: {
       } finally {
         if (timer) clearTimeout(timer);
       }
-      try {
-        await input.revalidate();
-      } catch {
-        yield serializeSse({
-          event: "gateway.stream_error",
-          data: { code: "IDENTITY_SESSION_INVALID" },
-        });
+      if (!(await identityStillValid(input.revalidate))) {
+        yield IDENTITY_SESSION_INVALID_FRAME;
         return;
       }
       if (result.kind === "heartbeat") {
@@ -393,29 +375,6 @@ async function* streamThreadExecutionEvents(input: {
     controller.abort();
     void pending.catch(() => undefined);
     void iterator.return?.().catch(() => undefined);
-  }
-}
-
-export function authenticateHttpRequest(
-  request: FastifyRequest,
-  options: Pick<HttpGatewayServerOptions, "authentication" | "sessionCookieName">,
-): Promise<GatewayAuthenticationContext> {
-  return authenticate(request, options);
-}
-
-async function authenticate(
-  request: FastifyRequest,
-  options: Pick<HttpGatewayServerOptions, "authentication" | "sessionCookieName">,
-): Promise<GatewayAuthenticationContext> {
-  try {
-    return await options.authentication.authenticate({
-      accessAssertion: header(request, "cf-access-jwt-assertion"),
-      sessionToken: cookie(request, options.sessionCookieName ?? "himawari_session"),
-      method: request.method,
-      path: requestPath(request),
-    });
-  } catch {
-    throw new HttpGatewayError(HTTP_GATEWAY_ERROR_CODES.AUTHENTICATION_REQUIRED, 401);
   }
 }
 
@@ -576,16 +535,31 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     const payloadAdmission = options.payloadAdmission;
     const browserConfiguration = options.browserConfiguration;
     const deviceWatchExecution = options.threadGateway.watchExecution?.bind(options.threadGateway);
+    const chromeTokens = options.devices.openBrowserChrome
+      ? new DeviceBrowserChromeTokens()
+      : undefined;
+    if (options.devices.openBrowserLive || options.devices.openBrowserChrome)
+      attachDeviceBrowserLive(app.server, {
+        publicOrigin,
+        devices: options.devices.service,
+        ...(options.devices.openBrowserLive ? { open: options.devices.openBrowserLive } : {}),
+        ...(options.devices.openBrowserChrome && chromeTokens
+          ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
+          : {}),
+      });
     registerDeviceApiRoutes(app, {
       publicOrigin,
       ...(options.devices.home ? { home: options.devices.home } : {}),
       devices: options.devices.service,
       configuration: options.devices.configuration,
+      timeZones: options.devices.timeZones,
       ...(options.devices.signIn ? { signIn: options.devices.signIn } : {}),
       ...(options.devices.perception ? { perception: options.devices.perception } : {}),
       ...(options.devices.actions ? { actions: options.devices.actions } : {}),
       ...(options.devices.holds ? { holds: options.devices.holds } : {}),
       ...(options.devices.vault ? { vault: options.devices.vault } : {}),
+      ...(options.devices.browser ? { browser: options.devices.browser } : {}),
+      ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),
       ...(options.devices.notifications ? { notifications: options.devices.notifications } : {}),
       ...(options.devices.voiceGates ? { voiceGates: options.devices.voiceGates } : {}),

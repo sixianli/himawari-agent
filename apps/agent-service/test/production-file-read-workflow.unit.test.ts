@@ -104,7 +104,7 @@ async function fixture(automaticReview?: AutomaticActionReviewPort, coding = fal
       rollbackArtifactRef: null,
     },
     scopes: {
-      dataClassifications: ["public", "private"],
+      dataClassifications: ["private"],
       filesystem: [root],
       secrets: [],
       network: [],

@@ -14,6 +14,18 @@ need() {
   [ -n "${!1:-}" ] || { echo "MAC_RELEASE_MISSING $1" >&2; exit 2; }
 }
 
+server_settings() {
+  need HIMAWARI_SERVER_ORIGIN
+  server_origin="${HIMAWARI_SERVER_ORIGIN%/}"
+  case "$server_origin" in
+    https://*) ;;
+    *) echo "MAC_RELEASE_BAD_SERVER_ORIGIN HIMAWARI_SERVER_ORIGIN must start with https://" >&2; exit 2 ;;
+  esac
+  server_host="${server_origin#https://}"
+  server_host="${server_host%%/*}"
+  server_host="${server_host%%:*}"
+}
+
 cleanup() {
   [ -n "${key:-}" ] && rm -f "$key"
   [ -n "${keychain:-}" ] && security delete-keychain "$keychain" 2>/dev/null || true
@@ -25,6 +37,7 @@ archive_app() {
   need HIMAWARI_BUILD_NUMBER
   need HIMAWARI_UPDATE_FEED
   need HIMAWARI_UPDATE_KEY
+  server_settings
   rm -rf "$archive"
   xcodebuild archive \
     -project "$project" \
@@ -39,7 +52,10 @@ archive_app() {
     PROVISIONING_PROFILE_SPECIFIER= \
     CURRENT_PROJECT_VERSION="$HIMAWARI_BUILD_NUMBER" \
     HIMAWARI_UPDATE_FEED="$HIMAWARI_UPDATE_FEED" \
-    HIMAWARI_UPDATE_KEY="$HIMAWARI_UPDATE_KEY"
+    HIMAWARI_UPDATE_KEY="$HIMAWARI_UPDATE_KEY" \
+    HIMAWARI_SERVER_ORIGIN="$server_origin" \
+    HIMAWARI_SERVER_HOST="$server_host" \
+    HIMAWARI_MAC_ENTITLEMENTS=macOS/HimawariMac.entitlements
   check_archive
 }
 
@@ -56,6 +72,12 @@ check_archive() {
   local edkey
   edkey="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$app/Contents/Info.plist")"
   [ "$edkey" = "$HIMAWARI_UPDATE_KEY" ] || { echo "MAC_RELEASE_KEY_MISMATCH" >&2; exit 1; }
+  local origin
+  origin="$(/usr/libexec/PlistBuddy -c 'Print :HimawariServerOrigin' "$app/Contents/Info.plist")"
+  [ "$origin" = "$server_origin" ] || {
+    echo "MAC_RELEASE_SERVER_MISMATCH the app would open with server \"$origin\" instead of $server_origin" >&2
+    exit 1
+  }
   "$here/check-no-virtual-passkeys.sh" "$app"
 }
 
@@ -88,7 +110,23 @@ write_key() {
   (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$key")
 }
 
+install_profile() {
+  mac_bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$archive/Products/Applications/$app_name/Contents/Info.plist")"
+  local serial
+  serial="$(security find-certificate -c "Developer ID Application" -p "$keychain" | openssl x509 -noout -serial | cut -d= -f2)"
+  [ -n "$serial" ] || { echo "MAC_RELEASE_NO_DEVELOPER_ID no Developer ID Application certificate in the keychain" >&2; exit 1; }
+  local profile="$work/HimawariMac.provisionprofile"
+  profile_uuid="$(node "$here/mac-profile.mjs" "$mac_bundle_id" "$serial" "$profile")"
+  local folder
+  for folder in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+    mkdir -p "$folder"
+    cp "$profile" "$folder/$profile_uuid.provisionprofile"
+  done
+  echo "MAC_RELEASE_PROFILE $profile_uuid"
+}
+
 export_app() {
+  install_profile
   local options="$work/ExportOptions.plist"
   cat > "$options" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -100,7 +138,14 @@ export_app() {
 	<key>destination</key>
 	<string>export</string>
 	<key>signingStyle</key>
-	<string>automatic</string>
+	<string>manual</string>
+	<key>signingCertificate</key>
+	<string>Developer ID Application</string>
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>$mac_bundle_id</key>
+		<string>$profile_uuid</string>
+	</dict>
 	<key>teamID</key>
 	<string>$APPLE_TEAM_ID</string>
 </dict>
@@ -118,6 +163,19 @@ PLIST
   codesign --verify --deep --strict --verbose=2 "$export_dir/$app_name"
   codesign -dvv "$export_dir/$app_name" 2>&1 | grep -q "Authority=Developer ID Application" || {
     echo "MAC_RELEASE_NOT_DEVELOPER_ID exported app is not signed with Developer ID" >&2
+    exit 1
+  }
+  check_passkey_domain "$export_dir/$app_name"
+}
+
+check_passkey_domain() {
+  local app="$1"
+  [ -f "$app/Contents/embedded.provisionprofile" ] || {
+    echo "MAC_RELEASE_NO_PROFILE the app has no provisioning profile, so macOS refuses its associated domains and passkeys fail" >&2
+    exit 1
+  }
+  codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q "webcredentials:$server_host" || {
+    echo "MAC_RELEASE_NO_PASSKEY_DOMAIN the app does not declare webcredentials:$server_host, so passkey sign-in fails" >&2
     exit 1
   }
 }

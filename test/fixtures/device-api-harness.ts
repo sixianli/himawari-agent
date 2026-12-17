@@ -19,6 +19,9 @@ import {
   deviceVoiceTimingRecorder,
   type ExecutionLiveFeed,
   type GatewayAuthenticationContext,
+  type OwnerIdentityStatePort,
+  OwnerTimeZoneBook,
+  type PayloadProtectorPort,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type PerceptionConfiguration,
   ProductThreadGatewayAdapter,
@@ -80,7 +83,6 @@ import {
   type PerceptionLimitWarning,
   PerceptionService,
   ScopedThreadSearchTokenizer,
-  SessionBoundCsrfService,
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
@@ -95,6 +97,10 @@ import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
+import {
+  deviceBrowser,
+  deviceBrowserLive,
+} from "../../apps/agent-service/src/production-browser-tools.js";
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   type DeviceChatCatalogEntry,
@@ -106,6 +112,10 @@ import {
   ProductionThreadGatewayAccessPolicy,
   utterancePrefetch,
 } from "../../apps/agent-service/src/production-http-composition.ts";
+import type {
+  MacChromeBridge,
+  MacChromeIdentity,
+} from "../../apps/agent-service/src/production-mac-chrome.js";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import { WebPushPresence } from "../../apps/agent-service/src/production-web-push.ts";
@@ -125,8 +135,6 @@ export const authorityLease = {
 };
 const origin = "https://himawari.example";
 export const webToken = "web-session-token-for-device-api-test";
-const csrfKey = new Uint8Array(32).fill(5);
-export const ownerSubjectRef = "cloudflare-access:owner-device-api";
 const temporaryDirectories: string[] = [];
 
 export async function removeDeviceHarnessDirectories(): Promise<void> {
@@ -149,6 +157,7 @@ export interface Harness {
   readonly configuration: { current: DeviceConfiguration };
   readonly ownerActive: { current: boolean };
   readonly webAuthentication: GatewayAuthenticationContext;
+  readonly ownerIdentity: OwnerIdentityStatePort;
   readonly warnings: PairedDeviceWarning[];
   readonly actionReadFailures: DeviceActionReadFailure[];
   readonly stateRoot: string;
@@ -160,7 +169,7 @@ export interface Harness {
   readonly wiped: string[];
   readonly perception: PerceptionService;
   readonly perceptionConfiguration: { current: PerceptionConfiguration };
-  readonly timeZone: { current: string };
+  readonly timeZone: OwnerTimeZoneBook;
   readonly voiceGates: { current: VoiceGates };
   readonly prefetch: QueryPrefetch;
   readonly prefetchLimits: { current: QueryPrefetchLimits };
@@ -218,6 +227,13 @@ export async function harness(
       readonly repository: SqliteProductStateRepository;
     }) => ThreadMessageFilesPort;
     readonly cancelRun?: ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["cancelRun"];
+    readonly backgroundWork?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: PayloadProtectorPort;
+      readonly commands: ThreadCommandService;
+    }) => NonNullable<
+      ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["backgroundWork"]
+    >;
     readonly beforeReady?: (app: FastifyInstance) => void;
     readonly exportArchive?: NonNullable<
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
@@ -233,6 +249,11 @@ export async function harness(
       readonly stateRoot: string;
       readonly now: () => Date;
     }) => DeviceChatFiles;
+    readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
+    readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
+    readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
+    readonly macChrome?: MacChromeBridge;
+    readonly browserOwnerOnMac?: () => boolean;
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -296,12 +317,17 @@ export async function harness(
     now,
   });
   const sessions = repository.sessionDeviceState();
-  const identityState = repository.ownerIdentityState();
-  await identityState.bindFirstOwner({
+  const ownerBinding = {
     ownerId,
-    externalSubjectRef: ownerSubjectRef,
+    externalSubjectRef: `built-in:${ownerId}`,
     boundAt: clock.now(),
-  });
+    status: "active" as const,
+  };
+  const identityState: OwnerIdentityStatePort = {
+    readBySubject: async (subject) =>
+      subject === ownerBinding.externalSubjectRef ? ownerBinding : undefined,
+    readByOwner: async (owner) => (owner === ownerId ? ownerBinding : undefined),
+  };
   const recentAuthentication = new RecentAuthenticationGuard({
     identityState,
     sessionState: sessions,
@@ -391,6 +417,9 @@ export async function harness(
         ...(options.live ? { live: options.live } : {}),
         ...(options.messageFiles ? { messageFiles: options.messageFiles({ repository }) } : {}),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
+        ...(options.backgroundWork
+          ? { backgroundWork: options.backgroundWork({ repository, protector, commands }) }
+          : {}),
         ...(options.mainThread
           ? {
               mainThread: new ProductionMainThread({
@@ -458,7 +487,6 @@ export async function harness(
   };
   const ownerActive = { current: true };
   const warnings: PairedDeviceWarning[] = [];
-  const csrf = new SessionBoundCsrfService({ key: csrfKey, now });
   const presence: Harness["presence"] = [];
   const registered: Harness["registered"] = [];
   const revoking: string[] = [];
@@ -473,7 +501,12 @@ export async function harness(
     clock: () => clock.now(),
   });
   const perceptionConfiguration = { current: PERCEPTION_CONFIGURATION_DEFAULTS };
-  const timeZone = { current: "Asia/Tokyo" };
+  const timeZone = await OwnerTimeZoneBook.open({
+    store: repository.ownerTimeZones(),
+    scope: { ownerId, agentId },
+    configured: "Asia/Tokyo",
+    now: clock.now(),
+  });
   const voiceGates = { current: DEFAULT_VOICE_GATES };
   const limitWarnings: PerceptionLimitWarning[] = [];
   const searchTokenizer = new ScopedThreadSearchTokenizer({
@@ -484,7 +517,7 @@ export async function harness(
     store: repository.perception(),
     deviceConfiguration: () => configuration.current,
     configuration: () => perceptionConfiguration.current,
-    timeZone: () => timeZone.current,
+    timeZone,
     protectText: async (input) =>
       (await payloadAdmission.protect({ ...input, contentType: "text/plain" })).payloadRef,
     uploadDirectory: path.join(stateRoot, "device-uploads"),
@@ -547,7 +580,7 @@ export async function harness(
     protector,
     delivery: hub,
     configuration: () => perceptionConfiguration.current,
-    timeZone: timeZone.current,
+    timeZone,
     now: () => clock.now(),
     openRequests: requestOpen,
     authorization: {
@@ -578,23 +611,6 @@ export async function harness(
   const queryEmbedder = prefetchingEmbedder(fixtureEmbedder, prefetch);
   const app = buildHttpGatewayServer({
     publicOrigin,
-    authentication: {
-      authenticate: async (input) => {
-        if (!input.sessionToken) throw new Error("missing session");
-        const session = await sessions.findSessionByAuthenticationRef(
-          sha256Ref(input.sessionToken),
-        );
-        if (!session || session.status !== "active") throw new Error("inactive session");
-        return {
-          subjectId: session.ownerId,
-          ownerId: session.ownerId,
-          deviceId: session.deviceId,
-          authenticatedAt: clock.now(),
-          authenticationRef: session.authenticationRef,
-          sessionId: session.id,
-        };
-      },
-    },
     threadGateway,
     gatewayV2,
     ...(options.files ? { files: options.files({ repository, protector }) } : {}),
@@ -611,7 +627,26 @@ export async function harness(
       fencingToken: authority.fencingToken,
     },
     devices: {
+      timeZones: timeZone,
       home: { resolveAction: (input) => home.resolveAction(input) },
+      ...(options.browserComputers
+        ? {
+            openBrowserLive: deviceBrowserLive({
+              ownerId,
+              agentId,
+              threads: execution,
+              computers: options.browserComputers,
+              control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
+              ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
+            }),
+          }
+        : {}),
+      ...(options.macChrome
+        ? {
+            openBrowserChrome: (identity: MacChromeIdentity) =>
+              (options.macChrome as MacChromeBridge).open(identity),
+          }
+        : {}),
       readExecutionImage: ({ authentication, threadId, runId, sequence }) => {
         if (authentication.ownerId !== ownerId) throw new Error("EXECUTION_IMAGE_SCOPE_MISMATCH");
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
@@ -662,6 +697,23 @@ export async function harness(
       perception,
       vault: (scope) =>
         scope.ownerId === ownerId && scope.agentId === agentId ? vault : undefined,
+      ...(options.browserTools
+        ? (() => {
+            const port = deviceBrowser({
+              ownerId,
+              agentId,
+              threads: execution,
+              tools: options.browserTools,
+              ...(options.macChrome
+                ? { chrome: () => (options.macChrome as MacChromeBridge).status() }
+                : {}),
+            });
+            return {
+              browser: (scope: { ownerId: string; agentId: string }) =>
+                scope.ownerId === ownerId && scope.agentId === agentId ? port : undefined,
+            };
+          })()
+        : {}),
       ...(options.connections
         ? {
             connections: (scope) =>
@@ -760,6 +812,7 @@ export async function harness(
     configuration,
     ownerActive,
     webAuthentication,
+    ownerIdentity: identityState,
     warnings,
     actionReadFailures,
     stateRoot,
@@ -798,8 +851,6 @@ export async function harness(
       origin: publicOrigin,
       "sec-fetch-site": "same-origin",
       "content-type": "application/json",
-      cookie: `himawari_session=${webToken}`,
-      "x-csrf-token": await csrf.issue(webAuthentication),
     }),
   };
 }

@@ -28,6 +28,7 @@ import {
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
+  OwnerTimeZoneBook,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
@@ -47,6 +48,7 @@ import {
   WorkerDelegationAdmissionService,
 } from "@himawari-agent/application";
 import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
+import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   type ExecutionAdmissionPeerBinding,
   payloadBrokerV1BodyBytes,
@@ -112,6 +114,7 @@ import {
   createPiFilePreparationPool,
   getPiModelPresentation,
 } from "@himawari-agent/runtime-pi";
+import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
@@ -154,14 +157,17 @@ import { ProductionExecutionAdmissionHandler } from "./production-execution-admi
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
 import { FailureIsolation } from "./production-failure-isolation.js";
+import { ProductionFileChangeUndo } from "./production-file-changes.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
   createProductionHttpComposition,
   type ProductionHttpComposition,
-  type ProductionHttpCompositionOptions,
 } from "./production-http-composition.js";
+import { inboxRetrySettings } from "./production-inbox-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
+import { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
+import { MacChromeBridge } from "./production-mac-chrome.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
 import { expandConfigurationWithMagpieModels, priceTiers } from "./production-magpie-models.js";
 import { productionMailAttachmentFiles } from "./production-mail-attachments.js";
@@ -179,6 +185,8 @@ import { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import { MCP_READ_PATH, ProductionMcpRead } from "./production-mcp-read.js";
 import { ProductionMcpRuleWriter } from "./production-mcp-rule-writer.js";
 import { ProductionMcpSync } from "./production-mcp-sync.js";
+import { DEFAULT_MEMORY_BACKGROUND_SETTINGS } from "./production-memory-background.js";
+import { MEMORY_BACKGROUND_DEPENDENCY } from "./production-memory-background-status.js";
 import { DEFAULT_CASCADE_SETTINGS } from "./production-memory-cascade.js";
 import {
   MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
@@ -273,6 +281,7 @@ import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import { ProductionWebPush, WebPushPresence } from "./production-web-push.js";
 import { createProductionWorkerParentBindingRegistry } from "./production-worker-parent-binding-registry.js";
+import { ModelOutageBreaker } from "./retry-backoff.js";
 import {
   inspectSandboxCommands,
   type SandboxCommandInventory,
@@ -281,6 +290,22 @@ import {
   OFFLINE_CODING_NETWORK,
   WorkspaceAutoAuthorization,
 } from "./workspace-auto-authorization.js";
+
+async function stopWithin(stopping: Promise<void> | undefined, ms: number): Promise<void> {
+  if (!stopping) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      stopping.catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function siteField(error: unknown): { readonly site?: string } {
   const site = portErrorSite(error);
@@ -307,6 +332,7 @@ const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
 const STARTUP_RETRY_DELAY_MS = 50;
 const MAXIMUM_BODY_BYTES = 65_536;
 const MAXIMUM_PAYLOAD_BYTES = 48 * 1024;
+const FILE_CHANGE_UNDO_DEADLINE_MS = 120_000;
 const PI_FILE_PREPARATION_MEMORY_BYTES = 256 * 1024 * 1024;
 
 export interface AgentServiceModelCompositionContext {
@@ -333,7 +359,6 @@ export type AgentServiceMemoryCompositionFactory = (
 
 export interface AgentServiceDependencies {
   readonly secretSources?: ReturnType<typeof hostModelSources>;
-  readonly httpOptions?: Pick<ProductionHttpCompositionOptions, "jwksFetcher" | "identityFetcher">;
   readonly modelCompositionFactory?: AgentServiceModelCompositionFactory;
   readonly memoryCompositionFactory?: AgentServiceMemoryCompositionFactory;
 }
@@ -778,11 +803,18 @@ export async function startTenantRuntime(
   let resourceRecoveryDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
   let modelRoute: ModelRouteMonitor | undefined;
+  let modelOutage: ModelOutageBreaker | undefined;
   let runStopTimeoutMs = 30_000;
   let runInterruption: Promise<void> | undefined;
   let httpClosing: Promise<void> | undefined;
   let governedMemory: ReturnType<typeof createProductionRunMemory> | undefined;
   let runMemoryEpisodes: MemoryEpisodeService | undefined;
+  let memoryBackgroundEmbed:
+    | (<T>(
+        dataClassification: RuntimeRequest["dataClassification"],
+        operation: () => Promise<T>,
+      ) => Promise<T>)
+    | undefined;
   let requeueStaleMemoryVectors: () => Promise<void> = async () => {};
   let webPush: ProductionWebPush | undefined;
   let reminderInbox: ProductionReminderInbox | undefined;
@@ -893,6 +925,8 @@ export async function startTenantRuntime(
     stopAccepting: () => {
       health?.setAuthorityActive(false);
       runs?.dispatcher.stopAccepting();
+      runs?.memoryBackgroundStatus?.close();
+      void runs?.memoryBackground?.stop().catch(() => undefined);
       runDrain = runs?.loop.stop(runStopTimeoutMs);
       void runDrain?.catch(() => undefined);
       runInterruption = runs?.coordinator.interruptAllExecutions("SERVICE_STOPPING");
@@ -909,7 +943,8 @@ export async function startTenantRuntime(
         await runDrain;
       } finally {
         await runs?.titles?.stop();
-        await runs?.memoryEpisodes?.stop();
+        runs?.memoryBackgroundStatus?.close();
+        await stopWithin(runs?.memoryBackground?.stop(), runStopTimeoutMs);
         await webPush?.stop();
         modelRoute?.close();
         applePushSender?.close();
@@ -1178,6 +1213,12 @@ export async function startTenantRuntime(
     ) {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
+    const ownerTimeZone = await OwnerTimeZoneBook.open({
+      store: activeRepository.ownerTimeZones(),
+      scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+      configured: configuration.runPolicy?.timeZone,
+      now: clock.now(),
+    });
     const agentServiceInstanceId = `agent-service:${configuration.deploymentId}`;
     const agentServiceBootId = `agent-service-boot:${randomUUID()}`;
     const recovery = await repository.startupRecovery({
@@ -1692,6 +1733,7 @@ export async function startTenantRuntime(
       health = new RuntimeHealthModel({
         publicMode: true,
         additionalRequired: ["run-dispatch", "memory-consumer"],
+        additionalOptional: [MEMORY_BACKGROUND_DEPENDENCY],
       });
       const conversationTurnFailure = (error: unknown) =>
         writeServiceDiagnostic(errorOutput, {
@@ -1717,9 +1759,7 @@ export async function startTenantRuntime(
             minimumSimilarity: memoryComposition.projection.minimumSimilarity,
             onEmbeddingFailure: conversationTurnFailure,
             onIndexFailure: conversationTurnFailure,
-            ...(configuration.runPolicy?.timeZone
-              ? { timeZone: configuration.runPolicy.timeZone }
-              : {}),
+            timeZone: ownerTimeZone,
             now: () => clock.now(),
           })
         : undefined;
@@ -1767,9 +1807,7 @@ export async function startTenantRuntime(
             pageCharacters: toolPageCharacters,
             embedWithin: (invocation, slot, operation) =>
               recallEmbedWithin(invocation, slot, operation),
-            ...(configuration.runPolicy?.timeZone
-              ? { timeZone: configuration.runPolicy.timeZone }
-              : {}),
+            timeZone: ownerTimeZone,
           })
         : undefined;
       const recallProjection = memoryComposition.projection;
@@ -1785,7 +1823,7 @@ export async function startTenantRuntime(
               payload,
             }),
           ),
-          dataClassification: payload.dataClassification,
+          dataClassification: storedClassification(payload.dataClassification),
         };
       };
       const readMemoryText = async (ref: PayloadRef) => (await readMemoryPayloadText(ref))?.text;
@@ -1810,11 +1848,8 @@ export async function startTenantRuntime(
         readText: (record) => readMemoryText(record.contentRef),
         embedWithin: recallEmbedWithin,
         now: () => clock.now(),
-        ...(configuration.runPolicy?.timeZone
-          ? { timeZone: configuration.runPolicy.timeZone }
-          : {}),
+        timeZone: ownerTimeZone,
       });
-      const reminderTimeZone = configuration.runPolicy?.timeZone;
       const reminderWriter = new ProductionReminderWriter({
         configuration,
         memory: durableMemory,
@@ -1824,11 +1859,11 @@ export async function startTenantRuntime(
         payloads,
         protector: recallProtector,
         clock: { now: () => clock.now() },
-        ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
+        timeZone: ownerTimeZone,
       });
       const reminderTools = new ProductionReminderTools({
         writer: reminderWriter,
-        ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
+        timeZone: ownerTimeZone,
       });
       const memoryWriteSettings = configuration.memory.write;
       const memoryWriteLimits = {
@@ -1908,6 +1943,17 @@ export async function startTenantRuntime(
         payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
         protector: recallProtector,
       });
+      const unhandledBoard = new ProductionInboxUnhandledBoard({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: { unhandled: (input) => requireValue(repository).inbox().unhandled(input) },
+        mainThread: {
+          read: () =>
+            requireValue(repository)
+              .threadRepository()
+              .readMain(configuration.ownerId, configuration.agentId),
+        },
+      });
       const approvalBoard = new ProductionApprovalBoard({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -1915,6 +1961,7 @@ export async function startTenantRuntime(
         clock,
       });
       const unneededBoard = new ProductionUnneededBoard({
+        timeZone: ownerTimeZone,
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         ledger: repository.decisionLedger(),
@@ -1930,6 +1977,7 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
       });
       const messageOptions = new ProductionMessageOptions({
+        timeZone: ownerTimeZone,
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         state: repository,
@@ -2012,7 +2060,7 @@ export async function startTenantRuntime(
         delivery: deviceActionHub,
         configuration: () =>
           configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS,
-        timeZone: reminderTimeZone ?? "UTC",
+        timeZone: ownerTimeZone,
         now: () => clock.now(),
         authorization: productionDeviceActionAuthorization({ ownerScope, registry: toolActions }),
         openRequests: {
@@ -2045,7 +2093,7 @@ export async function startTenantRuntime(
             ...use,
             usedAtMs: Date.parse(clock.now()),
           }),
-        ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
+        timeZone: ownerTimeZone,
       });
       const runSources = repository.runExecutionSource(
         configuration.ownerId,
@@ -2063,11 +2111,12 @@ export async function startTenantRuntime(
               messageIds: [messageId as never],
             })
         ).length > 0;
-      const reminderDueFormat = new Intl.DateTimeFormat("zh-CN", {
-        dateStyle: "medium",
-        timeStyle: "short",
-        ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
-      });
+      const reminderDueFormat = () =>
+        new Intl.DateTimeFormat("zh-CN", {
+          dateStyle: "medium",
+          timeStyle: "short",
+          timeZone: ownerTimeZone.current(),
+        });
       reminderInbox = new ProductionReminderInbox({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2095,7 +2144,7 @@ export async function startTenantRuntime(
             .trim();
           return text.length > 0 ? text : undefined;
         },
-        formatDue: (dueAt) => reminderDueFormat.format(new Date(dueAt)),
+        formatDue: (dueAt) => reminderDueFormat().format(new Date(dueAt)),
         messageExists: mainMessageExists,
         commands: new ThreadCommandService({
           repository: repository.threadRepository(),
@@ -2125,6 +2174,7 @@ export async function startTenantRuntime(
         }),
         ledger: repository.decisionLedger(),
         proposals: new ProductionProposals({
+          timeZone: ownerTimeZone,
           ownerId: configuration.ownerId,
           agentId: configuration.agentId,
           state: repository,
@@ -2196,7 +2246,7 @@ export async function startTenantRuntime(
         traces: repository.traceStore(),
         ledger: repository.actionLedger(),
         toolActions,
-        ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
+        timeZone: ownerTimeZone,
         onTimerFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -2225,8 +2275,16 @@ export async function startTenantRuntime(
           }),
       });
       const appCode = configuredAppCode(configuration);
+      const macChrome = configuration.runPolicy?.browser
+        ? new MacChromeBridge({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            now: () => clock.now(),
+          })
+        : undefined;
       const browser = createConfiguredBrowserTools(configuration, {
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
+        ...(macChrome ? { macChrome } : {}),
         now: () => Date.parse(clock.now()),
         acceptsImages: async (modelRef) => {
           const models = modelComposition?.composition.piModels;
@@ -2241,13 +2299,14 @@ export async function startTenantRuntime(
           ).locale,
       });
       const tools = new ProductionRuntimeTools({
+        timeZone: ownerTimeZone,
         ...(browser ? { browser } : {}),
         steering,
         memoryRecall,
         tellOwner,
         subthreads,
         threadTasks,
-        mailRead: new ProductionMailRead(() => proactive),
+        mailRead: new ProductionMailRead(() => proactive, ownerTimeZone),
         mailSend: new ProductionMailSend(
           () => proactive,
           productionMailAttachmentFiles({
@@ -2405,34 +2464,24 @@ export async function startTenantRuntime(
                   }),
                 ),
               embedder: memoryComposition.projection.embedder,
-              ...(configuration.runPolicy?.timeZone
-                ? { timeZone: configuration.runPolicy.timeZone }
-                : {}),
+              timeZone: ownerTimeZone,
               now: () => clock.now(),
             })
           : undefined;
-      const embedWithin = <T>(
-        request: RuntimeRequest,
-        slot: string,
+      const backgroundEmbed = <T>(
+        dataClassification: RuntimeRequest["dataClassification"],
         operation: () => Promise<T>,
-        dataClassification: RuntimeRequest["dataClassification"] = "private",
       ) =>
-        memory.embedWithin(
+        memory.embedForMaintenance(
           {
-            ownerId: request.ownerId,
-            agentId: request.agentId,
-            runId: request.runId,
-            executionLease: request.executionLease,
-            deadlineAt:
-              request.executionDeadlineAt ??
-              new Date(
-                Date.parse(clock.now()) + configuration.deadlines.providerRequestMs,
-              ).toISOString(),
+            deadlineAt: new Date(
+              Date.parse(clock.now()) + configuration.deadlines.providerRequestMs,
+            ).toISOString(),
             dataClassification,
-            slot,
           },
           operation,
         );
+      memoryBackgroundEmbed = backgroundEmbed;
       const memoryPayloads = repository.payloadStore(configuration.ownerId, configuration.agentId);
       const memoryProjection = memoryComposition.projection;
       runMemoryEpisodes = memoryEpisodes;
@@ -2621,7 +2670,7 @@ export async function startTenantRuntime(
           dailyLimitMicros: proactiveConfiguration.dailyCostMicros,
           batchCharacters: MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
           outputTokensPerItem: MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
-          timeZone: configuration.runPolicy?.timeZone ?? "UTC",
+          timeZone: ownerTimeZone,
           now: () => clock.now(),
           newId: () => ids.next("memory-classify"),
           onFailure: (error) =>
@@ -2663,7 +2712,6 @@ export async function startTenantRuntime(
             }),
           );
         };
-        const proactiveTimeZone = configuration.runPolicy?.timeZone ?? "UTC";
         const checkupScope = {
           ownerId: configuration.ownerId,
           agentId: configuration.agentId,
@@ -2696,7 +2744,7 @@ export async function startTenantRuntime(
                   proactiveConfiguration.reviewBudgetSeconds,
                   proactiveConfiguration.reviewSecondsPerItem,
                 ),
-              timeZone: proactiveTimeZone,
+              timeZone: ownerTimeZone,
               now: () => clock.now(),
               id: () => ids.next("memory-checkup"),
             })
@@ -2711,7 +2759,7 @@ export async function startTenantRuntime(
             }),
           scope: proactiveScope,
           configuration: proactiveConfiguration,
-          timeZone: configuration.runPolicy?.timeZone ?? "UTC",
+          timeZone: ownerTimeZone,
           store: proactiveStore,
           ownerRules: repository.ownerRules(),
           seal: proactiveSeal,
@@ -2746,8 +2794,10 @@ export async function startTenantRuntime(
             proactiveDescriptor.cost,
             PROACTIVE_MAX_OUTPUT_TOKENS,
           ),
-          readMemoryClassification: async (ref) =>
-            (await reviewPayloads.get(ref).catch(() => undefined))?.dataClassification,
+          readMemoryClassification: async (ref) => {
+            const payload = await reviewPayloads.get(ref).catch(() => undefined);
+            return payload ? storedClassification(payload.dataClassification) : undefined;
+          },
           prereview: {
             store: repository.reviewPrereview(),
             model: modelComposition.composition.proactiveModel(proactiveConfiguration.modelRef, {
@@ -2920,9 +2970,7 @@ export async function startTenantRuntime(
               },
               storeText: async ({ ref, text }) => keep(ref, text),
               digest: (text) => createHash("sha256").update(text).digest("hex"),
-              ...(configuration.runPolicy?.timeZone
-                ? { timeZone: configuration.runPolicy.timeZone }
-                : {}),
+              timeZone: ownerTimeZone,
             }),
           model: createRealEvalModel({
             modelRef: realEvalConfiguration.modelRef,
@@ -2979,12 +3027,11 @@ export async function startTenantRuntime(
         const extractionModelRef = proactiveConfiguration.modelRef;
         const extractionConfiguration = () =>
           configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS;
-        const extractionTimeZone = configuration.runPolicy?.timeZone ?? "UTC";
         let extractionEgress: ReturnType<typeof createProductionModelEgress> | undefined;
         const episodeInbox = new ProductionPerceptionInbox({
           scope: extractionScope,
           store: repository.perception(),
-          timeZone: extractionTimeZone,
+          timeZone: ownerTimeZone,
           clock: { now: () => clock.now() },
         });
         perceptionInbox = episodeInbox;
@@ -3016,7 +3063,7 @@ export async function startTenantRuntime(
             payloads: extractionPayloads,
             protector,
             clock: { now: () => clock.now() },
-            timeZone: extractionTimeZone,
+            timeZone: ownerTimeZone,
           }),
           payloads: extractionPayloads,
           protector,
@@ -3033,7 +3080,7 @@ export async function startTenantRuntime(
               ...DEVICE_CONFIGURATION_DEFAULTS,
               limits: defaultDeviceHardLimits(),
             },
-          timeZone: extractionTimeZone,
+          timeZone: ownerTimeZone,
           clock: { now: () => clock.now() },
           onReport: (report) =>
             writeServiceDiagnostic(errorOutput, {
@@ -3073,7 +3120,7 @@ export async function startTenantRuntime(
         payloads,
         protector: recallProtector,
         clock: { now: () => clock.now() },
-        timeZone: configuration.runPolicy?.timeZone ?? "UTC",
+        timeZone: ownerTimeZone,
       });
       {
         const mcpScope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
@@ -3129,7 +3176,7 @@ export async function startTenantRuntime(
                 }),
             }),
           },
-          timeZone: configuration.runPolicy?.timeZone ?? "UTC",
+          timeZone: ownerTimeZone,
           connections: repository.mcpConnections(),
           requestTimeoutMs: configuration.deadlines.providerRequestMs,
           sources: {
@@ -3163,9 +3210,7 @@ export async function startTenantRuntime(
                 },
                 storeText: async () => undefined,
                 digest: (text) => createHash("sha256").update(text).digest("hex"),
-                ...(configuration.runPolicy?.timeZone
-                  ? { timeZone: configuration.runPolicy.timeZone }
-                  : {}),
+                timeZone: ownerTimeZone,
               }).outline({
                 ownerId: configuration.ownerId,
                 agentId: configuration.agentId,
@@ -3410,9 +3455,7 @@ export async function startTenantRuntime(
           },
           ...(applePush ? { companion: applePush } : {}),
           publicOrigin: configuration.publicOrigin,
-          ...(configuration.runPolicy?.timeZone
-            ? { timeZone: configuration.runPolicy.timeZone }
-            : {}),
+          timeZone: ownerTimeZone,
           readPushRules: async () =>
             (
               await pushRepository.ownerRules().list({
@@ -3543,6 +3586,13 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const monitor = modelRoute;
+      modelOutage = new ModelOutageBreaker({
+        settings: () => inboxRetrySettings(configuration),
+        refresh: () => monitor.refresh(),
+      });
+      const outage = modelOutage;
+      modelRoute.subscribe((reading) => outage.observe(reading));
       void modelRoute.refresh();
       const converted = await new LegacyRunStorageConversion({
         ownerId: configuration.ownerId,
@@ -3607,6 +3657,7 @@ export async function startTenantRuntime(
       runtimeTimers.add(runLogSweepTimer);
       runs = createProductionRunComposition({
         modelRoute,
+        ...(modelOutage ? { modelOutage } : {}),
         memorySnapshotCharacters,
         externalContent,
         ...(configuration.runPolicy?.toolRefusals
@@ -3684,6 +3735,20 @@ export async function startTenantRuntime(
             runId,
             code: stableErrorCode(error),
           }),
+        onRunSettled: (runId, status) => {
+          browser?.settled(runId, status);
+          const files = computer?.files;
+          const changes = fileReadServices.fileChanges;
+          if (files && changes)
+            void changes.closeRun(runId, files).catch((error: unknown) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "computer.draft_close_failed",
+                runId,
+                code: stableErrorCode(error),
+              }),
+            );
+        },
         onRunTiming: (diagnostic) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -3712,17 +3777,17 @@ export async function startTenantRuntime(
           ? {
               memoryCapture: {
                 product: durableMemory,
-                approvals: repository.sensitiveMemoryApprovals(),
-                ...(configuration.runPolicy?.timeZone
-                  ? { timeZone: configuration.runPolicy.timeZone }
-                  : {}),
+                timeZone: ownerTimeZone,
                 ...(memoryEpisodes
                   ? {
                       episodes: {
                         service: memoryEpisodes,
                         ...(conversationTurns ? { turns: conversationTurns } : {}),
-                        embedWithin: (request, slot, operation) =>
-                          embedWithin(request, slot, operation, request.dataClassification),
+                        embedWithin: (request, _slot, operation) =>
+                          requireValue(memoryBackgroundEmbed)(
+                            request.dataClassification,
+                            operation,
+                          ),
                         onFailure: (error) =>
                           writeServiceDiagnostic(errorOutput, {
                             component: "agent-service",
@@ -3747,19 +3812,15 @@ export async function startTenantRuntime(
                         writer: memoryWriter,
                         memory: durableMemory,
                         search: (request, query, limit) =>
-                          embedWithin(
-                            request,
-                            `memory-dream-search:${request.runId}`,
-                            () =>
-                              memoryProjection.search({
-                                ownerId: request.ownerId,
-                                agentId: request.agentId,
-                                query,
-                                limit,
-                                relevanceCutoff: true,
-                                includeTentative: true,
-                              }),
-                            request.dataClassification,
+                          requireValue(memoryBackgroundEmbed)(request.dataClassification, () =>
+                            memoryProjection.search({
+                              ownerId: request.ownerId,
+                              agentId: request.agentId,
+                              query,
+                              limit,
+                              relevanceCutoff: true,
+                              includeTentative: true,
+                            }),
                           ),
                         onResult: (result) =>
                           writeServiceDiagnostic(errorOutput, {
@@ -3797,19 +3858,15 @@ export async function startTenantRuntime(
                         }),
                         writer: memoryWriter,
                         search: (request, query, limit) =>
-                          embedWithin(
-                            request,
-                            `memory-cascade-search:${request.runId}`,
-                            () =>
-                              memoryProjection.search({
-                                ownerId: request.ownerId,
-                                agentId: request.agentId,
-                                query,
-                                limit,
-                                relevanceCutoff: true,
-                                includeTentative: true,
-                              }),
-                            request.dataClassification,
+                          requireValue(memoryBackgroundEmbed)(request.dataClassification, () =>
+                            memoryProjection.search({
+                              ownerId: request.ownerId,
+                              agentId: request.agentId,
+                              query,
+                              limit,
+                              relevanceCutoff: true,
+                              includeTentative: true,
+                            }),
                           ),
                         onResult: (result) =>
                           writeServiceDiagnostic(errorOutput, {
@@ -3836,6 +3893,48 @@ export async function startTenantRuntime(
                       },
                     }
                   : {}),
+                background: {
+                  settings: () => ({
+                    ...DEFAULT_MEMORY_BACKGROUND_SETTINGS,
+                    ...configuration.memory.background,
+                  }),
+                  fallbackModelRef: async () => {
+                    const saved = await requireValue(repository)
+                      .ownerPreferences()
+                      .read({ ownerId: configuration.ownerId, agentId: configuration.agentId });
+                    const generation = configuration.modelDescriptors.filter(
+                      (descriptor) => descriptor.role !== "embedding",
+                    );
+                    return (
+                      generation.find((descriptor) => descriptor.ref === saved.modelRef) ??
+                      generation.find((descriptor) => descriptor.role === "primary")
+                    )?.ref;
+                  },
+                  observe: (dependency) => health?.observe(dependency),
+                  ...(applePush
+                    ? {
+                        announce: (announcement) =>
+                          requireValue(applePush).announceMemoryBackground(
+                            announcement,
+                            ownerTimeZone.current(),
+                          ),
+                      }
+                    : {}),
+                  onStatusFailure: (error) =>
+                    writeServiceDiagnostic(errorOutput, {
+                      component: "agent-service",
+                      event: "memory-background.status_failed",
+                      code: stableErrorCode(error),
+                    }),
+                },
+                onBackgroundFailure: (work, error) =>
+                  writeServiceDiagnostic(errorOutput, {
+                    component: "agent-service",
+                    event: "memory-background.failed",
+                    work,
+                    code: stableErrorCode(error),
+                    ...siteField(error),
+                  }),
                 generate: (request, prompt, gate, purpose = "memory-capture", call) => {
                   const generateText = modelComposition?.composition.generateText;
                   if (!generateText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
@@ -3897,9 +3996,7 @@ export async function startTenantRuntime(
                 maximumCharacters: toolPageCharacters,
                 providerRequestMs: configuration.deadlines.providerRequestMs,
                 relevance: memoryComposition.projection.relevance,
-                ...(configuration.runPolicy?.timeZone
-                  ? { timeZone: configuration.runPolicy.timeZone }
-                  : {}),
+                timeZone: ownerTimeZone,
                 now: () => clock.now(),
                 onFailure: (error) =>
                   writeServiceDiagnostic(errorOutput, {
@@ -3927,6 +4024,7 @@ export async function startTenantRuntime(
           conditionBoard: (threadId, wokenByEvent) =>
             subthreads.conditionBoard(threadId, wokenByEvent),
           approvalBoard: (threadId) => approvalBoard.board(threadId),
+          unhandledBoard: (threadId) => unhandledBoard.board(threadId),
           skills: skillCatalog,
           runsInSubthread: async (runId) =>
             (await subthreads.conversation(runId))?.kind === "subthread",
@@ -3936,9 +4034,7 @@ export async function startTenantRuntime(
         instanceId: agentServiceBootId,
         cwd: configuration.stateRoot,
         agentDir: path.join(configuration.cacheDirectory, "pi-agent"),
-        ...(configuration.runPolicy?.timeZone
-          ? { timeZone: configuration.runPolicy.timeZone }
-          : {}),
+        timeZone: ownerTimeZone,
         onFailure: ({ phase, error }) => failRuntime(error, phase),
         isolateFailure: (error, source) => failureIsolation.isolate(error, source),
       });
@@ -3960,6 +4056,18 @@ export async function startTenantRuntime(
       });
       const actionLedger = requireValue(repository).actionLedger();
       const actionTryUndo = new ProductionActionTryUndo();
+      const actionOutput = (runId: string, toolCallId: string) =>
+        recordedToolOutput({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          artifacts,
+          payloads,
+          protector: requireValue(protector),
+        })(runId as RuntimeToolInvocation["runId"], toolCallId);
+      const actionRunSources = requireValue(repository).runExecutionSource(
+        configuration.ownerId,
+        configuration.agentId,
+      );
       const actionControl = new ProductionActionControl({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
         ledger: actionLedger,
@@ -3973,15 +4081,23 @@ export async function startTenantRuntime(
             tasks: subthreads,
             ...(deviceActions ? { devices: deviceActions.service } : {}),
             settings: settingsTools,
+            ...(computer?.files
+              ? {
+                  files: new ProductionFileChangeUndo({
+                    scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+                    store: requireValue(repository).threadArtifacts(),
+                    payloads,
+                    protector: requireValue(protector),
+                    writer: (deadlineAt) =>
+                      requireValue(computer.files).writer(configuration.ownerId, deadlineAt),
+                    ids,
+                    now: () => clock.now(),
+                    deadlineMs: FILE_CHANGE_UNDO_DEADLINE_MS,
+                  }),
+                }
+              : {}),
           }),
-          output: (runId, toolCallId) =>
-            recordedToolOutput({
-              ownerId: configuration.ownerId,
-              agentId: configuration.agentId,
-              artifacts,
-              payloads,
-              protector: requireValue(protector),
-            })(runId as RuntimeToolInvocation["runId"], toolCallId),
+          output: actionOutput,
           clock,
         }),
         hold: ownerActionHold({
@@ -3991,6 +4107,20 @@ export async function startTenantRuntime(
           clock,
         }),
         tryUndo: actionTryUndo,
+        describer: () =>
+          new ActionEntryDescriber({
+            memory: memoryWriter,
+            output: actionOutput,
+            ask: runAskReader({
+              scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+              sources: actionRunSources,
+              payloads,
+              protector: requireValue(protector),
+            }),
+            ruleSummary: async (ruleId) =>
+              (await ownerRuleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ??
+              null,
+          }),
         threadTitle: async (threadId) => {
           const subthread = await requireValue(repository)
             .subthreads()
@@ -4000,6 +4130,7 @@ export async function startTenantRuntime(
         clock,
       });
       http = await createProductionHttpComposition({
+        ownerTimeZone,
         actionControl,
         ...(computer?.placeFile ? { computer } : {}),
         actionHolds: actionHoldHub,
@@ -4016,6 +4147,8 @@ export async function startTenantRuntime(
           ? { deviceActions: { service: deviceActions.service, hub: deviceActionHub } }
           : {}),
         ...(vault ? { vault } : {}),
+        ...(browser ? { browserTools: browser } : {}),
+        ...(browser && macChrome ? { macChrome } : {}),
         deviceNotifications: {
           hub: deviceNotificationHub,
           presence: devicePresence,
@@ -4037,7 +4170,6 @@ export async function startTenantRuntime(
               writer: reminderWriter,
               read: (id: string) => requireValue(repository).memoryReminders().read(id),
             },
-            ...(reminderTimeZone ? { timeZone: reminderTimeZone } : {}),
           },
           onDiagnostic: (event: Record<string, string>) =>
             writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
@@ -4194,9 +4326,12 @@ export async function startTenantRuntime(
                 })
               : [],
         },
-        ...dependencies.httpOptions,
         health,
         ...(modelRoute ? { modelRoute } : {}),
+        ...(modelOutage ? { modelOutage } : {}),
+        ...(runs?.memoryBackgroundStatus
+          ? { memoryBackgroundStatus: runs.memoryBackgroundStatus }
+          : {}),
       });
       http.app.addHook("onRequest", async (request, reply) => {
         const requestPath = request.url.split("?", 1)[0] ?? "";
@@ -4235,7 +4370,6 @@ export async function startTenantRuntime(
         }
       });
       webPush?.start();
-      await http.assertIdentityReady();
       const probe = await protector.protect({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -4254,6 +4388,8 @@ export async function startTenantRuntime(
         throw new Error("PAYLOAD_KEY_PROBE_FAILED");
       await memoryWorker?.start();
       await runs.loop.start();
+      runs.memoryBackground?.start();
+      runs.memoryBackgroundStatus?.start();
       if (authorityLost) throw authorityLossError;
       await http.listen();
       if (input.listen?.kind === "unix") {

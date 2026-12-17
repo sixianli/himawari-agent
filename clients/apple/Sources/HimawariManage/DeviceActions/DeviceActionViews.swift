@@ -51,6 +51,46 @@ struct ApprovalCard: View {
     }
 }
 
+struct HandOverCard: View {
+    let approval: PendingApproval
+    let busy: Bool
+    var signIn: (() -> Void)? = nil
+    let takeOver: () -> Void
+    let decline: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L.text("handOver.caption"))
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmMuted)
+            if let body = approval.display?.bodyPreview {
+                Text(body)
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmText)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            VStack(spacing: 10) {
+                if let signIn {
+                    Button(L.text("handOver.signIn"), action: signIn)
+                        .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pill))
+                        .accessibilityIdentifier("handOver.signIn")
+                }
+                HStack(spacing: 10) {
+                    Button(L.text("handOver.takeOver"), action: takeOver)
+                        .buttonStyle(CapsuleButtonStyle(signIn == nil ? .primary : .secondary, height: DesignTokens.Size.pill))
+                        .accessibilityIdentifier("handOver.takeOver")
+                    Button(L.text("handOver.decline"), action: decline)
+                        .buttonStyle(CapsuleButtonStyle(.secondary, height: DesignTokens.Size.pill))
+                        .accessibilityIdentifier("handOver.decline")
+                }
+            }
+            .disabled(busy)
+        }
+        .himawariCard(padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))
+    }
+}
+
 enum ApprovalWords {
     static func confirm(_ approval: PendingApproval) -> String {
         let label = approval.confirmLabel?.localized() ?? ""
@@ -174,17 +214,26 @@ public struct InlineApprovalCard: View {
     let model: DeviceActionsModel
     let runId: String
     let openList: () -> Void
+    let openSignIn: ((PendingApproval) -> Void)?
     @State private var detail: PendingApproval?
+    @Environment(\.openBrowserLive) private var openBrowserLive
 
-    public init(model: DeviceActionsModel, runId: String, openList: @escaping () -> Void) {
+    public init(model: DeviceActionsModel, runId: String, openList: @escaping () -> Void, openSignIn: ((PendingApproval) -> Void)?) {
         self.model = model
         self.runId = runId
         self.openList = openList
+        self.openSignIn = openSignIn
     }
 
     public var body: some View {
         Group {
-            if let approval = model.pending.first(where: { $0.intent.runId == runId }) {
+            if let approval = model.pending.first(where: { $0.intent.runId == runId }), let handOver = approval.display?.handOver, let openBrowserLive {
+                HandOverCard(approval: approval, busy: model.busy.contains(approval.id), signIn: signInAction(approval)) {
+                    openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: runId, browser: handOver.browser, takeOver: true))
+                } decline: {
+                    Task { await model.respond(approval, approved: false) }
+                }
+            } else if let approval = model.pending.first(where: { $0.intent.runId == runId }) {
                 ApprovalCard(
                     approval: approval,
                     allowanceDays: model.allowanceDays,
@@ -209,6 +258,33 @@ public struct InlineApprovalCard: View {
             ApprovalDetailView(model: model, approval: approval, openThread: nil) { detail = nil }
         }
     }
+
+    private func signInAction(_ approval: PendingApproval) -> (() -> Void)? {
+        guard approval.display?.handOver?.signIn != nil, let openSignIn else { return nil }
+        return { openSignIn(approval) }
+    }
+}
+
+public struct BrowserSignInPresentation: ViewModifier {
+    let model: DeviceActionsModel?
+    @Binding var approval: PendingApproval?
+
+    public init(model: DeviceActionsModel?, approval: Binding<PendingApproval?>) {
+        self.model = model
+        _approval = approval
+    }
+
+    public func body(content: Content) -> some View {
+        #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
+        content.sheet(item: $approval) { shown in
+            if let model, let signIn = shown.display?.handOver?.signIn {
+                BrowserSignInSheet(model: model, approval: shown, signIn: signIn) { approval = nil }
+            }
+        }
+        #else
+        content
+        #endif
+    }
 }
 
 public struct ApprovalDetailView: View {
@@ -217,6 +293,7 @@ public struct ApprovalDetailView: View {
     let openThread: ((String) -> Void)?
     let back: () -> Void
     @State private var allowFor: ApprovalAllowFor = .once
+    @Environment(\.openBrowserLive) private var openBrowserLive
 
     public init(model: DeviceActionsModel, approval: PendingApproval, openThread: ((String) -> Void)? = nil, back: @escaping () -> Void) {
         self.model = model
@@ -249,12 +326,19 @@ public struct ApprovalDetailView: View {
             .scrollIndicators(.hidden)
             if approval.status == ApprovalStatus.pending.rawValue && model.pending.contains(where: { $0.id == approval.id }) {
                 VStack(spacing: DesignTokens.Allowance.actionsGap) {
-                    AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
+                    if approval.display?.handOver == nil {
+                        AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
+                    }
                     HStack(spacing: 8) {
                         Button(ApprovalWords.decline(approval)) { decide(false) }
                             .buttonStyle(CapsuleButtonStyle(.secondary, height: DesignTokens.Size.pillBig))
-                        Button(ApprovalWords.confirm(approval)) { decide(true) }
-                            .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                        if let handOver = approval.display?.handOver {
+                            Button(L.text("handOver.takeOver")) { takeOver(handOver) }
+                                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                        } else {
+                            Button(ApprovalWords.confirm(approval)) { decide(true) }
+                                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                        }
                     }
                 }
                 .disabled(model.busy.contains(approval.id))
@@ -263,6 +347,15 @@ public struct ApprovalDetailView: View {
             }
         }
         .himawariScreenBackground()
+    }
+
+    private func takeOver(_ handOver: PendingApproval.HandOver) {
+        if let openBrowserLive {
+            back()
+            openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: approval.intent.runId, browser: handOver.browser, takeOver: true))
+        } else {
+            openThread?(approval.intent.threadId)
+        }
     }
 
     @ViewBuilder

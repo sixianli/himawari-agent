@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type DataClassification,
@@ -9,7 +10,13 @@ import {
   type PayloadRef,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
-import type { AgentId, OwnerId, ProductThreadMessage, ThreadId } from "@himawari-agent/domain";
+import type {
+  AgentId,
+  OwnerId,
+  ProductThreadMessage,
+  RecordedClassification,
+  ThreadId,
+} from "@himawari-agent/domain";
 import {
   MEMORY_EPISODE_SUMMARY,
   MEMORY_EPISODE_SUMMARY_INTRO,
@@ -87,7 +94,7 @@ export interface MemoryEpisodeServiceOptions {
   }) => Promise<void>;
   readonly embedder: Embedder | null;
   readonly now: () => string;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly idleMs?: number;
   readonly onEmbeddingFailure?: (error: unknown) => void;
 }
@@ -97,9 +104,9 @@ export interface RecentDaySummary {
   readonly text: string;
 }
 
-export function localDay(instant: string, timeZone = "UTC"): string {
+export function localDay(instant: string, zone: OwnerTimeZoneReader): string {
   return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
+    timeZone: zone.at(instant),
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -145,10 +152,87 @@ export class MemoryEpisodeService {
     readonly signal?: AbortSignal;
     readonly limit: number;
   }): Promise<readonly EpisodeSegment[]> {
+    const segments: EpisodeSegment[] = [];
+    for (const closed of await this.#closedSegments(input)) {
+      const { first, last, sameDay, day, threadId } = closed;
+      const lines: {
+        role: "owner" | "agent";
+        text: string;
+        committedAt: string;
+      }[] = [];
+      const included: RecordedClassification[] = [];
+      for (const message of sameDay) {
+        if (message.role === "system" || !isModelVisible(message.dataClassification)) continue;
+        if (message.status !== "committed") continue;
+        const text = await this.#options
+          .readText({ ownerId: input.ownerId, agentId: input.agentId, ref: message.contentRef })
+          .catch(() => undefined);
+        if (!text?.trim()) continue;
+        included.push(message.dataClassification);
+        lines.push({ role: message.role, text: text.trim(), committedAt: message.committedAt });
+      }
+      segments.push(
+        Object.freeze({
+          ownerId: input.ownerId,
+          agentId: input.agentId,
+          threadId,
+          day,
+          firstSequence: first.sequence,
+          lastSequence: last.sequence,
+          startedAt: first.committedAt,
+          endedAt: last.committedAt,
+          dataClassification: highestClassification("private", included),
+          lines: Object.freeze(lines),
+        }),
+      );
+    }
+    return segments;
+  }
+
+  async dueBacklog(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly limit: number;
+  }): Promise<{
+    readonly count: number;
+    readonly oldestEndedAt: string | null;
+    readonly more: boolean;
+  }> {
+    const closed = await this.#closedSegments({ ...input, limit: input.limit + 1 });
+    const counted = closed.slice(0, input.limit);
+    const ended = counted.map(({ last }) => last.committedAt).sort();
+    return Object.freeze({
+      count: counted.length,
+      oldestEndedAt: ended[0] ?? null,
+      more: closed.length > input.limit,
+    });
+  }
+
+  async #closedSegments(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly activeWithinDays?: number;
+    readonly signal?: AbortSignal;
+    readonly limit: number;
+  }): Promise<
+    readonly {
+      readonly threadId: EpisodeSegment["threadId"];
+      readonly day: string;
+      readonly first: ProductThreadMessage;
+      readonly last: ProductThreadMessage;
+      readonly sameDay: readonly ProductThreadMessage[];
+    }[]
+  > {
     const now = this.#options.now();
     const today = localDay(now, this.#options.timeZone);
     const idleMs = this.#options.idleMs ?? DEFAULT_IDLE_MS;
-    const segments: EpisodeSegment[] = [];
+    const closedSegments: {
+      threadId: EpisodeSegment["threadId"];
+      day: string;
+      first: ProductThreadMessage;
+      last: ProductThreadMessage;
+      sameDay: readonly ProductThreadMessage[];
+    }[] = [];
     const watermarks = await this.#options.store.listUnsummarized({
       ownerId: input.ownerId,
       agentId: input.agentId,
@@ -163,7 +247,7 @@ export class MemoryEpisodeService {
       limit: Math.min(100, Math.max(input.limit * 4, input.limit)),
     });
     for (const watermark of watermarks) {
-      if (segments.length >= input.limit || input.signal?.aborted) break;
+      if (closedSegments.length >= input.limit || input.signal?.aborted) break;
       const messages = (
         await this.#options.threads.listMessages(
           input.ownerId,
@@ -188,38 +272,9 @@ export class MemoryEpisodeService {
         sameDay.length >= MAXIMUM_SEGMENT_MESSAGES ||
         Date.parse(now) - Date.parse(last.committedAt) >= idleMs;
       if (!closed) continue;
-      const lines: {
-        role: "owner" | "agent";
-        text: string;
-        committedAt: string;
-      }[] = [];
-      const included: DataClassification[] = [];
-      for (const message of sameDay) {
-        if (message.role === "system" || !isModelVisible(message.dataClassification)) continue;
-        if (message.status !== "committed") continue;
-        const text = await this.#options
-          .readText({ ownerId: input.ownerId, agentId: input.agentId, ref: message.contentRef })
-          .catch(() => undefined);
-        if (!text?.trim()) continue;
-        included.push(message.dataClassification);
-        lines.push({ role: message.role, text: text.trim(), committedAt: message.committedAt });
-      }
-      segments.push(
-        Object.freeze({
-          ownerId: input.ownerId,
-          agentId: input.agentId,
-          threadId: watermark.threadId,
-          day,
-          firstSequence: first.sequence,
-          lastSequence: last.sequence,
-          startedAt: first.committedAt,
-          endedAt: last.committedAt,
-          dataClassification: highestClassification("private", included),
-          lines: Object.freeze(lines),
-        }),
-      );
+      closedSegments.push({ threadId: watermark.threadId, day, first, last, sameDay });
     }
-    return segments;
+    return closedSegments;
   }
 
   recentDays(days: number): { readonly fromDay: string; readonly toDay: string } {
@@ -235,7 +290,7 @@ export class MemoryEpisodeService {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
     readonly days: number;
-    readonly allowedClassifications: readonly DataClassification[];
+    readonly allowedClassifications: readonly RecordedClassification[];
     readonly limit: number;
   }): Promise<{ readonly summaries: readonly RecentDaySummary[]; readonly partial: boolean }> {
     const allowed = input.allowedClassifications.filter(isModelVisible);
@@ -300,7 +355,7 @@ export class MemoryEpisodeService {
     readonly agentId: AgentId;
     readonly query: string;
     readonly scope: MemoryTimeScope | null;
-    readonly allowedClassifications: readonly DataClassification[];
+    readonly allowedClassifications: readonly RecordedClassification[];
     readonly limit: number;
     readonly lexicalOnly?: boolean;
   }): Promise<readonly EpisodeHit[]> {

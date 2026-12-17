@@ -1,4 +1,5 @@
 import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
+import { isDataClassification } from "@himawari-agent/domain";
 import {
   ApplicationPortError,
   type ClockPort,
@@ -22,7 +23,6 @@ import {
 } from "../ports/index.js";
 import { isModelVisible, sameClassification } from "./model-visibility.js";
 
-const CLASSIFICATIONS = ["public", "private", "sensitive", "restricted"] as const;
 const SOURCES = ["model-port", "agent-stream", "embedding"] as const;
 const ROUTING_CLASSES = ["primary", "specialist", "local", "fallback"] as const;
 const DISCLOSURES = ["local_only", "trusted_remote", "external_remote"] as const;
@@ -92,7 +92,7 @@ function nonNegativeFinite(value: unknown, field: string): number {
 }
 
 function isClassification(value: unknown): value is DataClassification {
-  return typeof value === "string" && CLASSIFICATIONS.some((candidate) => candidate === value);
+  return isDataClassification(value);
 }
 
 function classification(value: unknown, field: string): DataClassification {
@@ -303,6 +303,14 @@ function actualCost(
     throw invalid("Calculated model invocation cost exceeds the safe integer limit");
   }
   return rounded;
+}
+
+export function modelInvocationCostMicros(
+  usage: ModelInvocationUsage,
+  pricing: ModelInvocationPricing,
+  provider: string,
+): number {
+  return actualCost(usage, pricing, provider);
 }
 
 function sameLease(

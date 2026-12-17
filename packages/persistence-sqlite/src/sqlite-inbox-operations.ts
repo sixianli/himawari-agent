@@ -1,6 +1,7 @@
 import type {
   InboxEnqueueOutcome,
   InboxStorePort,
+  InboxUnhandled,
   InboxUsage,
   MessageUrgency,
   StoredInboxEvent,
@@ -13,15 +14,15 @@ type Input<TName extends keyof InboxStorePort> = Parameters<InboxStorePort[TName
 const MAX_LISTED = 200;
 const MAX_LIMIT = 100000;
 const MAX_BATCH = 1000;
-const SETTLED = ["done", "failed"];
+const SETTLED = ["done"];
 const OUTCOME = /^[a-z][a-z0-9_]{0,31}$/u;
 const URGENCIES: readonly string[] = ["low", "normal", "high"] satisfies readonly MessageUrgency[];
 
 const columns = `id, source_kind AS sourceKind, source_ref AS sourceRef,
   source_version AS sourceVersion, external_content AS externalContent,
   from_owner AS fromOwner, priority, thread_id AS threadId, summary_ref AS summaryRef,
-  status, outcome, reason_code AS reasonCode, run_id AS runId, attempts,
-  created_at AS createdAt, updated_at AS updatedAt`;
+  status, outcome, reason_code AS reasonCode, run_id AS runId, attempts, failures,
+  not_before AS notBefore, created_at AS createdAt, updated_at AS updatedAt`;
 
 type Row = Omit<StoredInboxEvent, "externalContent" | "fromOwner"> & {
   readonly externalContent: number;
@@ -81,6 +82,8 @@ export class SqliteInboxOperations {
         return this.recordUrgency(payload as Input<"recordUrgency">);
       case "inbox.readUrgency":
         return this.readUrgency(payload as Input<"readUrgency">);
+      case "inbox.unhandled":
+        return this.unhandled(payload as Input<"unhandled">);
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown inbox operation ${operation}`);
     }
@@ -166,6 +169,10 @@ export class SqliteInboxOperations {
     if (!Number.isInteger(input.priority) || input.priority < 1 || input.priority > 9)
       this.invalid("Inbox priority is invalid");
     const threadId = input.threadId === null ? null : this.text(input.threadId, 256, "thread");
+    const subthreadId =
+      input.subthreadId === undefined || input.subthreadId === null
+        ? null
+        : this.text(input.subthreadId, 256, "subthread");
     const summaryRef = this.text(input.summaryRef, 256, "summary reference");
     if (!valid(input.now)) this.invalid("Inbox time is invalid");
     return this.database.transaction((): InboxEnqueueOutcome => {
@@ -183,9 +190,9 @@ export class SqliteInboxOperations {
         .prepare(
           `INSERT INTO inbox_events (
              id, owner_id, agent_id, source_kind, source_ref, source_version, external_content,
-             from_owner, priority, thread_id, summary_ref, status, outcome, reason_code, run_id,
-             attempts, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, NULL, 0, ?, ?)`,
+             from_owner, priority, thread_id, subthread_id, summary_ref, status, outcome,
+             reason_code, run_id, attempts, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, NULL, 0, ?, ?)`,
         )
         .run(
           id,
@@ -198,6 +205,7 @@ export class SqliteInboxOperations {
           input.fromOwner ? 1 : 0,
           input.priority,
           threadId,
+          subthreadId,
           summaryRef,
           input.now,
           input.now,
@@ -230,6 +238,7 @@ export class SqliteInboxOperations {
         .prepare(
           `SELECT thread_id AS threadId, from_owner AS fromOwner FROM inbox_events AS queued
            WHERE queued.owner_id = ? AND queued.agent_id = ? AND queued.status = 'queued'
+             AND (queued.not_before IS NULL OR queued.not_before <= ?)
              AND NOT EXISTS (
                SELECT 1 FROM inbox_events AS busy
                WHERE busy.owner_id = queued.owner_id AND busy.agent_id = queued.agent_id
@@ -240,6 +249,7 @@ export class SqliteInboxOperations {
         .get(
           input.ownerId,
           input.agentId,
+          input.now,
           ...skip.flatMap((conversation) => [
             conversation.threadId,
             conversation.fromOwner ? 1 : 0,
@@ -251,10 +261,10 @@ export class SqliteInboxOperations {
           .prepare(
             `SELECT id FROM inbox_events
              WHERE owner_id = ? AND agent_id = ? AND status = 'queued' AND thread_id IS ?
-               AND from_owner = ?
+               AND from_owner = ? AND (not_before IS NULL OR not_before <= ?)
              ORDER BY created_at, rowid LIMIT ?`,
           )
-          .all(input.ownerId, input.agentId, head.threadId, head.fromOwner, limit) as {
+          .all(input.ownerId, input.agentId, head.threadId, head.fromOwner, input.now, limit) as {
           id: string;
         }[]
       ).map((row) => row.id);
@@ -286,6 +296,7 @@ export class SqliteInboxOperations {
     return this.database.transaction(() => {
       const update = this.database.prepare(
         `UPDATE inbox_events SET status = ?, outcome = ?, reason_code = ?, run_id = ?,
+           failures = failures + (status = 'running' AND ? = 'failed'), not_before = NULL,
            updated_at = ?
          WHERE owner_id = ? AND agent_id = ? AND id = ? AND status = 'running'`,
       );
@@ -296,6 +307,7 @@ export class SqliteInboxOperations {
           input.outcome,
           reasonCode,
           runId,
+          input.to,
           input.now,
           input.ownerId,
           input.agentId,
@@ -307,20 +319,56 @@ export class SqliteInboxOperations {
 
   private release(input: Input<"release">): number {
     const ids = this.ids(input.ids);
-    if (typeof input.countAttempt !== "boolean") this.invalid("Inbox attempt flag is invalid");
+    if (typeof input.failed !== "boolean") this.invalid("Inbox failure flag is invalid");
+    if (input.retryAt !== null && !valid(input.retryAt))
+      this.invalid("Inbox retry time is invalid");
     if (!valid(input.now)) this.invalid("Inbox time is invalid");
-    const kept = input.countAttempt ? "attempts" : "max(attempts - 1, 0)";
     return this.database.transaction(() => {
       const update = this.database.prepare(
-        `UPDATE inbox_events SET status = 'queued', attempts = ${kept},
+        `UPDATE inbox_events SET status = 'queued', failures = failures + ?, not_before = ?,
            updated_at = ?
          WHERE owner_id = ? AND agent_id = ? AND id = ? AND status = 'running'`,
       );
       let changed = 0;
       for (const id of ids)
-        changed += update.run(input.now, input.ownerId, input.agentId, id).changes;
+        changed += update.run(
+          input.failed ? 1 : 0,
+          input.retryAt,
+          input.now,
+          input.ownerId,
+          input.agentId,
+          id,
+        ).changes;
       return changed;
     })();
+  }
+
+  private unhandled(input: Input<"unhandled">): InboxUnhandled {
+    const limit = this.limit(input.limit, MAX_LISTED);
+    const groups = this.database
+      .prepare(
+        `SELECT source_kind AS sourceKind, COALESCE(reason_code, 'unknown') AS reasonCode,
+           COUNT(*) AS count, MAX(updated_at) AS latestAt
+         FROM inbox_events WHERE owner_id = ? AND agent_id = ? AND status = 'failed'
+         GROUP BY source_kind, COALESCE(reason_code, 'unknown')
+         ORDER BY latestAt DESC, sourceKind, reasonCode LIMIT ?`,
+      )
+      .all(input.ownerId, input.agentId, limit) as {
+      sourceKind: string;
+      reasonCode: string;
+      count: number;
+      latestAt: string;
+    }[];
+    const total = this.database
+      .prepare(
+        `SELECT COUNT(*) AS count FROM inbox_events
+         WHERE owner_id = ? AND agent_id = ? AND status = 'failed'`,
+      )
+      .get(input.ownerId, input.agentId) as { count: number };
+    return Object.freeze({
+      count: total.count,
+      groups: Object.freeze(groups.map((group) => Object.freeze({ ...group }))),
+    });
   }
 
   private recoverStalled(input: Input<"recoverStalled">): number {
@@ -329,16 +377,17 @@ export class SqliteInboxOperations {
     return this.database.transaction(() => {
       const failed = this.database
         .prepare(
-          `UPDATE inbox_events SET status = 'failed', reason_code = 'stalled', updated_at = ?
+          `UPDATE inbox_events SET status = 'failed', failures = failures + 1,
+             reason_code = 'stalled', updated_at = ?
            WHERE owner_id = ? AND agent_id = ? AND status = 'running' AND updated_at <= ?
-             AND attempts >= ?`,
+             AND failures + 1 >= ?`,
         )
         .run(input.now, input.ownerId, input.agentId, input.stalledBefore, maxAttempts).changes;
       const retried = this.database
         .prepare(
-          `UPDATE inbox_events SET status = 'queued', updated_at = ?
+          `UPDATE inbox_events SET status = 'queued', failures = failures + 1, updated_at = ?
            WHERE owner_id = ? AND agent_id = ? AND status = 'running' AND updated_at <= ?
-             AND attempts < ?`,
+             AND failures + 1 < ?`,
         )
         .run(input.now, input.ownerId, input.agentId, input.stalledBefore, maxAttempts).changes;
       return failed + retried;

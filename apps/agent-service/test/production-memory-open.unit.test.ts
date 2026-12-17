@@ -146,7 +146,7 @@ it("withholds an earlier version or quote the model may not see and labels the r
     versions: 3,
     versionText: "旧的说法",
     pageCharacters: 2000,
-    classifications: { "version-0": "restricted", "quote-1": "restricted", "quote-2": "sensitive" },
+    classifications: { "version-0": "restricted", "quote-1": "restricted", "quote-2": "private" },
   }).open(call({ number: 1 }));
   expect(opened.output["text"]).toBe("现在的说法");
   expect(opened.output["versions"]).toEqual([
@@ -178,7 +178,7 @@ it("labels each page only with what that page shows, so a sensitive version on a
     versions: 2,
     versionText: "旧的说法",
     pageCharacters: 2000,
-    classifications: { "version-1": "sensitive" },
+    classifications: { "version-1": "private" },
   });
   const first = await tool.open(call({ number: 1 }));
   expect(first.output["versions"]).toEqual([]);

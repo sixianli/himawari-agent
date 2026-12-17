@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  APPROVAL_HAND_OVER_TARGET,
   ApplicationPortError,
   type AuthorityFence,
   type AuthorizationStorePort,
@@ -99,6 +100,8 @@ export function allowanceNotOffered(intent: GovernedActionIntent): string | null
   if (intent.credentialOrAccessChange) return "ALLOWANCE_CREDENTIAL_ONCE_ONLY";
   if (factCodes(intent).includes(POLICY_FACT_CODES.ownerPresenceRequired))
     return "ALLOWANCE_OWNER_PRESENCE_ONCE_ONLY";
+  if (intent.targets.some(({ type }) => type === APPROVAL_HAND_OVER_TARGET))
+    return "ALLOWANCE_HAND_OVER_ONCE_ONLY";
   if (!intent.id?.startsWith(APPROVAL_ALLOWANCE_INTENT_PREFIX))
     return "ALLOWANCE_ACTION_ASKS_EVERY_TIME";
   return null;

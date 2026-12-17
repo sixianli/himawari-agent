@@ -1,4 +1,4 @@
-import type { AgentId, OwnerId, ThreadId } from "@himawari-agent/domain";
+import type { AgentId, OwnerId, RecordedClassification, ThreadId } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { MemoryIndexEmbedding } from "./memory-projection.js";
 
@@ -49,7 +49,7 @@ export interface MemoryEpisodeStorePort {
     readonly agentId: AgentId;
     readonly embedding: MemoryIndexEmbedding | null;
     readonly terms: readonly string[];
-    readonly allowedClassifications: readonly DataClassification[];
+    readonly allowedClassifications: readonly RecordedClassification[];
     readonly from: string | null;
     readonly to: string | null;
     readonly limit: number;
@@ -77,7 +77,7 @@ export interface MemoryEpisodeStorePort {
     readonly agentId: AgentId;
     readonly fromDay: string;
     readonly toDay: string;
-    readonly allowedClassifications: readonly DataClassification[];
+    readonly allowedClassifications: readonly RecordedClassification[];
     readonly limit: number;
   }): Promise<readonly MemoryEpisode[]>;
 }

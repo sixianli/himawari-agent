@@ -6,18 +6,26 @@ import type {
   ResultNoticeRecord,
   ResultRecordOutcome,
   ResultWaitOutcome,
+  RoundSummaryRecord,
   SubthreadExchangeRecord,
   SubthreadRecord,
   SubthreadStorePort,
   SubthreadTimerRecord,
   TaskTreeFacts,
+  TaskTreeRoundRunFact,
   TaskTreeRunFact,
   TaskTreeUsageFact,
   ThreadTaskChangeOutcome,
   ThreadTaskChangeRecord,
   ThreadTaskRecord,
   ThreadTaskWrite,
+  UntitledRoundRecord,
 } from "@himawari-agent/application";
+import {
+  isDataClassification,
+  type RecordedClassification,
+  storedClassification,
+} from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -27,10 +35,13 @@ const MAX_TASKS = 200;
 const TASK_STATUSES: readonly string[] = ["pending", "in_progress", "completed", "deleted"];
 const MAX_CHANGES = 500;
 const MAX_BUDGET_MICROS = 1_000_000_000;
+const MAX_FOLLOW_UP_WAVES = 64;
+const MAX_ROUND_QUERY = 200;
 
 const subthreadColumns = `thread_id AS threadId, parent_thread_id AS parentThreadId,
   coalesce(root_thread_id, parent_thread_id) AS rootThreadId, depth, max_layers AS maxLayers, matter,
-  open_key AS openKey, opened_by_run_id AS openedByRunId, brief_ref AS briefRef,
+  open_key AS openKey, opened_by_run_id AS openedByRunId,
+  opened_by_tool_call_id AS openedByToolCallId, brief_ref AS briefRef,
   result_ref AS resultRef, classification, status, stuck_at AS stuckAt,
   progress_ref AS progressRef, progress_at AS progressAt, asked_at AS askedAt,
   budget_micros AS budgetMicros, budget_hit_at AS budgetHitAt, title, approval_run_id AS approvalRunId,
@@ -72,13 +83,29 @@ const noticeColumns = `id, receiver_thread_id AS receiverThreadId, kind,
   writer_thread_id AS writerThreadId, name, version, reason,
   external_content AS externalContent, created_at AS createdAt`;
 
-type EntryRow = Omit<ResultEntryRecord, "externalContent"> & { readonly externalContent: number };
+type Recorded<T extends { readonly classification: unknown }> = Omit<T, "classification"> & {
+  readonly classification: RecordedClassification;
+};
+
+type SubthreadRow = Recorded<SubthreadRecord>;
+
+function subthread(row: SubthreadRow): SubthreadRecord {
+  return Object.freeze({ ...row, classification: storedClassification(row.classification) });
+}
+
+type EntryRow = Omit<Recorded<ResultEntryRecord>, "externalContent"> & {
+  readonly externalContent: number;
+};
 type NoticeRow = Omit<ResultNoticeRecord, "externalContent"> & {
   readonly externalContent: number;
 };
 
 function entry(row: EntryRow): ResultEntryRecord {
-  return Object.freeze({ ...row, externalContent: row.externalContent === 1 });
+  return Object.freeze({
+    ...row,
+    classification: storedClassification(row.classification),
+    externalContent: row.externalContent === 1,
+  });
 }
 
 function noticeId(parts: readonly unknown[]): string {
@@ -89,11 +116,12 @@ const taskColumns = `thread_id AS threadId, task_number AS number, status,
   blocked_by AS blockedBy, assignee_thread_id AS assigneeThreadId, content_ref AS contentRef,
   classification, revision, created_at AS createdAt, updated_at AS updatedAt`;
 
-type TaskRow = Omit<ThreadTaskRecord, "blockedBy"> & { readonly blockedBy: string };
+type TaskRow = Omit<Recorded<ThreadTaskRecord>, "blockedBy"> & { readonly blockedBy: string };
 
 function task(row: TaskRow): ThreadTaskRecord {
   return Object.freeze({
     ...row,
+    classification: storedClassification(row.classification),
     blockedBy: Object.freeze(JSON.parse(row.blockedBy) as number[]),
   });
 }
@@ -154,6 +182,12 @@ export class SqliteSubthreadOperations {
         return this.listOrphans(payload as Input<"listOrphans">);
       case "subthread.taskTreeFacts":
         return this.taskTreeFacts(payload as Input<"taskTreeFacts">);
+      case "subthread.recordRoundTitle":
+        return this.recordRoundTitle(payload as Input<"recordRoundTitle">);
+      case "subthread.untitledRounds":
+        return this.untitledRounds(payload as Input<"untitledRounds">);
+      case "subthread.roundSummaries":
+        return this.roundSummaries(payload as Input<"roundSummaries">);
       case "subthread.createTask":
         return this.createTask(payload as Input<"createTask">);
       case "subthread.updateTask":
@@ -232,8 +266,9 @@ export class SqliteSubthreadOperations {
       (input.title !== undefined && (!text(input.title, 80) || [...input.title].length > 20)) ||
       !text(input.openKey, 128) ||
       !text(input.openedByRunId, 256) ||
+      (input.openedByToolCallId !== undefined && !text(input.openedByToolCallId, 256)) ||
       !text(input.briefRef, 256) ||
-      !text(input.classification, 32) ||
+      !isDataClassification(input.classification) ||
       !validTime(input.now)
     )
       this.invalid("Subthread is invalid");
@@ -257,9 +292,9 @@ export class SqliteSubthreadOperations {
         .prepare(
           `INSERT INTO subthreads (
             thread_id, owner_id, agent_id, parent_thread_id, root_thread_id, depth, max_layers,
-            matter, open_key, opened_by_run_id,
+            matter, open_key, opened_by_run_id, opened_by_tool_call_id,
             brief_ref, result_ref, classification, status, title, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'open', ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'open', ?, ?, ?)`,
         )
         .run(
           input.threadId,
@@ -272,6 +307,7 @@ export class SqliteSubthreadOperations {
           input.matter,
           input.openKey,
           input.openedByRunId,
+          input.openedByToolCallId ?? null,
           input.briefRef,
           input.classification,
           input.title ?? null,
@@ -290,8 +326,8 @@ export class SqliteSubthreadOperations {
         `SELECT ${subthreadColumns} FROM subthreads
          WHERE owner_id = ? AND agent_id = ? AND thread_id = ?`,
       )
-      .get(input.ownerId, input.agentId, input.threadId) as SubthreadRecord | undefined;
-    return row ? Object.freeze({ ...row }) : undefined;
+      .get(input.ownerId, input.agentId, input.threadId) as SubthreadRow | undefined;
+    return row ? subthread(row) : undefined;
   }
 
   private readByOpenKey(input: Input<"readByOpenKey">): SubthreadRecord | undefined {
@@ -300,8 +336,8 @@ export class SqliteSubthreadOperations {
         `SELECT ${subthreadColumns} FROM subthreads
          WHERE owner_id = ? AND agent_id = ? AND open_key = ?`,
       )
-      .get(input.ownerId, input.agentId, input.openKey) as SubthreadRecord | undefined;
-    return row ? Object.freeze({ ...row }) : undefined;
+      .get(input.ownerId, input.agentId, input.openKey) as SubthreadRow | undefined;
+    return row ? subthread(row) : undefined;
   }
 
   private list(input: Input<"list">): readonly SubthreadRecord[] {
@@ -313,8 +349,8 @@ export class SqliteSubthreadOperations {
              WHERE owner_id = ? AND agent_id = ? AND parent_thread_id = ?
              ORDER BY created_at, thread_id`,
           )
-          .all(input.ownerId, input.agentId, input.parentThreadId) as SubthreadRecord[]
-      ).map((row) => Object.freeze({ ...row })),
+          .all(input.ownerId, input.agentId, input.parentThreadId) as SubthreadRow[]
+      ).map(subthread),
     );
   }
 
@@ -631,8 +667,8 @@ export class SqliteSubthreadOperations {
              WHERE owner_id = ? AND agent_id = ? AND approval_run_id IS NOT NULL
              ORDER BY thread_id LIMIT 200`,
           )
-          .all(input.ownerId, input.agentId) as SubthreadRecord[]
-      ).map((row) => Object.freeze({ ...row })),
+          .all(input.ownerId, input.agentId) as SubthreadRow[]
+      ).map(subthread),
     );
   }
 
@@ -1055,7 +1091,170 @@ export class SqliteSubthreadOperations {
     const usage = [...(mainRun ? [mainRun] : []), ...runs].flatMap(
       (run) => usageOf.all(input.ownerId, input.agentId, run.runId) as TaskTreeUsageFact[],
     );
-    return { mainRun, nodes, runs, usage };
+    const followUp = mainRun
+      ? this.followUpRuns(input, mainRun, ids)
+      : { runs: [], threadIds: [] as string[] };
+    const followUpNodes = followUp.threadIds.flatMap((threadId) => {
+      const record = this.read({ ...input, threadId });
+      return record ? [record] : [];
+    });
+    return { mainRun, nodes, runs, usage, followUpRuns: followUp.runs, followUpNodes };
+  }
+
+  private recordRoundTitle(input: Input<"recordRoundTitle">): void {
+    if (
+      !text(input.runId, 256) ||
+      !text(input.threadId, 256) ||
+      !text(input.titleRef, 256) ||
+      !validTime(input.now)
+    )
+      this.invalid("Round title is invalid");
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO round_titles (run_id, owner_id, agent_id, thread_id, title_ref, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (run_id) DO NOTHING`,
+      )
+      .run(input.runId, input.ownerId, input.agentId, input.threadId, input.titleRef, input.now);
+  }
+
+  private untitledRounds(input: Input<"untitledRounds">): readonly UntitledRoundRecord[] {
+    if (
+      !text(input.threadId, 256) ||
+      !Number.isSafeInteger(input.limit) ||
+      input.limit < 1 ||
+      input.limit > MAX_ROUND_QUERY
+    )
+      this.invalid("Untitled round query is invalid");
+    const rows = this.database
+      .prepare(
+        `SELECT m.run_id AS runId, m.content_ref AS contentRef, m.classification
+         FROM thread_messages m
+         WHERE m.owner_id = ? AND m.agent_id = ? AND m.thread_id = ? AND m.role = 'owner'
+           AND m.run_id IS NOT NULL AND m.message_status = 'committed' AND m.internal = 0
+           AND NOT EXISTS (SELECT 1 FROM round_titles t WHERE t.run_id = m.run_id)
+           AND m.sequence = (
+             SELECT min(first.sequence) FROM thread_messages first
+             WHERE first.owner_id = m.owner_id AND first.agent_id = m.agent_id
+               AND first.thread_id = m.thread_id AND first.run_id = m.run_id
+               AND first.role = 'owner' AND first.internal = 0)
+         ORDER BY m.sequence DESC
+         LIMIT ?`,
+      )
+      .all(input.ownerId, input.agentId, input.threadId, input.limit) as {
+      runId: string;
+      contentRef: string;
+      classification: string;
+    }[];
+    return rows.map((row) =>
+      Object.freeze({ ...row, classification: storedClassification(row.classification) }),
+    );
+  }
+
+  private roundSummaries(input: Input<"roundSummaries">): readonly RoundSummaryRecord[] {
+    if (
+      !Array.isArray(input.runIds) ||
+      input.runIds.length > MAX_ROUND_QUERY ||
+      !input.runIds.every((runId) => text(runId, 256))
+    )
+      this.invalid("Round summary query is invalid");
+    const titleOf = this.database.prepare(
+      "SELECT title_ref AS titleRef FROM round_titles WHERE owner_id = ? AND agent_id = ? AND run_id = ?",
+    );
+    return [...new Set(input.runIds)].map((runId) => {
+      const facts = this.taskTreeFacts({ ...input, runId });
+      const subthreadCount = [...facts.nodes, ...facts.followUpNodes].filter(
+        (node) => node.depth === 1,
+      ).length;
+      const title = titleOf.get(input.ownerId, input.agentId, runId) as
+        | { titleRef: string }
+        | undefined;
+      return Object.freeze({ runId, titleRef: title?.titleRef ?? null, subthreadCount });
+    });
+  }
+
+  private followUpRuns(
+    input: Input<"taskTreeFacts">,
+    mainRun: TaskTreeRunFact,
+    firstTree: readonly string[],
+  ): { runs: TaskTreeRoundRunFact[]; threadIds: string[] } {
+    const treeOf = this.database.prepare(
+      `WITH RECURSIVE tree(thread_id) AS (
+         SELECT value FROM json_each(?)
+         UNION
+         SELECT s.thread_id FROM subthreads s
+         JOIN tree ON s.parent_thread_id = tree.thread_id
+         WHERE s.owner_id = ? AND s.agent_id = ?
+       )
+       SELECT tree.thread_id AS threadId FROM tree
+       JOIN subthreads s ON s.thread_id = tree.thread_id
+       ORDER BY s.created_at, tree.thread_id`,
+    );
+    const openedBy = this.database.prepare(
+      `SELECT thread_id AS threadId FROM subthreads
+       WHERE owner_id = ? AND agent_id = ? AND opened_by_run_id = ? AND depth = 1
+       ORDER BY created_at, thread_id`,
+    );
+    const answeredBy = this.database.prepare(
+      `SELECT e.run_id AS runId, r.status, r.created_at AS createdAt,
+              json_group_array(DISTINCT e.subthread_id) AS causedBy
+       FROM inbox_events e
+       JOIN runs r ON r.owner_id = e.owner_id AND r.agent_id = e.agent_id AND r.id = e.run_id
+       WHERE e.owner_id = ? AND e.agent_id = ? AND r.thread_id = ?
+         AND e.subthread_id IN (SELECT value FROM json_each(?))
+       GROUP BY e.run_id
+       ORDER BY r.created_at, e.run_id`,
+    );
+    const seenRuns = new Set([mainRun.runId]);
+    const known = new Set(firstTree);
+    const runs: TaskTreeRoundRunFact[] = [];
+    const threadIds: string[] = [];
+    for (let wave = 0; wave < MAX_FOLLOW_UP_WAVES; wave += 1) {
+      const answered = (
+        answeredBy.all(
+          input.ownerId,
+          input.agentId,
+          mainRun.threadId,
+          JSON.stringify([...known]),
+        ) as {
+          runId: string;
+          status: string;
+          createdAt: string;
+          causedBy: string;
+        }[]
+      ).filter((row) => !seenRuns.has(row.runId));
+      if (answered.length === 0) break;
+      const opened: string[] = [];
+      for (const row of answered) {
+        seenRuns.add(row.runId);
+        runs.push({
+          runId: row.runId,
+          status: row.status,
+          createdAt: row.createdAt,
+          causedBy: (JSON.parse(row.causedBy) as unknown[]).filter(
+            (id): id is string => typeof id === "string",
+          ),
+        });
+        for (const { threadId } of openedBy.all(input.ownerId, input.agentId, row.runId) as {
+          threadId: string;
+        }[])
+          opened.push(threadId);
+      }
+      for (const { threadId } of treeOf.all(
+        JSON.stringify(opened),
+        input.ownerId,
+        input.agentId,
+      ) as {
+        threadId: string;
+      }[]) {
+        if (known.has(threadId)) continue;
+        known.add(threadId);
+        threadIds.push(threadId);
+      }
+    }
+    runs.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.runId.localeCompare(b.runId));
+    return { runs, threadIds };
   }
 
   private listOrphans(input: Input<"listOrphans">): readonly string[] {
@@ -1124,7 +1323,7 @@ export class SqliteSubthreadOperations {
       !text(input.name, 128) ||
       !text(input.summaryRef, 256) ||
       !text(input.bodyRef, 256) ||
-      !text(input.classification, 32) ||
+      !isDataClassification(input.classification) ||
       typeof input.externalContent !== "boolean" ||
       !Number.isSafeInteger(input.maxNames) ||
       input.maxNames < 1 ||
@@ -1392,7 +1591,7 @@ export class SqliteSubthreadOperations {
       !numbers(write.blockedBy) ||
       (write.assigneeThreadId !== null && !text(write.assigneeThreadId, 256)) ||
       !text(write.contentRef, 256) ||
-      !text(write.classification, 32)
+      !isDataClassification(write.classification)
     )
       this.invalid("Thread task is invalid");
   }
@@ -1591,8 +1790,15 @@ export class SqliteSubthreadOperations {
                ORDER BY changed_at DESC, task_number DESC, revision DESC LIMIT ?
              ) ORDER BY changed_at, task_number, revision`,
           )
-          .all(input.ownerId, input.agentId, input.threadId, limit) as ThreadTaskChangeRecord[]
-      ).map((row) => Object.freeze({ ...row })),
+          .all(
+            input.ownerId,
+            input.agentId,
+            input.threadId,
+            limit,
+          ) as Recorded<ThreadTaskChangeRecord>[]
+      ).map((row) =>
+        Object.freeze({ ...row, classification: storedClassification(row.classification) }),
+      ),
     );
   }
 }

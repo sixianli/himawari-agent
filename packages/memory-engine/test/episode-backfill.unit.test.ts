@@ -1,5 +1,6 @@
 import {
   ApplicationPortError,
+  fixedTimeZone,
   type MemoryEpisode,
   type MemoryEpisodeStorePort,
   PORT_ERROR_CODES,
@@ -35,7 +36,7 @@ describe("[RULE-memory-visible] episode embedding backfill", () => {
     const embedded: string[] = [];
     const store = {
       listUnembedded: async () => [
-        episode("ep-health", "sensitive"),
+        episode("ep-health", "private"),
         episode("ep-coffee", "private"),
         episode("ep-secret", "restricted"),
       ],
@@ -44,6 +45,7 @@ describe("[RULE-memory-visible] episode embedding backfill", () => {
       },
     } as unknown as MemoryEpisodeStorePort;
     const service = new MemoryEpisodeService({
+      timeZone: fixedTimeZone("UTC"),
       store,
       threads: { listMessages: async () => [] } as never,
       readText: async ({ ref }) => `text of ${ref}`,
@@ -70,7 +72,7 @@ describe("[RULE-memory-visible] episode embedding backfill", () => {
       },
     });
     expect(count).toBe(2);
-    expect(scopes).toEqual(["ep-health:sensitive", "ep-coffee:private"]);
+    expect(scopes).toEqual(["ep-health:private", "ep-coffee:private"]);
     expect(attached).toEqual(["ep-health", "ep-coffee"]);
     expect(embedded.some((text) => text.includes("ep-secret"))).toBe(false);
   });
@@ -102,6 +104,7 @@ describe("[RULE-memory-visible] episode embedding backfill", () => {
       },
     } as unknown as MemoryEpisodeStorePort;
     const service = new MemoryEpisodeService({
+      timeZone: fixedTimeZone("UTC"),
       store,
       threads: { listMessages: async () => [] } as never,
       readText: async ({ ref }) => `text of ${ref}`,

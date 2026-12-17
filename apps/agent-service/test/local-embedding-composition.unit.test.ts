@@ -106,7 +106,6 @@ function configuration(
         },
       ],
       memory: {
-        adapter: "himawari-sqlite",
         version: "3.3.1",
         storagePath: `${stateRoot}/data/memory`,
         dimensions,

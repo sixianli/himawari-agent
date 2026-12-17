@@ -7,6 +7,7 @@ import {
   ToolActionRegistry,
   type ToolActionRow,
 } from "@himawari-agent/application";
+import { DATA_CLASSIFICATIONS } from "@himawari-agent/gateway-contracts";
 import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
@@ -57,12 +58,7 @@ import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
 
 export const BUILT_IN_CAPABILITY_VERSION = "1.0.0";
 
-const ALL_CLASSIFICATIONS: readonly DataClassification[] = Object.freeze([
-  "public",
-  "private",
-  "sensitive",
-  "restricted",
-]);
+const ALL_CLASSIFICATIONS: readonly DataClassification[] = Object.freeze([...DATA_CLASSIFICATIONS]);
 
 type Wording = Readonly<Record<ToolActionLocale, string>>;
 
@@ -890,6 +886,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     detail: detail({ zh: "用浏览器", en: "Use the browser", ja: "ブラウザを使う" }, "url"),
   },
 ] satisfies ToolActionRow[]);
+
+export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
+  return {
+    ...row,
+    reversible: true,
+    sideEffect: "none",
+    undo: "none",
+    detail: detail(
+      {
+        zh: "请你接手浏览器",
+        en: "Ask you to take over the browser",
+        ja: "ブラウザの操作を代わってもらう",
+      },
+      "reason",
+    ),
+  };
+}
 
 export function productionToolActionRegistry(
   extra: readonly ToolActionRow[] = [],

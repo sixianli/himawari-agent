@@ -472,6 +472,11 @@ export interface ProactiveSourceReader<Extra = Readonly<Record<string, unknown>>
   }): Promise<ProactiveFetchResult<Extra>>;
 }
 
+export interface ProactiveMailSearchPage<Item> {
+  readonly items: readonly Item[];
+  readonly nextPageToken: string | null;
+}
+
 export interface ProactiveMailReader extends ProactiveSourceReader<ProactiveMailExtra> {
   thread?:
     | ((input: {
@@ -485,8 +490,9 @@ export interface ProactiveMailReader extends ProactiveSourceReader<ProactiveMail
         readonly token: string;
         readonly query: string;
         readonly limit: number;
+        readonly pageToken?: string;
         readonly signal: AbortSignal;
-      }) => Promise<readonly ProactiveMailItem[]>)
+      }) => Promise<ProactiveMailSearchPage<ProactiveMailItem>>)
     | undefined;
 }
 

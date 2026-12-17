@@ -1,7 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DurableMemoryService, type RuntimeRequest } from "@himawari-agent/application";
+import {
+  DurableMemoryService,
+  fixedTimeZone,
+  type RuntimeRequest,
+} from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
@@ -159,16 +163,16 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       payloads,
       protector,
       clock,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       assertActive: async () => {},
+      claimant: () => "lease:memory-dream-fixture",
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
-      generate: async (_request, prompt, onAdmitted) => {
+      generate: async (_request, prompt) => {
         prompts.push(prompt);
         if (refusals > 0) {
           refusals -= 1;
           throw new MemoryModelNotChargedError(new Error("AI_GATEWAY_AUTH_REJECTED"));
         }
-        onAdmitted();
         if (failures > 0 || breaks?.(prompt)) {
           failures = Math.max(0, failures - 1);
           throw new Error("MODEL_REQUEST_FAILED");
@@ -381,6 +385,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     expect((await notices.notices({ ...scope, messages: reply } as never)).get("reply")).toEqual([
       {
         batchId: thrown?.batchId,
+        batchIds: [thrown?.batchId],
         kind: "dream",
         changed: 0,
         trashed: 1,
@@ -678,5 +683,37 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     await world.addMessage("owner", "晚上去看了电影", "2026-12-03T00:55:00.000Z");
     await world.dream.runDue(world.request);
     expect(world.prompts).toHaveLength(2);
+  });
+
+  it("[memory-background-health] tells how many owner messages a same-day dream still waits for, and since when it has been due", async () => {
+    const world = await fixture({ extraDreamOwnerMessages: 2 });
+    await world.addMessage("owner", NEW_WORDS, LAST_NIGHT);
+    expect(await world.dream.backlog(world.request)).toMatchObject({
+      kind: "dream",
+      state: "due",
+      ownerMessagesSince: 1,
+      ownerMessagesNeeded: 2,
+    });
+    await world.dream.runDue(world.request);
+    expect(await world.dream.backlog(world.request)).toEqual({
+      kind: "dream",
+      state: "waiting",
+      dueSince: null,
+      ownerMessagesSince: 0,
+      ownerMessagesNeeded: 2,
+    });
+    await world.addMessage("owner", "今天中午吃了拉面", "2026-12-03T00:50:00.000Z");
+    expect(await world.dream.backlog(world.request)).toMatchObject({
+      state: "waiting",
+      ownerMessagesSince: 1,
+    });
+    await world.addMessage("owner", "晚上去看了电影", "2026-12-03T00:55:00.000Z");
+    expect(await world.dream.backlog(world.request)).toEqual({
+      kind: "dream",
+      state: "due",
+      dueSince: "2026-12-03T00:55:00.000Z",
+      ownerMessagesSince: 2,
+      ownerMessagesNeeded: 2,
+    });
   });
 });

@@ -195,3 +195,11 @@ commits = ["67b154b5856f34b6f553fef596076ed597fbe3f1"]
 paths = ['''(?:^|/)packages/platform-node/test/payload-protector\.unit\.test\.ts$''']
 regexTarget = "secret"
 regexes = ['''^GoQirhdHT3P5mO5uuh2kfg$''']
+
+[[allowlists]]
+description = "Himawari Chrome 扩展清单里的 key 是 RSA 公钥（SPKI，固定扩展编号用），不是密钥；只限这个清单文件、只限这一个值"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(?:^|/)clients/chrome-extension/manifest\.json$''']
+regexTarget = "secret"
+regexes = ['''^MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6oR26AehBfp4rwV9HFSB3WZm/gJVJ1iLGhL55UQqtMViu\+8J72Z4iG0FoS05XQ7IHIs8/U0t\+2hDJkPsp4TZxXpo6Hix2ZtCXGWEv2C9kH/GTqcMdRoMtmcjHfw4vfFNG2MENDV7LMDzoG50isFgE8LJOTUHOAiBrgQZ4Lh\+Tw\+1g0Q0IAU3G7xEadhD6hMHutLIzgaKZHoBTPd7ZNWkrHKTglQuNq64NCuC2GWY0mSnt/5Ue5siUODfA3fHgT4hQ1sjfsmBZ2dT\+iggiwjX0Zd66jN1bHlnNQJ8AyNaHzDY4u4BRxvmym2kmbf4Zl3S6FkhDulkZ6lzTlvn\+icuywIDAQAB$''']

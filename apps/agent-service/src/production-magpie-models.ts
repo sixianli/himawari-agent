@@ -22,6 +22,7 @@ export interface MagpieModelEntry {
   readonly acceptsImages: boolean;
   readonly toolCall: boolean;
   readonly acceptsText: boolean;
+  readonly messagesEndpoint: boolean;
   readonly price?: ModelListPrice & { readonly cacheRead: number; readonly cacheWrite: number };
 }
 
@@ -40,6 +41,7 @@ export interface MagpieModelDiscoveryOptions {
 
 const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const DEFAULT_TIMEOUT_MS = 5000;
+const MESSAGES_ENDPOINT = "/v1/messages";
 
 const sendableRef = (id: string): boolean => {
   try {
@@ -95,6 +97,9 @@ export function parseMagpieModelList(body: unknown): readonly MagpieModelEntry[]
       acceptsImages: inputs.includes("image"),
       acceptsText: inputs.includes("text"),
       toolCall: entry["tool_call"] === true,
+      messagesEndpoint:
+        Array.isArray(entry["native_endpoints"]) &&
+        entry["native_endpoints"].includes(MESSAGES_ENDPOINT),
       ...(prompt === undefined || completion === undefined
         ? {}
         : {
@@ -124,6 +129,7 @@ function descriptorFor(
     ref: `magpie:${entry.id}`,
     model: entry.id,
     name: entry.label,
+    ...(entry.messagesEndpoint ? { nativeApi: "anthropic-messages" as const } : {}),
     priority: primary.priority + 1 + index,
     reasoning,
     ...(reasoning ? { thinkingLevels: Object.freeze([...entry.reasoningLevels]) } : {}),
@@ -242,6 +248,7 @@ export async function expandConfigurationWithMagpieModels(
     descriptor === primary && own
       ? Object.freeze({
           ...primary,
+          ...(own.messagesEndpoint ? { nativeApi: "anthropic-messages" as const } : {}),
           input: inputsOf(own),
           ...(own.reasoningLevels.length > 0
             ? { reasoning: true, thinkingLevels: Object.freeze([...own.reasoningLevels]) }

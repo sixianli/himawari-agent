@@ -68,14 +68,12 @@ async function capture(
       },
     } as never,
     content: { store: async (value) => `content:${value.contentKey}` },
-    approvals: { create: async (request: unknown) => request } as never,
     audit: { record: async (record) => void audit.push(record) },
     ledger: { append: async (write: DecisionLedgerWrite) => void ledger.push(write) } as never,
     readSourceText: async () => "好家里只喝明治的牛奶",
     ...(gates ? { gates } : {}),
     now: () => "2026-11-08T00:00:00.000Z",
     memoryIdFor: (generation, ordinal) => `memory:${generation}:${ordinal}` as MemoryId,
-    approvalIdFor: (generation, ordinal) => `approval:${generation}:${ordinal}`,
     onCommitted: async ({ memoryId }) => void committed.push(memoryId),
   });
   const result = await service.processCommittedRun(input);
@@ -159,11 +157,10 @@ describe("[PA-2] low-confidence candidates are kept as tentative memories", () =
     expect(audit.map(({ outcome }) => outcome)).toEqual(["restricted_excluded"]);
   });
 
-  it("[ADR-0286] a low-confidence sensitive candidate is kept as tentative like any other, without an approval request", async () => {
-    const { result, audit } = await capture([candidate({ dataClassification: "sensitive" })]);
-    expect(result.approvalRequestIds).toEqual([]);
+  it("[ADR-0286] a low-confidence sensitive candidate is kept as tentative like any other", async () => {
+    const { result, audit } = await capture([candidate({ dataClassification: "private" })]);
     expect(result.tentativeMemoryIds).toEqual(["memory:generation-1:0"]);
-    expect(audit.map(({ outcome }) => outcome)).not.toContain("approval_requested");
+    expect(audit.map(({ outcome }) => outcome)).toEqual(["tentative_kept"]);
   });
 
   it("REVERSE: a confident candidate is still committed as a formal memory", async () => {

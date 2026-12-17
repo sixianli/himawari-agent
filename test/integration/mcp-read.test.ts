@@ -8,6 +8,7 @@ import {
   type DataClassification,
   DEFAULT_MEMORY_ATTRIBUTES,
   DurableMemoryService,
+  fixedTimeZone,
   type MemoryCategory,
   OwnerProfileService,
   ruleBookFor,
@@ -226,7 +227,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
     ] as const) {
       const sourceMemoryId = ruleId === "owner:orphan" ? null : `memory-source-${ruleId}`;
       if (sourceMemoryId)
-        ruleSources.push([sourceMemoryId, ruleId === "owner:clinic" ? "sensitive" : "private"]);
+        ruleSources.push([sourceMemoryId, ruleId === "owner:clinic" ? "private" : "private"]);
       insertRule.run(
         OWNER_ID,
         AGENT_ID,
@@ -277,7 +278,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       payloads,
       protector: adapters.payloadProtector,
       clock,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     await writer.create({ key: "dentist", text: DENTIST, due: "2026-11-12T10:00", repeat: "none" });
     const sensitiveReminder = async (key: string, text: string, due: string) => {
@@ -287,7 +288,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
           ...scope,
           ref: contentRef,
           contentType: "text/plain",
-          dataClassification: "sensitive",
+          dataClassification: "private",
           plaintext: new TextEncoder().encode(text),
           createdAt: clock.now(),
         }),
@@ -341,7 +342,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         "2026-11-11",
         "今天陪主人去医院复查慢性病",
         4,
-        "sensitive",
+        "private",
       );
     if (options.loseTodaySummary) await seedSummary("episode-today-lost", "2026-11-11", "lost", 3);
     const episodes = new MemoryEpisodeService({
@@ -356,7 +357,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       },
       embedder: null,
       now: () => clock.now(),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const recall = new ProductionMemoryRecall({
       ...scope,
@@ -372,7 +373,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         throw new Error("RUN_EMBEDDING_NOT_EXPECTED");
       },
       now: () => clock.now(),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const embeddingContexts: { deadlineAt: string; aborted: boolean }[] = [];
     const failures: unknown[] = [];
@@ -394,7 +395,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
           return oauth.authorization.verifyAccessToken(token);
         },
       },
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       connections: repository.mcpConnections(),
       ...(options.hookReadsPerMinute ? { hookReadsPerMinute: options.hookReadsPerMinute } : {}),
       ...(options.readTools ? { readTools: options.readTools } : {}),
@@ -408,7 +409,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
             readText: async (record) => readText(record.contentRef),
             storeText: async () => undefined,
             digest: (text) => createHash("sha256").update(text).digest("hex"),
-            timeZone: TIME_ZONE,
+            timeZone: fixedTimeZone(TIME_ZONE),
           }).outline({ ...scope, maxClassification, now: clock.now() });
         },
         recall: (args, within, ceiling) => recall.recallOutsideRun(args, within, ceiling),
@@ -569,6 +570,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       url,
       token,
       clock,
+      stateRoot,
       createConnection,
       connections,
       usage,
@@ -1144,7 +1146,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       const hiddenClient = await hidden.connect("modern");
       expect((await hidden.call(hiddenClient, "start_here")).text).not.toContain("保险柜");
       const open = await setup();
-      await open.seedProfile("memory-health", "identity", 900, secretLine, "sensitive");
+      await open.seedProfile("memory-health", "identity", 900, secretLine, "private");
       const openClient = await open.connect("modern");
       expect((await open.call(openClient, "start_here")).text).toContain(secretLine);
     });
@@ -1365,6 +1367,19 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       expect((await post(f.url, f.token, listTools)).status).toBe(401);
       expect(JSON.stringify(f.failures)).not.toContain(f.token);
       expect(await f.usage()).toEqual([]);
+    });
+
+    it("[ADR 0331] stores a new connection's read ceiling as private, never the old sensitive", async () => {
+      const f = await setup();
+      await f.createConnection("conn-second");
+      const database = openQualifiedDatabase(path.join(f.stateRoot, "product.sqlite"));
+      try {
+        expect(
+          database.prepare("SELECT DISTINCT read_ceiling FROM mcp_connections").pluck().all(),
+        ).toEqual(["private"]);
+      } finally {
+        database.close();
+      }
     });
 
     it("keeps one connection's counts apart from another's, and both read the same memories", async () => {

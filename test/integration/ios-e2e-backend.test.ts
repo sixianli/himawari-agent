@@ -10,19 +10,30 @@ import {
   SoftwarePasskey,
 } from "@himawari-agent/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { WebSocket } from "ws";
 import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
+  APP_SIGN_IN_REQUEST,
+  APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
   BROWSE_ACTIVITY,
   BROWSE_PAGE_JPEG,
   BROWSE_REQUEST,
   FILE_BODY,
   FILE_REQUEST,
+  HAND_OVER_DECLINED,
+  HAND_OVER_REASON,
+  HAND_OVER_REQUEST,
+  HANDED_BACK,
   LONG_REQUEST,
   NOT_SENT,
   SENT,
+  SIGNED_IN_FROM_APP,
+  SPLIT_ACTIVITY,
+  SPLIT_REQUEST,
+  SPLIT_TITLE,
   TOOL_ACTIVITY,
   TOOL_REQUEST,
   VAULT_ACTIVITY,
@@ -387,12 +398,116 @@ describe("iPhone end-to-end backend", () => {
     ).toBe(true);
   }, 120_000);
 
+  it("[ADR-0337] a round that split off a subtask lists it under the step that opened it, and a plain round lists none", async () => {
+    const device = await signIn();
+    const gateway = async (type: string, payload: Record<string, unknown>) => {
+      const query = signed(device, "POST", "/api/device/v1/gateway", {
+        gateway: "thread-v3",
+        type,
+        messageId: `device-message-${type.replace(/\W/gu, "-")}-${Date.now()}`,
+        payload,
+      });
+      const reply = await call(query.url, query.init);
+      expect(reply.status, reply.text).toBe(200);
+      return JSON.parse(reply.text) as { payload: Record<string, unknown> };
+    };
+    const finished = async (key: string, text: string) => {
+      const thread = await mainThread(device);
+      const message = signed(device, "POST", "/api/device/v1/messages", {
+        messageId: `device-message-${key}`,
+        threadId: thread.threadId,
+        expectedRevision: thread.revision,
+        text,
+      });
+      const sent = await call(message.url, message.init);
+      expect(sent.status, sent.text).toBe(200);
+      for (let attempt = 0; attempt < 600; attempt += 1) {
+        const detail = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}?after=0`);
+        const reply = JSON.parse((await call(detail.url, detail.init)).text) as {
+          payload: {
+            messages: { role: string; runId: string | null }[];
+            runs: { runId: string; status: string }[];
+          };
+        };
+        const owner = reply.payload.messages.findLast((entry) => entry.role === "owner");
+        const run = reply.payload.runs.find((entry) => entry.runId === owner?.runId);
+        if (run?.status === "completed") return { threadId: thread.threadId, runId: run.runId };
+        await delay(100);
+      }
+      throw new Error(
+        `IOS_E2E_SPLIT_RUN_NOT_FINISHED ${JSON.stringify((JSON.parse((await call(signed(device, "GET", `/api/device/v1/threads/${thread.threadId}?after=0`).url, signed(device, "GET", `/api/device/v1/threads/${thread.threadId}?after=0`).init)).text) as { payload: { runs: unknown[] } }).payload.runs.slice(-2))}`,
+      );
+    };
+    const split = await finished("e2e-split", `${SPLIT_REQUEST} 酒店`);
+    const execution = signed(
+      device,
+      "GET",
+      `/api/device/v1/threads/${split.threadId}/runs/${split.runId}/execution?after=0`,
+    );
+    const records = (
+      JSON.parse((await call(execution.url, execution.init)).text) as {
+        payload: { records: { kind: string; itemId: string; activity: string }[] };
+      }
+    ).payload.records;
+    const step = records.find(
+      (record) => record.kind === "tool" && record.activity === SPLIT_ACTIVITY,
+    );
+    expect(step).toBeDefined();
+    const tree = (await gateway("thread.task_tree", { runId: split.runId })).payload as {
+      work: {
+        matters: {
+          subthreads: { title: string; openedByRunId: string; openedByStepId: string }[];
+        }[];
+      };
+      runs: { runId: string; kind: string }[];
+    };
+    expect(tree.runs).toEqual([expect.objectContaining({ runId: split.runId, kind: "owner" })]);
+    expect(tree.work.matters.flatMap((matter) => matter.subthreads)).toEqual([
+      expect.objectContaining({
+        title: SPLIT_TITLE,
+        openedByRunId: split.runId,
+        openedByStepId: step?.itemId,
+      }),
+    ]);
+
+    const plain = await finished("e2e-split-plain", "plain 不分子任务");
+    const plainTree = (await gateway("thread.task_tree", { runId: plain.runId })).payload as {
+      work: { matters: unknown[] };
+    };
+    expect(plainTree.work.matters).toEqual([]);
+    const rounds = (await gateway("thread.rounds", { runIds: [split.runId, plain.runId] }))
+      .payload as {
+      rounds: { runId: string; subthreadCount: number }[];
+    };
+    expect(rounds.rounds.map((round) => [round.runId, round.subthreadCount])).toEqual([
+      [split.runId, 1],
+      [plain.runId, 0],
+    ]);
+  }, 120_000);
+
   it("shows the steps of rounds that sensitive content was brought into", async () => {
     const device = await signIn();
     const seeded = await call(`${backend.controlOrigin}/seed?count=2&answers=sensitive`, {
       method: "POST",
     });
     expect(seeded.status, seeded.text).toBe(200);
+    const seededThread = await mainThread(device);
+    const seededDetail = signed(
+      device,
+      "GET",
+      `/api/device/v1/threads/${seededThread.threadId}?after=0`,
+    );
+    const seededReply = await call(seededDetail.url, seededDetail.init);
+    expect(seededReply.status, seededReply.text).toBe(200);
+    expect(
+      new Set(
+        (
+          JSON.parse(seededReply.text) as {
+            payload: { messages: { dataClassification: string }[] };
+          }
+        ).payload.messages.map(({ dataClassification }) => dataClassification),
+      ),
+    ).toEqual(new Set(["private"]));
     const finishedRun = async (messageId: string, text: string) => {
       const thread = await mainThread(device);
       const message = signed(device, "POST", "/api/device/v1/messages", {
@@ -688,6 +803,127 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(answerOf(done).text).not.toContain(SENT);
     expect(await approvalStatus(approval.approvalRequestId)).toBe("denied");
   }, 120_000);
+
+  function liveInbox(socket: WebSocket) {
+    const inbox: Record<string, unknown>[] = [];
+    socket.on("message", (data) => {
+      const message = JSON.parse(data.toString()) as Record<string, unknown>;
+      inbox.push(message);
+      if (message["type"] === "frame") socket.send(JSON.stringify({ type: "ack" }));
+    });
+    return async (
+      type: string,
+      where: (message: Record<string, unknown>) => boolean = () => true,
+    ) => {
+      for (let attempt = 0; attempt < 600; attempt += 1) {
+        const index = inbox.findIndex((message) => message["type"] === type && where(message));
+        if (index >= 0) return inbox.splice(index, 1)[0] as Record<string, unknown>;
+        await delay(50);
+      }
+      throw new Error(`IOS_E2E_LIVE_NO_${type}`);
+    };
+  }
+
+  it("[ADR-0330] a hand-over card waits for the owner, who takes over the live browser, taps into the page and gives it back so Himawari goes on", async () => {
+    const text = `${HAND_OVER_REQUEST} 正向`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const approval = await pendingFor(waiting.run.runId);
+    expect(approval.display).toMatchObject({
+      displayTitle: "需要你来一下",
+      bodyPreview: HAND_OVER_REASON,
+      handOver: { browser: "public" },
+    });
+    const socket = device.browserLive(
+      threadId,
+      "browser=public&maxHeight=480&maxWidth=640&quality=50",
+    );
+    const next = liveInbox(socket);
+    await next("ready");
+    await next("frame");
+    socket.send(JSON.stringify({ type: "control", mode: "takeover" }));
+    await next("control", (message) => message["mode"] === "takeover");
+    socket.send(JSON.stringify({ type: "tap", x: 0.5, y: 0.5 }));
+    await next("frame");
+    await delay(500);
+    socket.send(JSON.stringify({ type: "control", mode: "view" }));
+    await next("control", (message) => message["mode"] === "view");
+    await device.approve(approval);
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(`${HANDED_BACK}verified`);
+    socket.close();
+  }, 180_000);
+
+  it("[reverse] a no on the hand-over card stops at the page without anyone taking over", async () => {
+    const text = `${HAND_OVER_REQUEST} 反向`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const approval = await pendingFor(waiting.run.runId);
+    await device.approve(approval, "denied");
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(HAND_OVER_DECLINED);
+    expect(answerOf(done).text).not.toContain(HANDED_BACK);
+  }, 180_000);
+
+  async function handOverCardAfterSites(runId: string) {
+    const seen = new Set<string>();
+    for (let attempt = 0; attempt < 600; attempt += 1) {
+      const found = (await device.approvals()).find(
+        (approval) => approval.intent.runId === runId && !seen.has(approval.approvalRequestId),
+      );
+      if (found && (found.display as { handOver?: unknown }).handOver) return found;
+      if (found) {
+        seen.add(found.approvalRequestId);
+        await device.approve(found);
+      }
+      await delay(100);
+    }
+    throw new Error("IOS_E2E_NO_HAND_OVER_CARD");
+  }
+
+  it("[ADR-0330] the owner types the login on the phone: it signs the cloud browser in, Himawari goes on, and the site can be signed out from the vault", async () => {
+    const text = `${APP_SIGN_IN_REQUEST} 正向`;
+    const host = new URL(APP_SIGN_IN_SITE).host;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const card = await handOverCardAfterSites(waiting.run.runId);
+    expect(card.display).toMatchObject({
+      handOver: { browser: "owner", signIn: { host, fields: ["username", "password"] } },
+    });
+    const login = (await control<{ username: string; password: string }>("GET", "/app-sign-in"))
+      .body;
+    expect(
+      (await device.post("browser/sign-in", { threadId, values: { username: "" } })).status,
+    ).toBe(400);
+    const elsewhere = await device.post("browser/sign-in", {
+      threadId: `${threadId}-other`,
+      values: login,
+    });
+    expect(elsewhere.status).toBe(409);
+    const filled = await device.post("browser/sign-in", { threadId, values: login });
+    expect(filled.status).toBe(200);
+    expect(filled.json<{ page: { url: string }; filled: string[] }>()).toMatchObject({
+      page: { url: `${APP_SIGN_IN_SITE}/secure` },
+      filled: ["username", "password"],
+    });
+    expect(filled.body.toString("utf8")).not.toContain(login.password);
+    await device.approve(card);
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(`${SIGNED_IN_FROM_APP}${APP_SIGN_IN_SITE}/secure`);
+    expect(answerOf(done).text).not.toContain(login.password);
+    const again = await device.post("browser/sign-in", { threadId, values: login });
+    expect(again.status).toBe(409);
+    const listed = await device.get("browser/sites");
+    expect(listed.json<{ sites: { host: string }[] }>().sites.map((site) => site.host)).toContain(
+      host,
+    );
+    expect((await device.post("browser/sites/sign-out", { host: "not a host" })).status).toBe(400);
+    const signedOut = await device.post("browser/sites/sign-out", { host });
+    expect(signedOut.status).toBe(200);
+    expect(
+      signedOut.json<{ sites: { host: string }[] }>().sites.map((site) => site.host),
+    ).not.toContain(host);
+  }, 240_000);
 
   it("runs a background inbox round whose words never reach the main conversation", async () => {
     const marker = `后台记号 ${randomUUID().slice(0, 6)}`;

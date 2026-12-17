@@ -18,6 +18,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -210,7 +211,7 @@ describe.each(["worker", "direct"] as const)("memory engine index through %s", (
             ownerId: OWNER_ID,
             agentId: AGENT_ID,
             contentRef: `payload-${memory.id}`,
-            dataClassification: memory.classification,
+            dataClassification: legacyClassification(memory.classification),
             sourceThreadId: THREAD_ID,
             sourceRefs: [`message-${memory.id}`],
             inference: false,
@@ -231,6 +232,17 @@ describe.each(["worker", "direct"] as const)("memory engine index through %s", (
         GENERATION_ID,
       );
     await service.runProjectionBatch(20);
+    const unembedded = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+    try {
+      unembedded
+        .prepare(
+          `UPDATE memory_search_index SET embedding = NULL, embedding_model = NULL,
+            embedding_dimensions = NULL WHERE memory_id = 'memory-engine-allergy'`,
+        )
+        .run();
+    } finally {
+      unembedded.close();
+    }
     return { stateRoot, repository, content, embedder, vectorFailures, service };
   }
 
@@ -307,17 +319,14 @@ describe.each(["worker", "direct"] as const)("memory engine index through %s", (
     }
   });
 
-  it("[RULE-memory-visible] recalls by meaning, keyword and entity, skips expired facts and finds an unembedded sensitive fact by its words only when sensitive is allowed", async () => {
+  it("[RULE-memory-visible][ADR 0331] recalls by meaning, keyword and entity, skips expired facts and finds an unembedded fact stored as sensitive before by its words at the private ceiling", async () => {
     const resource = await fixture();
     try {
       expect((await search(resource, "我女儿今年多大了？"))[0]).toBe("memory-engine-daughter");
       expect((await search(resource, "小葵喜欢什么"))[0]).toBe("memory-engine-daughter");
       expect((await search(resource, "hermes 在哪"))[0]).toBe("memory-engine-hermes");
       expect(await search(resource, "主人在东京吗")).not.toContain("memory-engine-expired");
-      expect(await search(resource, "青霉素")).not.toContain("memory-engine-allergy");
-      expect(await search(resource, "青霉素", ["public", "private", "sensitive"])).toContain(
-        "memory-engine-allergy",
-      );
+      expect(await search(resource, "青霉素")).toContain("memory-engine-allergy");
     } finally {
       await resource.repository.close();
     }

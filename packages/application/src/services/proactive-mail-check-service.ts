@@ -2,6 +2,7 @@ import type { RunId } from "@himawari-agent/domain";
 import type { DataClassification } from "../ports/common.js";
 import type { ModelPort } from "../ports/intelligence.js";
 import type { OwnerRuleStorePort } from "../ports/owner-rules.js";
+import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import {
   type ProactiveConnection,
   type ProactiveCounts,
@@ -9,6 +10,7 @@ import {
   type ProactiveMailOutgoing,
   ProactiveMailPermissionError,
   type ProactiveMailReader,
+  type ProactiveMailSearchPage,
   type ProactiveMailSender,
   type ProactiveProcessedMessage,
   type ProactiveScope,
@@ -27,6 +29,7 @@ import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import type { RuleRecord } from "../rules/rule-book.js";
 import { ruleRef } from "../rules/rule-ref.js";
 import { enforceableOwnerRule, parseOwnerRuleParameters } from "../rules/rule-types.js";
+import { ownerLocalTimestamp } from "./owner-day.js";
 import { mustNotifyHitIds, wholeThreadHitIds } from "./proactive-rules.js";
 
 const LOOKBACK_MS = 3 * 24 * 3_600_000;
@@ -72,6 +75,7 @@ export interface ProactiveMailCheckOptions {
   readonly sender?: ProactiveMailSender;
   readonly inbox: MailInboxPort;
   readonly perCheckMs: number;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly ownerRules?: readonly RuleRecord[];
@@ -131,6 +135,7 @@ interface OwnerMailRule {
 export function mailInboxSummary(
   item: ProactiveMail,
   rules: readonly string[],
+  timeZone: string,
   account?: string,
 ): string {
   return [
@@ -138,7 +143,7 @@ export function mailInboxSummary(
     account ? `收件邮箱：${account}` : "",
     `发件人：${item.from}`,
     `标题：${item.subject}`,
-    `收到：${item.receivedAt}`,
+    `收到：${ownerLocalTimestamp(item.receivedAt, timeZone)}`,
     ...rules.map((summary) => `主人立过的规则命中：${summary}`),
     item.attachments.length > 0
       ? `附件：${item.attachments.map(({ filename }) => filename).join("、")}`
@@ -168,7 +173,7 @@ export interface FlatMailReader {
   readonly search?:
     | ((
         input: Parameters<NonNullable<ProactiveMailReader["search"]>>[0],
-      ) => Promise<readonly ProactiveMail[]>)
+      ) => Promise<ProactiveMailSearchPage<ProactiveMail>>)
     | undefined;
   fetch(input: Parameters<ProactiveMailReader["fetch"]>[0]): Promise<FlatMailFetchResult>;
 }
@@ -185,8 +190,10 @@ export function flatMailReader(reader: ProactiveMailReader): FlatMailReader {
     get search() {
       const search = reader.search;
       if (search === undefined) return undefined;
-      return async (input: Parameters<NonNullable<FlatMailReader["search"]>>[0]) =>
-        (await search(input)).map(mailOf);
+      return async (input: Parameters<NonNullable<FlatMailReader["search"]>>[0]) => {
+        const page = await search(input);
+        return { items: page.items.map(mailOf), nextPageToken: page.nextPageToken };
+      };
     },
     async fetch(input) {
       const fetched = await reader.fetch(input);
@@ -207,8 +214,10 @@ export function mailReader(flat: FlatMailReader): ProactiveMailReader {
     get search() {
       const search = flat.search;
       if (search === undefined) return undefined;
-      return async (input: Parameters<NonNullable<ProactiveMailReader["search"]>>[0]) =>
-        (await search(input)).map(mailItem);
+      return async (input: Parameters<NonNullable<ProactiveMailReader["search"]>>[0]) => {
+        const page = await search(input);
+        return { items: page.items.map(mailItem), nextPageToken: page.nextPageToken };
+      };
     },
     async fetch(input) {
       const fetched = await flat.fetch(input);
@@ -354,12 +363,15 @@ export class ProactiveMailCheckService {
     limit: number,
     signal: AbortSignal,
     account?: string,
+    pageToken?: string,
   ): Promise<
     | {
         readonly kind: "found";
         readonly mails: readonly ProactiveMail[];
         readonly mailAccounts: readonly string[];
+        readonly searchedAccounts: readonly string[];
         readonly unavailableAccounts: readonly string[];
+        readonly more: readonly { readonly account: string; readonly pageToken: string }[];
       }
     | { readonly kind: "not_connected" | "unsupported" | "failed" }
     | { readonly kind: "unknown_account"; readonly available: readonly string[] }
@@ -370,7 +382,9 @@ export class ProactiveMailCheckService {
     if (candidates.kind !== "accounts") return candidates;
     const mails: ProactiveMail[] = [];
     const mailAccounts: string[] = [];
+    const searchedAccounts: string[] = [];
     const unavailableAccounts: string[] = [];
+    const more: { account: string; pageToken: string }[] = [];
     let failed = false;
     for (const entry of candidates.list) {
       const token = await this.#tokenOf(entry);
@@ -378,26 +392,28 @@ export class ProactiveMailCheckService {
         unavailableAccounts.push(entry.email);
         continue;
       }
-      const items = await this.#onDemand("search", signal, entry, () =>
-        search({ token, query, limit, signal }),
+      const page = await this.#onDemand("search", signal, entry, () =>
+        search({ token, query, limit, signal, ...(pageToken ? { pageToken } : {}) }),
       );
-      if (items === UNAUTHORIZED) {
+      if (page === UNAUTHORIZED) {
         unavailableAccounts.push(entry.email);
         continue;
       }
-      if (items === FAILED) {
+      if (page === FAILED) {
         failed = true;
         unavailableAccounts.push(entry.email);
         continue;
       }
-      for (const item of items) {
+      searchedAccounts.push(entry.email);
+      for (const item of page.items) {
         mails.push(mailOf(item));
         mailAccounts.push(entry.email);
       }
+      if (page.nextPageToken) more.push({ account: entry.email, pageToken: page.nextPageToken });
     }
     if (unavailableAccounts.length === candidates.list.length)
       return { kind: failed ? "failed" : "not_connected" };
-    return { kind: "found", mails, mailAccounts, unavailableAccounts };
+    return { kind: "found", mails, mailAccounts, searchedAccounts, unavailableAccounts, more };
   }
 
   async senderAccount(
@@ -597,7 +613,12 @@ export class ProactiveMailCheckService {
           sourceKind: MAIL_INBOX_SOURCE_KIND,
           sourceRef: scoped(item.messageId),
           sourceVersion: scoped(item.messageId),
-          summary: mailInboxSummary(item, summaries, accountEmail),
+          summary: mailInboxSummary(
+            item,
+            summaries,
+            this.#options.timeZone.current(),
+            accountEmail,
+          ),
           externalContent: true,
         })
         .catch(() => ({ accepted: false }));

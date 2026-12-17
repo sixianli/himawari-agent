@@ -225,6 +225,20 @@ export function withoutRetiredConfiguration(configuration) {
   return removed;
 }
 
+export function builtInIdentityConfiguration(configuration) {
+  const identity = configuration.identity;
+  if (identity === undefined) return;
+  assert(identity && typeof identity === "object" && identity.recentAuthentication && typeof identity.recentAuthentication === "object", "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_IDENTITY_CHANGED");
+  const csrfRef = identity.csrf?.keySecretRef;
+  const bootstrapRef = identity.bootstrap?.tokenSecretRef;
+  configuration.identity = { kind: "built-in", recentAuthentication: structuredClone(identity.recentAuthentication) };
+  configuration.secretReferences = (configuration.secretReferences ?? []).flatMap((entry) => {
+    if (entry?.purpose === "identity-bootstrap" && entry.ref === bootstrapRef) return [];
+    if (entry?.purpose === "identity-csrf" && entry.ref === csrfRef) return [{ ...entry, purpose: "thread-search" }];
+    return [entry];
+  });
+}
+
 export function staticRootConfiguration(original) {
   assert(original.http && typeof original.http === "object" && (original.http.staticRoot ?? oldStaticRoot) === oldStaticRoot, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED");
   const models = Array.isArray(original.modelDescriptors) ? original.modelDescriptors.filter((entry) => entry?.ref === approvedModelRef) : [];
@@ -233,6 +247,7 @@ export function staticRootConfiguration(original) {
   assert.equal(original.runPolicy?.publicFetch?.maximumBytes, originalPublicFetchBytes, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_PUBLIC_FETCH_CHANGED");
   const configuration = structuredClone(original);
   withoutRetiredConfiguration(configuration);
+  builtInIdentityConfiguration(configuration);
   delete configuration.capabilityDeployment;
   delete configuration.http.staticRoot;
   Object.assign(configuration.modelDescriptors.find((entry) => entry?.ref === approvedModelRef), approvedModelLimits);

@@ -1,8 +1,8 @@
 import {
-  PermissionService,
   type ActionIntent,
   type AuthorizationStorePort,
   type PermissionPolicy,
+  PermissionService,
 } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -10,7 +10,7 @@ import {
   createOwnerId,
   createRunId,
 } from "@himawari-agent/domain";
-import { ManualClock, createReferenceAdapterSet } from "@himawari-agent/testing";
+import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
 
 const OWNER_ID = createOwnerId("owner-permission");
@@ -40,7 +40,7 @@ const POLICY: PermissionPolicy = {
       capabilityRefs: ["restaurant-search"],
       operations: ["search"],
       resourcePrefixes: ["city:"],
-      dataClassifications: ["public", "private"],
+      dataClassifications: ["private"],
       sideEffects: ["none"],
       maxCostMicros: 10_000,
       reasonCode: "readonly_search_allowed",

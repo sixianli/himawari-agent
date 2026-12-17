@@ -231,7 +231,30 @@ describe("Gateway v2 approval display limits", () => {
     bodyPreview: null,
     askedBecause: { kind: "no_rule_allows", ruleId: null, ruleText: null },
     origin: null,
+    handOver: null,
     ...overrides,
+  });
+
+  it("names which browser a hand-over card opens and refuses any other browser", () => {
+    expect(() =>
+      gatewayV2MessageSchema.parse(
+        withDisplay(display({ handOver: { browser: "owner", signIn: null } })),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      gatewayV2MessageSchema.parse(
+        withDisplay(display({ handOver: { browser: "desktop", signIn: null } })),
+      ),
+    ).toThrow(ContractValidationError);
+  });
+
+  it("[ADR-0330] lets a hand-over card ask for a typed login by site and box names, and refuses any other box", () => {
+    const signIn = (fields: string[]) =>
+      withDisplay(
+        display({ handOver: { browser: "owner", signIn: { host: "example.com", fields } } }),
+      );
+    expect(() => gatewayV2MessageSchema.parse(signIn(["username", "password"]))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(signIn(["code"]))).toThrow(ContractValidationError);
   });
 
   it.each([

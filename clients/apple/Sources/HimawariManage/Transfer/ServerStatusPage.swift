@@ -37,6 +37,7 @@ struct ServerStatusReport: Equatable {
         let detail: String?
         let value: String
         let level: ServerStatusLevel?
+        var opensMemoryBackground = false
     }
 
     static let warnBelowFreeShare = 0.10
@@ -44,10 +45,12 @@ struct ServerStatusReport: Equatable {
     static let warnAboveProcessorPercent = 90.0
 
     static let stopsChats: Set<String> = ["model-provider"]
+    static let redWhenUnavailable: Set<String> = ["model-provider", "memory-background"]
+    static let memoryBackground = "memory-background"
 
     static let serviceOrder = [
-        "model-provider", "worker", "memory-embedding", "memory-persistence", "sqlite", "schema",
-        "payload-keyring", "identity-trust", "recovery", "authority",
+        "model-provider", "worker", "memory-embedding", "memory-persistence", "memory-background", "sqlite",
+        "schema", "payload-keyring", "identity-trust", "recovery", "authority",
     ]
 
     let summary: Summary
@@ -67,6 +70,14 @@ struct ServerStatusReport: Equatable {
         }
         services += dependencies.map { dependency in
             let level = Self.level(dependency)
+            if dependency.name == Self.memoryBackground, let detail = status.memoryBackground {
+                return Line(
+                    title: M.statusPartName(dependency.name),
+                    detail: M.memoryBackgroundRowDetail(detail, now: now),
+                    value: M.memoryBackgroundValue(detail.state),
+                    level: Self.level(memoryBackground: detail.state),
+                    opensMemoryBackground: true)
+            }
             return Line(
                 title: M.statusPartName(dependency.name),
                 detail: level == .good || level == .unchecked ? nil : Self.reason(dependency, now: now),
@@ -110,6 +121,10 @@ struct ServerStatusReport: Equatable {
         let names = broken.map { M.statusPartName($0.name) }
         if !status.live || !status.ready {
             summary = Summary(level: .bad, title: M.statusOverallValue(status.status), detail: names.isEmpty ? nil : M.statusPartsDown(names))
+        } else if broken.map(\.name) == [Self.memoryBackground],
+                  let detail = status.memoryBackground,
+                  let only = M.memoryBackgroundSummary(detail.state) {
+            summary = Summary(level: Self.level(memoryBackground: detail.state), title: only.title, detail: only.detail)
         } else if !names.isEmpty {
             let stopping = broken.contains { Self.stopsChats.contains($0.name) }
             summary = Summary(
@@ -130,7 +145,16 @@ struct ServerStatusReport: Equatable {
     static func level(_ dependency: ServerStatus.Dependency) -> ServerStatusLevel {
         if dependency.status == "healthy" { return .good }
         if dependency.reasonCode == "NOT_CHECKED" { return .unchecked }
+        if dependency.status == "unavailable", redWhenUnavailable.contains(dependency.name) { return .bad }
         return dependency.required || stopsChats.contains(dependency.name) ? .bad : .warning
+    }
+
+    static func level(memoryBackground state: String) -> ServerStatusLevel {
+        switch state {
+        case "normal", "paused": .good
+        case "not_running": .bad
+        default: .warning
+        }
     }
 
     static func reason(_ dependency: ServerStatus.Dependency, now: Date) -> String? {
@@ -150,6 +174,7 @@ struct ServerStatusReport: Equatable {
 
 struct ServerStatusPage: View {
     let store: ServerStatusStore
+    var openMemoryBackground: (() -> Void)? = nil
     let back: () -> Void
 
     var body: some View {
@@ -185,7 +210,23 @@ struct ServerStatusPage: View {
             }
         }
         Section {
-            ForEach(report.services, id: \.title) { ServerStatusLineRow(line: $0) }
+            ForEach(report.services, id: \.title) { line in
+                if line.opensMemoryBackground, let openMemoryBackground {
+                    Button(action: openMemoryBackground) {
+                        HStack(spacing: 8) {
+                            ServerStatusLineRow(line: line, ownElement: false)
+                            Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                                .foregroundStyle(Color.hmMuted)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityIdentifier("server-status-memory-background")
+                } else {
+                    ServerStatusLineRow(line: line)
+                }
+            }
         } header: {
             Text(M.statusServicesHeader).foregroundStyle(Color.hmMuted)
         }
@@ -232,7 +273,7 @@ struct ServerStatusPage: View {
     }
 }
 
-private struct ServerStatusSummaryRow: View {
+struct ServerStatusSummaryRow: View {
     let summary: ServerStatusReport.Summary
 
     var body: some View {
@@ -251,10 +292,19 @@ private struct ServerStatusSummaryRow: View {
     }
 }
 
-private struct ServerStatusLineRow: View {
+struct ServerStatusLineRow: View {
     let line: ServerStatusReport.Line
+    var ownElement = true
 
     var body: some View {
+        if ownElement {
+            content.accessibilityElement(children: .combine)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         LabeledContent {
             HStack(spacing: 6) {
                 if let level = line.level {
@@ -270,6 +320,5 @@ private struct ServerStatusLineRow: View {
                 Text(detail).foregroundStyle(Color.hmMuted)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 }

@@ -32,9 +32,8 @@ import type {
   OwnerId,
   RecoveryPointState,
 } from "@himawari-agent/domain";
-import { createBackupId } from "@himawari-agent/domain";
+import { createBackupId, isStoredClassification } from "@himawari-agent/domain";
 import BetterSqlite3 from "better-sqlite3";
-import { invalidateRecoveredBuiltInIdentity } from "./built-in-identity-recovery.js";
 import { readSchemaIdentity } from "./migration-engine.js";
 import { acquireStateRootLock } from "./state-root-lock.js";
 
@@ -938,19 +937,6 @@ export class SqliteRecoveryPointAdapter implements RecoveryPointPort {
           "Recovery point identity or authority does not match the target",
         );
       }
-      const authenticationState = new BetterSqlite3(path.join(staging, "data", "product.sqlite"));
-      try {
-        authenticationState.transaction(() =>
-          invalidateRecoveredBuiltInIdentity(authenticationState, {
-            ownerId: this.#options.ownerId,
-            agentId: this.#options.agentId,
-            now: restoreStartedAt,
-            requireAccountRecovery: true,
-          }),
-        )();
-      } finally {
-        authenticationState.close();
-      }
       await this.#fault("restore.before-switch");
       await rename(currentData, previousData);
       previousMoved = true;
@@ -1308,7 +1294,8 @@ export class SqliteRecoveryPointAdapter implements RecoveryPointPort {
       if (
         row.ref.startsWith("metadata:") &&
         row.contentType === "application/x-himawari-metadata" &&
-        row.dataClassification === "private" &&
+        isStoredClassification(row.dataClassification) &&
+        row.dataClassification !== "restricted" &&
         row.storageKind === "sqlite_blob" &&
         row.ciphertext?.byteLength === 0 &&
         row.ciphertextPath === null &&

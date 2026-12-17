@@ -1,7 +1,7 @@
-import type { RunArtifactKey } from "@himawari-agent/application";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   type PayloadRecord,
   RuntimeContinuationService,
@@ -31,7 +31,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import { createReferenceAdapterSet } from "@himawari-agent/testing";
+import { createReferenceAdapterSet, legacyClassification } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -168,7 +168,7 @@ describe.each(["worker", "direct"] as const)(
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         ref,
-        dataClassification,
+        dataClassification: legacyClassification(dataClassification),
         contentType: "text/plain",
         plaintext: new TextEncoder().encode(value),
         createdAt: NOW,
@@ -255,7 +255,7 @@ describe.each(["worker", "direct"] as const)(
         }
       });
 
-      it("atomically persists encrypted Payload and semantic receipt, then replays by identity", async () => {
+      it("[ADR 0331] atomically persists encrypted Payload and semantic receipt, records an old sensitive Payload as a private artifact, then replays by identity", async () => {
         const resource = await fixture();
         try {
           const artifacts = resource.repository.runPayloadArtifactPort(
@@ -318,7 +318,11 @@ describe.each(["worker", "direct"] as const)(
                 "sensitive",
               ),
             }),
-          ).resolves.toMatchObject({ ref: "payload-artifact-first", replayed: false });
+          ).resolves.toMatchObject({
+            ref: "payload-artifact-first",
+            replayed: false,
+            artifact: { dataClassification: "private" },
+          });
           expect(
             await artifacts.lookup({
               runId: RUN_ID,

@@ -1,13 +1,19 @@
-import { createServer, type Server } from "node:net";
+import { createServer, type Server, type Socket } from "node:net";
 import {
+  type DraftRequest,
   type EncodedExecResult,
   type ExecRequest,
+  type LiveRequest,
   type Reply,
   readLine,
   type SeedRequest,
 } from "./client.ts";
 import {
+  type UserComputerDraftInput,
+  type UserComputerDraftSettleResult,
+  type UserComputerDrafts,
   UserComputerError,
+  type UserComputerLiveViews,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputers,
@@ -17,14 +23,18 @@ import {
 const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
 
 async function answer(
-  computers: UserComputers & UserComputerWorkspaces,
+  computers: UserComputers & UserComputerWorkspaces & UserComputerDrafts,
   input: unknown,
   signal: AbortSignal,
-): Promise<EncodedExecResult | UserComputerSeedResult> {
+): Promise<EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult> {
   if (!input || typeof input !== "object") throw new UserComputerError("COMPUTER_REQUEST_INVALID");
-  const request = input as Partial<ExecRequest | SeedRequest>;
+  const request = input as Partial<ExecRequest | SeedRequest | DraftRequest>;
   if (!request.params || typeof request.params !== "object")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
+  if (request.method === "settle")
+    return computers.settleDraft(request.params as UserComputerDraftInput);
+  if (request.method === "close")
+    return computers.closeDraft(request.params as UserComputerDraftInput);
   if (request.method === "seed") {
     const { ownerId, source } = request.params as Partial<UserComputerSeedInput>;
     if (typeof ownerId !== "string" || typeof source !== "string")
@@ -48,8 +58,36 @@ async function answer(
   };
 }
 
+function failureOf(error: unknown) {
+  return error instanceof UserComputerError
+    ? { code: error.code, detail: error.detail }
+    : {
+        code: "COMPUTER_UNAVAILABLE" as const,
+        detail: error instanceof Error ? error.message : String(error),
+      };
+}
+
+async function watch(
+  computers: Partial<UserComputerLiveViews>,
+  request: Partial<LiveRequest>,
+  socket: Socket,
+) {
+  try {
+    if (!request.params || typeof request.params !== "object")
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
+    if (!computers.live) throw new UserComputerError("COMPUTER_REQUEST_INVALID", "method");
+    await computers.live(request.params, socket);
+  } catch (error) {
+    if (!socket.destroyed)
+      socket.end(`${JSON.stringify({ type: "end", reason: failureOf(error).code })}\n`);
+  }
+}
+
 export function serveUserComputers(
-  computers: UserComputers & UserComputerWorkspaces,
+  computers: UserComputers &
+    UserComputerWorkspaces &
+    UserComputerDrafts &
+    Partial<UserComputerLiveViews>,
   socketPath: string,
 ): Promise<Server> {
   const server = createServer((socket) => {
@@ -59,23 +97,19 @@ export function serveUserComputers(
     void (async () => {
       let reply: Reply;
       try {
-        const result = await answer(
-          computers,
-          JSON.parse(await readLine(socket, MAX_REQUEST_BYTES)),
-          disconnected.signal,
-        );
+        const request: unknown = JSON.parse(await readLine(socket, MAX_REQUEST_BYTES));
+        if (
+          request &&
+          typeof request === "object" &&
+          (request as { method?: unknown }).method === "live"
+        ) {
+          await watch(computers, request as Partial<LiveRequest>, socket);
+          return;
+        }
+        const result = await answer(computers, request, disconnected.signal);
         reply = { ok: true, result };
       } catch (error) {
-        reply = {
-          ok: false,
-          error:
-            error instanceof UserComputerError
-              ? { code: error.code, detail: error.detail }
-              : {
-                  code: "COMPUTER_UNAVAILABLE",
-                  detail: error instanceof Error ? error.message : String(error),
-                },
-        };
+        reply = { ok: false, error: failureOf(error) };
       }
       if (!socket.destroyed) socket.end(`${JSON.stringify(reply)}\n`);
     })();

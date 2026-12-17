@@ -1,12 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   createProactiveSeal,
   DEFAULT_REVIEW_PREREVIEW,
   defineProactiveSources,
+  fixedTimeZone,
   GMAIL_SOURCE,
   type MailInboxPort,
   type ModelDescriptor,
@@ -39,13 +38,11 @@ import {
   ScriptedModelPort,
 } from "@himawari-agent/testing";
 import Fastify from "fastify";
-import { chromium } from "playwright";
 import { afterEach, describe, expect, it } from "vitest";
 import { registerProactiveRoutes } from "../../apps/agent-service/src/production-http-composition.ts";
 import {
   createProactivePushSource,
   PROACTIVE_GOOGLE_CALLBACK_PATH,
-  PROACTIVE_GOOGLE_START_PATH,
   ProductionProactive,
   type ProductionProactiveOptions,
 } from "../../apps/agent-service/src/production-proactive.ts";
@@ -53,7 +50,6 @@ import {
   ProductionWebPush,
   WebPushPresence,
 } from "../../apps/agent-service/src/production-web-push.ts";
-import { launchChromium } from "../fixtures/chromium-launch.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-proactive-production");
@@ -267,7 +263,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
         reviewPrereview: DEFAULT_REVIEW_PREREVIEW,
         reviewMemoryUnusedDays: 90,
       },
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       store,
       seal,
       oauth,
@@ -339,7 +335,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       readMessage: async () => undefined,
       proactive: createProactivePushSource({ scope, store, seal }),
       publicOrigin: ORIGIN,
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => clock.now(),
       onFailure: (error) => failures.push(error),
     });
@@ -356,22 +352,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     await webPushStore.writeKinds({ ...scope, kinds: ["reminder"], now: clock.now() });
     const app = Fastify();
     closers.push(() => app.close());
-    registerProactiveRoutes(app, proactive, {
-      authentication: {
-        authenticate: async (input) => {
-          if (input.sessionToken !== "owner-session") throw new Error("UNAUTHENTICATED");
-          return {
-            subjectId: "owner-subject",
-            ownerId: OWNER_ID,
-            deviceId: "device-1",
-            authenticatedAt: clock.now(),
-            authenticationRef: "session-1",
-          };
-        },
-      },
-      sessionCookieName: "himawari_session",
-      ownerId: OWNER_ID,
-    });
+    registerProactiveRoutes(app, proactive);
     const overview = async () => {
       const snapshot = await proactive.query(
         message("query", "proactive.overview.read", {}) as GatewayV2Query,
@@ -417,21 +398,13 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     };
   }
 
-  const cookie = { cookie: "himawari_session=owner-session" };
-
   async function connect(h: Awaited<ReturnType<typeof setup>>) {
-    const start = await h.app.inject({
-      method: "GET",
-      url: PROACTIVE_GOOGLE_START_PATH,
-      headers: { ...cookie, "sec-fetch-site": "same-origin" },
-    });
-    expect(start.statusCode).toBe(303);
-    const google = new URL(String(start.headers.location));
-    expect(google.origin + google.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
-    expect(google.searchParams.get("redirect_uri")).toBe(
-      `${ORIGIN}${PROACTIVE_GOOGLE_CALLBACK_PATH}`,
+    const state = await appStart(h);
+    const back = await googleReturns(h, `state=${state}&code=code-1&scope=x`);
+    expect(back.statusCode).toBe(303);
+    expect(await h.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
+      "connected",
     );
-    return google.searchParams.get("state") ?? "";
   }
 
   async function storeConnectedGmail(h: Awaited<ReturnType<typeof setup>>) {
@@ -661,41 +634,8 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
 
   it("[PG-12] connects Gmail through Google, checks the inbox and hands the new mail to her without pushing anything itself", async () => {
     const h = await setup();
-    expect(
-      (
-        await h.app.inject({
-          method: "GET",
-          url: PROACTIVE_GOOGLE_START_PATH,
-          headers: { ...cookie, "sec-fetch-site": "cross-site" },
-        })
-      ).statusCode,
-    ).toBe(403);
-    expect(
-      (await h.app.inject({ method: "GET", url: PROACTIVE_GOOGLE_START_PATH })).statusCode,
-    ).toBe(401);
-    const forged = await h.app.inject({
-      method: "GET",
-      url: `${PROACTIVE_GOOGLE_CALLBACK_PATH}?state=forged&code=code-1`,
-      headers: cookie,
-    });
-    expect(forged.headers.location).toBe("/?settings=apps&gmail=failed");
-    expect((await h.overview()).connection.status).toBe("disconnected");
-
-    const state = await connect(h);
-    const callback = await h.app.inject({
-      method: "GET",
-      url: `${PROACTIVE_GOOGLE_CALLBACK_PATH}?state=${state}&code=code-1&scope=x`,
-      headers: cookie,
-    });
-    expect(callback.statusCode).toBe(303);
-    expect(callback.headers.location).toBe("/?settings=apps&gmail=connected");
+    await connect(h);
     await h.proactive.stop();
-    const replay = await h.app.inject({
-      method: "GET",
-      url: `${PROACTIVE_GOOGLE_CALLBACK_PATH}?state=${state}&code=code-1`,
-      headers: cookie,
-    });
-    expect(replay.headers.location).toBe("/?settings=apps&gmail=failed");
 
     const first = await h.overview();
     expect(first.connection).toMatchObject({ status: "connected", account: "andy@example.com" });
@@ -714,6 +654,20 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     ]);
     expect(h.submitted[0]?.summary).toContain("ご請求のお知らせ");
     expect(h.submitted[0]?.summary).not.toContain("セール");
+    expect(h.submitted[0]?.summary).toContain("收到：2026-11-04T09:20:00+09:00");
+    await h.proactive.searchMail(
+      "in:inbox",
+      10,
+      new AbortController().signal,
+      "andy@example.com",
+      "page-2",
+    );
+    expect(
+      h.google.calls.some(
+        ({ url }) =>
+          url.includes("/messages?") && new URL(url).searchParams.get("pageToken") === "page-2",
+      ),
+    ).toBe(true);
 
     await h.push.tick();
     await h.push.tick();
@@ -802,31 +756,16 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     expect(h.grantedTokens).toEqual(["access-1"]);
   });
 
-  it("[PG-12][reverse] another device, a web session, a forged state, a refusal at Google or an expired sign-in never connects Gmail", async () => {
+  it("[PG-12][reverse] another device, a forged state, a refusal at Google or an expired sign-in never connects Gmail", async () => {
     const h = await setup();
     const stolen = await appStart(h);
     await googleReturns(h, `state=${stolen}&code=code-1`);
     expect(
       await h.proactive.completeAppAuthorization({ deviceId: "device-b", state: stolen }),
     ).toBe("failed");
-    const web = await h.app.inject({
-      method: "GET",
-      url: `${PROACTIVE_GOOGLE_CALLBACK_PATH}?state=${stolen}&code=code-1`,
-      headers: cookie,
-    });
-    expect(web.headers.location).toBe(`${APP_SCHEME}://gmail-authorization?state=${stolen}`);
-    expect(
-      await h.proactive.completeAuthorization({
-        owner: "owner-subject:device-1",
-        state: stolen,
-        code: "code-1",
-        error: null,
-      }),
-    ).toBe("failed");
 
     const forged = await googleReturns(h, "state=forged-state-value-0000&code=code-1");
-    expect(forged.statusCode).toBe(200);
-    expect(String(forged.headers["content-type"])).toContain("text/html");
+    expect(forged.statusCode).toBe(400);
     expect(
       await h.proactive.completeAppAuthorization({
         deviceId: "device-a",
@@ -944,12 +883,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     params: { senderDomains: ["smbc.co.jp"] },
   };
   const checkInbox = async (h: Awaited<ReturnType<typeof setup>>) => {
-    const state = await connect(h);
-    await h.app.inject({
-      method: "GET",
-      url: `${PROACTIVE_GOOGLE_CALLBACK_PATH}?state=${state}&code=code-1&scope=x`,
-      headers: cookie,
-    });
+    await connect(h);
     await h.proactive.stop();
   };
 
@@ -987,57 +921,9 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     expect(h.submitted[0]?.summary).not.toContain("主人立过的规则命中");
   });
 
-  it("[PG-12] finishes connecting when the browser holds back the strict session cookie on Google's cross-site return", async () => {
-    const h = await setup();
-    const state = await connect(h);
-    await h.app.listen({ host: "127.0.0.1", port: 0 });
-    const himawari = `http://localhost:${(h.app.server.address() as AddressInfo).port}`;
-    const callback = `${himawari}${PROACTIVE_GOOGLE_CALLBACK_PATH}?state=${state}&code=code-1&scope=x`;
-    const google = createServer((request, response) => {
-      if (request.url === "/continue") response.writeHead(302, { location: callback }).end();
-      else
-        response
-          .writeHead(200, { "content-type": "text/html" })
-          .end('<a id="continue" href="/continue">Continue</a>');
-    });
-    await new Promise<void>((resolve) => google.listen(0, "127.0.0.1", resolve));
-    closers.push(() => new Promise<void>((resolve) => google.close(() => resolve())));
-    const browser = await launchChromium(chromium);
-    closers.push(() => browser.close());
-    const context = await browser.newContext();
-    await context.addCookies([
-      {
-        name: "himawari_session",
-        value: "owner-session",
-        domain: "localhost",
-        path: "/",
-        httpOnly: true,
-        secure: false,
-        sameSite: "Strict",
-      },
-    ]);
-    const page = await context.newPage();
-    await page.goto(`http://127.0.0.1:${(google.address() as AddressInfo).port}/`);
-    await page.click("#continue");
-    await page.waitForURL(`${himawari}/?settings=apps&gmail=connected`, { timeout: 5_000 });
-    await h.proactive.stop();
-    expect((await h.overview()).connection.status).toBe("connected");
-    const signedOut = await h.app.inject({
-      method: "GET",
-      url: `${PROACTIVE_GOOGLE_CALLBACK_PATH}?state=${state}&code=code-1&return=1`,
-    });
-    expect(signedOut.statusCode).toBe(303);
-    expect(signedOut.headers.location).toBe("/?settings=apps&gmail=failed");
-  }, 20_000);
-
   it("[PG-12] lets the owner tune, rate and disconnect, which revokes Google access and forgets the mail", async () => {
     const h = await setup();
-    const state = await connect(h);
-    await h.app.inject({
-      method: "GET",
-      url: `${PROACTIVE_GOOGLE_CALLBACK_PATH}?state=${state}&code=code-1`,
-      headers: cookie,
-    });
+    await connect(h);
     await h.proactive.stop();
     const before = await h.overview();
     const decisionId = before.decisions[0]?.id ?? "";
@@ -1118,12 +1004,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
   });
 
   async function connectAndCheck(h: Awaited<ReturnType<typeof setup>>) {
-    const state = await connect(h);
-    await h.app.inject({
-      method: "GET",
-      url: `${PROACTIVE_GOOGLE_CALLBACK_PATH}?state=${state}&code=code-1`,
-      headers: cookie,
-    });
+    await connect(h);
     await h.proactive.stop();
   }
 

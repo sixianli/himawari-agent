@@ -106,12 +106,18 @@ public struct MemoryChangeBatch: Decodable, Sendable, Hashable, Identifiable {
         public var isWrite: Bool { action != .unsure }
     }
 
+    public struct Because: Decodable, Sendable, Hashable {
+        public let text: String?
+        public let trashed: Bool
+    }
+
     public let batchId: String
     public let kind: Kind
     public let finishedAt: String
     public let undone: Bool
     public let items: [Item]
     public var rules: [Rule]? = nil
+    public var because: Because? = nil
 
     public var id: String { batchId }
     public var writes: [Item] { items.filter(\.isWrite) }

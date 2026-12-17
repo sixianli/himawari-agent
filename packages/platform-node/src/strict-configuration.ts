@@ -14,6 +14,7 @@ import {
   type ConfigurationPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
   type ConfiguredEmbeddingModelDescriptor,
+  type ConfiguredMemoryBackground,
   type ConfiguredMemoryCascade,
   type ConfiguredMemoryDream,
   type ConfiguredMemoryRetrieval,
@@ -27,12 +28,11 @@ import {
   DEVICE_HARD_LIMITS,
   type DeviceConfiguration,
   type DeviceHardLimitKey,
+  type FileDiffConfiguration,
   findEmbeddingProfile,
   GATEWAY_EMBEDDING_PROVIDER,
   type HttpConfiguration,
-  type IdentityBootstrapConfiguration,
   type IdentityConfiguration,
-  type IdentityCsrfConfiguration,
   IMPORT_DUPLICATE_DEFAULTS,
   IMPORT_DUPLICATE_RANGES,
   type ImportDuplicateConfiguration,
@@ -218,6 +218,34 @@ function memoryCascade(value: unknown): ConfiguredMemoryCascade | undefined {
     parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
   }
   return Object.freeze(parsed) as ConfiguredMemoryCascade;
+}
+
+const MEMORY_BACKGROUND_LIMITS: Readonly<Record<string, readonly [number, number]>> = Object.freeze(
+  {
+    checkEveryMs: [1000, 86400000],
+    firstRetryMs: [1000, 86400000],
+    longestRetryMs: [1000, 86400000],
+    lateAfterChecks: [1, 1000],
+  },
+);
+
+function memoryBackground(value: unknown): ConfiguredMemoryBackground | undefined {
+  if (value === undefined) return undefined;
+  const field = "configuration.memory.background";
+  const input = record(value, field);
+  rejectUnknown(input, Object.keys(MEMORY_BACKGROUND_LIMITS), field);
+  const parsed: Record<string, number> = {};
+  for (const [key, [minimum, maximum]] of Object.entries(MEMORY_BACKGROUND_LIMITS)) {
+    if (input[key] === undefined) continue;
+    parsed[key] = integer(input[key], `${field}.${key}`, minimum, maximum);
+  }
+  if (
+    parsed["firstRetryMs"] !== undefined &&
+    parsed["longestRetryMs"] !== undefined &&
+    parsed["firstRetryMs"] > parsed["longestRetryMs"]
+  )
+    throw invalid(`${field}.firstRetryMs`, "must not exceed longestRetryMs");
+  return Object.freeze(parsed) as ConfiguredMemoryBackground;
 }
 
 function memoryDream(value: unknown): ConfiguredMemoryDream | undefined {
@@ -652,116 +680,25 @@ function loopbackHttpUrl(value: unknown, field: string): string {
   return candidate;
 }
 
-function httpsOrigin(value: unknown, field: string): string {
-  const candidate = string(value, field);
-  let parsed: URL;
-  try {
-    parsed = new URL(candidate);
-  } catch {
-    throw invalid(field, "must be an absolute HTTPS origin");
-  }
-  if (
-    parsed.protocol !== "https:" ||
-    parsed.origin !== candidate ||
-    parsed.username ||
-    parsed.password ||
-    parsed.search ||
-    parsed.hash
-  ) {
-    throw invalid(field, "must be an absolute HTTPS origin");
-  }
-  return candidate;
-}
-
-function httpsFixedUrl(value: unknown, field: string, pathname: string): string {
-  const candidate = string(value, field);
-  let parsed: URL;
-  try {
-    parsed = new URL(candidate);
-  } catch {
-    throw invalid(field, "must be an absolute HTTPS URL");
-  }
-  if (
-    parsed.protocol !== "https:" ||
-    parsed.username ||
-    parsed.password ||
-    parsed.search ||
-    parsed.hash ||
-    parsed.pathname !== pathname ||
-    parsed.href !== candidate
-  ) {
-    throw invalid(field, "must be the fixed HTTPS endpoint");
-  }
-  return candidate;
-}
-
-function timestamp(value: unknown, field: string): string {
-  const candidate = string(value, field);
-  if (!Number.isFinite(Date.parse(candidate))) throw invalid(field, "must be a valid timestamp");
-  return candidate;
-}
-
 function parseHttpConfiguration(value: unknown): HttpConfiguration {
   const input = record(value, "configuration.http");
   rejectUnknown(
     input,
-    [
-      "listenHost",
-      "listenPort",
-      "sessionCookieName",
-      "maximumBodyBytes",
-      "maximumStaticAssetBytes",
-      "heartbeatMilliseconds",
-      "previewOrigin",
-    ],
+    ["listenHost", "listenPort", "maximumBodyBytes", "heartbeatMilliseconds"],
     "configuration.http",
   );
   const listenHost = string(input["listenHost"], "configuration.http.listenHost");
   if (listenHost !== "127.0.0.1" && listenHost !== "::1") {
     throw invalid("configuration.http.listenHost", "must be a loopback address");
   }
-  const sessionCookieName = string(
-    input["sessionCookieName"],
-    "configuration.http.sessionCookieName",
-  );
-  if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(sessionCookieName)) {
-    throw invalid("configuration.http.sessionCookieName", "must be a safe HTTP cookie name");
-  }
-  const previewOrigin =
-    input["previewOrigin"] === undefined
-      ? undefined
-      : string(input["previewOrigin"], "configuration.http.previewOrigin");
-  if (previewOrigin !== undefined) {
-    let preview: URL;
-    try {
-      preview = new URL(previewOrigin);
-    } catch {
-      throw invalid("configuration.http.previewOrigin", "must be an absolute URL origin");
-    }
-    if (
-      preview.origin !== previewOrigin ||
-      preview.protocol !== "https:" ||
-      preview.username ||
-      preview.password
-    ) {
-      throw invalid("configuration.http.previewOrigin", "must be an https origin");
-    }
-  }
   return Object.freeze({
     listenHost,
     listenPort: integer(input["listenPort"], "configuration.http.listenPort", 0, 65_535),
-    sessionCookieName,
     maximumBodyBytes: integer(
       input["maximumBodyBytes"],
       "configuration.http.maximumBodyBytes",
       1,
       16 * 1024 * 1024,
-    ),
-    maximumStaticAssetBytes: integer(
-      input["maximumStaticAssetBytes"],
-      "configuration.http.maximumStaticAssetBytes",
-      1,
-      64 * 1024 * 1024,
     ),
     heartbeatMilliseconds: integer(
       input["heartbeatMilliseconds"],
@@ -769,7 +706,6 @@ function parseHttpConfiguration(value: unknown): HttpConfiguration {
       10,
       300_000,
     ),
-    ...(previewOrigin === undefined ? {} : { previewOrigin }),
   });
 }
 
@@ -796,156 +732,15 @@ function parseRecentAuthenticationConfiguration(value: unknown): RecentAuthentic
   });
 }
 
-function parseIdentityBootstrapConfiguration(value: unknown): IdentityBootstrapConfiguration {
-  const input = record(value, "configuration.identity.bootstrap");
-  rejectUnknown(
-    input,
-    ["enabled", "expiresAt", "tokenSecretRef"],
-    "configuration.identity.bootstrap",
-  );
-  const enabled = boolean(input["enabled"], "configuration.identity.bootstrap.enabled");
-  const tokenSecretRefValue = input["tokenSecretRef"];
-  const tokenSecretRef =
-    tokenSecretRefValue === null
-      ? null
-      : safeReference(tokenSecretRefValue, "configuration.identity.bootstrap.tokenSecretRef");
-  if (enabled && tokenSecretRef === null) {
-    throw invalid(
-      "configuration.identity.bootstrap.tokenSecretRef",
-      "is required when bootstrap is enabled",
-    );
-  }
-  return Object.freeze({
-    enabled,
-    expiresAt: timestamp(input["expiresAt"], "configuration.identity.bootstrap.expiresAt"),
-    tokenSecretRef,
-  });
-}
-
-function parseIdentityCsrfConfiguration(value: unknown): IdentityCsrfConfiguration {
-  const input = record(value, "configuration.identity.csrf");
-  rejectUnknown(input, ["keySecretRef", "ttlMilliseconds"], "configuration.identity.csrf");
-  return Object.freeze({
-    keySecretRef: safeReference(input["keySecretRef"], "configuration.identity.csrf.keySecretRef"),
-    ttlMilliseconds: integer(
-      input["ttlMilliseconds"],
-      "configuration.identity.csrf.ttlMilliseconds",
-      60_000,
-      24 * 60 * 60_000,
-    ),
-  });
-}
-
 function parseIdentityConfiguration(value: unknown): IdentityConfiguration {
   const input = record(value, "configuration.identity");
-  if (input["kind"] === "built-in") {
-    rejectUnknown(
-      input,
-      [
-        "kind",
-        "sessionIdleMilliseconds",
-        "sessionAbsoluteMilliseconds",
-        "recentAuthentication",
-        "csrf",
-      ],
-      "configuration.identity",
-    );
-    const idle = integer(
-      input["sessionIdleMilliseconds"],
-      "configuration.identity.sessionIdleMilliseconds",
-      60000,
-      604800000,
-    );
-    const absolute = integer(
-      input["sessionAbsoluteMilliseconds"],
-      "configuration.identity.sessionAbsoluteMilliseconds",
-      idle,
-      2592000000,
-    );
-    return Object.freeze({
-      kind: "built-in",
-      sessionIdleMilliseconds: idle,
-      sessionAbsoluteMilliseconds: absolute,
-      recentAuthentication: parseRecentAuthenticationConfiguration(input["recentAuthentication"]),
-      csrf: parseIdentityCsrfConfiguration(input["csrf"]),
-    });
-  }
-  if (input["kind"] !== undefined && input["kind"] !== "cloudflare-access") {
+  rejectUnknown(input, ["kind", "recentAuthentication"], "configuration.identity");
+  if (input["kind"] !== "built-in") {
     throw invalid("configuration.identity.kind", "must select an installed authentication method");
   }
-  rejectUnknown(
-    input,
-    [
-      "kind",
-      "issuer",
-      "audience",
-      "jwksUrl",
-      "jwksCacheMilliseconds",
-      "jwksTimeoutMilliseconds",
-      "jwksMaximumBodyBytes",
-      "clockToleranceSeconds",
-      "identityLookupTimeoutMilliseconds",
-      "identityLookupMaximumBodyBytes",
-      "recentAuthentication",
-      "bootstrap",
-      "csrf",
-    ],
-    "configuration.identity",
-  );
-  const issuer = httpsOrigin(input["issuer"], "configuration.identity.issuer");
-  const jwksUrl = httpsFixedUrl(
-    input["jwksUrl"],
-    "configuration.identity.jwksUrl",
-    "/cdn-cgi/access/certs",
-  );
-  const expectedJwksUrl = new URL("/cdn-cgi/access/certs", issuer).href;
-  if (jwksUrl !== expectedJwksUrl) {
-    throw invalid("configuration.identity.jwksUrl", "must be the fixed issuer JWKS endpoint");
-  }
   return Object.freeze({
-    ...(input["kind"] === "cloudflare-access" ? { kind: "cloudflare-access" as const } : {}),
-    issuer,
-    audience: safeReference(input["audience"], "configuration.identity.audience"),
-    jwksUrl,
-    jwksCacheMilliseconds: integer(
-      input["jwksCacheMilliseconds"],
-      "configuration.identity.jwksCacheMilliseconds",
-      1_000,
-      3_600_000,
-    ),
-    jwksTimeoutMilliseconds: integer(
-      input["jwksTimeoutMilliseconds"],
-      "configuration.identity.jwksTimeoutMilliseconds",
-      1,
-      10_000,
-    ),
-    jwksMaximumBodyBytes: integer(
-      input["jwksMaximumBodyBytes"],
-      "configuration.identity.jwksMaximumBodyBytes",
-      1,
-      1024 * 1024,
-    ),
-    clockToleranceSeconds: integer(
-      input["clockToleranceSeconds"],
-      "configuration.identity.clockToleranceSeconds",
-      0,
-      120,
-    ),
-    identityLookupTimeoutMilliseconds: integer(
-      input["identityLookupTimeoutMilliseconds"],
-      "configuration.identity.identityLookupTimeoutMilliseconds",
-      1,
-      10_000,
-    ),
-    identityLookupMaximumBodyBytes: integer(
-      input["identityLookupMaximumBodyBytes"],
-      "configuration.identity.identityLookupMaximumBodyBytes",
-      1,
-      1024 * 1024,
-    ),
+    kind: "built-in",
     recentAuthentication: parseRecentAuthenticationConfiguration(input["recentAuthentication"]),
-    bootstrap: parseIdentityBootstrapConfiguration(input["bootstrap"]),
-    csrf: parseIdentityCsrfConfiguration(input["csrf"]),
   });
 }
 
@@ -1416,7 +1211,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
   const input = record(value, field);
   rejectUnknown(
     input,
-    ["maxOutputBytes", "maxTextChars", "responseReserveMs", "stepImageQuality"],
+    ["maxOutputBytes", "maxTextChars", "responseReserveMs", "stepImageQuality", "handOver"],
     field,
   );
   return Object.freeze({
@@ -1424,6 +1219,21 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
     maxTextChars: integer(input["maxTextChars"], `${field}.maxTextChars`, 100, 1_000_000),
     responseReserveMs: integer(input["responseReserveMs"], `${field}.responseReserveMs`, 0, 60_000),
     stepImageQuality: integer(input["stepImageQuality"], `${field}.stepImageQuality`, 1, 100),
+    handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
+  });
+}
+
+function parseBrowserHandOver(
+  value: unknown,
+  field: string,
+): NonNullable<RunPolicyConfiguration["browser"]>["handOver"] {
+  const input = record(value, field);
+  rejectUnknown(input, ["waitSeconds", "controlSeconds", "warnSeconds"], field);
+  const controlSeconds = integer(input["controlSeconds"], `${field}.controlSeconds`, 1, 3600);
+  return Object.freeze({
+    waitSeconds: integer(input["waitSeconds"], `${field}.waitSeconds`, 1, 86_400),
+    controlSeconds,
+    warnSeconds: integer(input["warnSeconds"], `${field}.warnSeconds`, 0, controlSeconds - 1),
   });
 }
 
@@ -1704,6 +1514,21 @@ function parseCacheAlert(value: unknown): CacheAlertConfiguration {
   });
 }
 
+function parseFileDiff(value: unknown): FileDiffConfiguration {
+  const field = "configuration.runPolicy.fileDiff";
+  const input = record(value, field);
+  rejectUnknown(input, ["maximumBytes", "timeoutMilliseconds"], field);
+  return Object.freeze({
+    maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1, 64 * 1024 * 1024),
+    timeoutMilliseconds: integer(
+      input["timeoutMilliseconds"],
+      `${field}.timeoutMilliseconds`,
+      1,
+      60_000,
+    ),
+  });
+}
+
 function parseRunPolicy(value: unknown): RunPolicyConfiguration {
   const input = record(value, "configuration.runPolicy");
   rejectUnknown(
@@ -1717,6 +1542,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "freezeThreadPrompts",
       "operator",
       "cacheAlert",
+      "fileDiff",
       "requestTextRetentionDays",
       "machineSampleRetentionDays",
       "dailySpendBudgetMicros",
@@ -1821,6 +1647,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["cacheAlert"] === undefined
       ? {}
       : { cacheAlert: parseCacheAlert(input["cacheAlert"]) }),
+    ...(input["fileDiff"] === undefined ? {} : { fileDiff: parseFileDiff(input["fileDiff"]) }),
     ...(input["requestTextRetentionDays"] === undefined
       ? {}
       : {
@@ -1861,11 +1688,6 @@ export function storedProductConfiguration(
   const { loadedAt: _loadedAt, ...stored } = configuration;
   return stored;
 }
-
-export const DEVICE_ACCESS_SECRET_PURPOSES = [
-  "device-access-client-id",
-  "device-access-client-secret",
-] as const;
 
 export function parseProductConfiguration(value: unknown, loadedAt: string): ProductConfiguration {
   const input = record(value, "configuration");
@@ -1950,9 +1772,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     input["taskEnvironments"] === undefined
       ? undefined
       : parseTaskEnvironmentConfiguration(input["taskEnvironments"]);
-  if (http?.previewOrigin !== undefined && new URL(http.previewOrigin).host === origin.host) {
-    throw invalid("configuration.http.previewOrigin", "must differ from the public origin");
-  }
   const speech =
     input["speech"] === undefined ? undefined : parseSpeechConfiguration(input["speech"]);
   if ((http === undefined) !== (identity === undefined)) {
@@ -1978,7 +1797,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   rejectUnknown(
     memory,
     [
-      "adapter",
       "version",
       "storagePath",
       "dimensions",
@@ -1988,6 +1806,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "write",
       "dream",
       "cascade",
+      "background",
     ],
     "configuration.memory",
   );
@@ -1995,6 +1814,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const memoryWriteSettings = memoryWrite(memory["write"]);
   const memoryDreamSettings = memoryDream(memory["dream"]);
   const memoryCascadeSettings = memoryCascade(memory["cascade"]);
+  const memoryBackgroundSettings = memoryBackground(memory["background"]);
   const minimumSimilarity =
     memory["minimumSimilarity"] === undefined
       ? undefined
@@ -2007,8 +1827,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       : unitInterval(memory["toolResultShare"], "configuration.memory.toolResultShare");
   if (toolResultShare !== undefined && (toolResultShare <= 0 || toolResultShare > 0.5))
     throw invalid("configuration.memory.toolResultShare", "must be greater than 0 and at most 0.5");
-  if (memory["adapter"] !== "himawari-sqlite" && memory["adapter"] !== "mem0-oss")
-    throw invalid("configuration.memory.adapter", "is unsupported");
   const memoryPath = absolutePath(memory["storagePath"], "configuration.memory.storagePath");
   if (!memoryPath.startsWith(`${stateRoot}${path.sep}`)) {
     throw invalid("configuration.memory.storagePath", "must be under the state root");
@@ -2053,30 +1871,14 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   ) {
     throw invalid("configuration.secretReferences", "must not contain duplicate ref/version pairs");
   }
-  if (identity) {
-    if (identity.kind !== "built-in")
-      assertIdentitySecretReference(
-        secretReferences,
-        identity.bootstrap.tokenSecretRef,
-        "identity-bootstrap",
-        "configuration.identity.bootstrap.tokenSecretRef",
-      );
-    assertIdentitySecretReference(
-      secretReferences,
-      identity.csrf.keySecretRef,
-      "identity-csrf",
-      "configuration.identity.csrf.keySecretRef",
-    );
-  }
-  const deviceAccessCounts = DEVICE_ACCESS_SECRET_PURPOSES.map(
-    (purpose) => secretReferences.filter((entry) => entry.purpose === purpose).length,
-  );
-  if (deviceAccessCounts.some((count) => count > 1) || new Set(deviceAccessCounts).size > 1) {
+  if (
+    identity &&
+    secretReferences.filter((entry) => entry.purpose === "thread-search").length !== 1
+  )
     throw invalid(
       "configuration.secretReferences",
-      "must declare the device access client id and secret together, at most once each",
+      "must declare exactly one thread-search secret",
     );
-  }
   const secretReferenceNames = new Set(secretReferences.map(({ ref }) => ref));
   for (const descriptor of modelDescriptors) {
     if (descriptor.secretRef !== null && !secretReferenceNames.has(descriptor.secretRef)) {
@@ -2233,7 +2035,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     ...(speech === undefined ? {} : { speech }),
     modelDescriptors,
     memory: Object.freeze({
-      adapter: "himawari-sqlite" as const,
       version: safeReference(memory["version"], "configuration.memory.version"),
       storagePath: memoryPath,
       dimensions: memoryDimensions,
@@ -2243,6 +2044,7 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       ...(memoryWriteSettings === undefined ? {} : { write: memoryWriteSettings }),
       ...(memoryDreamSettings === undefined ? {} : { dream: memoryDreamSettings }),
       ...(memoryCascadeSettings === undefined ? {} : { cascade: memoryCascadeSettings }),
+      ...(memoryBackgroundSettings === undefined ? {} : { background: memoryBackgroundSettings }),
     }),
     repositoryAllowlistRefs: stringArray(
       input["repositoryAllowlistRefs"],

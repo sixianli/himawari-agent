@@ -282,9 +282,12 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         outputTokens: 50,
         cacheReadTokens: 1500,
         cacheReported: true,
+        shapeRecorded: false,
         comparedInvocationId: null,
         missCause: null,
         missedTokens: null,
+        inputPrice: 1,
+        cacheReadPrice: 1,
       });
       expect(facts.invocations).toEqual([
         {
@@ -303,8 +306,20 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         },
       ]);
       expect(facts.spend).toEqual([
-        { at: "2026-12-01T00:00:02.000Z", costMicros: 1200, source: "user_message" },
-        { at: "2026-12-03T10:00:01.000Z", costMicros: 700, source: "schedule" },
+        {
+          at: "2026-12-01T00:00:02.000Z",
+          costMicros: 1200,
+          source: "user_message",
+          runId: "r-first",
+          model: "m",
+        },
+        {
+          at: "2026-12-03T10:00:01.000Z",
+          costMicros: 700,
+          source: "schedule",
+          runId: "r-inbox",
+          model: "m",
+        },
       ]);
       expect(facts.releases).toEqual([
         { release: "2026-11-28-c111111111111", startedAt: "2026-11-28T00:00:00.000Z" },
@@ -509,6 +524,93 @@ describe("[ADR-0327] developer facts read from the product database", () => {
   });
 });
 
+describe("[ADR-0327] one run read for the developer run page", () => {
+  it("reads one run's calls in order with their tokens and parts, its tools, approvals and when each summary first appeared", async () => {
+    const { repository, databasePath } = await openSeeded();
+    try {
+      const database = openQualifiedDatabase(databasePath);
+      try {
+        database
+          .prepare(
+            `UPDATE model_request_parts SET parts = ?
+              WHERE owner_id = 'o' AND invocation_id = 'call-in'`,
+          )
+          .run(
+            JSON.stringify([
+              ["tools", "tool", "web_search", 40, "d-tool"],
+              ["summary", "summary", "压缩摘要", 30, "d-summary"],
+              ["nowhere", "x", "x", 1, "d-bad"],
+            ]),
+          );
+      } finally {
+        database.close();
+      }
+      await repository.runObservations().recordToolCall({
+        ownerId: "o" as never,
+        agentId: "a" as never,
+        runId: "r-first" as never,
+        toolCallId: "c1",
+        tool: "web_search",
+        outcome: "succeeded",
+        durationMs: 700,
+        occurredAt: "2026-12-01T00:00:04.000Z",
+      });
+      const metrics = repository.developerMetrics();
+      const run = await metrics.readRun({ ownerId: "o", agentId: "a", runId: "r-first" });
+      expect(run).toMatchObject({ id: "r-first", createdAt: SINCE, answerRef: null });
+      expect(run?.calls.map((call) => [call.invocationId, call.status, call.startedAt])).toEqual([
+        ["call-in", "settled", "2026-12-01T00:00:01.000Z"],
+        ["call-lost", "unknown", "2026-12-01T00:00:05.000Z"],
+      ]);
+      expect(run?.calls[0]).toMatchObject({
+        purpose: "chat",
+        firstChunkAt: "2026-12-01T00:00:03.500Z",
+        inputTokens: 2000,
+        outputTokens: 50,
+        cacheReadTokens: 1500,
+        costMicros: 10,
+        parts: [
+          { section: "tools", kind: "tool", name: "web_search", weight: 40, digest: "d-tool" },
+          {
+            section: "summary",
+            kind: "summary",
+            name: "压缩摘要",
+            weight: 30,
+            digest: "d-summary",
+          },
+        ],
+      });
+      expect(run?.calls[1]).toMatchObject({
+        inputTokens: null,
+        reasonCode: "provider_unresolved",
+        parts: null,
+      });
+      expect(run?.tools).toEqual([
+        {
+          toolCallId: "c1",
+          tool: "web_search",
+          outcome: "succeeded",
+          durationMs: 700,
+          occurredAt: "2026-12-01T00:00:04.000Z",
+        },
+      ]);
+      expect(run?.approvals.map((approval) => approval.status).sort()).toEqual([
+        "approved",
+        "denied",
+      ]);
+      expect(run?.summariesFirstSeen).toEqual([
+        { digest: "d-summary", at: "2026-12-01T00:00:01.000Z" },
+      ]);
+      await expect(
+        metrics.readRun({ ownerId: "o", agentId: "a", runId: "r-other" }),
+      ).resolves.toBeNull();
+      await expect(metrics.readRun({ ownerId: "o", agentId: "a", runId: "" })).rejects.toThrow();
+    } finally {
+      await repository.close();
+    }
+  });
+});
+
 describe("scroll hitches the owner's App reported", () => {
   const report = (entries: unknown[]) => ({
     ownerId: "o",
@@ -706,6 +808,264 @@ describe("call stacks of crashes and hangs the owner's App reported", () => {
       ])
         await expect(metrics.recordAppReport(report([bad]))).rejects.toThrow();
     } finally {
+      await repository.close();
+    }
+  });
+});
+
+async function openBare() {
+  const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-usage-"));
+  directories.push(stateRoot);
+  const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
+  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
+  database.pragma("foreign_keys = OFF");
+  for (const [owner, agent] of [
+    ["o", "a"],
+    ["o2", "a2"],
+  ]) {
+    database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(owner);
+    database
+      .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
+      .run(agent, owner);
+  }
+  return { repository, database };
+}
+
+describe("machine load and feature use read for the developer server and feature pages", () => {
+  it("folds minute samples into buckets: busiest CPU, lowest free disk and network per second, skipping counter resets", async () => {
+    const { repository, database } = await openBare();
+    database.close();
+    try {
+      const metrics = repository.developerMetrics();
+      const sample = (minute: number, cpu: number, network: number, owner = "o") =>
+        metrics.recordMachineSample({
+          ownerId: owner,
+          agentId: owner === "o" ? "a" : "a2",
+          minute: new Date(Date.parse(SINCE) + minute * 60_000).toISOString(),
+          processStartedAt: SINCE,
+          release: "r",
+          cpuPermille: cpu,
+          memoryUsedBytes: 1,
+          memoryTotalBytes: 8_000,
+          serviceMemoryBytes: 100 + minute,
+          diskFreeBytes: 1_000 - minute,
+          diskTotalBytes: 2_000,
+          databaseBytes: 50 + minute,
+          networkReceivedBytes: network,
+          networkSentBytes: network,
+        });
+      await sample(0, 100, 0);
+      await sample(1, 300, 6_000);
+      await sample(2, 200, 12_000);
+      await sample(3, 900, 600);
+      await sample(1, 999, 0, "o2");
+      const machine = await metrics.readMachine({
+        ownerId: "o",
+        agentId: "a",
+        since: SINCE,
+        until: new Date(Date.parse(SINCE) + 4 * 60_000).toISOString(),
+        bucketMinutes: 2,
+      });
+      expect(machine).toEqual({
+        firstMinute: SINCE,
+        sampledMinutes: 4,
+        memoryTotalBytes: 8_000,
+        diskTotalBytes: 2_000,
+        buckets: [
+          {
+            at: SINCE,
+            cpuPermille: 300,
+            serviceMemoryBytes: 101,
+            diskFreeBytes: 999,
+            databaseBytes: 51,
+            networkBytesPerSecond: 200,
+          },
+          {
+            at: new Date(Date.parse(SINCE) + 2 * 60_000).toISOString(),
+            cpuPermille: 900,
+            serviceMemoryBytes: 103,
+            diskFreeBytes: 997,
+            databaseBytes: 53,
+            networkBytesPerSecond: 200,
+          },
+        ],
+      });
+      await expect(
+        metrics.readMachine({
+          ownerId: "o",
+          agentId: "a",
+          since: SINCE,
+          until: UNTIL,
+          bucketMinutes: 1,
+        }),
+      ).rejects.toThrow();
+      await expect(
+        metrics.readMachine({
+          ownerId: "o",
+          agentId: "a",
+          since: UNTIL,
+          until: SINCE,
+          bucketMinutes: 60,
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await repository.close();
+    }
+  });
+
+  it("reads undone memory changes, decided approvals, undone actions, broken connections, proposals, met conditions, subtasks and imports in the window", async () => {
+    const { repository, database } = await openBare();
+    try {
+      const inside = "2026-12-03T00:00:00.000Z";
+      const outside = "2026-11-20T00:00:00.000Z";
+      const batch = (id: string, owner: string, undoneAt: string) =>
+        database
+          .prepare(
+            `INSERT INTO memory_change_batches (id, owner_id, agent_id, kind, status, attempts,
+               started_at, finished_at, undone_at, source_run_id)
+             VALUES (?, ?, ?, 'dream', 'completed', 1, ?, ?, ?, 'run-dream')`,
+          )
+          .run(id, owner, owner === "o" ? "a" : "a2", outside, outside, undoneAt);
+      batch("b-in", "o", inside);
+      batch("b-old", "o", outside);
+      batch("b-other", "o2", inside);
+      const approval = (id: string, status: string, decidedAt: string | null) =>
+        database
+          .prepare(
+            `INSERT INTO approval_requests (id, owner_id, agent_id, run_id, revision, status, risk,
+               intent_ref, semantic_snapshot_hash, requested_at, decided_at)
+             VALUES (?, 'o', 'a', ?, 0, ?, 'low', 'p', 'hash', ?, ?)`,
+          )
+          .run(id, `run-${id}`, status, inside, decidedAt);
+      approval("denied", "denied", inside);
+      approval("approved", "approved", inside);
+      approval("pending", "pending", null);
+      approval("expired", "expired", inside);
+      const action = (id: string, runId: string, undoOf: string | null, createdAt: string) =>
+        database
+          .prepare(
+            `INSERT INTO action_ledger (id, owner_id, agent_id, run_id, tool_call_id, thread_id, tool,
+               capability_ref, detail, undo, state, basis, created_at, started_at, settled_at, undo_of)
+             VALUES (?, 'o', 'a', ?, ?, 'th', 'mail_send', 'cap',
+               '{"zh":"发","en":"send","ja":"送"}', 'program', 'done', 'approved', ?, ?, ?, ?)`,
+          )
+          .run(id, runId, `call-${id}`, createdAt, createdAt, createdAt, undoOf);
+      action("sent", "run-sent", null, outside);
+      action("undo", "run-undo", "sent", inside);
+      database
+        .prepare(
+          `INSERT INTO app_connections (owner_id, agent_id, name, tokens_ref, status, connected_at, updated_at)
+           VALUES ('o', 'a', 'gmail', 't', 'needs_reconnect', ?, ?), ('o', 'a', 'github', 't2', 'connected', ?, ?)`,
+        )
+        .run(outside, inside, outside, outside);
+      const proposal = (
+        key: string,
+        createdAt: string,
+        superseded: boolean,
+        outcome: string | null,
+      ) =>
+        database
+          .prepare(
+            `INSERT INTO product_state_records (key, owner_id, agent_id, revision, value_json, updated_at)
+             VALUES (?, 'o', 'a', 1, ?, ?)`,
+          )
+          .run(
+            key,
+            JSON.stringify({
+              runId: `run-${key}`,
+              createdAt,
+              superseded,
+              outcome: outcome ? { kind: outcome } : null,
+            }),
+            createdAt,
+          );
+      proposal("proposal:p-0000000001", inside, false, "accepted");
+      proposal("proposal:p-0000000002", inside, true, null);
+      proposal("proposal:p-0000000003", outside, false, null);
+      proposal("proposal-run:x", inside, false, null);
+      database
+        .prepare(
+          `INSERT INTO condition_tasks (id, owner_id, agent_id, thread_id, title, condition_ref,
+             action_ref, repeat, created_by, status, met_count, last_met_at, revision, created_at, updated_at)
+           VALUES ('c1', 'o', 'a', 'th', 'reply', 'c', 'a', 'once', 'owner', 'done', 1, ?, 0, ?, ?)`,
+        )
+        .run(inside, outside, inside);
+      const subthread = (thread: string, status: string, stuck: string | null) =>
+        database
+          .prepare(
+            `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
+               opened_by_run_id, brief_ref, classification, status, created_at, updated_at, stuck_at)
+             VALUES (?, 'o', 'a', 'th', 'm', ?, 'run-parent', 'b', 'private', ?, ?, ?, ?)`,
+          )
+          .run(thread, `key-${thread}`, status, inside, inside, stuck);
+      subthread("sub-failed", "returned", null);
+      subthread("sub-stuck", "open", inside);
+      subthread("sub-stopped", "stopped", null);
+      for (const [id, thread, status, createdAt] of [
+        ["child-1", "sub-failed", "completed", "2026-12-03T00:01:00.000Z"],
+        ["child-2", "sub-failed", "failed", "2026-12-03T00:02:00.000Z"],
+        ["child-3", "sub-stopped", "cancelled", "2026-12-03T00:03:00.000Z"],
+      ] as const) {
+        database
+          .prepare(
+            `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+               source_id, payload_ref, source_proof_ref, occurred_at)
+             VALUES (?, 'o', 'a', ?, ?, 'schedule', 'source', 'p', 'proof', ?)`,
+          )
+          .run(`t-${id}`, thread, `key-${id}`, createdAt);
+        database
+          .prepare(
+            `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+               status, created_at, updated_at)
+             VALUES (?, 'o', 'a', ?, 'session', ?, 0, ?, ?, ?)`,
+          )
+          .run(id, thread, `t-${id}`, status, createdAt, createdAt);
+      }
+      database
+        .prepare(
+          `INSERT INTO memory_import_batches (id, owner_id, agent_id, source, item_count, created_at, undone_at)
+           VALUES ('i1', 'o', 'a', 'codex', 12, ?, ?), ('i2', 'o', 'a', 'assistant', 3, ?, NULL)`,
+        )
+        .run(inside, inside, outside);
+      database.close();
+      const facts = await repository.developerMetrics().readFacts({
+        ownerId: "o",
+        agentId: "a",
+        since: SINCE,
+        until: UNTIL,
+        spendSince: MONTH,
+      });
+      expect(facts.usage).toEqual({
+        undoneMemoryBatches: [{ id: "b-in", kind: "dream", undoneAt: inside, runId: "run-dream" }],
+        approvals: [
+          { runId: "run-denied", status: "denied", decidedAt: inside },
+          { runId: "run-approved", status: "approved", decidedAt: inside },
+        ],
+        undoneActions: [{ runId: "run-sent", at: inside }],
+        reconnects: [{ name: "gmail", since: inside }],
+        proposals: [{ runId: "run-proposal:p-0000000001", createdAt: inside, outcome: "accepted" }],
+        conditionsMet: [{ id: "c1", at: inside }],
+        subthreads: [
+          {
+            runId: "run-parent",
+            createdAt: inside,
+            status: "returned",
+            stuck: false,
+            failed: true,
+          },
+          {
+            runId: "run-parent",
+            createdAt: inside,
+            status: "stopped",
+            stuck: false,
+            failed: false,
+          },
+          { runId: "run-parent", createdAt: inside, status: "open", stuck: true, failed: false },
+        ],
+        imports: [{ id: "i1", source: "codex", items: 12, createdAt: inside, undone: true }],
+      });
+    } finally {
+      if (database.open) database.close();
       await repository.close();
     }
   });

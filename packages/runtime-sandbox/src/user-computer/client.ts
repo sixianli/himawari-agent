@@ -1,10 +1,14 @@
 import { createConnection, type Socket } from "node:net";
 import {
   USER_COMPUTER_ERROR_CODES,
+  type UserComputerDraftInput,
+  type UserComputerDraftSettleResult,
+  type UserComputerDrafts,
   UserComputerError,
   type UserComputerErrorCode,
   type UserComputerExecInput,
   type UserComputerExecResult,
+  type UserComputerLiveInput,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputers,
@@ -12,13 +16,21 @@ import {
 } from "./types.ts";
 
 export {
+  BROWSER_PROGRAM,
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
+  type UserComputerDraftChange,
+  type UserComputerDraftInput,
+  type UserComputerDraftReport,
+  type UserComputerDraftSettleResult,
+  type UserComputerDrafts,
   UserComputerError,
   type UserComputerErrorCode,
   type UserComputerExecInput,
   type UserComputerExecResult,
+  type UserComputerKind,
+  type UserComputerLiveInput,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputers,
@@ -30,9 +42,28 @@ export interface ExecRequest {
   readonly params: Omit<UserComputerExecInput, "stdin" | "signal"> & { readonly stdin?: string };
 }
 
+export interface LiveRequest {
+  readonly method: "live";
+  readonly params: UserComputerLiveInput;
+}
+
+export type UserComputerLiveMessage = Readonly<Record<string, unknown>>;
+
+export interface UserComputerLiveChannel {
+  send(message: UserComputerLiveMessage): void;
+  onMessage(listener: (message: UserComputerLiveMessage) => void): void;
+  onClose(listener: () => void): void;
+  close(): void;
+}
+
 export interface SeedRequest {
   readonly method: "seed";
   readonly params: UserComputerSeedInput;
+}
+
+export interface DraftRequest {
+  readonly method: "settle" | "close";
+  readonly params: UserComputerDraftInput;
 }
 
 export interface EncodedExecResult {
@@ -43,7 +74,10 @@ export interface EncodedExecResult {
 }
 
 export type Reply =
-  | { readonly ok: true; readonly result: EncodedExecResult | UserComputerSeedResult }
+  | {
+      readonly ok: true;
+      readonly result: EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult;
+    }
   | {
       readonly ok: false;
       readonly error: { readonly code: UserComputerErrorCode; readonly detail: string };
@@ -87,7 +121,9 @@ export function readLine(socket: Socket, limit: number): Promise<string> {
   });
 }
 
-export class UserComputerClient implements UserComputers, UserComputerWorkspaces {
+export class UserComputerClient
+  implements UserComputers, UserComputerWorkspaces, UserComputerDrafts
+{
   private readonly socketPath: string;
 
   constructor(socketPath: string) {
@@ -114,14 +150,82 @@ export class UserComputerClient implements UserComputers, UserComputerWorkspaces
     };
   }
 
+  live(input: UserComputerLiveInput): UserComputerLiveChannel {
+    const socket = createConnection(this.socketPath);
+    const messages: ((message: UserComputerLiveMessage) => void)[] = [];
+    const closers: (() => void)[] = [];
+    const waiting: string[] = [];
+    let ready = false;
+    let buffer = "";
+    let closed = false;
+    const finish = () => {
+      if (closed) return;
+      closed = true;
+      for (const closer of closers) closer();
+    };
+    socket.on("error", () => socket.destroy());
+    socket.on("close", finish);
+    socket.once("connect", () => {
+      socket.write(`${JSON.stringify({ method: "live", params: input } satisfies LiveRequest)}\n`);
+    });
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => {
+      buffer += chunk;
+      for (;;) {
+        const end = buffer.indexOf("\n");
+        if (end < 0) break;
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 1);
+        let message: UserComputerLiveMessage;
+        try {
+          message = JSON.parse(line) as UserComputerLiveMessage;
+        } catch {
+          socket.destroy();
+          return;
+        }
+        if (!ready) {
+          ready = true;
+          for (const line of waiting.splice(0)) socket.write(line);
+        }
+        for (const listener of messages) listener(message);
+      }
+    });
+    return {
+      send: (message) => {
+        if (closed) return;
+        const line = `${JSON.stringify(message)}\n`;
+        if (ready) socket.write(line);
+        else waiting.push(line);
+      },
+      onMessage: (listener) => {
+        messages.push(listener);
+      },
+      onClose: (listener) => {
+        if (closed) listener();
+        else closers.push(listener);
+      },
+      close: () => {
+        socket.end();
+      },
+    };
+  }
+
   async seedWorkspace(input: UserComputerSeedInput): Promise<UserComputerSeedResult> {
     return (await this.call({ method: "seed", params: input })) as UserComputerSeedResult;
   }
 
+  async settleDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult> {
+    return (await this.call({ method: "settle", params: input })) as UserComputerDraftSettleResult;
+  }
+
+  async closeDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult> {
+    return (await this.call({ method: "close", params: input })) as UserComputerDraftSettleResult;
+  }
+
   private call(
-    request: ExecRequest | SeedRequest,
+    request: ExecRequest | SeedRequest | DraftRequest,
     signal?: AbortSignal,
-  ): Promise<EncodedExecResult | UserComputerSeedResult> {
+  ): Promise<EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult> {
     if (signal?.aborted) return Promise.reject(new UserComputerError("COMPUTER_CANCELLED"));
     return new Promise((resolve, reject) => {
       const socket = createConnection(this.socketPath);

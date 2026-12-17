@@ -257,6 +257,7 @@ export async function sinceGreenBase({
       runId,
       getJson,
       getPages,
+      event: "schedule",
     });
   } catch {
     return null;

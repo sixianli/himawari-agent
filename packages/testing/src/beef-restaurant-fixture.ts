@@ -179,7 +179,7 @@ export function createBeefRestaurantFixture() {
         capabilityRefs: ["restaurant-search"],
         operations: ["search"],
         resourcePrefixes: ["city:tokyo"],
-        dataClassifications: ["public", "private"] as const,
+        dataClassifications: ["private"] as const,
         sideEffects: ["none"] as const,
         maxCostMicros: 10_000,
         reasonCode: "readonly_restaurant_search",

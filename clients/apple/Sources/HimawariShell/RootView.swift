@@ -110,7 +110,7 @@ struct MainShell: View {
     @State private var herOpen: Bool
     @State private var herListenOpen = false
     @State private var herOpensDevices = false
-    @State private var herOpensMemoryBatch: String?
+    @State private var herOpensMemoryBatch: [String]?
     @State private var herHighlightsDevice: String?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
@@ -294,13 +294,16 @@ struct MainChat: View {
     let draft: String
     let covered: Bool
     @Binding var herOpen: Bool
-    @Binding var memoryBatch: String?
+    @Binding var memoryBatch: [String]?
     #if os(iOS)
     let dictation: ChatDictation
     #endif
+    @State fileprivate var browserSignIn: PendingApproval?
+    @State private var files: OwnerFilesStore?
 
     var body: some View {
-        ChatView(store: chat, threadId: threadId, draft: draft, openHerPage: { herOpen = true }, explainSpoken: explainSpoken)
+        ChatView(store: chat, threadId: threadId, draft: draft, openHerPage: { herOpen = true }, explainSpoken: explainSpoken, fileChanges: files.map(ChatFileChangesLink.make))
+            .task { if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) } }
             .environment(\.stillFrames, covered)
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatStopBackground, stopBackground)
@@ -308,8 +311,9 @@ struct MainChat: View {
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
             .environment(\.chatApprovalCard, approvalCard)
-            .environment(\.chatOpensMemoryBatch, { batchId in
-                memoryBatch = batchId
+            .environment(\.chatBrowserHandBack, browserHandBack)
+            .environment(\.chatOpensMemoryBatch, { batchIds in
+                memoryBatch = batchIds
                 herOpen = true
             })
             .environment(\.chatAttachLimits, model.configuration?.attachments)
@@ -317,11 +321,19 @@ struct MainChat: View {
             #if os(iOS)
             .environment(\.chatVoice, dictation)
             #endif
+            .modifier(BrowserSignInPresentation(model: actions, approval: $browserSignIn))
+    }
+
+    private var browserHandBack: BrowserHandBack? {
+        guard let actions else { return nil }
+        return { runId in await actions.handBack(runId: runId) }
     }
 
     private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
         guard let actions else { return nil }
-        return { runId, openList in AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList)) }
+        return { runId, openList in
+            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in browserSignIn = approval })
+        }
     }
 
     private var explainSpoken: (ThreadMessage) -> AnyView {

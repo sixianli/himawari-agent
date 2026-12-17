@@ -9,6 +9,7 @@ import {
   type ApplePushConfiguration,
   type ApprovalRequest,
   type DeviceActionRecord,
+  fixedTimeZone,
   herWordsPushKey,
   type MemoryReminder,
   type ProductMemoryRecord,
@@ -300,7 +301,7 @@ describe("[IOS-4] push channels", () => {
             ? { dataClassification: "private", readText: async () => "明早 9 点那班改好了。" }
             : undefined),
       publicOrigin: ORIGIN,
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       now: () => clock,
       onFailure: (error) => failures.push(error),
     });
@@ -357,7 +358,7 @@ describe("[IOS-4] push channels", () => {
         updatedAt: START,
       });
     };
-    const approval = (id: string, presenceRequired: boolean) =>
+    const approval = (id: string, presenceRequired: boolean, handOver = false) =>
       approvals.push({
         id,
         ...scope,
@@ -368,6 +369,17 @@ describe("[IOS-4] push channels", () => {
         finalRisk: "high",
         semanticSnapshotHash: `hash-${id}`,
         recentAuthenticationRequired: presenceRequired,
+        ...(handOver
+          ? {
+              display: {
+                displayTitle: "需要你来一下",
+                bodyPreview: "哔哩哔哩登录要先拖滑块验证",
+                askedBecause: { kind: "no_rule_allows" },
+                origin: null,
+                handOver: { browser: "owner" },
+              },
+            }
+          : {}),
       } as unknown as ApprovalRequest);
     return {
       apns,
@@ -422,6 +434,47 @@ describe("[IOS-4] push channels", () => {
       kind: "gone",
       code: "WEB_PUSH_NOT_CONFIGURED",
     });
+  });
+
+  it("[memory-background-health] tells the iPhone when background memory upkeep stops, with the owner's local time, and when it is back", async () => {
+    const context = await setup({}, {}, {}, false);
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    await context.applePush.announceMemoryBackground({ state: "down", since: T0 }, "Asia/Tokyo");
+    await context.applePush.announceMemoryBackground(
+      { state: "up", since: T0, recoveredAt: at(T0, 25 * 60) },
+      "Asia/Tokyo",
+    );
+
+    const alerts = context.apns.ofType("alert");
+    expect(alerts.map((alert) => alert.headers["apns-collapse-id"])).toEqual([
+      "memory-background",
+      "memory-background",
+    ]);
+    expect(
+      alerts.map((alert) => {
+        const json = alert.json as {
+          aps: { alert: { title: string; body: string } };
+          himawari: { kind: string; state: string };
+        };
+        return { ...json.aps.alert, kind: json.himawari.kind, state: json.himawari.state };
+      }),
+    ).toEqual([
+      {
+        title: "记忆后台整理没在跑",
+        body: "10:00 之后一次都没检查。回答不受影响，但连带修改、做梦和片段总结都停着。恢复后会再通知你",
+        kind: "memory_background",
+        state: "down",
+      },
+      {
+        title: "记忆后台整理恢复了",
+        body: "停了约 25 分钟，停着时排上的会接着做",
+        kind: "memory_background",
+        state: "up",
+      },
+    ]);
+    expect(context.failures).toEqual([]);
   });
 
   it("tells the iPhone once when the model service starts refusing and once when it is back", async () => {
@@ -780,6 +833,34 @@ describe("[IOS-4] push channels", () => {
         .filter(({ ownerPresence }) => ownerPresence === 1)
         .map(({ action, approvalId, snapshotHash }) => [action, approvalId, snapshotHash]),
     ).toEqual([["approve", "present", "hash-present"]]);
+  });
+
+  it("[ADR-0330] puts no lock-screen buttons on a request to take over the browser, so tapping it opens the app where the browser is", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.approval("hand-over", false, true);
+    context.approval("plain", false);
+    await context.push.tick();
+    const alerts = context.apns.ofType("alert");
+    expect(alerts).toHaveLength(2);
+    const handOver = alerts.find(
+      (alert) => alert.headers["apns-collapse-id"] === webPushTopic("approval:hand-over"),
+    );
+    const plain = alerts.find((alert) => alert !== handOver);
+    expect(handOver?.json["aps"]).toMatchObject({
+      category: "himawari.plain",
+      alert: { title: "需要你来一下", body: "哔哩哔哩登录要先拖滑块验证" },
+    });
+    expect((handOver?.json["himawari"] as { actions: unknown[] }).actions).toEqual([]);
+    expect((plain?.json["himawari"] as { actions: unknown[] }).actions).toHaveLength(2);
+    const stored = context.sql((database) =>
+      database
+        .prepare("SELECT approval_request_id AS approvalId FROM notification_action_tokens")
+        .all(),
+    ) as { approvalId: string }[];
+    expect(stored.map(({ approvalId }) => approvalId)).toEqual(["plain", "plain"]);
   });
 
   it("[IOS-4] falls back to web push when no iPhone can take the alert, and never targets a watch or a revoked phone", async () => {
@@ -1275,7 +1356,7 @@ describe("[IOS-4] push channels", () => {
     } as unknown as PushGate;
     const context = await setup(
       {},
-      { gate, readPushRules: async () => [], timeZone: "Asia/Tokyo" },
+      { gate, readPushRules: async () => [], timeZone: fixedTimeZone("Asia/Tokyo") },
     );
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
@@ -1581,6 +1662,8 @@ describe("[IOS-4] push channels", () => {
     const subthread = (overrides: Partial<Row> = {}): Row => ({
       subthreadId: "sub-1",
       parentSubthreadId: null,
+      openedByRunId: "run-1",
+      openedByStepId: null,
       layer: 2,
       waitingApproval: false,
       doing: null,

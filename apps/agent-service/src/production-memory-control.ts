@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type ClockPort,
@@ -32,11 +33,10 @@ import {
   type ProductMemoryStatePort,
   type RuleReviewOwnerStorePort,
   reviewMemoryVisible,
-  type SensitiveMemoryApprovalStatePort,
   type SensitiveMemoryTopic,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
-import { sameClassification } from "@himawari-agent/application/runtime-port";
+import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   APPROVAL_ALLOWANCE_DAYS_DEFAULT,
   type GatewayV2Command,
@@ -64,10 +64,6 @@ import {
   externalProposalBatchId,
   type ProductionMcpMemoryWriter,
 } from "./production-mcp-memory-writer.js";
-import {
-  createProductionAutomaticMemory,
-  protectedMemoryCandidates,
-} from "./production-memory-candidates.js";
 import {
   CREDENTIAL_TEXT,
   type MemoryClassification,
@@ -105,7 +101,6 @@ export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.import.duplicates.read",
   "memory.import.preview.read",
   "decision.chain.read",
-  "memory.approval.respond",
   "memory.mutate",
   "memory.batch.undo",
   "memory.reminder.respond",
@@ -138,6 +133,7 @@ const PINNABLE_CATEGORIES: ReadonlySet<MemoryCategory> = new Set([
   "rule",
 ]);
 const CHANGE_BATCHES_LISTED = 20;
+const CASCADE_BATCH_PREFIX = "cascade:";
 const CHANGE_BATCHES_SHOWN_MS = 7 * 24 * 60 * 60_000;
 
 function ruleSummary(parameters: unknown, ruleId: string): string {
@@ -257,7 +253,6 @@ export class ProductionMemoryControl {
     readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
     readonly state: ProductMemoryStatePort;
     readonly jobs: Pick<MemoryProjectionJobStatePort, "listByMemory">;
-    readonly approvals: SensitiveMemoryApprovalStatePort;
     readonly unitOfWork: UnitOfWorkPort;
     readonly memory: Pick<
       DurableMemoryService,
@@ -278,7 +273,13 @@ export class ProductionMemoryControl {
     readonly changeBatches?: {
       readonly store: Pick<
         MemoryChangeBatchStorePort,
-        "list" | "listItems" | "listFlags" | "listRules" | "read" | "requestCascadeForNew"
+        | "list"
+        | "listItems"
+        | "listFlags"
+        | "listRules"
+        | "read"
+        | "requestCascadeForNew"
+        | "cascadeRequest"
       >;
       readonly undo: (batchId: string) => Promise<unknown>;
     };
@@ -296,7 +297,7 @@ export class ProductionMemoryControl {
     readonly payloads: PayloadStorePort;
     readonly protector: PayloadProtectorPort;
     readonly clock: ClockPort;
-    readonly timeZone?: string;
+    readonly timeZone: OwnerTimeZoneReader;
     readonly externalProposals?: Pick<
       ProductionMcpMemoryWriter,
       "listPending" | "pendingSummary" | "listBatches" | "undoBatch" | "respond"
@@ -468,7 +469,6 @@ export class ProductionMemoryControl {
     const suggestions = await this.options.book.listPersonSuggestions(scope);
     const imports = await this.options.book.listImportBatches({ ...scope, limit: IMPORTS_SHOWN });
     const pins = await this.options.book.listProfilePins(scope);
-    const pending = await this.options.approvals.listPending(ownerId, null);
     const due = await this.#dueReminders();
     const external = (await this.options.externalProposals?.pendingSummary(
       EXTERNAL_PROPOSALS_SHOWN,
@@ -477,7 +477,6 @@ export class ProductionMemoryControl {
       (await this.options.externalProposals?.listBatches(EXTERNAL_BATCHES_SHOWN)) ?? [];
     return JSON.stringify([
       active.map(({ id, revision }) => [id, revision, historyCount.get(id) ?? 0]),
-      pending.map(({ id }) => id),
       due.map(({ id, updatedAt }) => [id, updatedAt]),
       inactive.map(({ id, revision }) => [id, revision]),
       settings.updatedAt,
@@ -528,30 +527,6 @@ export class ProductionMemoryControl {
     return classificationRank(record.dataClassification) > classificationRank("private")
       ? record.dataClassification
       : "private";
-  }
-
-  async pendingRequests() {
-    const { ownerId, agentId } = this.options.configuration;
-    const candidates = protectedMemoryCandidates(this.options);
-    const pending: (OverviewSnapshot["payload"]["pending"][number] & {
-      readonly dataClassification: ProductMemoryRecord["dataClassification"];
-    })[] = [];
-    for (const request of await this.options.approvals.listPending(ownerId, null)) {
-      if (request.agentId !== agentId) continue;
-      const candidate = await candidates.read(request).catch(() => undefined);
-      const text = candidate ? singleLine(candidate.text) : "";
-      if (!candidate || !text) continue;
-      pending.push({
-        requestId: request.id,
-        threadId: request.threadId,
-        sourceRef: request.sourceRef,
-        text,
-        topic: candidate.sensitiveTopic ?? "other",
-        requestedAt: request.requestedAt,
-        dataClassification: request.dataClassification,
-      });
-    }
-    return pending;
   }
 
   async dueReminderViews(limit: number) {
@@ -742,17 +717,42 @@ export class ProductionMemoryControl {
           rule.action === "unsure" ? null : ruleSummary(rule.beforeParameters, rule.ruleId),
         undone: rule.undoneRevision !== null,
       }));
-      if ((rows.length === 0 && rules.length === 0) || batch.finishedAt === null) continue;
+      const kind = batch.kind;
+      if (
+        (rows.length === 0 && rules.length === 0) ||
+        batch.finishedAt === null ||
+        kind === "episode"
+      )
+        continue;
       views.push({
         batchId: batch.id,
-        kind: batch.kind,
+        kind,
         finishedAt: batch.finishedAt,
         undone: batch.undoneAt !== null,
+        because: kind === "cascade" ? await this.#cascadeBecause(batch.id) : null,
         items: rows,
         rules,
       });
     }
     return views;
+  }
+
+  async #cascadeBecause(
+    batchId: string,
+  ): Promise<{ readonly text: string | null; readonly trashed: boolean } | null> {
+    const store = this.options.changeBatches?.store;
+    const id = Number(batchId.slice(CASCADE_BATCH_PREFIX.length));
+    if (!store || !batchId.startsWith(CASCADE_BATCH_PREFIX) || !Number.isSafeInteger(id) || id < 1)
+      return null;
+    const { ownerId, agentId } = this.options.configuration;
+    const request = await store.cascadeRequest({ ownerId, agentId, id });
+    if (!request) return null;
+    const memory = await this.options.state.read(request.memoryId);
+    const text =
+      memory && isModelVisible(memory.dataClassification)
+        ? singleLine(await this.readText(memory.contentRef).catch(() => "")) || null
+        : null;
+    return { text, trashed: request.trashed };
   }
 
   async #externalProposals(limit: number) {
@@ -1358,9 +1358,6 @@ export class ProductionMemoryControl {
           ),
         ]
       : [];
-    const pending = (await this.pendingRequests()).map(
-      ({ dataClassification: _dataClassification, ...request }) => request,
-    );
     const due = await this.dueReminderViews(REMINDERS_SHOWN);
     const reminders = due.items.map(({ reminderId, text, dueAt, remindAt, sourceThreadId }) => ({
       reminderId,
@@ -1415,7 +1412,6 @@ export class ProductionMemoryControl {
       payload: {
         memories,
         profile,
-        pending,
         externalProposals,
         mcpSync,
         changeBatches,
@@ -1453,8 +1449,6 @@ export class ProductionMemoryControl {
           return {
             contentRef,
             category: result.category,
-            classification: result.classification,
-            topic: result.topic,
             failed: result.failed,
           };
         }),
@@ -1667,7 +1661,7 @@ export class ProductionMemoryControl {
     this.assertStorable(text);
     if (!isModelVisible(payload.dataClassification))
       throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "MEMORY_TEXT_REFUSED");
-    const dataClassification = payload.dataClassification;
+    const dataClassification = storedClassification(payload.dataClassification);
     const contentRef = input.contentRef;
     const { ownerId, agentId } = this.options.configuration;
     const subCategory = input.subCategory?.trim() || null;
@@ -1941,42 +1935,6 @@ export class ProductionMemoryControl {
         throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_PERSON_NOT_FOUND");
       return { resultRef: command.payload.suggestionId, replayed: false };
     }
-    if (command.type === "memory.approval.respond") {
-      const { requestId, resolution, editedText } = command.payload;
-      if (resolution === "edited") {
-        if (editedText === null)
-          throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "MEMORY_TEXT_REFUSED");
-        this.assertStorable(editedText);
-      }
-      const buffered: MemoryExtractionAuditRecord[] = [];
-      const resolver = createProductionAutomaticMemory({
-        product: this.options.memory,
-        approvals: this.options.approvals,
-        payloads: this.options.payloads,
-        protector: this.options.protector,
-        clock: this.options.clock,
-        ...(this.options.reminders ? { reminders: this.options.reminders } : {}),
-        book: this.options.book,
-        ...(this.options.ledger ? { ledger: this.options.ledger } : {}),
-        extract: async () => [],
-        readSourceText: (ref) => this.readText(ref),
-        onAudit: (record) => {
-          buffered.push(record);
-        },
-      });
-      const committed = await this.options.unitOfWork.run(() =>
-        resolver.resolveSensitive(
-          resolution === "edited"
-            ? { requestId, resolution, editedText: editedText ?? "" }
-            : { requestId, resolution },
-        ),
-      );
-      for (const record of buffered)
-        try {
-          this.options.onAudit(record);
-        } catch {}
-      return { resultRef: committed ?? requestId, replayed: false };
-    }
     if (command.type === "memory.reminder.create") {
       if (!this.options.reminders)
         throw new ApplicationPortError(
@@ -1992,7 +1950,7 @@ export class ProductionMemoryControl {
         payloads: this.options.payloads,
         protector: this.options.protector,
         clock: this.options.clock,
-        ...(this.options.timeZone ? { timeZone: this.options.timeZone } : {}),
+        timeZone: this.options.timeZone,
       });
       try {
         const created = await writer.create({

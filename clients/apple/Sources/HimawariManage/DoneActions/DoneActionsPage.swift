@@ -23,8 +23,11 @@ struct DoneActionsPage: View {
             }
             ForEach(store.groups(now: now())) { group in
                 SettingsGroup(label: M.doneActionsDay(group.day)) {
-                    ForEach(group.entries) { entry in
-                        row(entry)
+                    ForEach(group.rows) { item in
+                        switch item {
+                        case let .single(entry): row(entry)
+                        case let .memories(batch): row(batch)
+                        }
                     }
                 }
             }
@@ -59,6 +62,24 @@ struct DoneActionsPage: View {
             .padding(.vertical, SL.rowTextGap)
         }
         .accessibilityIdentifier("done-action-\(entry.entryId)")
+    }
+
+    private func row(_ batch: DoneActionBatch) -> some View {
+        NavigationLink(value: HerPage.Page.doneActionBatch(batch.runId)) {
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                Text(M.doneActionBatchTitle(batch))
+                    .hmType(SL.rowValue)
+                    .foregroundStyle(Color.hmText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(M.doneActionTime(batch.createdAt) + (batch.ask.map { " · " + M.doneActionAsked($0) } ?? ""))
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, SL.rowTextGap)
+        }
+        .accessibilityIdentifier("done-action-batch-\(batch.runId)")
     }
 
     private func chooseHold(_ seconds: Int) {

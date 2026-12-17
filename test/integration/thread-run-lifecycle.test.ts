@@ -10,6 +10,7 @@ import {
   claimFromRunExecutionLease,
   type ExecuteCoordinatedRunInput,
   ExecutionLiveFeed,
+  fixedTimeZone,
   type ModelInvocationAdmissionPort,
   PORT_ERROR_CODES,
   type ProductMemoryRecord,
@@ -67,6 +68,7 @@ import {
 import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
 import {
   createReferenceAdapterSet,
+  legacyClassification,
   ManualClock,
   ScriptedAgentRuntime,
   ScriptedWorkerRunPort,
@@ -1366,6 +1368,30 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     },
   );
 
+  it("[ADR 0331] commits an answer whose Payload was stored as sensitive before as a private message", async () => {
+    const setup = await runningFixture();
+    const database = openQualifiedDatabase(setup.databasePath);
+    database
+      .prepare(
+        "UPDATE payloads SET classification = 'sensitive' WHERE ref = 'payload-final-answer'",
+      )
+      .run();
+    database.close();
+    await expect(setup.runs.completeRun(completionInput(setup))).resolves.toMatchObject({
+      replayed: false,
+    });
+    const reopened = openQualifiedDatabase(setup.databasePath);
+    try {
+      expect(
+        reopened
+          .prepare("SELECT classification FROM thread_messages WHERE run_id = ? AND role = 'agent'")
+          .all(setup.runId),
+      ).toEqual([{ classification: "private" }]);
+    } finally {
+      reopened.close();
+    }
+  });
+
   it("replays completion receipts after outbox cleanup and rejects changed completion semantics", async () => {
     const setup = await runningFixture();
     const input = completionInput(setup);
@@ -2619,6 +2645,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         queuePrepared = true;
       });
       const compositionOptions: Parameters<typeof createProductionRunComposition>[0] = {
+        timeZone: fixedTimeZone("UTC"),
         egress: testModelEgress(),
         prepareQueuedSandboxExecutions,
         configuration: {
@@ -3259,7 +3286,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           ownerId,
           agentId,
           ref,
-          dataClassification,
+          dataClassification: legacyClassification(dataClassification),
           contentType: "text/plain",
           createdAt: clock.now(),
           plaintext: new TextEncoder().encode(text),
@@ -3291,7 +3318,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         memory("memory-color", "active"),
         memory("memory-city", "trashed"),
         memory("memory-tea", "active"),
-        memory("memory-health", "active", "sensitive"),
+        memory("memory-health", "active", "private"),
       ].map((record) => [record.id as string, record]),
     );
     await storeText("payload-memory-color", "主人最喜欢的颜色是\n蓝色", "private");
@@ -4097,6 +4124,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     let toolCalls = 0;
     const failure = vi.fn();
     const options: Parameters<typeof createProductionRunComposition>[0] = {
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       configuration: {
         ownerId,
@@ -4967,6 +4995,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
     const failure = vi.fn();
     const composed = createProductionRunComposition({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       externalContent,
       configuration: {
@@ -5107,6 +5136,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
     const failure = vi.fn();
     const composed = createProductionRunComposition({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       live,
       conversationRecall: {
@@ -5303,6 +5333,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const labels: string[] = [];
     const background = new ProductionBackgroundCommands({
       limits: { waitMs: 20, maximumMs: 60_000 },
+      timeZone: fixedTimeZone("UTC"),
       now: () => clock.now(),
     });
     let finishCommand: (text: string) => void = () => undefined;
@@ -5313,6 +5344,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const failure = vi.fn();
     const backgroundFailure = vi.fn();
     const composed = createProductionRunComposition({
+      timeZone: fixedTimeZone("UTC"),
       egress: testModelEgress(),
       configuration: {
         ownerId,

@@ -22,8 +22,11 @@ final class EndToEndTests: XCTestCase {
         app = XCUIApplication.himawari(passkeyOrigin: origin)
         app.launch()
         try await signInIfNeeded()
-        SystemAlerts.allow(within: 5)
+        SystemAlerts.allow(within: Self.systemAlertsSeen ? 1 : 5)
+        Self.systemAlertsSeen = true
     }
+
+    private static var systemAlertsSeen = false
 
     override func tearDown() async throws {
         if let app, app.state != .notRunning {
@@ -87,6 +90,49 @@ final class EndToEndTests: XCTestCase {
         if let worst = lags.last {
             print("E2E_NETWORK_TO_SCREEN_MS max=\(Int(worst * 1000)) median=\(Int(lags[lags.count / 2] * 1000)) matched=\(lags.count)")
         }
+    }
+
+    func testALongAnswerNeverCoversTheQuestionAndItsNewestLineStaysInViewFromTheFirstWordToTheEnd() async throws {
+        let text = "\(answers.longRequest) grow \(UUID().uuidString.prefix(6))"
+        send(text)
+        let opening = "\(answers.opening)“\(text)”"
+        var covered: [String] = []
+        var hidden: [String] = []
+        var gone: [String] = []
+        var hiddenBefore = false
+        var seen = false
+        var newest = 0
+        var finished = false
+        let deadline = Date().addingTimeInterval(120)
+        while Date() < deadline {
+            let shot = LiveChatShot(app)
+            let asked = shot.lowest(saying: text)
+            let start = shot.lowest(startingWith: opening)
+            let line = shot.newestListLine(below: asked?.minY ?? -.infinity)
+            if line != nil || start != nil {
+                seen = true
+            } else if seen {
+                gone.append("第 \(newest) 行之后")
+            }
+            if let asked, let start, start.minY < asked.maxY - 1 {
+                covered.append("回答开头 \(start) 问题 \(asked)")
+            }
+            if let (number, frame) = line {
+                newest = max(newest, number)
+                let behind = frame.maxY > shot.input.minY + 1 || frame.minY < shot.window.minY
+                if behind, hiddenBefore { hidden.append("第 \(number) 行 \(frame) 输入框 \(shot.input.minY)") }
+                hiddenBefore = behind
+            }
+            if finished { break }
+            finished = answerFinished(to: text)
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        attachScreenshot("long answer written in place", app: app)
+        XCTAssertTrue(finished, "the long answer to \"\(text)\" never finished on screen")
+        XCTAssertEqual(newest, answers.longAnswerLines, "the newest line of the long answer seen on screen was \(newest)")
+        XCTAssertTrue(covered.isEmpty, "the answer being written was drawn over the question above it: \(covered.prefix(5))")
+        XCTAssertTrue(hidden.isEmpty, "the newest line of the answer stayed out of view while it was written: \(hidden.prefix(5))")
+        XCTAssertTrue(gone.isEmpty, "the answer left the screen while it was being written or handed over to the finished message: \(gone.prefix(5))")
     }
 
     func testTappingSendTwiceQuicklySendsTheMessageOnce() async throws {
@@ -280,6 +326,50 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(app.texts(containing: answers.toolActivity).firstMatch.exists, "the round that used no tool shows a tool step")
         XCTAssertFalse(app.buttons.matching(identifier: "tasks.step").firstMatch.exists, "the round that used no tool has a step to open")
         attachScreenshot("a round that used no tool", app: app)
+    }
+
+    func testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage() async throws {
+        let split = "\(answers.splitRequest) \(UUID().uuidString.prefix(6))"
+        send(split)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: split) }, "no finished answer for \"\(split)\"")
+        let plain = "plain \(UUID().uuidString.prefix(6))"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        app.buttons[AppStrings.text("chat.herPage")].firstMatch.tap()
+        let list = app.himawariPageList
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
+        list.buttons[AppStrings.text("tasks.title")].firstMatch.tap()
+        let round = { (words: String) in self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(round(split).waitForExistence(timeout: 10), "the tasks list has no row for \"\(split)\"")
+        let splitLabel = String(format: AppStrings.text("tasks.round.split"), 1)
+        XCTAssertTrue(app.waitFor(10) { round(split).label.contains(splitLabel) }, "the round that split off a subtask does not say how many")
+        XCTAssertFalse(round(plain).label.contains(String(format: AppStrings.text("tasks.round.split"), 0)), "the plain round says it split")
+        attachScreenshot("tasks list with a split round", app: app)
+
+        round(split).tap()
+        let step = app.buttons.matching(identifier: "tasks.step").firstMatch
+        XCTAssertTrue(app.texts(containing: answers.splitActivity).firstMatch.waitForExistence(timeout: 10), "the round does not show the step that opened the subtask")
+        let subtask = app.buttons.matching(identifier: "tasks.subthread").firstMatch
+        XCTAssertTrue(subtask.waitForExistence(timeout: 10), "the subtask is not listed in its round")
+        XCTAssertTrue(subtask.label.contains(answers.splitTitle), "the subtask row does not show its title")
+        XCTAssertLessThan(try step.snapshot().frame.minY, try subtask.snapshot().frame.minY, "the subtask is not under the step that opened it")
+        XCTAssertFalse(app.texts(containing: AppStrings.text("tasks.round.treeUnreadable")).firstMatch.exists, "the round says its subtasks cannot be read")
+        attachScreenshot("a round with its subtask under the step", app: app)
+
+        subtask.tap()
+        let crumbs = app.staticTexts.matching(identifier: "subthread.crumbs").firstMatch
+        XCTAssertTrue(crumbs.waitForExistence(timeout: 10), "the subtask page does not say where it is in the tree")
+        XCTAssertEqual(crumbs.label, "\(AppStrings.text("tasks.crumb.main")) › \(answers.splitTitle)")
+        attachScreenshot("the subtask page", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssertTrue(round(plain).waitForExistence(timeout: 10), "going back did not return to the tasks list")
+        round(plain).tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.round.noSteps")).firstMatch.waitForExistence(timeout: 10), "the plain round does not say it used no tool")
+        XCTAssertFalse(app.buttons.matching(identifier: "tasks.subthread").firstMatch.exists, "the plain round lists a subtask")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "tasks.round.followUp").firstMatch.exists, "the plain round has a section for a returned result")
+        XCTAssertFalse(app.texts(containing: AppStrings.text("tasks.round.treeUnreadable")).firstMatch.exists, "the plain round says its subtasks cannot be read")
     }
 
     func testALongConversationScrollsToItsStartAndBack() async throws {
@@ -490,6 +580,140 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one denied approval for this step")
     }
 
+    func testTakingOverFromTheHandOverCardLetsTheOwnerTapIntoThePageAndHimawariGoesOnAfterGivingItBack() async throws {
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.handOverRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let takeOver = app.buttons.matching(identifier: "handOver.takeOver").firstMatch
+        dismissKeyboard()
+        guard app.waitFor(90, { reveal(takeOver) }) else {
+            return XCTFail("no hand-over card in the chat while Himawari waits for the owner")
+        }
+        XCTAssertTrue(app.texts(containing: AppStrings.text("handOver.caption")).firstMatch.exists, "the hand-over card does not say Himawari needs the owner")
+        XCTAssertFalse(app.buttons.matching(identifier: "handOver.signIn").firstMatch.exists, "a hand-over in the public browser offers to type a login, which only the owner's browser can take")
+        attachScreenshot("hand-over card in the chat", app: app)
+        takeOver.tap()
+        let driving = app.descendants(matching: .any).matching(identifier: "browser.live.driving").firstMatch
+        guard driving.waitForExistence(timeout: 60) else {
+            return XCTFail("tapping the card did not open the live browser in the owner's control")
+        }
+        let page = app.descendants(matching: .any).matching(identifier: "browser.live.page").firstMatch
+        guard page.waitForExistence(timeout: 60) else { return XCTFail("the live browser shows no page") }
+        attachScreenshot("the owner in control of the live browser", app: app)
+        let approvalsWhileDriving = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(approvalsWhileDriving.map(\.status), ["pending"], "taking over approved the card before the owner gave the browser back")
+        page.tap()
+        try await Task.sleep(for: .seconds(2))
+        let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
+        guard giveBack.waitForExistence(timeout: 10) else {
+            return XCTFail("no give-back button while the owner is in control")
+        }
+        giveBack.tap()
+        app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
+        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
+        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.handedBack)verified"), "after giving it back the answer does not show the page the owner's tap changed")
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(approvals.map(\.status), ["approved"], "the server did not record exactly one approved hand-over for this step")
+    }
+
+    func testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage() async throws {
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.handOverRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let decline = app.buttons.matching(identifier: "handOver.decline").firstMatch
+        dismissKeyboard()
+        guard app.waitFor(90, { reveal(decline) }) else {
+            return XCTFail("no hand-over card with a not-now button in the chat")
+        }
+        decline.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after not now")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "browser.live.close").firstMatch.exists, "not now opened the live browser")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.handOverDeclined), "after not now the answer does not say it stopped")
+        XCTAssertFalse(shownAnswer(to: text).contains(answers.handedBack), "after not now the answer says the owner gave the browser back")
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one declined hand-over for this step")
+    }
+
+    func testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver() async throws {
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.appSignInRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        dismissKeyboard()
+        let typeLogin = app.buttons.matching(identifier: "handOver.signIn").firstMatch
+        guard agreeToSites(until: typeLogin) else {
+            return XCTFail("no hand-over card offering to type the login after agreeing to open the site in the owner's browser")
+        }
+        attachScreenshot("hand-over card offering to type the login", app: app)
+        typeLogin.tap()
+        let login = try await backend.appSignInLogin()
+        let username = app.textFields.matching(identifier: "browserSignIn.username").firstMatch
+        guard username.waitForExistence(timeout: 10) else { return XCTFail("tapping the card did not open the login form") }
+        username.tap()
+        username.typeText(login.username)
+        let passwordField = app.secureTextFields.matching(identifier: "browserSignIn.password").firstMatch
+        passwordField.tap()
+        passwordField.typeText(login.password)
+        attachScreenshot("login form filled", app: app)
+        app.buttons.matching(identifier: "browserSignIn.fill").firstMatch.tap()
+        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after filling the login from the phone")
+        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.signedInFromApp)"), "after filling from the phone the answer does not say the owner filled it")
+        XCTAssertTrue(shownAnswer(to: text).contains("/secure"), "after filling from the phone the cloud browser is not on the signed-in page")
+        XCTAssertFalse(shownAnswer(to: text).contains(login.password), "the password the owner typed reached the answer")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "browser.live.driving").firstMatch.exists, "typing the login opened the live browser in the owner's control")
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(approvals.last?.status, "approved", "the server did not record the hand-over as done after the login was filled")
+        XCTAssertFalse(approvals.contains { $0.status == "denied" }, "filling the login from the phone recorded a declined step")
+    }
+
+    func testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut() async throws {
+        let text = "\(answers.ownerHandOverRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        dismissKeyboard()
+        let takeOver = app.buttons.matching(identifier: "handOver.takeOver").firstMatch
+        guard agreeToSites(until: takeOver) else {
+            return XCTFail("no hand-over card after agreeing to open the page in the owner's browser")
+        }
+        takeOver.tap()
+        let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
+        guard giveBack.waitForExistence(timeout: 60) else {
+            return XCTFail("taking over did not put the owner in control of the live browser")
+        }
+        giveBack.tap()
+        app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
+        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
+
+        let himawariPage = AppStrings.text("chat.herPage")
+        app.buttons[himawariPage].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
+        let passwords = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultTitle"))
+        ).firstMatch
+        guard passwords.waitForExistence(timeout: 10) else { return XCTFail("the Himawari page has no passwords row") }
+        passwords.tap()
+        let site = app.texts(containing: answers.signedInHost).firstMatch
+        guard app.waitFor(20, { reveal(site) }) else {
+            return XCTFail("the passwords page does not list the site the owner signed into in the cloud browser")
+        }
+        XCTAssertTrue(app.texts(containing: AppStrings.manage("browserSitesTitle")).firstMatch.exists, "the signed-in site is not under the browser sites heading")
+        attachScreenshot("passwords page listing a site signed in to in the cloud browser", app: app)
+        app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch.tap()
+        XCTAssertTrue(app.waitFor(30) { !app.texts(containing: answers.signedInHost).firstMatch.exists }, "signing out did not take the site off the passwords page")
+    }
+
+    private func agreeToSites(until target: XCUIElement) -> Bool {
+        let agree = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.confirm"))).firstMatch
+        let deadline = Date().addingTimeInterval(120)
+        while Date() < deadline {
+            if reveal(target) { return true }
+            if agree.exists, agree.isHittable { agree.tap() }
+            _ = app.waitFor(2) { target.exists }
+        }
+        return false
+    }
+
     func testWhatABackgroundRoundWritesStaysOutOfTheMainConversation() async throws {
         let marker = "后台记号 \(UUID().uuidString.prefix(6))"
         try await backend.startBackgroundRound(saying: marker)
@@ -557,6 +781,7 @@ final class EndToEndTests: XCTestCase {
             "the file card never said the server received the whole file"
         )
         attachScreenshot("big file received whole", app: app)
+        _ = try await waitForStored(text, seconds: 60)
         let stored = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }
         XCTAssertEqual(stored.count, 1, "the server stored the message with the file \(stored.count) times")
         let message = try XCTUnwrap(stored.first).text
@@ -669,9 +894,9 @@ final class EndToEndTests: XCTestCase {
         app.sendButton.tap()
     }
 
-    private func waitForStored(_ text: String) async throws -> Int {
+    private func waitForStored(_ text: String, seconds: Int = 10) async throws -> Int {
         var count = 0
-        for _ in 0..<20 {
+        for _ in 0..<(seconds * 2) {
             count = try await backend.messages().filter { $0.role != "agent" && $0.text.contains(text) }.count
             if count > 0 { break }
             try await Task.sleep(for: .milliseconds(500))

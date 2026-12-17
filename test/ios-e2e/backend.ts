@@ -9,6 +9,7 @@ import path from "node:path";
 import { createServer as createTlsServer, type TLSSocket, connect as tlsConnect } from "node:tls";
 import {
   ExecutionLiveFeed,
+  fixedTimeZone,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
 } from "@himawari-agent/application";
@@ -18,11 +19,14 @@ import { BrowserThreadFiles } from "@himawari-agent/platform-node";
 import type { PiModelBindingPort } from "@himawari-agent/runtime-pi";
 import {
   createReferenceAdapterSet,
+  legacyClassification,
   ManualClock,
   ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
+import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { productionChatFiles } from "../../apps/agent-service/src/production-chat-files.ts";
+import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxRunRegistry,
   ProductionInboxDelivery,
@@ -31,6 +35,8 @@ import type { InboxDeliveryResult } from "../../apps/agent-service/src/productio
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { threadMessageFilesReader } from "../../apps/agent-service/src/production-message-files.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
+import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
+import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import {
   agentId,
   authority,
@@ -44,19 +50,39 @@ import {
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
+  APP_SIGN_IN_REASON,
+  APP_SIGN_IN_REQUEST,
+  APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
   APPROVAL_TOOL,
   BROWSE_ACTIVITY,
   BROWSE_REQUEST,
   BROWSE_TOOL,
+  BROWSER_TOOL,
   e2eAnswer,
   FILE_BODY,
   FILE_REQUEST,
   FILE_TOOL,
   fileNameFor,
+  HAND_OVER_DECLINED,
+  HAND_OVER_PAGE_URL,
+  HAND_OVER_REASON,
+  HAND_OVER_REQUEST,
+  HANDED_BACK,
+  LONG_ANSWER_LINES,
   LONG_REQUEST,
+  MAC_CHROME_DONE,
+  MAC_CHROME_REQUEST,
+  MAC_CHROME_SIGN_IN_REASON,
+  MAC_CHROME_STOP_REQUEST,
   NOT_SENT,
+  OWNER_HAND_OVER_REQUEST,
   SENT,
+  SIGNED_IN_FROM_APP,
+  SIGNED_IN_HOST,
+  SPLIT_ACTIVITY,
+  SPLIT_REQUEST,
+  SPLIT_TITLE,
   TOOL_ACTIVITY,
   TOOL_NAME,
   TOOL_REQUEST,
@@ -65,7 +91,7 @@ import {
   VAULT_REQUEST,
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
-import { e2eTools } from "./tools.ts";
+import { e2eTools, startE2eBrowser } from "./tools.ts";
 
 class LiveClock extends ManualClock {
   override now(): string {
@@ -77,6 +103,7 @@ export interface E2eBackend {
   readonly origin: string;
   readonly controlOrigin: string;
   readonly caPath: string;
+  readonly pageProxy: string;
   close(): Promise<void>;
 }
 
@@ -208,9 +235,33 @@ async function fauxModel(): Promise<{
     tokensPerSecond: ANSWER_TOKENS_PER_SECOND,
     tokenSize: { min: 1, max: 2 },
   });
-  const respond = (context: unknown) => {
+  const respond = async (context: unknown) => {
     const owner = lastOwnerText(context).trim();
     const tool = toolOutcomeSinceOwner(context);
+    const results = toolResultsSinceOwner(context);
+    const mac = macChromeCalls(owner, results);
+    if (mac.length > 0) {
+      const next = mac[results.length];
+      if (next && !results.some((result) => result.isError)) {
+        await next.after?.();
+        return ai.fauxAssistantMessage(
+          ai.fauxToolCall(next.name, next.input, { id: `e2e-tool-${randomUUID()}` }),
+          { stopReason: "toolUse" },
+        );
+      }
+      return ai.fauxAssistantMessage(
+        `${ANSWER_OPENING}“${owner}”。${MAC_CHROME_DONE}${macChromeSummary(results)}${ANSWER_ENDING}`,
+      );
+    }
+    const steps = handOverCalls(owner, results);
+    const step = steps[results.length];
+    if (steps.length > 0 && step && !results.some((result) => result.isError))
+      return ai.fauxAssistantMessage(
+        ai.fauxToolCall(step.name, step.input, { id: `e2e-tool-${randomUUID()}` }),
+        { stopReason: "toolUse" },
+      );
+    if (steps.length > 0)
+      return ai.fauxAssistantMessage(e2eAnswer(owner, tool, contentText(results.at(-1)?.content)));
     const call = toolCallFor(owner);
     if (call && tool === "none")
       return ai.fauxAssistantMessage(
@@ -258,6 +309,21 @@ async function fauxModel(): Promise<{
 }
 
 function toolCallFor(owner: string): { name: string; input: Record<string, string> } | null {
+  if (owner.startsWith(SPLIT_REQUEST))
+    return {
+      name: "subthread_open",
+      input: {
+        objective: owner,
+        background: "端到端测试",
+        done_when: "查到一家酒店的价格",
+        avoid: "不预订",
+        deliver: "一句话",
+        matter: SPLIT_TITLE,
+        title: SPLIT_TITLE,
+        activity: SPLIT_ACTIVITY,
+        activityIcon: "affiliate",
+      },
+    };
   if (owner.startsWith(TOOL_REQUEST))
     return {
       name: TOOL_NAME,
@@ -288,6 +354,154 @@ function toolCallFor(owner: string): { name: string; input: Record<string, strin
       },
     };
   return null;
+}
+
+function toolResultsSinceOwner(context: unknown) {
+  const messages =
+    (
+      context as {
+        messages?: readonly { role?: string; isError?: boolean; content?: unknown }[];
+      }
+    ).messages ?? [];
+  const owner = messages.map((message) => message.role).lastIndexOf("user");
+  return messages.slice(owner + 1).filter((message) => message.role === "toolResult");
+}
+
+function contentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((part) => (part && typeof part === "object" && "text" in part ? String(part.text) : ""))
+    .join("");
+}
+
+function handOverCalls(
+  owner: string,
+  results: readonly { content?: unknown }[],
+): { name: string; input: Record<string, unknown> }[] {
+  if (owner.startsWith(HAND_OVER_REQUEST) || owner.startsWith(OWNER_HAND_OVER_REQUEST)) {
+    const browser = owner.startsWith(OWNER_HAND_OVER_REQUEST) ? "owner" : "public";
+    return [
+      { name: BROWSER_TOOL, input: { action: "open", browser, url: HAND_OVER_PAGE_URL } },
+      { name: BROWSER_TOOL, input: { action: "hand_over", browser, reason: HAND_OVER_REASON } },
+    ];
+  }
+  if (!owner.startsWith(APP_SIGN_IN_REQUEST)) return [];
+  const open = {
+    name: BROWSER_TOOL,
+    input: { action: "open", browser: "owner", url: `${APP_SIGN_IN_SITE}/login` },
+  };
+  const page = loginPage(contentText(results[0]?.content));
+  if (!page) return [open];
+  appSignInLogin = page.login;
+  const { username, password } = page;
+  return [
+    open,
+    {
+      name: BROWSER_TOOL,
+      input: {
+        action: "hand_over",
+        browser: "owner",
+        reason: APP_SIGN_IN_REASON,
+        fields: { username, password },
+      },
+    },
+  ];
+}
+
+let appSignInLogin: { username: string; password: string } | null = null;
+let macChromeStopReleased = false;
+const macChromeStopWaiters: (() => void)[] = [];
+
+function macChromeStopped(): Promise<void> {
+  if (macChromeStopReleased) {
+    macChromeStopReleased = false;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => macChromeStopWaiters.push(resolve));
+}
+
+function releaseMacChromeStop() {
+  const waiting = macChromeStopWaiters.splice(0);
+  if (waiting.length === 0) macChromeStopReleased = true;
+  for (const resolve of waiting) resolve();
+}
+
+function macChromeCalls(
+  owner: string,
+  results: readonly { content?: unknown }[],
+): { name: string; input: Record<string, unknown>; after?: () => Promise<void> }[] {
+  const open = {
+    name: BROWSER_TOOL,
+    input: { action: "open", browser: "owner", url: `${APP_SIGN_IN_SITE}/login` },
+  };
+  if (owner.startsWith(MAC_CHROME_STOP_REQUEST))
+    return [
+      open,
+      {
+        name: BROWSER_TOOL,
+        input: { action: "read", browser: "owner" },
+        after: macChromeStopped,
+      },
+    ];
+  if (!owner.startsWith(MAC_CHROME_REQUEST)) return [];
+  const page = loginPage(contentText(results[0]?.content));
+  if (!page) return [open];
+  return [
+    open,
+    {
+      name: BROWSER_TOOL,
+      input: { action: "type", browser: "owner", ref: page.username, text: page.login.username },
+    },
+    {
+      name: BROWSER_TOOL,
+      input: { action: "type", browser: "owner", ref: page.password, text: page.login.password },
+    },
+    { name: BROWSER_TOOL, input: { action: "press", browser: "owner", key: "Enter" } },
+    { name: BROWSER_TOOL, input: { action: "read", browser: "owner" } },
+    {
+      name: BROWSER_TOOL,
+      input: { action: "hand_over", browser: "owner", reason: MAC_CHROME_SIGN_IN_REASON },
+    },
+  ];
+}
+
+function macChromeSummary(results: readonly { content?: unknown; isError?: boolean }[]): string {
+  return results
+    .map((result) => {
+      const text = contentText(result.content);
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        return "unreadable";
+      }
+      if (result.isError) return `error=${String(parsed["errorCode"])}`;
+      const page = parsed["page"] as { url?: string } | undefined;
+      const url = page?.url ? new URL(page.url).pathname : "-";
+      const hidden = String(parsed["text"] ?? "").includes("value hidden") ? "+hidden" : "";
+      return `${String(parsed["where"] ?? "cloud")}:${String(parsed["outcome"] ?? url)}${hidden}`;
+    })
+    .join(" ");
+}
+
+function loginPage(result: string) {
+  let text = "";
+  try {
+    text = String((JSON.parse(result) as { text?: unknown }).text ?? "");
+  } catch {
+    return null;
+  }
+  const [username, password] = [...text.matchAll(/\[(e\d+) textbox "[^"]*"/gu)].map(
+    (match) => match[1] as string,
+  );
+  const published = /Enter (\S+) for the username and (\S+) for the password/u.exec(text);
+  if (!username || !password || !published) return null;
+  return {
+    username,
+    password,
+    login: { username: published[1] as string, password: published[2] as string },
+  };
 }
 
 function toolOutcomeSinceOwner(context: unknown): ToolOutcome {
@@ -489,7 +703,7 @@ async function seedMainThread(
         ownerId,
         agentId,
         ref: key,
-        dataClassification: classification,
+        dataClassification: legacyClassification(classification),
         contentType: "text/plain",
         plaintext: new TextEncoder().encode(seedText(sequence)),
         createdAt: h.clock.now(),
@@ -531,11 +745,71 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const origin = `https://localhost:${frontPort}`;
   const clock = new LiveClock();
   const live = new ExecutionLiveFeed();
+  const browser = await startE2eBrowser(clock);
   let stoppable: ReturnType<typeof createProductionRunComposition> | undefined;
+  let subthreads: ProductionSubthreads | undefined;
   const h = await harness({
+    backgroundWork: ({ repository, protector, commands }) => {
+      const now = () => clock.now();
+      const runSources = repository.runExecutionSource(ownerId, agentId);
+      const store = repository.subthreads();
+      const payloads = repository.payloadStore(ownerId, agentId);
+      const tasks: ProductionThreadTasks = new ProductionThreadTasks({
+        ownerId,
+        agentId,
+        store,
+        payloads,
+        protector,
+        clock: { now },
+        conversation: (runId) => opened.conversation(runId),
+      });
+      const opened: ProductionSubthreads = new ProductionSubthreads({
+        ownerId,
+        agentId,
+        timeZone: fixedTimeZone("Asia/Tokyo"),
+        mainThread: {
+          read: () => repository.threadRepository().readMain(ownerId, agentId),
+        },
+        threads: repository.threadRepository(),
+        commands,
+        store,
+        tasks,
+        externalContent: new ContextExternalContent({
+          configuration: { ownerId, agentId },
+          state: repository,
+          source: runSources,
+          authority: () => ({ leaseId: authorityLease.leaseId, fencingToken: 1 }),
+          clock: { now },
+        }),
+        runSources,
+        threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
+        payloads,
+        protector,
+        clock: { now },
+      });
+      const inbox = new ProductionInbox({
+        scope: { ownerId, agentId },
+        store: repository.inbox(),
+        payloads,
+        protector,
+        clock: { now },
+      });
+      opened.registerSources(inbox.sources);
+      opened.attach({ inbox });
+      subthreads = opened;
+      return {
+        read: () => opened.backgroundWork(),
+        taskTree: (runId) => opened.taskTree(runId),
+        rounds: (runIds) => opened.rounds(runIds),
+      };
+    },
     origin,
     clock,
     live,
+    browserComputers: browser.live,
+    browserTools: browser.tools,
+    macChrome: browser.macChrome,
+    browserOwnerOnMac: () => browser.tools.ownerOnMac(),
     mainThread: true,
     chatAttachments: { images: true },
     chatFiles: ({ repository, protector, admission, stateRoot, now }) =>
@@ -551,7 +825,8 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
         contextWindow: 1_000_000,
         now,
       }),
-    messageFiles: ({ repository }) => threadMessageFilesReader(repository.threadArtifacts()),
+    messageFiles: ({ repository }) =>
+      threadMessageFilesReader(repository.threadArtifacts(), repository.threadRepository()),
     files: ({ repository, protector }) =>
       new BrowserThreadFiles({
         ownerId,
@@ -575,6 +850,12 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     beforeReady: (app) => {
       app.addHook("onRequest", async (request) => {
         if (request.url.includes("-stream")) note(`STREAM_OPEN ${request.url.split("?")[0]}`);
+        if (request.url.startsWith("/api/device/v1/browser/"))
+          note(`REQUEST_START ${request.method} ${request.url.split("?")[0]}`);
+      });
+      app.addHook("onRequestAbort", async (request) => {
+        if (request.url.startsWith("/api/device/"))
+          note(`REQUEST_ABORTED ${request.method} ${request.url.split("?")[0]}`);
       });
       app.addHook("onResponse", async (request, reply) => {
         if (!request.url.startsWith("/api/device/")) return;
@@ -618,8 +899,9 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const ids = { next: (namespace: string) => `${namespace}:${randomUUID()}` };
   const workspace = path.join(root, "workspace");
   await mkdir(workspace, { recursive: true });
-  const tools = e2eTools({ h, clock, workspace, ids });
+  const tools = e2eTools({ h, clock, workspace, ids, browser, subthreads });
   const runs = createProductionRunComposition({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
       ownerId,
@@ -659,6 +941,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     instanceId: "ios-e2e",
     cwd: stateDirectory,
     agentDir: path.join(stateDirectory, "agent"),
+    onRunSettled: (runId, status) => browser.tools.settled(runId, status),
     onFailure: (failure) => {
       failures.push(failure);
       process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify(failure)}\n`);
@@ -693,8 +976,12 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           opening: ANSWER_OPENING,
           ending: ANSWER_ENDING,
           longRequest: LONG_REQUEST,
+          longAnswerLines: LONG_ANSWER_LINES,
           toolRequest: TOOL_REQUEST,
           toolActivity: TOOL_ACTIVITY,
+          splitRequest: SPLIT_REQUEST,
+          splitActivity: SPLIT_ACTIVITY,
+          splitTitle: SPLIT_TITLE,
           approvalRequest: APPROVAL_REQUEST,
           sent: SENT,
           notSent: NOT_SENT,
@@ -702,7 +989,22 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           fileBody: FILE_BODY,
           browseRequest: BROWSE_REQUEST,
           browseActivity: BROWSE_ACTIVITY,
+          handOverRequest: HAND_OVER_REQUEST,
+          handedBack: HANDED_BACK,
+          handOverDeclined: HAND_OVER_DECLINED,
+          ownerHandOverRequest: OWNER_HAND_OVER_REQUEST,
+          signedInHost: SIGNED_IN_HOST,
+          appSignInRequest: APP_SIGN_IN_REQUEST,
+          signedInFromApp: SIGNED_IN_FROM_APP,
         });
+      if (route === "POST /mac-chrome-stop") {
+        releaseMacChromeStop();
+        return reply(200, { released: true });
+      }
+      if (route === "GET /app-sign-in")
+        return appSignInLogin
+          ? reply(200, appSignInLogin)
+          : reply(404, { error: "login_page_not_opened" });
       if (request.method === "POST" && url.pathname === "/seed") {
         const count = Number(url.searchParams.get("count"));
         const answers = url.searchParams.get("answers") === "sensitive" ? "sensitive" : "private";
@@ -754,11 +1056,13 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
     origin,
     controlOrigin: `http://127.0.0.1:${controlPort}`,
     caPath: tls.caPath,
+    pageProxy: browser.pageProxy,
     close: async () => {
       await runs.loop.stop(5_000);
       await front.stop();
       await new Promise<void>((resolve) => control.close(() => resolve()));
       await h.app.close();
+      await browser.close();
     },
   };
 }
@@ -848,6 +1152,8 @@ function backgroundRuns(h: Harness, clock: LiveClock) {
                   reasonCode: null,
                   runId: null,
                   attempts: 0,
+                  failures: 0,
+                  notBefore: null,
                   createdAt: now,
                   updatedAt: now,
                 },

@@ -195,6 +195,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var input: String? = nil
     public var output: String? = nil
     public var imageSequence: Int? = nil
+    public var browser: BrowserProfile? = nil
 }
 
 public struct RunFailure: Sendable, Equatable {
@@ -304,12 +305,23 @@ public enum ProcessLine: Sendable, Equatable {
                 writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input),
                 input: last.input,
                 output: last.output,
-                imageSequence: images[itemId]
+                imageSequence: images[itemId],
+                browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil
             )
         }
     }
 
     public static let writeToolName = "write"
+    public static let browserToolName = "browser"
+
+    static func browserProfile(input: String?) -> BrowserProfile {
+        struct Arguments: Decodable { let browser: String? }
+        guard let data = input?.data(using: .utf8),
+              let named = (try? JSONDecoder().decode(Arguments.self, from: data))?.browser,
+              let profile = BrowserProfile(rawValue: named)
+        else { return .public }
+        return profile
+    }
 
     static func fileName(input: String?) -> String? {
         struct Arguments: Decodable { let path: String? }
@@ -344,7 +356,7 @@ public enum ProcessLine: Sendable, Equatable {
         if let latest = sorted.last, latest.phase == .waiting, latest.kind == .tool || latest.kind == .status {
             let step = (latest.kind == .tool ? steps.first(where: { $0.id == latest.itemId }) : steps.last)
                 ?? ProcessStep(id: latest.itemId, title: Self.present(latest.activity) ?? "", icon: ProcessIcon.chosen(latest.activityIcon), phase: .waiting, startedAt: latest.occurredAt, endedAt: latest.occurredAt)
-            return .waiting(ProcessStep(id: step.id, title: step.title, icon: step.icon, phase: .waiting, startedAt: step.startedAt, endedAt: latest.occurredAt))
+            return .waiting(ProcessStep(id: step.id, title: step.title, icon: step.icon, phase: .waiting, startedAt: step.startedAt, endedAt: latest.occurredAt, browser: step.browser))
         }
         if runStatus == "awaiting_approval" {
             let at = sorted.last?.occurredAt ?? Date()

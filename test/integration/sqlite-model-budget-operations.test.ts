@@ -2084,7 +2084,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
-    it("allocates one physical identity per logical slot, replays it for an old sensitive label and after reopen", async () => {
+    it("[ADR 0331] allocates one physical identity per logical slot, replays it for an old sensitive label, reads an old sensitive row as private and after reopen", async () => {
       const fixtureState = await identityFixture();
       try {
         const first = await fixtureState.identity.begin(identityInput(fixtureState.claim));
@@ -2100,7 +2100,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           reasonCode: "MODEL_INVOCATION_IDENTITY_CONFLICT",
         });
         const replay = await fixtureState.identity.begin(
-          identityInput(fixtureState.claim, { dataClassification: "sensitive" }),
+          identityInput(fixtureState.claim, { dataClassification: "private" }),
         );
         expect(replay).toMatchObject({
           disposition: "replay",
@@ -2111,11 +2111,30 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           },
           reasonCode: "MODEL_INVOCATION_RECONCILIATION_REQUIRED",
         });
+        const database = openQualifiedDatabase(fixtureState.resource.databasePath);
+        database
+          .prepare("UPDATE model_invocation_identities SET data_classification = 'sensitive'")
+          .run();
+        database
+          .prepare("UPDATE model_budget_allocations SET data_classification = 'sensitive'")
+          .run();
+        database
+          .prepare("UPDATE model_budget_accounts SET data_classification = 'sensitive'")
+          .run();
+        database.close();
+        await expect(
+          fixtureState.identity.begin(identityInput(fixtureState.claim)),
+        ).resolves.toMatchObject({
+          disposition: "replay",
+          identity: { invocationId: first.identity.invocationId, dataClassification: "private" },
+        });
         const snapshot = await fixtureState.budget.read({
           parent: { kind: "run", runId: RUN_ID },
           limit: 10,
         });
         expect(snapshot?.allocations).toHaveLength(1);
+        expect(snapshot?.allocations[0]?.dataClassification).toBe("private");
+        expect(snapshot?.account.dataClassification).toBe("private");
 
         await fixtureState.resource.repository.close();
         const reopened = await SqliteProductStateRepository.open({
@@ -2676,8 +2695,22 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       const migration = (await loadBundledMigrations()).find(({ sequence }) => sequence === 49);
       if (!migration) throw new Error("MIGRATION_MISSING");
       database.transaction(() => database.exec(migration.sql))();
+      const columnsAfter = tables.map(
+        (table) =>
+          new Set(
+            (database.pragma(`table_info(${table})`) as { name: string }[]).map(({ name }) => name),
+          ),
+      );
       expect(tables.map((table) => database.prepare(`SELECT * FROM ${table}`).all())).toEqual(
-        before,
+        before.map((rows, index) =>
+          rows.map((row) =>
+            Object.fromEntries(
+              Object.entries(row as Record<string, unknown>).filter(([column]) =>
+                columnsAfter[index]?.has(column),
+              ),
+            ),
+          ),
+        ),
       );
       expect(database.pragma("foreign_key_check")).toEqual([]);
     } finally {

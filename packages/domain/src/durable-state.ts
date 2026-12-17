@@ -1,3 +1,4 @@
+import type { RecordedClassification } from "./data-classification.ts";
 import { DOMAIN_ERROR_CODES, DomainError } from "./errors.ts";
 import type {
   AgentId,
@@ -21,7 +22,7 @@ import type {
   TurnId,
 } from "./identifiers.ts";
 
-export type ProductDataClassification = "public" | "private" | "sensitive" | "restricted";
+export type ProductDataClassification = RecordedClassification;
 
 export interface ProductAuthorityFence {
   readonly deploymentId: DeploymentId;

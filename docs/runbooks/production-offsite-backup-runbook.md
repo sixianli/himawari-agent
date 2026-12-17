@@ -5,7 +5,7 @@ execution_risk: critical
 supersedes: ""
 superseded_by: ""
 covers: "scripts/operations/backup/**, scripts/delivery-mode/ci-deploy.sh, apps/admin-cli/src/index.ts, packages/persistence-sqlite/src/sqlite-recovery-point.ts"
-verified_at: "e6dfb84a50fb820e09698a2692725646bfdc30c7"
+verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 date: "2026-12-13"
 ---
 
@@ -141,7 +141,7 @@ himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRo
 - `create` 只拍 `data/product.sqlite` 的一致性副本和它引用的附件密文，放在 `<stateRoot>/recovery-points/`，保留 30 天；`runtime/`、缓存、锁、密钥、日志都不在里面。拍完当场解密核对，核对不过就不算成功。
 - `verify` 会在 `recovery-points/` 下临时写一份解密后的副本，核对完删掉，所以要留出和数据库差不多大的空间。
 - `restore` 要求服务已停、`--target` 正好是配置里的状态目录、确认词正好是 `RESTORE_<恢复点号>`。它先解密到临时目录核对，再把当前 `data/` 挪到一边、换上新的；中途任何一步失败都把原来的 `data/` 换回去。成功后旧 `data/` 删除，恢复点之后写入的内容全部丢失，所以恢复到生产要先问 Andy。
-- 恢复只换 `data/`，不动配置、密钥、`authority.json`、程序版本和已经发生的外部动作（发出去的邮件、推送）。恢复时会让内置账号的旧会话和设备全部失效，用内置账号登录的要按 [安装启停 Runbook](install-start-stop-runbook.md#built-in-account) 重设凭据。
+- 恢复只换 `data/`，不动配置、密钥、`authority.json`、程序版本和已经发生的外部动作（发出去的邮件、推送）。
 
 <a id="verification"></a>
 ## Verification

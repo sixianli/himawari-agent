@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type ClockPort,
   type McpConnectionEntry,
   type McpMemorySyncStorePort,
+  type McpSyncClassification,
   type McpSyncDeleteStatus,
   type McpSyncItemStatus,
   type McpSyncLimits,
@@ -24,6 +26,7 @@ import {
   EXTERNAL_PROPOSAL_PENDING_CONTENT_PREFIX,
   type ExternalProposalCategory,
 } from "./production-mcp-memory-writer.js";
+import type { McpReadCeiling } from "./production-mcp-read.js";
 
 export const MCP_SYNC_CONTENT_PREFIX = "memory-content:mcp-sync:";
 export const MCP_SYNC_KIND_NAMES = ["about_owner", "project_note"] as const;
@@ -91,7 +94,7 @@ export interface ProductionMcpSyncOptions {
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
 }
 
 type Raw = Record<string, unknown>;
@@ -172,16 +175,15 @@ export class ProductionMcpSync {
 
   async projectNotes(
     input: { readonly project: string; readonly query: string; readonly limit: number },
-    ceiling: "public" | "private" | "sensitive",
+    ceiling: McpReadCeiling,
   ): Promise<ProjectNotesFound> {
     const listed = await this.#options.store.projectNotes({
       ...this.#scope(),
       projectName: input.project,
-      maxClassification: ceiling === "public" ? "private" : ceiling,
+      maxClassification: ceiling,
       limit: NOTE_SEARCH_POOL,
     });
-    if (!listed.found || ceiling === "public")
-      return { found: listed.found, notes: [], more: false };
+    if (!listed.found) return { found: false, notes: [], more: false };
     const grams = queryGrams(input.query);
     const scored: { score: number; order: number; note: ProjectNotesFound["notes"][number] }[] = [];
     for (const [order, note] of listed.notes.entries()) {
@@ -305,7 +307,7 @@ export class ProductionMcpSync {
           entry: connection.entry,
           pushPolicy: "ask",
           now,
-          day: mcpUsageDay(now, this.#options.timeZone),
+          day: mcpUsageDay(now, this.#options.timeZone.current()),
           brakePermille: limits.delete_brake_permille,
           items,
           deletes: pushDeletes,
@@ -364,7 +366,7 @@ export class ProductionMcpSync {
         readonly stableId: string;
         readonly kind: "owner" | "project_note";
         readonly category: string;
-        readonly classification: "private" | "sensitive";
+        readonly classification: McpSyncClassification;
         readonly text: string;
         readonly digest: string;
       } {
@@ -429,7 +431,7 @@ export class ProductionMcpSync {
   async #storeText(
     contentRef: string,
     text: string,
-    dataClassification: "private" | "sensitive",
+    dataClassification: McpSyncClassification,
   ): Promise<void> {
     const existing = await this.#options.payloads.get(contentRef);
     if (existing) return;

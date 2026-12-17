@@ -26,6 +26,7 @@ import { isModelVisible } from "@himawari-agent/application";
 import {
   assertProductionSecretSource,
   type HostProviderSecretSource,
+  type TrustedModelAdmissionGate,
   type TrustedModelAdmissionResolver,
   TrustedModelProviderAdapter,
   type TrustedModelTransport,
@@ -45,6 +46,11 @@ import {
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
 type RunId = RuntimeRequest["runId"];
+
+export type AuxiliaryTextRequest = Pick<
+  RuntimeRequest,
+  "ownerId" | "agentId" | "runId" | "threadId" | "modelRef" | "dataClassification" | "correlationId"
+>;
 
 const UNMETERED_PERMIT = Object.freeze({
   assertActive: async () => undefined,
@@ -121,9 +127,9 @@ export interface ProductionModelComposition {
     admission: ModelInvocationAdmissionPort,
   ): Promise<string>;
   generateText?(
-    request: RuntimeRequest,
+    request: AuxiliaryTextRequest,
     prompt: string,
-    admission: ModelInvocationAdmissionPort,
+    admission: TrustedModelAdmissionGate,
     options: AuxiliaryTextOptions,
   ): Promise<string>;
   proactiveModel(
@@ -233,6 +239,7 @@ function piGenerationDescriptor(
     ...(descriptor.baseUrl === undefined ? {} : { baseUrl: descriptor.baseUrl }),
     name: descriptor.name,
     api: descriptor.api,
+    ...(descriptor.nativeApi === undefined ? {} : { nativeApi: descriptor.nativeApi }),
     reasoning: descriptor.reasoning,
     ...(descriptor.reasoningRequired === undefined
       ? {}
@@ -564,9 +571,9 @@ export function createProductionModelComposition(
     });
   };
   const generateTextOnce = async (
-    request: RuntimeRequest,
+    request: AuxiliaryTextRequest,
     prompt: string,
-    gate: ModelInvocationAdmissionPort,
+    gate: TrustedModelAdmissionGate,
     text: AuxiliaryTextOptions,
   ): Promise<string> => {
     const descriptor = options.descriptors.find((item) => item.ref === request.modelRef);
@@ -595,7 +602,7 @@ export function createProductionModelComposition(
         ? await options.handles.issueHandle({
             ownerId: options.ownerId,
             agentId: options.agentId,
-            runId: request.runId,
+            runId: gate.context.runId,
             ...descriptor.secretRequirement,
             scopeRef: invocationId,
             expiresAt: new Date(
@@ -605,11 +612,11 @@ export function createProductionModelComposition(
         : undefined;
       for await (const event of auxiliaryModel.invoke({
         invocationId,
-        runId: request.runId,
+        runId: gate.context.runId,
         modelRef: request.modelRef,
         inputRef,
         dataClassification: request.dataClassification,
-        allowedDisclosureRef: request.systemInstructionRef,
+        allowedDisclosureRef: inputRef,
         secretHandleRefs: handle ? [handle.ref] : [],
         correlationId: request.correlationId,
       })) {
@@ -629,9 +636,9 @@ export function createProductionModelComposition(
   };
 
   const generateText = async (
-    request: RuntimeRequest,
+    request: AuxiliaryTextRequest,
     prompt: string,
-    gate: ModelInvocationAdmissionPort,
+    gate: TrustedModelAdmissionGate,
     text: AuxiliaryTextOptions,
   ): Promise<string> => {
     try {

@@ -69,6 +69,8 @@ public final class ChatStore {
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
+    public internal(set) var taskTrees: [String: TaskTree] = [:]
+    public internal(set) var roundSummaries: [String: RoundSummary] = [:]
     public internal(set) var held: [String: [DoneAction]] = [:]
     public private(set) var withdrawingHeld = false
     public var failedWithdraw = false
@@ -316,7 +318,12 @@ public final class ChatStore {
     }
 
     public func showsStreaming(in threadId: String) -> Bool {
-        isShown(runId: streamingVisibleRuns[threadId], in: threadId)
+        guard let runId = streamingVisibleRuns[threadId] else { return false }
+        return details[threadId]?.runs.contains { $0.runId == runId } ?? false
+    }
+
+    static func handsOver(_ reply: StreamingReply, to detail: ThreadDetail) -> Bool {
+        reply.isSettled(in: detail) || detail.runs.allSatisfy { ProcessLine.terminalRunStatuses.contains($0.status) }
     }
 
     public func isBusy(in threadId: String) -> Bool {
@@ -371,28 +378,35 @@ public final class ChatStore {
         let acceptedBefore = Set(accepted.filter { $0.threadId == threadId }.map(\.messageId))
         do {
             let fetched = try await api.fullThread(threadId)
-            let detail = HeldMessages.keeping(details[threadId], in: fetched)
-            for message in detail.messages where texts[message.contentRef] == nil {
-                if let sent = accepted.first(where: { $0.messageId == message.messageId }) { texts[message.contentRef] = sent.text }
-            }
-            if details[threadId] != detail { details[threadId] = detail }
-            if accepted.contains(where: { acceptedBefore.contains($0.messageId) }) {
-                accepted.removeAll { acceptedBefore.contains($0.messageId) }
-            }
-            if let index = threads.firstIndex(where: { $0.threadId == threadId }), threads[index] != detail.thread {
-                threads[index] = detail.thread
-            }
-            await loadTexts(detail.messages.map(\.contentRef) + [detail.thread.titleRef].compactMap { $0 })
-            if let reply = streaming[threadId], reply.isSettled(in: detail) || detail.runs.allSatisfy({ ProcessLine.terminalRunStatuses.contains($0.status) }) {
-                StreamingLog.cleared(runId: reply.runId, ownRunListed: detail.runs.contains { $0.runId == reply.runId }, runs: detail.runs.count, characters: reply.text.count)
-                streaming[threadId] = nil
-            }
+            await take(fetched, in: threadId, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
             persist()
             return true
         } catch {
             await handle(error)
             return false
         }
+    }
+
+    func take(_ fetched: ThreadDetail, in threadId: String, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
+        let detail = HeldMessages.keeping(details[threadId], in: fetched)
+        for message in detail.messages where texts[message.contentRef] == nil {
+            if let sent = accepted.first(where: { $0.messageId == message.messageId }) { texts[message.contentRef] = sent.text }
+        }
+        if let reply = streaming[threadId], Self.handsOver(reply, to: detail) {
+            await fetchTexts(detail.messages.map(\.contentRef))
+        }
+        if details[threadId] != detail { details[threadId] = detail }
+        if let reply = streaming[threadId], Self.handsOver(reply, to: detail) {
+            StreamingLog.cleared(runId: reply.runId, ownRunListed: detail.runs.contains { $0.runId == reply.runId }, runs: detail.runs.count, characters: reply.text.count)
+            streaming[threadId] = nil
+        }
+        if accepted.contains(where: { acceptedBefore.contains($0.messageId) }) {
+            accepted.removeAll { acceptedBefore.contains($0.messageId) }
+        }
+        if let index = threads.firstIndex(where: { $0.threadId == threadId }), threads[index] != detail.thread {
+            threads[index] = detail.thread
+        }
+        await fetchTexts(detail.messages.map(\.contentRef) + [detail.thread.titleRef].compactMap { $0 })
     }
 
     private func reload(_ threadId: String) async {
@@ -452,6 +466,11 @@ public final class ChatStore {
             case let .process(runId): .process(runId: runId)
             }
         }
+    }
+
+    public var browserLiveConnect: BrowserLiveConnect {
+        let api = api
+        return { threadId, browser, size in try await api.browserLive(threadId: threadId, browser: browser, size: size) }
     }
 
     public func stepImage(threadId: String, runId: String, sequence: Int) async -> StepImage {
@@ -528,10 +547,30 @@ public final class ChatStore {
         }
     }
 
-    public func taskTree(_ runId: String) async -> BackgroundWork? {
-        guard !frozen else { return nil }
-        return try? await api.taskTree(runId: runId)
+    public func loadTaskTree(_ runId: String) async -> Bool {
+        guard !frozen else { return taskTrees[runId] != nil }
+        do {
+            let tree = try await api.taskTree(runId: runId)
+            if taskTrees[runId] != tree { taskTrees[runId] = tree }
+            return true
+        } catch {
+            return false
+        }
     }
+
+    public func loadRoundSummaries(_ runIds: [String]) async {
+        guard !frozen else { return }
+        var unique: [String] = []
+        var seen: Set<String> = []
+        for runId in runIds where seen.insert(runId).inserted { unique.append(runId) }
+        for start in stride(from: 0, to: unique.count, by: Self.roundsPerQuery) {
+            let batch = Array(unique[start..<min(start + Self.roundsPerQuery, unique.count)])
+            guard let rounds = try? await api.rounds(runIds: batch) else { return }
+            for round in rounds where roundSummaries[round.runId] != round { roundSummaries[round.runId] = round }
+        }
+    }
+
+    static let roundsPerQuery = 200
 
     public func refreshBackgroundWork() async {
         guard !frozen else { return }

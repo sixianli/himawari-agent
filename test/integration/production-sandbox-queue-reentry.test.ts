@@ -1,9 +1,10 @@
-import type { RunArtifactKey } from "@himawari-agent/application";
 import { createHash } from "node:crypto";
 import { mkdir, rename } from "node:fs/promises";
 import path from "node:path";
+import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   claimFromRunExecutionLease,
+  fixedTimeZone,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import {
@@ -112,6 +113,7 @@ async function fixture(legacy = false) {
   });
   const tool = (maxCpuTimeMs = f.input.resourceCeiling.maxCpuTimeMs) =>
     new ProductionRuntimeTools({
+      timeZone: fixedTimeZone("UTC"),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       capabilities: f.repository.capabilityStore(OWNER_ID, AGENT_ID),

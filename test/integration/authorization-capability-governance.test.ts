@@ -15,8 +15,8 @@ import {
   computeActionRisk,
   ExecutionWorkerService,
   type GovernedActionIntent,
-  type GovernedGrantRecord,
   type GovernedApprovalRequest,
+  type GovernedGrantRecord,
   type GovernedGrantScope,
   GrantService,
   type PermissionPolicy,
@@ -26,6 +26,7 @@ import {
 } from "@himawari-agent/application";
 import {
   actionIntentFingerprintMatches,
+  governedGrantAuthorityCovers,
   legacyActionIntentFingerprint,
 } from "@himawari-agent/application/action-intent-snapshot";
 import {
@@ -42,6 +43,7 @@ import {
   createReferenceAdapterSet,
   InMemoryAuthorizationStore,
   InMemoryCapabilityRegistryStore,
+  legacyClassification,
   ManualClock,
 } from "@himawari-agent/testing";
 import { describe, expect, it, vi } from "vitest";
@@ -74,7 +76,7 @@ const POLICY: PermissionPolicy = {
       capabilityRefs: ["governed-tool"],
       operations: ["read"],
       resourcePrefixes: ["repo:approved/"],
-      dataClassifications: ["public", "private"],
+      dataClassifications: ["private"],
       sideEffects: ["none"],
       maxCostMicros: 1_000,
       reasonCode: "bounded_read_allowed",
@@ -132,7 +134,7 @@ function manifest(
     operations: sourceType === "tool" ? ["read", "delete"] : ["execute"],
     permissionRefs: ["resource:approved"],
     scopes: {
-      dataClassifications: ["public", "private", "restricted"],
+      dataClassifications: ["private", "restricted"],
       network: sourceType === "program" ? ["api.example.test:443"] : [],
       filesystem: sourceType === "program" ? ["workspace:approved"] : [],
       secrets: ["provider-token"],
@@ -1492,6 +1494,53 @@ it("bounds an unresponsive review and aborts it before falling back to confirmat
     vi.useRealTimers();
   }
 });
+
+it.each([
+  ["sensitive", true],
+  ["public", true],
+  ["restricted", false],
+] as const)(
+  "[ADR 0331] a private grant covers an old %s action label only when it folds to private",
+  (classification, covered) => {
+    const action = intent({
+      id: `grant-folded-${classification}`,
+      classification: legacyClassification(classification),
+    });
+    const grant: GovernedGrantRecord = {
+      id: "grant-folded",
+      revision: 1,
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      kind: "one_time",
+      scope: {
+        capabilityRef: action.capabilityRef,
+        capabilityVersion: action.capabilityVersion,
+        operations: [action.operation],
+        exactResourceRef: action.resourceRef,
+        resourceIdentities: action.resourceRefs,
+        resourcePrefixes: [],
+        maxDataClassification: "private",
+        disclosure: action.disclosure,
+        sideEffects: [action.sideEffect],
+        recipients: action.recipients,
+        credentialOrAccessChange: false,
+        maxCostMicrosPerUse: action.estimatedCostMicros,
+        maxFrequency: action.frequency,
+      },
+      intentFingerprint: null,
+      sourceApprovalRequestId: "approval-grant-folded",
+      validFrom: T0,
+      expiresAt: T2,
+      maxUses: 1,
+      uses: 0,
+      maxTotalCostMicros: action.estimatedCostMicros,
+      spentCostMicros: 0,
+      revokedAt: null,
+      revocationReasonCode: null,
+    };
+    expect(governedGrantAuthorityCovers(grant, action, T0)).toBe(covered);
+  },
+);
 
 it("reuses a host-persisted review grant through the existing quota reservation boundary", async () => {
   const f = await continuityFixture([]);

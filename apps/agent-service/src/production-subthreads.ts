@@ -8,6 +8,7 @@ import type {
   ClockPort,
   DataClassification,
   OwnerRuleScope,
+  OwnerTimeZoneReader,
   PayloadProtectorPort,
   PayloadStorePort,
   ResultEntryRecord,
@@ -34,6 +35,7 @@ import {
   classificationRank,
   type DurableSchedule,
   evaluateDurableSchedule,
+  executionToolItemId,
   highestClassification,
   inboxSettingDefinition,
   modelToolActivity,
@@ -42,7 +44,12 @@ import {
   subthreadLayer,
   threadCommandFingerprint,
 } from "@himawari-agent/application";
-import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
+import type { RecordedClassification } from "@himawari-agent/application/runtime-port";
+import type {
+  ThreadBackgroundWork,
+  ThreadRounds,
+  ThreadTaskTreeRuns,
+} from "@himawari-agent/gateway-contracts";
 import {
   RESULT_BOARD_CHANGED,
   RESULT_BOARD_GONE,
@@ -130,7 +137,6 @@ export const RESULT_BOARD_EVENT_KIND = "result_board";
 export const SUBTHREAD_CONTINUE_EVENT_KIND = "subthread_continue";
 export const DEFAULT_SUBTHREAD_BUDGET_MICROS = 500_000;
 export const TIMER_EVENT_KIND = "timer";
-export const DEFAULT_TIMER_TIME_ZONE = "Asia/Tokyo";
 const TIMER_TICK_MS = 10_000;
 const TIMER_MISFIRE_GRACE_MS = 400 * 86_400_000;
 const TIMER_MIN_MINUTES = 5;
@@ -602,7 +608,7 @@ export interface ProductionSubthreadsOptions {
   readonly traces?: Pick<TraceStorePort, "readRun">;
   readonly ledger?: Pick<ActionLedgerStorePort, "list" | "withdraw">;
   readonly toolActions?: Pick<ToolActionRegistry, "forTool" | "forCapability">;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly timerTickMs?: number;
   readonly onTimerFailure?: (error: unknown) => void;
 }
@@ -997,6 +1003,7 @@ export class ProductionSubthreads {
         sourceRef: `budget:${reachedBy.threadId}:${digest([reachedBy.threadId, budget])}`,
         text: this.#event(reachedBy, "budget", reached),
         threadId: await this.#upward(reachedBy),
+        subthreadId: reachedBy.threadId,
         externalContent: await this.#marked(reachedBy.threadId),
       });
     }
@@ -1040,6 +1047,7 @@ export class ProductionSubthreads {
       sourceRef: `approval:${digest([input.threadId, input.runId])}`,
       text: this.#event(subthread, "approval", SUBTHREAD_APPROVAL_WAITING.text),
       threadId: null,
+      subthreadId: input.threadId,
       externalContent: await this.#marked(input.threadId),
     });
   }
@@ -1094,8 +1102,8 @@ export class ProductionSubthreads {
       .slice(-BOARD_SUBTHREADS);
     if (open.length === 0) return undefined;
     const queues = await this.#queues(threadId);
-    const visible = (classification: string) =>
-      classificationRank(classification as DataClassification) <= classificationRank(ceiling);
+    const visible = (classification: RecordedClassification) =>
+      classificationRank(classification) <= classificationRank(ceiling);
     const lines = [SUBTHREAD_STATUS_BOARD_HEADER.text];
     for (const subthread of open) {
       const { activity: status } = await this.#activity(subthread, queues);
@@ -1212,23 +1220,63 @@ export class ProductionSubthreads {
     return this.#matters(roots, main);
   }
 
-  async taskTree(runId: string): Promise<ThreadBackgroundWork> {
-    const main = await this.#options.mainThread.read();
-    if (!main) return { matters: [] };
-    const { nodes } = await this.#options.store.taskTreeFacts({ ...this.#scope, runId });
-    return this.#matters(
-      nodes.filter((node) => node.parentThreadId === main),
-      main,
-    );
+  async rounds(runIds: readonly string[]): Promise<ThreadRounds> {
+    const summaries = await this.#options.store.roundSummaries({ ...this.#scope, runIds });
+    const rounds = [];
+    for (const summary of summaries) {
+      const title = summary.titleRef ? await this.#text(summary.titleRef) : undefined;
+      rounds.push({
+        runId: summary.runId,
+        title: title?.trim() ? [...title.trim()].slice(0, 120).join("") : null,
+        subthreadCount: summary.subthreadCount,
+      });
+    }
+    return rounds;
   }
 
-  async #matters(roots: readonly SubthreadRecord[], main: string): Promise<ThreadBackgroundWork> {
+  async taskTree(
+    runId: string,
+  ): Promise<{ readonly work: ThreadBackgroundWork; readonly runs: ThreadTaskTreeRuns }> {
+    const main = await this.#options.mainThread.read();
+    if (!main) return { work: { matters: [] }, runs: [] };
+    const facts = await this.#options.store.taskTreeFacts({ ...this.#scope, runId });
+    const work = await this.#matters(
+      [...facts.nodes, ...facts.followUpNodes].filter((node) => node.parentThreadId === main),
+      main,
+      Number.POSITIVE_INFINITY,
+    );
+    const runs: ThreadTaskTreeRuns = [
+      ...(facts.mainRun && facts.mainRun.threadId === main
+        ? [
+            {
+              runId: facts.mainRun.runId,
+              startedAt: facts.mainRun.createdAt,
+              kind: "owner" as const,
+              causedBy: [],
+            },
+          ]
+        : []),
+      ...facts.followUpRuns.map((run) => ({
+        runId: run.runId,
+        startedAt: run.createdAt,
+        kind: "follow_up" as const,
+        causedBy: [...run.causedBy],
+      })),
+    ];
+    return { work, runs };
+  }
+
+  async #matters(
+    roots: readonly SubthreadRecord[],
+    main: string,
+    runLimit = BACKGROUND_RUNS,
+  ): Promise<ThreadBackgroundWork> {
     const matters = new Map<
       string,
       ThreadBackgroundWork["matters"][number]["subthreads"][number][]
     >();
     for (const root of roots) {
-      const rows = await this.#backgroundBranch(root, null, main);
+      const rows = await this.#backgroundBranch(root, null, main, runLimit);
       matters.set(root.matter, [...(matters.get(root.matter) ?? []), ...rows.rows]);
     }
     return {
@@ -1240,6 +1288,7 @@ export class ProductionSubthreads {
     subthread: SubthreadRecord,
     parentSubthreadId: string | null,
     parentThreadId: string,
+    runLimit: number,
   ): Promise<{
     readonly rows: ThreadBackgroundWork["matters"][number]["subthreads"][number][];
     readonly waitingApproval: boolean;
@@ -1251,7 +1300,12 @@ export class ProductionSubthreads {
       ...this.#scope,
       parentThreadId: subthread.threadId,
     })) {
-      const branch = await this.#backgroundBranch(child, subthread.threadId, subthread.threadId);
+      const branch = await this.#backgroundBranch(
+        child,
+        subthread.threadId,
+        subthread.threadId,
+        runLimit,
+      );
       below.push(...branch.rows);
       childWaiting ||= branch.waitingApproval;
     }
@@ -1274,6 +1328,11 @@ export class ProductionSubthreads {
     const row = {
       subthreadId: subthread.threadId,
       parentSubthreadId,
+      openedByRunId: subthread.openedByRunId,
+      openedByStepId:
+        subthread.openedByToolCallId === null
+          ? null
+          : executionToolItemId(subthread.openedByToolCallId),
       layer: subthreadLayer(subthread),
       waitingApproval,
       doing: activity === "running" ? await this.#doing(runs) : null,
@@ -1287,7 +1346,7 @@ export class ProductionSubthreads {
       spentMicros: await this.#spent(subthread),
       budgetMicros: await this.#budget(subthread),
       title: subthread.title,
-      runs: runs.slice(-BACKGROUND_RUNS).map((run) => ({
+      runs: runs.slice(-runLimit).map((run) => ({
         runId: run.runId,
         status: run.status,
         startedAt: run.createdAt,
@@ -1373,6 +1432,7 @@ export class ProductionSubthreads {
     readonly sourceRef: string;
     readonly text: string;
     readonly threadId: string | null;
+    readonly subthreadId?: string;
     readonly externalContent: boolean;
     readonly version?: string;
   }): Promise<void> {
@@ -1385,6 +1445,7 @@ export class ProductionSubthreads {
       summary: input.text,
       externalContent: input.externalContent,
       threadId: input.threadId,
+      subthreadId: input.subthreadId ?? null,
     });
     if (!submitted.accepted) throw new SubthreadToolError("INPUT_INVALID");
   }
@@ -1517,6 +1578,7 @@ export class ProductionSubthreads {
       title,
       openKey,
       openedByRunId: invocation.runId,
+      openedByToolCallId: invocation.toolCallId,
       briefRef,
       classification,
       now: this.#options.clock.now(),
@@ -1674,6 +1736,7 @@ export class ProductionSubthreads {
           }),
         ),
         threadId: await this.#upward(root),
+        subthreadId: root.threadId,
         externalContent: await this.#marked(root.threadId),
       });
     }
@@ -1946,6 +2009,7 @@ export class ProductionSubthreads {
       title,
       openKey,
       openedByRunId: invocation.runId,
+      openedByToolCallId: invocation.toolCallId,
       briefRef,
       classification,
       now,
@@ -1980,7 +2044,7 @@ export class ProductionSubthreads {
   }
 
   get #timeZone(): string {
-    return this.#options.timeZone ?? DEFAULT_TIMER_TIME_ZONE;
+    return this.#options.timeZone.current();
   }
 
   startTimers(): void {
@@ -2221,10 +2285,10 @@ export class ProductionSubthreads {
     const subthread = await this.#child(main, args["subthread"]);
     const tasks = await this.#options.tasks.tasks(subthread.threadId);
     const rows = [];
-    const classifications: DataClassification[] = [subthread.classification as DataClassification];
+    const classifications: DataClassification[] = [subthread.classification];
     for (const task of tasks) {
       const content = await this.#options.tasks.content(task);
-      classifications.push(task.classification as DataClassification);
+      classifications.push(task.classification);
       rows.push({
         task: task.number,
         subject: content?.subject ?? null,
@@ -2261,7 +2325,7 @@ export class ProductionSubthreads {
     const rows = [];
     for (const change of changes) {
       const content = await this.#options.tasks.content(change);
-      classifications.push(change.classification as DataClassification);
+      classifications.push(change.classification);
       rows.push({
         task: change.number,
         revision: change.revision,
@@ -2337,6 +2401,7 @@ export class ProductionSubthreads {
         sourceRef: `${kind as string}:${threadId}:${digest([invocation.runId, invocation.toolCallId])}`,
         text: this.#event(subthread, kind as string, text),
         threadId: await this.#upward(subthread),
+        subthreadId: threadId,
         externalContent: await this.#marked(threadId),
       });
     return { value: { told: true, woke_main: wake } };
@@ -2402,6 +2467,7 @@ export class ProductionSubthreads {
       sourceRef: `result:${threadId}:`,
       text: this.#event(subthread, "result", body),
       threadId: await this.#upward(subthread),
+      subthreadId: threadId,
       externalContent: await this.#marked(threadId),
     });
     await this.#options.store.settle({
@@ -2524,7 +2590,7 @@ export class ProductionSubthreads {
           summary: (await this.#text(found.summaryRef)) ?? null,
           body: (await this.#text(found.bodyRef)) ?? null,
         },
-        contentClassification: found.classification as DataClassification,
+        contentClassification: found.classification,
       };
     }
     const entries = await this.#options.store.listResults({
@@ -2551,7 +2617,7 @@ export class ProductionSubthreads {
       },
       contentClassification: highestClassification(
         "private",
-        listed.map((entry) => entry.classification as DataClassification),
+        listed.map((entry) => entry.classification),
       ),
     };
   }

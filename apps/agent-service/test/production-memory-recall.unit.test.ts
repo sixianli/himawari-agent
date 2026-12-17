@@ -3,6 +3,7 @@ import type {
   RuntimeRequest,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
+import { fixedTimeZone } from "@himawari-agent/application";
 import { expect, it, vi } from "vitest";
 import { ProductionMemoryRecall } from "../src/production-memory-recall.js";
 
@@ -54,7 +55,7 @@ function recall() {
       validTo: "2026-10-20T00:00:00.000Z",
     }),
     record("new", "private"),
-    record("health", "sensitive"),
+    record("health", "private"),
     record("sealed", "restricted"),
   ];
   const search = vi.fn(async () =>
@@ -78,7 +79,7 @@ function recall() {
       return operation();
     },
     now: () => now,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
   });
   return { service, search, episodes, slots };
 }
@@ -173,7 +174,7 @@ function recallWith(
     readText: async (memory) => entries.find(({ id }) => `text-${id}` === memory.contentRef)?.text,
     embedWithin: async (_invocation, _slot, operation) => operation(),
     now: () => now,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     ...(dedupeSameSource === undefined ? {} : { dedupeSameSource }),
   });
   return { service, search };
@@ -265,7 +266,7 @@ it("[PA-2][RULE-memory-visible] REVERSE: a restricted tentative memory is never 
   expect(result.memories.map(({ text }) => text)).toEqual(["事实"]);
   expect(result).not.toHaveProperty("tentativeNote");
   const sensitive = recallWith([
-    { id: "secret", text: "敏感猜测", score: 9, tentative: true, classification: "sensitive" },
+    { id: "secret", text: "敏感猜测", score: 9, tentative: true, classification: "private" },
     { id: "fact", text: "事实", score: 1 },
   ]);
   const shown = await sensitive.service.recallWithClassification(call({ query: "x", limit: 4 }));
@@ -398,10 +399,10 @@ it("[P5-1] reports a failed confirmed search only after the tentative search has
     readText: async () => undefined,
     embedWithin: async (_invocation, _slot, operation) => operation(),
     now: () => now,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
   });
   await expect(
-    service.recallOutsideRun({ query: "x", limit: 4 }, (_slot, op) => op(), "sensitive"),
+    service.recallOutsideRun({ query: "x", limit: 4 }, (_slot, op) => op(), "private"),
   ).rejects.toThrow("VECTOR_INDEX_DOWN");
   expect(finished).toEqual(["tentative"]);
 });

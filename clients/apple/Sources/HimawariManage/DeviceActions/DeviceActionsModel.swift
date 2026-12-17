@@ -147,6 +147,42 @@ public final class DeviceActionsModel {
         await refresh()
     }
 
+    public func handBack(runId: String) async {
+        await refresh()
+        guard let approval = pending.first(where: { $0.intent.runId == runId && $0.display?.handOver != nil }) else { return }
+        await respond(approval, approved: true)
+    }
+
+    public func signIn(_ approval: PendingApproval, values: [BrowserSignInField: String]) async -> BrowserSignInOutcome? {
+        guard let api, !busy.contains(approval.id) else { return nil }
+        busy.insert(approval.id)
+        let outcome: BrowserSignInOutcome
+        do {
+            outcome = try await api.browserSignIn(threadId: approval.intent.threadId, values: values)
+        } catch {
+            busy.remove(approval.id)
+            return nil
+        }
+        busy.remove(approval.id)
+        if case .filled = outcome { await respond(approval, approved: true) }
+        return outcome
+    }
+
+    #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
+    func saveLogin(host: String, values: [BrowserSignInField: String]) async {
+        guard let api, let confirm else { return }
+        let vault = VaultAssembly.model(api: api, confirmKey: confirm)
+        await vault.load()
+        let stored = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value) })
+        let item = VaultItemValues(name: host, kind: .login, origins: ["https://\(host)"], values: stored, backgroundAllowed: false)
+        do {
+            try await vault.add(item)
+        } catch {
+            problem = DeviceActionsText.loginNotSaved
+        }
+    }
+    #endif
+
     public func undo(_ view: DeviceActionView) async {
         guard let api, view.undo == .available, !busy.contains(view.id) else { return }
         busy.insert(view.id)

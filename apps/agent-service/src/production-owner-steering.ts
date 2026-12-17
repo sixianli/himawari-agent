@@ -97,7 +97,7 @@ export class ProductionOwnerSteering {
         });
       const images: AttachmentImage[] = [];
       const ceiling = highestClassification(
-        "public",
+        "private",
         folded.map(({ dataClassification }) => dataClassification),
       );
       const expanded = await expandAttachmentTags(
