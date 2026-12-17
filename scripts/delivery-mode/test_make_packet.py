@@ -71,6 +71,7 @@ INTENDED_CHANGES = {
     'systemd/S7-startup-readback.mjs',
     'systemd/S7-switch-start-readback.py',
     'systemd/himawari-prod.service.draft',
+    'systemd/pair-supervisor.mjs',
     'systemd/run-user-s7.sh',
     'systemd/verify-switch-config-fixtures.py',
 }
