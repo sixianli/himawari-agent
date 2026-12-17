@@ -130,7 +130,7 @@ describe("Thread Gateway v3 contracts", () => {
       subthreadId: "thread:subthread:abc",
       parentSubthreadId: null,
       openedByRunId: "run:owner-1",
-      openedByToolCallId: "call-1",
+      openedByStepId: "tool:abc",
       layer: 2,
       waitingApproval: false,
       doing: { text: "在查新干线时刻", icon: "train" },
@@ -216,6 +216,38 @@ describe("Thread Gateway v3 contracts", () => {
         payload: { work, generatedAt: "2026-11-25T00:02:00.000Z" },
       }),
     ).toThrow();
+    const rounds = {
+      ...envelope,
+      kind: "query",
+      type: "thread.rounds",
+      payload: { runIds: ["run:main:1", "run:main:2"] },
+    };
+    expect(threadGatewayMessageSchema.parse(rounds)).toEqual(rounds);
+    expect(() => threadGatewayMessageSchema.parse({ ...rounds, payload: {} })).toThrow();
+    const roundsSnapshot = {
+      ...envelope,
+      kind: "snapshot",
+      type: "thread.rounds_snapshot",
+      payload: {
+        rounds: [
+          { runId: "run:main:1", title: "比较难波附近三家酒店", subthreadCount: 3 },
+          { runId: "run:main:2", title: null, subthreadCount: 0 },
+        ],
+        generatedAt: "2026-11-25T00:02:00.000Z",
+      },
+    };
+    expect(threadGatewayMessageSchema.parse(roundsSnapshot)).toEqual(roundsSnapshot);
+    for (const round of [
+      { runId: "run:main:1", title: "标题", subthreadCount: -1 },
+      { runId: "run:main:1", subthreadCount: 0 },
+      { runId: "run:main:1", title: "x".repeat(121), subthreadCount: 0 },
+    ])
+      expect(() =>
+        threadGatewayMessageSchema.parse({
+          ...roundsSnapshot,
+          payload: { ...roundsSnapshot.payload, rounds: [round] },
+        }),
+      ).toThrow();
     for (const patch of [
       { activity: "thinking" },
       { status: "failed" },

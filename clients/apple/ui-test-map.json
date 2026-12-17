@@ -332,6 +332,14 @@
       ]
     },
     {
+      "feature": "Himawari 页“任务”：一轮分出的子任务挂在开它的那一步下面，点进去是子任务页",
+      "scenes": [],
+      "checks": "让 Himawari 分一个子任务：任务列表那一行写“分了 1 个子任务”；点进去，子任务行在开它的那一步下面、写着子任务名，没有“读不到子任务”；点子任务，页顶写“主对话 › 子任务名”；没分子任务的那一轮没有子任务行、没有“收到…交回的结果后”一段",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage"
+      ]
+    },
+    {
       "feature": "Himawari 页“任务”：浏览器的每一步带当时的画面，点开看大图",
       "scenes": [],
       "checks": "用了浏览器的那一轮，点进那一步看到“当时的画面”，点画面放大、点“好”关上能回来；没截图的那一步（查资料）没有画面，也没有“当时的画面”这一组",

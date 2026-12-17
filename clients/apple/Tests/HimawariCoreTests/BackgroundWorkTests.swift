@@ -46,17 +46,65 @@ import Testing
         #expect(trip.subthreads[0].exchanges[1].kind == .resultBoard)
     }
 
-    @Test func readsOneRoundsTaskTreeInTheSameShapeByRunId() async throws {
+    @Test func readsOneRoundsTaskTreeWithEveryRunOfTheRound() async throws {
         let tree = Self.snapshot
             .replacingOccurrences(of: "thread.background_work_snapshot", with: "thread.task_tree_snapshot")
-            .replacingOccurrences(of: "\"payload\":{\"generatedAt\"", with: "\"payload\":{\"runId\":\"run:main:1\",\"generatedAt\"")
+            .replacingOccurrences(of: "\"payload\":{\"generatedAt\"", with: "\"payload\":{\"runId\":\"run:main:1\",\"runs\":[{\"runId\":\"run:main:1\",\"startedAt\":\"2026-11-25T10:00:00.000Z\",\"kind\":\"owner\",\"causedBy\":[]},{\"runId\":\"run:inbox:1\",\"startedAt\":\"2026-11-25T11:40:00.000Z\",\"kind\":\"follow_up\",\"causedBy\":[\"sub-a\"]}],\"generatedAt\"")
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(tree.utf8))])
-        let work = try await api(exchange).taskTree(runId: "run:main:1")
+        let read = try await api(exchange).taskTree(runId: "run:main:1")
         let httpBody = try #require(exchange.requests.first?.httpBody)
         let sent = try #require(try JSONSerialization.jsonObject(with: httpBody) as? [String: Any])
         #expect(sent["type"] as? String == "thread.task_tree")
         #expect(sent["payload"] as? [String: String] == ["runId": "run:main:1"])
-        #expect(work.matters.map(\.matter) == ["12 月 3 日大阪出差", "整理发票"])
+        #expect(read.work.matters.map(\.matter) == ["12 月 3 日大阪出差", "整理发票"])
+        #expect(read.runs.map(\.kind) == [.owner, .followUp])
+        #expect(read.runs[1].causedBy == ["sub-a"])
+    }
+
+    @Test func readsRoundTitlesAndSubthreadCounts() async throws {
+        let body = """
+        {"schemaVersion":"thread.v3","kind":"snapshot","type":"thread.rounds_snapshot","messageId":"m","payload":{"generatedAt":"2026-11-25T12:00:00.000Z","rounds":[{"runId":"run-1","title":"比较难波附近三家酒店","subthreadCount":3},{"runId":"run-2","title":null,"subthreadCount":0}]}}
+        """
+        let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(body.utf8))])
+        let rounds = try await api(exchange).rounds(runIds: ["run-1", "run-2"])
+        let httpBody = try #require(exchange.requests.first?.httpBody)
+        let sent = try #require(try JSONSerialization.jsonObject(with: httpBody) as? [String: Any])
+        #expect(sent["type"] as? String == "thread.rounds")
+        #expect(sent["payload"] as? [String: [String]] == ["runIds": ["run-1", "run-2"]])
+        #expect(rounds == [
+            RoundSummary(runId: "run-1", title: "比较难波附近三家酒店", subthreadCount: 3),
+            RoundSummary(runId: "run-2", title: nil, subthreadCount: 0),
+        ])
+    }
+
+    @Test func placesEachSubthreadUnderTheStepThatOpenedItAndNothingElse() {
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        func node(_ id: String, run: String, step: String?, parent: String? = nil, offset: Double = 0) -> BackgroundWork.Subthread {
+            BackgroundWork.Subthread(subthreadId: id, status: .open, activity: .running, openedAt: at.addingTimeInterval(offset), updatedAt: at, budgetMicros: 1, title: id, parentSubthreadId: parent, openedByRunId: run, openedByStepId: step)
+        }
+        func step(_ id: String) -> ProcessStep {
+            ProcessStep(id: id, title: id, icon: .bulb, phase: .completed, startedAt: at, endedAt: at)
+        }
+        let work = BackgroundWork(matters: [BackgroundWork.Matter(matter: "酒店", subthreads: [
+            node("第二家", run: "run-1", step: "tool:open", offset: 2),
+            node("第一家", run: "run-1", step: "tool:open", offset: 1),
+            node("旧数据", run: "run-1", step: nil),
+            node("后续开的", run: "run-2", step: "tool:later"),
+            node("下一层", run: "run-sub", step: "tool:deep", parent: "第一家"),
+        ])])
+        let rows = StepTreeRow.rows(runId: "run-1", steps: [step("tool:search"), step("tool:open"), step("tool:answer")], work: work, under: nil)
+        #expect(rows.map(\.id) == [
+            "step:run-1:tool:search",
+            "step:run-1:tool:open",
+            "subthread:第一家",
+            "subthread:第二家",
+            "step:run-1:tool:answer",
+            "subthread:旧数据",
+        ])
+        #expect(rows[3] == .subthread(work.subthread("第二家")!, last: true))
+        #expect(StepTreeRow.rows(runId: "run-3", steps: [step("tool:search")], work: work, under: nil).map(\.id) == ["step:run-3:tool:search"])
+        #expect(StepTreeRow.rows(runId: "run-sub", steps: [step("tool:deep")], work: work, under: "第一家").map(\.id) == ["step:run-sub:tool:deep", "subthread:下一层"])
+        #expect(work.path(to: "下一层").map(\.subthreadId) == ["第一家", "下一层"])
     }
 
     @Test func entryCountsOpenMattersAndOverBudgetSubthreads() throws {
