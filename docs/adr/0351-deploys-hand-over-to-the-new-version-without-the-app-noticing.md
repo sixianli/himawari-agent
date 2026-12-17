@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "9fd5c5ef22bb"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrFpvJuhzv5RnH1fRsQ4NgV5"
+approved_at: "2026-12-17T12:31:11Z"
+approved_choice: "同意，按四步做"
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md"
