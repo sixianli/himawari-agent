@@ -465,9 +465,9 @@ export async function importPortableExport(
           id, owner_id, agent_id, revision, status, content_ref, classification, source_thread_id,
           inference, confidence_permille, policy_version, updated_at,
           last_used_at, category, importance_permille, valid_from, valid_to, superseded_by,
-          use_count, evidence_verified, sensitive_topic, recorded_at, tentative, sub_category,
+          use_count, evidence_verified, recorded_at, tentative, sub_category,
           import_batch_id, stance
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const history = database.prepare(
         `INSERT INTO memory_history_events (memory_id, kind, content_ref, stance, quote_ref, source_thread_id, source_deleted, occurred_at)
@@ -509,7 +509,6 @@ export async function importPortableExport(
             : null,
           item.useCount,
           item.evidenceVerified ? 1 : 0,
-          item.sensitiveTopic,
           item.recordedAt,
           item.tentative ? 1 : 0,
           item.subCategory,
