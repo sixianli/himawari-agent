@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+implementation: not_started
+approved_version: "f102453d686f"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr1XBcGUnUkq458EkLvzf8bG"
+approved_at: "2026-12-17T12:49:48Z"
+approved_choice: "同意，全部照改"
 supersedes: ""
 superseded_by: ""
 amends: "docs/ui-ux-design-guide.md"
