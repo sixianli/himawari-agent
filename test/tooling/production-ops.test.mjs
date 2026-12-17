@@ -981,7 +981,16 @@ db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p4', 'runtime_hist
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p5', 'runtime_history', 'message:private:sha256-bb')");
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p7', 'runtime_history', 'snapshot:runtime-history-1')");
 db.exec("INSERT INTO run_payload_artifacts VALUES ('o', 'a', 'p6', 'trace', 'runtime:run:main:7:message:runtime-payload:01J9')");
-db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);`,
+db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at);
+db.exec("CREATE TABLE web_push_subscriptions (endpoint TEXT, state TEXT, failure_code TEXT, created_at TEXT, updated_at TEXT, last_delivered_at TEXT)");
+db.exec("INSERT INTO web_push_subscriptions VALUES ('https://push.example/secret-endpoint', 'active', NULL, '2026-11-20T00:00:00.000Z', '2026-11-25T00:00:00.000Z', '2026-11-24T00:00:00.000Z')");
+db.exec("INSERT INTO web_push_subscriptions VALUES ('https://push.example/other', 'paused', 'GONE', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z', NULL)");
+db.exec("CREATE TABLE web_push_outbox (kind TEXT, channel TEXT, created_at TEXT)");
+db.prepare("INSERT INTO web_push_outbox VALUES ('run', 'apns', ?)").run(at);
+db.exec("INSERT INTO web_push_outbox VALUES ('reminder', 'web_push', '2026-10-01T00:00:00.000Z')");
+db.exec("CREATE TABLE web_push_attempts (channel TEXT, status TEXT, updated_at TEXT)");
+db.prepare("INSERT INTO web_push_attempts VALUES ('apns', 'sent', ?)").run(at);
+db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T00:00:00.000Z')");`,
         database,
         now,
       ],
@@ -1028,6 +1037,17 @@ db.prepare("INSERT INTO trace_events VALUES ('model.message', 'p2', ?)").run(at)
     );
     expect(child.stdout).toContain("OPS_DB_TRACE_ALSO_ARTIFACT rows=1");
     expect(child.stdout).not.toContain("secret dinner");
+    expect(child.stdout).toContain(
+      'OPS_WEB_PUSH_SUBSCRIPTIONS [{"state":"active","failure":"none","n":1,"first_created":"2026-11-20T00:00:00.000Z","last_updated":"2026-11-25T00:00:00.000Z","last_delivered":"2026-11-24T00:00:00.000Z"},{"state":"paused","failure":"GONE","n":1,"first_created":"2026-11-01T00:00:00.000Z","last_updated":"2026-11-02T00:00:00.000Z","last_delivered":null}]',
+    );
+    expect(child.stdout).toContain(
+      `OPS_WEB_PUSH_OUTBOX [{"channel":"apns","kind":"run","n":1,"last_30d":1,"last_created":"${now}"},{"channel":"web_push","kind":"reminder","n":1,"last_30d":0,"last_created":"2026-10-01T00:00:00.000Z"}]`,
+    );
+    expect(child.stdout).toContain(
+      `OPS_WEB_PUSH_ATTEMPTS [{"channel":"apns","status":"sent","n":1,"last_30d":1,"last_updated":"${now}"},{"channel":"web_push","status":"gone","n":1,"last_30d":0,"last_updated":"2026-10-01T00:00:00.000Z"}]`,
+    );
+    expect(child.stdout).toContain("OPS_APNS_REGISTRATIONS absent");
+    expect(child.stdout).not.toContain("secret-endpoint");
     expect(child.stdout).toContain("OPS_DONE");
   });
 
@@ -2179,8 +2199,57 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stderr).toBe("");
     expect(child.status).toBe(0);
     expect(child.stdout).toContain("OPS_CONNECTION config github_entry_missing");
+    expect(child.stdout).toContain("OPS_GMAIL_MCP release_unknown");
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
       "runuser -u himawari-prod",
+    );
+  });
+
+  it("connection-probe runs the serving release's Gmail MCP probe only when that release has the command", () => {
+    const directory = temporary();
+    const config = path.join(directory, "config.json");
+    writeFileSync(config, JSON.stringify({ runPolicy: {} }));
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $*" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const release = path.join(directory, "opt", "releases", "2026-12-17-abc1234");
+    const dist = path.join(release, "app", "node_modules", "@himawari-agent", "admin-cli", "dist");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(
+      path.join(release, "bin", "himawari"),
+      '#!/bin/bash\necho "{\\"command\\":\\"gmail.mcp-probe\\",\\"args\\":\\"$*\\"}"\n',
+    );
+    chmodSync(path.join(release, "bin", "himawari"), 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/usr/bin:/bin\nExecStart=${release}/bin/himawari serve\n`,
+    );
+    const environment = {
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_CONFIG: config,
+      HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
+      HIMAWARI_OPS_UNIT_PATH: unit,
+    };
+    const lacking = run("connection-probe", directory, environment).child;
+    expect(lacking.status, lacking.stderr).toBe(0);
+    expect(lacking.stdout).toContain("OPS_GMAIL_MCP release_lacks_command 2026-12-17-abc1234");
+    writeFileSync(
+      path.join(dist, "gmail-command.js"),
+      'const header = { command: "gmail.mcp-probe" };\n',
+    );
+    const probed = run("connection-probe", directory, environment).child;
+    expect(probed.status, probed.stderr).toBe(0);
+    expect(probed.stdout).toMatch(
+      /OPS_GMAIL_MCP exit=0 \{"command":"gmail\.mcp-probe","args":"gmail mcp-probe --config [^ ]+config\.json --secret-dir [^ ]+\/state\/secrets"\}/,
+    );
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      `runuser -u himawari-prod -- env -i PATH=/usr/bin:/bin ${release}/bin/himawari gmail mcp-probe`,
     );
   });
 
@@ -3033,6 +3102,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         HIMAWARI_OPS_UMOUNT: path.join(bin, "umount"),
         HIMAWARI_OPS_RUNSC: path.join(directory, "no-runsc"),
         HIMAWARI_OPS_DRAFT_PROBE_ROOT: root,
+        HIMAWARI_OPS_DRAFT_BULK_FILES: "3",
+        HIMAWARI_OPS_DRAFT_BIG_MB: "1",
       },
       root,
       calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []),
@@ -3050,27 +3121,39 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toMatch(/OPS_DRAFT fake ran \d+/);
     expect(child.stdout).not.toContain("noise");
     expect(child.stdout.match(/^OPS_DRAFT_VARIANT .+$/gm)).toEqual([
-      "OPS_DRAFT_VARIANT copied",
-      "OPS_DRAFT_VARIANT seccomp_unconfined",
+      "OPS_DRAFT_VARIANT setfcap_seccomp_unconfined",
+      "OPS_DRAFT_VARIANT host_overlay",
     ]);
     const calls = host.calls();
     const runs = calls.filter((call) => call.startsWith("docker run "));
-    expect(runs).toHaveLength(2);
-    const [started, unconfined] = runs;
-    expect(started).not.toContain("seccomp");
-    expect(unconfined).toContain(
-      "--security-opt no-new-privileges --security-opt seccomp=unconfined",
+    expect(runs).toHaveLength(5);
+    const [inside, hosted, ...rounds] = runs;
+    expect(inside).toContain(
+      "--cap-drop ALL --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges --security-opt seccomp=unconfined --cap-add SETFCAP",
     );
-    const name = started.match(/--name (himawari-draft-probe-\S+)/)[1];
-    expect(started).toContain("--runtime runsc --network none");
-    expect(started).toContain(
-      "--cap-drop ALL --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges",
+    expect(inside).toMatch(/type=bind,source=\S+\/disk\/home,target=\/home\/himawari/);
+    expect(inside).toMatch(/type=bind,source=\S+\/disk\/drafts,target=\/var\/lib\/himawari-drafts/);
+    const name = inside.match(/--name (himawari-draft-probe-\S+)/)[1];
+    for (const started of [hosted, ...rounds]) {
+      expect(started).toContain("--runtime runsc --network none");
+      expect(started).toContain(
+        "--cap-drop ALL --cap-add CHOWN --cap-add KILL --security-opt no-new-privileges --mount",
+      );
+      expect(started).not.toContain("seccomp");
+      expect(started).not.toContain("SETFCAP");
+      expect(started).toMatch(/type=bind,source=\S+\/disk\/view,target=\/home\/himawari/);
+      expect(started).not.toContain("himawari-drafts");
+    }
+    expect(hosted).toContain("computer-image@sha256:abc sleep infinity");
+    const overlays = calls.filter((call) => call.startsWith("mount -t overlay "));
+    expect(overlays).toHaveLength(4);
+    for (const overlay of overlays) {
+      expect(overlay).toMatch(/lowerdir=\S+\/disk\/home,upperdir=\S+\/disk\/drafts\/\w\/upper/);
+    }
+    expect(child.stdout).toMatch(
+      /^OPS_DRAFT real_untouched game_has_line2=1 old_exists=yes new_exists=no dir_exists=yes/m,
     );
-    expect(started).toMatch(/type=bind,source=\S+\/disk\/home,target=\/home\/himawari/);
-    expect(started).toMatch(
-      /type=bind,source=\S+\/disk\/drafts,target=\/var\/lib\/himawari-drafts/,
-    );
-    expect(started).toContain("computer-image@sha256:abc sleep infinity");
+    expect(child.stdout).toMatch(/^OPS_DRAFT commit exit=0 /m);
     expect(calls.some((call) => /^docker (stop|rm|restart) himawari-computer-abc/.test(call))).toBe(
       false,
     );

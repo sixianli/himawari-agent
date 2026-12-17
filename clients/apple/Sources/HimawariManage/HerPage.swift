@@ -39,6 +39,7 @@ public struct HerPage: View {
         case timer(String)
         case doneActions
         case doneAction(String)
+        case doneActionBatch(String)
         case about
         case changelog
         case name
@@ -80,6 +81,7 @@ public struct HerPage: View {
             case .timer: "timer"
             case .doneActions: "done-actions"
             case .doneAction: "done-action"
+            case .doneActionBatch: "done-action-batch"
             case .about: "about"
             case .changelog: "changelog"
             case .name: "name"
@@ -155,7 +157,7 @@ public struct HerPage: View {
         passkeyCeremony: PasskeyCeremony? = nil,
         opensDevices: Bool = false,
         highlightsDevice: String? = nil,
-        opensMemoryBatch: String? = nil,
+        opensMemoryBatch: [String]? = nil,
         tasks: (() -> AnyView)? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
@@ -394,6 +396,8 @@ public struct HerPage: View {
             DoneActionsPage(store: doneActions)
         case .doneAction(let id):
             DoneActionPage(store: doneActions, entryId: id)
+        case .doneActionBatch(let runId):
+            DoneActionBatchPage(store: doneActions, runId: runId)
         case .about:
             AboutPage(server: server, status: serverStatus, openChangelog: { path.append(.changelog) }) { path.removeLast() }
         case .changelog:

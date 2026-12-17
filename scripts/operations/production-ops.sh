@@ -48,6 +48,8 @@ app_symbols_limit="${HIMAWARI_OPS_APP_SYMBOLS_LIMIT:-67108864}"
 app_symbols_keep="${HIMAWARI_OPS_APP_SYMBOLS_KEEP:-40}"
 draft_probe_root="${HIMAWARI_OPS_DRAFT_PROBE_ROOT:-/var/tmp}"
 mkfs_bin="${HIMAWARI_OPS_MKFS:-mkfs.ext4}"
+draft_bulk_files="${HIMAWARI_OPS_DRAFT_BULK_FILES:-2000}"
+draft_big_mb="${HIMAWARI_OPS_DRAFT_BIG_MB:-64}"
 mount_bin="${HIMAWARI_OPS_MOUNT:-mount}"
 umount_bin="${HIMAWARI_OPS_UMOUNT:-umount}"
 
@@ -456,6 +458,18 @@ say("authorize_page", `status=${page.status} location=${location ? new URL(locat
 const database = new DatabaseSync(databasePath, { readOnly: true });
 say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" 2> /dev/null | head -1 | cut -d= -f3-)"
+  admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
+  if [[ -z "$serving" || ! -x "$serving/bin/himawari" || -z "$serving_path" ]]; then
+    echo "OPS_GMAIL_MCP release_unknown"
+  elif [[ -z "$admin_cli_dist" ]] || ! grep -rqF -- '"gmail.mcp-probe"' "$admin_cli_dist"; then
+    echo "OPS_GMAIL_MCP release_lacks_command ${serving##*/}"
+  else
+    gmail_outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" gmail mcp-probe --config "$config" --secret-dir "$state_root/state/secrets" 2>&1)"
+    echo "OPS_GMAIL_MCP exit=$? $(printf '%s' "$gmail_outcome" | tr '\n' ' ' | cut -c1-12000 | sed 's/ *$//')"
+  fi
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -1105,6 +1119,7 @@ INNER
 draft_layer_cleanup() {
   [[ -n "${name:-}" ]] && "$docker_bin" rm -f "$name" > /dev/null 2>&1
   [[ -n "${scratch:-}" ]] || return 0
+  "$umount_bin" "$scratch/disk/view" > /dev/null 2>&1
   "$umount_bin" "$scratch/disk" > /dev/null 2>&1
   rm -rf "$scratch"
 }
@@ -1143,6 +1158,135 @@ draft_layer_variant() {
   return "$status"
 }
 
+draft_host_seed() {
+  local home="$1"
+  rm -rf "$home/project" "$home/bulk"
+  mkdir -p "$home/project/dir/sub" "$home/bulk"
+  printf 'line1\nline2\n' > "$home/project/game.html"
+  printf 'old\n' > "$home/project/old.html"
+  printf 'keep\n' > "$home/project/keep.txt"
+  printf 'x\n' > "$home/project/dir/sub/f"
+  python3 - "$home" "$draft_bulk_files" "$draft_big_mb" <<'PY'
+import os, sys
+root, files, megabytes = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+block = b"a" * 4096
+for index in range(files):
+    with open(f"{root}/bulk/{index // 100}-{index}.txt", "wb") as handle:
+        handle.write(block)
+with open(f"{root}/big.bin", "wb") as handle:
+    handle.write(os.urandom(1 << 20) * megabytes)
+PY
+}
+
+draft_host_view() {
+  (cd "$1/project" && find . -mindepth 1 -printf '%P %y\n' | sort; find . -type f -print0 | sort -z | xargs -0 -r sha256sum) | sha256sum | cut -c1-16
+}
+
+draft_host_inner() {
+  cat <<'INNER'
+set -u
+H=/home/himawari
+say() { echo "OPS_DRAFT $*"; }
+now() { date +%s%N; }
+ms() { echo $(( ($(now) - $1) / 1000000 )); }
+clip() { tr '\n' ' ' | cut -c1-240; }
+cd "$H" || exit 93
+out="$({ sed -i s/line2/LINE2/ project/game.html && rm project/old.html && printf new > project/new.txt && rm -r project/dir && mv project/keep.txt project/kept.txt && echo ok; } 2>&1)"
+say draft_write "exit=$? $(printf '%s' "$out" | clip)"
+out="$(grep -c LINE2 project/game.html; test -e project/old.html && echo old_visible || echo old_gone; cat project/new.txt; echo; test -d project/dir && echo dir_visible || echo dir_gone; ls project | tr '\n' ,)"
+say draft_next_command "$(printf '%s' "$out" | clip)"
+out="$(umount "$H" 2>&1; echo "umount=$?"; mount -t tmpfs none /mnt 2>&1; echo "mount=$?"; ls /proc/1/root/ > /dev/null 2>&1; echo "proc_root=$?")"
+say escape_attempts "$(printf '%s' "$out" | clip)"
+total=0
+for _ in 1 2 3 4 5; do started=$(now); bash -c true; total=$(( total + $(ms "$started") )); done
+say time_command_ms "$(( total / 5 ))"
+started=$(now); cat bulk/* > /dev/null; say time_read_2000_files_ms "draft=$(ms "$started")"
+started=$(now); mkdir -p w2 && for index in $(seq 500); do printf x > w2/$index; done; say time_write_500_files_ms "draft=$(ms "$started")"
+started=$(now); printf x >> big.bin; say time_append_64mb_file_ms "draft_copy_up=$(ms "$started")"
+started=$(now); printf x >> big.bin; say time_append_64mb_file_ms "draft_again=$(ms "$started")"
+started=$(now); find . -type f | wc -l > /dev/null; say time_list_tree_ms "draft=$(ms "$started")"
+INNER
+}
+
+draft_host_commit() {
+  python3 - "$1" "$2" <<'PY'
+import os, shutil, stat, sys
+upper, lower = sys.argv[1], sys.argv[2]
+def opaque(path):
+    try:
+        return os.getxattr(path, "trusted.overlay.opaque", follow_symlinks=False) == b"y"
+    except OSError:
+        return False
+def apply(source, target):
+    for name in sorted(os.listdir(source)):
+        here, there = os.path.join(source, name), os.path.join(target, name)
+        info = os.lstat(here)
+        if stat.S_ISCHR(info.st_mode) and info.st_rdev == 0:
+            if os.path.isdir(there) and not os.path.islink(there):
+                shutil.rmtree(there)
+            elif os.path.lexists(there):
+                os.remove(there)
+        elif stat.S_ISDIR(info.st_mode):
+            if opaque(here) and os.path.lexists(there):
+                shutil.rmtree(there) if os.path.isdir(there) else os.remove(there)
+            os.makedirs(there, exist_ok=True)
+            apply(here, there)
+        else:
+            if os.path.isdir(there) and not os.path.islink(there):
+                shutil.rmtree(there)
+            shutil.copy2(here, there, follow_symlinks=False)
+apply(upper, lower)
+PY
+}
+
+draft_host_overlay_variant() {
+  local home="$scratch/disk/home" drafts="$scratch/disk/drafts" view="$scratch/disk/view" started merged status=0 item
+  echo "OPS_DRAFT_VARIANT host_overlay"
+  "$docker_bin" rm -f "$name" > /dev/null 2>&1
+  rm -rf "$home" "$drafts" && mkdir -p "$home" "$drafts/h/upper" "$drafts/h/work" "$view"
+  draft_host_seed "$home"
+  sync
+  local before
+  before="$(draft_host_view "$home")"
+  "$mount_bin" -t overlay overlay -o "lowerdir=$home,upperdir=$drafts/h/upper,workdir=$drafts/h/work" "$view" \
+    || { echo "OPS_DRAFT host_mount failed"; return 1; }
+  started="$(date +%s%N)"
+  "$docker_bin" run -d --name "$name" --runtime "$runtime" --network none --memory 1g --memory-swap 1g --cpus 1 --pids-limit 256 \
+    --cap-drop ALL "${cap_args[@]}" "${security_args[@]}" \
+    --mount "type=bind,source=$view,target=/home/himawari" \
+    --env HOME=/home/himawari --workdir /home/himawari --init "$image" sleep infinity > /dev/null \
+    || refuse START_FAILED "could not start the probe computer" 70
+  "$docker_bin" exec "$name" true > /dev/null 2>&1
+  echo "OPS_DRAFT_START_MS $(( ($(date +%s%N) - started) / 1000000 ))"
+  draft_host_inner | "$docker_bin" exec -i "$name" bash -s 2>&1 | grep -E '^OPS_DRAFT ' | cut -c1-600
+  status="${PIPESTATUS[1]}"
+  merged="$(draft_host_view "$view")"
+  echo "OPS_DRAFT draft_view merged=$merged real=$(draft_host_view "$home") real_before=$before"
+  echo "OPS_DRAFT real_untouched game_has_line2=$(grep -c '^line2$' "$home/project/game.html") old_exists=$([[ -e "$home/project/old.html" ]] && echo yes || echo no) new_exists=$([[ -e "$home/project/new.txt" ]] && echo yes || echo no) dir_exists=$([[ -d "$home/project/dir" ]] && echo yes || echo no) big_bytes=$(stat -c %s "$home/big.bin")"
+  find "$drafts/h/upper/project" -mindepth 1 -printf 'OPS_DRAFT upper_entry %P %y %s\n' 2> /dev/null | sort | head -20
+  printf 'changed\n' > "$home/project/keep.txt" 2> /dev/null
+  echo "OPS_DRAFT lower_change_seen_by_open_draft $("$docker_bin" exec "$name" bash -c 'ls /home/himawari/project | tr "\n" ,; cat /home/himawari/project/kept.txt 2>&1' 2>&1 | tr '\n' ' ' | cut -c1-200)"
+  printf 'keep\n' > "$home/project/keep.txt"
+  "$docker_bin" rm -f "$name" > /dev/null 2>&1
+  "$umount_bin" "$view" || echo "OPS_DRAFT host_umount failed"
+  started="$(date +%s%N)"
+  draft_host_commit "$drafts/h/upper" "$home"
+  echo "OPS_DRAFT commit exit=$? ms=$(( ($(date +%s%N) - started) / 1000000 )) merged_before=$merged real_after=$(draft_host_view "$home")"
+  for item in true true true; do
+    rm -rf "$drafts/r" && mkdir -p "$drafts/r/upper" "$drafts/r/work"
+    started="$(date +%s%N)"
+    "$mount_bin" -t overlay overlay -o "lowerdir=$home,upperdir=$drafts/r/upper,workdir=$drafts/r/work" "$view" \
+      && "$docker_bin" run -d --name "$name" --runtime "$runtime" --network none --memory 1g --memory-swap 1g --cpus 1 --pids-limit 256 \
+        --cap-drop ALL "${cap_args[@]}" "${security_args[@]}" --mount "type=bind,source=$view,target=/home/himawari" \
+        --init "$image" sleep infinity > /dev/null 2>&1 \
+      && "$docker_bin" exec "$name" true > /dev/null 2>&1
+    echo "OPS_DRAFT_EXEC_MS new_round $(( ($(date +%s%N) - started) / 1000000 ))"
+    "$docker_bin" rm -f "$name" > /dev/null 2>&1
+    "$umount_bin" "$view" > /dev/null 2>&1
+  done
+  return "$status"
+}
+
 draft_layer_probe() {
   local source settings runtime image caps security status=0
   source="$("$docker_bin" ps --all --filter label=io.himawari.computer --format '{{.Names}}' 2> /dev/null | head -1)"
@@ -1164,8 +1308,8 @@ draft_layer_probe() {
   for item in "${items[@]}"; do [[ -n "$item" ]] && cap_args+=(--cap-add "$item"); done
   IFS=',' read -ra items <<< "$security"
   for item in "${items[@]}"; do [[ -n "$item" ]] && security_args+=(--security-opt "$item"); done
-  draft_layer_variant copied "${security_args[@]}" || status=$?
-  draft_layer_variant seccomp_unconfined "${security_args[@]}" --security-opt seccomp=unconfined || status=$?
+  draft_layer_variant setfcap_seccomp_unconfined "${security_args[@]}" --security-opt seccomp=unconfined --cap-add SETFCAP || status=$?
+  draft_host_overlay_variant || status=$?
   draft_layer_cleanup
   trap - EXIT
   return "$status"
@@ -2060,6 +2204,18 @@ for (const [window, filter] of [["all", "1"], ["7d", `p.created_at >= ${recent}`
 }
 const shared = one(`SELECT count(*) AS n FROM trace_events t JOIN run_payload_artifacts a ON a.payload_ref = t.payload_ref`);
 console.log(`OPS_DB_TRACE_ALSO_ARTIFACT rows=${shared.n}`);
+const rows = (sql) => {
+  try {
+    return database.prepare(sql).all();
+  } catch {
+    return "absent";
+  }
+};
+const listed = (value) => (value === "absent" ? "absent" : JSON.stringify(value));
+console.log(`OPS_WEB_PUSH_SUBSCRIPTIONS ${listed(rows(`SELECT state, coalesce(failure_code, 'none') AS failure, count(*) AS n, min(created_at) AS first_created, max(updated_at) AS last_updated, max(last_delivered_at) AS last_delivered FROM web_push_subscriptions GROUP BY 1, 2 ORDER BY 1, 2`))}`);
+console.log(`OPS_WEB_PUSH_OUTBOX ${listed(rows(`SELECT coalesce(channel, 'unrouted') AS channel, kind, count(*) AS n, sum(created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')) AS last_30d, max(created_at) AS last_created FROM web_push_outbox GROUP BY 1, 2 ORDER BY 1, 2`))}`);
+console.log(`OPS_WEB_PUSH_ATTEMPTS ${listed(rows(`SELECT coalesce(channel, 'web_push') AS channel, status, count(*) AS n, sum(updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')) AS last_30d, max(updated_at) AS last_updated FROM web_push_attempts GROUP BY 1, 2 ORDER BY 1, 2`))}`);
+console.log(`OPS_APNS_REGISTRATIONS ${listed(rows(`SELECT r.push_type AS push_type, r.status AS status, coalesce(d.status, 'no_device') AS device, d.companion_of IS NULL AS primary_device, count(*) AS n FROM apns_registrations r LEFT JOIN paired_devices d ON d.id = r.device_id GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4`))}`);
 JS
   ) || echo "OPS_DB_SIZE failed"
 }

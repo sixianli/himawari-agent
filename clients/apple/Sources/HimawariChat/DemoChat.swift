@@ -279,6 +279,23 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let changedFileId = "garden-3"
+    public static let freshFileId = "rules-1"
+
+    public static func changedFile() -> DemoChatState {
+        let start = todayAt(14, 56)
+        var reply = message("m2", 2, role: "agent", at: start.addingTimeInterval(40))
+        reply["files"] = [
+            ["fileId": changedFileId, "name": "sunflower-garden.html", "kind": "web", "mediaType": "text/html", "sizeBytes": 4_096, "version": 3],
+            ["fileId": freshFileId, "name": "rules.md", "kind": "document", "mediaType": "text/markdown", "sizeBytes": 512, "version": 1],
+        ] as [[String: Any]]
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), reply],
+            runs: [],
+            texts: ["text:m1": "把向日葵改成晶能塔，再加一个冰塔，顺便写份玩法说明", "text:m2": "改好了：向日葵换成了晶能塔，加了冰塔；玩法说明另写在 rules.md。"]
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {

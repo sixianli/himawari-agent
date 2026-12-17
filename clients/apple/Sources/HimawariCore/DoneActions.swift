@@ -36,6 +36,16 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         }
     }
 
+    public struct Target: Decodable, Sendable, Equatable {
+        public let text: String
+        public let before: String?
+
+        public init(text: String, before: String? = nil) {
+            self.text = text
+            self.before = before
+        }
+    }
+
     public let entryId: String
     public let threadId: String
     public let threadTitle: String?
@@ -51,11 +61,15 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
     public let settledAt: Date?
     public let holdUntil: Date?
     public let undoneAt: Date?
+    public let runId: String?
+    public let ask: String?
+    public let target: Target?
+    public let basisNote: Detail?
     public let cursor: String
     public var id: String { entryId }
 
     private enum CodingKeys: String, CodingKey {
-        case entryId, threadId, threadTitle, tool, detail, title, preview, state, undo, basis, errorCode, createdAt, settledAt, holdUntil, undoneAt
+        case entryId, threadId, threadTitle, tool, detail, title, preview, state, undo, basis, errorCode, createdAt, settledAt, holdUntil, undoneAt, runId, ask, target, basisNote
     }
 
     public init(from decoder: Decoder) throws {
@@ -76,6 +90,10 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         settledAt = try values.decodeIfPresent(Date.self, forKey: .settledAt)
         holdUntil = try values.decodeIfPresent(Date.self, forKey: .holdUntil)
         undoneAt = try values.decodeIfPresent(Date.self, forKey: .undoneAt)
+        runId = try values.decodeIfPresent(String.self, forKey: .runId)
+        ask = try values.decodeIfPresent(String.self, forKey: .ask)
+        target = try values.decodeIfPresent(Target.self, forKey: .target)
+        basisNote = try values.decodeIfPresent(Detail.self, forKey: .basisNote)
     }
 
     public init(
@@ -94,6 +112,10 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         settledAt: Date? = nil,
         holdUntil: Date? = nil,
         undoneAt: Date? = nil,
+        runId: String? = nil,
+        ask: String? = nil,
+        target: Target? = nil,
+        basisNote: Detail? = nil,
         cursor: String? = nil
     ) {
         self.entryId = entryId
@@ -111,6 +133,10 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         self.settledAt = settledAt
         self.holdUntil = holdUntil
         self.undoneAt = undoneAt
+        self.runId = runId
+        self.ask = ask
+        self.target = target
+        self.basisNote = basisNote
         self.cursor = cursor ?? ISO8601DateFormatter().string(from: createdAt)
     }
 
@@ -120,6 +146,13 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
     public var canTry: Bool { undo == .attempt }
     public var canWithdraw: Bool { undo == .withdrawable }
     public var counts: Bool { canUndo || canTry || canWithdraw }
+    public var memoryChange: MemoryChange? { MemoryChange(rawValue: tool) }
+
+    public enum MemoryChange: String, Sendable, CaseIterable {
+        case saved = "memory_create"
+        case updated = "memory_update"
+        case forgotten = "memory_delete"
+    }
 }
 
 public struct DoneActionsSnapshot: Decodable, Sendable, Equatable {
@@ -162,10 +195,80 @@ public enum DoneActionDay: Hashable, Sendable {
     }
 }
 
+public struct DoneActionBatch: Sendable, Equatable, Identifiable, Hashable {
+    public let runId: String
+    public let entries: [DoneAction]
+    public var id: String { runId }
+    public var first: DoneAction { entries[0] }
+
+    public init(runId: String, entries: [DoneAction]) {
+        self.runId = runId
+        self.entries = entries
+    }
+    public var ask: String? { entries.lazy.compactMap(\.ask).first }
+    public var createdAt: Date { entries.map(\.createdAt).min() ?? first.createdAt }
+
+    public func count(_ change: DoneAction.MemoryChange) -> Int {
+        entries.filter { $0.memoryChange == change }.count
+    }
+
+    public func entries(_ change: DoneAction.MemoryChange) -> [DoneAction] {
+        entries.filter { $0.memoryChange == change }
+    }
+
+    public var undoable: [DoneAction] { entries.filter(\.canUndo) }
+
+    public static func == (left: DoneActionBatch, right: DoneActionBatch) -> Bool {
+        left.runId == right.runId && left.entries == right.entries
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(runId)
+        hasher.combine(entries.map(\.entryId))
+    }
+}
+
+public enum DoneActionRow: Sendable, Equatable, Identifiable {
+    case single(DoneAction)
+    case memories(DoneActionBatch)
+
+    public var id: String {
+        switch self {
+        case let .single(entry): entry.entryId
+        case let .memories(batch): "memories:\(batch.runId)"
+        }
+    }
+
+    public var createdAt: Date {
+        switch self {
+        case let .single(entry): entry.createdAt
+        case let .memories(batch): batch.createdAt
+        }
+    }
+}
+
 public struct DoneActionGroup: Sendable, Equatable, Identifiable {
     public let day: DoneActionDay
     public let entries: [DoneAction]
     public var id: DoneActionDay { day }
+
+    public var rows: [DoneActionRow] {
+        var rows: [DoneActionRow] = []
+        var batches: [String: Int] = [:]
+        for entry in entries {
+            guard entry.memoryChange != nil, let runId = entry.runId else {
+                rows.append(.single(entry))
+                continue
+            }
+            if let at = batches[runId], case let .memories(batch) = rows[at] {
+                rows[at] = .memories(DoneActionBatch(runId: runId, entries: batch.entries + [entry]))
+            } else {
+                batches[runId] = rows.count
+                rows.append(.memories(DoneActionBatch(runId: runId, entries: [entry])))
+            }
+        }
+        return rows
+    }
 }
 
 public enum DoneActionList {

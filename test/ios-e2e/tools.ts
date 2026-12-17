@@ -20,6 +20,11 @@ import {
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
 import { MacChromeBridge } from "../../apps/agent-service/src/production-mac-chrome.ts";
+import {
+  mainSubthreadDescriptors,
+  type ProductionSubthreads,
+  SUBTHREAD_CAPABILITY_PREFIX,
+} from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadArtifacts } from "../../apps/agent-service/src/production-thread-artifacts.ts";
 import {
   browserHandOverRow,
@@ -199,6 +204,7 @@ export function e2eTools(input: {
   readonly workspace: string;
   readonly ids: { next(namespace: string): string };
   readonly browser: E2eBrowser;
+  readonly subthreads?: ProductionSubthreads | undefined;
 }): E2eTools {
   const { h, clock, workspace, ids } = input;
   const registry = productionToolActionRegistry();
@@ -262,6 +268,9 @@ export function e2eTools(input: {
   });
   const descriptors: readonly RuntimeToolDescriptor[] = [
     ...browserToolDescriptors(),
+    ...(input.subthreads
+      ? mainSubthreadDescriptors().filter((descriptor) => descriptor.name === "subthread_open")
+      : []),
     {
       name: TOOL_NAME,
       capabilityRef: LOOKUP_CAPABILITY,
@@ -424,6 +433,8 @@ export function e2eTools(input: {
         reasonCode: "ios_e2e",
       }),
       execute: async (invocation, options) => {
+        if (input.subthreads && invocation.capabilityRef.startsWith(SUBTHREAD_CAPABILITY_PREFIX))
+          return succeeded(JSON.stringify((await input.subthreads.run(invocation)).value));
         if (invocation.capabilityRef === approvalCapability)
           return send(invocation, options?.signal);
         if (invocation.capabilityRef === FILE_CAPABILITY) return writeFileTool(invocation);

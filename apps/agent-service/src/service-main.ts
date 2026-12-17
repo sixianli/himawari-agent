@@ -115,6 +115,7 @@ import {
   getPiModelPresentation,
 } from "@himawari-agent/runtime-pi";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
+import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
@@ -4016,6 +4017,18 @@ export async function startTenantRuntime(
       });
       const actionLedger = requireValue(repository).actionLedger();
       const actionTryUndo = new ProductionActionTryUndo();
+      const actionOutput = (runId: string, toolCallId: string) =>
+        recordedToolOutput({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          artifacts,
+          payloads,
+          protector: requireValue(protector),
+        })(runId as RuntimeToolInvocation["runId"], toolCallId);
+      const actionRunSources = requireValue(repository).runExecutionSource(
+        configuration.ownerId,
+        configuration.agentId,
+      );
       const actionControl = new ProductionActionControl({
         scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
         ledger: actionLedger,
@@ -4030,14 +4043,7 @@ export async function startTenantRuntime(
             ...(deviceActions ? { devices: deviceActions.service } : {}),
             settings: settingsTools,
           }),
-          output: (runId, toolCallId) =>
-            recordedToolOutput({
-              ownerId: configuration.ownerId,
-              agentId: configuration.agentId,
-              artifacts,
-              payloads,
-              protector: requireValue(protector),
-            })(runId as RuntimeToolInvocation["runId"], toolCallId),
+          output: actionOutput,
           clock,
         }),
         hold: ownerActionHold({
@@ -4047,6 +4053,20 @@ export async function startTenantRuntime(
           clock,
         }),
         tryUndo: actionTryUndo,
+        describer: () =>
+          new ActionEntryDescriber({
+            memory: memoryWriter,
+            output: actionOutput,
+            ask: runAskReader({
+              scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+              sources: actionRunSources,
+              payloads,
+              protector: requireValue(protector),
+            }),
+            ruleSummary: async (ruleId) =>
+              (await ownerRuleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ??
+              null,
+          }),
         threadTitle: async (threadId) => {
           const subthread = await requireValue(repository)
             .subthreads()

@@ -953,6 +953,7 @@ export async function createProductionHttpComposition(
           backgroundWork: {
             read: () => backgroundWork.backgroundWork(),
             taskTree: (runId: string) => backgroundWork.taskTree(runId),
+            rounds: (runIds: readonly string[]) => backgroundWork.rounds(runIds),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
               backgroundWork.stopByOwner(input),
           },

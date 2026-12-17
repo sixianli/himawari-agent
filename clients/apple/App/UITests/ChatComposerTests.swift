@@ -245,6 +245,23 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(app.waitFor(5) { !written.exists }, "the viewer did not close")
     }
 
+    func testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot() {
+        let app = DemoApp.launch("next-18-chat-file-changes")
+        let link = app.buttons["chat.file.changes.garden-3"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "a file on its third version offers no way to see what changed")
+        XCTAssertTrue(app.waitFor(5) { link.label.contains("加了 3 行，删了 2 行") }, "the changes row does not count this round's lines: \(link.label)")
+        XCTAssertTrue(app.buttons["chat.file.rules-1"].exists, "the first-version file has no card")
+        XCTAssertFalse(app.buttons["chat.file.changes.rules-1"].exists, "a file on its first version offers changes it does not have")
+        attachScreenshot("chat file changes row", app: app)
+        link.tap()
+        let counts = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加了 3 行，删了 2 行")).firstMatch
+        XCTAssertTrue(counts.waitForExistence(timeout: 10), "tapping the row did not open this round's changes")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加上第 5 行：<title>向日葵后院</title>")).firstMatch.exists, "the changes opened from chat miss the added title line")
+        attachScreenshot("chat file changes page", app: app)
+        app.buttons[SourceText.zh("HimawariChat", "chat.file.changes.close")].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { !counts.exists }, "closing the changes did not return to the chat")
+    }
+
     func testTheWorkingRowOpensThisRoundsSteps() {
         let app = DemoApp.launch("16-chat-states-5-answering")
         let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch

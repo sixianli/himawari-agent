@@ -1121,6 +1121,9 @@ export class SqliteDurableAdapters {
       branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
       listOrphans: (input) => this.context.read("subthread.listOrphans", input),
       taskTreeFacts: (input) => this.context.read("subthread.taskTreeFacts", input),
+      recordRoundTitle: (input) => this.context.write("subthread.recordRoundTitle", input),
+      untitledRounds: (input) => this.context.read("subthread.untitledRounds", input),
+      roundSummaries: (input) => this.context.read("subthread.roundSummaries", input),
       createTask: (input) => this.context.write("subthread.createTask", input),
       updateTask: (input) => this.context.write("subthread.updateTask", input),
       listTasks: (input) => this.context.read("subthread.listTasks", input),
@@ -1219,6 +1222,7 @@ export class SqliteDurableAdapters {
       markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
       pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),
       cascadeBacklog: (input) => this.context.read("memoryChangeBatch.cascadeBacklog", input),
+      cascadeRequest: (input) => this.context.read("memoryChangeBatch.cascadeRequest", input),
       outcomesSince: (input) => this.context.read("memoryChangeBatch.outcomesSince", input),
       requestCascadeForNew: (input) =>
         this.context.write("memoryChangeBatch.requestCascadeForNew", input),

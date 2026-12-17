@@ -1663,7 +1663,7 @@ describe("[IOS-4] push channels", () => {
       subthreadId: "sub-1",
       parentSubthreadId: null,
       openedByRunId: "run-1",
-      openedByToolCallId: null,
+      openedByStepId: null,
       layer: 2,
       waitingApproval: false,
       doing: null,

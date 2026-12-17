@@ -623,6 +623,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           });
         },
         onFailure: (error) => options.onTitleFailure?.(error),
+        rounds: repository.subthreads(),
       })
     : undefined;
   const memoryCaptureOptions = options.memoryCapture;

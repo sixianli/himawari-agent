@@ -24,7 +24,9 @@ import {
   ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
+import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { productionChatFiles } from "../../apps/agent-service/src/production-chat-files.ts";
+import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxRunRegistry,
   ProductionInboxDelivery,
@@ -33,6 +35,8 @@ import type { InboxDeliveryResult } from "../../apps/agent-service/src/productio
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { threadMessageFilesReader } from "../../apps/agent-service/src/production-message-files.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
+import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
+import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import {
   agentId,
   authority,
@@ -76,6 +80,9 @@ import {
   SENT,
   SIGNED_IN_FROM_APP,
   SIGNED_IN_HOST,
+  SPLIT_ACTIVITY,
+  SPLIT_REQUEST,
+  SPLIT_TITLE,
   TOOL_ACTIVITY,
   TOOL_NAME,
   TOOL_REQUEST,
@@ -302,6 +309,21 @@ async function fauxModel(): Promise<{
 }
 
 function toolCallFor(owner: string): { name: string; input: Record<string, string> } | null {
+  if (owner.startsWith(SPLIT_REQUEST))
+    return {
+      name: "subthread_open",
+      input: {
+        objective: owner,
+        background: "端到端测试",
+        done_when: "查到一家酒店的价格",
+        avoid: "不预订",
+        deliver: "一句话",
+        matter: SPLIT_TITLE,
+        title: SPLIT_TITLE,
+        activity: SPLIT_ACTIVITY,
+        activityIcon: "affiliate",
+      },
+    };
   if (owner.startsWith(TOOL_REQUEST))
     return {
       name: TOOL_NAME,
@@ -725,7 +747,61 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const live = new ExecutionLiveFeed();
   const browser = await startE2eBrowser(clock);
   let stoppable: ReturnType<typeof createProductionRunComposition> | undefined;
+  let subthreads: ProductionSubthreads | undefined;
   const h = await harness({
+    backgroundWork: ({ repository, protector, commands }) => {
+      const now = () => clock.now();
+      const runSources = repository.runExecutionSource(ownerId, agentId);
+      const store = repository.subthreads();
+      const payloads = repository.payloadStore(ownerId, agentId);
+      const tasks: ProductionThreadTasks = new ProductionThreadTasks({
+        ownerId,
+        agentId,
+        store,
+        payloads,
+        protector,
+        clock: { now },
+        conversation: (runId) => opened.conversation(runId),
+      });
+      const opened: ProductionSubthreads = new ProductionSubthreads({
+        ownerId,
+        agentId,
+        mainThread: {
+          read: () => repository.threadRepository().readMain(ownerId, agentId),
+        },
+        threads: repository.threadRepository(),
+        commands,
+        store,
+        tasks,
+        externalContent: new ContextExternalContent({
+          configuration: { ownerId, agentId },
+          state: repository,
+          source: runSources,
+          authority: () => ({ leaseId: authorityLease.leaseId, fencingToken: 1 }),
+          clock: { now },
+        }),
+        runSources,
+        threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
+        payloads,
+        protector,
+        clock: { now },
+      });
+      const inbox = new ProductionInbox({
+        scope: { ownerId, agentId },
+        store: repository.inbox(),
+        payloads,
+        protector,
+        clock: { now },
+      });
+      opened.registerSources(inbox.sources);
+      opened.attach({ inbox });
+      subthreads = opened;
+      return {
+        read: () => opened.backgroundWork(),
+        taskTree: (runId) => opened.taskTree(runId),
+        rounds: (runIds) => opened.rounds(runIds),
+      };
+    },
     origin,
     clock,
     live,
@@ -822,7 +898,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
   const ids = { next: (namespace: string) => `${namespace}:${randomUUID()}` };
   const workspace = path.join(root, "workspace");
   await mkdir(workspace, { recursive: true });
-  const tools = e2eTools({ h, clock, workspace, ids, browser });
+  const tools = e2eTools({ h, clock, workspace, ids, browser, subthreads });
   const runs = createProductionRunComposition({
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
@@ -902,6 +978,9 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           longAnswerLines: LONG_ANSWER_LINES,
           toolRequest: TOOL_REQUEST,
           toolActivity: TOOL_ACTIVITY,
+          splitRequest: SPLIT_REQUEST,
+          splitActivity: SPLIT_ACTIVITY,
+          splitTitle: SPLIT_TITLE,
           approvalRequest: APPROVAL_REQUEST,
           sent: SENT,
           notSent: NOT_SENT,

@@ -213,15 +213,33 @@ public struct MessageFile: Codable, Sendable, Equatable, Identifiable {
     public let kind: OwnerFile.Kind
     public let mediaType: String
     public let sizeBytes: Int
+    public let version: Int
     public var id: String { fileId }
 
-    public init(fileId: String, name: String, kind: OwnerFile.Kind, mediaType: String, sizeBytes: Int) {
+    public init(fileId: String, name: String, kind: OwnerFile.Kind, mediaType: String, sizeBytes: Int, version: Int = 1) {
         self.fileId = fileId
         self.name = name
         self.kind = kind
         self.mediaType = mediaType
         self.sizeBytes = sizeBytes
+        self.version = version
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case fileId, name, kind, mediaType, sizeBytes, version
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        fileId = try container.decode(String.self, forKey: .fileId)
+        name = try container.decode(String.self, forKey: .name)
+        kind = try container.decode(OwnerFile.Kind.self, forKey: .kind)
+        mediaType = try container.decode(String.self, forKey: .mediaType)
+        sizeBytes = try container.decode(Int.self, forKey: .sizeBytes)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+    }
+
+    public var hasEarlierVersions: Bool { version > 1 }
 
     public var playsInWebView: Bool { kind == .web && mediaType.lowercased().hasPrefix("text/html") }
 }
@@ -257,6 +275,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
     }
 
     public let batchId: String
+    public let batchIds: [String]
     public let kind: Kind
     public let changed: Int
     public let trashed: Int
@@ -269,6 +288,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
 
     public init(
         batchId: String,
+        batchIds: [String]? = nil,
         kind: Kind,
         changed: Int,
         trashed: Int,
@@ -279,6 +299,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
         rulesUnsure: Int = 0
     ) {
         self.batchId = batchId
+        self.batchIds = batchIds.flatMap { $0.isEmpty ? nil : $0 } ?? [batchId]
         self.kind = kind
         self.changed = changed
         self.trashed = trashed
@@ -293,6 +314,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             batchId: try container.decode(String.self, forKey: .batchId),
+            batchIds: try container.decodeIfPresent([String].self, forKey: .batchIds),
             kind: try container.decode(Kind.self, forKey: .kind),
             changed: try container.decode(Int.self, forKey: .changed),
             trashed: try container.decode(Int.self, forKey: .trashed),

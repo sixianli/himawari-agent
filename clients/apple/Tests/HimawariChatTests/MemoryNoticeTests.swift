@@ -18,6 +18,14 @@ struct MemoryNoticeTests {
         ])
     }
 
+    @Test func aReplyWhoseRunMadeSeveralCascadesOpensAllOfThemFromOneLine() throws {
+        let decoded = try message(#"[{"batchId":"cascade:17","batchIds":["cascade:17","cascade:18"],"kind":"cascade","changed":0,"trashed":0,"unsure":1,"stale":0}]"#)
+        let notice = try #require(decoded.memoryNotices.first)
+        #expect(decoded.memoryNotices.count == 1)
+        #expect(notice.batchIds == ["cascade:17", "cascade:18"])
+        #expect(MemoryNotice(batchId: "cascade:7", kind: .cascade, changed: 1, trashed: 0, unsure: 0, stale: 0).batchIds == ["cascade:7"])
+    }
+
     @Test func aReplyWithoutMemoryChangesShowsNoLine() throws {
         #expect(try message(nil).memoryNotices.isEmpty)
         #expect(try message("[]").memoryNotices.isEmpty)

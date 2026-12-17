@@ -95,6 +95,7 @@ describe("回答下面的文件", () => {
       thread,
     );
     expect(result.get("m817")?.map((file) => file.fileId)).toEqual(["yard-v1"]);
+    expect(result.get("m817")?.map((file) => file.version)).toEqual([1]);
     expect(result.has("m820")).toBe(false);
   });
 
@@ -121,7 +122,14 @@ describe("回答下面的文件", () => {
     );
     expect([...result.keys()].sort()).toEqual(["m2", "m3", "m4"]);
     expect(result.get("m2")).toEqual([
-      { fileId: "a1", name: "snake.html", kind: "web", mediaType: "text/html", sizeBytes: 10 },
+      {
+        fileId: "a1",
+        name: "snake.html",
+        kind: "web",
+        mediaType: "text/html",
+        sizeBytes: 10,
+        version: 1,
+      },
     ]);
     expect(result.get("m3")?.map((file) => file.fileId)).toEqual(["a2"]);
     expect(result.get("m4")?.map((file) => file.name)).toEqual(["other.html"]);
@@ -149,7 +157,7 @@ describe("回答下面的文件", () => {
       ],
       [message("m1", 1, "run-1")],
     );
-    expect(result.get("m1")?.map((file) => file.fileId)).toEqual(["v2"]);
+    expect(result.get("m1")?.map((file) => [file.fileId, file.version])).toEqual([["v2", 2]]);
   });
 
   it("反向：没有产物的轮次、写完以后这一轮再没说话、用户上传的文件都不挂", async () => {

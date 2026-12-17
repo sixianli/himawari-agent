@@ -7,32 +7,50 @@ import type { MessageMemoryNoticeV3 } from "@himawari-agent/gateway-contracts";
 
 const RUNS_PER_LOOKUP = 200;
 
+type BatchReader = Pick<MemoryChangeBatchStorePort, "listItems" | "listFlags" | "listRules">;
+
 async function noticeFor(
-  store: Pick<MemoryChangeBatchStorePort, "listItems" | "listFlags" | "listRules">,
-  batch: MemoryChangeBatch,
+  store: BatchReader,
+  batches: readonly MemoryChangeBatch[],
 ): Promise<MessageMemoryNoticeV3 | undefined> {
-  if (batch.undoneAt !== null || batch.kind === "episode") return undefined;
-  const items = (await store.listItems(batch.id)).filter(
-    ({ undoneRevision }) => undoneRevision === null,
-  );
-  const flags = await store.listFlags(batch.id);
-  const rules = (await store.listRules(batch.id)).filter(
-    ({ undoneRevision }) => undoneRevision === null,
-  );
-  const kind = batch.kind;
+  const kept = batches.filter((batch) => batch.undoneAt === null && batch.kind !== "episode");
+  const first = kept[0];
+  if (!first || first.kind === "episode") return undefined;
+  const changed = new Set<string>();
+  const trashed = new Set<string>();
+  const unsure = new Set<string>();
+  const stale = new Set<string>();
+  const rulesChanged = new Set<string>();
+  const rulesWaiting = new Set<string>();
+  const rulesUnsure = new Set<string>();
+  for (const batch of kept) {
+    for (const item of await store.listItems(batch.id))
+      if (item.undoneRevision === null)
+        (item.action === "trashed" ? trashed : changed).add(item.memoryId);
+    for (const flag of await store.listFlags(batch.id))
+      if (flag.flag === "unsure") unsure.add(flag.memoryId);
+      else if (flag.flag === "stale") stale.add(flag.memoryId);
+    for (const rule of await store.listRules(batch.id))
+      if (rule.undoneRevision === null)
+        if (rule.action === "updated") rulesChanged.add(rule.ruleId);
+        else if (rule.action === "suspended") rulesWaiting.add(rule.ruleId);
+        else if (rule.action === "unsure") rulesUnsure.add(rule.ruleId);
+  }
+  for (const memoryId of trashed) changed.delete(memoryId);
   const notice = {
-    batchId: batch.id,
-    kind,
-    changed: items.filter(({ action }) => action !== "trashed").length,
-    trashed: items.filter(({ action }) => action === "trashed").length,
-    unsure: flags.filter(({ flag }) => flag === "unsure").length,
-    stale: flags.filter(({ flag }) => flag === "stale").length,
-    rulesChanged: rules.filter(({ action }) => action === "updated").length,
-    rulesWaiting: rules.filter(({ action }) => action === "suspended").length,
-    rulesUnsure: rules.filter(({ action }) => action === "unsure").length,
+    batchId: first.id,
+    batchIds: kept.map(({ id }) => id),
+    kind: first.kind,
+    changed: changed.size,
+    trashed: trashed.size,
+    unsure: unsure.size,
+    stale: stale.size,
+    rulesChanged: rulesChanged.size,
+    rulesWaiting: rulesWaiting.size,
+    rulesUnsure: rulesUnsure.size,
   };
   const shown =
-    batch.kind === "dream"
+    first.kind === "dream"
       ? notice.trashed > 0
       : notice.changed +
           notice.trashed +
@@ -60,14 +78,21 @@ export function memoryNoticesReader(
         agentId: agentId as never,
         runIds,
       });
-      const notices = new Map<string, MessageMemoryNoticeV3[]>();
+      const grouped = new Map<string, Map<MemoryChangeBatch["kind"], MemoryChangeBatch[]>>();
       for (const batch of batches) {
         const anchor = batch.sourceRunId ? anchors.get(batch.sourceRunId) : undefined;
         if (!anchor) continue;
-        const notice = await noticeFor(store, batch);
-        if (!notice) continue;
-        notices.set(anchor, [...(notices.get(anchor) ?? []), notice]);
+        const kinds =
+          grouped.get(anchor) ?? new Map<MemoryChangeBatch["kind"], MemoryChangeBatch[]>();
+        kinds.set(batch.kind, [...(kinds.get(batch.kind) ?? []), batch]);
+        grouped.set(anchor, kinds);
       }
+      const notices = new Map<string, MessageMemoryNoticeV3[]>();
+      for (const [anchor, kinds] of grouped)
+        for (const group of kinds.values()) {
+          const notice = await noticeFor(store, group);
+          if (notice) notices.set(anchor, [...(notices.get(anchor) ?? []), notice]);
+        }
       return notices;
     },
   };

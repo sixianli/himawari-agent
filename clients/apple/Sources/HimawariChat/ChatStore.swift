@@ -69,6 +69,8 @@ public final class ChatStore {
     public private(set) var loadingThreads = false
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
+    public internal(set) var taskTrees: [String: TaskTree] = [:]
+    public internal(set) var roundSummaries: [String: RoundSummary] = [:]
     public internal(set) var held: [String: [DoneAction]] = [:]
     public private(set) var withdrawingHeld = false
     public var failedWithdraw = false
@@ -545,10 +547,30 @@ public final class ChatStore {
         }
     }
 
-    public func taskTree(_ runId: String) async -> BackgroundWork? {
-        guard !frozen else { return nil }
-        return try? await api.taskTree(runId: runId)
+    public func loadTaskTree(_ runId: String) async -> Bool {
+        guard !frozen else { return taskTrees[runId] != nil }
+        do {
+            let tree = try await api.taskTree(runId: runId)
+            if taskTrees[runId] != tree { taskTrees[runId] = tree }
+            return true
+        } catch {
+            return false
+        }
     }
+
+    public func loadRoundSummaries(_ runIds: [String]) async {
+        guard !frozen else { return }
+        var unique: [String] = []
+        var seen: Set<String> = []
+        for runId in runIds where seen.insert(runId).inserted { unique.append(runId) }
+        for start in stride(from: 0, to: unique.count, by: Self.roundsPerQuery) {
+            let batch = Array(unique[start..<min(start + Self.roundsPerQuery, unique.count)])
+            guard let rounds = try? await api.rounds(runIds: batch) else { return }
+            for round in rounds where roundSummaries[round.runId] != round { roundSummaries[round.runId] = round }
+        }
+    }
+
+    static let roundsPerQuery = 200
 
     public func refreshBackgroundWork() async {
         guard !frozen else { return }
