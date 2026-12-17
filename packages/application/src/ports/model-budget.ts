@@ -14,7 +14,8 @@ export type ModelBudgetAccountParent =
   | { readonly kind: "thread-title"; readonly runId: RunId }
   | { readonly kind: "occurrence"; readonly occurrenceId: OccurrenceId }
   | { readonly kind: "memory-projection"; readonly jobId: string }
-  | { readonly kind: "memory-batch"; readonly batchId: string };
+  | { readonly kind: "memory-batch"; readonly batchId: string }
+  | { readonly kind: "round-titles"; readonly threadId: string };
 
 export type ModelBudgetActiveParent =
   | {
@@ -26,6 +27,11 @@ export type ModelBudgetActiveParent =
   | {
       readonly kind: "memory-batch";
       readonly batchId: string;
+      readonly claimedBy: string;
+    }
+  | {
+      readonly kind: "round-titles";
+      readonly threadId: string;
       readonly claimedBy: string;
     }
   | ModelBudgetRunLeaseParent<"run">

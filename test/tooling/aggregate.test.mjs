@@ -187,7 +187,7 @@ describe("PR 上只跑相关测试时的汇总 [ADR-0268]", () => {
   });
 });
 
-describe("tests 拆成三台并行时的汇总 [ADR-0275]", () => {
+describe("tests 拆成四台并行时的汇总 [ADR-0275]", () => {
   it("每台只报自己那几个项目时通过", () => {
     const input = positive();
     expect(
@@ -197,6 +197,7 @@ describe("tests 拆成三台并行时的汇总 [ADR-0275]", () => {
     ).toEqual([
       ["integration-1", ["integration"]],
       ["integration-2", ["integration"]],
+      ["integration-3", ["integration"]],
       ["others", ["unit", "contracts", "e2e", "pi-compat"]],
     ]);
     expect(aggregate(input).status).toBe("passed");
@@ -237,7 +238,7 @@ describe("complete-attempt gate", () => {
   it("accepts the complete positive control and emits a closed GateSummary", () => {
     const result = aggregate(positive());
     expect(result.status).toBe("passed");
-    expect(result.expected).toHaveLength(8);
+    expect(result.expected).toHaveLength(9);
     expect(result.failures).toEqual([]);
     expect(validateRecord("GateSummary", result)).toBe(result);
   });
