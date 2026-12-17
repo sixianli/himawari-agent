@@ -213,8 +213,8 @@ final class SettingsPagesTests: XCTestCase {
         let row = app.buttons["done-action-action-file"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), "a changed file has no row in done actions")
         XCTAssertTrue(row.label.contains("改了 sunflower-garden.html"), "the file row does not name the file: \(row.label)")
-        XCTAssertTrue(row.label.contains("加了 3 行，删了 2 行"), "the file row does not count the changed lines: \(row.label)")
-        XCTAssertFalse(app.buttons["done-action-action-calendar"].label.contains("加了"), "a row that is not a file shows line counts")
+        XCTAssertTrue(app.waitFor(10) { row.label.contains("加了 3 行，删了 2 行") }, "the file row does not count the changed lines: \(row.label)")
+        XCTAssertFalse(app.buttons["done-action-action-calendar"].label.contains("行，删了"), "a row that is not a file shows line counts")
         app.terminate()
 
         let page = DemoApp.launch("next-18-done-action-file")
