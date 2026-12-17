@@ -203,6 +203,17 @@ describe("a background call on a model reached through its native Messages API",
     expect(events.at(-1), JSON.stringify(events)).toMatchObject({ type: "model.completed" });
     expect(server.seen).toHaveLength(1);
     expect(server.seen[0]).not.toHaveProperty("reasoning_effort");
+    expect(server.seen[0]?.["thinking"]).toEqual({ type: "disabled" });
+  });
+
+  it("REVERSE: a background call that may think sends no thinking field, so the model's own default applies", async () => {
+    const server = await strictMessagesServer();
+
+    const events = await invoke(server.baseUrl, false);
+
+    expect(events.at(-1), JSON.stringify(events)).toMatchObject({ type: "model.completed" });
+    expect(server.seen[0]).not.toHaveProperty("thinking");
+    expect(server.seen[0]).not.toHaveProperty("reasoning_effort");
   });
 
   it("writes the provider's own reason for a refused request to the service log", async () => {
