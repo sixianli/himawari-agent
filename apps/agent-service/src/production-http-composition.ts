@@ -221,6 +221,7 @@ import {
   ProductionQuietHoursControl,
 } from "./production-quiet-hours-control.js";
 import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
+import type { ProductionReviews } from "./production-reviews.js";
 import { configuredWorkspaceGrant } from "./production-run-policy.js";
 import {
   PRODUCTION_SEARCH_OPERATIONS,
@@ -404,6 +405,7 @@ export interface ProductionHttpCompositionOptions {
       readonly externalContent: Pick<ContextExternalContent, "mark">;
       readonly subthreads?: ProductionSubthreads;
       readonly reminders?: ProductionReminderInbox;
+      readonly reviews?: ProductionReviews;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver">;
@@ -1210,6 +1212,12 @@ export async function createProductionHttpComposition(
     reminderInbox.attach(inbox.inbox);
     reminderInbox.start();
   }
+  const reviews = mainThreadInbox?.reviews;
+  if (reviews) {
+    reviews.registerSource(inbox.inbox.sources);
+    reviews.attach(inbox.inbox);
+    reviews.start();
+  }
   const approvalRuns = repository.runLifecycle(ownerId, agentId, authority);
   const approvalAnswers = mainThreadInbox
     ? new ProductionApprovalAnswers({
@@ -1666,6 +1674,9 @@ export async function createProductionHttpComposition(
             subthreads: options.inbox.mainThread.subthreads,
             ...(options.inbox.mainThread.timerReminders
               ? { reminders: options.inbox.mainThread.timerReminders }
+              : {}),
+            ...(options.inbox.mainThread.reviews
+              ? { reviews: options.inbox.mainThread.reviews }
               : {}),
             timeZone: options.ownerTimeZone,
             scope: { ownerId, agentId },

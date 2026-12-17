@@ -45,11 +45,20 @@ import {
   MEMORY_SAVED_EVENT_KIND,
   ProductionMemoryInbox,
 } from "../../apps/agent-service/src/production-memory-inbox.ts";
+import {
+  MissedRecordInputError,
+  ProductionMissedRecords,
+} from "../../apps/agent-service/src/production-missed-records.ts";
 import { ProductionProposals } from "../../apps/agent-service/src/production-proposals.ts";
 import {
   ProductionReminderInbox,
   reminderMessageId,
 } from "../../apps/agent-service/src/production-reminder-inbox.ts";
+import {
+  ProductionReviews,
+  REVIEW_EVENT_KIND,
+  ReviewInputError,
+} from "../../apps/agent-service/src/production-reviews.ts";
 import {
   ProductionTellOwner,
   TellOwnerInputError,
@@ -429,7 +438,37 @@ describe("outside events in the main conversation", () => {
         null,
       );
     };
+    const rules: string[] = [];
+    const reviews = new ProductionReviews({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store: repository.mainThreadReviews(),
+      payloads,
+      protector,
+      clock: { now },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      mainThread: { read: async () => mainThread.ensure() },
+      rules: async () => rules,
+    });
+    reviews.registerSource(inbox.sources);
+    reviews.attach(inbox);
+    const missed = new ProductionMissedRecords({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store: repository.missedRecords(),
+      mainThread: { read: async () => mainThread.ensure() },
+      threads,
+      memories: repository.productMemoryState(),
+      payloads,
+      protector,
+      clock: { now },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+    });
     return {
+      file,
+      reviews,
+      missed,
+      rules,
       repository,
       callModel,
       failRun,
@@ -1090,5 +1129,231 @@ describe("outside events in the main conversation", () => {
     const f = await fixture({ modelOutage: true });
     const main = await f.mainThread.ensure();
     expect(await f.unhandledBoard.board(main)).toBeUndefined();
+  });
+
+  const call = (runId: string, toolCallId: string, args: Record<string, unknown>) =>
+    ({
+      runId,
+      toolCallId,
+      capabilityRef: "owner.review",
+      capabilityHandleRef: null,
+      arguments: args,
+    }) as never;
+
+  it("[ADR-0341] wakes her in the main conversation when a review she set comes due, with what to look at, why and the owner's rules, as a run the owner did not start", async () => {
+    const f = await fixture();
+    f.rules.push("夜里 23 点到早上 7 点别推送");
+    const set = (await f.reviews.run(
+      call("run:owner-said-ticket", "call-review", {
+        at: "2026-11-25T09:30:00+09:00",
+        about: "火车票今天开售，提醒用户去抢",
+        basis: "用户说过“12 月的火车票 11 月 25 日开售”",
+      }),
+    )) as { value: { review: string; at: string; status: string } };
+    expect(set.value).toMatchObject({ at: "2026-11-25 09:30（Asia/Tokyo）", status: "active" });
+    expect(await f.reviews.tick()).toBe(0);
+    f.clock.value = "2026-11-25T00:30:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    expect(await f.reviews.tick()).toBe(0);
+    expect(
+      f.query<{ source_kind: string; priority: number; external_content: number }>(
+        "SELECT source_kind, priority, external_content FROM inbox_events",
+      ),
+    ).toEqual([{ source_kind: REVIEW_EVENT_KIND, priority: 8, external_content: 0 }]);
+    expect(
+      f.query<{ status: string; fired_at: string }>(
+        "SELECT status, fired_at FROM main_thread_reviews",
+      ),
+    ).toEqual([{ status: "fired", fired_at: "2026-11-25T00:30:00.000Z" }]);
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const eventText =
+      (await f.text(
+        f.query<{ content_ref: string }>(
+          "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+          runId,
+        )[0]?.content_ref ?? "",
+      )) ?? "";
+    expect(eventText).toContain("来源：你给自己定的回顾到了");
+    expect(eventText).toContain("定的时间：2026-11-25 09:30（Asia/Tokyo）");
+    expect(eventText).toContain("用户说过“12 月的火车票 11 月 25 日开售”");
+    expect(eventText).toContain("这次专门看：火车票今天开售，提醒用户去抢");
+    expect(eventText).toContain("- 夜里 23 点到早上 7 点别推送");
+    expect(eventText).toContain("结束前用 review_schedule 定下一次回顾");
+    const source = await f.repository.runExecutionSource(OWNER_ID, AGENT_ID).read(runId);
+    expect(source?.sourceType).toBe("schedule");
+    expect(await f.externalContent.read(runId)).toEqual([]);
+    await f.finish(runId, "看了开售的事，用户早上已经说买到了，不说");
+    expect(await handled).toMatchObject({ result: "handled" });
+    expect(
+      f.query<{ verdict: string; reason_code: string }>(
+        "SELECT verdict, reason_code FROM decision_ledger WHERE kind = 'proactive'",
+      ),
+    ).toEqual([{ verdict: "silent", reason_code: "kept_silent" }]);
+  });
+
+  it("REVERSE: a paused or cancelled review does not wake her, and a resumed one wakes her once", async () => {
+    const f = await fixture();
+    const set = (await f.reviews.run(
+      call("run:owner", "call-pause", {
+        at: "2026-11-25T09:10:00+09:00",
+        basis: "用户说周三前回复房东",
+      }),
+    )) as { value: { review: string } };
+    const other = (await f.reviews.run(
+      call("run:owner", "call-cancel", {
+        at: "2026-11-25T09:10:00+09:00",
+        basis: "看一下整体",
+      }),
+    )) as { value: { review: string } };
+    expect(await f.reviews.change(set.value.review, "pause")).toMatchObject({ status: "paused" });
+    expect(await f.reviews.change(other.value.review, "cancel")).toMatchObject({
+      status: "cancelled",
+    });
+    f.clock.value = "2026-11-25T00:20:00.000Z";
+    expect(await f.reviews.tick()).toBe(0);
+    expect(f.query("SELECT 1 FROM inbox_events")).toEqual([]);
+    expect(await f.reviews.change(set.value.review, "resume")).toMatchObject({ status: "active" });
+    expect(await f.reviews.tick()).toBe(1);
+    expect(await f.reviews.change(other.value.review, "resume")).toMatchObject({
+      status: "cancelled",
+    });
+    expect(await f.reviews.tick()).toBe(0);
+  });
+
+  it("REVERSE: refuses a review time that is past, has no time zone, or a review with no basis, and stores nothing", async () => {
+    const f = await fixture();
+    for (const args of [
+      { at: "2026-11-24T09:00:00+09:00", basis: "昨天的事" },
+      { at: "2026-11-25T09:00:00+09:00", basis: "正好是现在" },
+      { at: "2026-11-26T09:00:00", basis: "没有时区" },
+      { at: "明天早上", basis: "不是时刻" },
+      { at: "2026-11-26T09:00:00+09:00" },
+      { at: "2026-11-26T09:00:00+09:00", basis: "   " },
+      { at: "2026-11-26T09:00:00+09:00", basis: "多了参数", every: 5 },
+    ])
+      await expect(
+        f.reviews.run(call("run:owner", `call-${JSON.stringify(args)}`, args)),
+      ).rejects.toBeInstanceOf(ReviewInputError);
+    expect(f.query("SELECT 1 FROM main_thread_reviews")).toEqual([]);
+  });
+
+  it("[ADR-0341] runs the first review the upgrade set for an existing main conversation, saying the system set it, and lists it in the task list until then", async () => {
+    const f = await fixture();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare(
+          `INSERT INTO main_thread_reviews (id, owner_id, agent_id, due_at, about_ref, basis_ref,
+             set_by, status, created_by_run_id, fired_at, created_at, updated_at)
+           VALUES ('review:launch:1', ?, ?, ?, NULL, NULL, 'launch', 'active', NULL, NULL, ?, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, f.clock.value, f.clock.value, f.clock.value);
+    } finally {
+      handle.close();
+    }
+    expect(await f.reviews.timers()).toEqual([
+      expect.objectContaining({
+        timerId: "review:launch:1",
+        kind: "follow_up",
+        createdBy: "self",
+        ownerWords: expect.stringContaining("回顾功能上线后的第一次回顾"),
+      }),
+    ]);
+    expect(await f.reviews.tick()).toBe(1);
+    expect(await f.reviews.tick()).toBe(0);
+    const rows = f.query<{ source_kind: string; source_ref: string; summary_ref: string }>(
+      "SELECT source_kind, source_ref, summary_ref FROM inbox_events",
+    );
+    expect(rows.map(({ source_kind, source_ref }) => [source_kind, source_ref])).toEqual([
+      ["review", "review:launch:1"],
+    ]);
+    const summary = (await f.text(rows[0]?.summary_ref ?? "")) ?? "";
+    expect(summary).toContain("回顾功能上线后的第一次回顾");
+    expect(summary).toContain("现在没有新事。把你对用户的整体了解过一遍");
+    expect(await f.reviews.timers()).toEqual([]);
+  });
+
+  it("[ADR-0341] tells her each round in the main conversation which reviews are waiting, and says so plainly when there are none", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    expect(await f.reviews.board(main)).toBe("【排着的回顾】你现在没有给自己排回顾。");
+    expect(await f.reviews.board("thread:subthread:x")).toBeUndefined();
+    const set = (await f.reviews.run(
+      call("run:owner", "call-board", {
+        at: "2026-11-26T08:30:00+09:00",
+        about: "周四家长会前一天提醒带签字表",
+        basis: "用户说周四家长会要带签字表",
+      }),
+    )) as { value: { review: string } };
+    await f.reviews.run(
+      call("run:owner", "call-board-2", { at: "2026-11-27T08:30:00+09:00", basis: "整体看一遍" }),
+    );
+    await f.reviews.change(set.value.review, "pause");
+    expect(await f.reviews.board(main)).toBe(
+      [
+        "【排着的回顾】你给自己定的、还没到的回顾（用户在任务清单里看得到，也能撤销）：",
+        "- 2026-11-26 08:30（Asia/Tokyo）：周四家长会前一天提醒带签字表（用户暂停了，到点不会叫醒你）",
+        "- 2026-11-27 08:30（Asia/Tokyo）：把整体过一遍",
+      ].join("\n"),
+    );
+  });
+
+  it("[ADR-0341] records something she should have said sooner, quoting the owner's real words and a real memory, and shows it each round", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const thread = await f.threads.read(OWNER_ID, AGENT_ID, main);
+    await f.write("owner-deadline", "报名表 12 月 1 日截止");
+    await f.commands.admitOwnerMessage({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      threadId: main,
+      expectedThreadRevision: thread?.revision ?? 0,
+      sessionId: createSessionId("session-owner-deadline"),
+      idempotencyKey: "owner-deadline",
+      contentRef: "owner-deadline" as never,
+      sourceProofRef: "owner-proof-deadline",
+      dataClassification: "private",
+      resultRef: "owner-deadline" as never,
+    });
+    const said = f.query<{ id: string }>("SELECT id FROM thread_messages WHERE role = 'owner'")[0]
+      ?.id;
+    await f.remember("memory:form", "报名表要家长签字", null);
+    const number = f.query<{ number: number }>("SELECT number FROM memory_numbers")[0]?.number;
+    expect(await f.missed.board(main)).toBeUndefined();
+    await f.missed.run(
+      call("run:owner-asked", "call-missed", {
+        what: "报名表 12 月 1 日截止，要家长签字",
+        owner_messages: [said],
+        memories: [number],
+        should_have_said: "11-25 用户说截止日的那一轮之后，截止前两天",
+      }),
+    );
+    expect(f.query("SELECT run_id, quoted_messages, quoted_memories FROM missed_records")).toEqual([
+      { run_id: "run:owner-asked", quoted_messages: 1, quoted_memories: 1 },
+    ]);
+    const board = await f.missed.board(main);
+    expect(board).toContain("【漏说记录】");
+    expect(board).toContain(
+      "- 2026-11-25 记下：“报名表 12 月 1 日截止，要家长签字”，本该在“11-25 用户说截止日的那一轮之后，截止前两天”说。",
+    );
+    expect(await f.missed.board("thread:subthread:x")).toBeUndefined();
+  });
+
+  it("REVERSE: refuses a missed record that cites nothing, a message that is not the owner's, or a memory that does not exist", async () => {
+    const f = await fixture();
+    await f.mainThread.ensure();
+    for (const args of [
+      { what: "没有出处", should_have_said: "早上" },
+      { what: "编的消息", owner_messages: ["message:nope"], should_have_said: "早上" },
+      { what: "编的记忆", memories: [99], should_have_said: "早上" },
+      { what: "", memories: [1], should_have_said: "早上" },
+    ])
+      await expect(
+        f.missed.run(call("run:owner", `call-${JSON.stringify(args)}`, args)),
+      ).rejects.toBeInstanceOf(MissedRecordInputError);
+    expect(f.query("SELECT 1 FROM missed_records")).toEqual([]);
   });
 });
