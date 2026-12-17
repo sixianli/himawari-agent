@@ -4,6 +4,7 @@ import {
   booleanValue,
   boundedString,
   ContractValidationError,
+  codePointString,
   enumeration,
   type InferSchema,
   integer,
@@ -51,6 +52,8 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.background_work_snapshot",
   "thread.task_tree",
   "thread.task_tree_snapshot",
+  "thread.rounds",
+  "thread.rounds_snapshot",
   "thread.search",
   "thread.lineage",
   "thread.checkpoint",
@@ -847,7 +850,7 @@ export const threadBackgroundWorkSchema = object({
           subthreadId: machineString,
           parentSubthreadId: nullable(machineString),
           openedByRunId: machineString,
-          openedByToolCallId: nullable(machineString),
+          openedByStepId: nullable(machineString),
           layer: integer(2),
           waitingApproval: booleanValue,
           doing: nullable(object({ text: nullable(displayText), icon: displayText })),
@@ -863,7 +866,7 @@ export const threadBackgroundWorkSchema = object({
           ]),
           openedAt: timestamp,
           updatedAt: timestamp,
-          progress: nullable(boundedString(2000)),
+          progress: nullable(codePointString(2000, { allowLineBreaks: true })),
           progressAt: nullable(timestamp),
           runCount: integer(0),
           spentMicros: integer(0),
@@ -899,7 +902,7 @@ export const threadBackgroundWorkSchema = object({
                 "result",
                 "budget",
               ]),
-              text: boundedString(2000),
+              text: codePointString(2000, { allowLineBreaks: true }),
               at: timestamp,
             }),
           ),
@@ -907,8 +910,8 @@ export const threadBackgroundWorkSchema = object({
             object({
               number: integer(1),
               status: enumeration(["pending", "in_progress", "completed"]),
-              subject: nullable(boundedString(400)),
-              activeForm: nullable(boundedString(400)),
+              subject: nullable(codePointString(400, { allowLineBreaks: true })),
+              activeForm: nullable(codePointString(400, { allowLineBreaks: true })),
             }),
           ),
         }),
@@ -949,7 +952,26 @@ const threadTaskTreeSnapshotSchema = object({
   }),
 });
 
+const threadRoundsQuerySchema = object({
+  ...envelope("query", "thread.rounds"),
+  payload: object({ runIds: array(machineString) }),
+});
+export const threadRoundsSchema = array(
+  object({
+    runId: machineString,
+    title: nullable(boundedString(120)),
+    subthreadCount: integer(0),
+  }),
+);
+export type ThreadRounds = InferSchema<typeof threadRoundsSchema>;
+const threadRoundsSnapshotSchema = object({
+  ...envelope("snapshot", "thread.rounds_snapshot"),
+  payload: object({ rounds: threadRoundsSchema, generatedAt: timestamp }),
+});
+
 const schemasByType = {
+  "thread.rounds": threadRoundsQuerySchema,
+  "thread.rounds_snapshot": threadRoundsSnapshotSchema,
   "thread.background_work": threadBackgroundWorkQuerySchema,
   "thread.background_work_snapshot": threadBackgroundWorkSnapshotSchema,
   "thread.task_tree": threadTaskTreeQuerySchema,

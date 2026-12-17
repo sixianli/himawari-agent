@@ -21,6 +21,7 @@ import {
   type GatewayAuthenticationContext,
   type OwnerIdentityStatePort,
   OwnerTimeZoneBook,
+  type PayloadProtectorPort,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type PerceptionConfiguration,
   ProductThreadGatewayAdapter,
@@ -226,6 +227,13 @@ export async function harness(
       readonly repository: SqliteProductStateRepository;
     }) => ThreadMessageFilesPort;
     readonly cancelRun?: ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["cancelRun"];
+    readonly backgroundWork?: (input: {
+      readonly repository: SqliteProductStateRepository;
+      readonly protector: PayloadProtectorPort;
+      readonly commands: ThreadCommandService;
+    }) => NonNullable<
+      ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["backgroundWork"]
+    >;
     readonly beforeReady?: (app: FastifyInstance) => void;
     readonly exportArchive?: NonNullable<
       Parameters<typeof buildHttpGatewayServer>[0]["devices"]
@@ -409,6 +417,9 @@ export async function harness(
         ...(options.live ? { live: options.live } : {}),
         ...(options.messageFiles ? { messageFiles: options.messageFiles({ repository }) } : {}),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
+        ...(options.backgroundWork
+          ? { backgroundWork: options.backgroundWork({ repository, protector, commands }) }
+          : {}),
         ...(options.mainThread
           ? {
               mainThread: new ProductionMainThread({

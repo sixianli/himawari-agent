@@ -21,7 +21,6 @@ public enum IconName: String, CaseIterable, Sendable {
     case brain
     case brandSafari = "brand-safari"
     case brandSafariLarge = "brand-safari-large"
-    case bulb
     case calculator
     case calendar
     case calendarLarge = "calendar-large"
@@ -109,8 +108,10 @@ public enum IconName: String, CaseIterable, Sendable {
     case shieldCheck = "shield-check"
     case shieldLock = "shield-lock"
     case stack2 = "stack-2"
+    case subtask
     case table
     case terminal2 = "terminal-2"
+    case thinking
     case puzzle
     case train
     case upload
@@ -156,7 +157,6 @@ public enum IconName: String, CaseIterable, Sendable {
         case .brain: "brain"
         case .brandSafari: "safari"
         case .brandSafariLarge: "safari"
-        case .bulb: "lightbulb"
         case .calculator: "plus.forwardslash.minus"
         case .calendar: "calendar"
         case .calendarLarge: "calendar"
@@ -244,9 +244,11 @@ public enum IconName: String, CaseIterable, Sendable {
         case .shieldCheck: "checkmark.shield"
         case .shieldLock: "lock.shield"
         case .stack2: "square.stack"
+        case .subtask: "list.bullet.indent"
         case .table: "tablecells"
         case .terminal2: "apple.terminal"
         case .puzzle: "puzzlepiece"
+        case .thinking: "hurricane"
         case .train: "tram"
         case .upload: "arrow.up.circle"
         case .trash: "trash"

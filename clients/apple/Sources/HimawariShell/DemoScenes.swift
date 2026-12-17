@@ -307,7 +307,7 @@ struct DemoSceneView: View {
             subthread(DemoChatFixtures.backgroundFlightsId, opensExchanges: true)
         case .backgroundQuiet:
             NavigationStack {
-                SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), route: SubthreadRoute(matter: "报销", subthreadId: "thread-sub-0000000000000000000000000000000d"))
+                SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), subthreadId: "thread-sub-0000000000000000000000000000000d")
             }
         case .chatReplied:
             chat(DemoChatFixtures.replied())
@@ -404,7 +404,7 @@ struct DemoSceneView: View {
 
     private func subthread(_ id: String, opensExchanges: Bool) -> some View {
         NavigationStack {
-            SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), route: SubthreadRoute(matter: "12 月 3 日大阪出差", subthreadId: id), exchangesOpen: opensExchanges)
+            SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), subthreadId: id, exchangesOpen: opensExchanges)
         }
     }
 
