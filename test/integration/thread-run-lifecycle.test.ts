@@ -11,7 +11,6 @@ import {
   type ExecuteCoordinatedRunInput,
   ExecutionLiveFeed,
   fixedTimeZone,
-  type ModelInvocationAdmissionPort,
   PORT_ERROR_CODES,
   type ProductMemoryRecord,
   ProductThreadGatewayAdapter,
@@ -25,7 +24,6 @@ import {
   type RunModelSelection,
   RunStateCommitCoordinator,
   type RuntimeEvent,
-  type RuntimeRequest,
   SessionTraceRecorder,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
@@ -64,6 +62,7 @@ import {
   BrowserTextPayloadReader,
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
+  type TrustedModelAdmissionGate,
 } from "@himawari-agent/platform-node";
 import {
   createReferenceAdapterSet,
@@ -74,6 +73,7 @@ import {
   testModelEgress,
 } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-memory-background.js";
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
@@ -2607,9 +2607,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       const titleGate = new Promise<void>((resolve) => {
         releaseTitle = resolve;
       });
-      let titleOperationKey: string | undefined;
       const generateTitle = vi.fn(
-        async (request: RuntimeRequest, _prompt: string, gate: ModelInvocationAdmissionPort) => {
+        async (request: MemoryWorkRequest, _prompt: string, gate: TrustedModelAdmissionGate) => {
           onTitleRequested();
           await titleAdmissionGate;
           const admittedTitle = await gate.begin({
@@ -2625,7 +2624,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             estimatedCostMicros: model.descriptor.estimatedCostMicros,
           });
           if (admittedTitle.disposition !== "fresh") throw new Error("Title admission was denied");
-          titleOperationKey = admittedTitle.identity.budgetOperationKey;
           await admittedTitle.permit.markStarted();
           await titleGate;
           await admittedTitle.permit.settle({
@@ -2758,14 +2756,17 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         await setup.repository.threadRepository().read(ownerId, agentId, thread.thread.id),
       ).toMatchObject({ titleSource: "automatic" });
       const runId = admitted.message.runId;
-      if (!runId || !titleOperationKey) throw new Error("Missing title budget identity");
+      if (!runId) throw new Error("Missing title budget identity");
       const budgets = setup.repository.modelBudgetPort(ownerId, agentId, authority, lease);
-      await expect(
-        budgets.read({ parent: { kind: "thread-title", runId }, limit: 10 }),
-      ).resolves.toMatchObject({
-        account: { status: "active", reservedCostMicros: 0 },
-        allocations: [{ operationKey: titleOperationKey, status: "settled" }],
+      const titleBudget = await budgets.read({
+        parent: { kind: "thread-title", runId },
+        limit: 10,
       });
+      expect(titleBudget).toMatchObject({
+        account: { status: "active", reservedCostMicros: 0 },
+        allocations: [{ status: "settled" }],
+      });
+      const titleOperationKey = titleBudget?.allocations[0]?.operationKey;
       const runBudget = await budgets.read({ parent: { kind: "run", runId }, limit: 100 });
       expect(runBudget?.allocations.map(({ operationKey }) => operationKey)).not.toContain(
         titleOperationKey,

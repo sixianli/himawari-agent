@@ -101,6 +101,9 @@ enum DemoScene: String, CaseIterable {
     case backgroundSubthread = "next-8-background-subthread"
     case backgroundExchanges = "next-8-background-exchanges"
     case backgroundQuiet = "next-8-background-quiet"
+    case taskRounds = "next-8-tasks"
+    case taskRoundSplit = "next-8-tasks-round-split"
+    case taskRoundPlain = "next-8-tasks-round-plain"
     case deletePerception = "next-7-delete-perception"
     case deletePerceptionDays = "next-7-delete-perception-days"
     case deletePerceptionEpisode = "next-7-delete-perception-episode"
@@ -308,6 +311,18 @@ struct DemoSceneView: View {
         case .backgroundQuiet:
             NavigationStack {
                 SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), subthreadId: "thread-sub-0000000000000000000000000000000d")
+            }
+        case .taskRounds:
+            NavigationStack {
+                TasksPage(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId)
+            }
+        case .taskRoundSplit:
+            NavigationStack {
+                RoundPage(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId, runId: DemoChatFixtures.splitRunId)
+            }
+        case .taskRoundPlain:
+            NavigationStack {
+                RoundPage(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId, runId: DemoChatFixtures.plainRunId)
             }
         case .chatReplied:
             chat(DemoChatFixtures.replied())
