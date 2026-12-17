@@ -1,0 +1,34 @@
+{
+  "alters": [
+    "memory_approval_requests",
+    "memory_approval_requests_fk_existing_memory_id",
+    "memory_approval_requests_fk_run_id",
+    "memory_approval_requests_fk_source_ref",
+    "memory_approval_requests_fk_thread_id",
+    "memory_approval_requests_pending_index",
+    "memory_records"
+  ],
+  "removes": [
+    "approved",
+    "beliefs",
+    "committed",
+    "create",
+    "deliverable",
+    "edited",
+    "expired",
+    "intimacy",
+    "legal",
+    "location",
+    "merge",
+    "pending",
+    "private",
+    "public",
+    "queued_no_ui",
+    "rejected",
+    "restricted",
+    "sensitive",
+    "third_party",
+    "unchanged",
+    "update"
+  ]
+}

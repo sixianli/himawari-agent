@@ -6,7 +6,6 @@ import type {
   RecordedClassification,
   ThreadId,
 } from "@himawari-agent/domain";
-import type { SensitiveMemoryTopic } from "./automatic-memory.js";
 import type { DataClassification, PayloadRef } from "./common.js";
 import type { DecisionLedgerWrite } from "./decision-ledger.js";
 import type {
@@ -73,7 +72,6 @@ export interface ProductMemoryAttributes {
   readonly validTo: string | null;
   readonly supersededBy: MemoryId | null;
   readonly evidenceVerified: boolean;
-  readonly sensitiveTopic?: SensitiveMemoryTopic | null;
   readonly tentative?: boolean;
   readonly subCategory?: string | null;
   readonly importBatchId?: string | null;
