@@ -209,19 +209,43 @@ const ciVpsDefaultMember = {
   node: "22.22.3",
 };
 
+export const integrationShardCount = 3;
+
 export const testsMembers = [
-  {
-    key: "integration-1",
+  ...Array.from({ length: integrationShardCount }, (_v, position) => ({
+    key: `integration-${position + 1}`,
     projects: ["integration"],
-    shard: { index: 1, count: 2 },
-  },
-  {
-    key: "integration-2",
-    projects: ["integration"],
-    shard: { index: 2, count: 2 },
-  },
+    shard: { index: position + 1, count: integrationShardCount },
+  })),
   { key: "others", projects: ["unit", "contracts", "e2e", "pi-compat"] },
 ].map((member) => ({ ...ciVpsDefaultMember, ...member }));
+
+export function upgradeThreeIntegrationShards(policy) {
+  const tests = policy?.checks?.find((check) => check.id === "tests");
+  const shards = tests?.members?.filter((member) => member.shard);
+  if (
+    !shards ||
+    canonicalJson(tests.members.map((member) => member.key)) !==
+      canonicalJson(["integration-1", "integration-2", "others"]) ||
+    !shards.every(
+      (member, position) => member.shard.index === position + 1 && member.shard.count === 2,
+    )
+  )
+    return policy;
+  const upgraded = structuredClone(policy);
+  const members = upgraded.checks.find((check) => check.id === "tests").members;
+  const template = members.find((member) => member.key === "integration-2");
+  const others = members.filter((member) => !member.shard);
+  upgraded.checks.find((check) => check.id === "tests").members = [
+    ...Array.from({ length: integrationShardCount }, (_v, position) => ({
+      ...structuredClone(template),
+      key: `integration-${position + 1}`,
+      shard: { index: position + 1, count: integrationShardCount },
+    })),
+    ...others,
+  ];
+  return upgraded;
+}
 
 export function upgradeSplitTests(policy) {
   const tests = policy?.checks?.find((check) => check.id === "tests");
@@ -1762,17 +1786,19 @@ export function resolvePolicySource({
     ? git(["show", `${baseSha}:${policyPath}`])
     : readFileSync(path.join(root, policyPath), "utf8");
   const policy = validatePolicy(
-    upgradeRequiredWaitsForApple(
-      upgradeRetiredBrowserCheck(
-        upgradeSelfHostedRunners(
-          upgradeSplitTests(
-            upgradeCoverageToTests(
-              upgradeCoverageCollection(
-                upgradeArmRunnerPolicy(
-                  upgradeGateRunnerPolicy(
-                    upgradeRetiredTestChecks(
-                      upgradeArtifactRetention(
-                        upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
+    upgradeThreeIntegrationShards(
+      upgradeRequiredWaitsForApple(
+        upgradeRetiredBrowserCheck(
+          upgradeSelfHostedRunners(
+            upgradeSplitTests(
+              upgradeCoverageToTests(
+                upgradeCoverageCollection(
+                  upgradeArmRunnerPolicy(
+                    upgradeGateRunnerPolicy(
+                      upgradeRetiredTestChecks(
+                        upgradeArtifactRetention(
+                          upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
+                        ),
                       ),
                     ),
                   ),

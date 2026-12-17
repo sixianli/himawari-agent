@@ -119,12 +119,77 @@ export function pushIdentity({ root = process.cwd(), env = process.env } = {}) {
   };
 }
 
+async function gateOfRun({ run, api, logs }) {
+  const jobs = await api(
+    `/repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
+  );
+  assert(Array.isArray(jobs.jobs) && jobs.jobs.length < 100, "MAIN_JOB_LIST");
+  const gates = jobs.jobs.filter((job) => job.name === "ci/required");
+  assert(
+    gates.length === 1 &&
+      positive(gates[0].id) &&
+      gates[0].run_id === run.id &&
+      gates[0].run_attempt === run.run_attempt &&
+      gates[0].status === "completed" &&
+      gates[0].conclusion === "success",
+    "MAIN_GATE_JOB_REQUIRED",
+  );
+  const gate = decodeGate(await logs(`/repos/${repository}/actions/jobs/${gates[0].id}/logs`));
+  return { jobId: gates[0].id, gate };
+}
+
+const recentSuccessfulCiRun = (run, now) =>
+  run.status === "completed" &&
+  run.conclusion === "success" &&
+  run.path === ".github/workflows/ci.yml" &&
+  run.repository?.full_name === repository &&
+  positive(run.id) &&
+  positive(run.run_attempt) &&
+  Date.parse(run.updated_at) <= now &&
+  now - Date.parse(run.updated_at) < 24 * 3600_000;
+
+export const queueCandidatePrefix = "mq/";
+
+async function queueRunForTree({ identity, api, now }) {
+  const data = await api(
+    `/repos/${repository}/actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success&per_page=30`,
+  );
+  assert(Array.isArray(data.workflow_runs), "MAIN_RUN_LIST");
+  for (const run of data.workflow_runs) {
+    if (
+      run.event !== "workflow_dispatch" ||
+      !run.head_branch?.startsWith(queueCandidatePrefix) ||
+      !sha(run.head_sha) ||
+      !recentSuccessfulCiRun(run, now)
+    )
+      continue;
+    const commit = await api(`/repos/${repository}/git/commits/${run.head_sha}`);
+    if (commit?.sha === run.head_sha && commit.tree?.sha === identity.tree) return run;
+  }
+  return undefined;
+}
+
 export async function discoverEvidence({
   identity,
   api = githubJson,
   logs = githubLog,
   now = Date.now(),
 }) {
+  const queued = await queueRunForTree({ identity, api, now });
+  if (queued) {
+    const { jobId, gate } = await gateOfRun({ run: queued, api, logs });
+    return {
+      candidate: {
+        ...identity,
+        source: "queue",
+        branch: queued.head_branch,
+        runId: queued.id,
+        attempt: queued.run_attempt,
+        jobId,
+      },
+      gate,
+    };
+  }
   const prs = await api(`/repos/${repository}/commits/${identity.after}/pulls?per_page=100`);
   assert(Array.isArray(prs) && prs.length < 100, "MAIN_PR_LIST");
   const matches = prs.filter(
@@ -145,38 +210,18 @@ export async function discoverEvidence({
   assert(Array.isArray(data.workflow_runs), "MAIN_RUN_LIST");
   const run = data.workflow_runs.find(
     (r) =>
-      r.event === "pull_request" &&
-      r.status === "completed" &&
-      r.conclusion === "success" &&
-      r.path === ".github/workflows/ci.yml" &&
-      r.repository?.full_name === repository &&
-      r.head_sha === identity.head &&
-      Date.parse(r.updated_at) <= now &&
-      now - Date.parse(r.updated_at) < 24 * 3600_000,
+      r.event === "pull_request" && r.head_sha === identity.head && recentSuccessfulCiRun(r, now),
   );
-  assert(run && positive(run.id) && positive(run.run_attempt), "MAIN_SUCCESSFUL_PR_RUN_REQUIRED");
-  const jobs = await api(
-    `/repos/${repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
-  );
-  assert(Array.isArray(jobs.jobs) && jobs.jobs.length < 100, "MAIN_JOB_LIST");
-  const gates = jobs.jobs.filter((job) => job.name === "ci/required");
-  assert(
-    gates.length === 1 &&
-      positive(gates[0].id) &&
-      gates[0].run_id === run.id &&
-      gates[0].run_attempt === run.run_attempt &&
-      gates[0].status === "completed" &&
-      gates[0].conclusion === "success",
-    "MAIN_GATE_JOB_REQUIRED",
-  );
-  const gate = decodeGate(await logs(`/repos/${repository}/actions/jobs/${gates[0].id}/logs`));
+  assert(run, "MAIN_SUCCESSFUL_PR_RUN_REQUIRED");
+  const { jobId, gate } = await gateOfRun({ run, api, logs });
   return {
     candidate: {
       ...identity,
+      source: "pull_request",
       pr: pr.number,
       runId: run.id,
       attempt: run.run_attempt,
-      jobId: gates[0].id,
+      jobId,
     },
     gate,
   };
@@ -203,15 +248,22 @@ export function verifyGate({
   const expected = policy.checks
     .filter((c) => c.id !== "required")
     .flatMap((c) => c.members.filter((m) => m.paused !== true).map((m) => `${c.id}/${m.key}`));
+  const fromQueue = candidate.source === "queue";
   assert(
     context.repository === repository &&
-      context.event === "pull_request" &&
       context.initialization === false &&
       context.runId === String(candidate.runId) &&
       context.attempt === candidate.attempt &&
-      context.baseSha === identity.before &&
-      context.headSha === identity.head &&
-      sha(context.testedSha),
+      sha(context.testedSha) &&
+      (fromQueue
+        ? context.event === "workflow_dispatch" &&
+          candidate.branch?.startsWith(queueCandidatePrefix) &&
+          sha(context.baseSha) &&
+          context.headSha === context.testedSha
+        : candidate.source === "pull_request" &&
+          context.event === "pull_request" &&
+          context.baseSha === identity.before &&
+          context.headSha === identity.head),
     "MAIN_GATE_CONTEXT",
   );
   assert(context.policySha256 === hash(policy.bytes), "MAIN_POLICY_MISMATCH");
@@ -235,10 +287,11 @@ export function verifyGate({
   assert(
     testedCommit.sha === context.testedSha &&
       testedCommit.tree?.sha === identity.tree &&
-      same(
-        testedCommit.parents?.map((p) => p.sha),
-        [identity.before, identity.head],
-      ),
+      (fromQueue ||
+        same(
+          testedCommit.parents?.map((p) => p.sha),
+          [identity.before, identity.head],
+        )),
     "MAIN_TESTED_TREE_MISMATCH",
   );
   return { schemaVersion: 1, mode: "light", ...candidate, testedSha: context.testedSha };
