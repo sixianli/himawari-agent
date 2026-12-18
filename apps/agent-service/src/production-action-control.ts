@@ -181,7 +181,7 @@ export class ProductionActionControl {
       });
       const details = describer
         ? await describer.describe(entry)
-        : { runId: entry.runId, ask: null, target: null, basisNote: null };
+        : { runId: entry.runId, ask: null, target: null, basisNote: null, file: null };
       views.push({
         entryId: entry.id,
         threadId: entry.threadId,

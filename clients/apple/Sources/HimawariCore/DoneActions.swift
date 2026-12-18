@@ -46,6 +46,20 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         }
     }
 
+    public struct FileLink: Decodable, Sendable, Equatable {
+        public enum Change: String, Decodable, Sendable {
+            case created, modified, deleted
+        }
+
+        public let fileId: String
+        public let change: Change
+
+        public init(fileId: String, change: Change) {
+            self.fileId = fileId
+            self.change = change
+        }
+    }
+
     public let entryId: String
     public let threadId: String
     public let threadTitle: String?
@@ -65,11 +79,12 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
     public let ask: String?
     public let target: Target?
     public let basisNote: Detail?
+    public let file: FileLink?
     public let cursor: String
     public var id: String { entryId }
 
     private enum CodingKeys: String, CodingKey {
-        case entryId, threadId, threadTitle, tool, detail, title, preview, state, undo, basis, errorCode, createdAt, settledAt, holdUntil, undoneAt, runId, ask, target, basisNote
+        case entryId, threadId, threadTitle, tool, detail, title, preview, state, undo, basis, errorCode, createdAt, settledAt, holdUntil, undoneAt, runId, ask, target, basisNote, file
     }
 
     public init(from decoder: Decoder) throws {
@@ -94,6 +109,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         ask = try values.decodeIfPresent(String.self, forKey: .ask)
         target = try values.decodeIfPresent(Target.self, forKey: .target)
         basisNote = try values.decodeIfPresent(Detail.self, forKey: .basisNote)
+        file = try values.decodeIfPresent(FileLink.self, forKey: .file)
     }
 
     public init(
@@ -116,6 +132,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         ask: String? = nil,
         target: Target? = nil,
         basisNote: Detail? = nil,
+        file: FileLink? = nil,
         cursor: String? = nil
     ) {
         self.entryId = entryId
@@ -137,6 +154,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
         self.ask = ask
         self.target = target
         self.basisNote = basisNote
+        self.file = file
         self.cursor = cursor ?? ISO8601DateFormatter().string(from: createdAt)
     }
 
@@ -147,6 +165,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
     public var canWithdraw: Bool { undo == .withdrawable }
     public var counts: Bool { canUndo || canTry || canWithdraw }
     public var memoryChange: MemoryChange? { MemoryChange(rawValue: tool) }
+    public var changedFileId: String? { file?.change == .modified ? file?.fileId : nil }
 
     public enum MemoryChange: String, Sendable, CaseIterable {
         case saved = "memory_create"
