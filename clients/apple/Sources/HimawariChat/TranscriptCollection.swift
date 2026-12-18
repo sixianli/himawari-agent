@@ -191,6 +191,18 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         return window.bounds.height - window.safeAreaInsets.top - window.safeAreaInsets.bottom
     }
 
+    private func followChatTextSize(of view: UICollectionView, environment: EnvironmentValues) {
+        let overridden = view.traitOverrides.contains(UITraitPreferredContentSizeCategory.self)
+        guard environment.chatSizeStep != ChatTextSize.standard else {
+            if overridden { view.traitOverrides.remove(UITraitPreferredContentSizeCategory.self) }
+            return
+        }
+        let textSize = UIContentSizeCategory(environment.dynamicTypeSize)
+        if !overridden || view.traitOverrides.preferredContentSizeCategory != textSize {
+            view.traitOverrides.preferredContentSizeCategory = textSize
+        }
+    }
+
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
         guard let view, let source else { return }
         if threadId != transcript.threadId {
@@ -200,10 +212,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             userHasScrolled = false
             nearTopHeight = nil
         }
-        let textSize = UIContentSizeCategory(environment.dynamicTypeSize)
-        if !view.traitOverrides.contains(UITraitPreferredContentSizeCategory.self) || view.traitOverrides.preferredContentSizeCategory != textSize {
-            view.traitOverrides.preferredContentSizeCategory = textSize
-        }
+        followChatTextSize(of: view, environment: environment)
         let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, font: environment.chatFont, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
         let lookChanged = self.look != nil && self.look != look
         self.look = look

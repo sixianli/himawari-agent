@@ -83,6 +83,7 @@ public enum ChatTextSize {
 
 extension EnvironmentValues {
     @Entry public var chatFont: ChatFontChoice = .system
+    @Entry public var chatSizeStep: Int = ChatTextSize.standard
 }
 
 public enum ChatFont {

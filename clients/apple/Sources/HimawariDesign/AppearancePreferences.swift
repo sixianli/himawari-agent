@@ -88,6 +88,7 @@ struct ChatTextSetting: ViewModifier {
         content
             .dynamicTypeSize(ChatTextSize.shifted(systemSize, by: preferences.chatSizeStep))
             .environment(\.chatFont, preferences.chatFont)
+            .environment(\.chatSizeStep, preferences.chatSizeStep)
     }
 }
 
