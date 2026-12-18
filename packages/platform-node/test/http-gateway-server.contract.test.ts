@@ -387,6 +387,33 @@ describe("HTTP Gateway contract and security boundary", () => {
     for (const other of others) other.response.destroy();
   });
 
+  it("[ADR 0351] tells every open stream to reconnect before the service closes, so the app hands over without showing a disconnect", async () => {
+    const { app } = fixture();
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
+      const request = httpGet(
+        { host: "127.0.0.1", port: address.port, path: "/health/stream" },
+        resolve,
+      );
+      request.once("error", reject);
+    });
+    response.setEncoding("utf8");
+    let received = "";
+    response.on("data", (chunk: string) => {
+      received += chunk;
+    });
+    const ended = new Promise<void>((resolve) => response.once("close", () => resolve()));
+    await new Promise<void>((resolve) => response.once("data", () => resolve()));
+    await app.close();
+    await ended;
+    const frames = received.trim().split("\n\n");
+    expect(frames.at(-1)).toBe(
+      `event: device.reconnect\ndata: ${JSON.stringify({ reasonCode: "SERVICE_HANDOVER" })}`,
+    );
+  });
+
   it("[FD-2] reads a delivered file's bytes, media type and name for its owner only", async () => {
     const artifacts: ThreadArtifact[] = [
       ["file-html-1", "game/index.html", "web", "text/html", 1],

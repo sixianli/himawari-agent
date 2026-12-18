@@ -204,16 +204,24 @@ new_release="$(/usr/bin/python3 -I -c 'import json, re, sys; parameters = json.l
 mkdir -p "$release_commits" && printf '%s\n' "$commit" > "$release_commits/$new_release" || refuse RELEASE_COMMIT_NOT_RECORDED "cannot record which commit $new_release is under $release_commits; the next deploy could not tell what is running" 3
 echo "CI_DEPLOY_RELEASE_RECORDED $new_release $commit"
 
+door_listen="$(instance_value door.listen)" || refuse INSTANCE_UNREADABLE "$instance_name has no door.listen"
+door_host="${door_listen%:*}"
+door_port="${door_listen##*:}"
+door() {
+  remote "/usr/bin/python3 -I '$repo/scripts/operations/door/door.py' $1 --instance '$repo/scripts/delivery-mode/instances/$instance_name.json'"
+}
+echo "CI_DEPLOY_DOOR_INSTALL"
+door install || refuse DOOR_INSTALL_FAILED "could not install or refresh the door in front of the service on $host; see the DOOR_FAILED line above" 3
+
 handoff_start() {
-  local entry
-  entry="$(remote "/usr/bin/python3 -I - '$(instance_value fixedByTemplate.config)'" <<'PY'
+  local authority
+  authority="$(remote "/usr/bin/python3 -I - '$(instance_value fixedByTemplate.config)'" <<'PY'
 import json, sys, urllib.parse
-config = json.load(open(sys.argv[1]))
-print(config['http']['listenPort'], urllib.parse.urlsplit(config['publicOrigin']).netloc)
+print(urllib.parse.urlsplit(json.load(open(sys.argv[1]))['publicOrigin']).netloc)
 PY
-)" || { echo "CI_DEPLOY_HANDOFF_PROBE_NOT_STARTED: cannot read the listen port and public origin from the service configuration on $host" >&2; return 0; }
+)" || { echo "CI_DEPLOY_HANDOFF_PROBE_NOT_STARTED: cannot read the public origin from the service configuration on $host" >&2; return 0; }
   handoff_samples="$packet/run-logs/handoff-probe-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
-  /usr/bin/python3 -I "$here/handoff_probe.py" run --connect-host "$host" --port "${entry%% *}" --authority "${entry#* }" --request-timeout "$(instance_value handoffProbe.cloudflareOriginTimeoutSeconds)" --interval "$(instance_value handoffProbe.intervalSeconds)" --samples "$handoff_samples" &
+  /usr/bin/python3 -I "$here/handoff_probe.py" run --connect-host "$door_host" --port "$door_port" --authority "$authority" --request-timeout "$(instance_value handoffProbe.cloudflareOriginTimeoutSeconds)" --interval "$(instance_value handoffProbe.intervalSeconds)" --samples "$handoff_samples" &
   handoff_pid=$!
   echo "CI_DEPLOY_HANDOFF_PROBE_STARTED pid=$handoff_pid samples=$handoff_samples"
 }
@@ -242,9 +250,12 @@ if [[ "$deploy_code" -ne 0 ]]; then
   exit 4
 fi
 
+echo "CI_DEPLOY_DOOR_OPEN"
+door start || { handoff_finish; refuse DOOR_NOT_OPEN "the new release runs on its socket, but the door in front of it did not open on $door_listen; see the DOOR_FAILED line above" 5; }
+
 echo "CI_DEPLOY_READBACK"
 for attempt in $(seq 1 24); do
-  if [[ "$(remote "/usr/bin/systemctl is-active '$unit_name'" 2>/dev/null)" == active ]] && remote "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8400/health/ready" 2>/dev/null; then
+  if [[ "$(remote "/usr/bin/systemctl is-active '$unit_name'" 2>/dev/null)" == active ]] && remote "curl -fsS -o /dev/null --max-time 5 http://$door_listen/health/ready" 2>/dev/null; then
     echo "CI_DEPLOY_READY $commit"
     handoff_noticed=0
     handoff_finish || handoff_noticed=1

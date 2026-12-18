@@ -8,8 +8,11 @@ export interface MemoryReminderSchedule {
   readonly timeZone: string | null;
 }
 
+export type MemoryReminderCreator = "owner" | "self";
+
 export interface MemoryReminder extends MemoryReminderSchedule {
   readonly id: string;
+  readonly createdBy: MemoryReminderCreator;
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly memoryId: MemoryId;
