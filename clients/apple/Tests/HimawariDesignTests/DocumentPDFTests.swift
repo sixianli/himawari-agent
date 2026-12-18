@@ -24,7 +24,7 @@ import AppKit
         #expect(pdf.lastPathComponent == "北海骑行攻略.pdf")
         let document = try #require(PDFDocument(url: pdf))
         #expect(document.pageCount >= 1)
-        let text = (document.string ?? "").replacingOccurrences(of: "\\s", with: "", options: .regularExpression)
+        let text = (document.string ?? "").precomposedStringWithCompatibilityMapping.replacingOccurrences(of: "\\s", with: "", options: .regularExpression)
         #expect(text.contains("第一天沿银滩往东"))
     }
 
