@@ -131,7 +131,8 @@ async function computer() {
     },
   } as ProductionComputerFiles;
   const real = () => readFile(path.join(lower, "workspace", GAME), "utf8").catch(() => null);
-  return { files, edit, real };
+  const elsewhere = (text: string) => writeFile(path.join(lower, "workspace", GAME), text);
+  return { files, edit, real, elsewhere };
 }
 
 async function setup(outsideEvent: boolean) {
@@ -337,7 +338,28 @@ async function setup(outsideEvent: boolean) {
     if (snapshot.type !== "files.held.snapshot") throw new Error(snapshot.type);
     return snapshot.payload;
   };
-  return { changes, step, approvals, respond, fileEntries, artifact, held };
+  const otherRun = async (text: string) => {
+    const copy = await saveCopy("other-run-pvz", Buffer.from(text));
+    await artifacts.register({
+      ...scope,
+      artifact: {
+        id: "artifact-pvz-other",
+        threadId: THREAD_ID,
+        runId: RUN_ID,
+        toolCallId: "call-other",
+        source: "edit",
+        path: GAME,
+        kind: "web",
+        mediaType: "text/html",
+        sizeBytes: text.length,
+        sha256: null,
+        copyRef: copy.ref,
+        overlapped: false,
+        createdAt: now,
+      },
+    });
+  };
+  return { changes, step, approvals, respond, fileEntries, artifact, held, otherRun };
 }
 
 it("[I-261216-l8rv] 重放 12-15 18:11 收件箱那一轮删游戏文件：删除扣在草稿里、发同意卡，点不要后文件原样", async () => {
@@ -414,6 +436,47 @@ it("[I-261216-l8rv] 外来事件轮改你的文件：同意后才收进真文件
     "applied",
   );
   expect(await s.fileEntries()).toHaveLength(1);
+});
+
+it("[I-261216-l8rv] 等你回答时文件被别的改动改过：点同意不覆盖，按现在的样子重算差异、换一张新卡再问", async () => {
+  const s = await setup(true);
+  const c = await computer();
+  await c.edit("<html>yard defense</html>\n");
+  await s.step(c.files, "call-edit-pvz");
+  const [first] = (await s.approvals()) as GovernedApprovalRequest[];
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await c.elsewhere("<html>pvz night</html>\n");
+  await s.otherRun("<html>pvz night</html>\n");
+
+  await s.respond(first as GovernedApprovalRequest, "approved");
+  expect(await s.changes.answered((first as GovernedApprovalRequest).id, "approved", c.files)).toBe(
+    "changed",
+  );
+  expect(await c.real()).toBe("<html>pvz night</html>\n");
+  expect(await s.fileEntries()).toEqual([]);
+  const again = (await s.approvals()).find(
+    (card) => card.id !== (first as GovernedApprovalRequest).id && card.status === "pending",
+  ) as GovernedApprovalRequest;
+  expect(again).toBeDefined();
+  expect(JSON.stringify(again.display)).toContain("已经被别的改动改过");
+  const shown = await s.held(again.id);
+  expect(shown).toMatchObject({
+    state: "pending",
+    current: { fileId: "artifact-pvz-other" },
+    added: 1,
+    removed: 1,
+  });
+  expect(
+    shown.hunks.flatMap((hunk) =>
+      hunk.lines.map((line) => line.parts.map((part) => part.text).join("")),
+    ),
+  ).toEqual(["<html>pvz night</html>", "<html>yard defense</html>"]);
+  expect(await s.held((first as GovernedApprovalRequest).id)).toMatchObject({ state: "changed" });
+
+  await s.respond(again, "approved");
+  expect(await s.changes.answered(again.id, "approved", c.files)).toBe("applied");
+  expect(await c.real()).toBe("<html>yard defense</html>\n");
+  expect(await s.fileEntries()).toMatchObject([{ basis: "approved", basisRef: again.id }]);
 });
 
 it("[I-261216-l8rv] 反向：你自己让它做的这一轮改你的文件，照常当场收进，不发卡", async () => {

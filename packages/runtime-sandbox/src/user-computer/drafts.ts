@@ -518,11 +518,17 @@ export async function applyPendingChange(input: {
   const target = path.join(lower, relative);
   const current = await entry(target);
   if (!current || current.isDirectory()) return { outcome: "changed", sha256Current: null };
-  if (signature(current) !== change.lowerSignature)
-    return {
-      outcome: "changed",
-      sha256Current: await hashUnder(target, current, input.hashLimitBytes),
-    };
+  if (signature(current) !== change.lowerSignature) {
+    const sha256Current = await hashUnder(target, current, input.hashLimitBytes);
+    await writeState(paths, {
+      ...state,
+      pending: {
+        ...state.pending,
+        [relative]: { ...change, lowerSignature: signature(current), sha256Before: sha256Current },
+      },
+    });
+    return { outcome: "changed", sha256Current };
+  }
   if (change.kind === "deleted") {
     await rm(target, { force: true });
     const files = { ...state.files };

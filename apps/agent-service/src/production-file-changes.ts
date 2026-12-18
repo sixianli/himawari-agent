@@ -86,6 +86,7 @@ export interface FileChangeApprovalRequest {
   readonly outsideRun: boolean;
   readonly askUntil: string;
   readonly dataClassification: DataClassification;
+  readonly changedSince?: true;
 }
 
 export type FileChangeAsker = (request: FileChangeApprovalRequest) => Promise<string | null>;
@@ -388,8 +389,11 @@ export class ProductionFileChanges {
     const applied = await files.apply(where);
     if (applied.outcome === "gone") return settle("expired");
     if (applied.outcome === "changed") {
-      await files.drop(where);
-      return settle("changed");
+      const state = await settle("changed");
+      const reasked =
+        applied.sha256Current === null ? null : await this.#askAgain(held, applied.sha256Current);
+      if (reasked === null) await files.drop(where);
+      return state;
     }
     const before = held.beforeArtifactId
       ? await this.#store.get({ ...this.#scope, id: held.beforeArtifactId })
@@ -444,6 +448,39 @@ export class ProductionFileChanges {
       { basis: "approved", basisRef: approvalId },
     );
     return settle("applied");
+  }
+
+  async #askAgain(held: HeldFileChange, sha256Current: string): Promise<string | null> {
+    if (!this.#ask) return null;
+    const now = await this.#store.latest({
+      ...this.#scope,
+      threadId: held.threadId,
+      path: held.path,
+    });
+    const approvalId = await this.#ask({
+      runId: held.runId,
+      toolCallId: held.toolCallId,
+      step: `${fileStep(held.path)}:${sha256Current.slice(0, 16)}`,
+      path: held.path,
+      kind: held.kind,
+      outsideRun: await this.#outsideRun(held.runId),
+      askUntil: held.expiresAt,
+      dataClassification: this.#runs.get(held.runId)?.dataClassification ?? "private",
+      changedSince: true,
+    });
+    if (approvalId === null) return null;
+    await this.#store.hold({
+      ...this.#scope,
+      change: {
+        ...held,
+        id: heldChangeId(held.runId, held.toolCallId, `${held.path}\u0000${sha256Current}`),
+        approvalId,
+        beforeArtifactId: now?.id ?? null,
+        sha256Before: sha256Current,
+        createdAt: this.#now(),
+      },
+    });
+    return approvalId;
   }
 
   async #writeEntry(
