@@ -77,10 +77,10 @@ struct BrowserLiveView: View {
         HStack(spacing: 10) {
             if driving {
                 Icon(.handStop, size: DesignTokens.IconSize.listRow)
-                    .foregroundStyle(Color.hmSun)
+                    .foregroundStyle(Color.hmText)
             } else {
                 Circle()
-                    .fill(Color.hmSun)
+                    .fill(Color.hmText)
                     .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
                     .accessibilityHidden(true)
             }
@@ -184,11 +184,15 @@ struct BrowserLiveView: View {
                 .accessibilityIdentifier("browser.live.keys")
             }
             Button(L.text("browser.live.giveBack")) { Task { await model.giveBack() } }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
                 .accessibilityIdentifier("browser.live.giveBack")
         } else if !model.ended {
             Button(L.text("browser.live.takeOver")) { Task { await model.takeOver() } }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
                 .disabled(model.phase != .live)
                 .accessibilityIdentifier("browser.live.takeOver")
         }
@@ -257,7 +261,7 @@ struct BrowserLivePreview: View {
                         .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius / 2, style: .continuous))
                 }
                 Circle()
-                    .fill(Color.hmSun)
+                    .fill(Color.hmText)
                     .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
                     .padding(3)
             }

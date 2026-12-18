@@ -1,11 +1,13 @@
+import type { ServerResponse } from "node:http";
+import { Readable } from "node:stream";
 import {
   type AgentGatewayPort,
   type AgentGatewayV2Port,
   type AgentThreadGatewayPort,
   ApplicationPortError,
   type AuditLedgerPort,
-  type DeviceActionService,
   DEVICE_CONFIGURATION_DEFAULTS,
+  type DeviceActionService,
   type DeviceConfiguration,
   type GatewayAuthenticationContext,
   type PairedDeviceScope,
@@ -25,7 +27,6 @@ import {
   type ThreadGatewayEvent,
   type ThreadGatewaySubscription,
 } from "@himawari-agent/gateway-contracts";
-import { Readable } from "node:stream";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { HttpGatewayFilesPort } from "./browser-thread-files.js";
 import type { DeviceActionHub } from "./device-action-hub.js";
@@ -403,6 +404,31 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     trustProxy: false,
     forceCloseConnections: true,
   });
+  const handover = new AbortController();
+  const openStreams = new Set<ServerResponse>();
+  app.addHook("onSend", async (_request, reply, payload) => {
+    const type = reply.getHeader("content-type");
+    if (typeof type === "string" && type.startsWith("text/event-stream")) {
+      const raw = reply.raw;
+      openStreams.add(raw);
+      raw.once("close", () => openStreams.delete(raw));
+    }
+    return payload;
+  });
+  app.addHook("preClose", async () => {
+    handover.abort();
+    const ended = [...openStreams].map(
+      (raw) => new Promise<void>((resolve) => raw.once("close", () => resolve())),
+    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.all(ended),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, heartbeatMilliseconds);
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+  });
 
   const onSlowRequest = options.onSlowRequest;
   if (onSlowRequest) {
@@ -545,7 +571,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       configuration?.streamConnections ?? DEVICE_CONFIGURATION_DEFAULTS.streamConnections;
     while (healthStreams.length >= connections) healthStreams.shift()?.destroy();
     const stream = Readable.from(
-      boundedStream(healthFrames(heartbeatMilliseconds), lifetimeSeconds * 1000),
+      boundedStream(healthFrames(heartbeatMilliseconds), lifetimeSeconds * 1000, handover.signal),
     );
     healthStreams.push(stream);
     const release = () => {
@@ -585,6 +611,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
           : {}),
       });
     registerDeviceApiRoutes(app, {
+      handover: handover.signal,
       publicOrigin,
       ...(options.devices.home ? { home: options.devices.home } : {}),
       devices: options.devices.service,

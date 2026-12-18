@@ -51,7 +51,9 @@ struct BrowserSignInSheet: View {
             }
             if let failure { VaultNote(failure, tone: .danger) }
             Button(action: fill) { Text(M.browserSignInFill) }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: VL.buttonHeight, fontSize: DesignTokens.TypeScale.body.size))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
                 .disabled(!complete || sending)
                 .accessibilityIdentifier("browserSignIn.fill")
                 .outsideRowCard()

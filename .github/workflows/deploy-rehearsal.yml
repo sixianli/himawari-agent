@@ -125,7 +125,7 @@ jobs:
         if: ${{ always() }}
         run: |
           df -h / >> "$REHEARSAL_LOGS/disk.txt"
-          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
+          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
           sudo find /var/lib/himawari-deploy/production -path '*/run-logs/*' -type f -exec cp --parents {} "$REHEARSAL_LOGS" \; 2>/dev/null || true
           sudo chmod -R a+rX "$REHEARSAL_LOGS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -217,7 +217,7 @@ jobs:
         if: ${{ always() }}
         run: |
           df -h / >> "$REHEARSAL_LOGS/disk.txt"
-          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
+          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
           sudo find /var/lib/himawari-deploy/production -path '*/run-logs/*' -type f -exec cp --parents {} "$REHEARSAL_LOGS" \; 2>/dev/null || true
           sudo chmod -R a+rX "$REHEARSAL_LOGS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

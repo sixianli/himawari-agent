@@ -30,7 +30,6 @@
 "signIn.startOver.confirmUnknown" = "This only erases the sign-in on this device. Your chats and memories live on your server and won’t be lost, but any unsent messages on this device will be deleted with it.";
 "signIn.code.title" = "Enter Setup Code";
 "signIn.code.placeholder" = "XXXX-XXXX";
-"signIn.code.footer" = "A setup code comes from the admin command on your server. It works once and expires soon.";
 "signIn.code.continue" = "Continue";
 "signIn.code.invalid" = "That setup code isn’t right. Please check it.";
 "signIn.code.expired" = "This setup code no longer works. Please make a new one.";
@@ -39,7 +38,6 @@
 "signIn.code.passkeyNeeded" = "You need to create a passkey to sign in. The setup code still works for a while.";
 "signIn.server.title" = "Server";
 "signIn.server.placeholder" = "https://";
-"signIn.server.footer" = "Only change this to switch servers. The default is the address built into the app. Passkeys only work with domains listed in the app.";
 "signIn.server.unreachable" = "Can’t reach this address";
 "signIn.server.default" = "Restore Default";
 "push.vaultCode.enter" = "Enter the code";

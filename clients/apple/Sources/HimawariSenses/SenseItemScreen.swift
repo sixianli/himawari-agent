@@ -32,7 +32,7 @@ struct SenseIntroView: View {
                 VStack(spacing: DesignTokens.Senses.introGap) {
                     VStack(spacing: DesignTokens.Senses.introTitleGap) {
                         Icon(item.largeIcon, size: DesignTokens.Senses.introIcon)
-                            .foregroundStyle(Color.hmSun)
+                            .foregroundStyle(Color.hmText)
                         Text(item.text("headline"))
                             .hmType(DesignTokens.TypeScale.senseTitle)
                             .foregroundStyle(Color.hmText)
@@ -112,16 +112,17 @@ struct SenseActions: View {
             Button(action: primaryAction) {
                 Text(primary)
             }
-            .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .buttonSizing(.flexible)
             .allowsHitTesting(!busy)
             Button(action: secondaryAction) {
                 Text(secondary)
                     .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmSun)
+                    .foregroundStyle(Color.hmText)
                     .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.pressable)
         }
         .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
     }

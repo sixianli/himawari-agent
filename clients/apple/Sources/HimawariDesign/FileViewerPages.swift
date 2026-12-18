@@ -262,8 +262,14 @@ struct SourceTextView: UIViewRepresentable {
     }
 }
 
+struct TableCellPosition: Hashable {
+    let row: Int
+    let column: Int
+}
+
 struct CSVTableView: View {
     let rows: [[String]]
+    @State private var opened: TableCellPosition?
 
     private var columnWidths: [CGFloat] {
         let count = rows.map(\.count).max() ?? 0
@@ -278,14 +284,14 @@ struct CSVTableView: View {
         ScrollView([.horizontal, .vertical]) {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                 Section {
-                    ForEach(Array(rows.dropFirst().enumerated()), id: \.offset) { _, row in
-                        line(row, widths: widths, header: false)
+                    ForEach(Array(rows.dropFirst().enumerated()), id: \.offset) { index, row in
+                        line(row, widths: widths, header: false, at: index + 1)
                         Divider()
                     }
                 } header: {
                     if let head = rows.first {
                         VStack(spacing: 0) {
-                            line(head, widths: widths, header: true)
+                            line(head, widths: widths, header: true, at: 0)
                             Divider()
                         }
                         .background(.bar)
@@ -295,15 +301,36 @@ struct CSVTableView: View {
         }
     }
 
-    private func line(_ row: [String], widths: [CGFloat], header: Bool) -> some View {
+    private func line(_ row: [String], widths: [CGFloat], header: Bool, at index: Int) -> some View {
         HStack(alignment: .top, spacing: 0) {
             ForEach(Array(widths.enumerated()), id: \.offset) { column, width in
-                Text(row.indices.contains(column) ? row[column] : "")
-                    .font(header ? .subheadline.bold() : .subheadline)
-                    .lineLimit(3)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(width: width, alignment: .leading)
+                let text = row.indices.contains(column) ? row[column] : ""
+                let cell = TableCellPosition(row: index, column: column)
+                Button { opened = cell } label: {
+                    Text(text)
+                        .font(header ? .subheadline.bold() : .subheadline)
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(width: width, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(text.isEmpty)
+                .accessibilityLabel(Text(text))
+                .popover(isPresented: Binding(get: { opened == cell }, set: { if !$0 { opened = nil } })) {
+                    ScrollView {
+                        Text(text)
+                            .font(.body)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding()
+                    }
+                    .frame(minWidth: width, idealWidth: max(width, 320), maxHeight: 480)
+                    .presentationCompactAdaptation(.popover)
+                }
             }
         }
     }

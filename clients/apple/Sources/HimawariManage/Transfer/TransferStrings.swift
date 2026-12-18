@@ -249,10 +249,7 @@ extension M {
             return text("从 \(time) 起连不上，每 \(retrySeconds) 秒自动再查一次", ja: "\(time) からつながりません。\(retrySeconds) 秒ごとに自動で確認します", en: "Unreachable since \(time). Checking again every \(retrySeconds) seconds")
         }
     }
-    static var statusLastHealthy: String { text("最后一次正常", ja: "最後に正常だった時刻", en: "Last normal") }
-    static var statusLastHealthyDefinition: String {
-        text("这台设备最后一次读到服务器各部件都正常的时间", ja: "この端末がサーバーの部品すべての正常を最後に確認した時刻", en: "The last time this device saw every part of the server report normal")
-    }
+    static var statusLastHealthy: String { text("上次全部正常", ja: "前回すべて正常", en: "Last all normal") }
     static func statusMoment(_ date: Date, now: Date) -> String {
         Calendar.current.isDate(date, inSameDayAs: now)
             ? date.formatted(date: .omitted, time: .shortened)

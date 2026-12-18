@@ -108,8 +108,8 @@ struct DoneActionBatchPage: View {
 
     @ViewBuilder
     private func why(_ batch: DoneActionBatch) -> some View {
-        if let note = batch.entries.lazy.compactMap(\.basisNote).first {
-            TimersNote(text: M.doneActionWhyLabel + note.text(for: Locale.preferredLanguages))
+        if batch.entries.contains(where: { $0.basisNote != nil }) {
+            TimersNote(text: M.doneActionWhy)
         }
     }
 }

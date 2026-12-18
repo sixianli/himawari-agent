@@ -63,7 +63,7 @@ struct ChecklistView: View {
                                 Icon(.chevronRight, size: DesignTokens.Mac.chipIcon)
                                     .rotationEffect(.degrees(expanded ? 90 : 0))
                             }
-                            .foregroundStyle(Color.hmSun)
+                            .foregroundStyle(Color.hmText)
                             .padding(.vertical, DesignTokens.Mac.checklistRowPadding)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -92,7 +92,8 @@ struct ChecklistView: View {
                 HStack(spacing: DesignTokens.Mac.buttonGap) {
                     Spacer()
                     Button(L.text("checklist.notNow"), action: decline)
-                        .buttonStyle(MacButtonStyle(role: .secondary))
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
                     Button {
                         guard !asking else { return }
                         asking = true
@@ -108,7 +109,8 @@ struct ChecklistView: View {
                             Text(L.text("checklist.approve"))
                         }
                     }
-                    .buttonStyle(MacButtonStyle(role: .primary))
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.large)
                     .disabled(asking)
                 }
             }
