@@ -739,7 +739,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     const judgeWith = (temperature?: number | null) =>
       relayReasoningJudge({
         baseUrl: "http://judge.invalid/v1",
-        model: "claude-sonnet-5-5",
+        model: "judge-without-temperature",
         usage: { inputTokens: 0, outputTokens: 0 },
         ...(temperature === undefined ? {} : { temperature }),
         fetch: async (_url, init) => {
