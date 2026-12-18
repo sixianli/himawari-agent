@@ -362,6 +362,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "读技能", en: "Reading a skill", ja: "スキルを読む" },
     plain("name", { "zh-CN": "读技能「{}」", en: "Reading skill “{}”", ja: "スキル「{}」を読む" }),
   ),
+  workspace_file_apply: entry("file-pencil", {
+    "zh-CN": "把改动收进你的文件",
+    en: "Applying a change to your file",
+    ja: "変更をファイルに反映",
+  }),
   vault_list: entry("list-check", {
     "zh-CN": "查看保险箱",
     en: "Checking the vault",

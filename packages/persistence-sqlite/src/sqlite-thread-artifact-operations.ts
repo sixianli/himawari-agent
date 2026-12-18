@@ -27,7 +27,8 @@ const columns = `a.id, a.thread_id AS threadId, a.run_id AS runId, a.tool_call_i
 const source = "thread_artifacts a";
 const heldColumns = `id, thread_id AS threadId, run_id AS runId, tool_call_id AS toolCallId,
   approval_id AS approvalId, path, kind, before_artifact_id AS beforeArtifactId,
-  sha256_before AS sha256Before, sha256_after AS sha256After, state, created_at AS createdAt,
+  sha256_before AS sha256Before, sha256_after AS sha256After, size_bytes AS sizeBytes,
+  proposed_copy_ref AS proposedCopyRef, state, created_at AS createdAt,
   expires_at AS expiresAt, settled_at AS settledAt`;
 const SHA256 = /^[0-9a-f]{64}$/;
 
@@ -241,7 +242,12 @@ export class SqliteThreadArtifactOperations {
       change.path.length > 1024 ||
       (change.sha256Before !== null && !SHA256.test(change.sha256Before)) ||
       (change.sha256After !== null && !SHA256.test(change.sha256After)) ||
-      (change.kind === "deleted" && change.sha256After !== null) ||
+      (change.sizeBytes !== null &&
+        !(Number.isSafeInteger(change.sizeBytes) && change.sizeBytes >= 0)) ||
+      (change.kind === "deleted" &&
+        (change.sha256After !== null ||
+          change.sizeBytes !== null ||
+          change.proposedCopyRef !== null)) ||
       !(Date.parse(change.expiresAt) > Date.parse(change.createdAt))
     )
       return this.fail("PORT_INVALID_OPERATION", "Held file change is invalid");
@@ -259,9 +265,9 @@ export class SqliteThreadArtifactOperations {
         this.database
           .prepare(
             `INSERT INTO held_file_changes (id, owner_id, agent_id, thread_id, run_id, tool_call_id,
-               approval_id, path, kind, before_artifact_id, sha256_before, sha256_after, state,
-               created_at, expires_at, settled_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL)`,
+               approval_id, path, kind, before_artifact_id, sha256_before, sha256_after, size_bytes,
+               proposed_copy_ref, state, created_at, expires_at, settled_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL)`,
           )
           .run(
             change.id,
@@ -276,6 +282,8 @@ export class SqliteThreadArtifactOperations {
             change.beforeArtifactId,
             change.sha256Before,
             change.sha256After,
+            change.sizeBytes,
+            change.proposedCopyRef,
             change.createdAt,
             change.expiresAt,
           );
@@ -303,7 +311,10 @@ export class SqliteThreadArtifactOperations {
       readonly settledAt: string;
     },
   ): HeldFileChange | null {
-    if (input.state === ("pending" as string) || !HELD_FILE_CHANGE_STATES.includes(input.state))
+    if (
+      (input.state as HeldFileChangeState) === "pending" ||
+      !HELD_FILE_CHANGE_STATES.includes(input.state)
+    )
       return this.fail("PORT_INVALID_OPERATION", "Held file change state is invalid");
     this.assertDiskHeadroom();
     return this.database

@@ -18,6 +18,8 @@ import {
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
   UserComputerClient,
+  type UserComputerDraftApplyResult,
+  type UserComputerDraftHold,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
   UserComputerError,
@@ -93,16 +95,31 @@ export interface ProductionComputerTools {
 
 export type ProductionDraftSettled = UserComputerDraftSettleResult;
 
+export type ProductionDraftHold = UserComputerDraftHold;
+
+export interface ProductionDraftPath {
+  readonly ownerId: string;
+  readonly runId: string;
+  readonly path: string;
+}
+
 export interface ProductionComputerFiles {
   settle(input: {
     readonly ownerId: string;
     readonly runId: string;
     readonly settleId: string;
+    readonly hold?: ProductionDraftHold;
   }): Promise<ProductionDraftSettled>;
   close(input: {
     readonly ownerId: string;
     readonly runId: string;
+    readonly hold?: ProductionDraftHold;
   }): Promise<ProductionDraftSettled>;
+  apply(input: ProductionDraftPath): Promise<UserComputerDraftApplyResult>;
+  drop(input: ProductionDraftPath): Promise<boolean>;
+  readChange(
+    input: ProductionDraftPath & { readonly maxBytes: number },
+  ): Promise<Uint8Array | null>;
   reader(ownerId: string, deadlineAt: string): Pick<HostReadOnlyPort, "readFile" | "inspectEntry">;
   writer(ownerId: string, deadlineAt: string): ProductionComputerFileWriter;
 }
@@ -190,6 +207,7 @@ export function createProductionComputerFiles(options: {
         draft: input.runId,
         settleId: input.settleId,
         report: draftReport,
+        ...(input.hold ? { hold: input.hold } : {}),
       }),
     close: (input) =>
       options.computers.closeDraft({
@@ -197,7 +215,35 @@ export function createProductionComputerFiles(options: {
         draft: input.runId,
         settleId: DRAFT_CLOSE_SETTLE_ID,
         report: draftReport,
+        ...(input.hold ? { hold: input.hold } : {}),
       }),
+    apply: (input) =>
+      options.computers.applyDraftChange({
+        ownerId: input.ownerId,
+        draft: input.runId,
+        scope: draftReport.scope,
+        path: input.path,
+        hashLimitBytes: draftReport.hashLimitBytes,
+      }),
+    drop: async (input) =>
+      (
+        await options.computers.dropDraftChange({
+          ownerId: input.ownerId,
+          draft: input.runId,
+          scope: draftReport.scope,
+          path: input.path,
+        })
+      ).dropped,
+    async readChange(input) {
+      const file = await options.computers.readDraftChange({
+        ownerId: input.ownerId,
+        draft: input.runId,
+        scope: draftReport.scope,
+        path: input.path,
+        maxBytes: input.maxBytes,
+      });
+      return file.content === null || file.truncated ? null : Buffer.from(file.content, "base64");
+    },
     reader(ownerId, deadlineAt) {
       return {
         async readFile({ relativePath, maximumBytes }) {

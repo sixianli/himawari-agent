@@ -243,6 +243,8 @@ describe("[FD-1] thread artifact storage", () => {
         beforeArtifactId: "a1",
         sha256Before: SHA_A,
         sha256After: null,
+        sizeBytes: null,
+        proposedCopyRef: null,
         createdAt: T0,
         expiresAt: "2026-10-29T05:00:00.000Z",
       };
@@ -264,6 +266,8 @@ describe("[FD-1] thread artifact storage", () => {
           runId: "run-2",
           kind: "modified",
           sha256After: SHA_B,
+          sizeBytes: 12,
+          proposedCopyRef: "copy-held-2",
           createdAt: later,
         },
       });
@@ -278,7 +282,11 @@ describe("[FD-1] thread artifact storage", () => {
         state: "applied",
         settledAt: later,
       });
-      expect(applied).toMatchObject({ state: "applied" });
+      expect(applied).toMatchObject({
+        state: "applied",
+        sizeBytes: 12,
+        proposedCopyRef: "copy-held-2",
+      });
       expect(
         await store.settleHeld({ ...scope, id: "held-2", state: "dropped", settledAt: later }),
       ).toMatchObject({ state: "applied" });

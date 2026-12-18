@@ -68,6 +68,7 @@ export interface OwnerScopeDecisionContext {
   readonly externalSources: readonly string[];
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly handOver?: boolean;
+  readonly alwaysAsk?: boolean;
 }
 
 export interface OwnerScopeCoveredStep {
@@ -84,6 +85,7 @@ export interface OwnerScopeIntentExtras {
   readonly coveredBy?: string;
   readonly handOver?: OwnerScopeHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
+  readonly askUntil?: string;
 }
 
 export interface OwnerScopeHandOver {
@@ -296,9 +298,18 @@ export class OwnerScopeAuthorization {
     const handOver = extras.handOver;
     if (handOver && (!Number.isSafeInteger(handOver.waitMs) || handOver.waitMs < 1))
       return denied("hand_over_wait_invalid");
-    const expiresAt = new Date(
-      Date.parse(now) + (handOver?.waitMs ?? this.#options.intentLifetimeMs),
-    ).toISOString();
+    const askUntil = extras.askUntil;
+    if (
+      askUntil !== undefined &&
+      (Number.isNaN(Date.parse(askUntil)) || Date.parse(askUntil) <= Date.parse(now))
+    )
+      return denied("ask_until_invalid");
+    const expiresAt =
+      askUntil === undefined
+        ? new Date(
+            Date.parse(now) + (handOver?.waitMs ?? this.#options.intentLifetimeMs),
+          ).toISOString()
+        : new Date(Date.parse(askUntil)).toISOString();
     const inputDigest = digest(invocation.arguments);
     const id = intentIdFor(invocation, extras.step);
     const externalSources = await this.#externalSources(invocation, source);
@@ -355,6 +366,7 @@ export class OwnerScopeAuthorization {
     let proposed = build(factCodes);
     if (
       !handOver &&
+      askUntil === undefined &&
       this.#options.ownerIntent &&
       (await this.#options.ownerIntent.confirm({
         intent: proposed,
@@ -387,6 +399,7 @@ export class OwnerScopeAuthorization {
       externalSources,
       ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
       ...(!handOver && extras.display ? { display: extras.display } : {}),
+      ...(askUntil === undefined ? {} : { alwaysAsk: true }),
     });
     if (extras.covers !== undefined) {
       if (permission.decision === "ALLOW")
@@ -648,7 +661,7 @@ export class OwnerScopeAuthorization {
     const { clock } = this.#options;
     const id = intent.id;
     signal?.throwIfAborted();
-    if (context?.handOver) return this.#askOwner(intent, context, signal);
+    if (context?.handOver || context?.alwaysAsk) return this.#askOwner(intent, context, signal);
     const rule = decideActionRules(
       this.#judge,
       actionGateFacts(intent, sourceType),

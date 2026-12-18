@@ -81,6 +81,8 @@ export interface HeldFileChange {
   readonly beforeArtifactId: string | null;
   readonly sha256Before: string | null;
   readonly sha256After: string | null;
+  readonly sizeBytes: number | null;
+  readonly proposedCopyRef: string | null;
   readonly state: HeldFileChangeState;
   readonly createdAt: string;
   readonly expiresAt: string;
