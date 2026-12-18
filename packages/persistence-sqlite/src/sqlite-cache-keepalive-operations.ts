@@ -6,8 +6,8 @@ import {
   type CacheKeepaliveStorePort,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
-import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
-import { parseRunPayloadArtifactPayload } from "./sqlite-run-payload-artifact-operations.js";
+import type { SqliteApplicationFailure } from "./sqlite-durable-operations.ts";
+import { parseRunPayloadArtifactPayload } from "./sqlite-run-payload-artifact-operations.ts";
 
 type WarmedInput = Parameters<CacheKeepaliveStorePort["warmed"]>[0];
 type StopInput = Parameters<CacheKeepaliveStorePort["stop"]>[0];
