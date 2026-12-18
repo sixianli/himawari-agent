@@ -46,12 +46,9 @@ describe("PR 上的无障碍审计分批跑，一批超时或失败不丢别的�
   });
 
   it("夜间每份也分批跑：模拟器卡住或截图超时（没审出任何问题就中断）只重试那一批，不丢别的批", () => {
-    const start = workflow.indexOf("id: build");
-    const nightly = workflow.slice(
-      workflow.indexOf("apple-audit-chunks.mjs --shard"),
-      workflow.indexOf("列出这次审计发现的问题\n        if: ${{ always() }}"),
-    );
-    expect(start).toBeGreaterThan(-1);
+    const from = workflow.indexOf("apple-audit-chunks.mjs --shard");
+    expect(from).toBeGreaterThan(-1);
+    const nightly = workflow.slice(from, workflow.indexOf("列出这次审计发现的问题", from));
     expect(nightly).toContain("A11Y_AUDIT_INFRASTRUCTURE_FAILURE");
     expect(nightly).toContain("for attempt in 1 2");
     expect(nightly).toContain("accessibility-baseline.json allows");
