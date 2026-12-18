@@ -479,6 +479,31 @@ describe("watching and taking over the browser", () => {
     },
     CALL_MS,
   );
+
+  it(
+    "[I-261218-m2at] shows the spot Himawari pointed at when the phone takes over before the first picture has arrived",
+    async () => {
+      const opened = (await act({ action: "open", url: DRAG_URL })) as { text?: string };
+      const ref = /\[(e\d+) slider/u.exec(opened.text ?? "")?.[1] ?? "";
+      const live = new Live(WATCH);
+      live.send({ type: "control", mode: "takeover", spot: ref });
+      const spot = await live.next((message) => message.type === "spot");
+      const focus = await live.next((message) => message.type === "focus");
+      const frame = await live.frame();
+      const width = frame.width ?? 0;
+      const height = frame.height ?? 0;
+      expect(width).toBeGreaterThan(400);
+      expect((spot.box?.x ?? 1) * width).toBeCloseTo(0, 0);
+      expect((spot.box?.y ?? 0) * height).toBeCloseTo(100, 0);
+      expect((spot.box?.width ?? 0) * width).toBeCloseTo(60, 0);
+      expect(focus).toMatchObject({ editable: false });
+      live.send({ type: "control", mode: "view" });
+      await live.next((message) => message.type === "control" && message.mode === "view");
+      await live.close();
+      expect(await act({ action: "open", url: PAGE_URL })).toMatchObject({ ok: true });
+    },
+    CALL_MS,
+  );
 });
 
 describe("watching the browser from the owner's signed-in app", () => {
