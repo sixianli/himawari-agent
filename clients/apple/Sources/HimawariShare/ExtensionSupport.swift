@@ -152,7 +152,7 @@ open class HandoverHostController: UIViewController {
             finish()
         }
         self.model = model
-        let host = UIHostingController(rootView: HandoverSheet(model: model).tint(Color.hmSun))
+        let host = UIHostingController(rootView: HandoverSheet(model: model).tint(Color.hmText))
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(host.view)

@@ -40,8 +40,7 @@ struct MacSettingsView: View {
                 }
                 row(icon: .plus) {
                     Button(L.text("settings.folder.add"), action: addFolders)
-                        .buttonStyle(.pressable)
-                        .foregroundStyle(Color.hmSun)
+                        .foregroundStyle(Color.hmText)
                 } trailing: { EmptyView() }
             }
             header("settings.apps")
@@ -51,14 +50,12 @@ struct MacSettingsView: View {
                         Text(app.name).foregroundStyle(Color.hmText)
                     } trailing: {
                         Button(L.text("settings.apps.remove")) { store.removeApp(app.bundleId) }
-                            .buttonStyle(.pressable)
                             .foregroundStyle(Color.hmMuted)
                     }
                 }
                 row(icon: .plus) {
                     Button(L.text("settings.apps.add"), action: addApps)
-                        .buttonStyle(.pressable)
-                        .foregroundStyle(Color.hmSun)
+                        .foregroundStyle(Color.hmText)
                 } trailing: {
                     tag(store.settings.apps.isEmpty ? L.text("settings.apps.none") : L.format("settings.apps.count", store.settings.apps.count))
                 }
@@ -109,7 +106,8 @@ struct MacSettingsView: View {
                 }
             } trailing: {
                 Button(recording ? L.text("pairing.cancel") : L.text("settings.shortcut.record")) { recording ? stopRecording() : startRecording() }
-                    .buttonStyle(MacButtonStyle(role: .secondary, height: DesignTokens.Mac.smallButtonHeight, small: true))
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
             }
         }
         .padding(.horizontal, DesignTokens.Mac.settingsPaddingX)
@@ -191,7 +189,8 @@ struct MacSettingsView: View {
         } trailing: {
             if chrome.state == .notInstalled && !chrome.showingSteps {
                 Button(L.text("settings.chrome.install")) { chrome.startInstall() }
-                    .buttonStyle(MacButtonStyle(role: .primary, height: DesignTokens.Mac.smallButtonHeight, small: true))
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.small)
             }
         }
     }
@@ -203,7 +202,8 @@ struct MacSettingsView: View {
             small(L.text("settings.chrome.step3"), color: Color.hmText)
             small(L.text("settings.chrome.step4"), color: Color.hmText)
             Button(L.text("settings.chrome.open")) { chrome.openChrome() }
-                .buttonStyle(MacButtonStyle(role: .primary, height: DesignTokens.Mac.smallButtonHeight, small: true))
+                .buttonStyle(.glassProminent)
+                .controlSize(.small)
             if chrome.installFailed {
                 small(L.text("settings.chrome.failed"), color: Color.hmDanger)
             }
@@ -229,7 +229,6 @@ struct MacSettingsView: View {
                 Text(Self.linked(L.text("settings.sees.fullDisk.step2")))
                     .hmType(DesignTokens.TypeScale.macSmall)
                     .foregroundStyle(Color.hmMuted)
-                    .tint(Color.hmSun)
                     .fixedSize(horizontal: false, vertical: true)
                     .environment(\.openURL, OpenURLAction { url in
                         guard url.scheme == Self.revealScheme else { return .systemAction }
@@ -238,7 +237,8 @@ struct MacSettingsView: View {
                     })
                 small(L.text("settings.sees.fullDisk.step3"), color: Color.hmMuted)
                 Button(L.text("settings.sees.openFullDisk")) { MacSettingsStore.openPrivacyPane("Privacy_AllFiles") }
-                    .buttonStyle(MacButtonStyle(role: .primary, height: DesignTokens.Mac.smallButtonHeight, small: true))
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.small)
             }
         } else if let problem = store.messagesProblem {
             small(Self.text(for: problem), color: Color.hmDanger)
@@ -276,9 +276,8 @@ struct MacSettingsView: View {
                 .foregroundStyle(Color.hmDanger)
                 .fixedSize(horizontal: false, vertical: true)
             Button(L.text(button)) { MacSettingsStore.openPrivacyPane(anchor) }
-                .buttonStyle(.pressable)
                 .hmType(DesignTokens.TypeScale.macSmall)
-                .foregroundStyle(Color.hmSun)
+                .foregroundStyle(Color.hmText)
         }
     }
 

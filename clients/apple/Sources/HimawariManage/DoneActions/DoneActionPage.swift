@@ -41,7 +41,7 @@ struct DoneActionPage: View {
                     Text(before)
                         .hmType(SL.rowValue)
                         .foregroundStyle(Color.hmText)
-                        .lineLimit(6)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             LabeledContent(entry.memoryChange.map(M.doneActionMemoryWhenLabel) ?? M.doneActionWhenLabel, value: M.doneActionWhen(entry.at, now: now()))
@@ -66,7 +66,7 @@ struct DoneActionPage: View {
                     Text(preview)
                         .hmType(SL.rowValue)
                         .foregroundStyle(Color.hmText)
-                        .lineLimit(6)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

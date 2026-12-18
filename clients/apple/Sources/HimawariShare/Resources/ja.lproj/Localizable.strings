@@ -49,7 +49,6 @@
 "share.step3.key" = "そのあと";
 "share.step3" = "Himawari にしてほしいことを書くか、そのまま送信";
 "share.toggle" = "ほかのアプリから渡せるようにする";
-"entry.note" = "オフにすると新しく受け取りません。Himawari に送ったものは会話に残ります。";
 "compose.title" = "Himawari";
 "compose.cancel" = "キャンセル";
 "compose.send" = "送信";

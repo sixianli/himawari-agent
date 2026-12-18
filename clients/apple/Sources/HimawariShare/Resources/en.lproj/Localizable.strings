@@ -49,7 +49,6 @@
 "share.step3.key" = "From then on";
 "share.step3" = "Write what Himawari should do, or just send";
 "share.toggle" = "Let other apps give things to it";
-"entry.note" = "Turning this off stops new items; what you already sent to Himawari stays in the conversation.";
 "compose.title" = "Himawari";
 "compose.cancel" = "Cancel";
 "compose.send" = "Send";

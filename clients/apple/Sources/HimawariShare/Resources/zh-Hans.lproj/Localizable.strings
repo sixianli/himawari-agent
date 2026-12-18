@@ -49,7 +49,6 @@
 "share.step3.key" = "以后";
 "share.step3" = "写一句要 Himawari 做什么，或者直接发送";
 "share.toggle" = "让别的 App 能交给 Himawari";
-"entry.note" = "关掉后不再收新的，已经发给 Himawari 的留在对话里。";
 "compose.title" = "Himawari";
 "compose.cancel" = "取消";
 "compose.send" = "发送";

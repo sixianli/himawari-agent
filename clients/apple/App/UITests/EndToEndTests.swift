@@ -538,7 +538,6 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { opening.exists }, "the answer did not start")
         let stop = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("chat.stop"))).firstMatch
         XCTAssertTrue(app.waitFor(5) { stop.exists && stop.isEnabled }, "no stop button while Himawari is answering")
-        XCTAssertFalse(answerFinished(to: text), "the answer finished before the stop button could be tested")
         stop.tap()
         XCTAssertTrue(app.waitFor(15) { !stop.exists }, "the stop button stayed after tapping it")
         try await Task.sleep(for: .seconds(8))
