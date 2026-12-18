@@ -7,6 +7,7 @@ import type {
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+import { supportedTimeZone } from "./sqlite-time-zone.ts";
 
 type SeedInput = Parameters<OwnerTimeZoneStorePort["seed"]>[0];
 
@@ -19,15 +20,6 @@ function validTime(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
-}
-
-function validTimeZone(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 64) return false;
-  try {
-    return new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions().timeZone !== "";
-  } catch {
-    return false;
-  }
 }
 
 export class SqliteOwnerTimeZoneOperations {
@@ -104,7 +96,7 @@ export class SqliteOwnerTimeZoneOperations {
 
   private seed(input: SeedInput): OwnerTimeZoneChange | null {
     this.assertDiskHeadroom();
-    if (!validTimeZone(input.timeZone) || !validTime(input.recordedAt))
+    if (!supportedTimeZone(input.timeZone) || !validTime(input.recordedAt))
       return this.fail("PORT_INVALID_OPERATION", "Time zone seed is invalid");
     if (this.last(input)) return null;
     return this.append(
@@ -121,7 +113,11 @@ export class SqliteOwnerTimeZoneOperations {
 
   private report(input: DeviceTimeZoneReport): OwnerTimeZoneReportResult {
     this.assertDiskHeadroom();
-    if (!validTimeZone(input.timeZone) || !validTime(input.usedAt) || !validTime(input.reportedAt))
+    if (
+      !supportedTimeZone(input.timeZone) ||
+      !validTime(input.usedAt) ||
+      !validTime(input.reportedAt)
+    )
       return this.fail("PORT_INVALID_OPERATION", "Time zone report is invalid");
     const device = this.database
       .prepare(
