@@ -83,17 +83,37 @@ export function activeMembers(check) {
   return check.members.filter((member) => member.paused !== true);
 }
 
-export function expectedMembers(policy) {
+export function membersForEvent(check, event) {
+  return activeMembers(check).filter(
+    (member) => member.events === undefined || member.events.includes(event),
+  );
+}
+
+function reportingMembers(policy, select) {
   validateRecord("CheckPolicy", policy);
   return policy.checks
     .filter((check) => check.id !== "required")
     .flatMap((check) =>
-      activeMembers(check).map((member) => ({
+      select(check).map((member) => ({
         check,
         member,
         id: memberId(check.id, member.key),
       })),
     );
+}
+
+export function expectedMembers(policy, event) {
+  if (!policy?.events?.includes(event)) throw new Error(`CI_EVENT_UNSUPPORTED ${event}`);
+  return reportingMembers(policy, (check) => membersForEvent(check, event));
+}
+
+export function deferredMembers(policy, event) {
+  if (!policy?.events?.includes(event)) throw new Error(`CI_EVENT_UNSUPPORTED ${event}`);
+  return reportingMembers(policy, (check) =>
+    activeMembers(check).filter(
+      (member) => member.events !== undefined && !member.events.includes(event),
+    ),
+  );
 }
 
 export function safeRelativePath(value) {

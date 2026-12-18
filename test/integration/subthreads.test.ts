@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   type ApprovalRequest,
   fixedTimeZone,
+  type OwnerTimeZoneReader,
   type PayloadProtectorPort,
   ProductThreadGatewayAdapter,
   type RuntimeRequest,
@@ -42,7 +43,7 @@ import {
   TOOL_ACTIVITY_PARAMETER_NAME,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
@@ -54,6 +55,7 @@ import {
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionReviews } from "../../apps/agent-service/src/production-reviews.ts";
+import { ProductionRoundTitles } from "../../apps/agent-service/src/production-round-titles.ts";
 import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
 import { subthreadLedgerRow } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import {
@@ -66,7 +68,6 @@ import {
   ProductionThreadTasks,
   SubthreadToolError,
 } from "../../apps/agent-service/src/production-thread-tasks.ts";
-import { ProductionThreadTitles } from "../../apps/agent-service/src/production-thread-titles.ts";
 import { ProductionTimerControl } from "../../apps/agent-service/src/production-timer-control.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
@@ -109,6 +110,29 @@ describe("subthreads opened by the main conversation", () => {
       "子线程测试结束时全库不能有游离节点",
     ).toEqual([]);
   });
+
+  class TravellingOwner implements OwnerTimeZoneReader {
+    readonly #stays: { readonly timeZone: string; readonly from: number }[] = [
+      { timeZone: "Asia/Tokyo", from: Number.NEGATIVE_INFINITY },
+    ];
+
+    current(): string {
+      return this.#stays.at(-1)?.timeZone ?? "UTC";
+    }
+
+    at(instant: string | number): string {
+      const at = typeof instant === "number" ? instant : Date.parse(instant);
+      return this.#stays.findLast((stay) => stay.from <= at)?.timeZone ?? "UTC";
+    }
+
+    known(): boolean {
+      return true;
+    }
+
+    moveTo(timeZone: string, from: string): void {
+      this.#stays.push({ timeZone, from: Date.parse(from) });
+    }
+  }
 
   async function fixture(
     options: {
@@ -189,8 +213,9 @@ describe("subthreads opened by the main conversation", () => {
       conversation: (runId) => subthreads.conversation(runId),
     });
     const reportedOrphans: string[] = [];
+    const owner = new TravellingOwner();
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
-      timeZone: fixedTimeZone("Asia/Tokyo"),
+      timeZone: owner,
       ...scope,
       mainThread,
       threads,
@@ -568,6 +593,7 @@ describe("subthreads opened by the main conversation", () => {
       }
     };
     return {
+      owner,
       repository,
       payloads,
       protector,
@@ -634,6 +660,22 @@ describe("subthreads opened by the main conversation", () => {
     expect(HIMAWARI_IDENTITY).toContain("也每件开一个子线程同时去办");
   });
 
+  it("[ADR 0335] tells the model every field the scheduled task tool takes, and which hour moves with the owner", () => {
+    const tool = mainSubthreadDescriptors().find((entry) => entry.name === "scheduled_task_create");
+    const text = tool && "description" in tool ? tool.description : "";
+    const parameters = (tool && "parameters" in tool ? tool.parameters : {}) as {
+      properties: Record<string, { properties?: Record<string, unknown> }>;
+    };
+    const fields = Object.entries(parameters.properties).flatMap(([name, schema]) => [
+      name,
+      ...Object.keys(schema.properties ?? {}),
+    ]);
+    expect(fields).toContain("time_zone");
+    expect(fields.filter((name) => !text.includes(name))).toEqual([]);
+    expect(text).toContain("用户换了时区就按新地方的同一个钟点做");
+    expect(text).toContain("用户换时区它也不动");
+  });
+
   it("[ADR-0285] schedules a daily task in its own subthread and wakes it once per due time", async () => {
     const f = await fixture();
     const said = await f.ownerSays("umbrella", "每晚九点查一下明天要不要带伞");
@@ -683,6 +725,77 @@ describe("subthreads opened by the main conversation", () => {
     expect(views).toHaveLength(1);
     expect(views[0]).toMatchObject({ title: "查明天带伞", schedule: "每天 21:00（Asia/Tokyo）" });
     expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "open" }]);
+  });
+
+  it("[ADR 0335] a daily task follows the owner to a new zone once per local day, and one pinned to a place stays put", async () => {
+    const f = await fixture();
+    const said = await f.ownerSays(
+      "travel",
+      "每天早上八点给我简报，另外每个交易日东京八点看一下盘",
+    );
+    const brief = (await f.call(said.runId, "scheduled_task_create", {
+      task: "整理今天的简报",
+      schedule: { daily_at: "08:00" },
+      created_by: "owner",
+      matter: "简报",
+      title: "每日简报",
+    })) as { value: { timer: string; next_at: string } };
+    const market = (await f.call(said.runId, "scheduled_task_create", {
+      task: "看一下东京开盘",
+      schedule: { daily_at: "08:00" },
+      time_zone: "Asia/Tokyo",
+      created_by: "owner",
+      matter: "看盘",
+      title: "东京开盘",
+    })) as { value: { timer: string; next_at: string } };
+    expect(brief.value.next_at).toBe("2026-11-25T23:00:00.000Z");
+    expect(market.value.next_at).toBe("2026-11-25T23:00:00.000Z");
+    await expect(
+      f.call(said.runId, "scheduled_task_create", {
+        task: "火星上看日出",
+        schedule: { daily_at: "06:00" },
+        time_zone: "Mars/Olympus",
+        created_by: "owner",
+        matter: "日出",
+        title: "火星日出",
+      }),
+    ).rejects.toThrow();
+    const nextOf = (id: string) =>
+      f.query<{ next_at: string | null }>(
+        "SELECT next_at FROM subthread_timers WHERE id = ?",
+        id,
+      )[0]?.next_at;
+
+    f.setNow("2026-11-25T23:00:05.000Z");
+    await f.subthreads.tickTimers();
+    expect(timerEvents(f).map((event) => event.source_version)).toEqual([
+      "2026-11-25T23:00:00.000Z",
+      "2026-11-25T23:00:00.000Z",
+    ]);
+
+    f.setNow("2026-11-26T00:00:00.000Z");
+    f.owner.moveTo("Europe/London", "2026-11-26T00:00:00.000Z");
+    await f.subthreads.followOwnerTimeZone();
+    expect(nextOf(brief.value.timer)).toBe("2026-11-27T08:00:00.000Z");
+    expect(nextOf(market.value.timer)).toBe("2026-11-26T23:00:00.000Z");
+
+    f.setNow("2026-11-26T08:00:05.000Z");
+    await f.subthreads.tickTimers();
+    expect(timerEvents(f)).toHaveLength(2);
+    f.setNow("2026-11-27T08:00:05.000Z");
+    await f.subthreads.tickTimers();
+    expect(
+      timerEvents(f)
+        .filter((event) => event.source_ref === brief.value.timer)
+        .map((event) => event.source_version),
+    ).toEqual(["2026-11-25T23:00:00.000Z", "2026-11-27T08:00:00.000Z"]);
+    const views = await f.subthreads.listTimers();
+    expect(views.find((view) => view.timer.id === brief.value.timer)?.schedule).toBe(
+      "每天 08:00（Europe/London）",
+    );
+    expect(views.find((view) => view.timer.id === market.value.timer)?.schedule).toBe(
+      "每天 08:00（Asia/Tokyo）",
+    );
   });
 
   it("REVERSE: after the service was down a recurring task runs only its latest missed time, and a late follow-up runs once", async () => {
@@ -821,6 +934,9 @@ describe("subthreads opened by the main conversation", () => {
                 dueAt: row.dueAt,
                 remindAt: row.remindAt,
                 repeat: row.repeat,
+                floating: true,
+                timeZone: "Asia/Tokyo",
+                createdAt: row.createdAt,
               })),
             more: false,
           }),
@@ -3565,28 +3681,21 @@ describe("subthreads opened by the main conversation", () => {
     f: Awaited<ReturnType<typeof fixture>>,
     generate: (prompt: string) => Promise<string>,
   ) => {
-    const failures: unknown[] = [];
-    const titles = new ProductionThreadTitles({
+    const work = new ProductionRoundTitles({
       threads: f.threads,
+      rounds: f.store,
       payloads: f.payloads,
       protector: f.protector,
       clock: { now: f.now },
-      authority: () => authority,
       assertActive: async () => {},
       externalTag: async () => (kind: string, value: string) => `${kind}${value.length}`,
-      generate: async (_request, prompt, onAdmitted) => {
-        onAdmitted();
-        return generate(prompt);
-      },
-      onFailure: (error) => failures.push(error),
-      rounds: f.store,
+      generate: (_request, prompt) => generate(prompt),
     });
-    const start = async (runId: string, settledWhen: () => Promise<boolean>) => {
+    const run = async (runId: string) => {
       const main = await f.mainThread.ensure();
-      await titles.start({ ...scope, threadId: main, runId } as RuntimeRequest);
-      await vi.waitFor(async () => expect(await settledWhen()).toBe(true));
+      await work.run({ ...scope, threadId: main, runId } as RuntimeRequest);
     };
-    return { start, failures, stop: () => titles.stop() };
+    return { run, backlog: () => work.backlog(scope) };
   };
 
   it("[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads", async () => {
@@ -3602,14 +3711,12 @@ describe("subthreads opened by the main conversation", () => {
     });
     await f.finish(main, hotels.runId);
     const prompts: string[] = [];
-    const { start, failures, stop } = roundTitles(f, async (prompt) => {
+    const { run, backlog } = roundTitles(f, async (prompt) => {
       prompts.push(prompt);
       return prompt.includes("酒店") ? "比较难波附近三家酒店" : "明天东京要不要带伞";
     });
-    const titled = async (...runIds: string[]) =>
-      (await f.subthreads.rounds(runIds)).every((round) => round.title !== null);
-    await start(hotels.runId, () => titled(umbrella.runId, hotels.runId));
-    expect(failures).toEqual([]);
+    expect(await backlog()).toEqual({ kind: "queue", count: 2, oldestAt: null, more: false });
+    await run(hotels.runId);
     expect(prompts).toHaveLength(2);
     expect(await f.subthreads.rounds([umbrella.runId, hotels.runId, "run:unknown"])).toEqual([
       { runId: umbrella.runId, title: "明天东京要不要带伞", subthreadCount: 0 },
@@ -3617,15 +3724,15 @@ describe("subthreads opened by the main conversation", () => {
       { runId: "run:unknown", title: null, subthreadCount: 0 },
     ]);
     expect((await f.threads.read(OWNER_ID, AGENT_ID, main))?.titleRef ?? null).toBeNull();
+    expect(await backlog()).toMatchObject({ count: 0 });
 
     const again = await f.ownerSays("again", "再查一下大阪的天气");
-    await start(again.runId, () => titled(again.runId));
-    await stop();
+    await run(again.runId);
     expect(prompts).toHaveLength(3);
     expect((await f.subthreads.rounds([again.runId]))[0]?.title).toBe("明天东京要不要带伞");
   });
 
-  it("[ADR-0337] REVERSE: a failed model call gives this round its opening words but leaves earlier rounds untitled for later, and a round started by a subthread's result gets no title", async () => {
+  it("[ADR-0337] REVERSE: a failed model call leaves every round untitled for the next try, an unusable answer falls back to the opening words, and a round started by a subthread's result gets no title", async () => {
     const f = await fixture({});
     const main = await f.mainThread.ensure();
     const said = await f.open("old", "比较难波三家酒店");
@@ -3642,19 +3749,26 @@ describe("subthreads opened by the main conversation", () => {
       "fresh",
       "帮我把今天收到的三封工作邮件挑出要回的并起草回复，语气客气一点",
     );
-    const { start, failures, stop } = roundTitles(f, async () => {
+    const failing = roundTitles(f, async () => {
       throw new Error("provider unavailable");
     });
-    await start(fresh.runId, async () => failures.length === 2);
-    await stop();
-    expect(failures).toHaveLength(2);
+    await expect(failing.run(fresh.runId)).rejects.toThrow("provider unavailable");
+    expect(await f.subthreads.rounds([fresh.runId, said.runId, followUp.runId])).toEqual([
+      { runId: fresh.runId, title: null, subthreadCount: 0 },
+      { runId: said.runId, title: null, subthreadCount: 1 },
+      { runId: followUp.runId, title: null, subthreadCount: 0 },
+    ]);
+    const rambling = roundTitles(f, async (prompt) =>
+      prompt.includes("邮件") ? "第一行\n第二行" : "比较难波三家酒店",
+    );
+    await rambling.run(fresh.runId);
     expect(await f.subthreads.rounds([fresh.runId, said.runId, followUp.runId])).toEqual([
       {
         runId: fresh.runId,
         title: "帮我把今天收到的三封工作邮件挑出要回的并起草回复…",
         subthreadCount: 0,
       },
-      { runId: said.runId, title: null, subthreadCount: 1 },
+      { runId: said.runId, title: "比较难波三家酒店", subthreadCount: 1 },
       { runId: followUp.runId, title: null, subthreadCount: 0 },
     ]);
   });

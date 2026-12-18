@@ -43,6 +43,7 @@ import {
   TOOL_RESULT_BROWSER_VAULT_REFUSED,
 } from "@himawari-agent/prompt-catalog";
 import {
+  ANY_PUBLIC_SITE,
   BROWSER_PROGRAM,
   UserComputerClient,
   type UserComputerLiveChannel,
@@ -110,6 +111,27 @@ const DEFAULT_TOTP_PERIOD_SECONDS = 30;
 const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 const DEFAULT_PORTS = ["443", "80"] as const;
 const CLICK_NEEDS_APPROVAL = "BROWSER_CLICK_NEEDS_APPROVAL";
+const ELEMENT_CHARACTERS = 200;
+const LAST_PAGES_LIMIT = 64;
+
+interface LastPage {
+  readonly page: { readonly url: string; readonly title: string };
+  readonly text: string;
+}
+
+function publicStepOf(
+  args: RuntimeToolInvocation["arguments"],
+  last: LastPage | undefined,
+  element: string | undefined,
+): PublicBrowserStep {
+  return {
+    parameters: {
+      ...args,
+      ...(last ? { page: { url: last.page.url, title: last.page.title } } : {}),
+      ...(element ? { element } : {}),
+    },
+  };
+}
 
 export type BrowserLocale = "zh-CN" | "en" | "ja";
 
@@ -145,10 +167,15 @@ export function browserHandOverOutcome(
   return undefined;
 }
 
+export interface PublicBrowserStep {
+  readonly parameters: Readonly<Record<string, unknown>>;
+}
+
 export interface BrowserToolHooks {
   readonly authorizeSites: (
     sites: readonly string[],
     display: () => Promise<ApprovalDisplayInput>,
+    publicStep?: PublicBrowserStep,
   ) => Promise<void>;
   readonly handOver: (
     handOver: {
@@ -523,6 +550,7 @@ function targetFields(target: BrowserTarget): Record<string, unknown> {
 export class ProductionBrowserTools {
   readonly #options: ProductionBrowserToolsOptions;
   readonly #sites = new Map<string, string | null>();
+  readonly #lastPages = new Map<string, LastPage>();
   readonly #heldCodes = new Map<string, HeldCodes>();
   readonly #signIns = new Map<string, PendingSignIn>();
   readonly #macRuns = new Set<string>();
@@ -588,10 +616,16 @@ export class ProductionBrowserTools {
       sites = current ? [current] : [];
     }
     if (action === "hand_over") return this.#handOver(invocation, target, sites, hooks);
-    const readOnly = target.profile === "public" && PUBLIC_READ_ACTIONS.includes(action);
-    const linkOnly = target.profile === "public" && action === "click";
+    const isPublic = target.profile === "public";
+    const readOnly = isPublic && PUBLIC_READ_ACTIONS.includes(action);
+    const linkOnly = isPublic && action === "click";
+    const element = this.#elementOf(siteKey, args["ref"]);
+    const publicStep =
+      isPublic && !VAULT_ACTIONS.includes(action)
+        ? publicStepOf(args, this.#lastPages.get(siteKey), element)
+        : undefined;
     if (sites.length > 0 && !readOnly && !linkOnly)
-      await hooks.authorizeSites(sites, this.#display(action, sites, onMac));
+      await hooks.authorizeSites(sites, this.#display(action, sites, onMac, element), publicStep);
     if (VAULT_ACTIONS.includes(action)) {
       if (sites.length === 0)
         throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
@@ -605,7 +639,10 @@ export class ProductionBrowserTools {
       maxTextChars: this.#options.maxTextChars,
       stepImageQuality: this.#options.stepImageQuality,
     };
-    const domains = browserAllowedDomains(sites, extraPorts);
+    const domains =
+      isPublic && !OFFLINE_ACTIONS.includes(action)
+        ? [ANY_PUBLIC_SITE]
+        : browserAllowedDomains(sites, extraPorts);
     let response: ProgramResponse;
     try {
       response = await this.#exec(
@@ -622,7 +659,7 @@ export class ProductionBrowserTools {
     } catch (error) {
       if (!linkOnly || !(error instanceof BrowserToolError) || error.code !== CLICK_NEEDS_APPROVAL)
         throw error;
-      await hooks.authorizeSites(sites, this.#display(action, sites));
+      await hooks.authorizeSites(sites, this.#display(action, sites, false, element), publicStep);
       response = await this.#exec(
         {
           ...request,
@@ -634,6 +671,7 @@ export class ProductionBrowserTools {
       );
     }
     if (response.page) this.#sites.set(siteKey, siteOf(response.page.url)?.host ?? null);
+    if (response.page) this.#rememberPage(siteKey, response.page, response.text);
     if (response.text !== undefined) await hooks.markExternalContent();
     const value: Record<string, unknown> = {
       page: response.page,
@@ -740,11 +778,11 @@ export class ProductionBrowserTools {
         "BROWSER_USER_IN_CONTROL",
         TOOL_RESULT_BROWSER_USER_IN_CONTROL.text,
       );
-    if (response.page)
-      this.#sites.set(
-        `${target.profile}:${target.session ?? ""}`,
-        siteOf(response.page.url)?.host ?? null,
-      );
+    if (response.page) {
+      const key = `${target.profile}:${target.session ?? ""}`;
+      this.#sites.set(key, siteOf(response.page.url)?.host ?? null);
+      this.#rememberPage(key, response.page, "");
+    }
     const filledFromApp = signIn?.state === "filled" ? signIn.filled : null;
     return {
       value: {
@@ -843,7 +881,10 @@ export class ProductionBrowserTools {
       );
       pending.filled = response.filled ?? names;
       pending.state = "filled";
-      if (response.page) this.#sites.set("owner:", siteOf(response.page.url)?.host ?? null);
+      if (response.page) {
+        this.#sites.set("owner:", siteOf(response.page.url)?.host ?? null);
+        this.#rememberPage("owner:", response.page, "");
+      }
       return {
         page: response.page
           ? {
@@ -1088,7 +1129,10 @@ export class ProductionBrowserTools {
     } catch (error) {
       throw this.#vaultProgramError(error, secrets);
     }
-    if (response.page) this.#sites.set("owner:", siteOf(response.page.url)?.host ?? null);
+    if (response.page) {
+      this.#sites.set("owner:", siteOf(response.page.url)?.host ?? null);
+      this.#rememberPage("owner:", response.page, "");
+    }
     if (response.text !== undefined) await hooks.markExternalContent();
     return {
       value: {
@@ -1142,7 +1186,10 @@ export class ProductionBrowserTools {
   #routeOwner(action: ModelAction): boolean {
     if (action === "open") {
       const next = this.#options.macChrome?.connected() ? "mac" : "cloud";
-      if (next !== this.#ownerRoute) this.#sites.delete("owner:");
+      if (next !== this.#ownerRoute) {
+        this.#sites.delete("owner:");
+        this.#lastPages.delete("owner:");
+      }
       this.#ownerRoute = next;
       return next === "mac";
     }
@@ -1154,6 +1201,7 @@ export class ProductionBrowserTools {
   #leaveMac(): never {
     this.#ownerRoute = "cloud";
     this.#sites.delete("owner:");
+    this.#lastPages.delete("owner:");
     throw new BrowserToolError("BROWSER_MAC_CHROME_GONE", TOOL_RESULT_BROWSER_MAC_CHROME_GONE.text);
   }
 
@@ -1166,15 +1214,39 @@ export class ProductionBrowserTools {
     this.#options.macChrome?.release(runId, status === "completed");
   }
 
-  #display(action: ModelAction, sites: readonly string[], onMac = false) {
+  #display(action: ModelAction, sites: readonly string[], onMac = false, element?: string) {
     return async (): Promise<ApprovalDisplayInput> => {
       const locale = (await this.#options.readLocale?.()) ?? "zh-CN";
       return {
         displayTitle: (onMac ? MAC_TITLES : TITLES)[locale](sites.join("、")),
-        bodyPreview: BODIES[action][locale],
+        bodyPreview: element
+          ? `${BODIES[action][locale]}${locale === "en" ? ": " : "："}${element}`
+          : BODIES[action][locale],
         origin: null,
       };
     };
+  }
+  #rememberPage(
+    siteKey: string,
+    page: { readonly url: string; readonly title: string },
+    text: string | undefined,
+  ) {
+    const earlier = this.#lastPages.get(siteKey);
+    this.#lastPages.delete(siteKey);
+    this.#lastPages.set(siteKey, { page, text: text ?? earlier?.text ?? "" });
+    for (const key of this.#lastPages.keys()) {
+      if (this.#lastPages.size <= LAST_PAGES_LIMIT) break;
+      this.#lastPages.delete(key);
+    }
+  }
+  #elementOf(siteKey: string, ref: unknown): string | undefined {
+    if (typeof ref !== "string" || !REF.test(ref)) return undefined;
+    const text = this.#lastPages.get(siteKey)?.text ?? "";
+    const found = text.indexOf(`[${ref} `);
+    if (found < 0) return undefined;
+    const end = text.indexOf("]", found);
+    if (end < 0) return undefined;
+    return text.slice(found + ref.length + 2, Math.min(end, found + ELEMENT_CHARACTERS));
   }
 
   async #exec(

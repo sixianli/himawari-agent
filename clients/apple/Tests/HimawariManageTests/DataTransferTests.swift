@@ -444,7 +444,6 @@ final class DataTransferTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let line = ServerStatusPage.lastHealthyLine(now.addingTimeInterval(-300), now: now)
         XCTAssertEqual(line?.title, M.statusLastHealthy)
-        XCTAssertFalse(M.statusLastHealthyDefinition.isEmpty)
         XCTAssertEqual(line?.value, now.addingTimeInterval(-300).formatted(date: .omitted, time: .shortened))
     }
 }

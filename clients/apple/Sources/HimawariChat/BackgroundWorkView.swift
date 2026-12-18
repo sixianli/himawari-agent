@@ -12,7 +12,7 @@ struct BackgroundWorkCapsule: View {
             HStack(spacing: DesignTokens.Avatar.backgroundPillGap) {
                 if let now = work.workingNow, let icon = now.doingIcon {
                     Icon(ProcessRowView.icon(icon), size: DesignTokens.IconSize.chevron)
-                        .foregroundStyle(Color.hmSun)
+                        .foregroundStyle(Color.hmText)
                         .symbolEffect(.pulse, options: .repeat(.continuous), isActive: !reduceMotion)
                     Text(now.currentDoing ?? BackgroundWorkText.name(now))
                         .foregroundStyle(Color.hmText)
@@ -25,7 +25,7 @@ struct BackgroundWorkCapsule: View {
                 } else {
                     if work.isWorking {
                         Icon(.working, size: DesignTokens.IconSize.chevron)
-                            .foregroundStyle(Color.hmSun)
+                            .foregroundStyle(Color.hmText)
                             .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, options: .repeat(.continuous), isActive: !reduceMotion)
                     }
                     Text(L.format("background.capsule", work.openMatterCount))
@@ -35,7 +35,7 @@ struct BackgroundWorkCapsule: View {
                     Text("·")
                         .foregroundStyle(Color.hmMuted)
                     Circle()
-                        .fill(Color.hmSun)
+                        .fill(Color.hmWarning)
                         .frame(width: DesignTokens.Chat.backgroundAlertDot, height: DesignTokens.Chat.backgroundAlertDot)
                     Text(L.format("background.capsule.over", work.overBudgetCount))
                         .foregroundStyle(Color.hmText)
@@ -133,12 +133,6 @@ public struct BackgroundWorkSheet: View {
     public var body: some View {
         NavigationStack {
             List {
-                Section {
-                } footer: {
-                    Text(L.text("background.subtitle"))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                }
                 ForEach(matters) { matter in
                     Section {
                         MatterRow(matter: matter)
@@ -301,9 +295,8 @@ private struct BackgroundTag: View {
 
     private var tint: Color {
         switch tag {
-        case .overBudget, .waitingApproval: .hmSun
         case .done, .stopped: .hmMuted
-        case .working, .waitingAnswer, .waitingResult: .hmText
+        case .overBudget, .waitingApproval, .working, .waitingAnswer, .waitingResult: .hmText
         }
     }
 }
@@ -385,7 +378,7 @@ public struct SubthreadPage: View {
             Text((matter ?? "") + " · ")
                 .foregroundStyle(Color.hmMuted)
             Text(BackgroundWorkText.budgetLine(spent: subthread.spentMicros, budget: subthread.budgetMicros))
-                .foregroundStyle(subthread.nearBudget ? Color.hmSun : Color.hmMuted)
+                .foregroundStyle(subthread.nearBudget ? Color.hmText : Color.hmMuted)
                 .monospacedDigit()
         }
         .hmType(DesignTokens.TypeScale.caption)

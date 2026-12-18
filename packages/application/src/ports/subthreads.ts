@@ -347,6 +347,7 @@ export interface SubthreadStorePort {
   listTimers(
     input: OwnerRuleScope & { readonly limit: number },
   ): Promise<readonly SubthreadTimerRecord[]>;
+  listActiveTimers(input: OwnerRuleScope): Promise<readonly SubthreadTimerRecord[]>;
   listDueTimers(
     input: OwnerRuleScope & { readonly now: string; readonly limit: number },
   ): Promise<readonly SubthreadTimerRecord[]>;

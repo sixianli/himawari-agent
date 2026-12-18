@@ -207,6 +207,7 @@ jobs:
           sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$NEW" "$GITHUB_WORKSPACE" > "$log" 2>&1
           code=$?
           tail -n 80 "$log"
+          grep -h '^HANDOFF_GAP' "$log" >> "$GITHUB_STEP_SUMMARY" || echo "- 这次上线没有 HANDOFF_GAP 行" >> "$GITHUB_STEP_SUMMARY"
           python3 -I scripts/delivery-mode/rehearsal/expect.py "$log" "$code" passed
       - name: 再退回旧版本，旧版本要能起来
         run: |

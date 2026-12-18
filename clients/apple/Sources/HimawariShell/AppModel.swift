@@ -41,6 +41,8 @@ public final class AppModel {
     public private(set) var configuration: DeviceConfiguration?
     public private(set) var senses: SensesModel?
     @ObservationIgnored private var reports: AppReporter?
+    @ObservationIgnored private var timeZones: DeviceTimeZoneReporter?
+    @ObservationIgnored private var foreground = false
     #if canImport(MetricKit) && (os(iOS) || os(macOS))
     @ObservationIgnored private var diagnostics: AppDiagnosticsSubscriber?
     #endif
@@ -347,6 +349,8 @@ public final class AppModel {
     private func emptyStore() -> Bool {
         chat?.stop()
         chat = nil
+        timeZones?.stop()
+        timeZones = nil
         senses?.suspend()
         senses = nil
         actions = nil
@@ -396,6 +400,10 @@ public final class AppModel {
             }
             self.reports = reports
             startDiagnostics()
+            let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false })
+            chat.onOwnerSent = { [weak timeZones] in timeZones?.ownerUsedNow() }
+            timeZones.start()
+            self.timeZones = timeZones
             self.chat = chat
             let service = LiveSensesService(
                 api: api,
@@ -411,6 +419,7 @@ public final class AppModel {
             Self.connectRounds(senses, to: chat)
             self.senses = senses
             phase = .active
+            if foreground { timeZones.ownerUsedNow() }
             chat.start()
             actions.deviceActionsChanged()
             Task {
@@ -481,6 +490,7 @@ public final class AppModel {
     }
 
     public func movedToBackground() {
+        foreground = false
         reports?.movedToBackground()
         #if os(iOS)
         reports?.scrolled(ScrollHitchMeter.shared.drain())
@@ -500,11 +510,13 @@ public final class AppModel {
     }
 
     public func becameActive() {
+        foreground = true
         if phase == .signedOut(.keysUnreadable) || phase == .signedOut(.storageUnavailable) {
             restore()
             return
         }
         guard phase == .active else { return }
+        timeZones?.ownerUsedNow()
         chat?.reconnect()
         actions?.deviceActionsChanged()
         deliverWaitingHandovers()
