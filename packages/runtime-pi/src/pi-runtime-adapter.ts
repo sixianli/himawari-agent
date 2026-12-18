@@ -2585,7 +2585,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       Date.parse(this.now()) - TOOL_USAGE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
     ).toISOString();
     const usage = await stats({ ownerId: request.ownerId, agentId: request.agentId, since });
-    const compat = (model as { readonly compat?: Record<string, unknown> }).compat;
     const resident = residentToolNames({
       tools: definitions
         .filter(({ name }) => name !== TOOL_SEARCH_TOOL_NAME)
@@ -2595,9 +2594,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         })),
       stats: usage,
       cost: model.cost,
-      appendable:
-        compat?.["supportsMidConvoSystemMessages"] === true &&
-        compat?.["supportsMidConvoToolChanges"] === true,
+      appendable: this.#toolChangeSupport.appendable(model),
       compactionTrigger: compactionTriggerTokens(model.contextWindow) ?? 0,
     });
     resident.add(TOOL_SEARCH_TOOL_NAME);
