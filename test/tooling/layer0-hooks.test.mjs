@@ -39,6 +39,10 @@ function fixture() {
     path.join(root, "scripts/delivery-mode"),
     { recursive: true },
   );
+  cpSync(
+    path.join(repositoryRoot, "scripts/check-main-merge-push.mjs"),
+    path.join(root, "scripts/check-main-merge-push.mjs"),
+  );
   write(
     root,
     "scripts/check-boundaries.mjs",
@@ -265,6 +269,7 @@ describe("Layer 0 hooks from the repository", () => {
     ["scripts/check-prompt-docs.mjs", "PUSH_PROMPT_DOCS_STALE"],
     ["scripts/check-incident-gates.mjs", "PUSH_INCIDENT_GATES_FAILED"],
     ["scripts/check-eval-suites.mjs", "PUSH_EVAL_SUITES_FAILED"],
+    ["scripts/check-main-merge-push.mjs", "PUSH_MAIN_MERGE_CHECK_FAILED"],
   ]) {
     it(`refuses at push when ${script} fails or is missing`, () => {
       const failing = fixture();

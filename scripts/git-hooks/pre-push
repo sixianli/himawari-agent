@@ -1,6 +1,11 @@
 #!/bin/sh
 root=$(git rev-parse --show-toplevel) || exit 1
-python3 "$root/scripts/layer0-tests/check-layer0-tests.py" pre-push || exit 1
+updates=$(cat)
+printf '%s' "$updates" | python3 "$root/scripts/layer0-tests/check-layer0-tests.py" pre-push || exit 1
+printf '%s' "$updates" | node "$root/scripts/check-main-merge-push.mjs" || {
+  echo "PUSH_MAIN_MERGE_CHECK_FAILED 推送里有没冲突的 main 合并（见上一行 PUSH_NEEDLESS_MAIN_MERGE）或脚本缺失，推送被拦下" >&2
+  exit 1
+}
 node "$root/scripts/check-boundaries.mjs" >&2 || {
   echo "PUSH_BOUNDARY_CHECK_FAILED npm run check:boundaries 失败或脚本缺失，推送被拦下" >&2
   exit 1
