@@ -67,6 +67,7 @@
       "members": [
         {
           "key": "integration-1",
+          "events": ["push", "workflow_dispatch"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",
@@ -74,11 +75,12 @@
           "projects": ["integration"],
           "shard": {
             "index": 1,
-            "count": 2
+            "count": 3
           }
         },
         {
           "key": "integration-2",
+          "events": ["push", "workflow_dispatch"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",
@@ -86,7 +88,20 @@
           "projects": ["integration"],
           "shard": {
             "index": 2,
-            "count": 2
+            "count": 3
+          }
+        },
+        {
+          "key": "integration-3",
+          "events": ["push", "workflow_dispatch"],
+          "runner": "ubuntu-24.04",
+          "os": "linux",
+          "arch": "x64",
+          "node": "22.22.3",
+          "projects": ["integration"],
+          "shard": {
+            "index": 3,
+            "count": 3
           }
         },
         {

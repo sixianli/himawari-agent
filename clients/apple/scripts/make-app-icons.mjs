@@ -57,64 +57,37 @@ const grayOf = ([r, g, b]) => {
   return [level, level, level];
 };
 
-export const BOARD_STOPS = [
-  [0, [58, 50, 42]],
-  [0.5, [28, 24, 20]],
-  [1, [12, 10, 8]],
-];
-const BEAD_LIGHT = [255, 246, 214];
+export const BOARD = [30, 29, 29];
 
 const mix = (from, to, share) =>
   from.map((value, index) => Math.round(value + (to[index] - value) * share));
 const rgb = (color) => `rgb(${color.join(",")})`;
 
-function beadGradient(id, color) {
-  const stops = [
-    [0, mix(color, BEAD_LIGHT, 0.85)],
-    [0.18, mix(color, BEAD_LIGHT, 0.35)],
-    [0.45, color],
-    [0.8, mix(color, [0, 0, 0], 0.2)],
-    [1, mix(color, [0, 0, 0], 0.42)],
-  ];
-  return `<radialGradient id="${id}" cx="0.5" cy="0.5" r="0.5" fx="0.34" fy="0.28">${stops
-    .map(([offset, stop]) => `<stop offset="${offset}" stop-color="${rgb(stop)}"/>`)
-    .join("")}</radialGradient>`;
-}
-
 function paint({ gray, recolor = (color) => color }) {
   const tone = (color) => (gray ? grayOf(color) : recolor(color));
-  const beads = new Map();
-  const seeds = appIconSeeds().map((seed) => {
-    const key = seed.color.join(",");
-    if (!beads.has(key)) beads.set(key, { id: `bead-${beads.size}`, color: tone(seed.color) });
-    return { ...seed, bead: beads.get(key).id };
-  });
-  const board = `<linearGradient id="board" x1="0.37" y1="0" x2="0.63" y2="1">${BOARD_STOPS.map(
-    ([offset, color]) => `<stop offset="${offset}" stop-color="${rgb(tone(color))}"/>`,
-  ).join("")}</linearGradient>`;
-  const rim = `<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.38"/><stop offset="0.008" stop-color="#fff" stop-opacity="0.1"/><stop offset="0.025" stop-color="#fff" stop-opacity="0"/></linearGradient>`;
-  const shadow = `<filter id="bead-shadow" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="0.12" stdDeviation="0.07" flood-color="#000" flood-opacity="0.7"/></filter>`;
-  const defs = `${board}${rim}${shadow}${[...beads.values()].map(({ id, color }) => beadGradient(id, color)).join("")}`;
-  const circles = seeds
-    .map(({ cx, cy, r, bead }) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#${bead})"/>`)
+  const circles = appIconSeeds()
+    .map(
+      ({ cx, cy, r, color }) =>
+        `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${rgb(tone(color))}"/>`,
+    )
     .join("");
-  return { defs, circles };
+  return { board: rgb(tone(BOARD)), circles };
 }
 
 function disc(circles, scale) {
-  return `<g filter="url(#bead-shadow)" transform="translate(24 24) scale(${scale}) translate(-24 -24)">${circles}</g>`;
+  return `<g transform="translate(24 24) scale(${scale}) translate(-24 -24)">${circles}</g>`;
 }
 
 export function appIconSvg({ scale = IPHONE_SCALE, gray = false, mac = false } = {}) {
-  const { defs, circles } = paint({ gray });
+  const { board, circles } = paint({ gray });
   const open = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="1024" height="1024">`;
   if (!mac)
-    return `${open}<defs>${defs}</defs><rect width="48" height="48" fill="url(#board)"/><rect width="48" height="48" fill="url(#rim)"/>${disc(circles, scale)}</svg>`;
+    return `${open}<rect width="48" height="48" fill="${board}"/>${disc(circles, scale)}</svg>`;
   const inset = 48 * (100 / 1024);
   const side = 48 * (824 / 1024);
   const radius = 48 * (185.4 / 1024);
   const square = `x="${inset}" y="${inset}" width="${side}" height="${side}" rx="${radius}"`;
-  return `${open}<defs>${defs}<filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="0.45" stdDeviation="0.55" flood-color="#000" flood-opacity="0.3"/></filter><clipPath id="c"><rect ${square}/></clipPath></defs><rect ${square} fill="url(#board)" filter="url(#s)"/><g clip-path="url(#c)"><rect ${square} fill="url(#rim)"/>${disc(circles, scale)}</g></svg>`;
+  return `${open}<defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="0.45" stdDeviation="0.55" flood-color="#000" flood-opacity="0.3"/></filter><clipPath id="c"><rect ${square}/></clipPath></defs><rect ${square} fill="${board}" filter="url(#s)"/><g clip-path="url(#c)">${disc(circles, scale)}</g></svg>`;
 }
 
 const parseRgba = (value) => {
@@ -143,13 +116,13 @@ export function launchMarkSvg({ dark = false } = {}) {
   const seedReach = 19.7 + 2.13 * Math.sqrt(55 / APP_ICON_SEEDS);
   const scale = (markSide * FRAME_SHARE) / (2 * seedReach);
   const { seed, newest } = IN_APP_SEEDS[theme];
-  const { defs, circles } = paint({
+  const { circles } = paint({
     gray: false,
     recolor: (color) => (color === NEWEST_SEED ? newest : seed),
   });
   const center = side / 2;
   const lineWidth = tokens.chat.puck.line;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${side} ${side}" width="${side}" height="${side}"><defs>${defs}<filter id="puck" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="${dx}" dy="${dy}" stdDeviation="${blur / 2}" flood-color="rgb(${shade.color.join(",")})" flood-opacity="${shade.alpha}"/></filter></defs><circle cx="${center}" cy="${center}" r="${radius}" fill="${rgb(fill)}" filter="url(#puck)"/><circle cx="${center}" cy="${center}" r="${radius - lineWidth / 2}" fill="none" stroke="rgb(${line.color.join(",")})" stroke-opacity="${line.alpha}" stroke-width="${lineWidth}"/><g filter="url(#bead-shadow)" transform="translate(${center} ${center}) scale(${scale}) translate(-24 -24)">${circles}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${side} ${side}" width="${side}" height="${side}"><defs><filter id="puck" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="${dx}" dy="${dy}" stdDeviation="${blur / 2}" flood-color="rgb(${shade.color.join(",")})" flood-opacity="${shade.alpha}"/></filter></defs><circle cx="${center}" cy="${center}" r="${radius}" fill="${rgb(fill)}" filter="url(#puck)"/><circle cx="${center}" cy="${center}" r="${radius - lineWidth / 2}" fill="none" stroke="rgb(${line.color.join(",")})" stroke-opacity="${line.alpha}" stroke-width="${lineWidth}"/><g transform="translate(${center} ${center}) scale(${scale}) translate(-24 -24)">${circles}</g></svg>`;
 }
 
 export function appIconCatalog() {

@@ -487,4 +487,21 @@ describe("ci/required 的作业摘要表", () => {
     expect(rows[0].split("|")).toHaveLength(5);
     expect(text).not.toContain("| forged |");
   });
+  it("[ADR-0353] PR 上的汇总写明哪几片集成测试留给合并队列候选；候选和 main 上不写", () => {
+    const base = {
+      status: "passed",
+      observed: ["tests/others"],
+      expected: ["tests/others"],
+      missing: [],
+      checks: [{ checkId: "tests", matrixKey: "others", status: "passed", reasons: [] }],
+    };
+    const deferred = ["tests/integration-1", "tests/integration-2", "tests/integration-3"];
+    expect(gateSummaryMarkdown({ ...base, event: "pull_request", deferred })).toContain(
+      "这次是 pull_request，tests/integration-1、tests/integration-2、tests/integration-3 不在这里跑，留给合并队列候选跑完整 CI（ADR 0353）。",
+    );
+    expect(
+      gateSummaryMarkdown({ ...base, event: "workflow_dispatch", deferred: [] }),
+    ).not.toContain("ADR 0353");
+    expect(gateSummaryMarkdown(base)).not.toContain("ADR 0353");
+  });
 });

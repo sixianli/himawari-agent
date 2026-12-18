@@ -58,7 +58,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue ]] || refuse ACTION_INVALID "only inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue ]] || refuse ACTION_INVALID "only inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -82,6 +82,9 @@ summary() {
   local background_failures
   background_failures="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-background.failed"' | grep -oE '"timestamp":"[0-9]{4}-[0-9]{2}-[0-9]{2}|"work":"[a-z-]+"|"code":"[A-Z0-9_]+"' | paste -d' ' - - - | sed -E 's/"timestamp":"//; s/"work":"([a-z-]+)"/\1/; s/"code":"([A-Z0-9_]+)"/\1/' | sort | uniq -c | awk '{print $2 "/" $3 "/" $4 "=" $1}' | tr '\n' ' ')"
   echo "OPS_MEMORY_BACKGROUND_FAILURES since=\"30 days ago\" ${background_failures:-none}"
+  local background_sites
+  background_sites="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-background.failed"' | grep -F '"site":"' | sed -nE 's/.*"timestamp":"([^"]+)".*"work":"([a-z-]+)".*"code":"([A-Z0-9_]+)".*"site":"([^"]*)".*/\2|\3|\4|\1/p' | awk -F'|' '{key = $1 "|" $2 "|" $3; count[key]++; last[key] = $4} END {for (key in count) print key "|" count[key] "|" last[key]}' | sort | head -20 | tr '\n' ';')"
+  echo "OPS_MEMORY_BACKGROUND_SITES since=\"30 days ago\" ${background_sites:-none}"
   if [[ -x "$node_bin" && -f "$database" ]]; then
     (cd /tmp && "$node_bin" --no-warnings - "$database" "$config" <<'JS'
 const { DatabaseSync } = require("node:sqlite");
@@ -106,6 +109,7 @@ console.log(`OPS_MEMORY_DREAMS ${JSON.stringify(dreams)}`);
 console.log(`OPS_MEMORY_EPISODE_LAG ${JSON.stringify(all("SELECT t.id AS thread, COALESCE((SELECT max(e.last_sequence) FROM memory_episodes e WHERE e.thread_id = t.id AND e.source = 'day_summary'), 0) AS summarized_through, (SELECT max(e.created_at) FROM memory_episodes e WHERE e.thread_id = t.id AND e.source = 'day_summary') AS last_summary_at, (SELECT max(m.sequence) FROM thread_messages m WHERE m.thread_id = t.id AND m.internal = 0) AS last_sequence, (SELECT count(*) FROM thread_messages m WHERE m.thread_id = t.id AND m.internal = 0 AND m.sequence > COALESCE((SELECT max(e.last_sequence) FROM memory_episodes e WHERE e.thread_id = t.id AND e.source = 'day_summary'), 0)) AS unsummarized_messages, (SELECT min(m.committed_at) FROM thread_messages m WHERE m.thread_id = t.id AND m.internal = 0 AND m.sequence > COALESCE((SELECT max(e.last_sequence) FROM memory_episodes e WHERE e.thread_id = t.id AND e.source = 'day_summary'), 0)) AS oldest_unsummarized_at FROM threads t WHERE t.status = 'open' AND t.origin = 'owner' ORDER BY unsummarized_messages DESC LIMIT 10"))}`);
 console.log(`OPS_MEMORY_EPISODES_BY_DAY ${JSON.stringify(all("SELECT day, source, count(*) AS n, max(created_at) AS last_created FROM memory_episodes GROUP BY day, source ORDER BY day DESC, source LIMIT 42"))}`);
 console.log(`OPS_MEMORY_BATCHES_UNFINISHED ${JSON.stringify(all("SELECT id, kind, status, attempts, charged_attempts, error_code, started_at, finished_at, source_through_at FROM memory_change_batches WHERE status IN ('running', 'failed', 'gave_up') ORDER BY started_at DESC LIMIT 20"))}`);
+console.log(`OPS_MEMORY_BATCH_ALLOCATIONS ${JSON.stringify(all("SELECT b.id AS batch, a.status, a.actual_cost_micros = 0 AS free, a.model_ref, a.estimated_cost_micros AS estimated_micros, count(*) AS n, sum(a.actual_cost_micros) AS actual_micros, min(a.operation_key) AS first_key, max(a.operation_key) AS last_key, min(a.reserved_at) AS first_at, max(a.reserved_at) AS last_at FROM memory_change_batches b JOIN model_budget_allocations a ON a.account_id = 'memory-batch:' || b.id WHERE b.status IN ('running', 'failed', 'gave_up') GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3 LIMIT 40"))}`);
 console.log(`OPS_MEMORY_CASCADES ${JSON.stringify(all("SELECT coalesce(outcome, 'pending') AS outcome, count(*) AS n, max(requested_at) AS last_requested, max(done_at) AS last_done FROM memory_cascade_requests GROUP BY outcome ORDER BY outcome"))}`);
 console.log(`OPS_MEMORY_DREAM_ITEMS ${JSON.stringify(Array.isArray(dreams) && dreams.length > 0 ? all("SELECT i.ordinal, i.action, i.memory_id, i.before_revision, i.after_revision, i.undone_revision, m.category, m.status, m.tentative, m.inference, m.evidence_verified, m.confidence_permille, m.revision, m.superseded_by FROM memory_change_batch_items i LEFT JOIN memory_records m ON m.id = i.memory_id WHERE i.batch_id = ? ORDER BY i.ordinal LIMIT 200", dreams[0].id) : [])}`);
 console.log(`OPS_OWNER_MODEL ${JSON.stringify(all("SELECT model_ref, thinking_level, updated_at FROM owner_preferences"))}`);
@@ -931,6 +935,26 @@ const main = async () => {
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
+  const publicSession = randomBytes(16).toString("hex");
+  const publicBrowser = (url) =>
+    exec(owners.a, ["himawari-browser"], {
+      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, maxTextChars: 2000 }),
+      allowedDomains: ["*"],
+      computer: "browser",
+    }).then((result) => {
+      if (result.error) return { ...result, response: null };
+      try {
+        return { ...result, response: JSON.parse(result.stdout) };
+      } catch {
+        return { ...result, response: null };
+      }
+    });
+  const anySite = await publicBrowser("https://www.iana.org/");
+  verdict("public_browser_opens_any_public_site", anySite.response?.ok === true && new URL(anySite.response?.page?.url ?? "http://invalid/").hostname.endsWith("iana.org"), { url: anySite.response?.page?.url, error: anySite.error ?? anySite.response?.error, blockedHosts: anySite.response?.blockedHosts, seconds: anySite.seconds });
+  const privateSite = await publicBrowser("http://127.0.0.1/");
+  verdict("public_browser_refuses_private_address", privateSite.response?.ok === false, { error: privateSite.error ?? privateSite.response?.error, url: privateSite.response?.page?.url });
+  const anySiteForCommands = await exec(owners.a, ["true"], { allowedDomains: ["*"] });
+  verdict("command_computer_refuses_any_site", anySiteForCommands.error === "COMPUTER_REQUEST_INVALID", { exitCode: anySiteForCommands.exitCode, error: anySiteForCommands.error });
   const apart = await exec(owners.a, ["sh", "-c", 'test ! -e "$HOME/.himawari/browser" && ! ls /home/himawari/.himawari/browser 2>/dev/null']);
   verdict("commands_cannot_see_browser_data", apart.exitCode === 0, { exitCode: apart.exitCode, error: apart.error });
   const shellInBrowser = await exec(owners.a, ["sh", "-c", "ls -a /home/himawari"], { computer: "browser" });
@@ -2051,6 +2075,31 @@ JS
   ) 2>&1 | cut -c1-16000
 }
 
+rule_book_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_RULES unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return `ERROR ${error.message}`;
+  }
+};
+console.log(`OPS_RULES_BOOK ${JSON.stringify(all("SELECT json_extract(parameters, '$.type') AS type, status, suspend_reason, substr(source, 1, instr(source || ':', ':') - 1) AS source_kind, source_memory_id IS NOT NULL AS has_memory, count(*) AS n, min(updated_at) AS first_at, max(updated_at) AS last_at FROM rule_book_rules GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5"))}`);
+console.log(`OPS_RULES_HISTORY ${JSON.stringify(all("SELECT json_extract(parameters, '$.type') AS type, status, change_reason, count(*) AS n, min(changed_at) AS first_at, max(changed_at) AS last_at FROM rule_book_history GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
+console.log(`OPS_RULES_MEMORY_CATEGORIES ${JSON.stringify(all("SELECT category, status, tentative, inference, count(*) AS n, min(recorded_at) AS first_at, max(recorded_at) AS last_at FROM memory_records GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"))}`);
+console.log(`OPS_RULES_TOOLS ${JSON.stringify(all("SELECT substr(occurred_at, 1, 10) AS day, tool, outcome, count(*) AS n FROM tool_call_observations WHERE tool LIKE 'rule%' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
+console.log(`OPS_RULES_TOOLS_SINCE ${JSON.stringify(all("SELECT min(occurred_at) AS first, max(occurred_at) AS last, count(*) AS n FROM tool_call_observations"))}`);
+console.log(`OPS_RULES_LEDGER ${JSON.stringify(all("SELECT capability_ref, basis, state, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM action_ledger WHERE capability_ref LIKE 'rule.%' OR basis = 'rule' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
+JS
+  ) 2>&1 | cut -c1-16000
+}
+
 action_ledger_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_ACTIONS unavailable node=$node_bin database=$database"
@@ -2455,6 +2504,12 @@ fi
 
 if [[ "$action" == task-tree ]]; then
   task_tree_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == rule-book ]]; then
+  rule_book_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

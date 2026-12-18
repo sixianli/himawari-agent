@@ -10,7 +10,8 @@ import type {
 import { classifyThreadArtifact } from "./production-thread-artifacts.js";
 
 const ATTACHMENT_TAG =
-  /<file name="([^"<>\n]*)" ref="([^"<>\s]+)" bytes="(\d+)" kind="([a-z]+)"(?: truncated="1")?(?: original="([^"<>\s]*)")?\/>/g;
+  /<file name="([^"<>\n]*)" ref="([^"<>\s]+)" bytes="(\d+)" kind="([a-z]+)"((?: [a-z]+="[^"<>\n]*")*)\/>/g;
+const ORIGINAL_ATTRIBUTE = / original="([^"<>\s]*)"/;
 const EXTRACTED_TEXT_KINDS = new Set(["pdf", "word", "excel", "powerpoint"]);
 const MESSAGE_PAGE = 200;
 
@@ -31,8 +32,13 @@ export function uploadedFiles(text: string): readonly UploadedFile[] {
     ref: match[2] ?? "",
     bytes: Number(match[3]),
     kind: match[4] ?? "text",
-    ...(match[5] === undefined ? {} : { original: match[5] || null }),
+    ...originalOf(match[5] ?? ""),
   }));
+}
+
+function originalOf(attributes: string): { readonly original?: string | null } {
+  const original = ORIGINAL_ATTRIBUTE.exec(attributes);
+  return original ? { original: original[1] || null } : {};
 }
 
 export function uploadedArtifact(file: UploadedFile): {

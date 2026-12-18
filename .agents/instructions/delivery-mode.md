@@ -39,6 +39,17 @@
 3. 标了之后还要改的，在本地一轮改完、跑过相关检查再一次推送（每推一次，正在跑的整套 CI 都会被取消重来）。
 4. 一轮改不完的，先转回草稿，做完再标。
 
+<a id="full-ci-on-demand"></a>
+## 按需跑完整 CI
+
+PR 推送上的 CI 不跑三片集成测试（`tests / integration-1` 到 `-3`），只有合并队列的候选和 `main` 跑（[ADR 0353](../../docs/adr/0353-integration-tests-run-in-queue-candidates-not-on-every-pull-request-push.md)）；PR 上的 `ci/required` 摘要会写明哪几片留给了候选。拿不准集成测试能不能过时（例如改了 Agent 循环、会话或数据库），或者 PR 因集成测试被移出队列、修好后想先确认，可以在标成准备合并前，在自己的分支上手动跑一次完整 CI：
+
+```bash
+gh api -X POST repos/sixianli/himawari-agent/actions/workflows/ci.yml/dispatches -f ref=<分支名> -f "inputs[base_sha]=$(git rev-parse origin/main)"
+```
+
+这次运行和候选一样跑全部作业，结果挂在分支最新提交上。它多占三台机器约 20 分钟，不要每次推送都跑。
+
 <a id="back-to-full"></a>
 <a id="switching-back-to-full-mode"></a>
 ## 切回完整模式

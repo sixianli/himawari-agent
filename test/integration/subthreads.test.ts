@@ -42,7 +42,7 @@ import {
   TOOL_ACTIVITY_PARAMETER_NAME,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
@@ -53,6 +53,8 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionReviews } from "../../apps/agent-service/src/production-reviews.ts";
+import { ProductionRoundTitles } from "../../apps/agent-service/src/production-round-titles.ts";
 import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
 import { subthreadLedgerRow } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import {
@@ -65,7 +67,6 @@ import {
   ProductionThreadTasks,
   SubthreadToolError,
 } from "../../apps/agent-service/src/production-thread-tasks.ts";
-import { ProductionThreadTitles } from "../../apps/agent-service/src/production-thread-titles.ts";
 import { ProductionTimerControl } from "../../apps/agent-service/src/production-timer-control.ts";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
@@ -698,7 +699,7 @@ describe("subthreads opened by the main conversation", () => {
     const once = (await f.call(said.runId, "scheduled_task_create", {
       task: "跟进那封信有没有回",
       schedule: { once_at: "2026-11-25T09:10:00+09:00" },
-      created_by: "self",
+      created_by: "agreed",
       matter: "跟进回信",
       title: "跟进回信",
     })) as { value: { timer: string; next_at: string } };
@@ -974,6 +975,120 @@ describe("subthreads opened by the main conversation", () => {
     });
   });
 
+  it("[ADR-0341] lists the reviews she set herself in the task list as her own follow-ups, with why, and lets the owner pause, resume and cancel them", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const reviews = new ProductionReviews({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store: f.repository.mainThreadReviews(),
+      payloads: f.payloads,
+      protector: f.protector,
+      clock: { now: () => START },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      mainThread: { read: async () => main },
+    });
+    const set = (await reviews.run({
+      runId: "run:owner-ticket",
+      toolCallId: "call-ticket",
+      capabilityRef: "owner.review",
+      capabilityHandleRef: null,
+      arguments: {
+        at: "2026-11-28T08:00:00+09:00",
+        about: "火车票开售，提醒用户去抢",
+        basis: "用户说“12 月的票 11 月 28 日开售”",
+      },
+    } as never)) as { value: { review: string } };
+    await reviews.run({
+      runId: "run:owner-ticket",
+      toolCallId: "call-whole",
+      capabilityRef: "owner.review",
+      capabilityHandleRef: null,
+      arguments: { at: "2026-11-29T08:00:00+09:00", basis: "周末前整体看一遍" },
+    } as never);
+    const control = new ProductionTimerControl({
+      subthreads: f.subthreads,
+      reviews,
+      scope,
+      clock: { now: () => START },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+    });
+    const read = async () => {
+      const snapshot = await control.query({
+        kind: "query",
+        type: "timers.read",
+        payload: {},
+      } as never);
+      return (
+        gatewayV2MessageSchema.parseJson(
+          gatewayV2MessageSchema.serialize(
+            contractFixture("snapshot", "timers.snapshot", snapshot.payload) as never,
+          ),
+        ) as unknown as { payload: { timers: Record<string, unknown>[] } }
+      ).payload.timers;
+    };
+    const change = (action: string, timerId = set.value.review) =>
+      control.execute({
+        kind: "command",
+        type: "timers.change",
+        actor: { actorType: "owner", actorId: "owner" },
+        scope,
+        payload: { timerId, action },
+      } as never);
+    expect(await read()).toEqual([
+      {
+        timerId: set.value.review,
+        kind: "follow_up",
+        title: null,
+        task: "火车票开售，提醒用户去抢",
+        ownerWords: "用户说“12 月的票 11 月 28 日开售”",
+        schedule: "一次，2026-11-28 08:00（Asia/Tokyo）",
+        createdBy: "self",
+        status: "active",
+        nextAt: "2026-11-27T23:00:00.000Z",
+        lastAt: null,
+        runCount: 0,
+        spentMicros: 0,
+        runBudgetMicros: null,
+        lastResult: null,
+        createdAt: START,
+        condition: null,
+        checkEveryMinutes: null,
+      },
+      expect.objectContaining({
+        kind: "follow_up",
+        task: "把整体情况过一遍，看有没有你该知道或该拿主意的事",
+        ownerWords: "周末前整体看一遍",
+        createdBy: "self",
+      }),
+    ]);
+    await change("pause");
+    expect((await read())[0]).toMatchObject({ status: "paused" });
+    await change("resume");
+    expect((await read())[0]).toMatchObject({ status: "active" });
+    await change("cancel");
+    expect((await read()).map((row) => row["task"])).toEqual([
+      "把整体情况过一遍，看有没有你该知道或该拿主意的事",
+    ]);
+    await expect(change("resume")).rejects.toThrow("TIMER_STATE_CHANGED");
+    await expect(change("cancel", "review:unknown")).rejects.toThrow("TIMER_NOT_FOUND");
+  });
+
+  it("[ADR-0341] lets scheduled_task_create take only what the owner asked for or agreed to, and points her own follow-ups to review_schedule", () => {
+    const schedule = mainSubthreadDescriptors().find(
+      ({ name }) => name === "scheduled_task_create",
+    ) as
+      | {
+          readonly description: string;
+          readonly parameters: { properties: Record<string, { enum?: string[] }> };
+        }
+      | undefined;
+    const properties = schedule?.parameters.properties ?? {};
+    expect(properties["created_by"]?.enum).toEqual(["owner", "agreed"]);
+    expect(schedule?.description).toContain("你自己想到的跟进不用这个，用 review_schedule");
+    expect(schedule?.description).not.toContain("self 是你自己想到的");
+  });
+
   it("REVERSE: refuses a schedule that is not exactly one of the three kinds and stores nothing", async () => {
     const f = await fixture();
     const said = await f.ownerSays("bad", "定个时");
@@ -1000,6 +1115,15 @@ describe("subthreads opened by the main conversation", () => {
         created_by: "someone",
         matter: "天气",
         title: "查天气",
+      }),
+    ).rejects.toBeInstanceOf(SubthreadToolError);
+    await expect(
+      f.call(said.runId, "scheduled_task_create", {
+        task: "跟进那封信有没有回",
+        schedule: { once_at: "2026-11-25T21:00:00+09:00" },
+        created_by: "self",
+        matter: "跟进回信",
+        title: "跟进回信",
       }),
     ).rejects.toBeInstanceOf(SubthreadToolError);
     expect(f.query("SELECT COUNT(*) AS n FROM subthread_timers")).toEqual([{ n: 0 }]);
@@ -3441,28 +3565,21 @@ describe("subthreads opened by the main conversation", () => {
     f: Awaited<ReturnType<typeof fixture>>,
     generate: (prompt: string) => Promise<string>,
   ) => {
-    const failures: unknown[] = [];
-    const titles = new ProductionThreadTitles({
+    const work = new ProductionRoundTitles({
       threads: f.threads,
+      rounds: f.store,
       payloads: f.payloads,
       protector: f.protector,
       clock: { now: f.now },
-      authority: () => authority,
       assertActive: async () => {},
       externalTag: async () => (kind: string, value: string) => `${kind}${value.length}`,
-      generate: async (_request, prompt, onAdmitted) => {
-        onAdmitted();
-        return generate(prompt);
-      },
-      onFailure: (error) => failures.push(error),
-      rounds: f.store,
+      generate: (_request, prompt) => generate(prompt),
     });
-    const start = async (runId: string, settledWhen: () => Promise<boolean>) => {
+    const run = async (runId: string) => {
       const main = await f.mainThread.ensure();
-      await titles.start({ ...scope, threadId: main, runId } as RuntimeRequest);
-      await vi.waitFor(async () => expect(await settledWhen()).toBe(true));
+      await work.run({ ...scope, threadId: main, runId } as RuntimeRequest);
     };
-    return { start, failures, stop: () => titles.stop() };
+    return { run, backlog: () => work.backlog(scope) };
   };
 
   it("[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads", async () => {
@@ -3478,14 +3595,12 @@ describe("subthreads opened by the main conversation", () => {
     });
     await f.finish(main, hotels.runId);
     const prompts: string[] = [];
-    const { start, failures, stop } = roundTitles(f, async (prompt) => {
+    const { run, backlog } = roundTitles(f, async (prompt) => {
       prompts.push(prompt);
       return prompt.includes("酒店") ? "比较难波附近三家酒店" : "明天东京要不要带伞";
     });
-    const titled = async (...runIds: string[]) =>
-      (await f.subthreads.rounds(runIds)).every((round) => round.title !== null);
-    await start(hotels.runId, () => titled(umbrella.runId, hotels.runId));
-    expect(failures).toEqual([]);
+    expect(await backlog()).toEqual({ kind: "queue", count: 2, oldestAt: null, more: false });
+    await run(hotels.runId);
     expect(prompts).toHaveLength(2);
     expect(await f.subthreads.rounds([umbrella.runId, hotels.runId, "run:unknown"])).toEqual([
       { runId: umbrella.runId, title: "明天东京要不要带伞", subthreadCount: 0 },
@@ -3493,15 +3608,15 @@ describe("subthreads opened by the main conversation", () => {
       { runId: "run:unknown", title: null, subthreadCount: 0 },
     ]);
     expect((await f.threads.read(OWNER_ID, AGENT_ID, main))?.titleRef ?? null).toBeNull();
+    expect(await backlog()).toMatchObject({ count: 0 });
 
     const again = await f.ownerSays("again", "再查一下大阪的天气");
-    await start(again.runId, () => titled(again.runId));
-    await stop();
+    await run(again.runId);
     expect(prompts).toHaveLength(3);
     expect((await f.subthreads.rounds([again.runId]))[0]?.title).toBe("明天东京要不要带伞");
   });
 
-  it("[ADR-0337] REVERSE: a failed model call gives this round its opening words but leaves earlier rounds untitled for later, and a round started by a subthread's result gets no title", async () => {
+  it("[ADR-0337] REVERSE: a failed model call leaves every round untitled for the next try, an unusable answer falls back to the opening words, and a round started by a subthread's result gets no title", async () => {
     const f = await fixture({});
     const main = await f.mainThread.ensure();
     const said = await f.open("old", "比较难波三家酒店");
@@ -3518,19 +3633,26 @@ describe("subthreads opened by the main conversation", () => {
       "fresh",
       "帮我把今天收到的三封工作邮件挑出要回的并起草回复，语气客气一点",
     );
-    const { start, failures, stop } = roundTitles(f, async () => {
+    const failing = roundTitles(f, async () => {
       throw new Error("provider unavailable");
     });
-    await start(fresh.runId, async () => failures.length === 2);
-    await stop();
-    expect(failures).toHaveLength(2);
+    await expect(failing.run(fresh.runId)).rejects.toThrow("provider unavailable");
+    expect(await f.subthreads.rounds([fresh.runId, said.runId, followUp.runId])).toEqual([
+      { runId: fresh.runId, title: null, subthreadCount: 0 },
+      { runId: said.runId, title: null, subthreadCount: 1 },
+      { runId: followUp.runId, title: null, subthreadCount: 0 },
+    ]);
+    const rambling = roundTitles(f, async (prompt) =>
+      prompt.includes("邮件") ? "第一行\n第二行" : "比较难波三家酒店",
+    );
+    await rambling.run(fresh.runId);
     expect(await f.subthreads.rounds([fresh.runId, said.runId, followUp.runId])).toEqual([
       {
         runId: fresh.runId,
         title: "帮我把今天收到的三封工作邮件挑出要回的并起草回复…",
         subthreadCount: 0,
       },
-      { runId: said.runId, title: null, subthreadCount: 1 },
+      { runId: said.runId, title: "比较难波三家酒店", subthreadCount: 1 },
       { runId: followUp.runId, title: null, subthreadCount: 0 },
     ]);
   });

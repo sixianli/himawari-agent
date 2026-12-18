@@ -18,6 +18,7 @@ import {
 import { artifactPlatformKey } from "./platforms.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 import { zeroCounts } from "./test-scope.mjs";
+import { shardFiles } from "./test-shards.mjs";
 import { verifyArtifact } from "./verify-artifact.mjs";
 import {
   forkExits,
@@ -36,6 +37,7 @@ export async function runTests({
   projects: selection,
   related = new Map(),
   shard,
+  durations,
   remainingBudgetMs,
 } = {}) {
   const started = performance.now();
@@ -92,9 +94,12 @@ export async function runTests({
           !expected.exclude.some((glob) => path.matchesGlob(filename, glob)),
       )
       .sort();
-    const selected = shard
-      ? candidates.filter((_filename, index) => index % shard.count === shard.index - 1)
-      : related.get(id);
+    const split = shard ? shardFiles(candidates, shard, durations) : undefined;
+    if (split)
+      process.stdout.write(
+        `${split.mode === "fallback" ? "CI_TEST_SHARD_FALLBACK" : "CI_TEST_SHARD_MEASURED"} ${id} share=${shard.index}/${shard.count} files=${split.files.length}/${candidates.length}\n`,
+      );
+    const selected = shard ? split.files : related.get(id);
     if (selected?.length === 0) {
       projects.push({ id, counts: zeroCounts() });
       continue;

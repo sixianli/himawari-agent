@@ -23,6 +23,7 @@ import type {
   InboxStorePort,
   LedgerObservationPort,
   LegacyRunStoragePort,
+  MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
@@ -36,6 +37,7 @@ import type {
   MemoryProjectionJobStatePort,
   MemoryReminderStorePort,
   MemoryReviewStorePort,
+  MissedRecordStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
@@ -1154,6 +1156,23 @@ export class SqliteDurableAdapters {
       waitResult: (input) => this.context.write("subthread.waitResult", input),
       listResultNotices: (input) => this.context.read("subthread.listResultNotices", input),
       deleteResultNotice: (input) => this.context.write("subthread.deleteResultNotice", input),
+    });
+  }
+
+  mainThreadReviews(): MainThreadReviewStorePort {
+    return Object.freeze<MainThreadReviewStorePort>({
+      create: (input) => this.context.write("mainThreadReview.create", input),
+      listDue: (input) => this.context.read("mainThreadReview.listDue", input),
+      listOpen: (input) => this.context.read("mainThreadReview.listOpen", input),
+      read: (input) => this.context.read("mainThreadReview.read", input),
+      change: (input) => this.context.write("mainThreadReview.change", input),
+    });
+  }
+
+  missedRecords(): MissedRecordStorePort {
+    return Object.freeze<MissedRecordStorePort>({
+      create: (input) => this.context.write("mainThreadReview.missed.create", input),
+      latest: (input) => this.context.read("mainThreadReview.missed.latest", input),
     });
   }
 

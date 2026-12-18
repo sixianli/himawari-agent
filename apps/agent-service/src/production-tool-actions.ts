@@ -30,6 +30,7 @@ import {
   MEMORY_UPDATE_CAPABILITY_REF,
 } from "./production-memory-write.js";
 import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
+import { MISSED_RECORD_CAPABILITY_REF } from "./production-missed-records.js";
 import {
   RULE_LIST_CAPABILITY_REF,
   RULE_SET_CAPABILITY_REF,
@@ -45,6 +46,7 @@ import {
   REMINDER_LIST_CAPABILITY_REF,
   REMINDER_SET_CAPABILITY_REF,
 } from "./production-reminder-writer.js";
+import { REVIEW_CAPABILITY_REF } from "./production-reviews.js";
 import {
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_LIST_CAPABILITY_REF,
@@ -358,6 +360,35 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-message",
     standingRuleChange: false,
     detail: detail({ zh: "告诉你", en: "Tell you", ja: "あなたに伝える" }, "text"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "review_schedule",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: REVIEW_CAPABILITY_REF,
+    operation: "schedule",
+    targetType: "owner-review",
+    standingRuleChange: false,
+    detail: detail({ zh: "给自己定回顾", en: "Set herself a review", ja: "見直しを予定" }, "about"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "missed_record",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: MISSED_RECORD_CAPABILITY_REF,
+    operation: "record",
+    targetType: "owner-review",
+    standingRuleChange: false,
+    detail: detail(
+      {
+        zh: "记下一件本该早说的事",
+        en: "Note something she should have said sooner",
+        ja: "早く言うべきだったことを記録",
+      },
+      "what",
+    ),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -901,6 +932,20 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
       },
       "reason",
     ),
+  };
+}
+
+export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
+  return {
+    ...row,
+    reversible: true,
+    sideEffect: "none",
+    undo: "not_listed",
+    detail: detail({
+      zh: "在公开浏览器里操作网页",
+      en: "Act on a page in the public browser",
+      ja: "公開ブラウザでページを操作する",
+    }),
   };
 }
 

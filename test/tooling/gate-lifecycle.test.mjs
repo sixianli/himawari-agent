@@ -231,7 +231,7 @@ function gateFixture(event = "workflow_dispatch") {
   const identity = { ...context, event };
   const reports = path.join(state.root, ".ci-output/reports"),
     gate = path.join(state.root, ".ci-output/source-gate");
-  for (const { check, member } of expectedMembers(policy)) {
+  for (const { check, member } of expectedMembers(policy, event)) {
     const output = path.join(reports, check.id, member.key),
       projects = (member.projects ?? check.projects).map((id) => ({ id, counts: count() })),
       total = Math.max(1, projects.length),

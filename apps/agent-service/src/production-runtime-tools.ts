@@ -81,6 +81,7 @@ import {
   TOOL_RESULT_REMINDER_MEMORY_NOT_READY,
   TOOL_RESULT_REMINDER_REJECTED,
   TOOL_RESULT_REMINDER_UNAVAILABLE,
+  TOOL_RESULT_REVIEW_REJECTED,
   TOOL_RESULT_RULE_REJECTED,
   TOOL_RESULT_SETTINGS_REJECTED,
   TOOL_RESULT_SKILL_INVALID,
@@ -178,6 +179,12 @@ import {
   type ProductionMessageOptions,
 } from "./production-message-options.js";
 import {
+  MISSED_RECORD_CAPABILITY_REF,
+  MissedRecordInputError,
+  missedRecordDescriptor,
+  type ProductionMissedRecords,
+} from "./production-missed-records.js";
+import {
   OwnerRuleError,
   ownerRuleToolDescriptors,
   type ProductionOwnerRuleTools,
@@ -200,6 +207,11 @@ import {
   ReminderInputError,
   reminderToolDescriptors,
 } from "./production-reminder-writer.js";
+import {
+  type ProductionReviews,
+  ReviewInputError,
+  reviewScheduleDescriptor,
+} from "./production-reviews.js";
 import {
   SANDBOX_TOOL_RESULT_LOST,
   SANDBOX_TOOL_RESULT_LOST_MESSAGE,
@@ -245,7 +257,11 @@ import {
   SubthreadToolError,
   threadTaskDescriptors,
 } from "./production-thread-tasks.js";
-import { browserHandOverRow, productionToolActionRegistry } from "./production-tool-actions.js";
+import {
+  browserHandOverRow,
+  productionToolActionRegistry,
+  publicBrowserRow,
+} from "./production-tool-actions.js";
 import {
   type ProductionVaultTools,
   VaultToolInputError,
@@ -275,6 +291,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-reminder": { prefix: "reminder", reasonCode: "REMINDER_OWNER_SCOPE" },
   "owner-memory-write": { prefix: "memory-write", reasonCode: "MEMORY_WRITE_OWNER_SCOPE" },
   "owner-message": { prefix: "tell-owner", reasonCode: "TELL_OWNER_OWNER_SCOPE" },
+  "owner-review": { prefix: "review", reasonCode: "REVIEW_OWNER_SCOPE" },
   "owner-mail": { prefix: "mail-read", reasonCode: "MAIL_READ_OWNER_SCOPE" },
   "owner-options": { prefix: "offer-options", reasonCode: "OFFER_OPTIONS_OWNER_SCOPE" },
   "owner-subthread": { prefix: "subthread", reasonCode: "SUBTHREAD_OWNER_SCOPE" },
@@ -678,6 +695,10 @@ export interface ProductionRuntimeToolsOptions {
     readonly limits: MemoryWriteLimits;
   };
   readonly tellOwner?: Pick<ProductionTellOwner, "run">;
+  readonly reviews?: {
+    readonly schedule: Pick<ProductionReviews, "run">;
+    readonly missed: Pick<ProductionMissedRecords, "run">;
+  };
   readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation" | "canOpenSubthreads">;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
@@ -934,6 +955,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(offerOptionsDescriptor(), recordProposalOutcomeDescriptor());
     if (this.#options.subthreads && kind === "main")
       descriptors.push(...mainSubthreadDescriptors());
+    if (this.#options.reviews && kind === "main")
+      descriptors.push(reviewScheduleDescriptor(), missedRecordDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
       descriptors.push(...subthreadSideDescriptors());
       if (conversation && (await this.#options.subthreads.canOpenSubthreads(conversation.threadId)))
@@ -1081,6 +1104,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#memoryWrite(invocation, gate);
     if (row.targetType === "owner-message" && this.#options.tellOwner)
       return (invocation, gate) => this.#tellOwner(invocation, gate);
+    if (row.targetType === "owner-review" && this.#options.reviews)
+      return (invocation, gate) => this.#review(invocation, gate);
     if (row.targetType === "owner-mail" && this.#options.mailRead)
       return (invocation, gate) => this.#mailRead(invocation, gate);
     if (row.targetType === "owner-mail-send" && this.#options.mailSend)
@@ -1107,7 +1132,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#app(invocation, gate);
     if (row.targetType === "owner-browser" && this.#options.browser)
       return (invocation, gate, gateFor) =>
-        this.#browser(invocation, gate, gateFor?.(browserHandOverRow(row)));
+        this.#browser(
+          invocation,
+          gate,
+          gateFor?.(browserHandOverRow(row)),
+          gateFor?.(publicBrowserRow(row)),
+        );
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
     if (row.targetType === "himawari-skill" && this.#options.skills)
@@ -1260,6 +1290,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
     handOverGate: OwnerScopeGate,
+    publicGate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const browser = this.#options.browser;
     return this.#ownerScoped(
@@ -1269,11 +1300,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       browser
         ? async (call) =>
             browser.run(call, {
-              authorizeSites: async (sites, display) => {
-                if (!gate) reject();
-                const stopped = await gate({
+              authorizeSites: async (sites, display, publicStep) => {
+                const chosen = publicStep ? publicGate : gate;
+                if (!chosen) reject();
+                const stopped = await chosen({
                   targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
                   display,
+                  ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
                 });
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
@@ -1552,6 +1585,30 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #review(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const reviews = this.#options.reviews;
+    return this.#ownerScoped(
+      invocation,
+      "review",
+      gate,
+      reviews
+        ? (call) =>
+            call.capabilityRef === MISSED_RECORD_CAPABILITY_REF
+              ? reviews.missed.run(call)
+              : reviews.schedule.run(call)
+        : undefined,
+      (error) => ({
+        errorCode:
+          error instanceof ReviewInputError || error instanceof MissedRecordInputError
+            ? error.code
+            : "REVIEW_UNAVAILABLE",
+        note: TOOL_RESULT_REVIEW_REJECTED.text,
+      }),
+    );
+  }
   async #subthread(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1683,6 +1740,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "rule"
       | "perception"
       | "tell"
+      | "review"
       | "mail"
       | "options"
       | "subthread"
@@ -1729,6 +1787,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "rule"
       | "perception"
       | "tell"
+      | "review"
       | "mail"
       | "options"
       | "subthread"
