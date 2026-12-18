@@ -87,6 +87,6 @@ final class QuietHoursStoreTests: XCTestCase {
         XCTAssertNil(ClockTime("24:00"))
         XCTAssertNil(ClockTime("7"))
         XCTAssertEqual(ClockTime("07:05")?.shortText(locale: Locale(identifier: "de_DE")), "07:05")
-        XCTAssertEqual(ClockTime("19:05")?.shortText(locale: Locale(identifier: "en_US"))?.contains("PM"), true)
+        XCTAssertEqual(ClockTime("19:05")?.shortText(locale: Locale(identifier: "en_US")).contains("PM"), true)
     }
 }
