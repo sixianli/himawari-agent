@@ -11,7 +11,7 @@ covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/
 verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 ---
 
-# ADR 0359：主对话只常驻常用的几个工具，其余等要用时再在对话末尾补上
+# ADR 0360：主对话只常驻常用的几个工具，其余等要用时再在对话末尾补上
 
 <a id="contents"></a>
 
