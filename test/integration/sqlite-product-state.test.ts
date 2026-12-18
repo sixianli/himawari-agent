@@ -557,7 +557,7 @@ describe("SQLite product-state transaction boundary", () => {
     });
     expect(standing.standing).toBe(true);
     await expect(standing.readAuthorityRevision()).rejects.toMatchObject({
-      code: SQLITE_PERSISTENCE_ERROR_CODES.REPOSITORY_STANDING_BY,
+      code: "SQLITE_REPOSITORY_STANDING_BY",
     });
     await expect(standing.promote()).rejects.toMatchObject({
       code: SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED,
