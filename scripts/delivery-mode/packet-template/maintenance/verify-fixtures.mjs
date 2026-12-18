@@ -30,6 +30,7 @@ assert.deepEqual(historyIgnoredColumnsFor([{ sequence: 97, name: "other" }]), {}
 const packetIgnores = {};
 if (migrationExpectedLedger.some((row) => row.name === "thread_origin")) packetIgnores.threads = ["origin"];
 if (migrationExpectedLedger.some((row) => row.name === "run_answer_visible")) packetIgnores.runs = ["answer_visible"];
+if (migrationExpectedLedger.some((row) => row.name === "run_handover_pause")) packetIgnores.run_coordination_checkpoints = ["handover_pause_json"];
 assert.deepEqual(historyIgnoredColumns, packetIgnores, "HISTORY_IGNORED_COLUMNS_FOLLOW_THE_PACKET_LEDGER");
 assert.deepEqual(historyIgnoredColumnsFor([{ sequence: 160, name: "run_answer_visible", phase: "expand" }]), { runs: ["answer_visible"] }, "HISTORY_ANSWER_VISIBLE_IGNORED_WHEN_THE_PACKET_LEDGER_HAS_RUN_ANSWER_VISIBLE");
 assert.deepEqual(historyIgnoredColumnsFor([{ sequence: 97, name: "thread_origin" }, { sequence: 98, name: "thread_origin" }]), { threads: ["origin"] }, "HISTORY_IGNORED_COLUMNS_MERGED_WITHOUT_DUPLICATES");
