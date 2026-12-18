@@ -26,10 +26,9 @@ import {
   approximateTokens,
   COMPACTION_TRIGGER_CAP_TOKENS,
   compactionModelOverrides,
-  compactionPrefixMessages,
   compactionTriggerTokens,
-  sharedSummaryContext,
-  sharedSummaryOptions,
+  fullSummaryContext,
+  keptMessageCount,
   toolResultClearingTriggerTokens,
 } from "../src/compaction-prefix.js";
 import {
@@ -1266,7 +1265,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(failure?.message).toMatch(/^provider_(status_\d{3}|message_withheld)$/);
   });
 
-  it("[COMPACT-2] sends the summary request with the conversation's own tools, system prompt and history up to the cut", async () => {
+  it("[COMPACT-2] [ADR-0339-D5] starts the summary request with the last request byte for byte, then its reply and the instruction", async () => {
     const turns: Turn[] = [
       { prompt: `第一问${"alpha bravo ".repeat(9000)}` },
       { prompt: `第二问${"charlie delta ".repeat(9000)}` },
@@ -1302,13 +1301,14 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     const summary = summaries[0];
     const normal = parsed[1];
     expect(summary.tools).toEqual(normal.tools);
-    expect(summary.messages.slice(0, -1)).toEqual(
-      normal.messages.slice(0, summary.messages.length - 1),
-    );
-    const summaryText = JSON.stringify(summary.messages.slice(0, -1));
-    expect(summaryText).toContain("第一问");
-    expect(summaryText).not.toContain("第二问");
+    expect(summary.messages.slice(0, normal.messages.length)).toEqual(normal.messages);
+    expect(summary.messages[normal.messages.length]).toMatchObject({
+      role: "assistant",
+      content: "回答1",
+    });
+    expect(summary.messages).toHaveLength(normal.messages.length + 2);
     expect(summary.messages.at(-1)).toMatchObject({ role: "user" });
+    expect(JSON.stringify(summary.messages.at(-1))).toMatch(/最后 \d+ 条消息会原样留在对话里/);
     expect(JSON.stringify(summary)).not.toContain("<conversation>");
     expect(purposes).toContain("other");
   });
@@ -1607,7 +1607,7 @@ async function readingConversation(tools: PageTools, recallId = "call-0") {
   return conversation(
     READING_TURNS,
     (index, body) => {
-      PROMPT_TOKENS = index === 4 ? 60_000 : 20_000;
+      PROMPT_TOKENS = index === 4 ? 70_000 : 20_000;
       if (index < 5)
         return { tool: "web_search", input: JSON.stringify({ query: `第${index}篇` }) };
       if (index === 5) return { text: "读完了。" };
@@ -1629,9 +1629,9 @@ function toolContents(body: string): string[] {
     );
 }
 
-describe("[I-66] [CLEAR] clearing old tool results once, then appending again", () => {
-  it("[CLEAR-1] replaces the older results with a placeholder in one batch, keeps the last 3, and only appends afterwards", async () => {
-    const { bodies } = await readingConversation(new PageTools(1_500));
+describe("[I-66] [CLEAR] clearing old tool results once at the compaction line, then appending again", () => {
+  it("[CLEAR-1] [ADR-0339-D4] at the compaction line replaces the oldest results with a placeholder down to the clearing line, and only appends afterwards", async () => {
+    const { bodies } = await readingConversation(new PageTools(4_500));
     const breaks = bodies
       .map((body, index) => (index === 0 ? null : findPrefixBreak(bodies[index - 1] ?? "", body)))
       .flatMap((found, index) => (found ? [index] : []));
@@ -1648,7 +1648,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
   });
 
   it("[CLEAR-2] tool_result_get brings back the original text of a cleared result as a new tool result at the end", async () => {
-    const { bodies } = await readingConversation(new PageTools(1_500));
+    const { bodies } = await readingConversation(new PageTools(4_500));
     const last = bodies.at(-1) ?? "";
     const contents = toolContents(last);
     expect(contents[0]).toContain("编号 call-0");
@@ -1657,7 +1657,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
   });
 
   it("[CLEAR-6] records a recall as a lookup that ran, found or not, so it never reads as unconfirmed", async () => {
-    const found = await readingConversation(new PageTools(1_500));
+    const found = await readingConversation(new PageTools(4_500));
     const recalls = (
       found.projection.saved as {
         role: string;
@@ -1669,7 +1669,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
       .map((message) => message.details);
     expect(recalls).toHaveLength(1);
     expect(recalls[0]).toMatchObject({ productOutcome: "succeeded", dispatchState: "accepted" });
-    const missing = await readingConversation(new PageTools(1_500), "call-missing");
+    const missing = await readingConversation(new PageTools(4_500), "call-missing");
     const notFound = (
       missing.projection.saved as { toolName?: string; details?: Record<string, unknown> }[]
     ).filter((message) => message.toolName === "tool_result_get");
@@ -1694,14 +1694,14 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
     const { bodies } = await conversation(
       READING_TURNS,
       (index) => {
-        PROMPT_TOKENS = index === 4 ? 60_000 : 20_000;
+        PROMPT_TOKENS = index === 4 ? 70_000 : 20_000;
         if (index < 5)
           return { tool: "web_search", input: JSON.stringify({ query: `第${index}篇` }) };
         if (index === 5) return { text: `读完了，第一篇给的是 ${secret}。` };
         return { text: "就是那个。" };
       },
       () => undefined,
-      { tools: new SecretPageTools(1_500) },
+      { tools: new SecretPageTools(4_500) },
     );
     expect(bodies.length).toBeGreaterThan(6);
     for (const body of bodies) expect(body).not.toContain(secret);
@@ -1715,19 +1715,19 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
     const { bodies } = await conversation(
       [
         READING_TURNS[0] as Turn,
-        { prompt: `接着说${"alpha bravo ".repeat(9000)}`, occurredAt: "2026-11-02T00:44:00.000Z" },
+        { prompt: `接着说${"alpha bravo ".repeat(1000)}`, occurredAt: "2026-11-02T00:44:00.000Z" },
         { prompt: "好，先这样", occurredAt: "2026-11-02T00:50:00.000Z" },
       ],
       (index, body) => {
         if (body.includes("不要接着对话")) return { text: "摘要：读过五篇网页。" };
-        PROMPT_TOKENS = index === 4 ? 60_000 : index === 6 ? 90_000 : 20_000;
+        PROMPT_TOKENS = index === 4 ? 70_000 : index === 6 ? 90_000 : 20_000;
         if (index < 5)
           return { tool: "web_search", input: JSON.stringify({ query: `第${index}篇` }) };
         return { text: `回答${index}` };
       },
       () => undefined,
       {
-        tools: new PageTools(1_500),
+        tools: new PageTools(4_500),
         promptBundles: new FrozenPromptBundles(),
         onCompactionSummaryRequest: (_request, summary) => shared.push(summary.sharedHead),
       },
@@ -1738,64 +1738,76 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
     expect(toolContents(summary).some((content) => content.includes("网页正文0："))).toBe(false);
   });
 
-  it("[CLEAR-3] REVERSE: leaves every result in place when the older ones add up to less than 5000 tokens", async () => {
+  it("[CLEAR-3] [ADR-0339-D4] REVERSE: leaves every result in place over the clearing line while the cache is alive and the compaction line is not reached", async () => {
     const { bodies } = await readingConversation(new PageTools(400));
     expect(findConversationBreak(bodies)).toBeNull();
     expect(bodies.some((body) => body.includes("tool_result_get 按这个编号取回"))).toBe(false);
   });
 
   it("[CLEAR-4] REVERSE: never clears the results of a tool that asks to stay in the context", async () => {
-    const { bodies } = await readingConversation(new PageTools(1_500, true));
+    const { bodies } = await readingConversation(new PageTools(4_500, true));
     expect(findConversationBreak(bodies)).toBeNull();
     expect(toolContents(bodies[5] ?? "")[0]).toContain("网页正文0");
   });
 });
 
-describe("[I-66] [COMPACT-2] sharing the conversation's head with the summary request", () => {
-  const prefix = [compactUser("第一问")];
+describe("[I-66] [COMPACT-2] [ADR-0339-D5] the summary request repeats the whole last request", () => {
+  const sent = [compactUser("第一问"), compactUser("第二问")];
+  const answer: Message = {
+    role: "assistant",
+    content: [{ type: "text", text: "回答" }],
+    api: "anthropic-messages",
+    provider: "magpie",
+    model: "claude",
+    usage: {
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "stop",
+    timestamp: 2,
+  };
+  const build = (overrides: Partial<Parameters<typeof fullSummaryContext>[0]> = {}) =>
+    fullSummaryContext({
+      lastRequest: compactLast(sent),
+      since: [answer],
+      keptMessages: 2,
+      contextWindow: 100_000,
+      maxTokens: 4_000,
+      ...overrides,
+    });
 
-  it("appends the instruction after the same history, system prompt and tools", () => {
-    const context = compactLast([...prefix, compactUser("第二问")]);
-    const shared = sharedSummaryContext(context, prefix, 100_000, 4_000);
+  it("starts with the last request byte for byte, adds what came after it, then the instruction naming how many messages stay", () => {
+    const context = compactLast(sent);
+    const shared = build({ lastRequest: context });
     expect(shared?.systemPrompt).toBe(context.systemPrompt);
     expect(shared?.tools).toBe(context.tools);
-    expect(shared?.messages.slice(0, 1)).toEqual(prefix);
-    expect(shared?.messages).toHaveLength(2);
-    expect(shared?.messages.at(-1)).toMatchObject({ role: "user" });
+    expect(shared?.messages.slice(0, sent.length)).toEqual(sent);
+    expect(shared?.messages[sent.length]).toBe(answer);
+    expect(shared?.messages).toHaveLength(sent.length + 2);
+    const instruction = JSON.stringify(shared?.messages.at(-1));
+    expect(instruction).toContain("不要接着对话");
+    expect(instruction).toContain("最后 2 条消息会原样留在对话里");
   });
 
-  it("REVERSE: gives up when the history differs, is shorter, or there is no earlier request", () => {
-    expect(
-      sharedSummaryContext(compactLast([compactUser("别的")]), prefix, 100_000, 4_000),
-    ).toBeUndefined();
-    expect(sharedSummaryContext(compactLast([]), prefix, 100_000, 4_000)).toBeUndefined();
-    expect(sharedSummaryContext(undefined, prefix, 100_000, 4_000)).toBeUndefined();
-    expect(sharedSummaryContext(compactLast(prefix), undefined, 100_000, 4_000)).toBeUndefined();
+  it("REVERSE: gives up with no earlier request, no reply after it, or a cut it cannot find", () => {
+    expect(build({ lastRequest: undefined })).toBeUndefined();
+    expect(build({ since: [] })).toBeUndefined();
+    expect(build({ since: [compactUser("又一问")] })).toBeUndefined();
+    expect(build({ keptMessages: undefined })).toBeUndefined();
+    expect(keptMessageCount([], "missing")).toBeUndefined();
   });
 
   it("REVERSE: gives up when the system prompt, tools and history do not fit the window", () => {
     const big = [compactUser("汉".repeat(30_000))];
-    expect(sharedSummaryContext(compactLast(big), big, 100_000, 4_000)).toBeDefined();
-    expect(sharedSummaryContext(compactLast(big), big, 30_000, 4_000)).toBeUndefined();
-    const heavyPrompt = compactLast(prefix, "字".repeat(60_000));
-    expect(sharedSummaryContext(heavyPrompt, prefix, 50_000, 4_000)).toBeUndefined();
-  });
-
-  it("REVERSE: the compaction hook gives no prefix for overflow, a split turn or a cut it cannot find", () => {
-    const base = {
-      preparation: { isSplitTurn: false, firstKeptEntryId: "missing" },
-      branchEntries: [],
-    };
-    expect(compactionPrefixMessages({ ...base, reason: "overflow" })).toBeUndefined();
+    expect(build({ lastRequest: compactLast(big) })).toBeDefined();
+    expect(build({ lastRequest: compactLast(big), contextWindow: 30_000 })).toBeUndefined();
     expect(
-      compactionPrefixMessages({
-        ...base,
-        reason: "threshold",
-        preparation: { isSplitTurn: true, firstKeptEntryId: "missing" },
-      }),
+      build({ lastRequest: compactLast(sent, "字".repeat(60_000)), contextWindow: 50_000 }),
     ).toBeUndefined();
-    expect(compactionPrefixMessages({ ...base, reason: "threshold" })).toBeUndefined();
-    expect(compactionPrefixMessages({ ...base, reason: "manual" })).toBeUndefined();
   });
 
   it("[COMPACT-4] caps the compaction trigger at 150K for a large window and leaves a small window on Pi's default", () => {
@@ -1840,18 +1852,6 @@ describe("[I-66] [COMPACT-2] sharing the conversation's head with the summary re
     expect(approximateTokens("汉".repeat(1_000))).toBeGreaterThan(
       approximateTokens("a".repeat(1_000)) * 2,
     );
-  });
-
-  it("takes the session id and cache setting from the last normal request, not from Pi's summary call", () => {
-    expect(
-      sharedSummaryOptions(
-        { sessionId: "pi-fresh", cacheRetention: "none", maxTokens: 9 },
-        { sessionId: "himawari-1", cacheRetention: "long" },
-      ),
-    ).toEqual({ maxTokens: 9, sessionId: "himawari-1", cacheRetention: "long" });
-    expect(
-      sharedSummaryOptions({ sessionId: "pi-fresh", cacheRetention: "none" }, undefined),
-    ).toEqual({});
   });
 });
 
