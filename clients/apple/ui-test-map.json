@@ -133,8 +133,8 @@
       ]
     },
     {
-      "feature": "规则：列表和详情",
-      "scenes": ["18-memory-more-2-rules", "18-memory-more-3-rule-detail"],
+      "feature": "记忆页的规矩一组和规则详情",
+      "scenes": ["18-memory-more-3-rule-detail"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
