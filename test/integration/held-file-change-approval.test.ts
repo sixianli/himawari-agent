@@ -7,13 +7,21 @@ import {
   type GovernedApprovalRequest,
   GrantService,
 } from "@himawari-agent/application";
+import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import {
+  EnvelopePayloadProtector,
+  InMemoryDevelopmentSecretSource,
+} from "@himawari-agent/platform-node";
 import { afterEach, expect, it } from "vitest";
 import {
   ContextExternalContent,
   externalEventOrigin,
 } from "../../apps/agent-service/src/context-external-content.js";
-import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
+import {
+  allowanceNotOffered,
+  OwnerAllowances,
+} from "../../apps/agent-service/src/owner-allowances.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import type { ProductionComputerFiles } from "../../apps/agent-service/src/production-computer-tools.js";
 import { productionFileChangeAsker } from "../../apps/agent-service/src/production-file-change-approvals.js";
@@ -22,6 +30,7 @@ import {
   heldNote,
   ProductionFileChanges,
 } from "../../apps/agent-service/src/production-file-changes.js";
+import { ProductionFilesControl } from "../../apps/agent-service/src/production-files-control.js";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.js";
 import {
   applyPendingChange,
@@ -176,6 +185,25 @@ async function setup(outsideEvent: boolean) {
     ids,
     intentLifetimeMs: 600_000,
   });
+  const protector = new EnvelopePayloadProtector({
+    keys: new InMemoryDevelopmentSecretSource({ "held-test@v1": new Uint8Array(32).fill(7) }),
+    activeKey: { keyRef: "held-test", kekVersion: "v1", dekVersion: "dek-v1" },
+  });
+  const saveCopy = async (key: string, bytes: Uint8Array, mediaType = "text/html") => {
+    const ref = `copy:${key}`;
+    await repository.payloadStore(OWNER_ID, AGENT_ID).put(
+      await protector.protect({
+        ...scope,
+        ref,
+        dataClassification: "private",
+        contentType: mediaType,
+        plaintext: bytes,
+        createdAt: now,
+      }),
+    );
+    return { ref };
+  };
+  const original = await saveCopy("original-pvz", Buffer.from("<html>pvz</html>\n"));
   const artifacts = repository.threadArtifacts();
   await artifacts.register({
     ...scope,
@@ -190,7 +218,7 @@ async function setup(outsideEvent: boolean) {
       mediaType: "text/html",
       sizeBytes: 17,
       sha256: null,
-      copyRef: null,
+      copyRef: original.ref,
       overlapped: false,
       createdAt: T1,
     },
@@ -217,7 +245,7 @@ async function setup(outsideEvent: boolean) {
       threadId: THREAD_ID,
       grant: {} as never,
       source: "bash",
-      saveCopy: async (key) => ({ ref: `copy:${key}` }),
+      saveCopy,
       dataClassification: "private",
     });
     await changes.record({
@@ -228,7 +256,7 @@ async function setup(outsideEvent: boolean) {
       grant: {} as never,
       settled,
       reader: files.reader(OWNER_ID, PENDING_UNTIL),
-      saveCopy: async (key) => ({ ref: `copy:${key}` }),
+      saveCopy,
       files,
     });
     return settled;
@@ -278,7 +306,38 @@ async function setup(outsideEvent: boolean) {
       (entry) => entry.capabilityRef === FILE_CHANGE_CAPABILITY_REF,
     );
   const artifact = () => artifacts.latest({ ...scope, threadId: THREAD_ID, path: GAME });
-  return { changes, step, approvals, respond, fileEntries, artifact };
+  const control = new ProductionFilesControl({
+    contentSearch: { payloads: () => repository.payloadStore(OWNER_ID, AGENT_ID), protector },
+    configuration: scope,
+    store: artifacts,
+    threadTitle: async () => null,
+    clock,
+  });
+  const held = async (approvalRequestId: string) => {
+    const snapshot = gatewayV2MessageSchema.parse(
+      await control.query(
+        gatewayV2MessageSchema.parse({
+          schemaVersion: "gateway.v2",
+          kind: "query",
+          type: "files.held.read",
+          messageId: "message-held",
+          correlationId: "correlation-held",
+          causationId: null,
+          dataClassification: "private",
+          risk: "low",
+          authorizationRef: null,
+          scope,
+          authority: { deploymentId: "deployment-01", authorityEpoch: 1, fencingToken: 1 },
+          actor: { actorType: "owner", actorId: OWNER_ID },
+          payload: { approvalRequestId },
+        }) as never,
+        { authentication: { ownerId: OWNER_ID } } as never,
+      ),
+    );
+    if (snapshot.type !== "files.held.snapshot") throw new Error(snapshot.type);
+    return snapshot.payload;
+  };
+  return { changes, step, approvals, respond, fileEntries, artifact, held };
 }
 
 it("[I-261216-l8rv] 重放 12-15 18:11 收件箱那一轮删游戏文件：删除扣在草稿里、发同意卡，点不要后文件原样", async () => {
@@ -294,6 +353,21 @@ it("[I-261216-l8rv] 重放 12-15 18:11 收件箱那一轮删游戏文件：删�
   const [card] = await s.approvals();
   expect(card).toMatchObject({ status: "pending", expiresAt: PENDING_UNTIL });
   expect(card?.intentSnapshot.capabilityRef).toBe("workspace.file.apply");
+  expect(allowanceNotOffered(card?.intentSnapshot as GovernedActionIntent)).toBe(
+    "ALLOWANCE_ACTION_ASKS_EVERY_TIME",
+  );
+  const shown = await s.held((card as GovernedApprovalRequest).id);
+  expect(shown).toMatchObject({
+    change: "deleted",
+    state: "pending",
+    current: { fileId: "artifact-pvz", name: GAME },
+    expiresAt: PENDING_UNTIL,
+    kind: "lines",
+    added: 0,
+    removed: 1,
+    afterLineCount: 0,
+  });
+  expect(shown.hunks.flatMap((hunk) => hunk.lines.map((line) => line.change))).toEqual(["removed"]);
 
   await s.respond(card as GovernedApprovalRequest, "denied");
   expect(await s.changes.answered((card as GovernedApprovalRequest).id, "denied", c.files)).toBe(
@@ -302,6 +376,7 @@ it("[I-261216-l8rv] 重放 12-15 18:11 收件箱那一轮删游戏文件：删�
   expect(await c.real()).toBe("<html>pvz</html>\n");
   expect((await s.artifact())?.deletedAt).toBeNull();
   expect(await s.fileEntries()).toEqual([]);
+  expect(await s.held((card as GovernedApprovalRequest).id)).toMatchObject({ state: "dropped" });
 });
 
 it("[I-261216-l8rv] 外来事件轮改你的文件：同意后才收进真文件，登记新版本，做过的事写明是你同意的", async () => {
@@ -312,6 +387,16 @@ it("[I-261216-l8rv] 外来事件轮改你的文件：同意后才收进真文件
   expect(settled.changes).toMatchObject([{ path: GAME, kind: "modified", pending: true }]);
   expect(await c.real()).toBe("<html>pvz</html>\n");
   const [card] = await s.approvals();
+  const shown = await s.held((card as GovernedApprovalRequest).id);
+  expect(shown).toMatchObject({ change: "modified", state: "pending", added: 1, removed: 1 });
+  expect(
+    shown.hunks.flatMap((hunk) =>
+      hunk.lines.map((line) => [line.change, line.parts.map((part) => part.text).join("")]),
+    ),
+  ).toEqual([
+    ["removed", "<html>pvz</html>"],
+    ["added", "<html>yard defense</html>"],
+  ]);
 
   await s.respond(card as GovernedApprovalRequest, "approved");
   expect(await s.changes.answered((card as GovernedApprovalRequest).id, "approved", c.files)).toBe(

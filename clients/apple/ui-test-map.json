@@ -77,6 +77,14 @@
       ]
     },
     {
+      "feature": "扣在草稿里等你同意的文件改动：聊天里那一轮下面出同意卡，卡上“看改动”，点开看会删掉或改掉的行（ADR 0338 第 4 步）",
+      "scenes": ["next-19-chat-held-file"],
+      "checks": "收件箱那一轮的提醒下面有“Himawari 想删掉 plants-vs-zombies.html”卡，按钮是“同意删除”和“不要”，没有“以后都行”；“看改动”读屏说会整份删掉、共 10 行；点开每行都是删掉的行，标题下写“还没删，你同意了才删”，点“关闭”回到聊天；你自己让它改游戏的那一轮下面没有卡",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
