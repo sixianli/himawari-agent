@@ -686,7 +686,7 @@ enum ManageDemo {
         #"{"payload":{"screen":"text","target":"\#(target)","title":"原文","range":null,"blocks":[{"kind":"text","label":null,"body":"明天晴，适合去。已经记到日历。","style":"mono"}]}}"#
     }
 
-    private static let serverStatusReference = Date()
+    private static let serverStatusReference = Calendar.current.date(byAdding: .hour, value: 12, to: Calendar.current.startOfDay(for: Date())) ?? Date()
 
     private static func minutesFromNow(_ minutes: Double) -> String {
         ISO8601DateFormatter().string(from: serverStatusReference.addingTimeInterval(minutes * 60))
