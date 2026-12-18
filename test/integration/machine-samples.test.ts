@@ -40,7 +40,9 @@ function reading(cpuBusy: number, cpuTotal: number, received: number): MachineRe
 describe("[MS-1] machine samples every minute on an operator instance", () => {
   useSqliteContractExecution("direct");
   const directories: string[] = [];
+  const repositories: SqliteProductStateRepository[] = [];
   afterEach(async () => {
+    await Promise.all(repositories.splice(0).map((repository) => repository.close()));
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
@@ -60,6 +62,7 @@ describe("[MS-1] machine samples every minute on an operator instance", () => {
       minimumFreeBytes: 0,
       now: () => STARTED,
     });
+    repositories.push(repository);
     const rows = (sql: string) => {
       const reader = new Database(databasePath, { readonly: true });
       try {

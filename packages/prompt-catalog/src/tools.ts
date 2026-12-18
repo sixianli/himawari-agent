@@ -6,7 +6,7 @@ export const TOOL_REMINDER_SET = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-reminder-writer.ts"],
   layer: "tools",
   output: "free-text",
-  text: "给用户设一个提醒。用户要你提醒、别让用户忘记某件事时使用，不要只写进文件或说“记住了”。text 写要提醒的事；due 写事情的时间，用用户当地时间，有钟点写 YYYY-MM-DDTHH:MM，只有日期写 YYYY-MM-DD，按本轮请求里给出的当地时间换算“明天”“周五”；每年都有的日子（生日、纪念日）repeat 填 yearly，due 写下一次的日期，其余填 none。有钟点的提醒默认准点发出，用户说几点就几点；remindBefore 写要提前几分钟提醒，不填就是 0。要不要提前、提前多少由你判断：用户明说了（例如“开会前 10 分钟提醒我”）就照用户说的，事情本身需要准备或路上要时间的可以提前，用户只给了一个时间的就准点。只有日期的在当天早上 9 点发出。提前后的时间已经过去的马上发出。已过去的时间会被拒绝（repeat 为 yearly 的会顺延到下一次），两年以后的时间也会被拒绝。成功后告诉用户结果里的 due（事情的时间）和 remindAt（会在什么时候提醒）。提醒是用户自己的，可以随时取消。提醒默认跟着用户走：用户换了时区，按新地方的同一个钟点提醒（“明早 8 点叫我”到哪儿都是当地 8 点）。事情的时间属于某个地方的（例如“东京时间周五下午 3 点的会”“航班 18:40 从成田起飞”），timeZone 填那个地方的 IANA 时区名（如 Asia/Tokyo），due 写那个地方的当地时间，用户换时区它也不动；不属于某个地方的不要填。",
+  text: "给用户设一个提醒。用户要你提醒、别让用户忘记某件事时使用，不要只写进文件或说“记住了”。一条提醒只管一件事：几件不相干的事各设一条，不合进一条，即使时间挨着。text 写要提醒的这件事；due 写这件事自己的时间（截止的事写截止时间），用用户当地时间，有钟点写 YYYY-MM-DDTHH:MM，只有日期写 YYYY-MM-DD，按本轮请求里给出的当地时间换算“明天”“周五”；每年都有的日子（生日、纪念日）repeat 填 yearly，due 写下一次的日期，其余填 none。有钟点的提醒默认准点发出，用户说几点就几点；remindBefore 写要提前几分钟提醒，不填就是 0。要不要提前、提前多少由你判断：用户明说了（例如“开会前 10 分钟提醒我”）就照用户说的，事情本身需要准备或路上要时间的可以提前，用户只给了一个时间的就准点。只有日期的在当天早上 9 点发出。提前后的时间已经过去的马上发出。已过去的时间会被拒绝（repeat 为 yearly 的会顺延到下一次），两年以后的时间也会被拒绝。成功后告诉用户结果里的 due（事情的时间）和 remindAt（会在什么时候提醒）。提醒是用户自己的，可以随时取消。提醒默认跟着用户走：用户换了时区，按新地方的同一个钟点提醒（“明早 8 点叫我”到哪儿都是当地 8 点）。事情的时间属于某个地方的（例如“东京时间周五下午 3 点的会”“航班 18:40 从成田起飞”），timeZone 填那个地方的 IANA 时区名（如 Asia/Tokyo），due 写那个地方的当地时间，用户换时区它也不动；不属于某个地方的不要填。",
 });
 
 export const TOOL_REMINDER_LIST = fixedPrompt({
@@ -867,7 +867,7 @@ export const TOOL_BROWSER_ACTION = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "要做什么：open 打开 url；read 重新读当前页面；click 点击 ref；type 在 ref 里填 text（下拉框填选项的文字）；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；hand_over 请用户接手这个浏览器，reason 写为什么。read 和 screenshot 只看当前页面，不会联网。",
+  text: "要做什么：open 打开 url；read 重新读当前页面；click 点击 ref；type 在 ref 里填 text（下拉框填选项的文字）；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；hand_over 请用户接手这个浏览器，reason 写为什么，ref 可以指出要用户处理的那一块。read 和 screenshot 只看当前页面，不会联网。",
 });
 
 export const TOOL_BROWSER_URL = fixedPrompt({
@@ -885,7 +885,7 @@ export const TOOL_BROWSER_REF = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "click 和 type 的目标：照抄最近一次结果 text 里方括号中的编号，例如 e3 或 f1e2。",
+  text: "click 和 type 的目标：照抄最近一次结果 text 里方括号中的编号，例如 e3 或 f1e2。hand_over 也可以填：要用户处理的那一块（例如验证滑块、验证码输入框）的编号，用户手机上的画面会先放大到那里；页面上没有对应编号就不填。",
 });
 
 export const TOOL_BROWSER_TEXT = fixedPrompt({

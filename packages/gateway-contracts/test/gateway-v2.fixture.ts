@@ -1691,6 +1691,7 @@ export const governanceMessages = [
         quote: "以后日本入管局的邮件一律提醒我",
         quoteSuperseded: true,
         quoteLatestMemoryId: "memory-02",
+        sourceMemoryId: "memory-01",
         changes: 2,
         lastUsed: {
           at: "2026-11-11T08:00:00.000Z",

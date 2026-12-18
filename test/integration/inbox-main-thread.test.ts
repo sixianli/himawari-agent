@@ -1428,4 +1428,67 @@ describe("outside events in the main conversation", () => {
       ).rejects.toBeInstanceOf(MissedRecordInputError);
     expect(f.query("SELECT 1 FROM missed_records")).toEqual([]);
   });
+
+  const eventMessage = async (f: Awaited<ReturnType<typeof fixture>>) => {
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const text =
+      (await f.text(
+        f.query<{ content_ref: string }>(
+          "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+          runId,
+        )[0]?.content_ref ?? "",
+      )) ?? "";
+    await f.finish(runId, "不说");
+    await handled;
+    return text;
+  };
+
+  it("[ADR-0341] asks about one outside event against everything she knows of the owner, and keeps quiet when unsure", async () => {
+    const f = await fixture();
+    await f.mail("gmail:ask-1", "发件人 school@example.com：报名表今天截止");
+    const text = await eventMessage(f);
+    expect(text).toContain(
+      "这件事来了，结合你对用户的整体了解看：有没有用户该知道、该拿主意、或你能替他办的。宁可闭嘴：拿不准、不要紧的不出声。",
+    );
+    expect(text).not.toContain("这一批事来了");
+    expect(text).not.toContain("只在真有新东西");
+  });
+
+  it("[ADR-0341] asks about a batch whether any one item in it matters, not whether the whole batch is worth a word", async () => {
+    const f = await fixture();
+    for (let index = 1; index <= 3; index += 1)
+      await f.mail(`gmail:ad-${index}`, `发件人 shop${index}@example.com：年末大促`);
+    await f.mail("gmail:due", "发件人 school@example.com：报名表今天截止");
+    const text = await eventMessage(f);
+    expect(text).toContain("这一批里有没有用户该知道、该拿主意、或你能替他办的");
+    expect(text).toContain(
+      "一件要紧的夹在一堆不要紧的里，也要把它挑出来说；不按整批值不值得打扰来定。",
+    );
+    expect(text).not.toContain("这件事来了");
+    expect(text.match(/【事件 /gu)).toHaveLength(4);
+  });
+
+  it("REVERSE: a review on its own carries only its own question, not the outside-event one", async () => {
+    const f = await fixture();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare(
+          `INSERT INTO main_thread_reviews (id, owner_id, agent_id, due_at, about_ref, basis_ref,
+             set_by, status, created_by_run_id, fired_at, created_at, updated_at)
+           VALUES ('review:launch:only', ?, ?, ?, NULL, NULL, 'launch', 'active', NULL, NULL, ?, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, f.clock.value, f.clock.value, f.clock.value);
+    } finally {
+      handle.close();
+    }
+    expect(await f.reviews.tick()).toBe(1);
+    const text = await eventMessage(f);
+    expect(text).toContain("回顾功能上线后的第一次回顾");
+    expect(text).not.toContain("这件事来了");
+    expect(text).not.toContain("这一批事来了");
+  });
 });

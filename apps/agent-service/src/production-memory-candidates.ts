@@ -542,6 +542,7 @@ export function createProductionAutomaticMemory(
                 ownerId,
                 agentId,
                 memoryId,
+                createdBy: "owner",
                 status: "scheduled",
                 dismissedAt: null,
                 createdAt: now,

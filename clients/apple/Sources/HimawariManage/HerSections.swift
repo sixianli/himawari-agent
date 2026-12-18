@@ -188,8 +188,6 @@ public struct HerSectionView: View {
         switch page {
         case .name:
             NamePage(store: workspace.personal) { path.removeLast() }
-        case .rules:
-            RulesPage(store: workspace.memory, quietHours: workspace.quietHours.hours, talk: talk)
         case .model:
             ModelPage(store: workspace.personal) { path.removeLast() }
         case .appearance:
@@ -197,7 +195,11 @@ public struct HerSectionView: View {
         case .bubbleColor:
             BubbleColorPage()
         case .memory:
-            MemoryRootView(store: workspace.memory, talk: talk)
+            MemoryRootView(
+                store: workspace.memory,
+                rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
+                talk: talk
+            )
         case .timers:
             TimersPage(store: workspace.timers, open: { path.append(.timer($0)) }) { path.removeLast() }
         case .notifications:

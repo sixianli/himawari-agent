@@ -6,6 +6,7 @@ import type {
   DurableMemoryService,
   MemoryBookStorePort,
   MemoryReminder,
+  MemoryReminderCreator,
   MemoryReminderStorePort,
   OwnerTimeZoneReader,
   PayloadProtectorPort,
@@ -13,6 +14,7 @@ import type {
   ProductConfiguration,
   ProductMemoryRecord,
   ProductMemoryStatePort,
+  RunExecutionSourcePort,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
@@ -188,6 +190,7 @@ export class ProductionReminderWriter {
 
   async create(input: {
     readonly key: string;
+    readonly createdBy: MemoryReminderCreator;
     readonly text?: string;
     readonly contentRef?: string;
     readonly due: string;
@@ -293,6 +296,7 @@ export class ProductionReminderWriter {
       id: reminderId,
       ...this.#scope(),
       memoryId,
+      createdBy: input.createdBy,
       status: "scheduled",
       dismissedAt: null,
       createdAt: now,
@@ -584,15 +588,18 @@ export function localTimeText(instant: string, timeZone: string): string {
 export interface ProductionReminderToolsOptions {
   readonly writer: Pick<ProductionReminderWriter, "create" | "list" | "cancel">;
   readonly timeZone: OwnerTimeZoneReader;
+  readonly runSources: Pick<RunExecutionSourcePort, "read">;
 }
 
 export class ProductionReminderTools {
   readonly #writer: ProductionReminderToolsOptions["writer"];
   readonly #zone: OwnerTimeZoneReader;
+  readonly #runSources: ProductionReminderToolsOptions["runSources"];
 
   constructor(options: ProductionReminderToolsOptions) {
     this.#writer = options.writer;
     this.#zone = options.timeZone;
+    this.#runSources = options.runSources;
   }
   get #timeZone(): string {
     return this.#zone.current();
@@ -650,8 +657,10 @@ export class ProductionReminderTools {
       names.some((name) => !SET_ARGUMENTS.includes(name))
     )
       throw new ReminderInputError("REMINDER_INPUT_INVALID");
+    const source = await this.#runSources.read(invocation.runId);
     const created = await this.#writer.create({
       key: `${invocation.runId}:${invocation.toolCallId}`.replace(/[^A-Za-z0-9:._-]/gu, "_"),
+      createdBy: source?.sourceType === "user_message" ? "owner" : "self",
       text,
       due,
       repeat,
