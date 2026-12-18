@@ -40,6 +40,7 @@ public struct HerPage: View {
         case doneActions
         case doneAction(String)
         case doneActionBatch(String)
+        case doneActionFile(String)
         case about
         case changelog
         case name
@@ -82,6 +83,7 @@ public struct HerPage: View {
             case .doneActions: "done-actions"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
+            case .doneActionFile: "done-action-file"
             case .about: "about"
             case .changelog: "changelog"
             case .name: "name"
@@ -279,7 +281,7 @@ public struct HerPage: View {
             .herList(M.herPage)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(M.done, action: close).hmDoneButton(M.done)
+                    Button(M.done, action: close)
                 }
             }
             .measuresScrollHitches(Self.screen)
@@ -393,11 +395,13 @@ public struct HerPage: View {
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.removeLast() }
         case .doneActions:
-            DoneActionsPage(store: doneActions)
+            DoneActionsPage(store: doneActions, files: files)
         case .doneAction(let id):
             DoneActionPage(store: doneActions, entryId: id)
         case .doneActionBatch(let runId):
             DoneActionBatchPage(store: doneActions, runId: runId)
+        case .doneActionFile(let id):
+            DoneActionFilePage(store: doneActions, files: files, entryId: id)
         case .about:
             AboutPage(server: server, status: serverStatus, openChangelog: { path.append(.changelog) }) { path.removeLast() }
         case .changelog:

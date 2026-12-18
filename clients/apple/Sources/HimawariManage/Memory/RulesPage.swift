@@ -9,7 +9,6 @@ struct RulesPage: View {
     @State private var store: MemoryStore
     private let quietHours: QuietHours?
     @State private var selected: RuleSummary?
-    @State private var pendingMemory: String?
     @State private var openedMemory: OpenedMemory?
     @State private var actionFailed = false
     private let talk: (String) -> Void
@@ -45,10 +44,9 @@ struct RulesPage: View {
             await store.load()
             if let opening { selected = store.rule(opening) }
         }
-        .sheet(item: $selected, onDismiss: openPendingMemory) { rule in
-            RuleDetailSheet(
+        .navigationDestination(item: $selected) { rule in
+            RuleDetailPage(
                 rule: rule,
-                close: { selected = nil },
                 respond: { action in
                     Task {
                         let reason = action == "undo" ? M.confirmUndoRule : M.confirmReconfirmRule
@@ -64,14 +62,8 @@ struct RulesPage: View {
                     selected = nil
                     talk(M.ruleDraft(rule.summary))
                 },
-                openMemory: { id in
-                    pendingMemory = id
-                    selected = nil
-                }
+                openMemory: { id in openedMemory = OpenedMemory(id: id) }
             )
-            .presentationDetents([.large])
-            .presentationCornerRadius(DesignTokens.Radius.sheetTop)
-            .presentationBackground(Color.hmBackground)
         }
         .alert(M.actionFailed, isPresented: $actionFailed) {}
         .navigationDestination(item: $openedMemory) { memory in
@@ -93,12 +85,6 @@ struct RulesPage: View {
     nonisolated static func ownPageRules(_ rules: [RuleSummary], quietHours: QuietHours?) -> [RuleSummary] {
         let shownInSettings = Set(quietHours?.rules.map(\.ruleId) ?? [])
         return rules.filter { !shownInSettings.contains($0.ruleId) }
-    }
-
-    private func openPendingMemory() {
-        guard let id = pendingMemory else { return }
-        pendingMemory = nil
-        openedMemory = OpenedMemory(id: id)
     }
 }
 

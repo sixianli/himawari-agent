@@ -283,13 +283,15 @@ public struct HandoverSheet: View {
             Button(action: model.submit) {
                 Text(L.text(model.phase == .sending ? "sheet.sending" : "sheet.send"))
             }
-            .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig, fontSize: DesignTokens.Handover.buttonFontSize))
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .buttonSizing(.flexible)
             .disabled(model.phase == .sending)
         default:
             VStack(spacing: DesignTokens.Handover.outcomeGap) {
                 HStack(spacing: DesignTokens.Size.composerGap + 2) {
                     if model.isDone {
-                        Icon(.check, size: DesignTokens.Handover.doneIcon).foregroundStyle(Color.hmSun)
+                        Icon(.check, size: DesignTokens.Handover.doneIcon).foregroundStyle(Color.hmText)
                     }
                     Text(model.outcomeLine ?? "")
                         .hmType(DesignTokens.TypeScale.body)
@@ -300,7 +302,9 @@ public struct HandoverSheet: View {
                 .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.pillBig)
                 if let title = model.followUpTitle {
                     Button(action: model.followUp) { Text(title) }
-                        .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig, fontSize: DesignTokens.Handover.buttonFontSize))
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.large)
+                        .buttonSizing(.flexible)
                 }
             }
         }

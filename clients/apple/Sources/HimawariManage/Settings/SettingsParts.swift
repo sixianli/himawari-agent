@@ -155,7 +155,6 @@ struct SettingsPage<Content: View>: View {
         List { content }
             .scrollContentBackground(.hidden)
             .timersListStyle(iconRows: iconRows)
-            .tint(Color.hmSun)
             .himawariScreenBackground()
             .modifier(SettingsPageTitle(title: title, close: inSidebar ? nil : close))
             #if os(iOS)

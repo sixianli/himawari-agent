@@ -18,8 +18,7 @@ struct HandoverEntryRows: View {
                         icon: icon(entry),
                         title: entry.title,
                         detail: entry.detail,
-                        status: status(entry),
-                        statusColor: Color.hmMuted
+                        status: status(entry)
                     )
                 }
                 .buttonStyle(.pressable)

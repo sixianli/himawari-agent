@@ -35,7 +35,6 @@
 "status.off" = "オフ";
 "status.setUp" = "設定する";
 "safari.hero" = "Safari で見ているページを渡す";
-"safari.purpose" = "ページを要約してほしいとき、内容について聞きたいとき、覚えておいてほしいときは、Safari で Himawari をタップするとそのページを読みます。";
 "safari.step1.key" = "ステップ 1";
 "safari.step1" = "Safari でアドレスバーの横のメニューボタンをタップ";
 "safari.step2.key" = "ステップ 2";
@@ -53,4 +52,3 @@
 "share.step3.key" = "そのあと";
 "share.step3" = "してほしいことを書くか、そのまま渡す";
 "share.toggle" = "ほかのアプリから渡せるようにする";
-"entry.note" = "オフにすると新しく受け取りません。渡したものは「感じ取ったもの」と会話に残ります。";

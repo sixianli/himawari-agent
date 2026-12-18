@@ -132,6 +132,15 @@ enum DemoApp {
         return onScreen(element, in: app)
     }
 
+    static func scrollUntilBottomOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {
+        let window = app.windows.firstMatch.frame
+        for _ in 0..<(swipes * 3) {
+            if let frame = try? element.snapshot().frame, frame.maxY > window.minY, frame.maxY <= window.maxY + 1 { return true }
+            drag(app, contentUp: true)
+        }
+        return false
+    }
+
     static func scrollBackUntilOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {
         for _ in 0..<(swipes * 3) {
             if onScreen(element, in: app) { return true }

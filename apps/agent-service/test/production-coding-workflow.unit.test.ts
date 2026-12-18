@@ -1052,6 +1052,24 @@ describe("工具在主人自己的电脑里跑", () => {
     expect(t.ledger).toHaveLength(1);
   });
 
+  it("[I-261217-hvc7] edit 留下的恢复备份不登记成产物、不记进做过的事，只登记改的那个文件", async () => {
+    const brief = "global-brief-2026-12-17.html";
+    const backup = `.himawari-recovery/${createHash("sha256").update(brief).digest("hex")}-0f2c5a1e-8d7b-4c3a-9e61-2b4d8f0a7c15.bak`;
+    const t = computerArtifactFixture({ [brief]: "<p>v2</p>", [backup]: "<p>v1</p>" });
+    t.change([
+      { path: brief, kind: "modified", sha256Before: t.sha("<p>v1</p>") },
+      { path: backup, kind: "created" },
+    ]);
+    const call = {
+      ...t.f.call,
+      capabilityRef: "coding.edit",
+      arguments: { path: `/workspace/${brief}`, oldText: "v1", newText: "v2" },
+    };
+    await executeProductionCodingRequest(call, "edit", t.services, t.f.ctx);
+    expect(t.rows.map((row) => row.path)).toEqual([brief]);
+    expect(t.ledger.map((entry) => entry.preview)).toEqual([brief]);
+  });
+
   it("[产物] 失败的命令改了的文件照样收进并记账；只读工具不收；没改动的命令什么都不记", async () => {
     const failed = computerArtifactFixture({ "a.txt": "a" }, true);
     failed.change([{ path: "a.txt", kind: "created" }]);
