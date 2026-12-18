@@ -52,6 +52,7 @@ struct OpenedAttachment: Identifiable {
 struct SentAttachmentGrid: View {
     let attachments: [SentAttachment]
     let width: CGFloat
+    @Environment(\.chatFileStatus) private var status
     @State private var opened: OpenedAttachment?
 
     var body: some View {
@@ -64,6 +65,7 @@ struct SentAttachmentGrid: View {
                             SentAttachmentTile(attachment: attachments[index], side: side)
                         }
                         .accessibilityLabel(Text(attachments[index].spoken(at: index, of: attachments.count)))
+                        .accessibilityValue(Text(spokenStatus(attachments[index])))
                         .accessibilityIdentifier("chat.attachment.tile")
                     }
                 }
@@ -71,6 +73,11 @@ struct SentAttachmentGrid: View {
         }
         .frame(maxWidth: width, alignment: .trailing)
         .sentAttachmentViewer(attachments, opened: $opened)
+    }
+
+    private func spokenStatus(_ attachment: SentAttachment) -> String {
+        guard case let .file(file) = attachment else { return "" }
+        return SentFileStatus.line(file, status?(file.ref)) ?? ""
     }
 }
 
