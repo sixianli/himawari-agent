@@ -102,7 +102,7 @@ final class SettingsPagesTests: XCTestCase {
         share.tap()
         let sheet = app.otherElements["ActivityListView"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 10), "sharing a file did not open the system share sheet")
-        XCTAssertTrue(sheet.buttons.firstMatch.waitForExistence(timeout: 5), "the share sheet opened empty")
+        XCTAssertTrue(sheet.cells.firstMatch.waitForExistence(timeout: 5), "the share sheet opened empty")
         app.swipeDown(velocity: .fast)
         if sheet.exists { sheet.swipeDown(velocity: .fast) }
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "the share sheet did not close")
