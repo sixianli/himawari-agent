@@ -47,7 +47,7 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 3. 每条程序执行的规则生效时，同时写一条分类为 `rule` 的记忆：`production-owner-rules.ts` `#activate` 里 `#writeMemory({ ..., category: "rule" })`。记忆页已经把这类记忆列在“规矩”分组：`ManageStrings.swift` `case "rule": text("规矩", ...)`。所以同一条规则现在出现在两页。
 4. 勿扰时段的规则已经在 通知 页列出：`clients/apple/Sources/HimawariManage/Settings/NotificationsPage.swift` `ForEach(hours.rules, ...)`。
 5. 产品愿景：“规则不是记忆，是硬性设定……规则本身写进程序、必定执行”（`docs/product-vision.md:63`），“Agent 规则手册”是四样护城河资产之一（`docs/product-vision.md:126`）。愿景只有 Andy 能改，本 ADR 不动规则的执行方式，只改它在 App 里放在哪。
-6. 生产事实：`production-ops` 的 `eval-chats`（运行 50196688993，2026-12-18）导出的主对话里，11-25 以来你发了 274 条消息，没有一条是“以后……一律……”这类长期要求；唯一一条“记住，我爱喝美式咖啡”是偏好。规则表的条数由新加的只读动作 `rule-book`（PR 1406）给出，结果补在本节。
+6. 生产事实：`production-ops` 的 `eval-chats`（运行 50196688993，2026-12-18）导出的主对话里，11-25 以来你发了 274 条消息，没有一条是“以后……一律……”这类长期要求；唯一一条“记住，我爱喝美式咖啡”是偏好。只读动作 `rule-book`（PR 1406，运行 50204325579，2026-12-18）：规则表里没有一条你在对话里立的规则；唯一一条你说过的勿扰规则 11-26 立、11-29 撤了；另外两条是设置页存的勿扰时段和重要发件人，不在规则页显示。记忆里分类为规矩的有 1 条在用。`rule_` 开头的工具从有记录（12-07）起一次都没被调过。
 
 <a id="root-cause"></a>
 
