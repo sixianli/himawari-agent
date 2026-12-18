@@ -2,10 +2,10 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "9f5549a877cc"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrPKD4aZgdSxXJRfrQvk5hw3"
-approved_at: "2026-12-18T06:57:14Z"
-approved_choice: "同意新版 9f5549a877cc"
+approved_version: "7c876840ce62"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrGHdcVh1CZdjoUgCbdhM1Tj"
+approved_at: "2026-12-18T09:11:02Z"
+approved_choice: "同意新版 7c876840ce62"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
