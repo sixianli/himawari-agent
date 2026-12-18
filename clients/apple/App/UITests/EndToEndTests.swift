@@ -877,7 +877,8 @@ final class EndToEndTests: XCTestCase {
         app.buttons["handover.cancel"].firstMatch.tap()
         XCTAssertTrue(app.waitFor(10) { !app.buttons["handover.send"].exists }, "the share sheet stayed open after cancelling")
         try await Task.sleep(for: .seconds(5))
-        XCTAssertTrue(try await backend.messages().filter { $0.text.contains(cancelled) }.isEmpty, "a cancelled share still reached the main conversation")
+        let cancelledStored = try await backend.messages().filter { $0.text.contains(cancelled) }
+        XCTAssertTrue(cancelledStored.isEmpty, "a cancelled share still reached the main conversation")
         XCTAssertFalse(app.buttons[cancelled].exists, "a cancelled share shows up in the main chat")
         attachScreenshot("main chat after cancelling a share", app: app)
     }
