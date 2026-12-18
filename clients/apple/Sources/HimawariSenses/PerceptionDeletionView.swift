@@ -100,7 +100,6 @@ public struct PerceptionDeletionView: View {
                     }
                 }
             }
-            PerceptionDeletionFooter()
         }
         .refreshable { await model.loadEpisodes() }
     }
@@ -154,11 +153,9 @@ public struct PerceptionDeletionView: View {
                                 .hmType(DesignTokens.TypeScale.body)
                                 .foregroundStyle(Color.hmLink)
                         }
-                        .buttonStyle(.pressable)
                     }
                 }
             }
-            PerceptionDeletionFooter()
         }
         .refreshable { await model.loadDays(reset: true) }
     }
@@ -170,15 +167,13 @@ public struct PerceptionDeletionView: View {
                     Button {
                         if model.canDelete { confirmingKind = item }
                     } label: {
-                        SenseRow(icon: item.icon, title: item.name, detail: item.text("records"), status: "", statusColor: Color.hmMuted, showsChevron: false)
+                        SenseRow(icon: item.icon, title: item.name, detail: item.text("records"), status: "", showsChevron: false)
                     }
-                    .buttonStyle(.pressable)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         deleteButton { confirmingKind = item }
                     }
                 }
             }
-            PerceptionDeletionFooter()
         }
     }
 
@@ -226,13 +221,12 @@ struct PerceptionEpisodeDeletionView: View {
                     }
                     if model.canDelete, snapshot.episode != nil {
                         Section {
-                            Button { confirming = true } label: {
+                            Button(role: .destructive) { confirming = true } label: {
                                 Text(L.text("delete.wholeEpisode"))
                                     .hmType(DesignTokens.TypeScale.body)
                                     .foregroundStyle(Color.hmDanger)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .buttonStyle(.pressable)
                             .disabled(model.working)
                         }
                     }
@@ -241,8 +235,7 @@ struct PerceptionEpisodeDeletionView: View {
                 } else {
                     PerceptionDeletionStatusRow(text: L.text("delete.loading"), busy: true)
                 }
-                PerceptionDeletionFooter()
-            }
+                }
         }
         .task { await ReadRetry.keepTrying { await loadOnce() } }
         .confirmationDialog(L.text("delete.confirmThisEpisode"), isPresented: $confirming, titleVisibility: .visible) {
@@ -360,17 +353,6 @@ struct PerceptionDeletionStatusRow: View {
                 .foregroundStyle(Color.hmMuted)
         }
         .frame(minHeight: DesignTokens.Size.rowMinHeight)
-    }
-}
-
-struct PerceptionDeletionFooter: View {
-    var body: some View {
-        Section {
-        } footer: {
-            Text(L.text("delete.footer"))
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-        }
     }
 }
 

@@ -2098,13 +2098,16 @@ const quantiles = (values) => {
   const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
   return { n: sorted.length, p10: at(0.1), p50: at(0.5), p90: at(0.9), max: sorted[sorted.length - 1] };
 };
-const calls = all("SELECT u.run_id, u.invocation_id, u.model, u.occurred_at, u.input_tokens, u.cache_read_tokens, p.parts FROM model_usage_observations u JOIN model_request_parts p ON p.owner_id = u.owner_id AND p.agent_id = u.agent_id AND p.run_id = u.run_id AND p.invocation_id = u.invocation_id WHERE u.purpose = 'chat' AND u.occurred_at >= ? AND p.parts IS NOT NULL ORDER BY u.occurred_at", since);
+const calls = all("SELECT u.owner_id, u.agent_id, u.run_id, u.invocation_id, u.model, u.occurred_at, u.input_tokens, u.cache_read_tokens, p.parts FROM model_usage_observations u JOIN model_request_parts p ON p.owner_id = u.owner_id AND p.agent_id = u.agent_id AND p.run_id = u.run_id AND p.invocation_id = u.invocation_id WHERE u.purpose = 'chat' AND u.occurred_at >= ? AND p.parts IS NOT NULL ORDER BY u.occurred_at", since);
 const sectionTotals = new Map();
 const historyKinds = new Map();
 const toolCounts = [];
 const ratios = [];
 const buckets = new Map();
 const toolSets = new Map();
+const materialRuns = new Set();
+const seenDigests = new Map();
+const materialKinds = new Map();
 let latest = null;
 for (const call of calls) {
   let parts;
@@ -2114,6 +2117,23 @@ for (const call of calls) {
     continue;
   }
   if (!Array.isArray(parts)) continue;
+  parts = parts.map((part) => (Array.isArray(part) ? { section: part[0], kind: part[1], name: part[2], weight: part[3], digest: part[4] } : part));
+  if (!materialRuns.has(call.run_id)) {
+    materialRuns.add(call.run_id);
+    const owner = `${call.owner_id}\u0000${call.agent_id}`;
+    const seen = seenDigests.get(owner) ?? new Set();
+    seenDigests.set(owner, seen);
+    for (const part of parts) {
+      if (part.section !== "material") continue;
+      const entry = materialKinds.get(part.kind) ?? { runs: 0, weight: 0, repeatedWeight: 0, sizes: [] };
+      entry.runs += 1;
+      entry.weight += part.weight;
+      entry.sizes.push(part.weight);
+      if (part.digest !== undefined && seen.has(part.digest)) entry.repeatedWeight += part.weight;
+      materialKinds.set(part.kind, entry);
+    }
+    for (const part of parts) if (part.section === "material" && part.digest !== undefined) seen.add(part.digest);
+  }
   const sums = {};
   const kinds = {};
   const tools = [];
@@ -2146,6 +2166,7 @@ for (const call of calls) {
 }
 console.log(`OPS_TOOLCTX_CALLS_READ ${JSON.stringify({ since, chatCallsWithParts: calls.length })}`);
 console.log(`OPS_TOOLCTX_SECTIONS ${JSON.stringify(Object.fromEntries([...sectionTotals].map(([section, values]) => [section, quantiles(values)])))}`);
+console.log(`OPS_TOOLCTX_MATERIAL_KINDS ${JSON.stringify(Object.fromEntries([...materialKinds].map(([kind, { sizes, ...entry }]) => [kind, { ...entry, size: quantiles(sizes) }])))}`);
 console.log(`OPS_TOOLCTX_HISTORY_KINDS ${JSON.stringify(Object.fromEntries([...historyKinds].map(([kind, values]) => [kind, quantiles(values)])))}`);
 console.log(`OPS_TOOLCTX_ESTIMATE_PER_100_REAL ${JSON.stringify(quantiles(ratios))}`);
 console.log(`OPS_TOOLCTX_SIZE_BUCKETS ${JSON.stringify(Object.fromEntries(buckets))}`);
@@ -2574,6 +2595,8 @@ for (const row of releases) {
 console.log(`OPS_DEVELOPER_SPEND ${JSON.stringify(all("SELECT substr(reserved_at, 1, 10) AS day, model_ref, sum(coalesce(actual_cost_micros, estimated_cost_micros)) AS micros, count(*) AS n FROM model_budget_allocations WHERE reserved_at >= ? GROUP BY 1, 2 ORDER BY 1, 2", since))}`);
 console.log(`OPS_DEVELOPER_PURPOSE_TOKENS ${JSON.stringify(Object.fromEntries(purposeTokens))}`);
 console.log(`OPS_DEVELOPER_MEMORY_UNDO ${JSON.stringify(all("SELECT kind, count(*) AS batches, sum(undone_at IS NOT NULL) AS undone FROM memory_change_batches WHERE started_at >= ? GROUP BY kind", since))}`);
+for (const call of all("SELECT run_id, tool, outcome, duration_ms AS d, occurred_at AS t FROM tool_call_observations WHERE outcome <> 'succeeded' AND occurred_at >= ? ORDER BY occurred_at", since))
+  console.log(`OPS_DEVELOPER_TOOL_NOT_SUCCEEDED ${JSON.stringify({ run: call.run_id.slice(0, 18), tool: call.tool, outcome: call.outcome, d: call.d, t: call.t })}`);
 console.log(`OPS_DEVELOPER_OWNERS ${JSON.stringify(all("SELECT count(DISTINCT owner_id) AS owners FROM runs WHERE created_at >= ?", since))}`);
 JS
   ) 2>&1 | cut -c1-4000

@@ -35,7 +35,6 @@
 "status.off" = "关着";
 "status.setUp" = "去打开";
 "safari.hero" = "在 Safari 里把这一页交给 Himawari";
-"safari.purpose" = "看网页时想让 Himawari 总结、回答这一页上的问题或把这一页记下来，就在 Safari 里点一下 Himawari。";
 "safari.step1.key" = "第一步";
 "safari.step1" = "在 Safari 里点地址栏旁边的菜单按钮";
 "safari.step2.key" = "第二步";
@@ -53,4 +52,3 @@
 "share.step3.key" = "以后";
 "share.step3" = "写一句要 Himawari 做什么，或者直接交给 Himawari";
 "share.toggle" = "让别的 App 能交给 Himawari";
-"entry.note" = "关掉后不再收新的，已经交给 Himawari 的留在“感知到的”和对话里。";

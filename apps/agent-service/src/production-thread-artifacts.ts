@@ -10,6 +10,7 @@ import {
   type ThreadArtifactSource,
   type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
+import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
 
 export const THREAD_ARTIFACT_COPY_LIMIT_BYTES = 32 * 1024 * 1024;
 export const THREAD_ARTIFACTS_PER_CALL = 50;
@@ -110,7 +111,11 @@ export function classifyThreadArtifact(path: string): {
 }
 
 export function skipsThreadArtifact(path: string): boolean {
-  return path.split("/").some((part) => SKIPPED_DIRECTORIES.has(part));
+  return path
+    .split("/")
+    .some(
+      (part) => SKIPPED_DIRECTORIES.has(part) || part.startsWith(REJECTED_PATH_COMPONENT_PREFIX),
+    );
 }
 
 export interface ThreadArtifactCandidate {

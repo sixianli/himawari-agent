@@ -35,7 +35,6 @@
 "status.off" = "Off";
 "status.setUp" = "Set up";
 "safari.hero" = "Give the page you're on in Safari";
-"safari.purpose" = "When you want Himawari to sum up a page, answer a question about it, or remember it, tap Himawari in Safari and Himawari reads that page.";
 "safari.step1.key" = "Step 1";
 "safari.step1" = "In Safari, tap the menu button next to the address bar";
 "safari.step2.key" = "Step 2";
@@ -53,4 +52,3 @@
 "share.step3.key" = "From then on";
 "share.step3" = "Say what it should do, or just give it";
 "share.toggle" = "Let other apps give things to it";
-"entry.note" = "When off, nothing new comes in. What it already has stays in Perceived and in chats.";

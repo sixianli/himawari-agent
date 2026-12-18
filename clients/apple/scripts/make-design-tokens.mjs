@@ -239,15 +239,37 @@ export function generateCss(tokens) {
   ].join("\n");
 }
 
+export function generateAccentColor(tokens) {
+  const entry = (theme) => {
+    const [red, green, blue, alpha] = parseColor(tokens.color[theme].text);
+    const unit = (value) => (value / 255).toFixed(3);
+    return {
+      color: {
+        "color-space": "srgb",
+        components: {
+          alpha: alpha.toFixed(3),
+          blue: unit(blue),
+          green: unit(green),
+          red: unit(red),
+        },
+      },
+      idiom: "universal",
+    };
+  };
+  const dark = { appearances: [{ appearance: "luminosity", value: "dark" }], ...entry("dark") };
+  return `${JSON.stringify({ colors: [entry("light"), dark], info: { author: "xcode", version: 1 } }, null, 2)}\n`;
+}
+
 if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop())) {
-  const [input, output, cssOutput] = process.argv.slice(2);
+  const [input, output, cssOutput, accentOutput] = process.argv.slice(2);
   if (!input || !output) {
     process.stderr.write(
-      "usage: node make-design-tokens.mjs <tokens.json> <DesignTokens.swift> [tokens.css]\n",
+      "usage: node make-design-tokens.mjs <tokens.json> <DesignTokens.swift> [tokens.css] [AccentColor.colorset/Contents.json]\n",
     );
     process.exit(2);
   }
   const tokens = JSON.parse(readFileSync(input, "utf8"));
   writeFileSync(output, generate(tokens));
   if (cssOutput) writeFileSync(cssOutput, generateCss(tokens));
+  if (accentOutput) writeFileSync(accentOutput, generateAccentColor(tokens));
 }

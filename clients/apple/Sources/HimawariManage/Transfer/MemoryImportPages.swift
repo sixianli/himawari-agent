@@ -25,7 +25,6 @@ struct MemoryImportPastePage: View {
                 Button(action: copy) {
                     SettingsRow(icon: nil, title: M.copyPrompt, value: copied ? M.copied : nil)
                 }
-                .buttonStyle(.pressable)
             }
             SettingsGroup(label: M.aiStep2) {
                 TextEditor(text: $pasted)
@@ -76,12 +75,11 @@ struct MemoryImportPreviewPage: View {
                         Task { failed = !(await store.commit(reason: M.confirmImport(store.chosen.count))) }
                     }
                     .disabled(store.chosen.isEmpty)
-                    .hmDoneButton(M.importCommit(store.chosen.count))
                 }
             }
             if isDone {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(M.done, action: finish).hmDoneButton(M.done)
+                    Button(M.done, action: finish)
                 }
             }
         }
@@ -151,7 +149,6 @@ struct ImportItemRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
         .disabled(!item.selectable)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(item.checked && item.selectable ? .isSelected : [])

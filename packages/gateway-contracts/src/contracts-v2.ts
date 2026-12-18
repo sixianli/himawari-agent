@@ -1021,6 +1021,7 @@ export const ACTION_ENTRY_STATES = [
   "unknown",
   "withdrawn",
 ] as const;
+export const ACTION_ENTRY_FILE_CHANGES = ["created", "modified", "deleted"] as const;
 export const ACTION_ENTRY_UNDO = [
   "withdrawable",
   "available",
@@ -1073,6 +1074,12 @@ const actionEntrySchema = object({
       zh: codePointString(400),
       en: codePointString(400),
       ja: codePointString(400),
+    }),
+  ),
+  file: nullable(
+    object({
+      fileId: machineString,
+      change: enumeration(ACTION_ENTRY_FILE_CHANGES),
     }),
   ),
   name: nullable(actionWording(80)),

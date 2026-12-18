@@ -44,10 +44,6 @@ public struct SensesView<Handover: View>: View {
                     GroupedSection(Text(L.text("senses.handedOver"))) {
                         handover
                     }
-                    Text(L.text("senses.footnote"))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .padding(.horizontal, DesignTokens.Senses.footnotePaddingX)
                 }
                 .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
             }
@@ -58,7 +54,7 @@ public struct SensesView<Handover: View>: View {
     @ViewBuilder
     private func row(_ item: SenseItem) -> some View {
         let state = model.state(item)
-        let content = SenseRow(icon: item.icon, title: item.name, detail: item.text("detail"), status: state.label, statusColor: state.color, showsChevron: state != .serverUnsupported)
+        let content = SenseRow(icon: item.icon, title: item.name, detail: item.text("detail"), status: state.label, showsChevron: state != .serverUnsupported)
         if state == .serverUnsupported {
             content
         } else {
@@ -73,15 +69,13 @@ public struct SenseRow: View {
     let title: String
     let detail: String
     let status: String
-    let statusColor: Color
     let showsChevron: Bool
 
-    public init(icon: IconName, title: String, detail: String, status: String, statusColor: Color, showsChevron: Bool = true) {
+    public init(icon: IconName, title: String, detail: String, status: String, showsChevron: Bool = true) {
         self.icon = icon
         self.title = title
         self.detail = detail
         self.status = status
-        self.statusColor = statusColor
         self.showsChevron = showsChevron
     }
 
@@ -99,7 +93,7 @@ public struct SenseRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(status)
                 .hmType(DesignTokens.TypeScale.secondary)
-                .foregroundStyle(statusColor)
+                .foregroundStyle(Color.hmMuted)
             if showsChevron {
                 Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                     .foregroundStyle(Color.hmMuted)

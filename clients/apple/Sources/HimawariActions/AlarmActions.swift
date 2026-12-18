@@ -57,7 +57,7 @@ public final class AlarmActions: DeviceActionHandler, @unchecked Sendable {
         let title = try args.optionalString("label") ?? delivery.detail.localized()
         let stop = AlarmButton(text: LocalizedStringResource(stringLiteral: Self.stopTitle), textColor: Color.hmOnText, systemImageName: "stop.circle")
         let alert = AlarmPresentation.Alert(title: LocalizedStringResource(stringLiteral: title), stopButton: stop)
-        let attributes = AlarmAttributes<HimawariAlarmMetadata>(presentation: AlarmPresentation(alert: alert), tintColor: Color.hmSunBright)
+        let attributes = AlarmAttributes<HimawariAlarmMetadata>(presentation: AlarmPresentation(alert: alert), tintColor: Color.hmText)
         let configuration = AlarmManager.AlarmConfiguration<HimawariAlarmMetadata>(schedule: .fixed(date), attributes: attributes)
         let alarm = try await AlarmManager.shared.schedule(id: id, configuration: configuration)
         return Self.describe(alarm, label: title)

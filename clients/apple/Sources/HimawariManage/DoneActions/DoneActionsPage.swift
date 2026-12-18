@@ -4,6 +4,7 @@ import SwiftUI
 
 struct DoneActionsPage: View {
     let store: DoneActionsStore
+    let files: OwnerFilesStore
     var now: () -> Date = Date.init
 
     var body: some View {
@@ -47,21 +48,30 @@ struct DoneActionsPage: View {
     }
 
     private func row(_ entry: DoneAction) -> some View {
-        NavigationLink(value: HerPage.Page.doneAction(entry.entryId)) {
-            VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                Text(entry.title ?? M.doneActionDetail(entry.detail))
-                    .hmType(SL.rowValue)
-                    .foregroundStyle(Color.hmText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(M.doneActionTime(entry.createdAt) + " · " + M.doneActionState(entry))
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(DoneActionTone.color(entry))
-                    .fixedSize(horizontal: false, vertical: true)
+        NavigationLink(value: entry.changedFileId == nil ? HerPage.Page.doneAction(entry.entryId) : HerPage.Page.doneActionFile(entry.entryId)) {
+            HStack(spacing: 12) {
+                rowText(entry)
+                if let fileId = entry.changedFileId {
+                    DoneActionFileCounts(files: files, fileId: fileId)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, SL.rowTextGap)
         }
         .accessibilityIdentifier("done-action-\(entry.entryId)")
+    }
+
+    private func rowText(_ entry: DoneAction) -> some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            Text(entry.title ?? M.doneActionDetail(entry.detail))
+                .hmType(SL.rowValue)
+                .foregroundStyle(Color.hmText)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(M.doneActionTime(entry.createdAt) + " · " + M.doneActionState(entry))
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(DoneActionTone.color(entry))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, SL.rowTextGap)
     }
 
     private func row(_ batch: DoneActionBatch) -> some View {
@@ -101,8 +111,6 @@ struct DoneActionsPage: View {
             .accessibilityIdentifier("done-actions-hold")
         } header: {
             Text(M.doneActionsHoldGroup).foregroundStyle(Color.hmMuted)
-        } footer: {
-            TimersNote(text: M.doneActionsHoldFoot)
         }
     }
 }

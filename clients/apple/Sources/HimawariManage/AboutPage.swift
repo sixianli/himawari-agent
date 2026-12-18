@@ -38,7 +38,6 @@ struct AboutPage: View {
                     Button(action: openChangelog) {
                         SettingsRow(icon: nil, title: M.changelogTitle, chevron: true)
                     }
-                    .buttonStyle(.pressable)
                 }
             }
             SettingsGroup(label: M.aboutLicenses) {
@@ -48,7 +47,6 @@ struct AboutPage: View {
                     } label: {
                         SettingsRow(icon: nil, title: item.name, value: item.license, chevron: true)
                     }
-                    .buttonStyle(.pressable)
                 }
             }
         }

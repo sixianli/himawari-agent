@@ -4,6 +4,8 @@ import {
   type PayloadProtectorPort,
   type PayloadStorePort,
   type RunExecutionSourcePort,
+  type ThreadArtifactScope,
+  type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
 import {
   ACTION_REMOVES_THING,
@@ -18,6 +20,7 @@ import {
   type ActionUndoWording,
 } from "./action-undo.js";
 import { INBOX_EVENT_MESSAGE_PREFIX } from "./context-external-content.js";
+import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import { looksLikeCredential } from "./production-memory-classification.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
@@ -40,11 +43,17 @@ export interface ActionEntryReason {
   readonly owner: boolean;
 }
 
+export interface ActionEntryFile {
+  readonly fileId: string;
+  readonly change: "created" | "modified" | "deleted";
+}
+
 export interface ActionEntryDetails {
   readonly runId: string;
   readonly ask: string | null;
   readonly target: ActionEntryTarget | null;
   readonly basisNote: Wording | null;
+  readonly file: ActionEntryFile | null;
   readonly name: Wording | null;
   readonly thing: ActionThing | null;
   readonly source: ActionEntrySource | null;
@@ -66,6 +75,10 @@ export interface ActionEntryDetailsOptions {
   readonly source: (runId: string) => Promise<ActionRunSource | undefined>;
   readonly sourceLabel: (kind: string) => Wording | undefined;
   readonly ruleSummary: (ruleId: string) => Promise<string | null>;
+  readonly files?: {
+    readonly scope: ThreadArtifactScope;
+    readonly store: Pick<ThreadArtifactStorePort, "versions">;
+  };
 }
 
 export const ACTION_ASK_CHARACTERS = 200;
@@ -212,12 +225,13 @@ export class ActionEntryDescriber {
     entry: ActionLedgerEntry,
     state: { readonly undone: boolean },
   ): Promise<ActionEntryDetails> {
-    const [ask, read, source, basisNote, grant] = await Promise.all([
+    const [ask, read, source, basisNote, grant, file] = await Promise.all([
       this.#ask(entry.runId),
       this.#thing(entry),
       this.#source(entry.runId),
       this.#basisNote(entry),
       this.#grant(entry),
+      this.#file(entry),
     ]);
     const thing = read ?? fallbackThing(entry);
     const live =
@@ -235,6 +249,7 @@ export class ActionEntryDescriber {
           ? { text: read.text.zh, before: read.before?.zh ?? null }
           : null,
       basisNote,
+      file,
       name: ACTION_THING_NAMES.get(entry.capabilityRef) ?? null,
       thing: thing ? { ...thing, live } : null,
       source: source && sourceLabel ? { label: sourceLabel, at: source.occurredAt } : null,
@@ -251,6 +266,38 @@ export class ActionEntryDescriber {
             ? (ACTION_UNDO_WORDING.get(entry.capabilityRef) ?? null)
             : null,
     };
+  }
+
+  async #file(entry: ActionLedgerEntry): Promise<ActionEntryFile | null> {
+    const files = this.#options.files;
+    if (!files || entry.capabilityRef !== FILE_CHANGE_CAPABILITY_REF || entry.preview === null)
+      return null;
+    const versions = await files.store
+      .versions({
+        ...files.scope,
+        threadId: entry.threadId,
+        path: entry.preview,
+      })
+      .catch(() => []);
+    const made = versions.find(
+      (version) => version.runId === entry.runId && version.toolCallId === entry.toolCallId,
+    );
+    if (made) {
+      const earlier = versions.some(
+        (version) =>
+          version.version < made.version &&
+          (version.deletedAt === null ||
+            Date.parse(version.deletedAt) >= Date.parse(made.createdAt)),
+      );
+      return { fileId: made.id, change: earlier ? "modified" : "created" };
+    }
+    const removed = [...versions]
+      .sort((left, right) => right.version - left.version)
+      .find(
+        (version) =>
+          version.deletedRunId === entry.runId && version.deletedToolCallId === entry.toolCallId,
+      );
+    return removed ? { fileId: removed.id, change: "deleted" } : null;
   }
 
   #ask(runId: string): Promise<string | null> {

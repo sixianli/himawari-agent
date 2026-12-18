@@ -197,6 +197,7 @@ export class ProductionActionControl {
             ask: null,
             target: null,
             basisNote: null,
+            file: null,
             name: null,
             thing: null,
             source: null,
