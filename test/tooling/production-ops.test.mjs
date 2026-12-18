@@ -969,11 +969,11 @@ db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id 
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
 const now = new Date().toISOString();
 const parts = JSON.stringify([
-  { section: "tools", kind: "tool", name: "web_search", weight: 800, digest: "a" },
-  { section: "tools", kind: "tool", name: "settings_list", weight: 3000, digest: "b" },
-  { section: "system", kind: "section", name: "Osaka secret heading", weight: 500, digest: "c" },
-  { section: "history", kind: "tool_result", name: "secret-result", weight: 60000, digest: "d" },
-  { section: "history", kind: "owner", name: "owner", weight: 1000, digest: "e" },
+  ["tools", "tool", "web_search", 800, "a"],
+  ["tools", "tool", "settings_list", 3000, "b"],
+  ["system", "section", "Osaka secret heading", 500, "c"],
+  ["history", "tool_result", "secret-result", 60000, "d"],
+  ["history", "owner", "owner", 1000, "e"],
 ]);
 db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:a', 'i1', 'chat', 'claude', 65300, 60000, ?)").run(now);
 db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:b', 'i2', 'thread-title', 'claude', 10, 0, ?)").run(now);

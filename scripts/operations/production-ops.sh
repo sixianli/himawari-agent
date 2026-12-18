@@ -2114,6 +2114,7 @@ for (const call of calls) {
     continue;
   }
   if (!Array.isArray(parts)) continue;
+  parts = parts.map((part) => (Array.isArray(part) ? { section: part[0], kind: part[1], name: part[2], weight: part[3] } : part));
   const sums = {};
   const kinds = {};
   const tools = [];
