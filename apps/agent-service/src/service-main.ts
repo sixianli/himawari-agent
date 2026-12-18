@@ -1874,6 +1874,7 @@ export async function startTenantRuntime(
       const reminderTools = new ProductionReminderTools({
         writer: reminderWriter,
         timeZone: ownerTimeZone,
+        runSources: repository.runExecutionSource(configuration.ownerId, configuration.agentId),
       });
       const memoryWriteSettings = configuration.memory.write;
       const memoryWriteLimits = {

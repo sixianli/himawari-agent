@@ -79,6 +79,7 @@ export class ProductionTimerControl {
     const rows = [];
     for (const reminder of reminders) {
       const stored = await this.#reminders.read(reminder.reminderId);
+      if (!stored) continue;
       const at = localTime(reminder.remindAt, this.#timeZone.current());
       rows.push({
         timerId: reminder.reminderId,
@@ -90,7 +91,7 @@ export class ProductionTimerControl {
           reminder.repeat === "yearly"
             ? renderPrompt(TIMER_SCHEDULE_YEARLY, { at })
             : renderPrompt(TIMER_SCHEDULE_ONCE, { at }),
-        createdBy: "owner",
+        createdBy: stored.createdBy,
         status: "active",
         nextAt: reminder.remindAt,
         lastAt: null,
@@ -98,7 +99,7 @@ export class ProductionTimerControl {
         spentMicros: 0,
         runBudgetMicros: null,
         lastResult: null,
-        createdAt: stored?.createdAt ?? reminder.remindAt,
+        createdAt: stored.createdAt,
         condition: null,
         checkEveryMinutes: null,
       });

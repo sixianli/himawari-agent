@@ -189,12 +189,14 @@ describe("[ADR 0335] reminders follow the owner unless they belong to a place", 
     );
     const told = tellMainConversation(h, writer);
     const wakeUp = await writer.create({
+      createdBy: "owner",
       key: "wake-up",
       text: "起床",
       due: "2026-11-14T08:00",
       repeat: "none",
     });
     const meeting = await writer.create({
+      createdBy: "owner",
       key: "tokyo-meeting",
       text: "和东京团队开会",
       due: "2026-11-14T15:00",
@@ -212,6 +214,7 @@ describe("[ADR 0335] reminders follow the owner unless they belong to a place", 
       timeZone: "Asia/Tokyo",
     });
     const older = await writer.create({
+      createdBy: "owner",
       key: "older",
       text: "交房租",
       due: "2026-11-15T10:00",
@@ -266,7 +269,11 @@ describe("[ADR 0335] reminders follow the owner unless they belong to a place", 
   it("lets the model pin a reminder to a real zone and refuses a made-up one", async () => {
     const h = await harness();
     const writer = reminderWriter(h);
-    const tools = new ProductionReminderTools({ writer, timeZone: h.timeZone });
+    const tools = new ProductionReminderTools({
+      writer,
+      timeZone: h.timeZone,
+      runSources: h.repository.runExecutionSource(ownerId, agentId),
+    });
     const call = (toolCallId: string, args: Record<string, unknown>) =>
       tools.run({
         runId: "run-time-zone-reminder",
