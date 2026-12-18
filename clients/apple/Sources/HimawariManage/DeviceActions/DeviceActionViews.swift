@@ -608,6 +608,7 @@ public struct PermissionPrimerView: View {
             case .notDetermined:
                 Button(L.text("permission.continue"), action: ask)
                     .buttonStyle(.glassProminent)
+                    .foregroundStyle(Color.hmOnText)
                     .controlSize(.large)
                     .buttonSizing(.flexible)
             case .denied:
@@ -615,6 +616,7 @@ public struct PermissionPrimerView: View {
                     if let url = URL(string: SystemSettings.appURL) { openURL(url) }
                 }
                 .buttonStyle(.glassProminent)
+                .foregroundStyle(Color.hmOnText)
                 .controlSize(.large)
                 .buttonSizing(.flexible)
             default:
