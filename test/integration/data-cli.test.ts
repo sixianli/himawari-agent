@@ -171,6 +171,19 @@ async function seedRunTrace(side: Side) {
       )
       .run(`trace-${index}`, side.ownerId, side.agentId, index + 1, type, ref, at, at);
   }
+  const historyRef = await putPayload(
+    side,
+    "payload-history-result",
+    '{"role":"toolResult","toolName":"bash","isError":true,"content":[{"type":"text","text":"python3: No module named reportlab"}]}',
+  );
+  side.database
+    .prepare(
+      `INSERT INTO run_payload_artifacts (owner_id, agent_id, run_id, purpose, operation_key,
+        payload_ref, content_digest, content_type, classification, created_at, history_sequence)
+      SELECT owner_id, agent_id, 'run:inbox:trace', 'runtime_history', 'message:1', ref,
+        content_digest, 'application/json', 'private', ?, 1 FROM payloads WHERE ref = ?`,
+    )
+    .run(at, historyRef);
   side.database
     .prepare(
       "UPDATE payloads SET encryption_metadata_json = NULL, encryption_algorithm = 'retired-algorithm' WHERE ref = ?",
@@ -571,9 +584,19 @@ describe("data admin CLI", () => {
         externalContent: true,
         summary: { text: "Google 通知：WPS Office 登录" },
       });
-      expect(trace.runs[0].events[0].detail.text).toContain("rm plants-vs-zombies.html");
-      expect(trace.runs[0].events[3].detail.text).toContain("BROWSER_SITE_NOT_ALLOWED");
-      expect(trace.runs[0].events[1]).not.toHaveProperty("detail");
+      const details = trace.runs[0].details;
+      expect(details[trace.runs[0].events[0].detailRef].text).toContain(
+        "rm plants-vs-zombies.html",
+      );
+      expect(details[trace.runs[0].events[3].detailRef].text).toContain("BROWSER_SITE_NOT_ALLOWED");
+      expect(trace.runs[0].events[1]).not.toHaveProperty("detailRef");
+      expect(Object.keys(details)).toHaveLength(2);
+      expect(trace.runs[0].history).toEqual([
+        expect.objectContaining({
+          sequence: 1,
+          message: { text: expect.stringContaining("No module named reportlab") },
+        }),
+      ]);
       expect(trace.runs[0].events[2].payload).toMatchObject({
         text: null,
         unreadable: { code: "PAYLOAD_UNSUPPORTED_ALGORITHM", algorithm: "retired-algorithm" },

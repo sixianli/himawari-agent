@@ -142,6 +142,7 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
         summary: await text(event["summary_ref"]),
       });
     const events = [];
+    const details: Record<string, TracedText> = {};
     for (const event of all(
       `SELECT sequence, event_type, occurred_at, payload_ref FROM trace_events
       WHERE owner_id = ? AND agent_id = ? AND run_id = ? ORDER BY sequence`,
@@ -151,12 +152,13 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
     )) {
       const payload = event["payload_ref"] === null ? null : await text(event["payload_ref"]);
       const detailRef = nestedPayloadRef(payload?.text ?? null);
+      if (detailRef !== null && !(detailRef in details)) details[detailRef] = await text(detailRef);
       events.push({
         sequence: event["sequence"],
         type: event["event_type"],
         occurredAt: event["occurred_at"],
         payload,
-        ...(detailRef === null ? {} : { detail: await text(detailRef) }),
+        ...(detailRef === null ? {} : { detailRef }),
       });
     }
     const messages = [];
@@ -175,6 +177,20 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
         committedAt: message["committed_at"],
         content: await text(message["content_ref"]),
       });
+    const history = [];
+    for (const entry of all(
+      `SELECT history_sequence, payload_ref, created_at FROM run_payload_artifacts
+      WHERE owner_id = ? AND agent_id = ? AND run_id = ? AND purpose = 'runtime_history'
+      ORDER BY history_sequence, created_at`,
+      scope.ownerId,
+      scope.agentId,
+      runId,
+    ))
+      history.push({
+        sequence: entry["history_sequence"],
+        createdAt: entry["created_at"],
+        message: await text(entry["payload_ref"]),
+      });
     exported.push({
       id: runId,
       threadId: run["thread_id"],
@@ -183,6 +199,8 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
       updatedAt: run["updated_at"],
       inbox,
       events,
+      details,
+      history,
       messages,
       tools: all(
         `SELECT tool_call_id, tool, outcome, duration_ms, occurred_at FROM tool_call_observations
