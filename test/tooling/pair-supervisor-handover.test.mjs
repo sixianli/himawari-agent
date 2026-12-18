@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-const supervisor = path.resolve("scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs");
+const supervisor = path.resolve(
+  "scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs",
+);
 const asRoot = process.getuid?.() === 0;
 const serviceAccount = asRoot ? { uid: 65534, gid: 65534 } : {};
 const running = [];
@@ -12,7 +14,8 @@ const directories = [];
 
 afterEach(() => {
   for (const child of running.splice(0)) if (child.exitCode === null) child.kill("SIGKILL");
-  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
 });
 
 function release(root, name, { agentExitsAfterMs } = {}) {
@@ -26,7 +29,10 @@ function release(root, name, { agentExitsAfterMs } = {}) {
       exitAfter ? `sleep ${exitAfter / 1000}; exit 3` : "while :; do sleep 0.05; done",
     ].join("\n");
   writeFileSync(path.join(prefix, "bin", "himawari-execution-worker"), body("worker"));
-  writeFileSync(path.join(prefix, "bin", "himawari-agent-service"), body("agent", agentExitsAfterMs));
+  writeFileSync(
+    path.join(prefix, "bin", "himawari-agent-service"),
+    body("agent", agentExitsAfterMs),
+  );
   chmodSync(path.join(prefix, "bin", "himawari-execution-worker"), 0o755);
   chmodSync(path.join(prefix, "bin", "himawari-agent-service"), 0o755);
   return prefix;
@@ -82,15 +88,22 @@ function setup() {
 
 const started = (role, release) => (line) =>
   line.event === "started" && line.role === role && line.release === release;
-const event = (name, fields = {}) => (line) =>
-  line.event === name && Object.entries(fields).every(([key, value]) => line[key] === value);
+const event =
+  (name, fields = {}) =>
+  (line) =>
+    line.event === name && Object.entries(fields).every(([key, value]) => line[key] === value);
 
 describe("pair supervisor hands the service over between releases", () => {
   it("starts the new pair beside the running one, then retires the old pair and keeps serving", async () => {
     const pair = setup();
     await pair.waitFor(started("agent", "old"));
     const next = release(pair.root, "new");
-    pair.request({ requestId: "r1", action: "start-next", prefix: next, config: "/etc/himawari/new.json" });
+    pair.request({
+      requestId: "r1",
+      action: "start-next",
+      prefix: next,
+      config: "/etc/himawari/new.json",
+    });
     await pair.waitFor(event("pair.next_started", { requestId: "r1" }));
     expect(pair.lines.find(started("agent", "new")).config).toBe("/etc/himawari/new.json");
     expect(pair.lines.some(event("pair.child_exit"))).toBe(false);
@@ -119,7 +132,9 @@ describe("pair supervisor hands the service over between releases", () => {
     });
     const next = await pair.waitFor(event("pair.next_started"));
     pair.request({ requestId: "r2", action: "abort-next" });
-    await pair.waitFor(event("pair.next_aborted", { requestId: "r2", generation: next.generation }));
+    await pair.waitFor(
+      event("pair.next_aborted", { requestId: "r2", generation: next.generation }),
+    );
     const exits = pair.lines.filter(event("pair.child_exit"));
     expect(exits.every((line) => line.generation === next.generation)).toBe(true);
     expect(exits).toHaveLength(2);
@@ -137,7 +152,9 @@ describe("pair supervisor hands the service over between releases", () => {
     });
     await pair.waitFor(event("pair.next_failed", { name: "agent" }));
     pair.request({ requestId: "r2", action: "retire-current" });
-    await pair.waitFor(event("pair.handover_rejected", { requestId: "r2", code: "PAIR_HANDOVER_NO_NEXT" }));
+    await pair.waitFor(
+      event("pair.handover_rejected", { requestId: "r2", code: "PAIR_HANDOVER_NO_NEXT" }),
+    );
     expect(pair.child.exitCode).toBeNull();
     expect(pair.lines.filter(event("pair.child_exit", { name: "agent" }))).toHaveLength(1);
   });
