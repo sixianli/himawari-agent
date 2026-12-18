@@ -212,11 +212,7 @@
     },
     {
       "feature": "额度：每天能用多少、按天查看",
-      "scenes": [
-        "next-3-her-allowances",
-        "next-3-her-allowances-empty",
-        "next-3-her-allowance-days"
-      ],
+      "scenes": ["next-3-her-allowances", "next-3-her-allowances-empty"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"

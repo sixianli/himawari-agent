@@ -21,37 +21,7 @@ public struct ListenElapsedText: View {
 
     public static func clock(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds))
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let rest = total % 60
-        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
-    }
-}
-
-public struct ListenIslandCompact: View {
-    private let state: ListenLiveState
-    private let now: Date?
-
-    public init(state: ListenLiveState, now: Date? = nil) {
-        self.state = state
-        self.now = now
-    }
-
-    public var body: some View {
-        HStack {
-            HStack(spacing: 6) {
-                SunflowerMark()
-                    .frame(width: 18, height: 18)
-                Text(L.text(state.phase == .paused ? "live.paused" : "live.listening"))
-                    .font(.system(size: 13, weight: .semibold))
-            }
-            Spacer(minLength: 8)
-            ListenElapsedText(startedAt: state.startedAt, now: now)
-                .font(.rounded(13, weight: .regular))
-                .foregroundStyle(.white.opacity(0.8))
-                .monospacedDigit()
-        }
-        .foregroundStyle(.white)
+        return Duration.seconds(total).formatted(.time(pattern: total >= 3600 ? .hourMinuteSecond : .minuteSecond))
     }
 }
 
@@ -61,30 +31,46 @@ public struct ListenLockBanner: View {
     private let pause: AnyView
     private let stop: AnyView
 
-    public init<Pause: View, Stop: View>(state: ListenLiveState, now: Date? = nil, @ViewBuilder pause: (AnyView) -> Pause, @ViewBuilder stop: (AnyView) -> Stop) {
+    public init<Pause: View, Stop: View>(state: ListenLiveState, now: Date? = nil, @ViewBuilder pause: (Text) -> Pause, @ViewBuilder stop: (Text) -> Stop) {
         self.state = state
         self.now = now
-        self.pause = AnyView(pause(AnyView(Self.capsule(L.text("live.pause"), primary: false))))
-        self.stop = AnyView(stop(AnyView(Self.capsule(L.text("live.stop"), primary: true))))
+        self.pause = AnyView(pause(Text(L.text("live.pause"))).listenSecondaryButton())
+        self.stop = AnyView(stop(Text(L.text("live.stop"))).listenPrimaryButton())
     }
 
     public var body: some View {
-        HStack(spacing: 12) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DesignTokens.Size.rowGap) {
+                heading
+                pause
+                stop
+            }
+            VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
+                heading
+                HStack(spacing: DesignTokens.Size.rowGap) {
+                    pause
+                    stop
+                }
+            }
+        }
+        .padding(DesignTokens.Size.cardPaddingX)
+    }
+
+    private var heading: some View {
+        HStack(spacing: DesignTokens.Size.rowGap) {
             SunflowerMark()
-                .frame(width: 40, height: 40)
-            VStack(alignment: .leading, spacing: 2) {
+                .frame(width: DesignTokens.Chat.liveActivityMark, height: DesignTokens.Chat.liveActivityMark)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
                 Text(L.text(state.phase == .paused ? "live.paused" : "live.listening"))
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.headline)
                     .foregroundStyle(Color.hmText)
                 subtitle
-                    .font(.system(size: 13))
+                    .font(.footnote)
                     .foregroundStyle(Color.hmMuted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            pause
-            stop
         }
-        .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 14))
     }
 
     @ViewBuilder
@@ -98,15 +84,6 @@ public struct ListenLockBanner: View {
             }
         }
     }
-
-    static func capsule(_ title: String, primary: Bool) -> some View {
-        Text(title)
-            .font(.system(size: 15, weight: primary ? .semibold : .regular))
-            .foregroundStyle(primary ? Color.hmOnText : Color.hmText)
-            .padding(.horizontal, primary ? 18 : 16)
-            .frame(height: 44)
-            .background(primary ? Color.hmText : Color.hmFill, in: Capsule())
-    }
 }
 
 public struct ListenCallPanel: View {
@@ -118,25 +95,17 @@ public struct ListenCallPanel: View {
         self.levels = levels
     }
 
-    public static let waveColor = Color(.sRGB, red: 242 / 255, green: 193 / 255, blue: 78 / 255, opacity: 1)
-
     public var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                SunflowerMark()
-                    .frame(width: 30, height: 30)
-                Text(L.text("live.calling"))
-                    .font(.headline)
-            }
+        VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
+            ListenPanelHeading(title: L.text("live.calling"))
             Text("\(Text(state.heard))\(Text(state.heardTail).foregroundStyle(Color.hmMuted))")
                 .font(.title3)
-                .padding(.top, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            VoiceLevels(levels: levels, color: Self.waveColor)
-                .frame(height: 56)
+            VoiceLevels(levels: levels, color: Color.hmMuted)
+                .frame(height: DesignTokens.Size.voiceLevels)
         }
         .foregroundStyle(Color.hmText)
-        .padding(EdgeInsets(top: 18, leading: 18, bottom: 14, trailing: 18))
+        .padding(DesignTokens.Size.cardPaddingX)
         .modifier(LockPanelBackground())
     }
 }
@@ -148,41 +117,59 @@ public struct ListenAskPanel<NotMe: View, ItsMe: View>: View {
 
     public init(state: ListenLiveState, @ViewBuilder notMe: (AnyView) -> NotMe, @ViewBuilder itsMe: (AnyView) -> ItsMe) {
         self.state = state
-        self.notMe = notMe(AnyView(Self.button(L.text("live.notMe"), primary: false)))
-        self.itsMe = itsMe(AnyView(Self.button(L.text("live.itsMe"), primary: true)))
+        self.notMe = notMe(AnyView(Text(L.text("live.notMe")).frame(maxWidth: .infinity)))
+        self.itsMe = itsMe(AnyView(Label(L.text("live.itsMe"), systemImage: "faceid").frame(maxWidth: .infinity)))
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                SunflowerMark()
-                    .frame(width: 30, height: 30)
-                Text(L.text("live.ask"))
-                    .font(.headline)
-            }
+        VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
+            ListenPanelHeading(title: L.text("live.ask"))
             Text(ListenText.askExplanation(heard: state.heard, reason: state.refusal ?? .speakerUnconfirmed))
                 .font(.subheadline)
                 .foregroundStyle(Color.hmMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 8) {
-                notMe
-                itsMe
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DesignTokens.Size.textGap) { buttons }
+                VStack(spacing: DesignTokens.Size.textGap) { buttons }
             }
         }
         .foregroundStyle(Color.hmText)
-        .padding(18)
+        .padding(DesignTokens.Size.cardPaddingX)
         .modifier(LockPanelBackground())
     }
 
-    static func button(_ title: String, primary: Bool) -> some View {
-        HStack(spacing: 6) {
-            if primary { Icon(.faceId, size: 20) }
+    @ViewBuilder
+    private var buttons: some View {
+        notMe.listenSecondaryButton()
+        itsMe.listenPrimaryButton()
+    }
+}
+
+struct ListenPanelHeading: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Size.rowGap) {
+            SunflowerMark()
+                .frame(width: DesignTokens.Chat.liveActivityMark, height: DesignTokens.Chat.liveActivityMark)
+                .accessibilityHidden(true)
             Text(title)
+                .font(.headline)
         }
-        .font(primary ? .subheadline.weight(.semibold) : .subheadline)
-        .foregroundStyle(primary ? Color.hmOnText : Color.hmText)
-        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
-        .background(primary ? Color.hmText : Color.hmFill, in: Capsule())
+    }
+}
+
+extension View {
+    func listenSecondaryButton() -> some View {
+        buttonStyle(.bordered)
+            .controlSize(.large)
+    }
+
+    func listenPrimaryButton() -> some View {
+        buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(Color.hmText)
+            .foregroundStyle(Color.hmOnText)
     }
 }
 
@@ -190,124 +177,5 @@ struct LockPanelBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
-    }
-}
-
-public struct LockScreenBackdrop<Content: View>: View {
-    private let time: String
-    private let date: String
-    private let content: Content
-
-    public init(time: String, date: String, @ViewBuilder content: () -> Content) {
-        self.time = time
-        self.date = date
-        self.content = content()
-    }
-
-    public var body: some View {
-        ZStack {
-            LinearGradient(
-                stops: [
-                    .init(color: Color(.sRGB, red: 59 / 255, green: 50 / 255, blue: 20 / 255, opacity: 1), location: 0),
-                    .init(color: Color(.sRGB, red: 35 / 255, green: 42 / 255, blue: 28 / 255, opacity: 1), location: 0.6),
-                    .init(color: Color(.sRGB, red: 28 / 255, green: 29 / 255, blue: 26 / 255, opacity: 1), location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            RadialGradient(
-                colors: [Color(.sRGB, red: 122 / 255, green: 84 / 255, blue: 16 / 255, opacity: 1), .clear],
-                center: UnitPoint(x: 300 / 390, y: 120 / 844),
-                startRadius: 0,
-                endRadius: 400
-            )
-            VStack(spacing: 0) {
-                Text(date)
-                    .font(.system(size: 20))
-                    .foregroundStyle(.white.opacity(0.88))
-                Text(time)
-                    .font(.rounded(96, weight: .bold))
-                    .tracking(-2)
-                    .foregroundStyle(.white)
-                Spacer(minLength: 0)
-                content
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 34)
-            }
-            .padding(.top, 78)
-        }
-        .ignoresSafeArea()
-        .environment(\.colorScheme, .dark)
-    }
-}
-
-public struct LockNotificationCard: View {
-    private let title: String
-    private let bodyText: String
-    private let when: String
-    private let actions: [String]
-
-    public init(title: String, body: String, when: String, actions: [String]) {
-        self.title = title
-        bodyText = body
-        self.when = when
-        self.actions = actions
-    }
-
-    public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 10) {
-                    SunflowerMark()
-                        .frame(width: 24, height: 24)
-                        .background(Color(.sRGB, red: 252 / 255, green: 252 / 255, blue: 251 / 255, opacity: 1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    Text(title)
-                        .font(.system(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(when)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Color(.sRGB, red: 214 / 255, green: 215 / 255, blue: 208 / 255, opacity: 1))
-                }
-                if !bodyText.isEmpty {
-                    Text(bodyText)
-                        .font(.system(size: 15))
-                        .lineSpacing(15 * 0.45 - 4)
-                        .foregroundStyle(Color(.sRGB, red: 236 / 255, green: 236 / 255, blue: 232 / 255, opacity: 1))
-                        .padding(.leading, 34)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if !actions.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
-                        Text(action)
-                            .font(.system(size: 15, weight: index == actions.count - 1 ? .semibold : .regular))
-                            .foregroundStyle(index == actions.count - 1 ? Color(.sRGB, red: 27 / 255, green: 28 / 255, blue: 25 / 255, opacity: 1) : .white)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(index == actions.count - 1 ? Color.white : Color.white.opacity(0.16), in: Capsule())
-                    }
-                }
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1))
-    }
-}
-
-extension View {
-    public func listenIslandPreviewSurface() -> some View {
-        self
-            .frame(width: 198, height: 37)
-            .background(Color.black, in: Capsule())
-    }
-
-    public func listenBannerPreviewSurface() -> some View {
-        self
-            .hmRaised(RoundedRectangle(cornerRadius: 30, style: .continuous), fill: Color.hmGlass, shadow: DesignTokens.Shadows.liftBig)
-            .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Color.hmGlassLine, lineWidth: 1))
-            .frame(width: 366)
     }
 }

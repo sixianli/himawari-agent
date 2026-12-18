@@ -389,7 +389,7 @@ public struct HerPage: View {
         case .allowances:
             HerAllowancesPage(memory: memory) { path.removeLast() }
         case .timers:
-            TimersPage(store: timers, open: { path.append(.timer($0)) }) { path.removeLast() }
+            TimersPage(store: timers) { path.removeLast() }
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.removeLast() }
         case .doneActions:
@@ -399,21 +399,20 @@ public struct HerPage: View {
         case .doneActionBatch(let runId):
             DoneActionBatchPage(store: doneActions, runId: runId)
         case .about:
-            AboutPage(server: server, status: serverStatus, openChangelog: { path.append(.changelog) }) { path.removeLast() }
+            AboutPage(server: server, status: serverStatus, showsChangelog: true) { path.removeLast() }
         case .changelog:
             ChangelogPage()
         case .developer:
             DeveloperPage(
                 store: developer,
-                open: { path.append(.developerScreen($0)) },
-                openStatus: { path.append(.serverStatus) },
+                showsStatus: true,
                 messageOpener: messageOpener)
         case .developerScreen(let route):
-            DeveloperPage(store: developer, route: route, open: { path.append(.developerScreen($0)) }, messageOpener: messageOpener)
+            DeveloperPage(store: developer, route: route, messageOpener: messageOpener)
         case .serverStatus:
-            ServerStatusPage(store: serverStatus, openMemoryBackground: { path.append(.memoryBackground) }) { path.removeLast() }
+            ServerStatusPage(store: serverStatus, opensMemoryBackground: true) { path.removeLast() }
         case .memoryBackground:
-            MemoryBackgroundPage(store: serverStatus, openTidyUps: { path.append(.memory) }) { path.removeLast() }
+            MemoryBackgroundPage(store: serverStatus) { path.removeLast() }
         case .exportData:
             DataTransferPage(export: dataExport, importer: memoryImport, part: .export, openPaste: {}, openPreview: {}) { path.removeLast() }
         case .importData:

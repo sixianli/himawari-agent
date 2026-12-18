@@ -51,19 +51,13 @@ public struct ListenEvalKitView: View {
 
     private var header: some View {
         HStack {
-            Button {
+            SystemCloseButton {
                 Task {
                     await recorder?.stop()
                     close()
                 }
-            } label: {
-                Icon(.x, size: 18)
-                    .foregroundStyle(Color.hmText)
-                    .frame(width: 48, height: 48)
-                    .background(Color.hmFill, in: Circle())
             }
-            .buttonStyle(.pressable)
-            .accessibilityLabel(Text(EvalText.text("eval.close")))
+            .buttonStyle(.glass)
             Spacer()
             Text(EvalText.text("eval.title"))
                 .font(.system(size: 18, weight: .bold))

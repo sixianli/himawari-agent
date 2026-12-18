@@ -21,7 +21,6 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herNotifications = "next-3-her-notifications"
     case herAllowances = "next-3-her-allowances"
     case herAllowancesEmpty = "next-3-her-allowances-empty"
-    case herAllowanceDays = "next-3-her-allowance-days"
     case memoryVersions = "next-4-memory-versions"
     case memoryTrash = "next-4-memory-trash"
     case memoryTidyUps = "next-13-memory-tidy-ups"
@@ -242,10 +241,6 @@ public struct ManageDemoView: View {
             NavigationStack { FileChangesPage(store: FileChangesDemo.store(), file: FileChangesDemo.coverV2, base: nil, offersScope: false) }
         case .herFileChangesTooLarge:
             NavigationStack { FileChangesPage(store: FileChangesDemo.store(), file: FileChangesDemo.logV2, base: nil, offersScope: false) }
-        case .herAllowanceDays:
-            AllowanceDaysSheet(days: 7) { _ in }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .himawariScreenBackground()
         }
     }
 

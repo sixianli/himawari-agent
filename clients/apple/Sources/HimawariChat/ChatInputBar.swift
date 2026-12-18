@@ -54,15 +54,15 @@ struct ChatInputBar: View {
     var body: some View {
         HStack(alignment: .bottom, spacing: DesignTokens.Size.composerGap) {
             if let openAttach {
-                circle(.plus, label: L.text("attach.add"), fill: Color.hmFill, foreground: Color.hmText, action: openAttach)
+                circle(.plus, label: L.text("attach.add"), prominent: false, action: openAttach)
             }
             middle
             if voice, trailing != .stopAndSend {
-                circle(.microphone, label: L.text(dictating ? "chat.dictate.stop" : "chat.dictate"), fill: dictating ? Color.hmText : Color.hmFill, foreground: dictating ? Color.hmOnText : Color.hmText, action: toggleDictation)
+                circle(.microphone, label: L.text(dictating ? "chat.dictate.stop" : "chat.dictate"), prominent: dictating, action: toggleDictation)
                     .accessibilityIdentifier("chat.microphone")
             }
             if trailing == .stopAndSend {
-                circle(.playerStop, label: L.text("chat.stop"), fill: Color.hmFill, foreground: Color.hmText) { stop?() }
+                circle(.playerStop, label: L.text("chat.stop"), prominent: false) { stop?() }
                     .disabled(stop == nil)
                     .accessibilityIdentifier("chat.stopBesideSend")
                     .transition(.opacity)
@@ -95,11 +95,13 @@ struct ChatInputBar: View {
                 Icon(.playerStop, size: iconSize)
                     .opacity(stops ? 1 : 0)
             }
-            .foregroundStyle(Color.hmOnText)
-            .frame(width: buttonSize, height: buttonSize)
-            .background(Color.hmText, in: Circle())
+            .frame(width: iconSize, height: iconSize)
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .tint(Color.hmText)
+        .foregroundStyle(Color.hmOnText)
         .disabled(stops ? stop == nil : !canSend)
         .accessibilityLabel(Text(L.text(stops ? "chat.stop" : "chat.send")))
         .accessibilityIdentifier(stops ? "chat.stop" : "chat.send")
@@ -118,14 +120,20 @@ struct ChatInputBar: View {
             .frame(minHeight: buttonSize)
     }
 
-    private func circle(_ icon: IconName, label: String, fill: Color, foreground: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    @ViewBuilder
+    private func circle(_ icon: IconName, label: String, prominent: Bool, action: @escaping () -> Void) -> some View {
+        let button = Button(action: action) {
             Icon(icon, size: iconSize)
-                .foregroundStyle(foreground)
-                .frame(width: buttonSize, height: buttonSize)
-                .background(fill, in: Circle())
+                .frame(width: iconSize, height: iconSize)
         }
-        .buttonStyle(.pressable)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .tint(Color.hmText)
         .accessibilityLabel(Text(label))
+        if prominent {
+            button.buttonStyle(.borderedProminent).foregroundStyle(Color.hmOnText)
+        } else {
+            button.buttonStyle(.bordered).foregroundStyle(Color.hmText)
+        }
     }
 }
