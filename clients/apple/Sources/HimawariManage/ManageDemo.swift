@@ -8,7 +8,6 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case memory = "05-memory"
     case memoryDetail = "06-memory-detail"
     case memoryEdit = "18-memory-more-1-edit"
-    case rules = "18-memory-more-2-rules"
     case ruleDetail = "18-memory-more-3-rule-detail"
     case deviceAbilities = "19-settings-more-1-abilities"
     case her = "next-3-her"
@@ -103,10 +102,8 @@ public struct ManageDemoView: View {
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .memory("m8")) }
         case .memoryEdit:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .edit("m5")) }
-        case .rules:
-            NavigationStack { RulesPage(store: ManageDemo.memoryStore(), quietHours: nil) }
         case .ruleDetail:
-            NavigationStack { RulesPage(store: ManageDemo.memoryStore(), quietHours: nil, opening: "r1") }
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .rule("r1")) }
         case .deviceAbilities:
             her([.devices, .device(ManageDemo.phoneId)])
         case .her:
@@ -722,6 +719,7 @@ enum ManageDemo {
 
     private static var memories: String {
         let items = [
+            memory("m9", "规矩", "给没发过邮件的人发信，先问我", inference: false, recordedAt: "2026-10-20T03:00:00Z", lastUsedAt: nil, quote: "第一次给谁发邮件都先让我看一眼"),
             memory("m8", "出行", "出差安排的习惯：去大阪、名古屋这类三小时以内的城市坐新干线，不坐飞机；车票订早上八点前后出发的那一班，座位要靠窗，带插座的车厢优先。酒店选离会场步行十分钟以内的商务酒店，不要胶囊旅馆，也不要需要和别人共用浴室的地方；一晚预算控制在一万五千日元以内，超过了先问他。如果会议在下午，前一天晚上不提前过去，当天早上出发就行；如果会议在上午十点前，就前一天晚上入住。如果同一周有两次出差，中间那天不要再排别的会，留给他整理材料和休息。回程尽量当天回来，除非最后一个会结束已经过了晚上八点。出差期间的晚饭不用安排，他自己解决，但要提前查好酒店附近有没有营业到很晚的拉面店。要是新干线因为天气停运，直接改订第二天最早的一班，再告诉他。所有车票和酒店确认邮件都转到他的工作邮箱，同时在日历上建一个包含车次、座位号和酒店地址的事件。每次出差回来的第二天上午提醒他报销，报销截止是每月二十五号，过了就要等下个月。", inference: false, recordedAt: "2026-11-11T03:00:00Z", lastUsedAt: "2026-11-14T00:30:00Z", quote: "出差都照这个来"),
             memory("m1", "出行", "从家走到车站约 18 分钟", inference: true, recordedAt: "2026-11-10T01:00:00Z", lastUsedAt: "2026-11-12T01:20:00Z", quote: nil),
             memory("m5", "出行", "坐新干线喜欢靠窗", inference: false, recordedAt: "2026-10-30T03:00:00Z", lastUsedAt: nil, quote: "以后都帮我订靠窗的", earlier: ("坐新干线喜欢靠过道", "2026-09-12T03:00:00Z")),
@@ -754,8 +752,8 @@ enum ManageDemo {
 
     private static let rules = #"""
     {"payload":{"rules":[
-      {"ruleId":"r1","type":"quiet_hours","summary":"给没发过邮件的人发信，先问我","status":"active","enforced":true,"updatedAt":"2026-10-20T03:00:00Z","quote":"第一次给谁发邮件都先让我看一眼","changes":1,"lastUsed":{"at":"2026-11-12T01:02:00Z","kind":"email","decisionId":"decision-1"},"quoteSuperseded":true,"quoteLatestMemoryId":"m6"},
-      {"ruleId":"r2","type":"spend_limit","summary":"花钱超过 5000 日元先问我","status":"active","enforced":true,"updatedAt":"2026-10-28T03:00:00Z","quote":null,"changes":0,"lastUsed":null,"quoteSuperseded":false,"quoteLatestMemoryId":null}
+      {"ruleId":"r1","type":"quiet_hours","summary":"给没发过邮件的人发信，先问我","status":"active","enforced":true,"updatedAt":"2026-10-20T03:00:00Z","quote":"第一次给谁发邮件都先让我看一眼","changes":1,"lastUsed":{"at":"2026-11-12T01:02:00Z","kind":"email","decisionId":"decision-1"},"quoteSuperseded":true,"quoteLatestMemoryId":"m6","sourceMemoryId":"m9"},
+      {"ruleId":"r2","type":"spend_limit","summary":"花钱超过 5000 日元先问我","status":"active","enforced":true,"updatedAt":"2026-10-28T03:00:00Z","quote":null,"changes":0,"lastUsed":null,"quoteSuperseded":false,"quoteLatestMemoryId":null,"sourceMemoryId":null}
     ],"allowances":[
       {"allowanceId":"allowance:a1","allowFor":"always","title":"给 田中 发邮件","operation":"mail.send","recipients":["tanaka@example.co.jp"],"threadId":null,"expiresAt":null,"createdAt":"2026-11-24T03:00:00Z"},
       {"allowanceId":"allowance:a2","allowFor":"days","title":"改日历里的工作日程","operation":"calendar.update","recipients":[],"threadId":null,"threadTitle":null,"expiresAt":"2026-12-02T03:00:00Z","createdAt":"2026-11-25T03:00:00Z"},

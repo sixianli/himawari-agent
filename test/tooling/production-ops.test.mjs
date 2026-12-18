@@ -923,7 +923,9 @@ db.exec("INSERT INTO rule_book_history VALUES ('owner:a', 'agent:a', 'rule:one',
 db.exec("INSERT INTO memory_records VALUES ('memory:x', 'preference', 'active', 0, 0, '2026-12-02T00:00:00.000Z')");
 db.exec("INSERT INTO tool_call_observations VALUES ('run:a', 'c1', 'rule_create', 'succeeded', '2026-12-01T00:00:00.000Z')");
 db.exec("INSERT INTO tool_call_observations VALUES ('run:a', 'c2', 'web_search', 'succeeded', '2026-12-01T00:00:00.000Z')");
-db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026-12-03T00:00:00.000Z')");`,
+db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026-12-03T00:00:00.000Z')");
+db.exec("CREATE TABLE memory_reminders (id TEXT, memory_id TEXT, created_by TEXT, status TEXT, repeat TEXT, remind_at TEXT, created_at TEXT)");
+db.exec("INSERT INTO memory_reminders VALUES ('reminder:memory:reminder:run-osaka:toy', 'memory:x', 'self', 'scheduled', 'none', '2026-12-20T00:00:00.000Z', '2026-12-17T23:00:00.000Z')");`,
         database,
       ],
       { encoding: "utf8" },
@@ -949,8 +951,14 @@ db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026
     expect(child.stdout).toContain(
       'OPS_RULES_LEDGER [{"capability_ref":"memory.write","basis":"rule","state":"done","n":1,',
     );
+    expect(child.stdout).toContain(
+      'OPS_RULES_REMINDERS [{"created_by":"self","status":"scheduled","repeat":"none","remind_at":"2026-12-20T00:00:00.000Z","created_at":"2026-12-17T23:00:00.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_REMINDER_CREATORS [{"created_by":"self","status":"scheduled","n":1,',
+    );
     expect(child.stdout).toContain("OPS_DONE");
-    for (const leaked of ["Osaka", "secret-thread", "owner:a", "OPS_SEALED"])
+    for (const leaked of ["Osaka", "secret-thread", "owner:a", "run-osaka", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
   });
 
@@ -2539,6 +2547,19 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           });
           const midSystem = parsed.messages.some(({ role }) => role === "system");
           response.setHeader("content-type", "application/json");
+          const misplaced = parsed.messages.some(
+            ({ role }, index) => role === "system" && parsed.messages[index - 1]?.role !== "user",
+          );
+          if (misplaced) {
+            response.statusCode = 400;
+            response.end(
+              JSON.stringify({
+                type: "error",
+                error: { message: "role 'system' must follow a 'user' message" },
+              }),
+            );
+            return;
+          }
           if (midSystem && beta !== "inline-tools-2026-09-15") {
             response.statusCode = 400;
             response.end(
@@ -2546,7 +2567,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
             );
             return;
           }
-          const ask = JSON.stringify(parsed.messages.at(-1));
+          const ask = JSON.stringify(parsed.messages.findLast(({ role }) => role === "user"));
           response.end(
             JSON.stringify({
               stop_reason: ask.includes("Call probe_lookup") ? "tool_use" : "end_turn",
@@ -2706,7 +2727,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         ["probe_echo", false],
         ["__pi_deferred_placeholder__", true],
       ]);
-    expect(inline[1].messages[2]).toEqual({
+    expect(inline[1].messages.map(({ role }) => role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "system",
+    ]);
+    expect(inline[1].messages[3]).toEqual({
       role: "system",
       content: [
         {

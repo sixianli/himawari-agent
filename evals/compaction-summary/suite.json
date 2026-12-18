@@ -1,0 +1,23 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "压缩摘要：总结请求重复整段上一次请求以后，压缩前的用户原话、细节、没做完和等批准的事不比旧发法丢得多",
+  "features": ["conversation"],
+  "set": "regression",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/compaction-summary-eval/questions.json"],
+  "watch": [
+    "packages/runtime-pi/src/compaction-prefix.ts",
+    "packages/prompt-catalog/src/runtime.ts",
+    "scripts/evals/compaction-summary-live.eval.ts",
+    "test/fixtures/compaction-summary-eval/**"
+  ],
+  "prompts": ["runtime.compaction."],
+  "judges": ["scripts/evals/compaction-summary-live.eval.ts"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/compaction-summary-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 1
+  }
+}
