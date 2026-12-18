@@ -571,6 +571,19 @@ for (const beta of [true, false]) {
   if (!call) continue;
   await inline(`${tag}_after`, nonce, [...added, { role: "assistant", content: [call] }, { role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: "a yellow flower", cache_control: hour }] }], beta);
 }
+for (const entry of entries) {
+  if (entry.id === messagesModel || !(entry.native_endpoints ?? []).includes("/v1/messages")) continue;
+  const started = Date.now();
+  const response = await fetch(`${base}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01", "anthropic-beta": "inline-tools-2026-09-15" },
+    body: JSON.stringify({ model: entry.id, max_tokens: 64, stream: false, system: "probe", tools: [{ ...anchor, cache_control: undefined }, placeholder], messages: [{ role: "user", content: "Call probe_lookup with word set to sunflower." }, { role: "system", content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: lookup } }] }] }),
+  });
+  const text = await response.text();
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch {}
+  say("append", [entry.id, { status: response.status, ms: Date.now() - started, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
+}
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^([^O]|O[^P])/OPS_CACHE_PROBE_RAW &/' | cut -c1-3200
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0

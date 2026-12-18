@@ -2522,6 +2522,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
                   owned_by: "claude-2",
                   native_endpoints: ["/v1/messages"],
                 },
+                {
+                  id: "opencode-go/deepseek-v4.1-flash",
+                  native_endpoints: ["/v1/chat/completions", "/v1/messages"],
+                },
                 { id: "other/model", context_window: 1000 },
               ],
             }),
@@ -2705,7 +2709,19 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       'OPS_CACHE_PROBE catalog_endpoints ["claude-2/claude-sonnet-5-5",["/v1/messages"],null,null]',
     );
     expect(result.stdout).toContain("OPS_CACHE_PROBE inline_model claude-2/claude-sonnet-5-5");
-    expect(inline.map(({ beta, messages }) => [beta, messages.length])).toEqual([
+    expect(
+      inline
+        .filter(({ model }) => model !== "claude-2/claude-sonnet-5-5")
+        .map(({ model, beta, messages }) => [model, beta, messages.map(({ role }) => role)]),
+    ).toEqual([["opencode-go/deepseek-v4.1-flash", "inline-tools-2026-09-15", ["user", "system"]]]);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE append \["opencode-go\/deepseek-v4\.1-flash",\{"status":200,.*"called":\["probe_lookup"\]/u,
+    );
+    expect(
+      inline
+        .filter(({ model }) => model === "claude-2/claude-sonnet-5-5")
+        .map(({ beta, messages }) => [beta, messages.length]),
+    ).toEqual([
       ["inline-tools-2026-09-15", 1],
       ["inline-tools-2026-09-15", 4],
       ["inline-tools-2026-09-15", 6],
