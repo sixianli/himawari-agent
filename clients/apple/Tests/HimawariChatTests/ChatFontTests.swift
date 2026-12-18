@@ -34,7 +34,7 @@ struct ChatFontTests {
         let japanese = fontName(for: "直骨", script: .japanese)
         #expect(chinese != japanese, "Chinese \(chinese), Japanese \(japanese)")
         #expect(chinese.contains("PingFang"), "Chinese is drawn with \(chinese)")
-        #expect(japanese.contains("Hiragino"), "Japanese is drawn with \(japanese)")
+        #expect(japanese.contains("Hira"), "Japanese is drawn with \(japanese)")
     }
 
     @Test func serifUsesNewYorkAndTheBundledSerifForEachLanguage() {
@@ -56,7 +56,7 @@ struct ChatFontTests {
         #expect(ChatFont.familyExists("Georgia"))
         #expect(fontName(for: "HTTP", choice: .family("Georgia")).contains("Georgia"))
         #expect(fontName(for: "价", choice: .family("Georgia")).contains("PingFang"))
-        #expect(fontName(for: "直", choice: .family("Georgia"), script: .japanese).contains("Hiragino"))
+        #expect(fontName(for: "直", choice: .family("Georgia"), script: .japanese).contains("Hira"))
     }
 
     @Test func aFamilyThatIsGoneFallsBackToTheSystemFont() {

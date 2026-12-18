@@ -140,7 +140,7 @@ public enum ChatFont {
         if AnswerFontBench.systemFont { return system }
         #endif
         let latin: PlatformFontDescriptor
-        var cascade: [PlatformFontDescriptor] = []
+        var cascade: [Any] = []
         switch choice {
         case .system:
             latin = system.fontDescriptor
@@ -155,7 +155,7 @@ public enum ChatFont {
                 latin = system.fontDescriptor
             }
         }
-        cascade += systemCascade(for: system, script: script, size: size)
+        cascade += systemCascade(for: system, script: script)
         let descriptor = latin.addingAttributes([.cascadeList: cascade])
         #if canImport(UIKit)
         return UIFont(descriptor: descriptor, size: size)
@@ -164,12 +164,8 @@ public enum ChatFont {
         #endif
     }
 
-    private static func systemCascade(for system: PlatformFont, script: ChatScript, size: CGFloat) -> [PlatformFontDescriptor] {
-        let list = CTFontCopyDefaultCascadeListForLanguages(system as CTFont, [script.language] as CFArray) as? [CTFontDescriptor] ?? []
-        return list.compactMap { descriptor in
-            guard let name = CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute) as? String else { return nil }
-            return PlatformFontDescriptor(name: name, size: size)
-        }
+    private static func systemCascade(for system: PlatformFont, script: ChatScript) -> [Any] {
+        (CTFontCopyDefaultCascadeListForLanguages(system as CTFont, [script.language] as CFArray) as? [CTFontDescriptor]) ?? []
     }
 }
 

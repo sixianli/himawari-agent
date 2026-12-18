@@ -1,3 +1,4 @@
+import HimawariCore
 import HimawariDesign
 import SwiftUI
 #if canImport(UIKit)
