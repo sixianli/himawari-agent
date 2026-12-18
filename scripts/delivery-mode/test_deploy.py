@@ -934,6 +934,12 @@ class HandoverStepTest(DeployHarness):
         self.assertEqual(calls[-1], 'rollback')
         self.assertNotIn('S2_STOP', calls)
 
+    def test_a_new_release_handed_back_to_the_warm_old_one_is_recovered_without_the_rollback_script(self):
+        code, result, calls = self.deploy(FAKE_HANDOVER_EXIT='12')
+        self.assertEqual((code, result['result'], result['stoppedAt']), (12, 'recovered', 'S7_HANDOVER'))
+        self.assertNotIn('rollback', calls)
+        self.assertIn('DEPLOY_HANDED_BACK', Path(result['log']).read_text())
+
 
 class CopyCheckStepTest(DeployHarness):
     def test_I120_a_failed_copy_check_stops_before_the_service_stop(self):

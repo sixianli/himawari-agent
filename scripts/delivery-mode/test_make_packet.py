@@ -233,6 +233,64 @@ class HandoverScriptTest(RenderedPacket):
         crashed = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.failed', 'code': 'X'})), 'r1')
         self.assertEqual([failure['event'] for failure in crashed['failures']], ['startup.failed'])
 
+    def observation(self, fallback_events, answers=True):
+        handover = self.handover()
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        node = next(node for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef) and node.name == 'observe')
+        sent = []
+        serving_new = self.journal(
+            (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
+            (1, 100, self.supervisor('pair.child_spawned', name='worker', generation='new', pid=201)),
+            (1, 100, self.supervisor('pair.child_spawned', name='agent', generation='new', pid=202)),
+            (9, 100, self.supervisor('pair.next_started', requestId='r9', generation='back', current='new')),
+            (9, 100, self.supervisor('pair.child_spawned', name='worker', generation='back', pid=301)),
+            (9, 100, self.supervisor('pair.child_spawned', name='agent', generation='back', pid=302)),
+            *fallback_events,
+        )
+
+        class Clock:
+            now = 0.0
+
+            def time(self):
+                return self.now
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+
+        namespace = {**handover, 'time': Clock(), 'ready_budget_seconds': 30, 'old_prefix': '/opt/himawari/releases/old', 'evidence': Path('/evidence'),
+                     'request': lambda action, **fields: sent.append((action, fields)) or 'r9', 'journal_since': lambda started: serving_new,
+                     'show': lambda: {'ActiveState': 'active'}, 'answers_on': lambda socket_path: answers}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), namespace)
+        return namespace['observe']('r1', '/run/himawari/active.sock'), sent
+
+    def warm_fallback(self):
+        return (
+            (10, 302, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
+            (10, 302, {'component': 'agent-service', 'event': 'startup.step', 'step': 'sandbox-host-prepared'}),
+            (11, 301, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'}),
+        )
+
+    def test_after_taking_over_the_old_release_comes_back_warm_on_its_own_configuration_and_the_watch_ends_when_it_is_ready(self):
+        result, sent = self.observation(self.warm_fallback())
+        self.assertEqual(sent, [('start-next', {'prefix': '/opt/himawari/releases/old', 'config': '/evidence/original-config.json'})])
+        self.assertTrue(result['healthy'])
+        self.assertTrue(result['fallbackReady'])
+
+    def test_a_new_release_that_stops_answering_while_the_old_one_is_warm_is_handed_back(self):
+        result, sent = self.observation(self.warm_fallback(), answers=False)
+        self.assertFalse(result['healthy'])
+        self.assertTrue(result['fallbackReady'])
+        self.assertEqual(result['fallbackRequest'], 'r9')
+
+    def test_an_old_release_that_cannot_stand_by_again_does_not_fail_a_healthy_new_one(self):
+        result, sent = self.observation(((10, 302, {'component': 'agent-service', 'event': 'startup.failed', 'code': 'X'}),))
+        self.assertTrue(result['healthy'])
+        self.assertFalse(result['fallbackReady'])
+        self.assertEqual([failure['event'] for failure in result['fallbackFailures']], ['startup.failed'])
+
 
 class StartupPhaseTest(RenderedPacket):
     TAG = '[PG-5]'

@@ -129,6 +129,11 @@ while [[ "$index" -lt "${#actions[@]}" ]]; do
     actions=("${actions[@]}" "${legacy[@]}")
     continue
   fi
+  if [[ "$action" == S7_HANDOVER && "$code" -eq 12 ]]; then
+    echo "DEPLOY_STOPPED_AT $action exit=$code" >&2
+    echo "DEPLOY_HANDED_BACK: the new release was not healthy while the old one stood by warm; the old release took over again with its own configuration" >&2
+    result recovered "$action" "$code"
+  fi
   if [[ "$action" == S7_HANDOVER && "$code" -ne 0 && "$code" -ne 11 ]]; then
     stopped=1
   fi

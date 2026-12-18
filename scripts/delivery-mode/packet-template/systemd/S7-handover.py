@@ -22,11 +22,13 @@ fragment = Path('/etc/systemd/system/himawari-prod.service')
 node = Path('/opt/himawari/node/bin/node')
 unit = 'himawari-prod.service'
 new_prefix = '/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__'
+old_prefix = '__PKT_OLD_PREFIX__'
 handover_argument = '--handover-file ' + str(handover_file)
 service_uid, service_gid = __PKT_SERVICE_UID__, __PKT_SERVICE_GID__
 ready_budget_seconds = __PKT_STARTUP_READY_BUDGET_MS__ / 1000
 NOT_ELIGIBLE = 10
 OLD_STILL_SERVING = 11
+HANDED_BACK = 12
 STANDBY_STEPS = {'agent': {'standby', 'sandbox-host-prepared'}, 'worker': {'qualified'}}
 FAILURE_TERMS = ('failed', 'failure', 'error', 'timeout', 'lost', 'quarantined', 'child_exit', 'child_error', 'retryable')
 NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'})
@@ -178,6 +180,37 @@ def serving(view):
     return view['ready'] == {'agent', 'worker'} and view['retired']
 
 
+def answers_on(socket_path):
+    probe = subprocess.run(['/usr/bin/curl', '-fsS', '-o', '/dev/null', '--max-time', '5', '--unix-socket', socket_path, 'http://localhost/health/ready'], env=ENVIRONMENT, timeout=15)
+    return probe.returncode == 0
+
+
+def observe(new_request, socket_path):
+    started = time.time()
+    fallback_request = request('start-next', prefix=old_prefix, config=str(evidence / 'original-config.json'))
+    deadline = time.monotonic() + ready_budget_seconds
+    checks = []
+    while True:
+        entries = journal_since(started)
+        new = generation_view(entries, new_request)
+        fallback = generation_view(entries, fallback_request)
+        healthy = not new['failures'] and show()['ActiveState'] == 'active' and answers_on(socket_path)
+        checks.append({'at': time.time(), 'healthy': healthy})
+        warm = not fallback['failures'] and standing_by(fallback)
+        if not healthy:
+            return {'healthy': False, 'fallbackReady': warm, 'fallbackRequest': fallback_request, 'newFailures': new['failures'][:3], 'checks': checks[-5:], 'seconds': round(time.time() - started, 3)}
+        if warm or fallback['failures'] or time.monotonic() > deadline:
+            return {'healthy': True, 'fallbackReady': warm, 'fallbackRequest': fallback_request, 'fallbackFailures': fallback['failures'][:3], 'checks': len(checks), 'seconds': round(time.time() - started, 3)}
+        time.sleep(0.5)
+
+
+def hand_back(observation):
+    request('retire-current')
+    back = wait_for(time.time() - observation['seconds'] - 5, observation['fallbackRequest'], serving, 'HAND_BACK')
+    restore_configuration()
+    return {'pids': back['pids'], 'readyAt': back['readyAt']}
+
+
 def restore_configuration():
     if sha(configuration.read_bytes()) != binding['service']['oldConfigSha256']:
         write_atomically(configuration, original_configuration, service_uid, service_gid, 0o600)
@@ -247,6 +280,16 @@ try:
     if verified_doctor['passed'] is not True:
         fail('DOCTOR_UNEXPECTED_DEPENDENCY')
     startup['doctor'] = verified_doctor
+    observation = observe(next_request, json.loads(configuration.read_text())['http']['listenSocketPath'])
+    orchestration['observation'] = {key: value for key, value in observation.items() if key != 'fallbackRequest'}
+    if not observation['healthy']:
+        if not observation['fallbackReady']:
+            fail('NEW_RELEASE_UNHEALTHY_WITHOUT_A_WARM_OLD_RELEASE')
+        orchestration['handedBack'] = hand_back(observation)
+        exit_code = HANDED_BACK
+        raise SystemExit
+    request('abort-next')
+    orchestration['fallbackStopped'] = True
     write_atomically(fragment, new_unit, 0, 0, 0o644)
     orchestration['unitSwitched'] = True
     subprocess.run(['/usr/bin/systemctl', 'daemon-reload'], check=True, env=ENVIRONMENT, timeout=30)
@@ -257,6 +300,8 @@ try:
     orchestration['startupVerification'] = retain_json('s7-startup-verification.json', startup, service_gid, 0o640)
     orchestration['passed'] = True
     exit_code = 0
+except SystemExit:
+    pass
 except Exception as error:
     orchestration['errors'].append({'code': str(error) if isinstance(error, RuntimeError) else '__PKT_LABEL_UPPER___HANDOVER_EXECUTION_FAILED', **({} if isinstance(error, RuntimeError) else {'detail': repr(error)[:300]})})
     try:
@@ -278,5 +323,5 @@ finally:
         handover_file.unlink()
     orchestration['finishedAt'] = time.time()
     receipt = retain_json('s7-handover-result.json', orchestration, service_gid, 0o640)
-    print(json.dumps({'passed': orchestration['passed'], 'receipt': receipt, 'standby': orchestration.get('standby'), 'takeover': orchestration.get('takeover'), 'oldReleaseStillServing': exit_code == OLD_STILL_SERVING}))
+    print(json.dumps({'passed': orchestration['passed'], 'receipt': receipt, 'standby': orchestration.get('standby'), 'takeover': orchestration.get('takeover'), 'observation': orchestration.get('observation'), 'oldReleaseStillServing': exit_code in (OLD_STILL_SERVING, HANDED_BACK)}))
 sys.exit(exit_code)
