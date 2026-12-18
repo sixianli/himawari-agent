@@ -68,6 +68,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDoneActionChanged = "next-16-done-action-changed"
     case herDoneActionBatch = "next-16-done-action-batch"
     case herDoneActionMemory = "next-16-done-action-memory"
+    case herDoneActionFile = "next-18-done-action-file"
     case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
     case herMemoryBackground = "next-17-memory-background"
     case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
@@ -218,7 +219,7 @@ public struct ManageDemoView: View {
         case .herFiles:
             her([.files], files: ManageDemo.latestFiles())
         case .herDoneActions:
-            her([.doneActions])
+            her([.doneActions], fileStore: FileChangesDemo.store())
         case .herDoneActionsEmpty:
             her([.doneActions], doneActions: .demo([]))
         case .herDoneActionUndo:
@@ -233,6 +234,8 @@ public struct ManageDemoView: View {
             her([.doneActions, .doneActionBatch(DoneActionsStore.demoTidyRunId)])
         case .herDoneActionMemory:
             her([.doneActions, .doneAction(DoneActionsStore.demoMemoryUpdateId)])
+        case .herDoneActionFile:
+            her([.doneActions, .doneActionFile(DoneActionsStore.demoFileId)], fileStore: FileChangesDemo.store())
         case .herFileVersions:
             NavigationStack { FileVersionsPage(store: FileChangesDemo.store(), file: FileChangesDemo.gardenV3) }
         case .herFileChanges:
@@ -244,7 +247,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -252,7 +255,7 @@ public struct ManageDemoView: View {
             timers: timers,
             doneActions: doneActions,
             personal: personal ? ManageDemo.personalStore() : nil,
-            files: OwnerFilesStore(files: files),
+            files: fileStore ?? OwnerFilesStore(files: files),
             gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
             memoryImport: memoryImport,
             listening: DemoListening(),
@@ -308,6 +311,7 @@ extension DoneActionsStore {
     static let demoRuleId = "action-rule"
     static let demoTidyRunId = "run-tidy"
     static let demoMemoryUpdateId = "action-memory-update"
+    static let demoFileId = "action-file"
 
     static func demo(_ entries: [DoneAction] = demoEntries()) -> DoneActionsStore {
         let snapshot = DoneActionsSnapshot(entries: entries, holdSeconds: 10, holdChoices: [0, 5, 10, 20, 30], generatedAt: Date())
@@ -343,6 +347,7 @@ extension DoneActionsStore {
             DoneAction(entryId: "action-forget-1", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "12 月 1 日下午三点考试"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
             DoneAction(entryId: "action-forget-2", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "出门前提醒带伞"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
             DoneAction(entryId: "action-forget-3", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "每天早上 7 点提醒起床"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
+            DoneAction(entryId: demoFileId, threadId: "thread-demo", threadTitle: "做个小游戏", tool: "bash", detail: detail("改了 sunflower-garden.html", "Changed sunflower-garden.html", "変更：sunflower-garden.html"), preview: "sunflower-garden.html", state: .done, undo: .available, basis: .policy, createdAt: at(days: 0, 9, 50), settledAt: at(days: 0, 9, 50), runId: "run-garden", ask: "把向日葵换成晶能塔，再加一个冰塔", file: DoneAction.FileLink(fileId: FileChangesDemo.gardenV3.fileId, change: .modified)),
             DoneAction(entryId: demoMemoryUpdateId, threadId: "thread-move", threadTitle: "搬家的事", tool: "memory_update", detail: detail("改一条记忆", "Update a memory", "記憶を更新"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 8, 30), settledAt: at(days: 0, 8, 30), runId: "run-move", ask: "我下个月搬到东京", target: DoneAction.Target(text: "2027 年 1 月搬到东京", before: "12 月搬到东京"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
             DoneAction(entryId: demoRuleId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "owner_rule_set", detail: detail("立规则", "Set a rule", "ルールを決める"), title: "立了规则“扣款邮件一律提醒”", state: .done, undo: .changed, basis: .approved, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7)),
             DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25)),

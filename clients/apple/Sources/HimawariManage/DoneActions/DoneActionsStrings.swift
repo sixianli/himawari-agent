@@ -73,6 +73,7 @@ extension M {
     }
 
     static var doneActionUndo: String { text("撤回", ja: "取り消す", en: "Undo") }
+    static var doneActionFileUndo: String { text("撤回这个文件（回到改之前）", ja: "このファイルを元に戻す（変更前に戻す）", en: "Undo This File (Back to Before)") }
     static var doneActionTry: String { text("试着撤回", ja: "取り消しを試す", en: "Try to undo") }
     static var doneActionChangeFailed: String { text("没撤成，再试一次", ja: "できませんでした。もう一度", en: "That didn't go through. Try again") }
 

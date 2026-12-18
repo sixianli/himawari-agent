@@ -954,6 +954,47 @@ db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026
       expect(child.stdout).not.toContain(leaked);
   });
 
+  it("tool-context counts how much of each round's attached material repeats what earlier rounds already attached", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
+db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+const first = new Date(Date.now() - 60000).toISOString();
+const later = new Date().toISOString();
+const round = (rows) => JSON.stringify(rows);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:a', 'i1', 'chat', 'claude', 1000, 0, ?)").run(first);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:a', 'i2', 'chat', 'claude', 1000, 0, ?)").run(first);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:c', 'i3', 'chat', 'claude', 1000, 0, ?)").run(later);
+const roundA = round([["material", "time", "time", 20, "t1"], ["material", "memory", "Osaka memory", 400, "m1"]]);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:a', 'i1', ?)").run(roundA);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:a', 'i2', ?)").run(roundA);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:c', 'i3', ?)").run(round([["material", "time", "time", 20, "t2"], ["material", "memory", "Osaka memory", 400, "m1"], ["material", "memory", "other", 300, "m2"]]));`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("tool-context", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_TOOLCTX_MATERIAL_KINDS {"time":{"runs":2,"weight":40,"repeatedWeight":0,',
+    );
+    expect(child.stdout).toContain('"memory":{"runs":3,"weight":1100,"repeatedWeight":400,');
+    for (const leaked of ["Osaka", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
   it("tool-context sizes each part of main-thread requests and counts tool use per round, without conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
