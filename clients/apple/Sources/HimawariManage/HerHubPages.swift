@@ -85,9 +85,6 @@ struct PersonalizationPage: View {
                         HerLinkLabel(title: M.nameRow, value: personal.name ?? M.nameUnset)
                     }
                 }
-                NavigationLink(value: HerPage.Page.rules) {
-                    HerLinkLabel(title: M.rules)
-                }
                 if personal.canChooseModel, let model = personal.chosenModel {
                     NavigationLink(value: HerPage.Page.model) {
                         HerLinkLabel(title: M.modelRow, value: M.modelName(model))

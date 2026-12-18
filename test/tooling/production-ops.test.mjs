@@ -923,7 +923,9 @@ db.exec("INSERT INTO rule_book_history VALUES ('owner:a', 'agent:a', 'rule:one',
 db.exec("INSERT INTO memory_records VALUES ('memory:x', 'preference', 'active', 0, 0, '2026-12-02T00:00:00.000Z')");
 db.exec("INSERT INTO tool_call_observations VALUES ('run:a', 'c1', 'rule_create', 'succeeded', '2026-12-01T00:00:00.000Z')");
 db.exec("INSERT INTO tool_call_observations VALUES ('run:a', 'c2', 'web_search', 'succeeded', '2026-12-01T00:00:00.000Z')");
-db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026-12-03T00:00:00.000Z')");`,
+db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026-12-03T00:00:00.000Z')");
+db.exec("CREATE TABLE memory_reminders (id TEXT, memory_id TEXT, created_by TEXT, status TEXT, repeat TEXT, remind_at TEXT, created_at TEXT)");
+db.exec("INSERT INTO memory_reminders VALUES ('reminder:memory:reminder:run-osaka:toy', 'memory:x', 'self', 'scheduled', 'none', '2026-12-20T00:00:00.000Z', '2026-12-17T23:00:00.000Z')");`,
         database,
       ],
       { encoding: "utf8" },
@@ -949,8 +951,14 @@ db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026
     expect(child.stdout).toContain(
       'OPS_RULES_LEDGER [{"capability_ref":"memory.write","basis":"rule","state":"done","n":1,',
     );
+    expect(child.stdout).toContain(
+      'OPS_RULES_REMINDERS [{"created_by":"self","status":"scheduled","repeat":"none","remind_at":"2026-12-20T00:00:00.000Z","created_at":"2026-12-17T23:00:00.000Z"}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_REMINDER_CREATORS [{"created_by":"self","status":"scheduled","n":1,',
+    );
     expect(child.stdout).toContain("OPS_DONE");
-    for (const leaked of ["Osaka", "secret-thread", "owner:a", "OPS_SEALED"])
+    for (const leaked of ["Osaka", "secret-thread", "owner:a", "run-osaka", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
   });
 
@@ -1165,6 +1173,132 @@ console.log(JSON.stringify(new DatabaseSync(process.argv[1]).prepare("SELECT id,
       { id: "kept", status: "queued", failures: 0, reason: null, run: null },
       { id: "swept", status: "failed", failures: 3, reason: "stalled", run: null },
     ]);
+  });
+
+  it("[I-261218-wmkg] request-shapes-restore lists snapshots, counts what a snapshot can put back, and on apply only inserts rows that are missing and whose usage is still there", () => {
+    const directory = temporary();
+    const schema = `CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, occurred_at TEXT, PRIMARY KEY (owner_id, agent_id, run_id, invocation_id));
+CREATE TABLE model_request_shapes (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, shape TEXT, occurred_at TEXT, PRIMARY KEY (owner_id, agent_id, run_id, invocation_id), FOREIGN KEY (owner_id, agent_id, run_id, invocation_id) REFERENCES model_usage_observations(owner_id, agent_id, run_id, invocation_id) ON DELETE CASCADE);
+CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT, PRIMARY KEY (owner_id, agent_id, run_id, invocation_id), FOREIGN KEY (owner_id, agent_id, run_id, invocation_id) REFERENCES model_usage_observations(owner_id, agent_id, run_id, invocation_id) ON DELETE CASCADE);`;
+    const product = path.join(directory, "product.sqlite");
+    const backupCopy = path.join(directory, "backup-copy.sqlite");
+    const usage = (db, call, at) =>
+      db.prepare("INSERT INTO model_usage_observations VALUES ('o', 'a', 'r', ?, ?)").run(call, at);
+    const shape = (db, call, value, at) =>
+      db
+        .prepare("INSERT INTO model_request_shapes VALUES ('o', 'a', 'r', ?, ?, ?)")
+        .run(call, value, at);
+    const parts = (db, call, value) =>
+      db.prepare("INSERT INTO model_request_parts VALUES ('o', 'a', 'r', ?, ?)").run(call, value);
+    const live = new DatabaseSync(product);
+    live.exec(schema);
+    usage(live, "old-1", "2026-12-14T10:00:00.000Z");
+    usage(live, "old-2", "2026-12-15T10:00:00.000Z");
+    usage(live, "gap", "2026-12-16T10:00:00.000Z");
+    usage(live, "new", "2026-12-16T23:00:00.000Z");
+    shape(live, "new", "kept-live", "2026-12-16T23:00:00.000Z");
+    parts(live, "new", "kept-live");
+    live.close();
+    const snapshot = new DatabaseSync(backupCopy);
+    snapshot.exec(schema);
+    usage(snapshot, "old-1", "2026-12-14T10:00:00.000Z");
+    usage(snapshot, "old-2", "2026-12-15T10:00:00.000Z");
+    usage(snapshot, "vanished", "2026-12-13T10:00:00.000Z");
+    usage(snapshot, "new", "2026-12-16T23:00:00.000Z");
+    shape(snapshot, "old-1", "from-backup", "2026-12-14T10:00:00.000Z");
+    shape(snapshot, "old-2", "from-backup", "2026-12-15T10:00:00.000Z");
+    shape(snapshot, "vanished", "from-backup", "2026-12-13T10:00:00.000Z");
+    shape(snapshot, "new", "stale-backup", "2026-12-16T23:00:00.000Z");
+    parts(snapshot, "old-1", "from-backup");
+    snapshot.close();
+    const workRoot = path.join(directory, "backup-work");
+    mkdirSync(workRoot);
+    const settings = path.join(directory, "settings.json");
+    writeFileSync(
+      settings,
+      JSON.stringify({
+        repository: "rclone:secret-bucket/restic",
+        resticPath: path.join(directory, "restic"),
+        workRoot,
+      }),
+    );
+    writeFileSync(
+      path.join(directory, "restic"),
+      `#!/bin/bash
+echo "restic $*" >> ${JSON.stringify(path.join(directory, "calls"))}
+if [[ "$1" == snapshots ]]; then echo '[{"short_id":"1a2b3c4d","time":"2026-12-15T23:20:11Z","tags":["hourly","auto-hourly-20261215T232000Z"]}]'; exit 0; fi
+if [[ "$1" == restore && "$2" == 1a2b3c4d ]]; then
+  target="$4"; include="$6"
+  mkdir -p "$target$(dirname "$include")"
+  cp ${JSON.stringify(backupCopy)} "$target$include"
+  exit 0
+fi
+exit 9
+`,
+    );
+    chmodSync(path.join(directory, "restic"), 0o755);
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const environment = {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: product,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_CHOWN: "true",
+      HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+    };
+    const listed = run("request-shapes-restore", directory, environment, "\n").child;
+    expect(listed.status, listed.stderr).toBe(0);
+    expect(listed.stdout).toContain("OPS_RESTORE_SNAPSHOT 1a2b3c4d 2026-12-15T23:20:11Z hourly");
+    expect(listed.stdout).not.toContain("auto-hourly");
+    const counted = run("request-shapes-restore", directory, environment, "1a2b3c4d\n").child;
+    expect(counted.status, counted.stderr).toBe(0);
+    const tableLine = (stdout, table) =>
+      JSON.parse(
+        stdout
+          .split("\n")
+          .find((line) => line.startsWith("OPS_RESTORE_TABLE ") && line.includes(`"${table}"`))
+          .slice("OPS_RESTORE_TABLE ".length),
+      );
+    expect(tableLine(counted.stdout, "model_request_shapes")).toMatchObject({
+      in_snapshot: 4,
+      in_production: 1,
+      to_insert: 2,
+    });
+    expect(tableLine(counted.stdout, "model_request_parts")).toMatchObject({ to_insert: 1 });
+    expect(counted.stdout).not.toContain("OPS_RESTORE_INSERTED");
+    const untouched = new DatabaseSync(product, { readOnly: true });
+    expect(untouched.prepare("SELECT count(*) AS n FROM model_request_shapes").get().n).toBe(1);
+    untouched.close();
+    const applied = run("request-shapes-restore", directory, environment, "1a2b3c4d:apply\n").child;
+    expect(applied.status, applied.stderr).toBe(0);
+    expect(applied.stdout).toContain("OPS_RESTORE_INSERTED model_request_shapes 2");
+    expect(applied.stdout).toContain("OPS_RESTORE_INSERTED model_request_parts 1");
+    expect(applied.stdout).toContain(
+      'OPS_RESTORE_USAGE_WITHOUT_SHAPES_AFTER [{"day":"2026-12-16","n":1}]',
+    );
+    const after = new DatabaseSync(product, { readOnly: true });
+    expect(
+      after
+        .prepare("SELECT invocation_id AS call, shape FROM model_request_shapes ORDER BY 1")
+        .all(),
+    ).toEqual([
+      { call: "new", shape: "kept-live" },
+      { call: "old-1", shape: "from-backup" },
+      { call: "old-2", shape: "from-backup" },
+    ]);
+    expect(after.prepare("SELECT count(*) AS n FROM model_request_parts").get().n).toBe(2);
+    after.close();
+    for (const output of [listed.stdout, counted.stdout, applied.stdout])
+      expect(output).not.toContain("secret-bucket");
+    expect(readdirSync(workRoot, { withFileTypes: true }).length).toBe(0);
+    const refused = run("request-shapes-restore", directory, environment, "../etc\n").child;
+    expect(refused.status).toBe(64);
   });
 
   it("db-size reports file size, the largest tables, payload bytes by purpose, day, trace event type and operation kind, without any conversation text", () => {
@@ -2503,6 +2637,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const key = "magpie-secret-key-for-probe";
     const seen = [];
     const shapes = [];
+    const inline = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
       request.on("data", (chunk) => {
@@ -2515,7 +2650,16 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           response.end(
             JSON.stringify({
               data: [
-                { id: "claude-2/claude-sonnet-5-5", context_window: 200000, owned_by: "claude-2" },
+                {
+                  id: "claude-2/claude-sonnet-5-5",
+                  context_window: 200000,
+                  owned_by: "claude-2",
+                  native_endpoints: ["/v1/messages"],
+                },
+                {
+                  id: "opencode-go/deepseek-v4.1-flash",
+                  native_endpoints: ["/v1/chat/completions", "/v1/messages"],
+                },
                 { id: "other/model", context_window: 1000 },
               ],
             }),
@@ -2523,6 +2667,48 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           return;
         }
         const parsed = JSON.parse(body);
+        if (parsed.tools !== undefined) {
+          const beta = request.headers["anthropic-beta"] ?? null;
+          inline.push({
+            beta,
+            model: parsed.model,
+            tools: parsed.tools,
+            messages: parsed.messages,
+          });
+          const midSystem = parsed.messages.some(({ role }) => role === "system");
+          response.setHeader("content-type", "application/json");
+          const misplaced = parsed.messages.some(
+            ({ role }, index) => role === "system" && parsed.messages[index - 1]?.role !== "user",
+          );
+          if (misplaced) {
+            response.statusCode = 400;
+            response.end(
+              JSON.stringify({
+                type: "error",
+                error: { message: "role 'system' must follow a 'user' message" },
+              }),
+            );
+            return;
+          }
+          if (midSystem && beta !== "inline-tools-2026-09-15") {
+            response.statusCode = 400;
+            response.end(
+              JSON.stringify({ type: "error", error: { message: "tool_addition requires beta" } }),
+            );
+            return;
+          }
+          const ask = JSON.stringify(parsed.messages.findLast(({ role }) => role === "user"));
+          response.end(
+            JSON.stringify({
+              stop_reason: ask.includes("Call probe_lookup") ? "tool_use" : "end_turn",
+              content: ask.includes("Call probe_lookup")
+                ? [{ type: "tool_use", id: "toolu_1", name: "probe_lookup", input: {} }]
+                : [{ type: "text", text: "OK" }],
+              usage: { input_tokens: 9, cache_read_input_tokens: midSystem ? 5300 : 0 },
+            }),
+          );
+          return;
+        }
         if (parsed.system === undefined) {
           shapes.push(parsed);
           const refused = parsed.reasoning_effort !== undefined;
@@ -2653,6 +2839,59 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       expect(shape.model).toBe("claude-2/claude-sonnet-5-5");
       expect(shape.max_tokens).toBe(16);
     }
+    expect(result.stdout).toContain(
+      'OPS_CACHE_PROBE catalog_endpoints ["claude-2/claude-sonnet-5-5",["/v1/messages"],null,null]',
+    );
+    expect(result.stdout).toContain("OPS_CACHE_PROBE inline_model claude-2/claude-sonnet-5-5");
+    expect(
+      inline
+        .filter(({ model }) => model !== "claude-2/claude-sonnet-5-5")
+        .map(({ model, beta, messages }) => [model, beta, messages.map(({ role }) => role)]),
+    ).toEqual([["opencode-go/deepseek-v4.1-flash", "inline-tools-2026-09-15", ["user", "system"]]]);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE append \["opencode-go\/deepseek-v4\.1-flash",\{"status":200,.*"called":\["probe_lookup"\]/u,
+    );
+    expect(
+      inline
+        .filter(({ model }) => model === "claude-2/claude-sonnet-5-5")
+        .map(({ beta, messages }) => [beta, messages.length]),
+    ).toEqual([
+      ["inline-tools-2026-09-15", 1],
+      ["inline-tools-2026-09-15", 4],
+      ["inline-tools-2026-09-15", 6],
+      [null, 1],
+      [null, 4],
+    ]);
+    for (const request of inline)
+      expect(
+        request.tools.map(({ name, defer_loading }) => [name, defer_loading ?? false]),
+      ).toEqual([
+        ["probe_echo", false],
+        ["__pi_deferred_placeholder__", true],
+      ]);
+    expect(inline[1].messages.map(({ role }) => role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "system",
+    ]);
+    expect(inline[1].messages[3]).toEqual({
+      role: "system",
+      content: [
+        {
+          type: "tool_addition",
+          tool: {
+            type: "tool_definition",
+            definition: expect.objectContaining({ name: "probe_lookup" }),
+          },
+        },
+      ],
+    });
+    expect(inline[2].messages.slice(0, 4)).toEqual(inline[1].messages);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE inline_beta_added \{"status":200.*"cache_read_input_tokens":5300.*"called":\["probe_lookup"\]/u,
+    );
+    expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,

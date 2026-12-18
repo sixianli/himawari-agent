@@ -1139,6 +1139,7 @@ export function applyMigrations(
   }));
   for (const migration of pending) {
     const rebuilding = (migration.rebuilds ?? []).length > 0;
+    assertReferencedDropsAreRebuilds(database, migration);
     const applyOne = database.transaction(() => {
       ensureLedgerIdColumn(database);
       database.exec(migration.sql);
@@ -1181,6 +1182,46 @@ export function applyMigrations(
 
   assertWritableSchema(database, migrations.length, expectedFingerprint);
   return { appliedSequences, currentSequence: migrations.length };
+}
+
+const DROPPED_TABLE = /\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?["`[]?([A-Za-z_][A-Za-z0-9_]*)/giu;
+
+function assertReferencedDropsAreRebuilds(
+  database: SqliteDatabase,
+  migration: MigrationDefinition,
+): void {
+  const declared = new Set(migration.rebuilds ?? []);
+  const dropped = new Map<string, number>();
+  for (const match of migration.sql.matchAll(DROPPED_TABLE)) {
+    const table = (match[1] as string).toLowerCase();
+    if (!dropped.has(table)) dropped.set(table, match.index);
+  }
+  if (dropped.size === 0) return;
+  const tables = database
+    .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    .all() as readonly { name: string }[];
+  for (const { name: child } of tables) {
+    const parents = database
+      .prepare('SELECT DISTINCT "table" AS parent FROM pragma_foreign_key_list(?)')
+      .all(child) as readonly { parent: string }[];
+    for (const { parent } of parents) {
+      const table = parent.toLowerCase();
+      const parentDropped = dropped.get(table);
+      const childDropped = dropped.get(child.toLowerCase());
+      if (
+        table === child.toLowerCase() ||
+        parentDropped === undefined ||
+        declared.has(table) ||
+        (childDropped !== undefined && childDropped < parentDropped)
+      )
+        continue;
+      throw new SqliteMigrationError(
+        SQLITE_MIGRATION_ERROR_CODES.DEFINITION_INVALID,
+        "A migration drops a table that other tables reference without declaring it in rebuilds",
+        { id: migration.id, table, referencedBy: child },
+      );
+    }
+  }
 }
 
 function assertRebuildKeptForeignKeys(

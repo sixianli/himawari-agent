@@ -419,6 +419,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     );
     const created = await s.reminders.create({
       key: "legacy-clinic",
+      createdBy: "owner",
       contentRef,
       due: "2026-11-13T18:00",
       repeat: "none",
@@ -439,6 +440,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     const s = await setup();
     const todo = await s.reminders.create({
       key: "weekly-report",
+      createdBy: "owner",
       text: "交周报",
       due: "2026-11-13T18:00",
       repeat: "none",

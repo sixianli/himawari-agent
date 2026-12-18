@@ -84,7 +84,7 @@ const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freez
   screenshot: ["action", "browser"],
   sign_in: ["action", "browser", "item", "fields", "submit", "purpose"],
   ask_code: ["action", "browser", "ref", "submit", "purpose"],
-  hand_over: ["action", "browser", "reason", "fields"],
+  hand_over: ["action", "browser", "reason", "fields", "ref"],
 });
 const APP_SIGN_IN_FIELDS = ["username", "password"] as const;
 const APP_SIGN_IN_VALUE_CHARACTERS = 4096;
@@ -181,6 +181,7 @@ export interface BrowserToolHooks {
     handOver: {
       readonly browser: BrowserProfile;
       readonly waitMs: number;
+      readonly spot?: string;
       readonly signIn?: {
         readonly host: string;
         readonly fields: readonly ("username" | "password")[];
@@ -714,6 +715,8 @@ export class ProductionBrowserTools {
       throw invalid("reason");
     if (invocation.arguments["fields"] !== undefined && target.profile !== "owner")
       throw invalid("fields");
+    const spot = invocation.arguments["ref"];
+    if (spot !== undefined && (typeof spot !== "string" || !REF.test(spot))) throw invalid("ref");
     if (sites.length === 0)
       throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
     const key = signInKey(invocation);
@@ -731,7 +734,7 @@ export class ProductionBrowserTools {
         : (resumed ?? (await this.#prepareSignIn(invocation, sites)));
     if (signIn) this.#signIns.set(key, signIn);
     else if (earlier) this.#signIns.delete(key);
-    return this.#awaitHandOver(invocation, target, reason.trim(), signIn, hooks, () => {
+    return this.#awaitHandOver(invocation, target, reason.trim(), spot, signIn, hooks, () => {
       if (signIn && this.#signIns.get(key) === signIn) this.#signIns.delete(key);
     });
   }
@@ -740,6 +743,7 @@ export class ProductionBrowserTools {
     invocation: RuntimeToolInvocation,
     target: BrowserTarget,
     reason: string,
+    spot: string | undefined,
     signIn: PendingSignIn | null,
     hooks: BrowserToolHooks,
     settled: () => void,
@@ -748,6 +752,7 @@ export class ProductionBrowserTools {
       {
         browser: target.profile,
         waitMs: this.#options.handOverWaitMs,
+        ...(spot ? { spot } : {}),
         ...(signIn
           ? {
               signIn: {

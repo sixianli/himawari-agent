@@ -503,4 +503,38 @@ describe("existing migration files stay as they were", () => {
       rmSync(repository, { recursive: true, force: true });
     }
   });
+  it("[I-261218-wmkg] lets an applied migration declare a table it already alters as rebuilt, and nothing else", () => {
+    const repository = mkdtempSync(join(tmpdir(), "migration-rebuilds-"));
+    try {
+      const directory = join(repository, "packages/persistence-sqlite/src/migrations");
+      mkdirSync(directory, { recursive: true });
+      const meta = join(directory, "0001_a.meta.json");
+      writeFileSync(join(directory, "0001_a.sql"), "CREATE TABLE a (id INTEGER);");
+      writeFileSync(meta, JSON.stringify({ alters: ["a"] }));
+      const git = (...args) =>
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+          cwd: repository,
+          stdio: "ignore",
+        });
+      git("init", "-q");
+      git("add", "-A");
+      git("commit", "-q", "-m", "x");
+      writeFileSync(meta, JSON.stringify({ alters: ["a"], rebuilds: ["a"] }));
+      expect(changedExistingFiles("HEAD", repository)).toEqual([]);
+      writeFileSync(meta, JSON.stringify({ alters: ["a"], rebuilds: ["b"] }));
+      expect(changedExistingFiles("HEAD", repository)).toEqual([
+        "EXISTING_MIGRATION_CHANGED 0001_a.meta.json",
+      ]);
+      writeFileSync(meta, JSON.stringify({ alters: ["a", "b"], rebuilds: ["a"] }));
+      expect(changedExistingFiles("HEAD", repository)).toEqual([
+        "EXISTING_MIGRATION_CHANGED 0001_a.meta.json",
+      ]);
+      writeFileSync(meta, JSON.stringify({ alters: [] }));
+      expect(changedExistingFiles("HEAD", repository)).toEqual([
+        "EXISTING_MIGRATION_CHANGED 0001_a.meta.json",
+      ]);
+    } finally {
+      rmSync(repository, { recursive: true, force: true });
+    }
+  });
 });

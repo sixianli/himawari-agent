@@ -198,6 +198,7 @@ async function setup() {
     reminders: new ProductionReminderTools({
       writer: reminderWriter,
       timeZone: fixedTimeZone("Asia/Tokyo"),
+      runSources: repository.runExecutionSource(OWNER_ID, AGENT_ID),
     }),
     memoryWrite: { tools: new ProductionMemoryWriteTools({ writer: memoryWriter }), limits },
     ownerRules: new ProductionOwnerRuleTools(ruleWriter),
