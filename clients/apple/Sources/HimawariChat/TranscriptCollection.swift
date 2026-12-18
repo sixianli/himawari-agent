@@ -113,6 +113,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private struct Look: Equatable {
         let colorScheme: ColorScheme
         let dynamicType: DynamicTypeSize
+        let font: ChatFontChoice
         let timeRevealWidth: CGFloat
         let offline: Bool
         let still: Bool
@@ -179,6 +180,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 .environment(\.fileViewerMarkdown, environment.fileViewerMarkdown)
                 .environment(\.liftAnswer, environment.liftAnswer)
                 .environment(\.liftRoom, liftRoom)
+                .environment(\.chatFont, environment.chatFont)
         }
         .margins(.all, 0)
         .minSize(height: .zero)
@@ -198,7 +200,11 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             userHasScrolled = false
             nearTopHeight = nil
         }
-        let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
+        let textSize = UIContentSizeCategory(environment.dynamicTypeSize)
+        if view.traitOverrides.preferredContentSizeCategory != textSize {
+            view.traitOverrides.preferredContentSizeCategory = textSize
+        }
+        let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, font: environment.chatFont, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
         let lookChanged = self.look != nil && self.look != look
         self.look = look
         self.environment = environment

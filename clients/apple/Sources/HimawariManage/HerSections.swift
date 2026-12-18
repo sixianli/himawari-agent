@@ -194,6 +194,8 @@ public struct HerSectionView: View {
             AppearancePage()
         case .bubbleColor:
             BubbleColorPage()
+        case .chatText:
+            ChatTextPage()
         case .memory:
             MemoryRootView(
                 store: workspace.memory,

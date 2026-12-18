@@ -384,11 +384,12 @@ struct AnswerSelectionView: UIViewRepresentable {
 
 enum SelectableText {
     @MainActor
-    static func owner(_ raw: String, color: Color) -> NSAttributedString {
-        let size = DesignTokens.TypeScale.bubble.size
-        let body = scaled(UIFont.systemFont(ofSize: size))
-        let bold = scaled(UIFont.systemFont(ofSize: size, weight: .semibold))
-        let mono = scaled(UIFont.monospacedSystemFont(ofSize: DesignTokens.TypeScale.secondary.size, weight: .regular))
+    static func owner(_ raw: String, color: Color, font choice: ChatFontChoice, textSize: DynamicTypeSize) -> NSAttributedString {
+        let size = DesignTokens.TypeScale.bubble.size * TextScale.ratio(for: textSize, style: .body)
+        let script = ChatScript.of(raw)
+        let body = ChatFont.uiFont(size: size, semibold: false, choice: choice, script: script)
+        let bold = ChatFont.uiFont(size: size, semibold: true, choice: choice, script: script)
+        let mono = UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont.monospacedSystemFont(ofSize: DesignTokens.TypeScale.secondary.size, weight: .regular), compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize)))
         let text = UIColor(color)
         let parsed = AnswerText.inline(MessageCopy.text(raw, fromAgent: false))
         let result = NSMutableAttributedString()
@@ -406,10 +407,6 @@ enum SelectableText {
             result.append(NSAttributedString(string: piece, attributes: attributes))
         }
         return result
-    }
-
-    private static func scaled(_ font: UIFont) -> UIFont {
-        UIFontMetrics(forTextStyle: .body).scaledFont(for: font)
     }
 }
 #endif
