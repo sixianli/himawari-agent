@@ -277,6 +277,7 @@ describe("[WP-3] web push dispatch", () => {
         floating: false,
         timeZone: null,
         status: "scheduled",
+        createdBy: "owner",
         dismissedAt: null,
         createdAt: START,
         updatedAt: START,
