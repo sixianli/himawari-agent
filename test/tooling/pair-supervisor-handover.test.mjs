@@ -24,7 +24,7 @@ function release(root, name, { agentExitsAfterMs, agentOnTerm } = {}) {
   const body = (role, exitAfter, onTerm) =>
     [
       "#!/bin/sh",
-      `echo '{"component":"fake","event":"started","role":"${role}","release":"${name}","config":"'"$2"'"}'`,
+      `echo '{"component":"fake","event":"started","role":"${role}","release":"${name}","config":"'"$2"'","standby":"'"$HIMAWARI_AGENT_STANDBY"'"}'`,
       onTerm ? `trap '${onTerm}' TERM` : "trap 'exit 0' TERM",
       exitAfter ? `sleep ${exitAfter / 1000}; exit 3` : "while :; do sleep 0.05; done",
     ].join("\n");
@@ -107,6 +107,8 @@ describe("pair supervisor hands the service over between releases", () => {
     });
     await pair.waitFor(event("pair.next_started", { requestId: "r1" }));
     expect(pair.lines.find(started("agent", "new")).config).toBe("/etc/himawari/new.json");
+    expect(pair.lines.find(started("agent", "new")).standby).toBe("1");
+    expect(pair.lines.find(started("agent", "old")).standby).toBe("");
     expect(pair.lines.some(event("pair.child_exit"))).toBe(false);
     pair.request({ requestId: "r2", action: "retire-current" });
     const retired = await pair.waitFor(event("pair.retired"));

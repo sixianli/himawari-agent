@@ -416,6 +416,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("agent service startup ownership", () => {
@@ -476,6 +477,7 @@ describe("agent service startup ownership", () => {
     );
   });
   it("[ADR 0351] stands by while the running release holds the state root, then takes over and claims authority once it lets go", async () => {
+    vi.stubEnv("HIMAWARI_AGENT_STANDBY", "1");
     const runtime = await mkdtemp(path.join(tmpdir(), "himawari-standby-"));
     try {
       boundary.initialize.mockResolvedValue({ data: "/fixture-state/data", runtime });
@@ -519,6 +521,7 @@ describe("agent service startup ownership", () => {
   });
 
   it("[ADR 0351] does not wait on a state root it cannot open for another reason", async () => {
+    vi.stubEnv("HIMAWARI_AGENT_STANDBY", "1");
     repository.promote.mockRejectedValueOnce(
       Object.assign(new Error("corrupt"), { code: "SQLITE_STATE_ROOT_LOCK_CORRUPT" }),
     );
@@ -527,6 +530,15 @@ describe("agent service startup ownership", () => {
     expect(repository.promote).toHaveBeenCalledOnce();
     expect(lease.start).not.toHaveBeenCalled();
     expect(stdout).not.toContain('"standby"');
+  });
+
+  it("[ADR 0351] opens the state root directly and never stands by unless the supervisor started it as the next release", async () => {
+    start();
+    await settle();
+    expect(boundary.open.mock.calls[0]?.[0]).toMatchObject({ standby: false });
+    expect(repository.promote).not.toHaveBeenCalled();
+    expect(stdout).not.toContain('"standby"');
+    expect(stdout).toContain('"service.ready"');
   });
 
   it("recovers before publishing boot, connects the worker, then drains in dependency order", async () => {
@@ -540,9 +552,8 @@ describe("agent service startup ownership", () => {
       expect.anything(),
       expect.objectContaining({ workerBootId: "worker-boot", authorityLeaseId: "lease-entry" }),
     );
-    expect(boundary.events.slice(0, 5)).toEqual([
+    expect(boundary.events.slice(0, 4)).toEqual([
       "sandbox-host.prepared",
-      "repository.promote",
       "authority.start",
       "admission.start",
       "payload.start",

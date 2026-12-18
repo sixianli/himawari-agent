@@ -335,6 +335,7 @@ const REQUEST_TEXT_SWEEP_INTERVAL_MS = 3_600_000;
 const RUN_LOG_SWEEP_INTERVAL_MS = 86_400_000;
 const FREE_PAGES_PER_RECLAIM = 2_048;
 const MACHINE_SAMPLE_INTERVAL_MS = 60_000;
+const AGENT_SERVICE_STANDBY_VARIABLE = "HIMAWARI_AGENT_STANDBY";
 const HANDOVER_STEP_WINDOW_MS = 7 * 86_400_000;
 const HANDOVER_STEP_QUANTILE = 0.99;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
@@ -742,6 +743,7 @@ export interface StartTenantRuntimeInput {
   readonly listen?: TenantListenTarget;
   readonly shared?: TenantRuntimeShared;
   readonly executionWorker?: TenantExecutionWorkerLauncher;
+  readonly standby?: boolean;
 }
 
 export interface TenantRuntimeHandle {
@@ -786,6 +788,7 @@ export async function runAgentService(
       output,
       errorOutput,
       dependencies,
+      standby: process.env[AGENT_SERVICE_STANDBY_VARIABLE] === "1",
     });
     handle = started;
     let lossError: unknown;
@@ -1112,7 +1115,7 @@ export async function startTenantRuntime(
       () => undefined,
     );
     repository = await SqliteProductStateRepository.open({
-      standby: true,
+      standby: input.standby === true,
       stateRoot: configuration.stateRoot,
       databasePath: path.join(layout.data, "product.sqlite"),
       ...(input.shared?.extraReadThreadBudget
@@ -1150,11 +1153,12 @@ export async function startTenantRuntime(
           code: String((error as { code?: unknown })?.code ?? "UNKNOWN"),
         }),
     });
-    await takeOverStateRoot({
-      repository,
-      marker: agentServiceStandbyMarker(layout),
-      output,
-    });
+    if (input.standby === true)
+      await takeOverStateRoot({
+        repository,
+        marker: agentServiceStandbyMarker(layout),
+        output,
+      });
     writeStartupStep(output, "state-opened");
     const activeRepository = repository;
     const clock = productionClock();

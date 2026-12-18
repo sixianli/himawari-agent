@@ -116,7 +116,10 @@ function startChild(target, name, entry) {
       "--profile",
       "production",
     ],
-    { env: process.env, stdio: ["ignore", "inherit", "inherit"] },
+    {
+      env: target.standby ? { ...process.env, HIMAWARI_AGENT_STANDBY: "1" } : process.env,
+      stdio: ["ignore", "inherit", "inherit"],
+    },
   );
   let finish;
   const child = {
@@ -238,7 +241,7 @@ async function handover() {
       record("pair.handover_rejected", { requestId, code: "PAIR_HANDOVER_BUSY" });
       return;
     }
-    next = generation(request.prefix, request.config);
+    next = { ...generation(request.prefix, request.config), standby: true };
     const target = next;
     try {
       await startGeneration(target);
