@@ -84,9 +84,38 @@ export function changedExistingFiles(ref, repository = root) {
       problems.push(`EXISTING_MIGRATION_REMOVED ${file}`);
       continue;
     }
-    if (run(["hash-object", path]) !== blob) problems.push(`EXISTING_MIGRATION_CHANGED ${file}`);
+    if (run(["hash-object", path]) === blob) continue;
+    if (
+      file.endsWith(".meta.json") &&
+      onlyDeclaresRebuilds(run(["cat-file", "-p", blob]), readFileSync(path, "utf8"))
+    ) {
+      continue;
+    }
+    problems.push(`EXISTING_MIGRATION_CHANGED ${file}`);
   }
   return problems;
+}
+
+export function onlyDeclaresRebuilds(before, after) {
+  let previous;
+  let next;
+  try {
+    previous = JSON.parse(before);
+    next = JSON.parse(after);
+  } catch {
+    return false;
+  }
+  const { rebuilds: oldRebuilds = [], ...oldRest } = previous;
+  const { rebuilds: newRebuilds = [], ...newRest } = next;
+  if (JSON.stringify(oldRest) !== JSON.stringify(newRest)) return false;
+  if (!Array.isArray(newRebuilds) || !Array.isArray(oldRebuilds)) return false;
+  const alters = new Set(Array.isArray(newRest.alters) ? newRest.alters : []);
+  const added = newRebuilds.filter((table) => !oldRebuilds.includes(table));
+  return (
+    added.length > 0 &&
+    oldRebuilds.every((table) => newRebuilds.includes(table)) &&
+    added.every((table) => alters.has(table))
+  );
 }
 
 export function loadEntries() {

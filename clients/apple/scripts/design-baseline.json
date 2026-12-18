@@ -212,12 +212,6 @@
     "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariManage/Memory/RulesPage.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
-  },
-  {
     "file": "Sources/HimawariManage/MemoryRootView.swift",
     "code": "pressable-button",
     "count": 4,
@@ -315,25 +309,19 @@
     "file": "Sources/HimawariManage/Memory/RuleDetailPage.swift",
     "code": "drill-in-button",
     "count": 1,
-    "why": "规则页正被 PR 1410 并进记忆页，等它合入后在新页面上改成 NavigationLink"
-  },
-  {
-    "file": "Sources/HimawariManage/Memory/RulesPage.swift",
-    "code": "drill-in-button",
-    "count": 1,
-    "why": "PR 1410 删掉这个文件，合入后这条自然消失"
+    "why": "在记忆页自己的跳转里（navigationDestination(item:)），外层导航路径只收 HerPage.Page，要和记忆页一起改；行上已有箭头"
   },
   {
     "file": "Sources/HimawariManage/MemoryBatchPage.swift",
     "code": "drill-in-button",
     "count": 1,
-    "why": "记忆页有自己的路由，PR 1410 正在改记忆页的路由，合入后一起改成 NavigationLink"
+    "why": "在记忆页自己的跳转里（navigationDestination(item:)），外层导航路径只收 HerPage.Page，要和记忆页一起改；行上已有箭头"
   },
   {
     "file": "Sources/HimawariManage/MemoryRootView.swift",
     "code": "drill-in-button",
-    "count": 4,
-    "why": "PR 1410 正在重写这个文件，合入后改成 NavigationLink"
+    "count": 3,
+    "why": "记忆页是卡片布局，跳转靠 navigationDestination(item:)，外层 HerPage 的导航路径只收 HerPage.Page，换成 NavigationLink(value:) 要先把记忆页的跳转并进那个路径；行上已画箭头"
   },
   {
     "file": "Sources/HimawariManage/Vault/VaultPages.swift",
