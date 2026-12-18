@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "7cb986434743"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrTuznFbuyYASh8fFjCHM6ao"
+approved_at: "2026-12-18T06:59:56Z"
+approved_choice: "同意，DeepSeek 继续走 OpenCode Go"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
