@@ -180,6 +180,21 @@ describe("main 轻量路径的完整证据", () => {
     unknown.summary.scope = "partial";
     expect(() => verifyGate(unknown)).toThrow("MAIN_GATE_RELATED_SCOPE");
   });
+  it("[ADR-0353] PR 上把三片集成测试留给候选的验收不能当 main 的完整证据", () => {
+    const deferred = fixture();
+    const integration = deferred.summary.expected.filter((id) =>
+      id.startsWith("tests/integration-"),
+    );
+    expect(integration).toHaveLength(3);
+    const ran = (id) => !integration.includes(id);
+    deferred.summary.expected = deferred.summary.expected.filter(ran);
+    deferred.summary.observed = deferred.summary.observed.filter(ran);
+    deferred.summary.checks = deferred.summary.checks.filter((check) =>
+      ran(`${check.checkId}/${check.matrixKey}`),
+    );
+    deferred.summary.deferred = integration;
+    expect(() => verifyGate(deferred)).toThrow("MAIN_COMPLETE_GATE_REQUIRED");
+  });
 });
 function apiData() {
   return [

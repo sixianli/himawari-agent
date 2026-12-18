@@ -1275,9 +1275,9 @@
     "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
   },
   "tool-result.browser-site-not-allowed": {
-    "sha256": "aa265e8ce56320e470f5eee07afb5599db544e5d42e9c4abbfaad772f76f296a",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "3575a65531ad797dabca0762bd2e73aa1b67e2fecaa1675b93abf08ffac0ee09",
+    "changedIn": "ADR 0350",
+    "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
   },
   "tool-result.browser-unavailable": {
     "sha256": "e9beec7dddfc729bfd851933dfbd12d00ff763c3c98214e3f8f42c2f9a9c4226",
@@ -1470,9 +1470,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "9baeb78308c27b38d20d21179a01fa33bd30ecc61e6e7d76804d1268bd74bd86",
-    "changedIn": "work-step6",
-    "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
+    "sha256": "9f6d51e9af62feaf8c7fbd8f34ab8c2a37d71f47659251f2b95b0279e5bde1ca",
+    "changedIn": "ADR 0350",
+    "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
   },
   "tools.browser.action": {
     "sha256": "b1c5f7aeb76a677aeef64e7bb4b8db4ee2a8e0a5a9f2e092315c7cf550b7499a",
@@ -1485,9 +1485,9 @@
     "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
   },
   "tools.browser.hosts": {
-    "sha256": "f3e9752c7512c6d882c915a216d247e66b9813661509ca28043d800e893966db",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "402c5b8083493f854fec1160341489c424cb36d883509cd8521de094170c7976",
+    "changedIn": "ADR 0350",
+    "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
   },
   "tools.browser.item": {
     "sha256": "0a9fa9b9242b059e46d705f9b844c4535b78a3f235748e6f69d43a60c4bf8d8a",

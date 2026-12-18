@@ -67,6 +67,7 @@
       "members": [
         {
           "key": "integration-1",
+          "events": ["push", "workflow_dispatch"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",
@@ -79,6 +80,7 @@
         },
         {
           "key": "integration-2",
+          "events": ["push", "workflow_dispatch"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",
@@ -91,6 +93,7 @@
         },
         {
           "key": "integration-3",
+          "events": ["push", "workflow_dispatch"],
           "runner": "ubuntu-24.04",
           "os": "linux",
           "arch": "x64",

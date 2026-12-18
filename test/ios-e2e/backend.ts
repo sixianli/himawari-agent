@@ -68,6 +68,15 @@ import {
   HAND_OVER_PAGE_URL,
   HAND_OVER_REASON,
   HAND_OVER_REQUEST,
+  FILL_PAGE_URL,
+  FILL_REQUEST,
+  FILLED,
+  NOT_FILLED,
+  OWNER_EMAIL,
+  SEARCH_DONE,
+  SEARCH_PAGE_URL,
+  SEARCH_REQUEST,
+  SEARCH_WORD,
   HANDED_BACK,
   LONG_ANSWER_LINES,
   LONG_REQUEST,
@@ -386,6 +395,8 @@ function handOverCalls(
       { name: BROWSER_TOOL, input: { action: "hand_over", browser, reason: HAND_OVER_REASON } },
     ];
   }
+  if (owner.startsWith(SEARCH_REQUEST) || owner.startsWith(FILL_REQUEST))
+    return publicFormCalls(owner, results);
   if (!owner.startsWith(APP_SIGN_IN_REQUEST)) return [];
   const open = {
     name: BROWSER_TOOL,
@@ -406,6 +417,41 @@ function handOverCalls(
         fields: { username, password },
       },
     },
+  ];
+}
+
+function refOf(result: string, pattern: RegExp): string | null {
+  let text = "";
+  try {
+    text = String((JSON.parse(result) as { text?: unknown }).text ?? "");
+  } catch {
+    return null;
+  }
+  for (const match of text.matchAll(/\[(e\d+) ([^\]]*)\]/gu))
+    if (pattern.test(match[2] ?? "")) return match[1] as string;
+  return null;
+}
+
+function publicFormCalls(
+  owner: string,
+  results: readonly { content?: unknown }[],
+): { name: string; input: Record<string, unknown> }[] {
+  const search = owner.startsWith(SEARCH_REQUEST);
+  const open = {
+    name: BROWSER_TOOL,
+    input: { action: "open", url: search ? SEARCH_PAGE_URL : FILL_PAGE_URL },
+  };
+  const page = contentText(results[0]?.content);
+  const box = refOf(page, search ? /^textbox "搜索词"/u : /^textbox "邮箱"/u);
+  if (!box) return [open];
+  if (!search)
+    return [open, { name: BROWSER_TOOL, input: { action: "type", ref: box, text: OWNER_EMAIL } }];
+  const button = refOf(page, /^button "搜索"/u);
+  if (!button) return [open];
+  return [
+    open,
+    { name: BROWSER_TOOL, input: { action: "type", ref: box, text: SEARCH_WORD } },
+    { name: BROWSER_TOOL, input: { action: "click", ref: button } },
   ];
 }
 
@@ -996,6 +1042,12 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           signedInHost: SIGNED_IN_HOST,
           appSignInRequest: APP_SIGN_IN_REQUEST,
           signedInFromApp: SIGNED_IN_FROM_APP,
+          searchRequest: SEARCH_REQUEST,
+          searchWord: SEARCH_WORD,
+          searchDone: SEARCH_DONE,
+          fillRequest: FILL_REQUEST,
+          filled: FILLED,
+          notFilled: NOT_FILLED,
         });
       if (route === "POST /mac-chrome-stop") {
         releaseMacChromeStop();
@@ -1040,6 +1092,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
               id: approval.id,
               runId: approval.runId,
               status: approval.status,
+              byRule: approval.policyAuthorization !== undefined,
             }),
           ),
         });

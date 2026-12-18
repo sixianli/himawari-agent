@@ -16,6 +16,7 @@ import {
   legacyRunnerLabels,
   linuxRunnerLabel,
   macRunnerLabel,
+  membersForEvent,
   parseArguments,
   readJson,
   repositoryRoot,
@@ -211,9 +212,12 @@ const ciVpsDefaultMember = {
 
 export const integrationShardCount = 3;
 
+export const integrationEvents = Object.freeze(["push", "workflow_dispatch"]);
+
 export const testsMembers = [
   ...Array.from({ length: integrationShardCount }, (_v, position) => ({
     key: `integration-${position + 1}`,
+    events: [...integrationEvents],
     projects: ["integration"],
     shard: { index: position + 1, count: integrationShardCount },
   })),
@@ -244,6 +248,22 @@ export function upgradeThreeIntegrationShards(policy) {
     })),
     ...others,
   ];
+  return upgraded;
+}
+
+const runsIntegration = (member) => member.projects?.includes("integration") === true;
+
+export function upgradeIntegrationInCandidates(policy) {
+  const tests = policy?.checks?.find((check) => check.id === "tests");
+  if (
+    !Array.isArray(policy?.events) ||
+    !tests?.members?.some(runsIntegration) ||
+    policy.checks.some((check) => check.members?.some((member) => member.events !== undefined))
+  )
+    return policy;
+  const upgraded = structuredClone(policy);
+  for (const member of upgraded.checks.find((check) => check.id === "tests").members)
+    if (runsIntegration(member)) member.events = [...integrationEvents];
   return upgraded;
 }
 
@@ -612,6 +632,12 @@ export function validatePolicy(policy, { allowLegacyIntegration = false } = {}) 
       );
       assert(mac || member.paused === undefined, `Only macOS members may pause: ${check.id}`);
       assert(member.browser === undefined, `Incorrect browser identity: ${check.id}`);
+      assert(
+        check.id === "tests" && runsIntegration(member)
+          ? sameSet(member.events ?? policy.events, integrationEvents)
+          : member.events === undefined,
+        `INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY ${check.id}/${member.key}: integration members run on ${integrationEvents.join(", ")} and never on pull_request; every other member runs on every event (ADR 0353)`,
+      );
     }
     visit(check.id, new Set());
   }
@@ -778,18 +804,27 @@ export function validateWorkflow(policy, source, toolchain) {
       );
       assert(job.strategy?.["fail-fast"] === false, `Matrix fail-fast must be false: ${check.id}`);
       const matrix = job.strategy?.matrix;
-      assert(
-        matrix && sameSet(Object.keys(matrix), ["include"]) && Array.isArray(matrix.include),
-        `Matrix must use literal include: ${check.id}`,
-      );
-      const canonical = (member) =>
-        JSON.stringify(
-          Object.fromEntries(Object.entries(member).sort(([a], [b]) => a.localeCompare(b))),
+      const pullRequestMembers = membersForEvent(check, "pull_request");
+      if (pullRequestMembers.length === activeMembers(check).length) {
+        assert(
+          matrix && sameSet(Object.keys(matrix), ["include"]) && Array.isArray(matrix.include),
+          `Matrix must use literal include: ${check.id}`,
         );
-      assert(
-        sameSet(matrix.include.map(canonical), activeMembers(check).map(canonical)),
-        `Matrix members differ: ${check.id}`,
-      );
+        const canonical = (member) =>
+          JSON.stringify(
+            Object.fromEntries(Object.entries(member).sort(([a], [b]) => a.localeCompare(b))),
+          );
+        assert(
+          sameSet(matrix.include.map(canonical), activeMembers(check).map(canonical)),
+          `Matrix members differ: ${check.id}`,
+        );
+      } else
+        assert(
+          matrix &&
+            sameSet(Object.keys(matrix), ["include"]) &&
+            matrix.include === eventMatrixInclude(check),
+          `INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY ${check.id}: the matrix must start ${pullRequestMembers.map((member) => member.key).join(", ")} on pull_request and every active member on other events, written exactly as ${eventMatrixInclude(check)} (ADR 0353)`,
+        );
     } else
       assert(
         !job.strategy && job["runs-on"] === check.members[0].runner,
@@ -971,6 +1006,29 @@ export function validateWorkflow(policy, source, toolchain) {
   };
 }
 
+const matrixEntry = (member) =>
+  Object.fromEntries(
+    Object.entries(member)
+      .filter(([key]) => key !== "events")
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+
+export function eventMatrixInclude(check) {
+  const list = (members) => JSON.stringify(members.map(matrixEntry));
+  return githubExpression(
+    `fromJSON(github.event_name == 'pull_request' && '${list(membersForEvent(check, "pull_request"))}' || '${list(activeMembers(check))}')`,
+  );
+}
+
+const EVENT_MATRIX_PATTERN =
+  /^\$\{\{ fromJSON\(github\.event_name == 'pull_request' && '([^']*)' \|\| '([^']*)'\) \}\}$/u;
+
+export function matrixIncludeEntries(include) {
+  if (Array.isArray(include)) return include;
+  const match = typeof include === "string" ? EVENT_MATRIX_PATTERN.exec(include) : null;
+  return match ? [...JSON.parse(match[1]), ...JSON.parse(match[2])] : [null];
+}
+
 export function validateHostedRunners(workflows) {
   for (const [file, text] of Object.entries(workflows)) {
     const workflow = parseDocument(text, { uniqueKeys: true }).toJS();
@@ -982,7 +1040,9 @@ export function validateHostedRunners(workflows) {
       const label = job["runs-on"];
       const labels =
         label === githubExpression("matrix.runner")
-          ? (job.strategy?.matrix?.include ?? [null]).map((member) => member?.runner)
+          ? matrixIncludeEntries(job.strategy?.matrix?.include ?? [null]).map(
+              (member) => member?.runner,
+            )
           : [label];
       assert(
         labels.length > 0 && labels.every((entry) => hostedRunnerLabels.includes(entry)),
@@ -1786,18 +1846,20 @@ export function resolvePolicySource({
     ? git(["show", `${baseSha}:${policyPath}`])
     : readFileSync(path.join(root, policyPath), "utf8");
   const policy = validatePolicy(
-    upgradeThreeIntegrationShards(
-      upgradeRequiredWaitsForApple(
-        upgradeRetiredBrowserCheck(
-          upgradeSelfHostedRunners(
-            upgradeSplitTests(
-              upgradeCoverageToTests(
-                upgradeCoverageCollection(
-                  upgradeArmRunnerPolicy(
-                    upgradeGateRunnerPolicy(
-                      upgradeRetiredTestChecks(
-                        upgradeArtifactRetention(
-                          upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
+    upgradeIntegrationInCandidates(
+      upgradeThreeIntegrationShards(
+        upgradeRequiredWaitsForApple(
+          upgradeRetiredBrowserCheck(
+            upgradeSelfHostedRunners(
+              upgradeSplitTests(
+                upgradeCoverageToTests(
+                  upgradeCoverageCollection(
+                    upgradeArmRunnerPolicy(
+                      upgradeGateRunnerPolicy(
+                        upgradeRetiredTestChecks(
+                          upgradeArtifactRetention(
+                            upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
+                          ),
                         ),
                       ),
                     ),
