@@ -50,6 +50,7 @@ import {
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
+  ANSWER_TOKENS_PER_SECOND,
   APP_SIGN_IN_REASON,
   APP_SIGN_IN_REQUEST,
   APP_SIGN_IN_SITE,
@@ -92,6 +93,7 @@ import {
   SPLIT_ACTIVITY,
   SPLIT_REQUEST,
   SPLIT_TITLE,
+  STOP_REQUEST,
   TOOL_ACTIVITY,
   TOOL_NAME,
   TOOL_REQUEST,
@@ -118,7 +120,6 @@ export interface E2eBackend {
 
 const SYSTEM_REF = "ios-e2e-system";
 const E2E_FILE_BYTES = 3 * 1024 * 1024;
-const ANSWER_TOKENS_PER_SECOND = 4;
 
 function openssl(args: readonly string[]) {
   const result = spawnSync("openssl", args, { encoding: "utf8" });
@@ -1023,6 +1024,7 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           ending: ANSWER_ENDING,
           longRequest: LONG_REQUEST,
           longAnswerLines: LONG_ANSWER_LINES,
+          stopRequest: STOP_REQUEST,
           toolRequest: TOOL_REQUEST,
           toolActivity: TOOL_ACTIVITY,
           splitRequest: SPLIT_REQUEST,

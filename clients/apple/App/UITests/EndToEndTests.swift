@@ -27,10 +27,12 @@ final class EndToEndTests: XCTestCase {
     }
 
     private static var systemAlertsSeen = false
+    private var stopsAnswerOnTearDown = false
 
     override func tearDown() async throws {
         if let app, app.state != .notRunning {
             attachScreenshot("\(name) end", app: app)
+            if stopsAnswerOnTearDown, stopButton().exists { stopButton().tap() }
         }
         try? await backend?.goOnline()
     }
@@ -532,16 +534,21 @@ final class EndToEndTests: XCTestCase {
     }
 
     func testAStopButtonShowsWhileAnsweringAndStopsTheAnswer() async throws {
-        let text = "\(answers.longRequest) stop \(UUID().uuidString.prefix(6))"
+        let text = "\(answers.stopRequest) \(UUID().uuidString.prefix(6))"
+        stopsAnswerOnTearDown = true
         send(text)
-        let opening = app.texts(containing: "\(answers.opening)“\(text)”").firstMatch
+        let opening = answer(to: text)
         XCTAssertTrue(app.waitFor(60) { opening.exists }, "the answer did not start")
-        let stop = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("chat.stop"))).firstMatch
+        let stop = stopButton()
         XCTAssertTrue(app.waitFor(5) { stop.exists && stop.isEnabled }, "no stop button while Himawari is answering")
         stop.tap()
         XCTAssertTrue(app.waitFor(15) { !stop.exists }, "the stop button stayed after tapping it")
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertTrue(opening.exists, "the stopped answer is not on screen")
+        let stoppedAt = lastLineShown(of: text)
         try await Task.sleep(for: .seconds(8))
-        XCTAssertFalse(answerFinished(to: text), "the answer kept arriving after tapping stop")
+        XCTAssertEqual(lastLineShown(of: text), stoppedAt, "the answer kept arriving after tapping stop")
+        XCTAssertFalse(answerFinished(to: text), "the answer finished after tapping stop")
         let stored = try await backend.messages().filter { $0.role == "agent" && $0.text.contains(text) }
         XCTAssertFalse(stored.contains { $0.text.contains(answers.ending) }, "the server finished the answer after stop")
     }
@@ -895,6 +902,14 @@ final class EndToEndTests: XCTestCase {
         }
         XCTAssertTrue(settled, "the message did not stay still on screen long enough to press")
         return DemoApp.longPress(bubble, for: 1.0, until: menuItem)
+    }
+
+    private func lastLineShown(of text: String) -> Int {
+        shownAnswer(to: text).components(separatedBy: "第 ").dropFirst().compactMap { Int($0.prefix { $0.isNumber }) }.max() ?? 0
+    }
+
+    private func stopButton() -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("chat.stop"))).firstMatch
     }
 
     private func answer(to text: String) -> XCUIElement {
