@@ -862,7 +862,7 @@ function holdDeviceStream(
   });
 }
 
-async function* bounded(
+export async function* boundedStream(
   source: AsyncGenerator<string>,
   maximumMilliseconds: number,
 ): AsyncGenerator<string> {
@@ -1989,7 +1989,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             payload: { threadId },
           }) as ThreadExecutionEventsSubscription;
           const stream = Readable.from(
-            bounded(
+            boundedStream(
               options.streamExecution({
                 authentication,
                 subscription,
@@ -2678,7 +2678,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             : withActions;
         };
         const stream = Readable.from(
-          bounded(
+          boundedStream(
             signalled(
               options.streamThreadEvents({
                 gateway: options.threadGateway,
