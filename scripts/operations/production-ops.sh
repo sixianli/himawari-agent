@@ -935,6 +935,26 @@ const main = async () => {
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
+  const publicSession = randomBytes(16).toString("hex");
+  const publicBrowser = (url) =>
+    exec(owners.a, ["himawari-browser"], {
+      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, maxTextChars: 2000 }),
+      allowedDomains: ["*"],
+      computer: "browser",
+    }).then((result) => {
+      if (result.error) return { ...result, response: null };
+      try {
+        return { ...result, response: JSON.parse(result.stdout) };
+      } catch {
+        return { ...result, response: null };
+      }
+    });
+  const anySite = await publicBrowser("https://www.iana.org/");
+  verdict("public_browser_opens_any_public_site", anySite.response?.ok === true && new URL(anySite.response?.page?.url ?? "http://invalid/").hostname.endsWith("iana.org"), { url: anySite.response?.page?.url, error: anySite.error ?? anySite.response?.error, blockedHosts: anySite.response?.blockedHosts, seconds: anySite.seconds });
+  const privateSite = await publicBrowser("http://127.0.0.1/");
+  verdict("public_browser_refuses_private_address", privateSite.response?.ok === false, { error: privateSite.error ?? privateSite.response?.error, url: privateSite.response?.page?.url });
+  const anySiteForCommands = await exec(owners.a, ["true"], { allowedDomains: ["*"] });
+  verdict("command_computer_refuses_any_site", anySiteForCommands.error === "COMPUTER_REQUEST_INVALID", { exitCode: anySiteForCommands.exitCode, error: anySiteForCommands.error });
   const apart = await exec(owners.a, ["sh", "-c", 'test ! -e "$HOME/.himawari/browser" && ! ls /home/himawari/.himawari/browser 2>/dev/null']);
   verdict("commands_cannot_see_browser_data", apart.exitCode === 0, { exitCode: apart.exitCode, error: apart.error });
   const shellInBrowser = await exec(owners.a, ["sh", "-c", "ls -a /home/himawari"], { computer: "browser" });
