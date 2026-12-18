@@ -538,6 +538,39 @@ const shape = async (variant, extra) => {
   say(`shape_${variant}`, { status: response.status, usage, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 400) });
 };
 for (const [variant, extra] of [["no_thinking", {}], ["thinking_disabled", { thinking: { type: "disabled" } }], ["reasoning_effort_none", { reasoning_effort: "none" }], ["thinking_disabled_reasoning_effort_none", { thinking: { type: "disabled" }, reasoning_effort: "none" }], ["thinking_between_tools", { thinking: { type: "between_tools" } }], ["temperature", { temperature: 0.2 }]]) await shape(variant, extra);
+for (const entry of entries) say("catalog_endpoints", [entry.id, entry.native_endpoints ?? null, entry.capabilities ?? null, entry.pricing ?? null]);
+const messagesModel = [model, primary.model, ...entries.map((entry) => entry.id)].find((id) => (entries.find((entry) => entry.id === id)?.native_endpoints ?? []).includes("/v1/messages"));
+if (!messagesModel) { say("inline", "no_messages_model"); process.exit(0); }
+say("inline_model", messagesModel);
+const hour = { type: "ephemeral", ttl: "1h" };
+const lookup = { name: "probe_lookup", description: "Look up a word in the probe dictionary.", input_schema: { type: "object", properties: { word: { type: "string" } }, required: ["word"] } };
+const anchor = { name: "probe_echo", description: "Echo the given text back.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, cache_control: hour };
+const placeholder = { name: "__pi_deferred_placeholder__", description: "Reserved placeholder. Never available. Never call this.", input_schema: { type: "object", properties: {}, required: [] }, defer_loading: true };
+const last = (text) => ({ role: "user", content: [{ type: "text", text, cache_control: hour }] });
+const inline = async (variant, nonce, messages, beta) => {
+  const started = Date.now();
+  const response = await fetch(`${base}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01", ...(beta ? { "anthropic-beta": "inline-tools-2026-09-15" } : {}) },
+    body: JSON.stringify({ model: messagesModel, max_tokens: 64, stream: false, thinking: { type: "disabled" }, system: [{ type: "text", text: `probe ${nonce} ${filler}`, cache_control: hour }], tools: [anchor, placeholder], messages }),
+  });
+  const text = await response.text();
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch {}
+  say(variant, { status: response.status, ms: Date.now() - started, usage: parsed?.usage ?? null, stop: parsed?.stop_reason ?? null, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 400) });
+  return parsed;
+};
+for (const beta of [true, false]) {
+  const nonce = randomUUID();
+  const tag = beta ? "inline_beta" : "inline_no_beta";
+  const opening = [{ role: "user", content: "Reply with OK." }];
+  await inline(`${tag}_first`, nonce, [last("Reply with OK.")], beta);
+  const added = [...opening, { role: "assistant", content: "OK" }, { role: "system", content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: lookup } }] }, last("Call probe_lookup with word set to sunflower.")];
+  const answer = await inline(`${tag}_added`, nonce, added, beta);
+  const call = (answer?.content ?? []).find((block) => block.type === "tool_use");
+  if (!call) continue;
+  await inline(`${tag}_after`, nonce, [...added, { role: "assistant", content: [call] }, { role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: "a yellow flower", cache_control: hour }] }], beta);
+}
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^([^O]|O[^P])/OPS_CACHE_PROBE_RAW &/' | cut -c1-3200
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
