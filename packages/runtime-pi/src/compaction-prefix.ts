@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Context, Message, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { buildSessionProjection, convertToLlm } from "@earendil-works/pi-coding-agent";
 import { COMPACTION_SUMMARY_INSTRUCTION } from "@himawari-agent/prompt-catalog";
+import { withoutRequestHead } from "./tool-loadout.js";
 import {
   applyToolResultClearing,
   clearedToolResultIds,
@@ -27,10 +28,13 @@ export function compactionPrefixMessages(
   const prefix = entries.slice(0, cut).flatMap((entry) => entry.messages);
   const lastAssistant = all.findLastIndex((message) => message.role === "assistant");
   const cleared = clearing
-    ? clearedToolResultIds(all.slice(0, Math.max(0, lastAssistant)), clearing)
+    ? clearedToolResultIds(
+        all.slice(0, Math.max(0, lastAssistant)).filter((message) => message.role !== "system"),
+        clearing,
+      )
     : new Set<string>();
-  const messages = convertToLlm(applyToolResultClearing(prefix, cleared) ?? prefix).filter(
-    (message) => message.role !== "system",
+  const messages = convertToLlm(
+    withoutRequestHead(applyToolResultClearing(prefix, cleared) ?? prefix) as typeof prefix,
   );
   return messages.length > 0 ? messages : undefined;
 }

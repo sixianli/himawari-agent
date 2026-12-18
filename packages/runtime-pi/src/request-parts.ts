@@ -206,6 +206,20 @@ function toolResultId(raw: unknown): string | undefined {
   return undefined;
 }
 
+function loadedTools(raw: unknown): { name: string; text: string }[] | undefined {
+  const content = fields(raw)?.["content"];
+  if (!Array.isArray(content)) return undefined;
+  const changes = content.flatMap((block) => {
+    const entry = fields(block);
+    if (entry?.["type"] === "tool_removal") return [[]];
+    if (entry?.["type"] !== "tool_addition") return [];
+    const definition = fields(fields(entry["tool"])?.["definition"]);
+    const name = definition?.["name"];
+    return [[{ name: typeof name === "string" ? name : "tool", text: JSON.stringify(definition) }]];
+  });
+  return changes.length === content.length && changes.length > 0 ? changes.flat() : undefined;
+}
+
 function conversationParts(messages: readonly unknown[]): ModelRequestPart[] {
   const items = messageItems(messages);
   let current = -1;
@@ -219,6 +233,11 @@ function conversationParts(messages: readonly unknown[]): ModelRequestPart[] {
     const section: ModelRequestPartSection = current >= 0 && index > current ? "steps" : "history";
     if (marker !== null && JSON.stringify(item.raw).includes(marker)) {
       out.push(part("summary", "summary", "summary", item.text));
+      return;
+    }
+    const loaded = SYSTEM_ROLES.has(item.role) ? loadedTools(item.raw) : undefined;
+    if (loaded !== undefined) {
+      for (const tool of loaded) out.push(part(section, "tool", tool.name, tool.text));
       return;
     }
     const resultId = toolResultId(item.raw);

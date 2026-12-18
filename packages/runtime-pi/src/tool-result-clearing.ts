@@ -158,7 +158,13 @@ export function clearToolResults<T extends ClearableMessage>(
   messages: readonly T[],
   settings: ToolResultClearingSettings,
 ): T[] | undefined {
-  return applyToolResultClearing(messages, clearedToolResultIds(messages, settings));
+  return applyToolResultClearing(
+    messages,
+    clearedToolResultIds(
+      messages.filter((message) => message.role !== "system"),
+      settings,
+    ),
+  );
 }
 
 export function recallToolResult(

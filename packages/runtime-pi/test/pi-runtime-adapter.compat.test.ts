@@ -1795,6 +1795,10 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(observedOptions[0]?.sessionManager?.getEntries?.()).toEqual([
       expect.objectContaining({
         type: "message",
+        message: expect.objectContaining({ role: "system", content: expect.any(String) }),
+      }),
+      expect.objectContaining({
+        type: "message",
         message: expect.objectContaining({ role: "user" }),
       }),
       expect.objectContaining({
@@ -1917,7 +1921,10 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     await collect(adapter.run(request));
 
     const entries = observedOptions[0]?.sessionManager?.getEntries?.();
-    expect(entries).toHaveLength(3);
+    expect(entries).toHaveLength(4);
+    expect(entries?.[0]).toEqual(
+      expect.objectContaining({ message: expect.objectContaining({ role: "system" }) }),
+    );
     expect(entries?.at(-1)).toEqual(
       expect.objectContaining({
         type: "compaction",
@@ -2730,7 +2737,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         }[];
       }
     ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
+          }[];
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("restaurant_search")).toMatchObject({
       properties: {
         query: { type: "string" },
@@ -2965,7 +2985,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         }[];
       }
     ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
+          }[];
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("diary_note")).toEqual({
       type: "object",
       properties: { note: { type: "string" } },
@@ -3103,7 +3136,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         }[];
       }
     ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
+          }[];
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("diary_note")).toEqual({
       type: "object",
       properties: { note: { type: "string" } },
@@ -3231,18 +3277,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const events = await collect(adapter.run(request));
 
     expect(events.at(-1)?.type).toBe("runtime.completed");
-    const head = (
-      observedContext as {
-        readonly messages: readonly {
-          readonly content: string;
-          readonly toolsAdded: readonly {
-            readonly name: string;
-            readonly parameters: unknown;
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
           }[];
-        }[];
-      }
-    ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("diary_note")).toEqual(
       withToolActivityParameters({
         type: "object",
