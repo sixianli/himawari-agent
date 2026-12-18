@@ -5,6 +5,7 @@ import {
   ApplicationPortError,
   type AuditLedgerPort,
   type DeviceActionService,
+  DEVICE_CONFIGURATION_DEFAULTS,
   type DeviceConfiguration,
   type GatewayAuthenticationContext,
   type PairedDeviceScope,
@@ -24,10 +25,12 @@ import {
   type ThreadGatewayEvent,
   type ThreadGatewaySubscription,
 } from "@himawari-agent/gateway-contracts";
+import { Readable } from "node:stream";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import type { HttpGatewayFilesPort } from "./browser-thread-files.js";
 import type { DeviceActionHub } from "./device-action-hub.js";
 import {
+  boundedStream,
   type DeviceApiRouteOptions,
   type DeviceHomePort,
   registerDeviceApiRoutes,
@@ -223,6 +226,13 @@ function serializeSse(input: {
 
 function heartbeatFrame(intervalMilliseconds: number) {
   return serializeSse({ event: "gateway.heartbeat", data: { intervalMilliseconds } });
+}
+
+async function* healthFrames(intervalMilliseconds: number): AsyncGenerator<string> {
+  while (true) {
+    yield heartbeatFrame(intervalMilliseconds);
+    await new Promise((resolve) => setTimeout(resolve, intervalMilliseconds));
+  }
 }
 
 const IDENTITY_SESSION_INVALID_FRAME = serializeSse({
@@ -525,6 +535,33 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     return sendJson(reply, ready ? 200 : 503, {
       status: ready ? "ready" : (snapshot?.status ?? "not_ready"),
     });
+  });
+  const healthStreams: Readable[] = [];
+  app.get("/health/stream", async (request, reply) => {
+    const configuration = options.devices?.configuration();
+    const lifetimeSeconds =
+      configuration?.connectionMaxSeconds ?? DEVICE_CONFIGURATION_DEFAULTS.connectionMaxSeconds;
+    const connections =
+      configuration?.streamConnections ?? DEVICE_CONFIGURATION_DEFAULTS.streamConnections;
+    while (healthStreams.length >= connections) healthStreams.shift()?.destroy();
+    const stream = Readable.from(
+      boundedStream(healthFrames(heartbeatMilliseconds), lifetimeSeconds * 1000),
+    );
+    healthStreams.push(stream);
+    const release = () => {
+      const index = healthStreams.indexOf(stream);
+      if (index >= 0) healthStreams.splice(index, 1);
+      stream.destroy();
+    };
+    stream.once("close", release);
+    request.raw.once("close", release);
+    setSecurityHeaders(reply);
+    reply
+      .header("cache-control", "no-cache, no-store")
+      .header("connection", "keep-alive")
+      .header("x-accel-buffering", "no")
+      .type(SSE_CONTENT_TYPE);
+    return reply.send(stream);
   });
   if (
     options.devices &&

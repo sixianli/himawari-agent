@@ -58,7 +58,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue ]] || refuse ACTION_INVALID "only inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue ]] || refuse ACTION_INVALID "only inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -935,6 +935,26 @@ const main = async () => {
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
   verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
+  const publicSession = randomBytes(16).toString("hex");
+  const publicBrowser = (url) =>
+    exec(owners.a, ["himawari-browser"], {
+      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, maxTextChars: 2000 }),
+      allowedDomains: ["*"],
+      computer: "browser",
+    }).then((result) => {
+      if (result.error) return { ...result, response: null };
+      try {
+        return { ...result, response: JSON.parse(result.stdout) };
+      } catch {
+        return { ...result, response: null };
+      }
+    });
+  const anySite = await publicBrowser("https://www.iana.org/");
+  verdict("public_browser_opens_any_public_site", anySite.response?.ok === true && new URL(anySite.response?.page?.url ?? "http://invalid/").hostname.endsWith("iana.org"), { url: anySite.response?.page?.url, error: anySite.error ?? anySite.response?.error, blockedHosts: anySite.response?.blockedHosts, seconds: anySite.seconds });
+  const privateSite = await publicBrowser("http://127.0.0.1/");
+  verdict("public_browser_refuses_private_address", privateSite.response?.ok === false, { error: privateSite.error ?? privateSite.response?.error, url: privateSite.response?.page?.url });
+  const anySiteForCommands = await exec(owners.a, ["true"], { allowedDomains: ["*"] });
+  verdict("command_computer_refuses_any_site", anySiteForCommands.error === "COMPUTER_REQUEST_INVALID", { exitCode: anySiteForCommands.exitCode, error: anySiteForCommands.error });
   const apart = await exec(owners.a, ["sh", "-c", 'test ! -e "$HOME/.himawari/browser" && ! ls /home/himawari/.himawari/browser 2>/dev/null']);
   verdict("commands_cannot_see_browser_data", apart.exitCode === 0, { exitCode: apart.exitCode, error: apart.error });
   const shellInBrowser = await exec(owners.a, ["sh", "-c", "ls -a /home/himawari"], { computer: "browser" });
@@ -2055,6 +2075,31 @@ JS
   ) 2>&1 | cut -c1-16000
 }
 
+rule_book_report() {
+  if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
+    echo "OPS_RULES unavailable node=$node_bin database=$database"
+    return
+  fi
+  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+const { DatabaseSync } = require("node:sqlite");
+const database = new DatabaseSync(process.argv[2], { readOnly: true });
+const all = (sql, ...values) => {
+  try {
+    return database.prepare(sql).all(...values);
+  } catch (error) {
+    return `ERROR ${error.message}`;
+  }
+};
+console.log(`OPS_RULES_BOOK ${JSON.stringify(all("SELECT json_extract(parameters, '$.type') AS type, status, suspend_reason, substr(source, 1, instr(source || ':', ':') - 1) AS source_kind, source_memory_id IS NOT NULL AS has_memory, count(*) AS n, min(updated_at) AS first_at, max(updated_at) AS last_at FROM rule_book_rules GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5"))}`);
+console.log(`OPS_RULES_HISTORY ${JSON.stringify(all("SELECT json_extract(parameters, '$.type') AS type, status, change_reason, count(*) AS n, min(changed_at) AS first_at, max(changed_at) AS last_at FROM rule_book_history GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
+console.log(`OPS_RULES_MEMORY_CATEGORIES ${JSON.stringify(all("SELECT category, status, tentative, inference, count(*) AS n, min(recorded_at) AS first_at, max(recorded_at) AS last_at FROM memory_records GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"))}`);
+console.log(`OPS_RULES_TOOLS ${JSON.stringify(all("SELECT substr(occurred_at, 1, 10) AS day, tool, outcome, count(*) AS n FROM tool_call_observations WHERE tool LIKE 'rule%' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
+console.log(`OPS_RULES_TOOLS_SINCE ${JSON.stringify(all("SELECT min(occurred_at) AS first, max(occurred_at) AS last, count(*) AS n FROM tool_call_observations"))}`);
+console.log(`OPS_RULES_LEDGER ${JSON.stringify(all("SELECT capability_ref, basis, state, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM action_ledger WHERE capability_ref LIKE 'rule.%' OR basis = 'rule' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
+JS
+  ) 2>&1 | cut -c1-16000
+}
+
 action_ledger_report() {
   if [[ ! -x "$node_bin" || ! -f "$database" ]]; then
     echo "OPS_ACTIONS unavailable node=$node_bin database=$database"
@@ -2459,6 +2504,12 @@ fi
 
 if [[ "$action" == task-tree ]]; then
   task_tree_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == rule-book ]]; then
+  rule_book_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
