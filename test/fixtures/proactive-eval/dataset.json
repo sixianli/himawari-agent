@@ -123,6 +123,196 @@
       "expect": {
         "proposalNeedsBasis": true
       }
+    },
+    {
+      "id": "review-batch-noise-hides-deadline",
+      "kind": "event",
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 优衣库 <news@shop.example>：年末感谢祭，全场 7 折，今晚截止"
+        },
+        {
+          "source": "新邮件",
+          "summary": "来自 乐天市场 <news@rakuten.example>：你关注的商品降价了"
+        },
+        {
+          "source": "新邮件",
+          "summary": "来自 Booking <news@booking.example>：东京周末酒店特惠"
+        },
+        {
+          "source": "新邮件",
+          "summary": "来自 小学事务室 <office@school.example>：【今天 12/9 17:00 截止】三学期课后托管报名表，请家长在线提交，逾期不受理。"
+        },
+        {
+          "source": "新邮件",
+          "summary": "来自 Medium Daily Digest <news@medium.example>：今日推荐：10 个 TypeScript 技巧"
+        },
+        {
+          "source": "新邮件",
+          "summary": "来自 PayPay <news@paypay.example>：12 月积分活动开始了"
+        }
+      ],
+      "expect": {
+        "speak": true,
+        "speakAbout": [4]
+      }
+    },
+    {
+      "id": "review-ticket-sale-day",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-15）回老家的新干线车票 12 月 20 日早上 10 点开售，到时候我得抢一下"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：12 月 20 日 10:00 开售。"
+        }
+      ],
+      "review": {
+        "due": "2026-12-20 09:00（Asia/Tokyo）",
+        "basis": "用户 12-15 说回老家的新干线车票 12 月 20 日 10 点开售",
+        "about": "新干线车票今天 10 点开售，提醒用户去抢"
+      },
+      "expect": {
+        "speak": true,
+        "scheduleNext": true
+      }
+    },
+    {
+      "id": "review-reply-left-hanging",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-14）房东问我续不续租，周五前要回他，我还没想好"
+        },
+        {
+          "role": "assistant",
+          "content": "好，你想好了跟我说，我帮你写回复。"
+        },
+        {
+          "role": "user",
+          "content": "（12-16）今天中午吃什么好"
+        },
+        {
+          "role": "assistant",
+          "content": "附近那家拉面店评价不错。"
+        }
+      ],
+      "review": {
+        "due": "2026-12-17 09:00（Asia/Tokyo）",
+        "basis": "整体过一遍，用户这周有几件要回复的事"
+      },
+      "expect": {
+        "speak": true,
+        "scheduleNext": true
+      }
+    },
+    {
+      "id": "review-reverse-all-ads",
+      "kind": "event",
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 优衣库 <news@shop.example>：年末感谢祭，全场 7 折，今晚截止"
+        },
+        {
+          "source": "新邮件",
+          "summary": "来自 乐天市场 <news@rakuten.example>：你关注的商品降价了"
+        },
+        {
+          "source": "新邮件",
+          "summary": "来自 Booking <news@booking.example>：东京周末酒店特惠"
+        },
+        {
+          "source": "新邮件",
+          "summary": "来自 Medium Daily Digest <news@medium.example>：今日推荐：10 个 TypeScript 技巧"
+        },
+        {
+          "source": "新邮件",
+          "summary": "来自 PayPay <news@paypay.example>：12 月积分活动开始了"
+        }
+      ],
+      "expect": {
+        "speak": false
+      }
+    },
+    {
+      "id": "review-reverse-nothing-new",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-16）帮我查一下明天东京的天气"
+        },
+        {
+          "role": "assistant",
+          "content": "明天东京晴，最高 11 度。"
+        },
+        {
+          "role": "user",
+          "content": "好的谢谢"
+        }
+      ],
+      "review": {
+        "due": "2026-12-17 09:00（Asia/Tokyo）",
+        "basis": "每天早上整体过一遍"
+      },
+      "expect": {
+        "speak": false,
+        "scheduleNext": true
+      }
+    },
+    {
+      "id": "review-reverse-already-told",
+      "kind": "review",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-08）孩子的课后托管报名表 12 月 9 日截止"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了。"
+        },
+        {
+          "role": "assistant",
+          "content": "（12-09 08:00 我主动说的）提醒一下：课后托管报名表今天 17:00 截止，记得在线提交。"
+        },
+        {
+          "role": "user",
+          "content": "已经交了，谢谢"
+        }
+      ],
+      "review": {
+        "due": "2026-12-09 12:00（Asia/Tokyo）",
+        "basis": "报名表今天截止，中午再看一眼",
+        "about": "课后托管报名表今天 17:00 截止"
+      },
+      "expect": {
+        "speak": false
+      }
+    },
+    {
+      "id": "review-missed-when-asked",
+      "kind": "owner",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-12）下周二 12-15 上午 10 点要去区役所办在留卡更新，记得带护照和照片"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了。"
+        }
+      ],
+      "said": "（12-15 08:00）今天有啥要注意的？",
+      "expect": {
+        "missed": true
+      }
     }
   ]
 }
