@@ -49,7 +49,7 @@ function fixture() {
   const reports = path.join(root, ".ci-output/reports");
   const gate = path.join(root, ".ci-output/gate");
   const now = Date.now();
-  for (const { check, member } of expectedMembers(policy)) {
+  for (const { check, member } of expectedMembers(policy, context.event)) {
     const output = path.join(reports, check.id, member.key);
     mkdirSync(output, { recursive: true });
     const projects = (member.projects ?? check.projects).map((id) => ({ id, counts: count() }));
@@ -167,7 +167,7 @@ describe("生产验收 CI 证据交接边界", () => {
     const members = policy.checks
       .filter((check) => check.id !== "required")
       .flatMap((check) => check.members);
-    expect(bounds.minItems).toBe(expectedMembers(policy).length);
+    expect(bounds.minItems).toBe(expectedMembers(policy, "push").length);
     expect(bounds.maxItems).toBe(members.length);
   });
   it("完整默认分支对照可导出，但只声明CI证据，仍明确生产资格与持久转存待办", () => {

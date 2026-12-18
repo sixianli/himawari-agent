@@ -66,6 +66,14 @@
                 "paused": {
                   "const": true
                 },
+                "events": {
+                  "type": "array",
+                  "items": {
+                    "enum": ["pull_request", "push", "workflow_dispatch"]
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                },
                 "os": {
                   "enum": ["linux", "darwin"]
                 },
