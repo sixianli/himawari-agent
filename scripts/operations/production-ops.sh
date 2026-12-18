@@ -565,7 +565,7 @@ for (const beta of [true, false]) {
   const tag = beta ? "inline_beta" : "inline_no_beta";
   const opening = [{ role: "user", content: "Reply with OK." }];
   await inline(`${tag}_first`, nonce, [last("Reply with OK.")], beta);
-  const added = [...opening, { role: "assistant", content: "OK" }, { role: "system", content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: lookup } }] }, last("Call probe_lookup with word set to sunflower.")];
+  const added = [...opening, { role: "assistant", content: "OK" }, last("Call probe_lookup with word set to sunflower."), { role: "system", content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: lookup } }] }];
   const answer = await inline(`${tag}_added`, nonce, added, beta);
   const call = (answer?.content ?? []).find((block) => block.type === "tool_use");
   if (!call) continue;
