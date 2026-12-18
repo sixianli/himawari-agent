@@ -149,7 +149,7 @@ private struct ChatTextPreview: View {
             .foregroundStyle(Color.hmText)
             .padding(.horizontal, DesignTokens.Chat.bubblePaddingX)
             .padding(.vertical, DesignTokens.Chat.bubblePaddingY)
-            .background(Color.hmBubble, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.bubble, style: .continuous))
+            .background(DesignTokens.Colors.bubble.color, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.bubble, style: .continuous))
             .environment(\.locale, Locale(identifier: language))
     }
 }
