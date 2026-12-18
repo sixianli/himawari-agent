@@ -119,7 +119,6 @@ struct MemoryBackgroundPage: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.pressable)
             .accessibilityIdentifier("memory-background-tidy-ups")
         } header: {
             Text(M.memoryLastDayHeader).foregroundStyle(Color.hmMuted)

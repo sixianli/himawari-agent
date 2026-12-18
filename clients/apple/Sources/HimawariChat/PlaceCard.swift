@@ -50,7 +50,6 @@ struct PlaceCard: View {
         let span = max(Double(DesignTokens.Chat.placeMapMeters), (place.accuracy ?? 0) * 4)
         Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: span, longitudinalMeters: span)), interactionModes: []) {
             Marker(place.address ?? L.text("place.title"), coordinate: coordinate)
-                .tint(Color.hmSun)
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         #else

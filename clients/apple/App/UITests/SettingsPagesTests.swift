@@ -253,7 +253,7 @@ final class SettingsPagesTests: XCTestCase {
         let umbrella = batch.buttons["done-action-action-forget-2"]
         XCTAssertTrue(umbrella.waitForExistence(timeout: 10), "the request page does not list the forgotten memories")
         XCTAssertTrue(umbrella.label.contains("出门前提醒带伞"), "a forgotten memory is not named: \(umbrella.label)")
-        XCTAssertTrue(batch.staticTexts["为什么没先问你：只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。"].exists, "the request page does not say why it did not ask first")
+        XCTAssertTrue(batch.staticTexts["能撤回的事 Himawari 直接做，不先问。"].exists, "the request page does not say why it did not ask first")
         XCTAssertEqual(batch.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "照你立的规则")).count, 0, "a built-in default is shown as a rule the owner set")
         umbrella.tap()
         let restore = batch.buttons["done-action-undo"]
@@ -278,6 +278,25 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["12 月搬到东京"].exists, "the changed memory's page does not show what it said before")
         XCTAssertTrue(app.staticTexts["只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。"].exists, "the page does not give the real reason it was done")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "照你立的规则")).count, 0, "a built-in default is shown as a rule the owner set")
+    }
+
+    func testAChangedFileInDoneActionsShowsItsLineCountsOpensTheChangesAndUndoesInOneTap() throws {
+        let app = DemoApp.launch("next-16-done-actions")
+        let row = app.buttons["done-action-action-file"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "a changed file has no row in done actions")
+        XCTAssertTrue(row.label.contains("改了 sunflower-garden.html"), "the file row does not name the file: \(row.label)")
+        XCTAssertTrue(app.waitFor(10) { row.label.contains("加了 3 行，删了 2 行") }, "the file row does not count the changed lines: \(row.label)")
+        XCTAssertFalse(app.buttons["done-action-action-calendar"].label.contains("行，删了"), "a row that is not a file shows line counts")
+        app.terminate()
+
+        let page = DemoApp.launch("next-18-done-action-file")
+        XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "晶能塔")).firstMatch.waitForExistence(timeout: 10), "the file row does not open the changed lines")
+        let undo = page.buttons["done-action-file-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "the changes page has no undo button")
+        XCTAssertEqual(undo.label, "撤回这个文件（回到改之前）")
+        undo.tap()
+        XCTAssertTrue(page.staticTexts["已撤回"].waitForExistence(timeout: 5), "undoing the file did not mark it undone")
+        XCTAssertFalse(page.buttons["done-action-file-undo"].exists, "the undo button stays after undoing")
     }
 
     func testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari() throws {
@@ -346,12 +365,31 @@ final class SettingsPagesTests: XCTestCase {
                 app.terminate()
                 continue
             }
-            let target = app.staticTexts[last.label].firstMatch
+            let target = app.staticTexts.matching(NSPredicate(format: "label == %@", last.label)).firstMatch
+            let reached = last.frame.height > window.height
+                ? DemoApp.scrollUntilBottomOnScreen(target, in: app, swipes: 12)
+                : DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12)
             XCTAssertTrue(
-                DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12),
+                reached,
                 "\(scene): \"\(last.label)\" sits below the screen and swiping up never brought it into view"
             )
             print("UI_SCROLL_REACHED \(scene)")
+            app.terminate()
+        }
+    }
+
+    func testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize() throws {
+        let lastSentence = "报销截止是每月二十五号，过了就要等下个月。"
+        for size in [nil, DemoApp.largestText] {
+            let app = DemoApp.launch("06-memory-detail", textSize: size)
+            let text = app.descendants(matching: .any)["memory-detail-text"].firstMatch
+            XCTAssertTrue(text.waitForExistence(timeout: 10), "the memory page does not show the memory text")
+            XCTAssertTrue(text.label.hasSuffix(lastSentence), "the memory page does not carry the memory's last sentence")
+            let delete = app.buttons["删除"].firstMatch
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(delete, in: app, swipes: 20), "the delete button under a long memory cannot be scrolled into view")
+            let textFrame = text.frame
+            XCTAssertLessThanOrEqual(textFrame.maxY, delete.frame.minY, "the long memory text runs into the buttons below it")
+            XCTAssertGreaterThan(textFrame.height, delete.frame.height * 5, "the long memory text is cut to a few lines")
             app.terminate()
         }
     }

@@ -66,7 +66,6 @@ extension View {
     func herList(_ title: String) -> some View {
         scrollContentBackground(.hidden)
             .timersListStyle()
-            .tint(Color.hmSun)
             .himawariScreenBackground()
             .navigationTitle(title)
             #if os(iOS)

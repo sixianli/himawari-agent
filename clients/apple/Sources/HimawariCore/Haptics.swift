@@ -3,6 +3,7 @@ import Foundation
 public enum HapticEvent: String, CaseIterable, Sendable {
     case messageSent
     case sheetSettled
+    case messageLifted
     case stopPressed
     case faceIDSucceeded
     case faceIDFailed
@@ -18,7 +19,7 @@ public enum HapticEvent: String, CaseIterable, Sendable {
 
     public var source: HapticSource {
         switch self {
-        case .messageSent, .sheetSettled, .stopPressed, .faceIDSucceeded, .faceIDFailed, .pairingSucceeded, .copied:
+        case .messageSent, .sheetSettled, .messageLifted, .stopPressed, .faceIDSucceeded, .faceIDFailed, .pairingSucceeded, .copied:
             .owner
         case .approvalNeeded, .approvalNeededWeighty, .longTaskFinished, .taskFailed, .heardName, .listeningStarted, .listeningStopped:
             .himawari
@@ -28,7 +29,7 @@ public enum HapticEvent: String, CaseIterable, Sendable {
     public var pattern: HapticPattern {
         switch self {
         case .messageSent, .listeningStopped: .impactLight
-        case .listeningStarted: .impactMedium
+        case .listeningStarted, .messageLifted: .impactMedium
         case .sheetSettled, .heardName: .impactSoft
         case .stopPressed: .impactRigid
         case .faceIDSucceeded, .longTaskFinished, .copied: .success
@@ -147,8 +148,10 @@ public struct HapticPolicy: Sendable {
                 guard event == .longTaskFinished, situation.waitedSeconds > settings.finishedAfterSeconds else { return nil }
             }
         }
-        if let last = lastFired[event], now.timeIntervalSince(last) < settings.repeatWindowSeconds { return nil }
-        lastFired[event] = now
+        if event.source == .himawari {
+            if let last = lastFired[event], now.timeIntervalSince(last) < settings.repeatWindowSeconds { return nil }
+            lastFired[event] = now
+        }
         return event.pattern
     }
 }

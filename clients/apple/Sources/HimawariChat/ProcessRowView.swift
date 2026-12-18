@@ -91,7 +91,7 @@ public struct ProcessRowView: View {
             }
             .animation(.easeInOut(duration: 0.25), value: current.id)
         case let .waiting(step):
-            ProcessLineLabel(icon: .handStop, text: step.title.isEmpty ? L.text("process.waiting") : step.title, tint: .hmSun, shimmering: false)
+            ProcessLineLabel(icon: .handStop, text: step.title.isEmpty ? L.text("process.waiting") : step.title, tint: .hmText, shimmering: false)
         case let .finished(steps, _):
             summary(icon: .check, text: L.format("process.didThings", steps.count), steps: steps)
         case let .stopped(steps, _):

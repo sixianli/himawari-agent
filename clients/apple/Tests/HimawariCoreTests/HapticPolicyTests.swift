@@ -9,6 +9,7 @@ import Testing
         #expect(HapticEvent.messageSent.pattern == .impactLight)
         #expect(HapticEvent.stopPressed.pattern == .impactRigid)
         #expect(HapticEvent.sheetSettled.pattern == .impactSoft)
+        #expect(HapticEvent.messageLifted.pattern == .impactMedium)
         #expect(HapticEvent.pairingSucceeded.pattern == .bloom)
         #expect(HapticEvent.approvalNeeded.pattern == .knock)
         #expect(HapticEvent.approvalNeededWeighty.pattern == .knockFirm)
@@ -42,12 +43,26 @@ import Testing
         #expect(policy.decide(.longTaskFinished, in: HapticSituation(ownerViewingThisPage: true, waitedSeconds: 31), at: now) == .success)
     }
 
-    @Test func repeatsWithinTheWindowBuzzOnce() {
+    @Test func himawarisRepeatsWithinTheWindowBuzzOnce() {
+        var policy = HapticPolicy()
+        #expect(policy.decide(.taskFailed, in: HapticSituation(), at: now) == .warning)
+        #expect(policy.decide(.taskFailed, in: HapticSituation(), at: now.addingTimeInterval(1)) == nil)
+        #expect(policy.decide(.longTaskFinished, in: HapticSituation(), at: now.addingTimeInterval(1)) == .success)
+        #expect(policy.decide(.taskFailed, in: HapticSituation(), at: now.addingTimeInterval(4)) == .warning)
+    }
+
+    @Test func twoLongPressesOneSecondApartBothBuzz() {
+        var policy = HapticPolicy()
+        #expect(policy.decide(.messageLifted, in: HapticSituation(), at: now) == .impactMedium)
+        #expect(policy.decide(.messageLifted, in: HapticSituation(), at: now.addingTimeInterval(1)) == .impactMedium)
+    }
+
+    @Test func whatTheOwnerDoesBuzzesEveryTime() {
         var policy = HapticPolicy()
         #expect(policy.decide(.messageSent, in: HapticSituation(), at: now) == .impactLight)
-        #expect(policy.decide(.messageSent, in: HapticSituation(), at: now.addingTimeInterval(1)) == nil)
-        #expect(policy.decide(.stopPressed, in: HapticSituation(), at: now.addingTimeInterval(1)) == .impactRigid)
-        #expect(policy.decide(.messageSent, in: HapticSituation(), at: now.addingTimeInterval(4)) == .impactLight)
+        #expect(policy.decide(.messageSent, in: HapticSituation(), at: now.addingTimeInterval(1)) == .impactLight)
+        #expect(policy.decide(.copied, in: HapticSituation(), at: now.addingTimeInterval(1)) == .success)
+        #expect(policy.decide(.copied, in: HapticSituation(), at: now.addingTimeInterval(1.5)) == .success)
     }
 
     @Test func watchAndQuietTimeLeaveOnlyWhatTheyShould() {

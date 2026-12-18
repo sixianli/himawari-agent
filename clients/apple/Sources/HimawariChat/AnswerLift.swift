@@ -48,7 +48,7 @@ struct AnswerMenu: ViewModifier {
     private func start() {
         guard let lift else { return }
         let pressed = PressedPoint.peekAnswer().map { $0.point.y + paddingY }
-        Haptics.shared.report(.sheetSettled)
+        Haptics.shared.report(.messageLifted)
         lift(LiftedAnswer(bubble: bubble, size: size, pressedY: pressed, actions: actions))
     }
 }
@@ -90,6 +90,11 @@ struct AnswerLiftPress: UIGestureRecognizerRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            Haptics.shared.prepare(.messageLifted)
+            return true
+        }
+
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             !(otherGestureRecognizer is UILongPressGestureRecognizer)
         }

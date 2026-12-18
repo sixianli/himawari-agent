@@ -177,6 +177,20 @@ describe("草稿收进真文件", () => {
     expect(await readFile(path.join(lower, ".cache/pip/y"), "utf8")).toBe("y\n");
   });
 
+  it("[I-261217-hvc7] 改文件时留的恢复备份和暂存文件照样收进去，但不当成改动报出来", async () => {
+    const { lower, paths } = await layers();
+    const brief = "global-brief-2026-12-17.html";
+    const backup = `workspace/.himawari-recovery/${sha(brief)}-0f2c5a1e-8d7b-4c3a-9e61-2b4d8f0a7c15.bak`;
+    await mirror(lower, paths, `workspace/${brief}`, "<p>v1</p>\n");
+    await edit(paths, `workspace/${brief}`, "<p>v2</p>\n");
+    await edit(paths, backup, "<p>v1</p>\n");
+    await edit(paths, ".himawari-trash/old.trash", "gone\n");
+    const result = await settleDraft({ lower, paths, settleId: "call-1", report: REPORT });
+    expect(result.changes.map((change) => change.path)).toEqual([brief]);
+    expect(await readFile(path.join(lower, backup), "utf8")).toBe("<p>v1</p>\n");
+    expect(await readFile(path.join(lower, ".himawari-trash/old.trash"), "utf8")).toBe("gone\n");
+  });
+
   it("收进去以后别的轮改了同一个文件，这一轮再改时不覆盖，报冲突", async () => {
     const { lower, paths } = await layers();
     await edit(paths, "workspace/a.txt", "mine 1\n");
