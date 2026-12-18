@@ -1277,6 +1277,7 @@ struct DeveloperContextRows: View {
     let context: DeveloperContext
     let open: (DeveloperRoute) -> Void
     @State private var expanded: Set<Int> = []
+    @State private var expandedItems: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: SL.rowTextGap) {
@@ -1308,17 +1309,26 @@ struct DeveloperContextRows: View {
             }
             .accessibilityValue(expanded.contains(index) ? M.developerExpanded : M.developerCollapsed)
             if expanded.contains(index) {
-                ForEach(Array(part.items.enumerated()), id: \.offset) { _, item in
-                    if let route = item.open {
-                        Button { open(route) } label: {
+                ForEach(Array(part.items.enumerated()), id: \.offset) { itemIndex, item in
+                    let key = "\(index).\(itemIndex)"
+                    if item.items.isEmpty {
+                        DeveloperContextItemRow(item: item, swatch: part.swatch, depth: 1, open: open)
+                    } else {
+                        Button {
+                            if expandedItems.contains(key) { expandedItems.remove(key) } else { expandedItems.insert(key) }
+                        } label: {
                             DeveloperContextRow(
                                 swatch: nil, name: item.name, count: nil, mark: item.mark,
-                                tokens: item.tokens, share: item.share, chevron: .chevronRight, flipped: false)
+                                tokens: item.tokens, share: item.share,
+                                chevron: .chevronDown, flipped: expandedItems.contains(key),
+                                depth: 1, width: item.width, barSwatch: part.swatch)
                         }
-                    } else {
-                        DeveloperContextRow(
-                            swatch: nil, name: item.name, count: nil, mark: item.mark,
-                            tokens: item.tokens, share: item.share, chevron: nil, flipped: false)
+                        .accessibilityValue(expandedItems.contains(key) ? M.developerExpanded : M.developerCollapsed)
+                        if expandedItems.contains(key) {
+                            ForEach(Array(item.items.enumerated()), id: \.offset) { _, child in
+                                DeveloperContextItemRow(item: child, swatch: part.swatch, depth: 2, open: open)
+                            }
+                        }
                     }
                 }
             }
@@ -1335,6 +1345,28 @@ struct DeveloperContextRows: View {
     }
 }
 
+struct DeveloperContextItemRow: View {
+    let item: DeveloperContextItem
+    let swatch: String
+    let depth: Int
+    let open: (DeveloperRoute) -> Void
+
+    var body: some View {
+        if let route = item.open {
+            Button { open(route) } label: { row(chevron: .chevronRight) }
+        } else {
+            row(chevron: nil)
+        }
+    }
+
+    private func row(chevron: IconName?) -> DeveloperContextRow {
+        DeveloperContextRow(
+            swatch: nil, name: item.name, count: nil, mark: item.mark,
+            tokens: item.tokens, share: item.share, chevron: chevron, flipped: false,
+            depth: depth, width: item.width, barSwatch: swatch)
+    }
+}
+
 struct DeveloperContextRow: View {
     let swatch: String?
     let name: String
@@ -1344,6 +1376,9 @@ struct DeveloperContextRow: View {
     let share: String
     let chevron: IconName?
     let flipped: Bool
+    var depth: Int = 0
+    var width: Double? = nil
+    var barSwatch: String? = nil
 
     var body: some View {
         HStack(spacing: SL.rowGap) {
@@ -1360,13 +1395,24 @@ struct DeveloperContextRow: View {
                         .accessibilityHidden(true)
                 }
             }
-            HStack(alignment: .firstTextBaseline, spacing: SL.rowTextGap) {
-                Text(name).foregroundStyle(Color.hmText)
-                if let count {
-                    Text(count).font(.footnote).foregroundStyle(Color.hmMuted)
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                HStack(alignment: .firstTextBaseline, spacing: SL.rowTextGap) {
+                    Text(name).foregroundStyle(Color.hmText)
+                    if let count {
+                        Text(count).font(.footnote).foregroundStyle(Color.hmMuted)
+                    }
+                }
+                if let width, let barSwatch {
+                    GeometryReader { box in
+                        Capsule()
+                            .fill(DeveloperSwatch.color(barSwatch))
+                            .frame(width: max(DesignTokens.Size.contextItemBar, box.size.width * width))
+                    }
+                    .frame(height: DesignTokens.Size.contextItemBar)
+                    .accessibilityHidden(true)
                 }
             }
-            .padding(.leading, swatch == nil ? DesignTokens.Size.swatchDot + SL.rowGap : 0)
+            .padding(.leading, swatch == nil ? CGFloat(max(depth, 1)) * (DesignTokens.Size.swatchDot + SL.rowGap) : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             if let mark {
                 Text(M.developerContextMark(mark))

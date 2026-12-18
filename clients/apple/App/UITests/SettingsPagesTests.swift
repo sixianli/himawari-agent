@@ -373,6 +373,16 @@ final class SettingsPagesTests: XCTestCase {
         history.tap()
         let owner = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "你说的话")).firstMatch
         XCTAssertTrue(owner.waitForExistence(timeout: 5), "a context part does not open to its items")
+        let materials = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "以前各轮附的资料")).firstMatch
+        let environment = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "运行环境说明")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(materials, in: app), "earlier messages do not list the material earlier turns carried")
+        XCTAssertFalse(environment.exists, "the kinds of earlier material show before their row is opened")
+        materials.tap()
+        XCTAssertTrue(environment.waitForExistence(timeout: 5), "earlier material does not open to its kinds")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "时间")).firstMatch.exists, "earlier material does not list every kind")
+        materials.tap()
+        XCTAssertFalse(environment.waitForExistence(timeout: 2), "earlier material does not close again")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(history, in: app), "the earlier messages row is gone after closing its material")
         history.tap()
         XCTAssertFalse(owner.waitForExistence(timeout: 2), "a context part does not close again")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(tool, in: app), "the tool row is gone after closing a context part")

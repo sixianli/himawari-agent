@@ -90,6 +90,7 @@ public enum DesignTokens {
         public static let composerPadding: CGFloat = 8
         public static let composerWidth: CGFloat = 366
         public static let contextBar: CGFloat = 10
+        public static let contextItemBar: CGFloat = 4
         public static let emptyMark: CGFloat = 92
         public static let emptyMinHeight: CGFloat = 300
         public static let fadeComposer: CGFloat = 130
