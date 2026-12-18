@@ -4,7 +4,7 @@ import {
   type CacheKeepaliveStart,
   type CacheKeepaliveState,
   type CacheKeepaliveStorePort,
-} from "@himawari-agent/application";
+} from "@himawari-agent/application/cache-keepalive";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.ts";
 import { parseRunPayloadArtifactPayload } from "./sqlite-run-payload-artifact-operations.ts";
