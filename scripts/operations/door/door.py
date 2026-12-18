@@ -97,10 +97,12 @@ def run(arguments, check=True):
     return child
 
 
-def write_if_changed(path, text, mode):
+def write_if_changed(path, text, mode, directory_mode=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if directory_mode is not None:
+        os.chmod(path.parent, directory_mode)
     if path.exists() and path.read_text() == text:
         return False
-    path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as handle:
         handle.write(text)
         staged = Path(handle.name)
@@ -175,7 +177,7 @@ def install(values):
         staged.write(text)
         staged.flush()
         run([caddy, 'validate', '--adapter', 'caddyfile', '--config', staged.name])
-    config_changed = write_if_changed(CADDYFILE, text, 0o644)
+    config_changed = write_if_changed(CADDYFILE, text, 0o644, directory_mode=0o755)
     socket_changed = write_if_changed(UNIT_DIRECTORY / values['socketUnit'], socket_unit(values), 0o644)
     unit_changed = write_if_changed(UNIT_DIRECTORY / values['unit'], unit(values, caddy), 0o644)
     if unit_changed or socket_changed:

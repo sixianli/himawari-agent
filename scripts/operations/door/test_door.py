@@ -28,6 +28,28 @@ def instance():
     return json.loads(INSTANCE.read_text())
 
 
+class ConfigurationFileTest(unittest.TestCase):
+    def test_the_service_account_can_read_the_caddyfile_even_when_root_writes_it_under_a_strict_umask(self):
+        with tempfile.TemporaryDirectory() as root:
+            caddyfile = Path(root) / 'himawari-door' / 'Caddyfile'
+            previous = os.umask(0o077)
+            try:
+                door.write_if_changed(caddyfile, 'first\n', 0o644, directory_mode=0o755)
+            finally:
+                os.umask(previous)
+            self.assertEqual(caddyfile.parent.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(caddyfile.stat().st_mode & 0o777, 0o644)
+
+    def test_a_directory_left_private_by_an_earlier_install_is_opened_even_when_the_file_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as root:
+            caddyfile = Path(root) / 'himawari-door' / 'Caddyfile'
+            door.write_if_changed(caddyfile, 'same\n', 0o644, directory_mode=0o755)
+            os.chmod(caddyfile.parent, 0o700)
+            changed = door.write_if_changed(caddyfile, 'same\n', 0o644, directory_mode=0o755)
+            self.assertFalse(changed)
+            self.assertEqual(caddyfile.parent.stat().st_mode & 0o777, 0o755)
+
+
 class SettingsTest(unittest.TestCase):
     def test_the_door_waits_as_long_as_cloudflare_waits_for_the_origin_minus_the_margin(self):
         values = door.settings(INSTANCE)
