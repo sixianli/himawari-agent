@@ -208,6 +208,25 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "照你立的规则")).count, 0, "a built-in default is shown as a rule the owner set")
     }
 
+    func testAChangedFileInDoneActionsShowsItsLineCountsOpensTheChangesAndUndoesInOneTap() throws {
+        let app = DemoApp.launch("next-16-done-actions")
+        let row = app.buttons["done-action-action-file"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "a changed file has no row in done actions")
+        XCTAssertTrue(row.label.contains("改了 sunflower-garden.html"), "the file row does not name the file: \(row.label)")
+        XCTAssertTrue(app.waitFor(10) { row.label.contains("加了 3 行，删了 2 行") }, "the file row does not count the changed lines: \(row.label)")
+        XCTAssertFalse(app.buttons["done-action-action-calendar"].label.contains("行，删了"), "a row that is not a file shows line counts")
+        app.terminate()
+
+        let page = DemoApp.launch("next-18-done-action-file")
+        XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "晶能塔")).firstMatch.waitForExistence(timeout: 10), "the file row does not open the changed lines")
+        let undo = page.buttons["done-action-file-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "the changes page has no undo button")
+        XCTAssertEqual(undo.label, "撤回这个文件（回到改之前）")
+        undo.tap()
+        XCTAssertTrue(page.staticTexts["已撤回"].waitForExistence(timeout: 5), "undoing the file did not mark it undone")
+        XCTAssertFalse(page.buttons["done-action-file-undo"].exists, "the undo button stays after undoing")
+    }
+
     func testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari() throws {
         let sent = DemoApp.launch("next-16-done-action-sent")
         XCTAssertTrue(sent.staticTexts["撤不回"].waitForExistence(timeout: 10), "a sent mail does not say it can't be undone")

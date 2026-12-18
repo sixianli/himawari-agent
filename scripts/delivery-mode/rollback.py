@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -14,6 +15,12 @@ CONTROL_ACTION = 'S9_RAW_CONTROL51'
 
 def fail(code):
     raise SystemExit('ROLLBACK_STOPPED ' + code)
+
+
+def door_settings():
+    instance = json.loads((HERE / 'instances' / (os.environ.get('HIMAWARI_DEPLOY_INSTANCE') or 'andy-production')).with_suffix('.json').read_text())
+    door = instance.get('door')
+    return None if door is None else {'unit': door['unit'], 'socketUnit': door['socketUnit'], 'listen': door['listen']}
 
 
 def rollback_plan(packet):
@@ -43,6 +50,7 @@ def rollback_plan(packet):
         'recoveryId': binding['maintenance']['recovery' + str(schema) + 'Id'],
         'recoveryReport': RECOVERY_COPY_ACTION.lower() + '-result.json',
         'databaseChangingReports': DATABASE_CHANGING_REPORTS,
+        'door': door_settings(),
     }
 
 

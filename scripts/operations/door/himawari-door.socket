@@ -1,0 +1,10 @@
+[Unit]
+Description=Himawari door socket: keeps the public port open while the door restarts
+
+[Socket]
+ListenStream=__LISTEN__
+NoDelay=yes
+Service=__SERVICE_UNIT__
+
+[Install]
+WantedBy=sockets.target

@@ -324,6 +324,7 @@ export async function openToolUseWorld(input: {
   for (const [index, seed] of input.reminders.entries())
     await writer.create({
       key: `seed-${index}`,
+      createdBy: "owner",
       text: seed.text,
       due: seed.due,
       repeat: "none",
@@ -406,7 +407,11 @@ export async function openToolUseWorld(input: {
     ...(policy.coding ? { coding: policy.coding } : {}),
     ...(policy.publicSearch ? { publicSearch: policy.publicSearch } : {}),
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
-    reminders: new ProductionReminderTools({ writer, timeZone: fixedTimeZone(input.timeZone) }),
+    reminders: new ProductionReminderTools({
+      writer,
+      timeZone: fixedTimeZone(input.timeZone),
+      runSources: repository.runExecutionSource(OWNER_ID, AGENT_ID),
+    }),
     mailRead: new ProductionMailRead(
       () => testMailbox(input.mailbox),
       fixedTimeZone(input.timeZone),

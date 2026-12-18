@@ -21,7 +21,6 @@ public struct HerPage: View {
 
     enum Page: Hashable {
         case memory
-        case rules
         case personalization
         case notifications
         case voice
@@ -40,6 +39,7 @@ public struct HerPage: View {
         case doneActions
         case doneAction(String)
         case doneActionBatch(String)
+        case doneActionFile(String)
         case about
         case changelog
         case name
@@ -63,7 +63,6 @@ public struct HerPage: View {
         var screen: String {
             switch self {
             case .memory: "memory"
-            case .rules: "rules"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -82,6 +81,7 @@ public struct HerPage: View {
             case .doneActions: "done-actions"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
+            case .doneActionFile: "done-action-file"
             case .about: "about"
             case .changelog: "changelog"
             case .name: "name"
@@ -365,9 +365,12 @@ public struct HerPage: View {
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
         case .memory:
-            MemoryRootView(store: memory, opening: memoryOpening, talk: talk)
-        case .rules:
-            RulesPage(store: memory, quietHours: quietHours.hours, talk: talk)
+            MemoryRootView(
+                store: memory,
+                opening: memoryOpening,
+                rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
+                talk: talk
+            )
         case .notifications:
             NotificationsPage(store: quietHours) { path.removeLast() }
         case .agent(let id):
@@ -393,11 +396,13 @@ public struct HerPage: View {
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.removeLast() }
         case .doneActions:
-            DoneActionsPage(store: doneActions)
+            DoneActionsPage(store: doneActions, files: files)
         case .doneAction(let id):
             DoneActionPage(store: doneActions, entryId: id)
         case .doneActionBatch(let runId):
             DoneActionBatchPage(store: doneActions, runId: runId)
+        case .doneActionFile(let id):
+            DoneActionFilePage(store: doneActions, files: files, entryId: id)
         case .about:
             AboutPage(server: server, status: serverStatus, openChangelog: { path.append(.changelog) }) { path.removeLast() }
         case .changelog:

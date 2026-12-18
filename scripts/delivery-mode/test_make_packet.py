@@ -867,6 +867,22 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
         self.assertNotIn('SWITCH_CATALOG_FIXTURES_PASSED', fixtures.stdout)
 
+    def test_adr_0351_the_switch_moves_the_service_from_the_port_to_the_socket_the_door_forwards_to(self):
+        socket_path = INSTANCE['door']['socket']
+        packet = self.render(TARGET_HTTP_SOCKET_JSON=json.dumps(socket_path))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'])
+        original['http'].update(listenHost='127.0.0.1', listenPort=8400)
+        switched = static_root_configuration(packet)(original)
+        self.assertEqual(socket_path, switched['http']['listenSocketPath'])
+        self.assertNotIn('listenPort', switched['http'])
+        self.assertNotIn('listenHost', switched['http'])
+        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
+        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+        scratch = self.root / 'fixture-temp-door-socket'
+        scratch.mkdir()
+        result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+
     def test_I120_the_switch_compares_with_the_authority_read_at_the_stop_as_the_maintenance_steps_do(self):
         for name, parameters in (('upgrade', {}),):
             with self.subTest(render=name):

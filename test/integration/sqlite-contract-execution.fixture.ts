@@ -4,10 +4,41 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { SqliteDurableOperations } from "../../packages/persistence-sqlite/src/sqlite-durable-operations.ts";
 import { SqliteExecutionContext } from "../../packages/persistence-sqlite/src/sqlite-execution-context.ts";
 
+type StartedContext = { context: SqliteExecutionContext; closed: boolean; path: string };
+
+function tracked(started: StartedContext[], context: SqliteExecutionContext, path: string) {
+  const entry = { context, closed: false, path };
+  started.push(entry);
+  const close = context.close.bind(context);
+  context.close = async () => {
+    entry.closed = true;
+    await close();
+  };
+  return context;
+}
+
 export function useSqliteContractExecution(execution: "worker" | "direct") {
   const startWorker = SqliteExecutionContext.start.bind(SqliteExecutionContext);
-  beforeEach(() => {
-    if (execution !== "direct") return;
+  const started: StartedContext[] = [];
+  beforeEach((context) => {
+    context.onTestFinished(async () => {
+      const open = started.splice(0).filter((entry) => !entry.closed);
+      const closing = await Promise.allSettled(open.map((entry) => entry.context.close()));
+      if (open.length === 0) return;
+      const paths = [...new Set(open.map((entry) => entry.path))].join(", ");
+      const closeErrors = closing.flatMap((result) =>
+        result.status === "rejected" ? [String(result.reason)] : [],
+      );
+      throw new Error(
+        `SQLITE_CONTEXT_NOT_CLOSED ${open.length} SQLite execution context(s) were still open after the test and its afterEach hooks (${paths}); close every repository or store the test opened before its temporary directory is removed${closeErrors.length > 0 ? `; closing them afterwards failed: ${closeErrors.join("; ")}` : ""}`,
+      );
+    });
+    if (execution !== "direct") {
+      vi.spyOn(SqliteExecutionContext, "start").mockImplementation(async (configuration) =>
+        tracked(started, await startWorker(configuration), configuration.databasePath),
+      );
+      return;
+    }
     vi.spyOn(SqliteExecutionContext, "start").mockImplementation(async (configuration) => {
       if (configuration.qualification || configuration.minimumFreeBytes !== 0) {
         throw new Error("Direct SQL contracts do not model Worker or disk qualifications");
@@ -41,29 +72,33 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
         "javascript",
         configuration.proactiveSources,
       );
-      return {
-        async request(operation: string, payload: unknown) {
-          if (workerOwned.has(operation)) {
-            worker ??= startWorker(configuration);
-            return (await worker).request(operation, payload);
-          }
-          if (operation === "recovery.run") {
-            const input = payload as {
-              scope: Parameters<SqliteDurableOperations["recoverStartupWithAuthority"]>[0];
-              now: string;
-            };
-            return operations.recoverStartupWithAuthority(input.scope, input.now);
-          }
-          return operations.execute(operation, payload);
-        },
-        async close() {
-          try {
-            database.close();
-          } finally {
-            await (await worker)?.close();
-          }
-        },
-      } as unknown as SqliteExecutionContext;
+      return tracked(
+        started,
+        {
+          async request(operation: string, payload: unknown) {
+            if (workerOwned.has(operation)) {
+              worker ??= startWorker(configuration);
+              return (await worker).request(operation, payload);
+            }
+            if (operation === "recovery.run") {
+              const input = payload as {
+                scope: Parameters<SqliteDurableOperations["recoverStartupWithAuthority"]>[0];
+                now: string;
+              };
+              return operations.recoverStartupWithAuthority(input.scope, input.now);
+            }
+            return operations.execute(operation, payload);
+          },
+          async close() {
+            try {
+              database.close();
+            } finally {
+              await (await worker)?.close();
+            }
+          },
+        } as unknown as SqliteExecutionContext,
+        configuration.databasePath,
+      );
     });
   });
   afterEach(() => vi.restoreAllMocks());
