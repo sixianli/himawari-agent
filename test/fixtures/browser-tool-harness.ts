@@ -35,8 +35,13 @@ import {
 import {
   browserHandOverRow,
   productionToolActionRegistry,
+  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.js";
 import { openNetworkEgress } from "../../packages/runtime-sandbox/src/network-egress.ts";
+import {
+  CallAllowlist,
+  normalizeAllowedDomains,
+} from "../../packages/runtime-sandbox/src/user-computer/egress.ts";
 import { PREINSTALLED_CHROMIUM } from "./chromium-launch.ts";
 import { repositoryRoot } from "./product-path-harness.ts";
 import {
@@ -144,6 +149,12 @@ export function liveOnThisMachine(
   };
 }
 
+function allowing(domains: readonly string[]): (target: string) => boolean {
+  const allowlist = new CallAllowlist();
+  allowlist.open(normalizeAllowedDomains(domains));
+  return (target) => allowlist.allows(target);
+}
+
 export class ComputerOnThisMachine implements BrowserComputer {
   readonly calls: BrowserComputerExecInput[] = [];
   readonly home: string;
@@ -194,7 +205,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
     this.calls.push(input);
     const egress =
       input.allowedDomains.length > 0 && this.pageProxy === null
-        ? await openNetworkEgress(input.allowedDomains, async () => {}, {
+        ? await openNetworkEgress(allowing(input.allowedDomains), async () => {}, {
             host: "127.0.0.1",
             port: this.#port,
             token: this.#token,
@@ -335,16 +346,20 @@ export class Stopped extends Error {
 export async function use(invocation: RuntimeToolInvocation, browserTools = tools) {
   if (!row) throw new Error("browser row missing");
   return browserTools.run(invocation, {
-    authorizeSites: async (sites, display) => {
+    authorizeSites: async (sites, display, publicStep) => {
       const decision = await ownerScope.authorize(
         invocation,
-        row,
+        publicStep ? publicBrowserRow(row) : row,
         async (key, value) => {
           if (!frozen.has(key)) frozen.set(key, value);
           return frozen.get(key);
         },
         undefined,
-        { targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })), display },
+        {
+          targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
+          display,
+          ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
+        },
       );
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
     },

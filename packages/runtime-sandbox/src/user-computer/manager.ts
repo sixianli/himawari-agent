@@ -754,6 +754,8 @@ export class UserComputerManager
         error instanceof Error ? error.message : "allowedDomains",
       );
     }
+    if (targets.includes(ANY_PUBLIC_SITE) && input.computer !== "browser")
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
     return { deadlineMs, targets };
   }
 
