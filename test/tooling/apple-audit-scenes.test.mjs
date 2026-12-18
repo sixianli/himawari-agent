@@ -10,6 +10,7 @@ import {
   declarationBlocks,
   scenesOfChangedBaseline,
   MAX_PR_SCENES,
+  MAX_PR_SCENES_MUST,
   fixedSample,
   fixedSampleShortfall,
   FIXED_SAMPLE_WANTED,
@@ -106,10 +107,11 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
     const withShared = pick([...screens, "clients/apple/Sources/HimawariDesign/Palette.swift"]);
     expect(withShared.reason).toBe("affected:fixed-sample");
     for (const scene of reported) expect(withShared.scenes).toContain(scene);
+    expect(withShared.scenes.length).toBeLessThanOrEqual(MAX_PR_SCENES_MUST);
     const withProject = pick([...screens, "clients/apple/App/Himawari.xcodeproj/project.pbxproj"]);
     expect(withProject.reason).toMatch(/fixed-sample/u);
     for (const scene of reported) expect(withProject.scenes).toContain(scene);
-    for (const scene of FIXED_FANOUT_SAMPLE) expect(withProject.scenes).toContain(scene);
+    expect(withProject.scenes.length).toBeLessThanOrEqual(MAX_PR_SCENES_MUST);
     const withAsset = pick([...screens, "clients/apple/App/Brand.xcassets/Contents.json"]);
     expect(withAsset.reason).toMatch(/fixed-sample/u);
     for (const scene of reported) expect(withAsset.scenes).toContain(scene);

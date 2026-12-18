@@ -281,7 +281,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
       - name: 合并前审这个 PR 改到的页面场景：对比度、动态字体、截断、点击区域、读屏名字，超出登记表就失败（事故 I-121）
-        timeout-minutes: 240
+        timeout-minutes: 120
         id: pr-audit
         if: ${{ (github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled()) && steps.build.outcome == 'success' && github.event_name == 'pull_request' && env.CLIENT == 'true' && needs.changes.outputs.audit_scenes != '' }}
         env:

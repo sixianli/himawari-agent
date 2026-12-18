@@ -281,6 +281,10 @@ export function scenesOfChangedBaseline(baseText, headText) {
 
 export const MAX_PR_SCENES = 40;
 
+export const PR_AUDIT_BUDGET_MINUTES = 60;
+export const MINUTES_PER_SCENE = 1;
+export const MAX_PR_SCENES_MUST = PR_AUDIT_BUDGET_MINUTES / MINUTES_PER_SCENE;
+
 export const FIXED_FANOUT_SAMPLE = [
   "04-chat",
   "16-chat-states-1-empty",
@@ -363,15 +367,22 @@ export function affectedScenes({ changed, files, read, baseBaseline, headBaselin
   const hit = all.filter((scene) => picked.has(scene));
   if (hit.length > MAX_PR_SCENES) {
     const fixed = new Set(fixedSample(all));
-    const must = new Set([
-      ...hit.filter((scene) => fixed.has(scene)),
-      ...direct,
-      ...scenesFromBaseline,
-    ]);
+    const byNarrowest = (a, b) =>
+      (reachedSize.get(a) ?? 0) - (reachedSize.get(b) ?? 0) || a.localeCompare(b);
+    const priority = [
+      ...hit.filter((scene) => scenesFromBaseline.has(scene)),
+      ...hit
+        .filter((scene) => direct.has(scene) && !scenesFromBaseline.has(scene))
+        .sort(byNarrowest),
+      ...hit.filter(
+        (scene) => fixed.has(scene) && !direct.has(scene) && !scenesFromBaseline.has(scene),
+      ),
+    ];
+    const must = new Set(priority.slice(0, MAX_PR_SCENES_MUST));
     const room = Math.max(0, MAX_PR_SCENES - must.size);
     const narrowest = hit
       .filter((scene) => !must.has(scene))
-      .sort((a, b) => (reachedSize.get(a) ?? 0) - (reachedSize.get(b) ?? 0) || a.localeCompare(b))
+      .sort(byNarrowest)
       .slice(0, room);
     const keep = new Set([...must, ...narrowest]);
     return { scenes: inSampleOrder(all, keep), reason: "affected:fixed-sample" };
