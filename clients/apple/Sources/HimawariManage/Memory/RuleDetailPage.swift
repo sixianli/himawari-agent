@@ -41,6 +41,7 @@ struct RuleDetailPage: View {
             }
             Section {
                 Button(M.pauseRule, role: .destructive) { respond("undo") }
+                    .foregroundStyle(Color.hmDanger)
             }
         }
         .herList(M.rule)

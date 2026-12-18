@@ -55,8 +55,10 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
     },
   };
   const roots: string[] = [];
+  const repositories: SqliteProductStateRepository[] = [];
 
   afterEach(async () => {
+    await Promise.all(repositories.splice(0).map((repository) => repository.close()));
     await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
   });
 
@@ -102,6 +104,7 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
       minimumFreeBytes: 0,
       now: () => clock.now(),
     });
+    repositories.push(repository);
     const threads = repository.threadRepository();
     const commands = new ThreadCommandService({
       repository: threads,

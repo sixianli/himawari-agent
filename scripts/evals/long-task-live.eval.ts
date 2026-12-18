@@ -3,10 +3,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../test/fixtures/product-path-harness.ts";
 import {
-  OPENCODE_GO_COST,
-  OPENCODE_GO_MODEL,
-} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
-import {
   type CalibrationSample,
   calibrateReasoningJudge,
   type JudgeRule,
@@ -22,6 +18,7 @@ import {
 } from "./long-task-score.mjs";
 import {
   openProductPathBench,
+  PRODUCT_PATH_MODEL,
   PRODUCT_PATH_UPSTREAM,
   type TrialOutcome,
   type Turn,
@@ -130,14 +127,15 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       });
       const judgeUsage = { inputTokens: 0, outputTokens: 0 };
       const judgeUsd = () =>
-        (judgeUsage.inputTokens * OPENCODE_GO_COST.input +
-          judgeUsage.outputTokens * OPENCODE_GO_COST.output) /
+        (judgeUsage.inputTokens * PRODUCT_PATH_MODEL.cost.input +
+          judgeUsage.outputTokens * PRODUCT_PATH_MODEL.cost.output) /
         1_000_000;
       const reasoning = relayReasoningJudge({
         baseUrl: bench.relayBaseUrl,
-        model: OPENCODE_GO_MODEL,
+        model: PRODUCT_PATH_MODEL.model,
         fetch: (url, init) => fetch(url, init),
         usage: judgeUsage,
+        temperature: PRODUCT_PATH_MODEL.messagesEndpoint ? null : 0,
       });
       let spent = 0;
       let costliestTrial = 0;

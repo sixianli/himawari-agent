@@ -195,8 +195,10 @@ function command(payload: unknown): GatewayV2Command {
 describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s", (execution) => {
   useSqliteContractExecution(execution);
   const directories: string[] = [];
+  const repositories: SqliteProductStateRepository[] = [];
 
   afterEach(async () => {
+    await Promise.all(repositories.splice(0).map((repository) => repository.close()));
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
@@ -259,6 +261,7 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
       minimumFreeBytes: 0,
       now: () => clock.now(),
     });
+    repositories.push(repository);
     const content = new MapMemoryContent();
     for (const seed of SEEDS) content.values.set(`payload-${seed.id}`, seed.text);
     const memory = new DurableMemoryService({
