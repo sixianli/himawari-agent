@@ -43,6 +43,16 @@ struct AvatarTests {
         #expect(scene.facePaints < frames / 3, "idle repainted the face \(scene.facePaints) times in \(frames) frames")
     }
 
+    @Test func theIconIsPaintedAtTheSizeItIsShownNotLarger() {
+        for points in [DesignTokens.Chat.puckSize, DesignTokens.Chat.puckLargestSize] {
+            let pixels = Int((points * 3).rounded())
+            let side = AvatarScene.symbolSide(pixels: pixels)
+            let shown = Double(pixels) * 1.05 / 4.23
+            #expect(Double(side) >= shown, "icon texture \(side) px is smaller than its \(shown) px on screen")
+            #expect(Double(side) <= shown * 1.6, "icon texture \(side) px is far larger than its \(shown) px on screen")
+        }
+    }
+
     @Test func idleIsNeverFrozenYetStaysDarkAndOnTheGround() {
         let poses = run(.idle, seconds: 20)
         #expect(poses.contains { $0.face.open > 0.36 || $0.face.round > 0.3 || abs($0.face.side) > 0.3 || $0.face.browA > 0.3 || abs($0.face.browLeft - $0.face.browRight) > 0.05 || abs($0.look.x) > 0.6 }, "no small action in 20 seconds of idle")

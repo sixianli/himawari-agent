@@ -32,6 +32,7 @@ final class AvatarScene {
     private var faces: [AvatarFeatures: CGImage] = [:]
     private var shownFace: AvatarFeatures?
     private var shownSymbol: (mood: AvatarMood, frame: Int)?
+    private var tintedFor: AvatarMood?
     private(set) var facePaints = 0
     private(set) var faceChanges = 0
     static let faceSteps = 24.0
@@ -39,10 +40,20 @@ final class AvatarScene {
     static let keptFaces = 96
     static let symbolSpot = SIMD3<Float>(1.06, 1.06, 1.4)
     static let symbolSize: CGFloat = 1.05
+    static let fieldOfView = 30.0
+    static let cameraDistance: Float = 9.3
+    static let symbolSharpness = 1.5
+
+    static func symbolSide(pixels: Int) -> Int {
+        let depth = Double(cameraDistance - symbolSpot.z)
+        let seen = 2 * depth * tan(fieldOfView / 2 * Double.pi / 180)
+        let shown = Double(pixels) * Double(symbolSize) / seen
+        return max(48, min(256, Int((shown * symbolSharpness).rounded(.up))))
+    }
 
     init(pixels: Int) {
         faceSide = max(128, min(256, pixels * 3 / 2))
-        symbolSide = max(64, min(256, pixels))
+        symbolSide = Self.symbolSide(pixels: pixels)
         shadowSide = max(256, min(512, pixels * 4))
         scene.background.contents = nil
         scene.lightingEnvironment.contents = Self.environment()
@@ -66,7 +77,7 @@ final class AvatarScene {
 
     private func buildCamera() {
         let lens = SCNCamera()
-        lens.fieldOfView = 30
+        lens.fieldOfView = Self.fieldOfView
         lens.projectionDirection = .vertical
         lens.zNear = 0.1
         lens.zFar = 50
@@ -74,7 +85,7 @@ final class AvatarScene {
         lens.wantsExposureAdaptation = false
         lens.bloomIntensity = 0
         camera.camera = lens
-        camera.position = SCNVector3(0, 0, 9.3)
+        camera.simdPosition = SIMD3(0, 0, Self.cameraDistance)
         scene.rootNode.addChildNode(camera)
     }
 
@@ -519,7 +530,8 @@ final class AvatarScene {
         halo.isHidden = light.halo <= 0.01
         halo.opacity = CGFloat(light.halo)
         halo.simdScale = SIMD3(repeating: Float(light.haloScale))
-        if let tint = AvatarLook.halo(for: mood) {
+        if tintedFor != mood, let tint = AvatarLook.halo(for: mood) {
+            tintedFor = mood
             haloMaterial.multiply.contents = tint.cg()
         }
         for (node, ripple) in zip(ripples, light.ripples) {
