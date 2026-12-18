@@ -139,10 +139,27 @@ async function seedRunTrace(side: Side) {
       )
       .run(id, side.ownerId, side.agentId, `trigger-${id}`, created, created);
   }
+  const intentDetail = await putPayload(
+    side,
+    "payload-intent-detail",
+    '{"toolName":"bash","parameters":{"command":"rm plants-vs-zombies.html"}}',
+  );
+  const resultDetail = await putPayload(
+    side,
+    "payload-result-detail",
+    '{"isError":true,"errorCode":"BROWSER_SITE_NOT_ALLOWED"}',
+  );
   const traces = [
-    ["runtime.tool_intent", '{"tool":"bash","command":"rm plants-vs-zombies.html"}'],
+    [
+      "runtime.tool_intent",
+      JSON.stringify({ type: "runtime.tool_intent", payloadRef: intentDetail }),
+    ],
     ["runtime.message", `想法：密码是 ${SECRET_PASSWORD}`],
     ["runtime.tool_result", "旧格式加密的内容"],
+    [
+      "runtime.tool_result",
+      JSON.stringify({ type: "runtime.tool_result", payloadRef: resultDetail }),
+    ],
   ];
   for (const [index, [type, text]] of traces.entries()) {
     const ref = await putPayload(side, `payload-trace-${index}`, text ?? "");
@@ -554,7 +571,9 @@ describe("data admin CLI", () => {
         externalContent: true,
         summary: { text: "Google 通知：WPS Office 登录" },
       });
-      expect(text).toContain("rm plants-vs-zombies.html");
+      expect(trace.runs[0].events[0].detail.text).toContain("rm plants-vs-zombies.html");
+      expect(trace.runs[0].events[3].detail.text).toContain("BROWSER_SITE_NOT_ALLOWED");
+      expect(trace.runs[0].events[1]).not.toHaveProperty("detail");
       expect(trace.runs[0].events[2].payload).toMatchObject({
         text: null,
         unreadable: { code: "PAYLOAD_UNSUPPORTED_ALGORITHM", algorithm: "retired-algorithm" },

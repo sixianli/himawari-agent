@@ -58,6 +58,17 @@ export function payloadOf(row: Row): PayloadRecord | null {
   } as PayloadRecord;
 }
 
+export function nestedPayloadRef(envelope: string | null): string | null {
+  if (envelope === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(envelope);
+    const ref = parsed && typeof parsed === "object" ? (parsed as Row)["payloadRef"] : undefined;
+    return typeof ref === "string" && ref.length > 0 ? ref : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function buildRunTraceExport(options: RunTraceExportOptions) {
   const { database, scope, protector, policy } = options;
   const since = new Date(options.since);
@@ -137,13 +148,17 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
       scope.ownerId,
       scope.agentId,
       runId,
-    ))
+    )) {
+      const payload = event["payload_ref"] === null ? null : await text(event["payload_ref"]);
+      const detailRef = nestedPayloadRef(payload?.text ?? null);
       events.push({
         sequence: event["sequence"],
         type: event["event_type"],
         occurredAt: event["occurred_at"],
-        payload: event["payload_ref"] === null ? null : await text(event["payload_ref"]),
+        payload,
+        ...(detailRef === null ? {} : { detail: await text(detailRef) }),
       });
+    }
     const messages = [];
     for (const message of all(
       `SELECT sequence, role, internal, message_status, committed_at, content_ref
