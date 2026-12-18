@@ -212,7 +212,7 @@ def hand_back(observation):
 
 
 def restore_configuration():
-    if sha(configuration.read_bytes()) != binding['service']['oldConfigSha256']:
+    if sha(regular(configuration, service_uid, 0o600)) != binding['service']['oldConfigSha256']:
         write_atomically(configuration, original_configuration, service_uid, service_gid, 0o600)
         orchestration['configurationRestored'] = True
 

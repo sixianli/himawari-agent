@@ -332,6 +332,8 @@ const REQUEST_TEXT_SWEEP_INTERVAL_MS = 3_600_000;
 const RUN_LOG_SWEEP_INTERVAL_MS = 86_400_000;
 const FREE_PAGES_PER_RECLAIM = 2_048;
 const MACHINE_SAMPLE_INTERVAL_MS = 60_000;
+const HANDOVER_STEP_WINDOW_MS = 7 * 86_400_000;
+const HANDOVER_STEP_QUANTILE = 0.99;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
 const STARTUP_RETRY_DELAY_MS = 50;
@@ -852,6 +854,7 @@ export async function startTenantRuntime(
   let modelRoute: ModelRouteMonitor | undefined;
   let modelOutage: ModelOutageBreaker | undefined;
   let runStopTimeoutMs = 30_000;
+  let readHandoverWaitMs: () => Promise<number> = async () => 0;
   let runInterruption: Promise<void> | undefined;
   let httpClosing: Promise<void> | undefined;
   let governedMemory: ReturnType<typeof createProductionRunMemory> | undefined;
@@ -981,9 +984,26 @@ export async function startTenantRuntime(
       runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
       void runs?.roundTitleBackground?.stop().catch(() => undefined);
-      runDrain = runs?.loop.stop(runStopTimeoutMs);
+      const waiting = readHandoverWaitMs().catch(() => 0);
+      const loop = runs?.loop;
+      runDrain = loop ? waiting.then((waitMs) => loop.stop(runStopTimeoutMs + waitMs)) : undefined;
       void runDrain?.catch(() => undefined);
-      runInterruption = runs?.coordinator.interruptAllExecutions("SERVICE_STOPPING");
+      const coordinator = runs?.coordinator;
+      runInterruption = coordinator
+        ? (async () => {
+            const waitMs = await waiting;
+            const handover = await coordinator.pauseAllForHandover(waitMs);
+            if (handover.paused + handover.unsettled > 0)
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "runs.handover_pause",
+                waitMs,
+                paused: handover.paused,
+                unsettled: handover.unsettled,
+              });
+            await coordinator.interruptAllExecutions("SERVICE_STOPPING");
+          })()
+        : undefined;
       void runInterruption?.catch(() => undefined);
     },
     drain: async () => {
@@ -1163,6 +1183,17 @@ export async function startTenantRuntime(
     });
     await claimAuthorityWhenFree(authorityLifecycle);
     writeStartupStep(output, "authority-claimed");
+    readHandoverWaitMs = async () => {
+      const until = clock.now();
+      const step = await activeRepository.developerMetrics().readStepDuration({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        since: new Date(Date.parse(until) - HANDOVER_STEP_WINDOW_MS).toISOString(),
+        until,
+        quantile: HANDOVER_STEP_QUANTILE,
+      });
+      return Math.min(step.quantileMs ?? runStopTimeoutMs, runStopTimeoutMs);
+    };
     await recordReleaseStart({
       metrics: activeRepository.developerMetrics(),
       ownerId: configuration.ownerId,

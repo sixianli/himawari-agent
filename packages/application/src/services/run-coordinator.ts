@@ -33,6 +33,7 @@ import type {
 } from "../ports/index.js";
 import {
   ApplicationPortError,
+  activeHandoverPause,
   approvalPauseMs,
   PORT_ERROR_CODES,
   pausedDeadline,
@@ -131,6 +132,18 @@ export class RunExecutionInterruptedError extends Error {
   }
 }
 
+export class RunHandoverPausedError extends Error {
+  readonly runId: RunId;
+  readonly reasonCode: string;
+
+  constructor(runId: RunId, reasonCode: string) {
+    super(`Run ${runId} paused at a step boundary for the next service: ${reasonCode}`);
+    this.name = "RunHandoverPausedError";
+    this.runId = runId;
+    this.reasonCode = reasonCode;
+  }
+}
+
 export interface RunCoordinatorDependencies {
   readonly resources?: {
     stopRun(runId: RunId, reason: "run_finished" | "run_cancelled"): Promise<{ released: boolean }>;
@@ -177,7 +190,13 @@ interface ExecutionAttempt {
   interruptionResult?: ExecutionInterruptionResult;
   runtimeActive: boolean;
   runtimeCancellationIssued: boolean;
+  pausedForHandover: boolean;
   readonly cancelledWorkerRunIds: Set<string>;
+}
+
+function withoutHandoverPause(checkpoint: RunCheckpoint): RunCheckpoint {
+  const { handoverPause: _handoverPause, ...rest } = checkpoint;
+  return rest;
 }
 
 const CLEANUP_WAIT_LIMIT_MS = 30_000;
@@ -187,6 +206,7 @@ export class RunCoordinator {
   private readonly activeWorkers = new Map<RunId, Set<string>>();
   private readonly cancelledRuns = new Set<RunId>();
   private readonly executionAttempts = new Map<RunId, ExecutionAttempt>();
+  private readonly handoverWaiters = new Set<() => void>();
 
   constructor(dependencies: RunCoordinatorDependencies) {
     this.dependencies = dependencies;
@@ -349,6 +369,7 @@ export class RunCoordinator {
       activeWorkerRunIds: new Set(),
       runtimeActive: false,
       runtimeCancellationIssued: false,
+      pausedForHandover: false,
       cancelledWorkerRunIds: new Set(),
     };
     if (armDeadline) this.armDeadline(attempt, input);
@@ -380,6 +401,53 @@ export class RunCoordinator {
   private endExecutionAttempt(attempt: ExecutionAttempt): void {
     if (this.executionAttempts.get(attempt.runId) === attempt)
       this.executionAttempts.delete(attempt.runId);
+    this.notifyHandoverWaiters();
+  }
+
+  private notifyHandoverWaiters(): void {
+    for (const check of [...this.handoverWaiters]) check();
+  }
+
+  async pauseAllForHandover(limitMs: number): Promise<{
+    readonly paused: number;
+    readonly unsettled: number;
+  }> {
+    this.dependencies.runtime.pauseForHandover?.();
+    const unsettled = () =>
+      [...this.executionAttempts.values()].filter((attempt) => !attempt.pausedForHandover).length;
+    if (unsettled() > 0 && limitMs > 0)
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer);
+          this.handoverWaiters.delete(check);
+          resolve();
+        };
+        const check = () => {
+          if (unsettled() === 0) finish();
+        };
+        const timer = setTimeout(finish, limitMs);
+        timer.unref?.();
+        this.handoverWaiters.add(check);
+      });
+    return {
+      paused: [...this.executionAttempts.values()].filter((attempt) => attempt.pausedForHandover)
+        .length,
+      unsettled: unsettled(),
+    };
+  }
+
+  private async waitForInterruption(attempt: ExecutionAttempt): Promise<never> {
+    attempt.pausedForHandover = true;
+    this.notifyHandoverWaiters();
+    const signal = attempt.cancellation.signal;
+    if (!signal.aborted)
+      await new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+    throw new RunHandoverPausedError(
+      attempt.runId,
+      attempt.interrupted?.reasonCode ?? "EXECUTION_INTERRUPTED",
+    );
   }
 
   private requireWorkers(): WorkerRunPort {
@@ -451,10 +519,12 @@ export class RunCoordinator {
       return this.result(storedRun, storedCheckpoint.checkpoint, resumed);
     }
     const queuedToolBatch = storedCheckpoint.queuedToolBatch;
+    const handoverPause = activeHandoverPause(storedCheckpoint.checkpoint);
     const interrupted =
       storedCheckpoint.checkpoint.phase === "runtime_running" &&
       storedCheckpoint.checkpoint.terminalStatus === null &&
       !queuedToolBatch &&
+      !handoverPause &&
       !knownResultRecovery;
     const missingOutput =
       storedCheckpoint.checkpoint.terminalStatus === "completed" &&
@@ -552,10 +622,11 @@ export class RunCoordinator {
         phase: "runtime_running",
       });
       this.assertExecutionActive(attempt);
-      const runtimeInput = queuedToolBatch
+      const resumeRef = queuedToolBatch?.continuationRef ?? handoverPause?.continuationRef;
+      const runtimeInput = resumeRef
         ? {
             ...input,
-            runtime: { ...input.runtime, continuationRef: queuedToolBatch.continuationRef },
+            runtime: { ...input.runtime, continuationRef: resumeRef },
           }
         : input;
       const terminal = await this.runRuntime(runtimeInput, storedCheckpoint, attempt);
@@ -564,6 +635,7 @@ export class RunCoordinator {
       if (
         terminal.retryable &&
         !queuedToolBatch &&
+        !handoverPause &&
         !knownResultRecovery &&
         !this.cancelledRuns.has(input.runId)
       ) {
@@ -585,6 +657,7 @@ export class RunCoordinator {
         this.assertExecutionActive(attempt);
         storedCheckpoint = retried.checkpoint;
       }
+      if (activeHandoverPause(storedCheckpoint.checkpoint)) await this.waitForInterruption(attempt);
     }
 
     if (
@@ -1064,7 +1137,9 @@ export class RunCoordinator {
     let lastTraceEventId = initialCheckpoint.checkpoint.lastTraceEventId;
     const runtimeRequest: RuntimeRequest = {
       ...input.runtime,
-      ...(!input.runtime.knownToolResult && storedCheckpoint.checkpoint.suspension
+      ...(!input.runtime.knownToolResult &&
+      !input.runtime.continuationRef &&
+      storedCheckpoint.checkpoint.suspension
         ? { continuationRef: storedCheckpoint.checkpoint.suspension.continuationRef }
         : {}),
       executionLease: input.executionLease,
@@ -1101,9 +1176,33 @@ export class RunCoordinator {
         });
         lastTraceEventId = recorded.event.id;
         this.assertExecutionActive(attempt);
-        if (event.type === "runtime.suspended") {
+        if (event.type === "runtime.handover_paused") {
           storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
             ...storedCheckpoint.checkpoint,
+            phase: "runtime_running",
+            terminalStatus: null,
+            output: null,
+            runtimeEventCount: observed,
+            lastTraceEventId: recorded.event.id,
+            diagnosticCode: null,
+            handoverPause: {
+              version: "handover-pause.v1",
+              continuationRef: event.continuationRef,
+              toolCallId: event.toolCallId,
+              traceEventId: recorded.event.id,
+              pausedAt: event.occurredAt,
+              authority: {
+                deploymentId: input.executionLease.deploymentId,
+                authorityEpoch: input.executionLease.authorityEpoch,
+                fencingToken: input.executionLease.fencingToken,
+              },
+            },
+          });
+          break;
+        }
+        if (event.type === "runtime.suspended") {
+          storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
+            ...withoutHandoverPause(storedCheckpoint.checkpoint),
             phase: "awaiting_approval",
             terminalStatus: null,
             output: null,
@@ -1125,7 +1224,7 @@ export class RunCoordinator {
         }
         if (event.type === "runtime.result_unknown") {
           storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
-            ...storedCheckpoint.checkpoint,
+            ...withoutHandoverPause(storedCheckpoint.checkpoint),
             phase: "reconciling_external_result",
             runtimeEventCount: observed,
             lastTraceEventId: recorded.event.id,
@@ -1152,11 +1251,12 @@ export class RunCoordinator {
         if (
           !terminalStatus &&
           storedCheckpoint.checkpoint.phase === "runtime_running" &&
-          storedCheckpoint.checkpoint.diagnosticCode === diagnosticCode
+          storedCheckpoint.checkpoint.diagnosticCode === diagnosticCode &&
+          storedCheckpoint.checkpoint.handoverPause === undefined
         )
           continue;
         storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
-          ...storedCheckpoint.checkpoint,
+          ...withoutHandoverPause(storedCheckpoint.checkpoint),
           phase: terminalStatus ? "runtime_settled" : "runtime_running",
           runtimeEventCount: observed,
           lastTraceEventId: recorded.event.id,

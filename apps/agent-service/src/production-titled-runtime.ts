@@ -20,6 +20,7 @@ export interface ProductionTitledRuntimeOptions {
 const ADMISSION_BARRIER_EVENTS = new Set([
   "runtime.completed",
   "runtime.suspended",
+  "runtime.handover_paused",
   "runtime.result_unknown",
   "runtime.failed",
   "runtime.cancelled",
@@ -31,6 +32,7 @@ export function createProductionTitledRuntime(
   const { runtime, titles, memoryBackground } = options;
   return {
     cancel: (runId, reason) => runtime.cancel(runId, reason),
+    pauseForHandover: () => runtime.pauseForHandover?.(),
     async *run(request: RuntimeRequest) {
       await options.prepareQueuedSandboxExecutions?.(request);
       const uploadsRecorded = options.uploads?.start(request);

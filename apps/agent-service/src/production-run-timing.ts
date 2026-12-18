@@ -143,6 +143,7 @@ export class ProductionRunTimings {
     const timings = this;
     return {
       cancel: (runId, reason) => runtime.cancel(runId, reason),
+      pauseForHandover: () => runtime.pauseForHandover?.(),
       async *run(request: RuntimeRequest): AsyncIterable<RuntimeEvent> {
         const iterator = runtime.run(request)[Symbol.asyncIterator]();
         let label = `${prefix}.first_event`;

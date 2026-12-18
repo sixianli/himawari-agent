@@ -948,7 +948,11 @@ function web() {
   const runs = {
     admission: vi.fn(),
     dispatcher: { stopAccepting: vi.fn() },
-    coordinator: { cancel: vi.fn(), interruptAllExecutions: vi.fn() },
+    coordinator: {
+      cancel: vi.fn(),
+      interruptAllExecutions: vi.fn(),
+      pauseAllForHandover: vi.fn(async () => ({ paused: 0, unsettled: 0 })),
+    },
     loop: {
       state: "running",
       start: vi.fn(async () => {
