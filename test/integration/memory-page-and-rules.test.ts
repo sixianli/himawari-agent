@@ -73,7 +73,9 @@ class RecordingProvider implements MemoryProviderProjectionPort {
 describe("memory page, reminders and rules", () => {
   useSqliteContractExecution("direct");
   const directories: string[] = [];
+  const repositories: SqliteProductStateRepository[] = [];
   afterEach(async () => {
+    await Promise.all(repositories.splice(0).map((repository) => repository.close()));
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
@@ -98,6 +100,7 @@ describe("memory page, reminders and rules", () => {
       minimumFreeBytes: 0,
       now: () => T0,
     });
+    repositories.push(repository);
     const adapters = createReferenceAdapterSet();
     const payloads = repository.payloadStore(OWNER_ID, AGENT_ID);
     let sent = 0;
@@ -2549,6 +2552,7 @@ describe("memory page, reminders and rules", () => {
       quote: sentence,
       quoteSuperseded: false,
       quoteLatestMemoryId: null,
+      sourceMemoryId: sourceId,
     });
     await revise(sourceId, { attributes: { supersededBy: newer.id } });
     expect(await listed()).toMatchObject({

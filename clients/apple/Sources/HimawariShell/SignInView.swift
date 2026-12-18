@@ -229,8 +229,8 @@ struct SetupCodePage: View {
                 .onSubmit(submit)
                 .accessibilityLabel(Text(L.text("signIn.code.title")))
             } footer: {
-                VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
-                    if let problem = model.setupProblem {
+                if let problem = model.setupProblem {
+                    VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
                         Text(Self.message(problem, host: model.serverHost))
                             .foregroundStyle(Color.hmDanger)
                         if case .unreachable = problem {
@@ -307,10 +307,8 @@ struct ServerSheet: View {
                         .onChange(of: address) { failed = false }
                         .accessibilityLabel(Text(L.text("signIn.server.title")))
                 } footer: {
-                    VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
-                        if failed {
-                            Text(L.text("signIn.server.unreachable")).foregroundStyle(Color.hmDanger)
-                        }
+                    if failed {
+                        Text(L.text("signIn.server.unreachable")).foregroundStyle(Color.hmDanger)
                     }
                 }
                 if !model.serverIsDefault {

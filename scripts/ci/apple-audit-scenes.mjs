@@ -194,10 +194,21 @@ export function buildSceneGraph(files, read) {
     }
     return found;
   };
-  return { swift, blocks, lookup };
+  const lookupByName = (text) => {
+    const found = new Set();
+    for (const token of tokens(text)) for (const block of byName.get(token) ?? []) found.add(block);
+    return found;
+  };
+  return { swift, blocks, lookup, lookupByName };
 }
 
 export function sceneFileSets(files, read, names = auditSceneNames(read(DEMO_SCENES))) {
+  return new Map(
+    [...sceneReach(files, read, names)].map(([scene, reach]) => [scene, reach.reached]),
+  );
+}
+
+export function sceneReach(files, read, names = auditSceneNames(read(DEMO_SCENES))) {
   const graph = buildSceneGraph(files, read);
   const demoFiles = graph.swift.filter((file) => /Demo/u.test(path.posix.basename(file)));
   const armsByScene = new Map();
@@ -228,9 +239,10 @@ export function sceneFileSets(files, read, names = auditSceneNames(read(DEMO_SCE
     const caseName = caseNames.get(scene);
     const body = caseName === undefined ? undefined : armsByScene.get(caseName);
     if (body === undefined || tokens(body).size === 0) {
-      result.set(scene, null);
+      result.set(scene, { reached: null, direct: null });
       continue;
     }
+    const direct = new Set([...graph.lookupByName(body)].map((block) => block.file));
     const seen = new Set();
     const queue = [...graph.lookup(body)];
     while (queue.length > 0) {
@@ -240,7 +252,7 @@ export function sceneFileSets(files, read, names = auditSceneNames(read(DEMO_SCE
       for (const next of graph.lookup(block.head + block.body))
         if (!seen.has(next)) queue.push(next);
     }
-    result.set(scene, new Set([...seen].map((block) => block.file)));
+    result.set(scene, { reached: new Set([...seen].map((block) => block.file)), direct });
   }
   return result;
 }
@@ -279,6 +291,10 @@ export function nightlyShards(sceneCount) {
   );
   return Array.from({ length: count }, (_, index) => `${index}/${count}`);
 }
+
+export const PR_AUDIT_BUDGET_MINUTES = 40;
+export const MINUTES_PER_SCENE = 1;
+export const MAX_PR_SCENES_MUST = PR_AUDIT_BUDGET_MINUTES / MINUTES_PER_SCENE;
 
 export const FIXED_FANOUT_SAMPLE = [
   "04-chat",
@@ -322,16 +338,28 @@ export function fixedSample(all) {
   return FIXED_FANOUT_SAMPLE.filter((scene) => present.has(scene));
 }
 
+function inSampleOrder(all, keep) {
+  const sample = fixedSample(all).filter((scene) => keep.has(scene));
+  const rest = all.filter((scene) => keep.has(scene) && !sample.includes(scene));
+  return [...sample, ...rest];
+}
+
 export function affectedScenes({ changed, files, read, baseBaseline, headBaseline }) {
   const all = auditSceneNames(read(DEMO_SCENES));
   const touched = changed.filter((file) => file.startsWith(APPLE_ROOT));
-  if (touched.some((file) => ALL_SCENES_FILES.some((rule) => rule.test(file))))
-    return { scenes: fixedSample(all), reason: "all:fixed-sample" };
   const sources = touched.filter(
     (file) => file !== BASELINE && !AUDIT_NEUTRAL.some((rule) => rule.test(file)),
   );
-  const picked = new Set();
+  const unindexable = sources.filter((file) => !file.endsWith(".swift"));
+  const allScenes = touched.some((file) => ALL_SCENES_FILES.some((rule) => rule.test(file)));
+  const sampleReason = allScenes
+    ? "all:fixed-sample"
+    : unindexable.length > 0
+      ? `unindexed:${unindexable[0]}`
+      : "";
+  const picked = new Set(sampleReason ? fixedSample(all) : []);
   const scenesFromBaseline = new Set();
+  const direct = new Set();
   const reachedSize = new Map();
   if (touched.includes(BASELINE)) {
     for (const scene of scenesOfChangedBaseline(baseBaseline, headBaseline)) {
@@ -339,31 +367,38 @@ export function affectedScenes({ changed, files, read, baseBaseline, headBaselin
       scenesFromBaseline.add(scene);
     }
   }
-  if (sources.length > 0) {
-    const unindexable = sources.filter((file) => !file.endsWith(".swift"));
-    if (unindexable.length > 0)
-      return { scenes: fixedSample(all), reason: `unindexed:${unindexable[0]}` };
-    const sets = sceneFileSets(files, read);
-    for (const [scene, reached] of sets) {
+  const swiftSources = sources.filter((file) => file.endsWith(".swift"));
+  if (swiftSources.length > 0) {
+    for (const [scene, { reached, direct: shown }] of sceneReach(files, read)) {
       reachedSize.set(scene, reached === null ? Infinity : reached.size);
-      if (reached === null || sources.some((file) => reached.has(file))) picked.add(scene);
+      if (reached === null || swiftSources.some((file) => reached.has(file))) picked.add(scene);
+      if (shown?.size > 0 && swiftSources.some((file) => shown.has(file))) direct.add(scene);
     }
   }
   const hit = all.filter((scene) => picked.has(scene));
   if (hit.length > MAX_PR_SCENES) {
     const fixed = new Set(fixedSample(all));
-    const room = Math.max(0, MAX_PR_SCENES - hit.filter((scene) => fixed.has(scene)).length);
+    const byNarrowest = (a, b) =>
+      (reachedSize.get(a) ?? 0) - (reachedSize.get(b) ?? 0) || a.localeCompare(b);
+    const priority = [
+      ...hit.filter((scene) => scenesFromBaseline.has(scene)),
+      ...hit
+        .filter((scene) => direct.has(scene) && !scenesFromBaseline.has(scene))
+        .sort(byNarrowest),
+      ...hit.filter(
+        (scene) => fixed.has(scene) && !direct.has(scene) && !scenesFromBaseline.has(scene),
+      ),
+    ];
+    const must = new Set(priority.slice(0, MAX_PR_SCENES_MUST));
+    const room = Math.max(0, MAX_PR_SCENES - must.size);
     const narrowest = hit
-      .filter((scene) => !fixed.has(scene))
-      .sort((a, b) => (reachedSize.get(a) ?? 0) - (reachedSize.get(b) ?? 0) || a.localeCompare(b))
+      .filter((scene) => !must.has(scene))
+      .sort(byNarrowest)
       .slice(0, room);
-    const keep = new Set([
-      ...hit.filter((scene) => fixed.has(scene)),
-      ...narrowest,
-      ...scenesFromBaseline,
-    ]);
-    return { scenes: all.filter((scene) => keep.has(scene)), reason: "affected:fixed-sample" };
+    const keep = new Set([...must, ...narrowest]);
+    return { scenes: inSampleOrder(all, keep), reason: "affected:fixed-sample" };
   }
+  if (sampleReason) return { scenes: inSampleOrder(all, new Set(hit)), reason: sampleReason };
   return { scenes: hit, reason: hit.length === 0 ? "none" : "affected" };
 }
 
