@@ -32,6 +32,7 @@ import {
   type CreateAgentSessionOptions,
   type CreateAgentSessionResult,
   createAgentSession,
+  createToolSearchExtension,
   DefaultResourceLoader,
   type ExtensionAPI,
   type ModelRuntime,
@@ -77,9 +78,11 @@ import {
   modelVisibleCeiling,
   ownerLocalTimestamp,
   storedClassification,
+  TOOL_USAGE_WINDOW_DAYS,
   toolResultOutcome,
 } from "@himawari-agent/application/runtime-port";
 import {
+  CHAT_DEFERRED_TOOLS_HEADER,
   CHAT_TOOL_GUIDELINES_HEADER,
   CHAT_TOOL_LOOP_REJECTED,
   CHAT_TOOL_LOOP_STOPPED,
@@ -98,12 +101,20 @@ import {
   TOOL_POLICY_BLOCKED_REMINDER,
   TOOL_POLICY_BLOCKED_TASK_MANAGEMENT,
   TOOL_RESULT_RECALL,
+  TOOL_SEARCH,
+  TOOL_SEARCH_LIMIT,
+  TOOL_SEARCH_LOADED,
+  TOOL_SEARCH_NONE,
+  TOOL_SEARCH_QUERY,
 } from "@himawari-agent/prompt-catalog";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { observeCacheFields } from "./cache-usage-observation.js";
+import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
+  approximateTokens,
   compactionModelOverrides,
   compactionPrefixMessages,
+  compactionTriggerTokens,
   sharedSummaryContext,
   sharedSummaryOptions,
   toolResultClearingTriggerTokens,
@@ -711,6 +722,7 @@ function isHandleTool(descriptor: RuntimeToolDescriptor): boolean {
 function productSystemPrompt(
   systemInstruction: string,
   tools: readonly PiToolDefinitionText[],
+  deferred: readonly PiToolDefinitionText[] = [],
 ): string {
   const snippets = tools.flatMap(({ name, promptSnippet }) =>
     promptSnippet ? [`- ${name}: ${promptSnippet}`] : [],
@@ -730,6 +742,14 @@ function productSystemPrompt(
           [
             CHAT_TOOL_GUIDELINES_HEADER.text,
             ...guidelines.map((guideline) => `- ${guideline}`),
+          ].join("\n"),
+        ]
+      : []),
+    ...(deferred.length > 0
+      ? [
+          [
+            CHAT_DEFERRED_TOOLS_HEADER.text,
+            ...deferred.map((tool) => `- ${tool.name}: ${toolPurpose(tool)}`),
           ].join("\n"),
         ]
       : []),
@@ -1174,7 +1194,7 @@ async function admitPiStream(
   onAdmissionFailed: PiAgentRuntimeAdapterDependencies["onModelAdmissionFailed"],
   usageRecording: PiAgentRuntimeAdapterDependencies["usage"],
   redactionRuleset: number | undefined,
-  usagePurpose: "chat" | "other",
+  usagePurpose: "chat" | "compaction",
   onRequestRejected: PiAgentRuntimeAdapterDependencies["onModelRequestRejected"],
   runCancelled: () => boolean,
 ): Promise<AssistantMessageEventStream> {
@@ -1585,6 +1605,15 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const frozenDefinitions = frozenDescriptors.map((descriptor) =>
         this.toolDefinition(descriptor),
       );
+      const residentNames = await this.#residentToolNames(
+        request,
+        binding.model,
+        frozenDescriptors,
+        frozenDefinitions,
+      );
+      const residentDefinitions = frozenDefinitions.filter(
+        ({ name }) => residentNames === undefined || residentNames.has(name),
+      );
       const bundle = await this.#dependencies.promptBundles?.resolve({
         request,
         identity: {
@@ -1598,8 +1627,12 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             : (projection.compaction?.firstKeptMessageId ?? null),
         },
         candidate: {
-          systemPrompt: productSystemPrompt(projection.systemInstruction, frozenDefinitions),
-          tools: JSON.stringify(frozenDefinitions.map(frozenToolText)),
+          systemPrompt: productSystemPrompt(
+            projection.systemInstruction,
+            residentDefinitions,
+            frozenDefinitions.filter((definition) => !residentDefinitions.includes(definition)),
+          ),
+          tools: JSON.stringify(residentDefinitions.map(frozenToolText)),
         },
         hasHistory: projection.nativeHistory !== undefined || projection.history.length > 0,
       });
@@ -1619,6 +1652,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           ? (JSON.parse(bundle.tools) as Tool[]).map(providerTool)
           : frozenDescriptors.map((descriptor) => providerTool(runToolDefinition(descriptor))),
       );
+      const headNames = new Set((head.toolsAdded ?? []).map(({ name }) => name));
+      const deferredNames = new Set(
+        frozenDescriptors.map(({ name }) => name).filter((name) => !headNames.has(name)),
+      );
+      const purposes = new Map(
+        frozenDefinitions.map((definition) => [definition.name, toolPurpose(definition)]),
+      );
+      let piToolSearch: ToolDefinition | undefined;
       const persistedHistory = (messages: AgentSession["messages"]) => withoutRequestHead(messages);
       if (handleDescriptors.length > 0)
         this.#dependencies.onHandleTools?.(request, {
@@ -1771,6 +1812,23 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 const messages = clearToolResults(event.messages, clearing);
                 return messages ? { messages } : undefined;
               });
+            },
+          },
+          {
+            name: "himawari-tool-search",
+            hidden: true,
+            factory: (pi: ExtensionAPI) => {
+              if (deferredNames.size === 0) return;
+              void createToolSearchExtension()(
+                new Proxy(pi, {
+                  get: (target, key) =>
+                    key === "registerTool"
+                      ? (definition: ToolDefinition) => {
+                          piToolSearch = definition;
+                        }
+                      : Reflect.get(target, key),
+                }),
+              );
             },
           },
           {
@@ -1957,7 +2015,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             this.#dependencies.onModelAdmissionFailed,
             this.#dependencies.usage,
             bundle?.redactionRuleset,
-            summaryContext ? "other" : "chat",
+            summaryContext ? "compaction" : "chat",
             this.#dependencies.onModelRequestRejected,
             () => this.#runsCancelledForGood.has(request.runId),
           );
@@ -1973,6 +2031,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         tools: descriptors.map(({ name }) => name),
         customTools: descriptors.map((descriptor) =>
           this.createTool(request, descriptor, runToolDefinition(descriptor), {
+            deferred: deferredNames.has(descriptor.name),
+            searchTools: async (toolCallId, input, signal) => {
+              if (!piToolSearch) return [];
+              const result = await piToolSearch.execute(
+                toolCallId,
+                input.limit === undefined ? { query: input.query } : input,
+                signal,
+                undefined,
+                undefined as never,
+              );
+              const loaded = (result.details as { readonly loaded?: unknown } | undefined)?.loaded;
+              return Array.isArray(loaded)
+                ? loaded.filter((name): name is string => deferredNames.has(String(name)))
+                : [];
+            },
+            purposeOf: (name) => purposes.get(name) ?? "",
             completedResult: (toolCallId) => {
               const result = restored?.completedResult(toolCallId, descriptor.name);
               if (result) replayedResults.add(toolCallId);
@@ -2390,6 +2464,31 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           : { constrainedSampling: builtin.constrainedSampling }),
       };
     }
+    if (descriptor.definition === "tool-search")
+      return {
+        name: TOOL_SEARCH_TOOL_NAME,
+        label: TOOL_SEARCH_TOOL_NAME,
+        description: TOOL_SEARCH.text,
+        parameters: {
+          type: "object",
+          properties: {
+            query: {
+              type: "string",
+              minLength: 1,
+              maxLength: 200,
+              description: TOOL_SEARCH_QUERY.text,
+            },
+            limit: {
+              type: "integer",
+              minimum: 1,
+              maximum: 20,
+              description: TOOL_SEARCH_LIMIT.text,
+            },
+          },
+          required: ["query"],
+          additionalProperties: false,
+        } as unknown as ToolDefinition["parameters"],
+      };
     if (descriptor.definition === "tool-result-recall")
       return {
         name: TOOL_RESULT_RECALL_TOOL_NAME,
@@ -2413,6 +2512,38 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     };
   }
 
+  async #residentToolNames(
+    request: RuntimeRequest,
+    model: Model<Api>,
+    descriptors: readonly RuntimeToolDescriptor[],
+    definitions: readonly PiToolDefinitionText[],
+  ): Promise<Set<string> | undefined> {
+    const stats = this.#dependencies.usage?.store.toolUsageStats;
+    if (!stats || !descriptors.some(({ definition }) => definition === "tool-search"))
+      return undefined;
+    const since = new Date(
+      Date.parse(this.now()) - TOOL_USAGE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    const usage = await stats({ ownerId: request.ownerId, agentId: request.agentId, since });
+    const compat = (model as { readonly compat?: Record<string, unknown> }).compat;
+    const resident = residentToolNames({
+      tools: definitions
+        .filter(({ name }) => name !== TOOL_SEARCH_TOOL_NAME)
+        .map((definition) => ({
+          name: definition.name,
+          tokens: approximateTokens(JSON.stringify(frozenToolText(definition))),
+        })),
+      stats: usage,
+      cost: model.cost,
+      appendable:
+        compat?.["supportsMidConvoSystemMessages"] === true &&
+        compat?.["supportsMidConvoToolChanges"] === true,
+      compactionTrigger: compactionTriggerTokens(model.contextWindow) ?? 0,
+    });
+    resident.add(TOOL_SEARCH_TOOL_NAME);
+    return resident;
+  }
+
   private createTool(
     request: RuntimeRequest,
     descriptor: RuntimeToolDescriptor,
@@ -2430,6 +2561,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         invocation: RuntimeToolInvocation,
         result: Awaited<ReturnType<RuntimeToolPort["execute"]>>,
       ): void;
+      deferred?: boolean;
+      searchTools?(
+        toolCallId: string,
+        input: { readonly query: string; readonly limit?: number },
+        signal: AbortSignal | undefined,
+      ): Promise<readonly string[]>;
+      purposeOf?(name: string): string;
     },
   ): ToolDefinition {
     const parallel = "executionMode" in descriptor && descriptor.executionMode === "parallel";
@@ -2511,6 +2649,36 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               refused: true,
             },
             isError: true,
+          };
+        }
+        if (descriptor.definition === "tool-search") {
+          const input = parameters as { readonly query: string; readonly limit?: number };
+          const loaded = (await reconciliation.searchTools?.(toolCallId, input, signal)) ?? [];
+          return {
+            content: [
+              {
+                type: "text",
+                text:
+                  loaded.length === 0
+                    ? TOOL_SEARCH_NONE.text
+                    : [
+                        TOOL_SEARCH_LOADED.text,
+                        ...loaded.map(
+                          (name) => `- ${name}: ${reconciliation.purposeOf?.(name) ?? ""}`,
+                        ),
+                      ].join("\n"),
+              },
+            ],
+            details: {
+              productOutcome: "succeeded",
+              dispatchState: "accepted",
+              productRunId: request.runId,
+              resultRef: null,
+              errorCode: null,
+              externalActionId: null,
+              loaded: [...loaded],
+            },
+            isError: false,
           };
         }
         if (descriptor.definition === "tool-result-recall") {
@@ -2601,6 +2769,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     };
     return {
       ...definition,
+      ...(reconciliation.deferred ? { exposure: "deferred" as const } : {}),
       executionMode: parallel ? "parallel" : "sequential",
       execute: async (toolCallId, parameters, signal, onUpdate, context) => {
         reconciliation.begin(toolCallId, parallel);

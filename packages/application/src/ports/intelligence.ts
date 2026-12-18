@@ -437,7 +437,15 @@ export type RuntimeToolDescriptor =
   | RuntimeCustomToolDescriptor
   | RuntimeBuiltinReadDescriptor
   | RuntimeBuiltinCodingDescriptor
-  | RuntimeToolResultRecallDescriptor;
+  | RuntimeToolResultRecallDescriptor
+  | RuntimeToolSearchDescriptor;
+
+export interface RuntimeToolSearchDescriptor {
+  readonly definition: "tool-search";
+  readonly name: "tool_search";
+  readonly capabilityRef: string;
+  readonly capabilityHandleRef: null;
+}
 
 export interface RuntimeToolResultRecallDescriptor {
   readonly definition: "tool-result-recall";

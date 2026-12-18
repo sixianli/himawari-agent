@@ -366,7 +366,7 @@ describe("ProductionRuntimeTools", () => {
     const f = fixture();
     const tool = f.tool();
     const descriptors = await tool.listAuthorized(invocation.runId, []);
-    expect(descriptors.map(({ name }) => name)).toEqual(["read", "tool_result_get"]);
+    expect(descriptors.map(({ name }) => name)).toEqual(["read", "tool_result_get", "tool_search"]);
     expect(descriptors[0]).toMatchObject({
       name: "read",
       definition: "builtin-read",
@@ -410,7 +410,7 @@ describe("ProductionRuntimeTools", () => {
     expect(await tool.listAuthorized(invocation.runId, [])).toEqual([]);
     expect(asked).toEqual([invocation.runId]);
     const other = await f.tool().listAuthorized(invocation.runId, []);
-    expect(other.map((item) => item.name)).toEqual(["read", "tool_result_get"]);
+    expect(other.map((item) => item.name)).toEqual(["read", "tool_result_get", "tool_search"]);
   });
 
   it("does not mistake model-provided approval fields for execution authority", async () => {
@@ -1689,12 +1689,13 @@ it("offers reminder tools last, runs them once per call and tells the model why 
   const names = (
     await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef])
   ).map((definition) => definition.name);
-  expect(names.slice(-5)).toEqual([
+  expect(names.slice(-6)).toEqual([
     "memory_search",
     "reminder_create",
     "reminder_list",
     "reminder_cancel",
     "tool_result_get",
+    "tool_search",
   ]);
   const again = await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
   expect(JSON.stringify(again.slice(-3))).toBe(
@@ -1761,10 +1762,11 @@ it("[iOS-5] offers the two perception tools last, marks outside content on read 
   const definitions = await tools.listAuthorized(invocation.runId, [
     invocation.capabilityHandleRef,
   ]);
-  expect(definitions.map(({ name }) => name).slice(-3)).toEqual([
+  expect(definitions.map(({ name }) => name).slice(-4)).toEqual([
     "device_action",
     "perception_read",
     "tool_result_get",
+    "tool_search",
   ]);
   const base = { ...invocation, capabilityHandleRef: null };
   const read = { ...base, toolCallId: "p-read", capabilityRef: "perception.read", arguments: {} };
@@ -1897,6 +1899,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["web_search", "parallel"],
     ["web_fetch", "parallel"],
     ["tool_result_get", undefined],
+    ["tool_search", undefined],
   ]);
   expect(await modes(false)).toEqual([
     ["read", "parallel"],
@@ -1906,6 +1909,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["web_search", undefined],
     ["web_fetch", undefined],
     ["tool_result_get", undefined],
+    ["tool_search", undefined],
   ]);
 });
 
@@ -2311,6 +2315,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "reminder_list",
     "rule_list",
     "tool_result_get",
+    "tool_search",
     "perception_read",
     "settings_list",
     "skill",
@@ -2354,7 +2359,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "subthread_stop",
     "user_notify",
   ]);
-  expect(builtin).toHaveLength(47);
+  expect(builtin).toHaveLength(48);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -2533,16 +2538,17 @@ const EVERY_TOOL_NAMES = [
   "rule_list",
   "rule_revoke",
   "tool_result_get",
+  "tool_search",
   "conversation_search",
   "conversation_open",
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "8db29e46c81b8831bb286cc7079065055171f34365dcdd4965fb2e8be2e9b79f";
+  "2e03fe6ead524463144c43884a8346815f9a1e843d33be26498e267ddd5d8401";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "43cbb654c52fbefcc89ecc26c7e224f09ad082f353c130708370f575c938a599";
+  "3003978211660a89cbd9b2cd59497b37e0e50d6a61948f99188d4fb5ee422986";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "8f149cc387555656feec683396dcd0720ee1d836359c4203b39b094b5b8f3ac3";
+  "089e2c30aae65983ed0626b7c59b2eb0fbdb3af831b91ce5e97d6407a3acd66c";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>
