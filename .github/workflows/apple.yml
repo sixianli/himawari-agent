@@ -168,7 +168,7 @@ jobs:
           clients/apple/scripts/block-trust-store-updates.sh
           xcrun simctl boot "$udid"
       - name: 跑 HimawariCore 单元测试
-        timeout-minutes: 20
+        timeout-minutes: 19
         if: ${{ env.CLIENT == 'true' }}
         working-directory: clients/apple
         run: swift test
@@ -218,7 +218,7 @@ jobs:
           clients/apple/scripts/pause-simulator-push-daemon.sh "${{ steps.simulator.outputs.udid }}"
       - name: 等机器安静下来再在模拟器上开测：模拟器第一次开机和编译留下的后台活没干完时，UI 测试、滚动测速和端到端都会被拖慢，App 主线程会被拖住 20 秒以上（事故 I-261130-ltnr）
         timeout-minutes: 20
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ (github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled()) && steps.build.outcome == 'success' }}
         run: clients/apple/scripts/wait-host-settled.sh
       - name: 后台盯着 App：主线程连续忙超过 15 秒就抓一次调用栈，留给事故排查
         timeout-minutes: 2
@@ -227,6 +227,7 @@ jobs:
           nohup clients/apple/scripts/sample-busy-app.sh "$RUNNER_TEMP/busy-samples" >/dev/null 2>&1 &
       - name: 在示例场景里真点、真滑、真打字的 UI 测试（聊天输入框、断连提示、Himawari 页和设置各页、位置一直允许开关、删除感知记录、后台在办、分享给 Himawari、消息菜单、消息里的选项、发附件、等你同意）
         timeout-minutes: 70
+        id: feature-ui
         if: ${{ env.CLIENT == 'true' && needs.changes.outputs.ui_tests_run == 'true' }}
         env:
           UI_TESTS_SKIP: ${{ needs.changes.outputs.ui_tests_skip }}
@@ -282,7 +283,7 @@ jobs:
       - name: 合并前审这个 PR 改到的页面场景：对比度、动态字体、截断、点击区域、读屏名字，超出登记表就失败（事故 I-121）
         timeout-minutes: 40
         id: pr-audit
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'pull_request' && env.CLIENT == 'true' && needs.changes.outputs.audit_scenes != '' }}
+        if: ${{ (github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled()) && steps.build.outcome == 'success' && github.event_name == 'pull_request' && env.CLIENT == 'true' && needs.changes.outputs.audit_scenes != '' }}
         env:
           TEST_RUNNER_HIMAWARI_AUDIT_ONLY: ${{ needs.changes.outputs.audit_scenes }}
         run: >-
@@ -313,7 +314,8 @@ jobs:
           if-no-files-found: ignore
       - name: 滚长对话、在长对话上开记忆页和模型列表，出现数得清的卡顿病根（滚动时主线程现场排字、一行排两遍、记忆页滚动时底下聊天页跟着重排）、掉帧远超同代码噪声、静止时主线程太忙就失败（事故 I-261205-4ysa）
         timeout-minutes: 40
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SCROLL == 'true' }}
+        id: scroll-bench
+        if: ${{ (github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled()) && steps.build.outcome == 'success' && env.SCROLL == 'true' }}
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
@@ -336,6 +338,7 @@ jobs:
           if-no-files-found: ignore
       - name: 不签名编译原生 Mac App
         timeout-minutes: 15
+        id: mac-build
         if: ${{ env.MAC == 'true' }}
         run: >-
           xcodebuild build
@@ -346,7 +349,8 @@ jobs:
           CODE_SIGNING_ALLOWED=NO
       - name: 起真后端，在同一台模拟器上跑端到端测试（真登录、真发消息、真审批）
         timeout-minutes: 64
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.e2e == 'true' }}
+        id: e2e
+        if: ${{ (github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled()) && steps.build.outcome == 'success' && needs.changes.outputs.e2e == 'true' }}
         env:
           HIMAWARI_E2E_SIMULATOR: ${{ steps.simulator.outputs.udid }}
           HIMAWARI_E2E_DERIVED: ${{ runner.temp }}/dd
@@ -362,6 +366,30 @@ jobs:
             ${{ runner.temp }}/ios-e2e/*.log
           retention-days: 7
           if-no-files-found: ignore
+      - name: PR 上前面已有一步红时，列出因此没跑的重步骤，修好后下一次运行会跑（ADR 0354）
+        timeout-minutes: 1
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        env:
+          UI_NEEDED: ${{ env.CLIENT == 'true' && needs.changes.outputs.ui_tests_run == 'true' }}
+          UI_OUTCOME: ${{ steps.feature-ui.outcome }}
+          AUDIT_NEEDED: ${{ env.CLIENT == 'true' && needs.changes.outputs.audit_scenes != '' }}
+          AUDIT_OUTCOME: ${{ steps.pr-audit.outcome }}
+          SCROLL_NEEDED: ${{ env.SCROLL }}
+          SCROLL_OUTCOME: ${{ steps.scroll-bench.outcome }}
+          MAC_NEEDED: ${{ env.MAC }}
+          MAC_OUTCOME: ${{ steps.mac-build.outcome }}
+          E2E_NEEDED: ${{ needs.changes.outputs.e2e }}
+          E2E_OUTCOME: ${{ steps.e2e.outcome }}
+        run: |
+          missed=()
+          if [ "$UI_NEEDED" = true ] && [ "$UI_OUTCOME" = skipped ]; then missed+=("UI测试"); fi
+          if [ "$AUDIT_NEEDED" = true ] && [ "$AUDIT_OUTCOME" = skipped ]; then missed+=("无障碍审计"); fi
+          if [ "$SCROLL_NEEDED" = true ] && [ "$SCROLL_OUTCOME" = skipped ]; then missed+=("滚动测速"); fi
+          if [ "$MAC_NEEDED" = true ] && [ "$MAC_OUTCOME" = skipped ]; then missed+=("Mac编译"); fi
+          if [ "$E2E_NEEDED" = true ] && [ "$E2E_OUTCOME" = skipped ]; then missed+=("端到端"); fi
+          if [ "${#missed[@]}" -eq 0 ]; then exit 0; fi
+          echo "APPLE_SKIPPED_AFTER_RED ${missed[*]}"
+          echo "前面已有一步红，这几步这次没跑，修好后下一次运行会跑（ADR 0354）：${missed[*]}" >> "$GITHUB_STEP_SUMMARY"
   iphone-accessibility-build:
     name: apple/iphone-accessibility-build
     needs: [changes, iphone]

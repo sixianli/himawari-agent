@@ -969,11 +969,11 @@ db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id 
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
 const now = new Date().toISOString();
 const parts = JSON.stringify([
-  { section: "tools", kind: "tool", name: "web_search", weight: 800, digest: "a" },
-  { section: "tools", kind: "tool", name: "settings_list", weight: 3000, digest: "b" },
-  { section: "system", kind: "section", name: "Osaka secret heading", weight: 500, digest: "c" },
-  { section: "history", kind: "tool_result", name: "secret-result", weight: 60000, digest: "d" },
-  { section: "history", kind: "owner", name: "owner", weight: 1000, digest: "e" },
+  ["tools", "tool", "web_search", 800, "a"],
+  ["tools", "tool", "settings_list", 3000, "b"],
+  ["system", "section", "Osaka secret heading", 500, "c"],
+  ["history", "tool_result", "secret-result", 60000, "d"],
+  ["history", "owner", "owner", 1000, "e"],
 ]);
 db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:a', 'i1', 'chat', 'claude', 65300, 60000, ?)").run(now);
 db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:b', 'i2', 'thread-title', 'claude', 10, 0, ?)").run(now);
@@ -1253,6 +1253,8 @@ for (const [id, status, created, updated] of [["run:done", "completed", t.before
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:done', ?)").run(t.before);
 db.exec("INSERT INTO owner_run_stops VALUES ('run:stop')");
 db.prepare("INSERT INTO tool_call_observations VALUES ('run:broke', 'failed', 'web_fetch', 4200, ?)").run(t.after);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:done', 'not_dispatched', 'write', 30, ?)").run(t.before);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:done', 'succeeded', 'read', 30, ?)").run(t.before);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1000, 900, 1, ?, 'inv:1', 50, 100)").run(t.after);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1200, 0, 1, ?, 'inv:2', 40, 1200)").run(t.afterLater);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1300, 1200, 1, ?, 'inv:3', 40, 100)").run(t.afterLast);
@@ -1364,6 +1366,10 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
       /OPS_DEVELOPER_STEP \{"run":"run:broke","kind":"model","t":"[^"]+","purpose":"chat","model":"m","i":1000,"o":50,"c":900,"u":1400\}/u,
     );
     expect(child.stdout).not.toMatch(/OPS_DEVELOPER_STEP \{"run":"run:done"/u);
+    expect(child.stdout.match(/^OPS_DEVELOPER_TOOL_NOT_SUCCEEDED /gmu)).toHaveLength(2);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_TOOL_NOT_SUCCEEDED \{"run":"run:done","tool":"write","outcome":"not_dispatched","d":30,"t":"[^"]+"\}/u,
+    );
     expect(child.stdout).not.toMatch(/dinner plans/u);
     expect(child.stdout).toMatch(
       /OPS_DEVELOPER_COST \{"t":"[^"]+","m":"magpie:deepseek","u":1400\}/u,
