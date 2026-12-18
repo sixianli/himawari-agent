@@ -135,8 +135,7 @@ struct HandledApprovalRow: View {
                     .foregroundStyle(Color.hmMuted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.forward")
-                .font(.footnote.weight(.semibold))
+            Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                 .foregroundStyle(Color.hmMuted)
                 .accessibilityHidden(true)
         }
