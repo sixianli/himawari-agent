@@ -1,8 +1,18 @@
+import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { ghApi, outdated } from "./capacity-retry.mjs";
 
 export const YIELDING_WORKFLOWS = ["apple.yml", "apple-screens.yml"];
+export const UPLOAD_JOB = "testflight/upload";
+export const HOLD_JOB = "testflight/hold-mac";
+export const HOLD_POLL_MS = 3 * 60 * 1000;
+export const HOLD_ROUNDS = 100;
 const runsLookedAt = 100;
+const notStarted = new Set(["queued", "waiting", "pending", "requested"]);
+
+function ghText(endpoint) {
+  return execFileSync("gh", ["api", endpoint], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+}
 
 const isMac = (job) => (job.labels ?? []).some((label) => String(label).startsWith("macos"));
 const workflowFile = (run) =>
@@ -66,26 +76,66 @@ export async function resumeYielded({ repo, ids, api = ghApi, sleep = defaultSle
   return lines;
 }
 
+export async function uploadWaiting({ repo, run, api = ghApi }) {
+  const { jobs = [] } = await api(
+    "GET",
+    `repos/${repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`,
+  );
+  const upload = jobs.find((job) => job.name === UPLOAD_JOB);
+  return !upload || notStarted.has(upload.status);
+}
+
+export async function holdMacQueue({
+  repo,
+  run,
+  api = ghApi,
+  sleep = defaultSleep,
+  print = console.log,
+  rounds = HOLD_ROUNDS,
+}) {
+  const yielded = [];
+  for (let round = 0; round < rounds && (await uploadWaiting({ repo, run, api })); round += 1) {
+    const now = await yieldMacQueue({ repo, api });
+    for (const line of now.lines) print(line);
+    for (const id of now.yielded) if (!yielded.includes(id)) yielded.push(id);
+    await sleep(HOLD_POLL_MS);
+  }
+  print(`TESTFLIGHT_HOLD_DONE yielded=${yielded.length}`);
+  for (const line of await resumeYielded({ repo, ids: yielded, api, sleep })) print(line);
+  return yielded;
+}
+
+export function notResumed(log) {
+  const yielded = [...String(log).matchAll(/TESTFLIGHT_YIELDED run=(\d+)/gu)].map((m) => m[1]);
+  const handled = new Set(
+    [...String(log).matchAll(/TESTFLIGHT_RESUME(?:D|_SKIP) run=(\d+)/gu)].map((m) => m[1]),
+  );
+  return [...new Set(yielded)].filter((id) => !handled.has(id));
+}
+
+export async function recoverYielded({ repo, run, api = ghApi, text = ghText, sleep }) {
+  const { jobs = [] } = await api("GET", `repos/${repo}/actions/runs/${run}/jobs?per_page=100`);
+  const hold = jobs.find((job) => job.name === HOLD_JOB);
+  if (!hold) return ["TESTFLIGHT_RECOVER_NOTHING no-hold-job"];
+  const ids = notResumed(text(`repos/${repo}/actions/jobs/${hold.id}/logs`));
+  if (ids.length === 0) return ["TESTFLIGHT_RECOVER_NOTHING all-resumed"];
+  return resumeYielded({ repo, ids, api, ...(sleep ? { sleep } : {}) });
+}
+
 function defaultSleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const [mode, ids = ""] = process.argv.slice(2);
+  const [mode] = process.argv.slice(2);
   const repo = process.env.GITHUB_REPOSITORY;
-  if (mode === "yield") {
-    const { yielded, lines } = await yieldMacQueue({ repo });
-    for (const line of lines) console.log(line);
-    console.log(`TESTFLIGHT_YIELD_DONE count=${yielded.length}`);
-    if (process.env.GITHUB_OUTPUT) {
-      const { appendFileSync } = await import("node:fs");
-      appendFileSync(process.env.GITHUB_OUTPUT, `yielded=${yielded.join(",")}\n`);
-    }
-  } else if (mode === "resume") {
-    const list = ids.split(",").filter(Boolean);
-    for (const line of await resumeYielded({ repo, ids: list })) console.log(line);
+  const run = process.env.GITHUB_RUN_ID;
+  if (mode === "hold") {
+    await holdMacQueue({ repo, run });
+  } else if (mode === "recover") {
+    for (const line of await recoverYielded({ repo, run })) console.log(line);
   } else {
-    console.error("usage: testflight-priority.mjs yield | resume <run ids, comma separated>");
+    console.error("usage: testflight-priority.mjs hold | recover");
     process.exitCode = 2;
   }
 }

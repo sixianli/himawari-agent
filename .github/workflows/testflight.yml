@@ -41,18 +41,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node clients/apple/scripts/testflight-notes.mjs --changed-since-last-build "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-  make-room:
-    name: testflight/make-room
+  hold-mac:
+    name: testflight/hold-mac
     needs: changes
     if: ${{ !inputs.daily || needs.changes.outputs.client == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 320
     permissions:
       contents: read
       actions: write
       pull-requests: read
-    outputs:
-      yielded: ${{ steps.yield.outputs.yielded }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -61,22 +59,17 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.22.3
-      - name: 出包先拿 Mac：GitHub 不给作业排优先级，排队中、还没开跑的苹果检查先取消，出包排进队后再按原样重跑
-        id: yield
+      - name: 出包先拿 Mac：GitHub 不按先来后到分 Mac，出包的 Mac 作业开跑之前，每 3 分钟把排队中、还没开跑的苹果检查取消一次（含期间新推送和被自动重跑的），出包开跑后按原样重排
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/ci/testflight-priority.mjs yield
+        run: node scripts/ci/testflight-priority.mjs hold
   upload:
     name: testflight/upload
-    needs: [changes, make-room]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && (!inputs.daily || needs.changes.outputs.client == 'true') }}
+    needs: changes
+    if: ${{ !inputs.daily || needs.changes.outputs.client == 'true' }}
     runs-on: macos-26
     timeout-minutes: 120
     environment: testflight
-    permissions:
-      contents: read
-      actions: write
-      pull-requests: read
     outputs:
       symbols: ${{ steps.symbols.outputs.ready }}
     steps:
@@ -86,12 +79,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.22.3
-      - name: 出包已经拿到 Mac，把让出来的苹果检查重新排上（已被新推送取代、PR 已关的不重跑）
-        if: ${{ needs.make-room.outputs.yielded != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          YIELDED: ${{ needs.make-room.outputs.yielded }}
-        run: node scripts/ci/testflight-priority.mjs resume "$YIELDED"
       - name: 安装测试后端的依赖
         run: npm ci --no-audit --no-fund
       - name: 装 Chromium，接手浏览器的端到端测试要在这台机器上跑真浏览器
@@ -156,8 +143,8 @@ jobs:
         run: echo "已上传 TestFlight，build 号 ${HIMAWARI_BUILD_NUMBER}（提交 ${GITHUB_SHA::8}）" >> "$GITHUB_STEP_SUMMARY"
   resume:
     name: testflight/resume
-    needs: [make-room, upload]
-    if: ${{ always() && needs.make-room.outputs.yielded != '' }}
+    needs: hold-mac
+    if: ${{ always() && needs.hold-mac.result != 'success' && needs.hold-mac.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -172,11 +159,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.22.3
-      - name: 出包没拿到 Mac 就被取消、或开跑时没重排成功时，补排让出来的苹果检查
+      - name: 让位作业被取消或超时、没来得及重排时，按它日志里让过、还没重排的补排
         env:
           GH_TOKEN: ${{ github.token }}
-          YIELDED: ${{ needs.make-room.outputs.yielded }}
-        run: node scripts/ci/testflight-priority.mjs resume "$YIELDED"
+        run: node scripts/ci/testflight-priority.mjs recover
   symbols:
     name: testflight/symbols
     needs: upload
