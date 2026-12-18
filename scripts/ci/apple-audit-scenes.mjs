@@ -269,6 +269,17 @@ export function scenesOfChangedBaseline(baseText, headText) {
 
 export const MAX_PR_SCENES = 40;
 
+export const NIGHTLY_SECONDS_PER_SCENE = 80;
+export const NIGHTLY_SHARD_AUDIT_MINUTES = 45;
+
+export function nightlyShards(sceneCount) {
+  const count = Math.max(
+    1,
+    Math.ceil((sceneCount * NIGHTLY_SECONDS_PER_SCENE) / (NIGHTLY_SHARD_AUDIT_MINUTES * 60)),
+  );
+  return Array.from({ length: count }, (_, index) => `${index}/${count}`);
+}
+
 export const FIXED_FANOUT_SAMPLE = [
   "04-chat",
   "16-chat-states-1-empty",
@@ -388,6 +399,11 @@ export function sceneSelection(root, base, head) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [base, head] = process.argv.slice(2);
+  if (base === "--nightly-shards") {
+    const names = auditSceneNames(readFileSync(path.join(process.cwd(), DEMO_SCENES), "utf8"));
+    console.log(JSON.stringify(nightlyShards(names.length)));
+    process.exit(0);
+  }
   if (!base || !head) {
     console.error("usage: apple-audit-scenes.mjs <base> <head>");
     process.exit(2);
