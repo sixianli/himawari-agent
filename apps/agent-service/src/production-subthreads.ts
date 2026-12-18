@@ -2344,7 +2344,7 @@ export class ProductionSubthreads {
       id: timer.id,
       title: subthread?.title ?? null,
       task: (await this.#text(timer.taskRef)) ?? "",
-      schedule: scheduleText(storedSchedule(timer.schedule)),
+      schedule: scheduleText(storedSchedule(timer.schedule), this.#timeZone),
       nextAt: live ? timer.nextAt : null,
       live,
     };
