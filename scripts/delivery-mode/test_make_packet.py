@@ -909,7 +909,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(packet_maker.added_column_backfills(name, sql + '\nDELETE FROM threads;', ['threads']), [])
         self.assertEqual(packet_maker.added_column_backfills('other.sql', sql, ['threads']), [])
         self.assertEqual(packet_maker.added_column_backfills(name, sql, ['messages']), [])
-        self.assertEqual(packet_maker.history_ignored_columns(), {'thread_origin': {'threads': ('origin',)}, 'run_answer_visible': {'runs': ('answer_visible',)}})
+        self.assertEqual(packet_maker.history_ignored_columns(), {'thread_origin': {'threads': ('origin',)}, 'run_answer_visible': {'runs': ('answer_visible',)}, 'run_handover_pause': {'run_coordination_checkpoints': ('handover_pause_json',)}})
         with unittest.mock.patch.dict(packet_maker.ADDED_COLUMN_BACKFILLS, {'0099_old_style.sql': (hashlib.sha256(sql.strip().encode()).hexdigest(), {'threads': 'origin'})}):
             with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_ADDED_COLUMN_BACKFILL_NAME_INVALID'):
                 packet_maker.added_column_backfills('0099_old_style.sql', sql, ['threads'])

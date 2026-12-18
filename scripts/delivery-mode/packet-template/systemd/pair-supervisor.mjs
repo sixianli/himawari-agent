@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
@@ -163,6 +163,40 @@ function startChild(target, name, entry) {
   });
 }
 
+function runtimeDirectoryOf(target) {
+  try {
+    const configuration = JSON.parse(readFileSync(target.config, "utf8"));
+    const directory = configuration?.runtimeDirectory;
+    return typeof directory === "string" && path.isAbsolute(directory) ? directory : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function announcedWaitMs(directory) {
+  if (!directory) return 0;
+  try {
+    const plan = JSON.parse(
+      readFileSync(path.join(directory, "agent-service.stop-plan.json"), "utf8"),
+    );
+    return Number.isSafeInteger(plan?.waitMs) && plan.waitMs > 0 ? plan.waitMs : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function markHandoverStop(directory, requestId) {
+  if (!directory) return false;
+  try {
+    writeFileSync(path.join(directory, "agent-service.handover-stop"), `${requestId}\n`, {
+      mode: 0o600,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function startGeneration(target) {
   await startChild(target, "worker", "himawari-execution-worker");
   if (!stopping && target.children.get("worker")?.settled !== true)
@@ -235,11 +269,28 @@ async function handover() {
   current = next;
   next = undefined;
   const target = retiring;
-  record("pair.retiring", { requestId, generation: target.id, current: current.id });
-  const timer = setTimeout(() => {
-    record("pair.retire_timeout", { generation: target.id, timeoutMs: STOP_TIMEOUT_MS });
-    killGeneration(target);
-  }, STOP_TIMEOUT_MS);
+  const directory = runtimeDirectoryOf(target);
+  const handoverStop = markHandoverStop(directory, requestId);
+  record("pair.retiring", {
+    requestId,
+    generation: target.id,
+    current: current.id,
+    handoverStop,
+  });
+  let timer;
+  const arm = (delayMs, extended) => {
+    timer = setTimeout(() => {
+      const waitMs = extended ? 0 : announcedWaitMs(directory);
+      if (waitMs > 0) {
+        record("pair.retire_extended", { generation: target.id, waitMs });
+        arm(waitMs, true);
+        return;
+      }
+      record("pair.retire_timeout", { generation: target.id, timeoutMs: STOP_TIMEOUT_MS });
+      killGeneration(target);
+    }, delayMs);
+  };
+  arm(STOP_TIMEOUT_MS, false);
   try {
     await stopGeneration(target);
   } finally {

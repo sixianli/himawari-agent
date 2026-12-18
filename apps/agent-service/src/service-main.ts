@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync, rmSync } from "node:fs";
 import { realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
@@ -68,7 +69,9 @@ import {
   ActionHoldHub,
   APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
+  agentServiceHandoverStopMarker,
   agentServiceStandbyMarker,
+  agentServiceStopPlan,
   assertProductionSecretSource,
   createApplePushSender,
   createGmailReader,
@@ -855,6 +858,7 @@ export async function startTenantRuntime(
   let modelOutage: ModelOutageBreaker | undefined;
   let runStopTimeoutMs = 30_000;
   let readHandoverWaitMs: () => Promise<number> = async () => 0;
+  let announceHandoverWait: (waitMs: number) => Promise<void> = async () => {};
   let runInterruption: Promise<void> | undefined;
   let httpClosing: Promise<void> | undefined;
   let governedMemory: ReturnType<typeof createProductionRunMemory> | undefined;
@@ -985,6 +989,9 @@ export async function startTenantRuntime(
       void runs?.memoryBackground?.stop().catch(() => undefined);
       void runs?.roundTitleBackground?.stop().catch(() => undefined);
       const waiting = readHandoverWaitMs().catch(() => 0);
+      void waiting.then((waitMs) =>
+        waitMs > 0 ? announceHandoverWait(waitMs).catch(() => undefined) : undefined,
+      );
       const loop = runs?.loop;
       runDrain = loop ? waiting.then((waitMs) => loop.stop(runStopTimeoutMs + waitMs)) : undefined;
       void runDrain?.catch(() => undefined);
@@ -992,7 +999,10 @@ export async function startTenantRuntime(
       runInterruption = coordinator
         ? (async () => {
             const waitMs = await waiting;
-            const handover = await coordinator.pauseAllForHandover(waitMs);
+            const handover =
+              waitMs > 0
+                ? await coordinator.pauseAllForHandover(waitMs)
+                : { paused: 0, unsettled: 0 };
             if (handover.paused + handover.unsettled > 0)
               writeServiceDiagnostic(errorOutput, {
                 component: "agent-service",
@@ -1183,7 +1193,16 @@ export async function startTenantRuntime(
     });
     await claimAuthorityWhenFree(authorityLifecycle);
     writeStartupStep(output, "authority-claimed");
+    const handoverStopMarker = agentServiceHandoverStopMarker(layout);
+    const stopPlan = agentServiceStopPlan(layout);
+    rmSync(stopPlan, { force: true });
+    rmSync(handoverStopMarker, { force: true });
+    announceHandoverWait = (waitMs) =>
+      writeFile(stopPlan, `${JSON.stringify({ waitMs, announcedAt: clock.now() })}\n`, {
+        mode: 0o600,
+      });
     readHandoverWaitMs = async () => {
+      if (!existsSync(handoverStopMarker)) return 0;
       const until = clock.now();
       const step = await activeRepository.developerMetrics().readStepDuration({
         ownerId: configuration.ownerId,

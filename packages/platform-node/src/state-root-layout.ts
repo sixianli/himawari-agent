@@ -119,6 +119,14 @@ export function agentServiceStandbyMarker(layout: Pick<StateRootLayout, "runtime
   return path.join(layout.runtime, "agent-service.standby");
 }
 
+export function agentServiceHandoverStopMarker(layout: Pick<StateRootLayout, "runtime">): string {
+  return path.join(layout.runtime, "agent-service.handover-stop");
+}
+
+export function agentServiceStopPlan(layout: Pick<StateRootLayout, "runtime">): string {
+  return path.join(layout.runtime, "agent-service.stop-plan.json");
+}
+
 export function isRuntimePartition(stateRoot: string, runtimeDirectory: string): boolean {
   const partition = path.join(stateRoot, "runtime");
   if (runtimeDirectory === partition) return true;

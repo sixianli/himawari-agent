@@ -1,5 +1,5 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: mock repository uses dynamic ports
-import { lstat, mkdtemp, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -1070,6 +1070,55 @@ describe("web service composition and readiness", () => {
     expect(repository.close).toHaveBeenCalledOnce();
     expect(f.model.composition.close).toHaveBeenCalledOnce();
   });
+
+  it.each([[false], [true]])(
+    "[ADR 0351] pauses Runs for the step-time P99 only when the supervisor marked a handover stop (handover %s)",
+    async (handingOver) => {
+      {
+        const runtime = await mkdtemp(path.join(tmpdir(), "himawari-handover-stop-"));
+        try {
+          boundary.initialize.mockResolvedValue({ data: "/fixture-state/data", runtime });
+          const readStepDuration = vi.fn(async () => ({ samples: 40, quantileMs: 4_000 }));
+          repository["developerMetrics"] = vi.fn(() => ({
+            readStepDuration,
+            recordReleaseStart: vi.fn(async () => {}),
+          }));
+          const f = web();
+          start();
+          for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
+            await vi.advanceTimersByTimeAsync(50);
+            await lstat(runtime);
+          }
+          expect(stdout).toContain('"service.ready"');
+          if (handingOver)
+            await writeFile(path.join(runtime, "agent-service.handover-stop"), "r2\n");
+          signal?.();
+          for (let step = 0; step < 20; step += 1) {
+            await vi.advanceTimersByTimeAsync(50);
+            await lstat(runtime);
+          }
+          const plan = await readFile(path.join(runtime, "agent-service.stop-plan.json"), "utf8")
+            .then((text) => JSON.parse(text) as Record<string, unknown>)
+            .catch(() => undefined);
+          if (handingOver) {
+            expect(f.runs.coordinator.pauseAllForHandover).toHaveBeenCalledWith(4_000);
+            expect(plan).toMatchObject({ waitMs: 4_000 });
+            expect(readStepDuration).toHaveBeenCalledWith(
+              expect.objectContaining({ quantile: 0.99 }),
+            );
+          } else {
+            expect(f.runs.coordinator.pauseAllForHandover).not.toHaveBeenCalled();
+            expect(readStepDuration).not.toHaveBeenCalled();
+            expect(plan).toBeUndefined();
+          }
+          expect(f.runs.coordinator.interruptAllExecutions).toHaveBeenCalled();
+          expect(await exit).toBe(0);
+        } finally {
+          await rm(runtime, { recursive: true, force: true });
+        }
+      }
+    },
+  );
 
   it("stops background scans while Run interruption is still draining", async () => {
     const f = web();
