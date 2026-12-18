@@ -1253,6 +1253,26 @@ export function validateAppleIphoneDaily(text) {
   );
 }
 
+export const applePrStopsAfterRed =
+  "(github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled())";
+
+const appleSimulatorWork = /xcodebuild|scroll-bench\.sh|e2e\.sh|wait-host-settled\.sh/u;
+
+export function validateApplePrStopsAfterFirstRed(text) {
+  const steps = parseDocument(text, { uniqueKeys: true }).toJS()?.jobs?.iphone?.steps ?? [];
+  const heavy = steps.filter(
+    (step) => appleSimulatorWork.test(String(step.run)) && !/^xcodebuild -version/u.test(step.run),
+  );
+  assert(heavy.length > 0, "APPLE_PR_STOPS_AFTER_FIRST_RED apple/iphone has no simulator steps");
+  for (const step of heavy) {
+    const rest = String(step.if ?? "").replace(applePrStopsAfterRed, "");
+    assert(
+      !/\b(always|cancelled|failure)\(\)/u.test(rest),
+      `APPLE_PR_STOPS_AFTER_FIRST_RED apple/iphone step "${step.name}" still runs on a pull request after an earlier step failed; start its if with ${applePrStopsAfterRed} (ADR 0354)`,
+    );
+  }
+}
+
 export function inspectTestSource(source, filename) {
   const ast = ts.createSourceFile(
     filename,
@@ -2141,6 +2161,7 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   );
   validateAppleAuditSchedule(appleWorkflow);
   validateAppleIphoneDaily(appleWorkflow);
+  validateApplePrStopsAfterFirstRed(appleWorkflow);
   validateMacReleaseNightly(readFileSync(path.join(workflowDirectory, "mac-release.yml"), "utf8"));
   const workflows = Object.fromEntries(
     readdirSync(workflowDirectory)
