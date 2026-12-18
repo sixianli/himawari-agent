@@ -1167,6 +1167,132 @@ console.log(JSON.stringify(new DatabaseSync(process.argv[1]).prepare("SELECT id,
     ]);
   });
 
+  it("[I-261218-wmkg] request-shapes-restore lists snapshots, counts what a snapshot can put back, and on apply only inserts rows that are missing and whose usage is still there", () => {
+    const directory = temporary();
+    const schema = `CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, occurred_at TEXT, PRIMARY KEY (owner_id, agent_id, run_id, invocation_id));
+CREATE TABLE model_request_shapes (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, shape TEXT, occurred_at TEXT, PRIMARY KEY (owner_id, agent_id, run_id, invocation_id), FOREIGN KEY (owner_id, agent_id, run_id, invocation_id) REFERENCES model_usage_observations(owner_id, agent_id, run_id, invocation_id) ON DELETE CASCADE);
+CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT, PRIMARY KEY (owner_id, agent_id, run_id, invocation_id), FOREIGN KEY (owner_id, agent_id, run_id, invocation_id) REFERENCES model_usage_observations(owner_id, agent_id, run_id, invocation_id) ON DELETE CASCADE);`;
+    const product = path.join(directory, "product.sqlite");
+    const backupCopy = path.join(directory, "backup-copy.sqlite");
+    const usage = (db, call, at) =>
+      db.prepare("INSERT INTO model_usage_observations VALUES ('o', 'a', 'r', ?, ?)").run(call, at);
+    const shape = (db, call, value, at) =>
+      db
+        .prepare("INSERT INTO model_request_shapes VALUES ('o', 'a', 'r', ?, ?, ?)")
+        .run(call, value, at);
+    const parts = (db, call, value) =>
+      db.prepare("INSERT INTO model_request_parts VALUES ('o', 'a', 'r', ?, ?)").run(call, value);
+    const live = new DatabaseSync(product);
+    live.exec(schema);
+    usage(live, "old-1", "2026-12-14T10:00:00.000Z");
+    usage(live, "old-2", "2026-12-15T10:00:00.000Z");
+    usage(live, "gap", "2026-12-16T10:00:00.000Z");
+    usage(live, "new", "2026-12-16T23:00:00.000Z");
+    shape(live, "new", "kept-live", "2026-12-16T23:00:00.000Z");
+    parts(live, "new", "kept-live");
+    live.close();
+    const snapshot = new DatabaseSync(backupCopy);
+    snapshot.exec(schema);
+    usage(snapshot, "old-1", "2026-12-14T10:00:00.000Z");
+    usage(snapshot, "old-2", "2026-12-15T10:00:00.000Z");
+    usage(snapshot, "vanished", "2026-12-13T10:00:00.000Z");
+    usage(snapshot, "new", "2026-12-16T23:00:00.000Z");
+    shape(snapshot, "old-1", "from-backup", "2026-12-14T10:00:00.000Z");
+    shape(snapshot, "old-2", "from-backup", "2026-12-15T10:00:00.000Z");
+    shape(snapshot, "vanished", "from-backup", "2026-12-13T10:00:00.000Z");
+    shape(snapshot, "new", "stale-backup", "2026-12-16T23:00:00.000Z");
+    parts(snapshot, "old-1", "from-backup");
+    snapshot.close();
+    const workRoot = path.join(directory, "backup-work");
+    mkdirSync(workRoot);
+    const settings = path.join(directory, "settings.json");
+    writeFileSync(
+      settings,
+      JSON.stringify({
+        repository: "rclone:secret-bucket/restic",
+        resticPath: path.join(directory, "restic"),
+        workRoot,
+      }),
+    );
+    writeFileSync(
+      path.join(directory, "restic"),
+      `#!/bin/bash
+echo "restic $*" >> ${JSON.stringify(path.join(directory, "calls"))}
+if [[ "$1" == snapshots ]]; then echo '[{"short_id":"1a2b3c4d","time":"2026-12-15T23:20:11Z","tags":["hourly","auto-hourly-20261215T232000Z"]}]'; exit 0; fi
+if [[ "$1" == restore && "$2" == 1a2b3c4d ]]; then
+  target="$4"; include="$6"
+  mkdir -p "$target$(dirname "$include")"
+  cp ${JSON.stringify(backupCopy)} "$target$include"
+  exit 0
+fi
+exit 9
+`,
+    );
+    chmodSync(path.join(directory, "restic"), 0o755);
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(
+      runuser,
+      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
+    );
+    chmodSync(runuser, 0o755);
+    const environment = {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: product,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_CHOWN: "true",
+      HIMAWARI_OPS_PYTHON: "python3",
+      HIMAWARI_OPS_BACKUP_SETTINGS: settings,
+      HIMAWARI_OPS_SERVICE_ACCOUNT: os.userInfo().username,
+    };
+    const listed = run("request-shapes-restore", directory, environment, "\n").child;
+    expect(listed.status, listed.stderr).toBe(0);
+    expect(listed.stdout).toContain("OPS_RESTORE_SNAPSHOT 1a2b3c4d 2026-12-15T23:20:11Z hourly");
+    expect(listed.stdout).not.toContain("auto-hourly");
+    const counted = run("request-shapes-restore", directory, environment, "1a2b3c4d\n").child;
+    expect(counted.status, counted.stderr).toBe(0);
+    const tableLine = (stdout, table) =>
+      JSON.parse(
+        stdout
+          .split("\n")
+          .find((line) => line.startsWith("OPS_RESTORE_TABLE ") && line.includes(`"${table}"`))
+          .slice("OPS_RESTORE_TABLE ".length),
+      );
+    expect(tableLine(counted.stdout, "model_request_shapes")).toMatchObject({
+      in_snapshot: 4,
+      in_production: 1,
+      to_insert: 2,
+    });
+    expect(tableLine(counted.stdout, "model_request_parts")).toMatchObject({ to_insert: 1 });
+    expect(counted.stdout).not.toContain("OPS_RESTORE_INSERTED");
+    const untouched = new DatabaseSync(product, { readOnly: true });
+    expect(untouched.prepare("SELECT count(*) AS n FROM model_request_shapes").get().n).toBe(1);
+    untouched.close();
+    const applied = run("request-shapes-restore", directory, environment, "1a2b3c4d:apply\n").child;
+    expect(applied.status, applied.stderr).toBe(0);
+    expect(applied.stdout).toContain("OPS_RESTORE_INSERTED model_request_shapes 2");
+    expect(applied.stdout).toContain("OPS_RESTORE_INSERTED model_request_parts 1");
+    expect(applied.stdout).toContain(
+      'OPS_RESTORE_USAGE_WITHOUT_SHAPES_AFTER [{"day":"2026-12-16","n":1}]',
+    );
+    const after = new DatabaseSync(product, { readOnly: true });
+    expect(
+      after
+        .prepare("SELECT invocation_id AS call, shape FROM model_request_shapes ORDER BY 1")
+        .all(),
+    ).toEqual([
+      { call: "new", shape: "kept-live" },
+      { call: "old-1", shape: "from-backup" },
+      { call: "old-2", shape: "from-backup" },
+    ]);
+    expect(after.prepare("SELECT count(*) AS n FROM model_request_parts").get().n).toBe(2);
+    after.close();
+    for (const output of [listed.stdout, counted.stdout, applied.stdout])
+      expect(output).not.toContain("secret-bucket");
+    expect(readdirSync(workRoot, { withFileTypes: true }).length).toBe(0);
+    const refused = run("request-shapes-restore", directory, environment, "../etc\n").child;
+    expect(refused.status).toBe(64);
+  });
+
   it("db-size reports file size, the largest tables, payload bytes by purpose, day, trace event type and operation kind, without any conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
