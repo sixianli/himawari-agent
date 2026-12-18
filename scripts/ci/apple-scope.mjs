@@ -173,12 +173,33 @@ export async function backendImportsChange(
   }
 }
 
+export function filesMentioning(file, { root = process.cwd(), git = execFileSync } = {}) {
+  try {
+    return String(
+      git("git", ["grep", "-l", "-F", "-e", file, "--", "."], { cwd: root, encoding: "utf8" }),
+    )
+      .split("\n")
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export async function decideEndToEnd(
   files,
-  { workspaces = workspaceRoots(), reaches = backendImportsChange } = {},
+  {
+    workspaces = workspaceRoots(),
+    reaches = backendImportsChange,
+    mentionedBy = filesMentioning,
+  } = {},
 ) {
   const plan = endToEndPlan(files, workspaces);
-  return plan === "graph" ? reaches(files) : plan === "run";
+  if (plan !== "graph") return plan === "run";
+  if (await reaches(files)) return true;
+  const mentioners = [
+    ...new Set(files.filter((file) => SOURCE.test(file)).flatMap((file) => mentionedBy(file))),
+  ].filter((file) => SOURCE.test(file) && !files.includes(file));
+  return mentioners.length > 0 && reaches(mentioners);
 }
 
 const WORKS_EVERYWHERE = [
