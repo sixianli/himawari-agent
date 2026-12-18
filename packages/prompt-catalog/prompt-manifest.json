@@ -1434,6 +1434,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.action-reason": {
+    "sha256": "6059bcc4131f3cfcf31c330952eb1ebc8bde1ce26fc393fe12405a29ff742d98",
+    "changedIn": "ADR 0356",
+    "reason": "会记进做过的事的写操作工具加可选参数 why，让 Himawari 写一句给用户看的理由，显示在做过的事详情页"
+  },
   "tools.activity-icon-parameter": {
     "sha256": "dbd8e58cfc21c55329741fda6c87fea61075ceb1f18e404304e7acf702c66660",
     "changedIn": "ADR 0250",

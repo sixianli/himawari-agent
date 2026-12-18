@@ -375,6 +375,32 @@ export class ProductionReminderWriter {
     return text === undefined ? undefined : { reminder, text };
   }
 
+  async describeAction(reminderId: string): Promise<
+    | {
+        readonly text: string;
+        readonly dueAt: string;
+        readonly remindAt: string;
+        readonly repeat: "none" | "yearly";
+        readonly live: boolean;
+      }
+    | undefined
+  > {
+    const reminder = await this.#options.reminders.read(reminderId);
+    const { ownerId, agentId } = this.#options.configuration;
+    if (!reminder || reminder.ownerId !== ownerId || reminder.agentId !== agentId) return undefined;
+    const memory = await this.#options.state.read(reminder.memoryId);
+    if (!memory || memory.dataClassification === "restricted") return undefined;
+    const text = await this.#readText(memory.contentRef);
+    if (text === undefined) return undefined;
+    return {
+      text,
+      dueAt: reminder.dueAt,
+      remindAt: reminder.remindAt,
+      repeat: reminder.repeat,
+      live: reminder.status === "scheduled" && memory.status === "active",
+    };
+  }
+
   schedulePreview(due: string, repeat: "none" | "yearly") {
     return reminderSchedule(
       due,
