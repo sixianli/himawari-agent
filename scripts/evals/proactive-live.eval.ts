@@ -23,10 +23,25 @@ import { offerOptionsDescriptor } from "../../apps/agent-service/src/production-
 import { recordProposalOutcomeDescriptor } from "../../apps/agent-service/src/production-proposals.ts";
 import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { tellOwnerDescriptor } from "../../apps/agent-service/src/production-tell-owner.ts";
+import {
+  budgetedFetch,
+  createEvalBudget,
+  type EvalBudget,
+  perMillion,
+  unlessOverBudget,
+} from "./eval-budget.mjs";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODEL = process.env["EVAL_CHAT_MODEL"] ?? "deepseek-v4.1-flash";
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+let evalBudget: EvalBudget | undefined;
+function budget(): EvalBudget {
+  evalBudget ??= createEvalBudget({
+    capUsd: CAP_USD,
+    price: perMillion({ input: 1e-6, output: 4e-6, cacheRead: 1e-6 }),
+  });
+  return evalBudget;
+}
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/proactive";
 const RESULT_FILE = process.env["EVAL_RESULT"];
@@ -156,31 +171,30 @@ function userMessage(item: Case): string {
 
 // biome-ignore lint/suspicious/noExplicitAny: the model gateway response is parsed JSON of unchecked shape
 async function chat(messages: unknown[]): Promise<any> {
-  if (spentUsd >= CAP_USD)
-    throw new Error(`EVAL_BUDGET_REACHED：已花 ${spentUsd.toFixed(4)} 美元，上限 ${CAP_USD}`);
   let lastError = "";
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
-    const response = await fetch(`${GATEWAY}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${API_KEY}`,
-        "x-opencode-session": "himawari-proactive-eval",
+    const response = await budgetedFetch(
+      budget(),
+      `${GATEWAY}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${API_KEY}`,
+          "x-opencode-session": "himawari-proactive-eval",
+        },
+        body: JSON.stringify({ model: MODEL, temperature: 0, max_tokens: 4096, tools, messages }),
       },
-      body: JSON.stringify({ model: MODEL, temperature: 0, max_tokens: 4096, tools, messages }),
-    }).catch((error: Error) => error);
+      { price: perMillion(PRICE) },
+    ).catch((error: Error) => unlessOverBudget(error));
     if (response instanceof Error) {
       lastError = `EVAL_NETWORK: ${response.message}`;
       continue;
     }
     const body = await response.json().catch(() => ({}));
     if (response.ok) {
-      const prompt = body.usage?.prompt_tokens ?? 0;
-      const cached = body.usage?.prompt_tokens_details?.cached_tokens ?? 0;
-      const completion = body.usage?.completion_tokens ?? 0;
-      spentUsd +=
-        (prompt - cached) * PRICE.input + cached * PRICE.cacheRead + completion * PRICE.output;
+      spentUsd = budget().spentUsd;
       return body;
     }
     lastError = `EVAL_GATEWAY_${response.status}: ${JSON.stringify(body).slice(0, 300)}`;

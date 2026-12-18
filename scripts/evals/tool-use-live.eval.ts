@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
 import { describe, expect, it } from "vitest";
+import { calibrateReasoningJudge } from "../../test/integration/answer-eval/judge.ts";
 import {
   OPENCODE_GO_COST,
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
-import { calibrateReasoningJudge } from "../../test/integration/answer-eval/judge.ts";
 import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
 import {
   loadJudgeCalibration,
@@ -17,6 +17,7 @@ import {
 } from "../../test/integration/tool-use/questions.ts";
 import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { runToolUseTrial } from "../../test/integration/tool-use/trial.ts";
+import { createEvalBudget } from "./eval-budget.mjs";
 import { RESULT_SCHEMA } from "./suites.mjs";
 import { toolUseResultQuestion } from "./tool-use-result.mjs";
 
@@ -25,6 +26,7 @@ const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const SPLIT = process.env["EVAL_SPLIT"] ?? "dev";
 const ONLY = process.env["EVAL_ONLY"]?.split(",").filter(Boolean);
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+const DEFAULT_MAX_OUTPUT_TOKENS = 32_000;
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? `.ci-output/tool-use-${SPLIT}`;
 
@@ -46,6 +48,11 @@ describe.skipIf(!(CAP_USD > 0))(
       const relay = await startModelRelay({
         upstream: UPSTREAM,
         apiKey: API_KEY,
+        budget: createEvalBudget({
+          capUsd: CAP_USD,
+          price: { ...OPENCODE_GO_COST, cacheWrite: OPENCODE_GO_COST.input },
+        }),
+        defaultMaxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS,
         fetch: (url, init) =>
           proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
       });
@@ -54,7 +61,7 @@ describe.skipIf(!(CAP_USD > 0))(
         (question) => question.split === SPLIT && (!ONLY || ONLY.includes(question.id)),
       );
       const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0, costReported: false };
-      const overLimit = () => spentUsd(usage) >= CAP_USD;
+      const overLimit = () => relay.refusedOverBudget !== undefined || spentUsd(usage) >= CAP_USD;
       const ruleIds = new Set(questions.flatMap((question) => question.expect.judge ?? []));
       const calibration = loadJudgeCalibration();
       const rules = calibration.rules.filter((rule) => ruleIds.has(rule.id));
@@ -107,6 +114,7 @@ describe.skipIf(!(CAP_USD > 0))(
               overLimit,
               ...(judge ? { judge } : {}),
             });
+            if (relay.refusedOverBudget) break;
             trials.push({
               passed: result.verdict.passed,
               failures: result.verdict.failures,

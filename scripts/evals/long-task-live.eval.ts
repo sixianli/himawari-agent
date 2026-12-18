@@ -124,6 +124,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       const bench = await openProductPathBench({
         artifact: ARTIFACT as string,
         context: CONTEXT as string,
+        capUsd: CAP_USD,
       });
       const judgeUsage = { inputTokens: 0, outputTokens: 0 };
       const judgeUsd = () =>
@@ -182,6 +183,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               files: question.files,
               turns: question.turns,
             });
+            if (bench.overBudget) break;
             const judgedBefore = judgeUsd();
             const judgements = await judgeTrial(question, outcome, calibration.rules, reasoning);
             const trialCost = outcome.ledgerUsd + judgeUsd() - judgedBefore;
