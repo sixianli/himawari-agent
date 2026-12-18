@@ -1956,6 +1956,7 @@ export class ProductionMemoryControl {
       try {
         const created = await writer.create({
           key: `owner:${command.idempotencyKey}`,
+          createdBy: "owner",
           contentRef: command.payload.contentRef,
           due: command.payload.due,
           repeat: command.payload.repeat,
