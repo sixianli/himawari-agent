@@ -18,21 +18,26 @@ enum E2EShare {
 }
 
 struct E2EShareSheet: ViewModifier {
-    @State private var model: HandoverSheetModel?
-    @State private var open = false
+    private struct Presented: Identifiable {
+        let id = UUID()
+        let model: HandoverSheetModel
+    }
+
+    @State private var presented: Presented?
+    @State private var started = false
 
     func body(content: Content) -> some View {
         content
             .task {
-                guard model == nil, let name = E2EShare.requested, let desk = HandoverExtension.desk() else { return }
+                guard !started, let name = E2EShare.requested, let desk = HandoverExtension.desk() else { return }
+                started = true
                 let limit = await desk.limits()?.perMessage
                 let sheet = HandoverSheetModel(entry: .share, contents: [E2EShare.screenshot(named: name)], count: 1, limit: limit, desk: desk)
-                sheet.onClose = { open = false }
-                model = sheet
-                open = true
+                sheet.onClose = { presented = nil }
+                presented = Presented(model: sheet)
             }
-            .sheet(isPresented: $open) {
-                if let model { HandoverSheet(model: model) }
+            .sheet(item: $presented) { presented in
+                HandoverSheet(model: presented.model)
             }
     }
 }
