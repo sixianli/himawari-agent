@@ -397,6 +397,7 @@ describe("memory page, reminders and rules", () => {
         timeZone: fixedTimeZone("Asia/Shanghai"),
       }),
       timeZone: fixedTimeZone("Asia/Shanghai"),
+      runSources: repository.runExecutionSource(OWNER_ID, AGENT_ID),
     });
     const protect = async (
       ref: string,
@@ -1325,6 +1326,49 @@ describe("memory page, reminders and rules", () => {
     await expect(
       tool("set", { text: "开会", due: "2026-10-30T16:00", remindBefore: -1 }, "call-negative"),
     ).rejects.toMatchObject({ code: "REMINDER_INPUT_INVALID" });
+  });
+
+  it("[I-261218] marks a reminder set in a run the owner did not start as Himawari's own, and one set while answering the owner as the owner's", async () => {
+    const context = await setup("下周提醒我交房租");
+    const said = await context.turn("owner", "下周提醒我交房租", "run-owner-asked");
+    context.sql((rows) => {
+      rows
+        .prepare("UPDATE thread_messages SET run_id = ? WHERE content_ref = ?")
+        .run("run-owner-asked", said);
+      rows
+        .prepare(
+          `INSERT INTO triggers (
+            id, owner_id, agent_id, thread_id, idempotency_key, source_type, source_id,
+            payload_ref, source_proof_ref, occurred_at
+          ) VALUES ('trigger-review', ?, ?, ?, 'idempotency-review', 'external_event',
+            'inbox:review', ?, 'inbox:review', ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, THREAD_ID, said, T0);
+      rows
+        .prepare(
+          `INSERT INTO runs (
+            id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+            status, created_at, updated_at
+          ) VALUES ('run-review', ?, ?, ?, 'session', 'trigger-review', 1, 'completed', ?, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, THREAD_ID, T0, T0);
+    });
+    const set = async (runId: string, text: string) =>
+      (await context.reminderTools.run({
+        runId: createRunId(runId),
+        toolCallId: "call-1",
+        capabilityRef: "reminder.set",
+        capabilityHandleRef: null,
+        arguments: { text, due: "2026-10-30T09:00", repeat: "none" },
+        dataClassification: "private",
+        context: { threadId: THREAD_ID },
+      } as never)) as { reminderId: string };
+    const reminders = context.repository.memoryReminders();
+    const asked = await set("run-owner-asked", "交房租");
+    const thought = await set("run-review", "女儿的小玩具");
+
+    expect((await reminders.read(asked.reminderId))?.createdBy).toBe("owner");
+    expect((await reminders.read(thought.reminderId))?.createdBy).toBe("self");
   });
 
   it("[P2-3] [I-129] keeps a standing sentence that carries a card number or a password as an enforced rule, its quote ordinary because passwords are masked on the way to any model", async () => {

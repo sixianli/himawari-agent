@@ -200,6 +200,7 @@ export const approvedEmbeddingDescriptor = Object.freeze(__PKT_TARGET_EMBEDDING_
 export const approvedSpeech = Object.freeze(__PKT_TARGET_SPEECH_JSON__);
 export const approvedRunPolicyAdditions = Object.freeze(__PKT_TARGET_RUN_POLICY_JSON__);
 export const approvedSecretReferences = Object.freeze(__PKT_TARGET_SECRET_REFERENCES_JSON__);
+export const approvedHttpSocket = __PKT_TARGET_HTTP_SOCKET_JSON__;
 
 function applyApprovedEmbedding(configuration) {
   if (approvedEmbeddingDescriptor === null) return;
@@ -255,6 +256,11 @@ export function staticRootConfiguration(original) {
   applyApprovedEmbedding(configuration);
   if (approvedSpeech !== null) configuration.speech = structuredClone(approvedSpeech);
   for (const [key, value] of Object.entries(approvedRunPolicyAdditions)) configuration.runPolicy[key] = structuredClone(value);
+  if (approvedHttpSocket !== null) {
+    delete configuration.http.listenHost;
+    delete configuration.http.listenPort;
+    configuration.http.listenSocketPath = approvedHttpSocket;
+  }
   for (const secret of approvedSecretReferences) configuration.secretReferences = [...(configuration.secretReferences ?? []).filter((entry) => entry?.ref !== secret.ref), structuredClone(secret)];
   return configuration;
 }

@@ -60,6 +60,11 @@ for key, value in json.loads('__PKT_TARGET_RUN_POLICY_JSON__').items():
     wanted['runPolicy'][key] = value
 for secret in json.loads('__PKT_TARGET_SECRET_REFERENCES_JSON__'):
     wanted['secretReferences'] = [entry for entry in wanted['secretReferences'] if entry['ref'] != secret['ref']] + [secret]
+approved_socket = json.loads('__PKT_TARGET_HTTP_SOCKET_JSON__')
+if approved_socket is not None:
+    wanted['http'].pop('listenHost', None)
+    wanted['http'].pop('listenPort', None)
+    wanted['http']['listenSocketPath'] = approved_socket
 if accepted != wanted:
     failures.append('SWITCH_EXPECTED_CONFIG_NOT_ONLY_APPROVED_FIELDS')
 already_removed = copy.deepcopy(original)

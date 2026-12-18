@@ -954,6 +954,52 @@ db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026
       expect(child.stdout).not.toContain(leaked);
   });
 
+  it("tool-context counts how much of each round's attached material repeats what earlier rounds already attached", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
+db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+const first = new Date(Date.now() - 60000).toISOString();
+const later = new Date(Date.now() - 30000).toISOString();
+const last = new Date().toISOString();
+const round = (rows) => JSON.stringify(rows);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:a', 'i1', 'chat', 'claude', 1000, 0, ?)").run(first);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:a', 'i2', 'chat', 'claude', 1000, 0, ?)").run(first);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:c', 'i3', 'chat', 'claude', 1000, 0, ?)").run(later);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:d', 'i4', 'chat', 'claude', 1000, 0, ?)").run(last);
+const roundA = round([["material", "time", "time", 20, "t1"], ["material", "memory", "Osaka memory", 400, "m1"]]);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:a', 'i1', ?)").run(roundA);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:a', 'i2', ?)").run(roundA);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:c', 'i3', ?)").run(round([["material", "time", "time", 20, "t2"], ["material", "memory", "Osaka memory", 400, "m1"], ["material", "memory", "other", 300, "m2"]]));
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:d', 'i4', ?)").run(round([["material", "time", "time", 20, "t1"]]));`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("tool-context", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_TOOLCTX_MATERIAL_KINDS {"time":{"runs":3,"weight":60,"repeatedWeight":20,"sameAsLastWeight":0,"distinct":2,',
+    );
+    expect(child.stdout).toContain(
+      '"memory":{"runs":3,"weight":1100,"repeatedWeight":400,"sameAsLastWeight":400,"distinct":2,',
+    );
+    for (const leaked of ["Osaka", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
   it("tool-context sizes each part of main-thread requests and counts tool use per round, without conversation text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -2457,6 +2503,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const key = "magpie-secret-key-for-probe";
     const seen = [];
     const shapes = [];
+    const inline = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
       request.on("data", (chunk) => {
@@ -2469,7 +2516,12 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           response.end(
             JSON.stringify({
               data: [
-                { id: "claude-2/claude-sonnet-5-5", context_window: 200000, owned_by: "claude-2" },
+                {
+                  id: "claude-2/claude-sonnet-5-5",
+                  context_window: 200000,
+                  owned_by: "claude-2",
+                  native_endpoints: ["/v1/messages"],
+                },
                 { id: "other/model", context_window: 1000 },
               ],
             }),
@@ -2477,6 +2529,35 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           return;
         }
         const parsed = JSON.parse(body);
+        if (parsed.tools !== undefined) {
+          const beta = request.headers["anthropic-beta"] ?? null;
+          inline.push({
+            beta,
+            model: parsed.model,
+            tools: parsed.tools,
+            messages: parsed.messages,
+          });
+          const midSystem = parsed.messages.some(({ role }) => role === "system");
+          response.setHeader("content-type", "application/json");
+          if (midSystem && beta !== "inline-tools-2026-09-15") {
+            response.statusCode = 400;
+            response.end(
+              JSON.stringify({ type: "error", error: { message: "tool_addition requires beta" } }),
+            );
+            return;
+          }
+          const ask = JSON.stringify(parsed.messages.at(-1));
+          response.end(
+            JSON.stringify({
+              stop_reason: ask.includes("Call probe_lookup") ? "tool_use" : "end_turn",
+              content: ask.includes("Call probe_lookup")
+                ? [{ type: "tool_use", id: "toolu_1", name: "probe_lookup", input: {} }]
+                : [{ type: "text", text: "OK" }],
+              usage: { input_tokens: 9, cache_read_input_tokens: midSystem ? 5300 : 0 },
+            }),
+          );
+          return;
+        }
         if (parsed.system === undefined) {
           shapes.push(parsed);
           const refused = parsed.reasoning_effort !== undefined;
@@ -2607,6 +2688,41 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       expect(shape.model).toBe("claude-2/claude-sonnet-5-5");
       expect(shape.max_tokens).toBe(16);
     }
+    expect(result.stdout).toContain(
+      'OPS_CACHE_PROBE catalog_endpoints ["claude-2/claude-sonnet-5-5",["/v1/messages"],null,null]',
+    );
+    expect(result.stdout).toContain("OPS_CACHE_PROBE inline_model claude-2/claude-sonnet-5-5");
+    expect(inline.map(({ beta, messages }) => [beta, messages.length])).toEqual([
+      ["inline-tools-2026-09-15", 1],
+      ["inline-tools-2026-09-15", 4],
+      ["inline-tools-2026-09-15", 6],
+      [null, 1],
+      [null, 4],
+    ]);
+    for (const request of inline)
+      expect(
+        request.tools.map(({ name, defer_loading }) => [name, defer_loading ?? false]),
+      ).toEqual([
+        ["probe_echo", false],
+        ["__pi_deferred_placeholder__", true],
+      ]);
+    expect(inline[1].messages[2]).toEqual({
+      role: "system",
+      content: [
+        {
+          type: "tool_addition",
+          tool: {
+            type: "tool_definition",
+            definition: expect.objectContaining({ name: "probe_lookup" }),
+          },
+        },
+      ],
+    });
+    expect(inline[2].messages.slice(0, 4)).toEqual(inline[1].messages);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE inline_beta_added \{"status":200.*"cache_read_input_tokens":5300.*"called":\["probe_lookup"\]/u,
+    );
+    expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,

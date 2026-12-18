@@ -538,6 +538,39 @@ const shape = async (variant, extra) => {
   say(`shape_${variant}`, { status: response.status, usage, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 400) });
 };
 for (const [variant, extra] of [["no_thinking", {}], ["thinking_disabled", { thinking: { type: "disabled" } }], ["reasoning_effort_none", { reasoning_effort: "none" }], ["thinking_disabled_reasoning_effort_none", { thinking: { type: "disabled" }, reasoning_effort: "none" }], ["thinking_between_tools", { thinking: { type: "between_tools" } }], ["temperature", { temperature: 0.2 }]]) await shape(variant, extra);
+for (const entry of entries) say("catalog_endpoints", [entry.id, entry.native_endpoints ?? null, entry.capabilities ?? null, entry.pricing ?? null]);
+const messagesModel = [model, primary.model, ...entries.map((entry) => entry.id)].find((id) => (entries.find((entry) => entry.id === id)?.native_endpoints ?? []).includes("/v1/messages"));
+if (!messagesModel) { say("inline", "no_messages_model"); process.exit(0); }
+say("inline_model", messagesModel);
+const hour = { type: "ephemeral", ttl: "1h" };
+const lookup = { name: "probe_lookup", description: "Look up a word in the probe dictionary.", input_schema: { type: "object", properties: { word: { type: "string" } }, required: ["word"] } };
+const anchor = { name: "probe_echo", description: "Echo the given text back.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, cache_control: hour };
+const placeholder = { name: "__pi_deferred_placeholder__", description: "Reserved placeholder. Never available. Never call this.", input_schema: { type: "object", properties: {}, required: [] }, defer_loading: true };
+const last = (text) => ({ role: "user", content: [{ type: "text", text, cache_control: hour }] });
+const inline = async (variant, nonce, messages, beta) => {
+  const started = Date.now();
+  const response = await fetch(`${base}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01", ...(beta ? { "anthropic-beta": "inline-tools-2026-09-15" } : {}) },
+    body: JSON.stringify({ model: messagesModel, max_tokens: 64, stream: false, thinking: { type: "disabled" }, system: [{ type: "text", text: `probe ${nonce} ${filler}`, cache_control: hour }], tools: [anchor, placeholder], messages }),
+  });
+  const text = await response.text();
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch {}
+  say(variant, { status: response.status, ms: Date.now() - started, usage: parsed?.usage ?? null, stop: parsed?.stop_reason ?? null, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 400) });
+  return parsed;
+};
+for (const beta of [true, false]) {
+  const nonce = randomUUID();
+  const tag = beta ? "inline_beta" : "inline_no_beta";
+  const opening = [{ role: "user", content: "Reply with OK." }];
+  await inline(`${tag}_first`, nonce, [last("Reply with OK.")], beta);
+  const added = [...opening, { role: "assistant", content: "OK" }, { role: "system", content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: lookup } }] }, last("Call probe_lookup with word set to sunflower.")];
+  const answer = await inline(`${tag}_added`, nonce, added, beta);
+  const call = (answer?.content ?? []).find((block) => block.type === "tool_use");
+  if (!call) continue;
+  await inline(`${tag}_after`, nonce, [...added, { role: "assistant", content: [call] }, { role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: "a yellow flower", cache_control: hour }] }], beta);
+}
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^([^O]|O[^P])/OPS_CACHE_PROBE_RAW &/' | cut -c1-3200
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
@@ -2098,13 +2131,17 @@ const quantiles = (values) => {
   const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
   return { n: sorted.length, p10: at(0.1), p50: at(0.5), p90: at(0.9), max: sorted[sorted.length - 1] };
 };
-const calls = all("SELECT u.run_id, u.invocation_id, u.model, u.occurred_at, u.input_tokens, u.cache_read_tokens, p.parts FROM model_usage_observations u JOIN model_request_parts p ON p.owner_id = u.owner_id AND p.agent_id = u.agent_id AND p.run_id = u.run_id AND p.invocation_id = u.invocation_id WHERE u.purpose = 'chat' AND u.occurred_at >= ? AND p.parts IS NOT NULL ORDER BY u.occurred_at", since);
+const calls = all("SELECT u.owner_id, u.agent_id, u.run_id, u.invocation_id, u.model, u.occurred_at, u.input_tokens, u.cache_read_tokens, p.parts FROM model_usage_observations u JOIN model_request_parts p ON p.owner_id = u.owner_id AND p.agent_id = u.agent_id AND p.run_id = u.run_id AND p.invocation_id = u.invocation_id WHERE u.purpose = 'chat' AND u.occurred_at >= ? AND p.parts IS NOT NULL ORDER BY u.occurred_at", since);
 const sectionTotals = new Map();
 const historyKinds = new Map();
 const toolCounts = [];
 const ratios = [];
 const buckets = new Map();
 const toolSets = new Map();
+const materialRuns = new Set();
+const seenDigests = new Map();
+const materialKinds = new Map();
+const previousRound = new Map();
 let latest = null;
 for (const call of calls) {
   let parts;
@@ -2114,7 +2151,28 @@ for (const call of calls) {
     continue;
   }
   if (!Array.isArray(parts)) continue;
-  parts = parts.map((part) => (Array.isArray(part) ? { section: part[0], kind: part[1], name: part[2], weight: part[3] } : part));
+  parts = parts.map((part) => (Array.isArray(part) ? { section: part[0], kind: part[1], name: part[2], weight: part[3], digest: part[4] } : part));
+  if (!materialRuns.has(call.run_id)) {
+    materialRuns.add(call.run_id);
+    const owner = `${call.owner_id}\u0000${call.agent_id}`;
+    const seen = seenDigests.get(owner) ?? new Set();
+    seenDigests.set(owner, seen);
+    for (const part of parts) {
+      if (part.section !== "material") continue;
+      const entry = materialKinds.get(part.kind) ?? { runs: 0, weight: 0, repeatedWeight: 0, sameAsLastWeight: 0, digests: new Set(), sizes: [] };
+      entry.runs += 1;
+      entry.weight += part.weight;
+      entry.sizes.push(part.weight);
+      if (part.digest !== undefined && seen.has(part.digest)) entry.repeatedWeight += part.weight;
+      if (part.digest !== undefined && (previousRound.get(owner)?.has(part.digest) ?? false)) entry.sameAsLastWeight += part.weight;
+      if (part.digest !== undefined) entry.digests.add(part.digest);
+      materialKinds.set(part.kind, entry);
+    }
+    const round = new Set();
+    for (const part of parts) if (part.section === "material" && part.digest !== undefined) round.add(part.digest);
+    for (const digest of round) seen.add(digest);
+    previousRound.set(owner, round);
+  }
   const sums = {};
   const kinds = {};
   const tools = [];
@@ -2147,6 +2205,7 @@ for (const call of calls) {
 }
 console.log(`OPS_TOOLCTX_CALLS_READ ${JSON.stringify({ since, chatCallsWithParts: calls.length })}`);
 console.log(`OPS_TOOLCTX_SECTIONS ${JSON.stringify(Object.fromEntries([...sectionTotals].map(([section, values]) => [section, quantiles(values)])))}`);
+console.log(`OPS_TOOLCTX_MATERIAL_KINDS ${JSON.stringify(Object.fromEntries([...materialKinds].map(([kind, { sizes, digests, ...entry }]) => [kind, { ...entry, distinct: digests.size, size: quantiles(sizes) }])))}`);
 console.log(`OPS_TOOLCTX_HISTORY_KINDS ${JSON.stringify(Object.fromEntries([...historyKinds].map(([kind, values]) => [kind, quantiles(values)])))}`);
 console.log(`OPS_TOOLCTX_ESTIMATE_PER_100_REAL ${JSON.stringify(quantiles(ratios))}`);
 console.log(`OPS_TOOLCTX_SIZE_BUCKETS ${JSON.stringify(Object.fromEntries(buckets))}`);
