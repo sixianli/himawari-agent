@@ -5,7 +5,8 @@ import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 const reminderSelect = `SELECT r.id, r.owner_id AS ownerId, r.agent_id AS agentId,
   r.memory_id AS memoryId, r.due_at AS dueAt, r.remind_at AS remindAt, r.repeat, r.status,
-  r.dismissed_at AS dismissedAt, r.created_at AS createdAt, r.updated_at AS updatedAt
+  r.dismissed_at AS dismissedAt, r.created_at AS createdAt, r.updated_at AS updatedAt,
+  r.created_by AS createdBy
   FROM memory_reminders r`;
 
 const liveMemory = `JOIN memory_records m ON m.id = r.memory_id AND m.status = 'active'
@@ -87,7 +88,8 @@ export class SqliteMemoryReminderOperations {
       !valid(reminder.dueAt) ||
       !valid(reminder.remindAt) ||
       reminder.status !== "scheduled" ||
-      !["none", "yearly"].includes(reminder.repeat)
+      !["none", "yearly"].includes(reminder.repeat) ||
+      !["owner", "self"].includes(reminder.createdBy)
     )
       this.fail("PORT_INVALID_OPERATION", "Memory reminder is invalid");
     const memory = this.database
@@ -98,8 +100,8 @@ export class SqliteMemoryReminderOperations {
       .prepare(
         `INSERT INTO memory_reminders (
           id, owner_id, agent_id, memory_id, due_at, remind_at, repeat, status, dismissed_at,
-          created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', NULL, ?, ?)
+          created_at, updated_at, created_by
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', NULL, ?, ?, ?)
         ON CONFLICT (memory_id) DO UPDATE SET due_at = excluded.due_at,
           remind_at = excluded.remind_at, repeat = excluded.repeat, status = 'scheduled',
           dismissed_at = NULL, updated_at = excluded.updated_at`,
@@ -114,6 +116,7 @@ export class SqliteMemoryReminderOperations {
         reminder.repeat,
         reminder.createdAt,
         reminder.updatedAt,
+        reminder.createdBy,
       );
   }
 

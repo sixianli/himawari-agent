@@ -6,8 +6,11 @@ export interface MemoryReminderSchedule {
   readonly repeat: "none" | "yearly";
 }
 
+export type MemoryReminderCreator = "owner" | "self";
+
 export interface MemoryReminder extends MemoryReminderSchedule {
   readonly id: string;
+  readonly createdBy: MemoryReminderCreator;
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly memoryId: MemoryId;

@@ -275,6 +275,7 @@ describe("[WP-3] web push dispatch", () => {
         remindAt: T0,
         repeat: "none",
         status: "scheduled",
+        createdBy: "owner",
         dismissedAt: null,
         createdAt: START,
         updatedAt: START,
