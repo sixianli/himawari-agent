@@ -899,6 +899,57 @@ for (let i = 0; i < 9; i++) db.prepare("INSERT INTO tool_call_observations VALUE
       expect(child.stdout).not.toContain(leaked);
   });
 
+  it("rule-book counts rules, rule history, memories by category and rule tool calls, without rule text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE rule_book_rules (owner_id TEXT, agent_id TEXT, rule_id TEXT, revision INTEGER, parameters TEXT, status TEXT, source TEXT, source_memory_id TEXT, updated_at TEXT, suspend_reason TEXT)");
+db.exec("CREATE TABLE rule_book_history (owner_id TEXT, agent_id TEXT, rule_id TEXT, revision INTEGER, parameters TEXT, status TEXT, source TEXT, change_reason TEXT, changed_at TEXT)");
+db.exec("CREATE TABLE memory_records (id TEXT, category TEXT, status TEXT, tentative INTEGER, inference INTEGER, recorded_at TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+db.exec("CREATE TABLE action_ledger (capability_ref TEXT, basis TEXT, state TEXT, created_at TEXT)");
+db.exec("INSERT INTO rule_book_rules VALUES ('owner:a', 'agent:a', 'rule:one', 1, '{\\"type\\":\\"push_quiet_hours\\",\\"summary\\":\\"Osaka nights quiet\\"}', 'active', 'thread:secret-thread', 'memory:x', '2026-12-01T00:00:00.000Z', NULL)");
+db.exec("INSERT INTO rule_book_history VALUES ('owner:a', 'agent:a', 'rule:one', 1, '{\\"type\\":\\"push_quiet_hours\\"}', 'active', 'thread:secret-thread', 'created', '2026-12-01T00:00:00.000Z')");
+db.exec("INSERT INTO memory_records VALUES ('memory:x', 'preference', 'active', 0, 0, '2026-12-02T00:00:00.000Z')");
+db.exec("INSERT INTO tool_call_observations VALUES ('run:a', 'c1', 'rule_create', 'succeeded', '2026-12-01T00:00:00.000Z')");
+db.exec("INSERT INTO tool_call_observations VALUES ('run:a', 'c2', 'web_search', 'succeeded', '2026-12-01T00:00:00.000Z')");
+db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026-12-03T00:00:00.000Z')");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("rule-book", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_RULES_BOOK [{"type":"push_quiet_hours","status":"active","suspend_reason":null,"source_kind":"thread","has_memory":1,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_HISTORY [{"type":"push_quiet_hours","status":"active","change_reason":"created","n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_MEMORY_CATEGORIES [{"category":"preference","status":"active","tentative":0,"inference":0,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_TOOLS [{"day":"2026-12-01","tool":"rule_create","outcome":"succeeded","n":1}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_LEDGER [{"capability_ref":"memory.write","basis":"rule","state":"done","n":1,',
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["Osaka", "secret-thread", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
   it("sandbox-operations counts sandbox records by operation and contract and the copy-save leftovers by kind, without paths", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
