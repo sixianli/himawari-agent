@@ -170,6 +170,22 @@ final class ChatComposerTests: XCTestCase {
         app.descendants(matching: .any)["chat.avatar.\(mood)"]
     }
 
+    func testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree() throws {
+        let app = DemoApp.launch("16-chat-states-5-answering")
+        let disc = avatar("answering", in: app)
+        XCTAssertTrue(disc.waitForExistence(timeout: 10), "the answering chat shows no Himawari at the top")
+        let area = disc.frame
+        var inside: [String] = []
+        var pending = [try app.snapshot()]
+        while let element = pending.popLast() {
+            pending.append(contentsOf: element.children)
+            if element.elementType == .any, area.intersects(element.frame) {
+                inside.append("\(element.frame)")
+            }
+        }
+        XCTAssertTrue(inside.isEmpty, "the 3D Himawari exposes \(inside.count) scene parts to accessibility, so every UI query and VoiceOver walk them: \(inside.prefix(5))")
+    }
+
     func testTheOfflineChatSaysItIsNotConnectedAndTheOnlineChatDoesNot() {
         let notice = SourceText.zh("HimawariChat", "chat.offline")
         let reconnecting = SourceText.zh("HimawariChat", "chat.reconnecting")
