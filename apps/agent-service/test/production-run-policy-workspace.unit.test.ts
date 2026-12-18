@@ -1,4 +1,4 @@
-import type { ProductConfiguration } from "@himawari-agent/platform-node";
+import type { ProductConfiguration } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import { configuredWorkspaceRoot } from "../src/production-run-policy.js";
 
