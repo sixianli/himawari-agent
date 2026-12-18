@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { appleImpact } from "./apple-targets.mjs";
 import { findGreenBase, findLastRanBase, getJson, getPages, jobMatches } from "./main-green.mjs";
+import { findPathReaders } from "./test-scope.mjs";
 
 const APPLE_CLIENT = [
   /^clients\/apple\//u,
@@ -173,32 +174,25 @@ export async function backendImportsChange(
   }
 }
 
-export function filesMentioning(file, { root = process.cwd(), git = execFileSync } = {}) {
-  try {
-    return String(
-      git("git", ["grep", "-l", "-F", "-e", file, "--", "."], { cwd: root, encoding: "utf8" }),
-    )
-      .split("\n")
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
 export async function decideEndToEnd(
   files,
   {
     workspaces = workspaceRoots(),
     reaches = backendImportsChange,
-    mentionedBy = filesMentioning,
+    mentionedBy = (sources) => findPathReaders(process.cwd(), sources),
   } = {},
 ) {
   const plan = endToEndPlan(files, workspaces);
   if (plan !== "graph") return plan === "run";
   if (await reaches(files)) return true;
-  const mentioners = [
-    ...new Set(files.filter((file) => SOURCE.test(file)).flatMap((file) => mentionedBy(file))),
-  ].filter((file) => SOURCE.test(file) && !files.includes(file));
+  const sources = files.filter((file) => SOURCE.test(file));
+  let readers;
+  try {
+    readers = sources.length === 0 ? [] : mentionedBy(sources);
+  } catch {
+    return true;
+  }
+  const mentioners = readers.filter((file) => SOURCE.test(file) && !files.includes(file));
   return mentioners.length > 0 && reaches(mentioners);
 }
 

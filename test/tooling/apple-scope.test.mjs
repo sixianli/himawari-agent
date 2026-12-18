@@ -234,7 +234,8 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
       reached.push(files);
       return files.includes("test/fixtures/runner.ts");
     };
-    const mentionedBy = (file) => (file === "tools/run.mjs" ? ["test/fixtures/runner.ts"] : []);
+    const mentionedBy = (files) =>
+      files.includes("tools/run.mjs") ? ["test/fixtures/runner.ts"] : [];
     expect(await decideEndToEnd(["tools/run.mjs"], { workspaces, reaches, mentionedBy })).toBe(
       true,
     );
@@ -242,6 +243,15 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
     expect(await decideEndToEnd(["tools/other.mjs"], { workspaces, reaches, mentionedBy })).toBe(
       false,
     );
+    expect(
+      await decideEndToEnd(["tools/run.mjs"], {
+        workspaces,
+        reaches: async () => false,
+        mentionedBy: () => {
+          throw new Error("git grep failed");
+        },
+      }),
+    ).toBe(true);
   });
   it("后端引用链深处的文件也认得出", async () => {
     expect(await backendImportsChange(["packages/persistence-sqlite/src/state-root-lock.ts"])).toBe(
