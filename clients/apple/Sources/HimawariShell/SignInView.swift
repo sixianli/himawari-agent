@@ -137,7 +137,7 @@ public struct SignInView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .tint(Color.hmSun)
+            .tint(Color.hmText)
             .foregroundStyle(Color.hmOnText)
             .disabled(model.phase == .signingIn || model.serverOrigin == nil)
             Button {
@@ -238,7 +238,6 @@ struct SetupCodePage: View {
                                 .disabled(!ready)
                         }
                     }
-                    Text(L.text("signIn.code.footer"))
                 }
             }
         }
@@ -252,7 +251,7 @@ struct SetupCodePage: View {
                 if busy {
                     ProgressView()
                 } else {
-                    Button(L.text("signIn.code.continue"), action: submit).hmDoneButton(L.text("signIn.code.continue"))
+                    Button(L.text("signIn.code.continue"), action: submit)
                         .disabled(!ready)
                 }
             }
@@ -312,7 +311,6 @@ struct ServerSheet: View {
                         if failed {
                             Text(L.text("signIn.server.unreachable")).foregroundStyle(Color.hmDanger)
                         }
-                        Text(L.text("signIn.server.footer"))
                     }
                 }
                 if !model.serverIsDefault {
@@ -337,7 +335,7 @@ struct ServerSheet: View {
                     if checking {
                         ProgressView()
                     } else {
-                        Button(L.text("signIn.done"), action: save).hmDoneButton(L.text("signIn.done"))
+                        Button(L.text("signIn.done"), action: save)
                             .disabled(ServerOrigin.parse(address) == nil)
                     }
                 }

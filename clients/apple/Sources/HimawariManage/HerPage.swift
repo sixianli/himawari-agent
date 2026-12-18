@@ -279,7 +279,7 @@ public struct HerPage: View {
             .herList(M.herPage)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(M.done, action: close).hmDoneButton(M.done)
+                    Button(M.done, action: close)
                 }
             }
             .measuresScrollHitches(Self.screen)

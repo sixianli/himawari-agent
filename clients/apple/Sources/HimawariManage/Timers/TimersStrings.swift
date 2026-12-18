@@ -5,13 +5,7 @@ extension M {
     static var timersTitle: String { text("定时提醒", ja: "リマインダーとタイマー", en: "Reminders and Timers") }
 
 
-    static var timersLead: String {
-        text("所有提醒、周期任务、跟进和条件任务；点进去能暂停、能撤销", ja: "リマインダー、定期タスク、フォローアップ、条件付きタスクのすべて。開くと一時停止や取り消しができます", en: "All reminders, recurring tasks, follow-ups and conditional tasks. Open one to pause or cancel it")
-    }
 
-    static var timersFoot: String {
-        text("在主对话里说“取消交房租的提醒”也行。", ja: "メインの会話で「家賃のリマインダーを取り消して」と言っても大丈夫です。", en: "You can also say “cancel the rent reminder” in the main chat.")
-    }
 
     static var timersLoadFailed: String { text("没读到定时，下拉再试一次", ja: "タイマーを読み込めませんでした。引っ張って再試行", en: "Couldn't load timers. Pull to try again") }
 

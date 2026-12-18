@@ -8,16 +8,23 @@ enum ComposerTrailing: Equatable {
     case stopAndSend
     case idle
 
-    static func choose(hasContent: Bool, stoppable: Bool, sending: Bool) -> ComposerTrailing {
-        if hasContent { return stoppable && !sending ? .stopAndSend : .send }
-        return stoppable ? .stop : .idle
+    static func choose(hasContent: Bool, answering: Bool) -> ComposerTrailing {
+        switch (hasContent, answering) {
+        case (true, true): .stopAndSend
+        case (true, false): .send
+        case (false, true): .stop
+        case (false, false): .idle
+        }
     }
+
+    var primaryStops: Bool { self == .stop }
 }
 
 struct ChatInputBar: View {
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
     let sending: Bool
+    let answering: Bool
     var hasAttachments = false
     var voice = false
     var dictating = false
@@ -37,7 +44,7 @@ struct ChatInputBar: View {
     }
 
     private var trailing: ComposerTrailing {
-        ComposerTrailing.choose(hasContent: hasContent, stoppable: stop != nil, sending: sending)
+        ComposerTrailing.choose(hasContent: hasContent, answering: answering)
     }
 
     private var canSend: Bool {
@@ -54,22 +61,15 @@ struct ChatInputBar: View {
                 circle(.microphone, label: L.text(dictating ? "chat.dictate.stop" : "chat.dictate"), fill: dictating ? Color.hmText : Color.hmFill, foreground: dictating ? Color.hmOnText : Color.hmText, action: toggleDictation)
                     .accessibilityIdentifier("chat.microphone")
             }
-            switch trailing {
-            case .stop:
-                circle(.playerStop, label: L.text("chat.stop"), fill: Color.hmText, foreground: Color.hmOnText) { stop?() }
-                    .accessibilityIdentifier("chat.stop")
-                    .transition(.scale.combined(with: .opacity))
-            case .stopAndSend:
+            if trailing == .stopAndSend {
                 circle(.playerStop, label: L.text("chat.stop"), fill: Color.hmFill, foreground: Color.hmText) { stop?() }
+                    .disabled(stop == nil)
                     .accessibilityIdentifier("chat.stopBesideSend")
-                    .transition(.scale.combined(with: .opacity))
-                sendButton
-                    .transition(.scale.combined(with: .opacity))
-            case .send:
-                sendButton
-                    .transition(.scale.combined(with: .opacity))
-            case .idle:
-                EmptyView()
+                    .transition(.opacity)
+            }
+            if trailing != .idle {
+                primaryButton
+                    .transition(.opacity)
             }
         }
         .padding(.horizontal, Self.inset)
@@ -81,31 +81,28 @@ struct ChatInputBar: View {
                 .onTapGesture { focused.wrappedValue = true }
                 .accessibilityHidden(true)
         }
-        .animation(.easeInOut(duration: 0.15), value: hasContent)
-        .animation(.easeInOut(duration: 0.15), value: sending)
-        .animation(.easeInOut(duration: 0.15), value: stop == nil)
+        .animation(.easeInOut(duration: DesignTokens.Chat.composerSwapSeconds), value: trailing)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.composer, style: .continuous))
         .keepsKeyboardOnTap()
     }
 
-    private var sendButton: some View {
-        Button(action: sending ? (stop ?? send) : send) {
+    private var primaryButton: some View {
+        let stops = trailing.primaryStops
+        return Button(action: stops ? { stop?() } : send) {
             ZStack {
-                if sending {
-                    ProgressView()
-                        .tint(Color.hmOnText)
-                } else {
-                    Icon(.arrowUp, size: iconSize)
-                        .foregroundStyle(Color.hmOnText)
-                }
+                Icon(.arrowUp, size: iconSize)
+                    .opacity(stops ? 0 : 1)
+                Icon(.playerStop, size: iconSize)
+                    .opacity(stops ? 1 : 0)
             }
+            .foregroundStyle(Color.hmOnText)
             .frame(width: buttonSize, height: buttonSize)
             .background(Color.hmText, in: Circle())
         }
         .buttonStyle(.pressable)
-        .disabled(sending ? stop == nil : !canSend)
-        .accessibilityLabel(Text(L.text(sending ? "chat.queued.sending" : "chat.send")))
-        .accessibilityIdentifier("chat.send")
+        .disabled(stops ? stop == nil : !canSend)
+        .accessibilityLabel(Text(L.text(stops ? "chat.stop" : "chat.send")))
+        .accessibilityIdentifier(stops ? "chat.stop" : "chat.send")
     }
 
     private var middle: some View {

@@ -72,11 +72,10 @@ struct ListenLink: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 17))
-                .foregroundStyle(Color.hmSun)
+                .foregroundStyle(Color.hmText)
                 .frame(minHeight: 44)
                 .padding(.horizontal, 12)
         }
-        .buttonStyle(.pressable)
     }
 }
 
@@ -96,7 +95,7 @@ public struct ListenIntroView: View {
                 VStack(spacing: 22) {
                     VStack(spacing: 18) {
                         Icon(.earLarge, size: 72)
-                            .foregroundStyle(Color.hmSun)
+                            .foregroundStyle(Color.hmText)
                         Text(L.text("intro.hero"))
                             .font(.system(.title, weight: .semibold))
                             .multilineTextAlignment(.center)
@@ -122,7 +121,9 @@ public struct ListenIntroView: View {
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 6) {
                 Button(L.text("intro.start"), action: onStart)
-                    .buttonStyle(CapsuleButtonStyle(.primary, height: 56, fontSize: 17))
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
                 ListenLink(title: L.text("intro.later"), action: onLater)
             }
         }
@@ -186,7 +187,7 @@ public struct VoiceprintEnrollView: View {
                             .padding(.horizontal, 12)
                     }
                     .padding(.top, 14)
-                    VoiceLevels(levels: progress.levels, color: .hmSunBright)
+                    VoiceLevels(levels: progress.levels, color: .hmText)
                         .frame(height: 56)
                     Text(L.text(progress.tooShort ? "enroll.tooShort" : "enroll.hint"))
                         .font(.subheadline)
@@ -240,7 +241,7 @@ public struct VoiceprintEnrollStatusView: View {
                     .multilineTextAlignment(.center)
             case let .failed(failure):
                 Icon(.alertCircle, size: DesignTokens.Size.minTapTarget)
-                    .foregroundStyle(Color.hmSun)
+                    .foregroundStyle(Color.hmDanger)
                     .accessibilityHidden(true)
                 Text(L.text("enroll.failed.title"))
                     .font(.title2.weight(.semibold))
@@ -256,7 +257,9 @@ public struct VoiceprintEnrollStatusView: View {
             if case let .failed(failure) = status {
                 VStack(spacing: 6) {
                     Button(L.text("enroll.retry"), action: onRetry)
-                        .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.large)
+                        .buttonSizing(.flexible)
                     if failure == .microphone {
                         ListenLink(title: L.text("enroll.openSettings"), action: onOpenSettings)
                     }

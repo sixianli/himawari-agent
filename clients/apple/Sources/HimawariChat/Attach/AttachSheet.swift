@@ -76,7 +76,7 @@ struct AttachSheet: View {
                 }
                 if pending > 0 {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(L.format("attach.done", pending), action: close).hmDoneButton(L.format("attach.done", pending))
+                        Button(L.format("attach.done", pending), action: close)
                             .disabled(!loading.subtracting(dropped).isEmpty)
                             .accessibilityIdentifier("attach.done")
                     }
@@ -279,7 +279,7 @@ private struct RecentPhotoTile: View {
                     Icon(.check, size: DesignTokens.Chat.attachRowIcon)
                         .foregroundStyle(Color.hmOnText)
                         .frame(width: DesignTokens.Chat.attachRecentCheck, height: DesignTokens.Chat.attachRecentCheck)
-                        .background(Color.hmSun, in: Circle())
+                        .background(Color.hmText, in: Circle())
                         .padding(DesignTokens.Chat.listMarkerGap)
                 }
             }

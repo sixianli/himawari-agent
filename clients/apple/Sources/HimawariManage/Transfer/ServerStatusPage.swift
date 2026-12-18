@@ -221,7 +221,6 @@ struct ServerStatusPage: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.pressable)
                     .accessibilityIdentifier("server-status-memory-background")
                 } else {
                     ServerStatusLineRow(line: line)
@@ -253,8 +252,6 @@ struct ServerStatusPage: View {
         if let line = Self.lastHealthyLine(store.lastHealthyAt) {
             Section {
                 ServerStatusLineRow(line: line)
-            } footer: {
-                Text(M.statusLastHealthyDefinition).foregroundStyle(Color.hmMuted)
             }
         }
     }
