@@ -25,6 +25,7 @@ export interface ProductPathConfigurationInput {
   readonly webSearch?: boolean | undefined;
   readonly modelCatalogUrl?: string | undefined;
   readonly primaryModel?: ProductPathPrimaryModel | undefined;
+  readonly userComputers?: { readonly socketPath: string } | undefined;
 }
 
 export interface ProductPathPrimaryModel {
@@ -167,6 +168,9 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
             publicSearch: webRoute("himawari.public-search", 4096),
             publicFetch: webRoute("himawari.public-fetch", 102400),
           }
+        : {}),
+      ...(input.userComputers
+        ? { userComputers: { socketPath: input.userComputers.socketPath } }
         : {}),
       timeZone: "Asia/Tokyo",
     },
