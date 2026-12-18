@@ -150,13 +150,22 @@ export const FAILED_TESTS_SHOWN = 30;
 export const FAILURE_MESSAGE_LINES = 20;
 const REPORT_JSON_LIMIT_BYTES = 64 * 1024 * 1024;
 
-function readJsonInside(reports, relative) {
+function readTextInside(reports, relative) {
   try {
     const full = path.join(reports, relative);
     const stat = lstatSync(full);
     if (!stat.isFile() || stat.size > REPORT_JSON_LIMIT_BYTES) return null;
     if (!realpathSync(full).startsWith(`${realpathSync(reports)}${path.sep}`)) return null;
-    return JSON.parse(readFileSync(full, "utf8"));
+    return readFileSync(full, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function readJsonInside(reports, relative) {
+  try {
+    const text = readTextInside(reports, relative);
+    return text === null ? null : JSON.parse(text);
   } catch {
     return null;
   }
@@ -195,7 +204,52 @@ function failureMessage(value) {
     .replaceAll("````", "` ` ` `");
 }
 
+const xmlEntities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const unescapeXml = (value) =>
+  value.replace(/&(amp|lt|gt|quot|apos);/gu, (_match, name) => xmlEntities[name]);
+const xmlAttribute = (attributes, name) => {
+  const value = new RegExp(`(?:^|\\s)${name}="([^"]*)"`, "u").exec(attributes)?.[1];
+  return value === undefined ? undefined : unescapeXml(value);
+};
+
+function junitFailures(reports, result) {
+  const failures = [];
+  for (const relative of reportPaths(result, "junit", ".xml").sort()) {
+    const xml = readTextInside(reports, relative);
+    if (xml === null) continue;
+    for (const [, attributes, body] of xml.matchAll(
+      /<testcase\s([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/gu,
+    )) {
+      const failure = /<failure\s([^>]*?)\/?>/u.exec(body ?? "")?.[1];
+      const message = failure === undefined ? undefined : xmlAttribute(failure, "message");
+      const file = xmlAttribute(attributes, "classname");
+      const name = xmlAttribute(attributes, "name");
+      if (message && file && name)
+        failures.push({ file, name, message, type: xmlAttribute(failure, "type") ?? "Error" });
+    }
+  }
+  return failures;
+}
+
+const STACK_PLACEHOLDER = /^Error: STACK_TRACE_ERROR(?:\n|$)/u;
+
+function withJunitMessage(message, junit) {
+  const text = String(message ?? "");
+  if (!junit || text.split("\n")[0].includes(junit.message.split("\n")[0])) return message;
+  return `${junit.type}: ${junit.message}\n${text.replace(STACK_PLACEHOLDER, "")}`;
+}
+
 function failedTests(reports, result) {
+  const junit = junitFailures(reports, result);
+  const junitFor = (file, assertion) => {
+    const name = [
+      ...(Array.isArray(assertion.ancestorTitles) ? assertion.ancestorTitles : []),
+      assertion.title,
+    ].join(" > ");
+    return junit.find(
+      (entry) => entry.name === name && (file === entry.file || file.endsWith(`/${entry.file}`)),
+    );
+  };
   const failures = [];
   for (const relative of reportPaths(result, "json", ".json").sort()) {
     const report = readJsonInside(reports, relative);
@@ -209,7 +263,10 @@ function failedTests(reports, result) {
           report: relative,
           file: name,
           test: assertion.fullName ?? assertion.title ?? "?",
-          message: (Array.isArray(assertion.failureMessages) ? assertion.failureMessages : [])[0],
+          message: withJunitMessage(
+            (Array.isArray(assertion.failureMessages) ? assertion.failureMessages : [])[0],
+            junitFor(name, assertion),
+          ),
         });
       if (file?.status === "failed" && failed.length === 0)
         failures.push({

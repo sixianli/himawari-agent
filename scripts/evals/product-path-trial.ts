@@ -21,6 +21,7 @@ import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { settleState } from "./task-tree-score.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
+const MESSAGES_ENDPOINT = "/v1/messages";
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const SETTLE_TIMEOUT_MS = Number(process.env["EVAL_SETTLE_MS"] ?? "480000");
 const QUIET_MS = 8_000;
@@ -30,6 +31,30 @@ const WORKSPACE_FILE_LIMIT = 200;
 const WORKSPACE_BYTES_LIMIT = 64 * 1024;
 
 export const PRODUCT_PATH_UPSTREAM = UPSTREAM;
+
+function modelCost(): typeof OPENCODE_GO_COST {
+  const raw = process.env["EVAL_MODEL_COST"];
+  if (raw === undefined || raw.trim() === "") return OPENCODE_GO_COST;
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  const field = (name: keyof typeof OPENCODE_GO_COST) => {
+    const value = parsed[name];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+      throw new Error(`EVAL_MODEL_COST_INVALID ${name}`);
+    return value;
+  };
+  return Object.freeze({
+    input: field("input"),
+    output: field("output"),
+    cacheRead: field("cacheRead"),
+    cacheWrite: field("cacheWrite"),
+  });
+}
+
+export const PRODUCT_PATH_MODEL = Object.freeze({
+  model: process.env["EVAL_MODEL"]?.trim() || OPENCODE_GO_MODEL,
+  cost: modelCost(),
+  messagesEndpoint: process.env["EVAL_MODEL_API"] === "anthropic-messages",
+});
 
 export interface Turn {
   readonly afterOpened?: number;
@@ -215,11 +240,12 @@ export async function openProductPathBench(build: {
       object: "list",
       data: [
         {
-          id: OPENCODE_GO_MODEL,
+          id: PRODUCT_PATH_MODEL.model,
           object: "model",
           type: "model",
-          display_name: "DeepSeek V4.1 Flash",
-          magpie_label: "DeepSeek V4.1 Flash",
+          display_name: PRODUCT_PATH_MODEL.model,
+          magpie_label: PRODUCT_PATH_MODEL.model,
+          ...(PRODUCT_PATH_MODEL.messagesEndpoint ? { native_endpoints: [MESSAGES_ENDPOINT] } : {}),
           context_window: CONTEXT_WINDOW,
           context_length: CONTEXT_WINDOW,
           max_input_tokens: CONTEXT_WINDOW,
@@ -249,10 +275,10 @@ export async function openProductPathBench(build: {
         url: relay.baseUrl,
         keyFile,
         model: {
-          model: OPENCODE_GO_MODEL,
+          model: PRODUCT_PATH_MODEL.model,
           contextWindow: CONTEXT_WINDOW,
           maxTokens: MAX_TOKENS,
-          cost: { ...OPENCODE_GO_COST },
+          cost: { ...PRODUCT_PATH_MODEL.cost },
         },
       },
     });

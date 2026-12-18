@@ -145,12 +145,13 @@ export interface DeadlineConfiguration {
 
 export const APPROVAL_WAIT_DEFAULT_MS = 7 * 24 * 60 * 60 * 1000;
 
-export interface HttpConfiguration {
-  readonly listenHost: string;
-  readonly listenPort: number;
+export type HttpConfiguration = (
+  | { readonly listenHost: string; readonly listenPort: number; readonly listenSocketPath?: never }
+  | { readonly listenSocketPath: string; readonly listenHost?: never; readonly listenPort?: never }
+) & {
   readonly maximumBodyBytes: number;
   readonly heartbeatMilliseconds: number;
-}
+};
 
 export interface RecentAuthenticationConfiguration {
   readonly maximumAgeMilliseconds: number;

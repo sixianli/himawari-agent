@@ -79,8 +79,10 @@ function run(
 describe.each(["worker", "direct"] as const)("spoken decisions through %s", (execution) => {
   useSqliteContractExecution(execution);
   const directories: string[] = [];
+  const repositories: SqliteProductStateRepository[] = [];
 
   afterEach(async () => {
+    await Promise.all(repositories.splice(0).map((repository) => repository.close()));
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
@@ -108,6 +110,7 @@ describe.each(["worker", "direct"] as const)("spoken decisions through %s", (exe
       minimumFreeBytes: 0,
       now: () => NOW,
     });
+    repositories.push(repository);
     const ledger = repository.decisionLedger();
     const spoken = (
       id: string,

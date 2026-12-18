@@ -942,6 +942,7 @@ export const ACTION_ENTRY_STATES = [
   "unknown",
   "withdrawn",
 ] as const;
+export const ACTION_ENTRY_FILE_CHANGES = ["created", "modified", "deleted"] as const;
 export const ACTION_ENTRY_UNDO = [
   "withdrawable",
   "available",
@@ -987,6 +988,12 @@ const actionEntrySchema = object({
       zh: codePointString(400),
       en: codePointString(400),
       ja: codePointString(400),
+    }),
+  ),
+  file: nullable(
+    object({
+      fileId: machineString,
+      change: enumeration(ACTION_ENTRY_FILE_CHANGES),
     }),
   ),
 });
@@ -2883,6 +2890,7 @@ const memoryRulesSnapshotSchema = object({
         quote: nullable(boundedString(500)),
         quoteSuperseded: booleanValue,
         quoteLatestMemoryId: nullable(machineString),
+        sourceMemoryId: nullable(machineString),
         changes: integer(0),
         lastUsed: nullable(
           object({ at: timestamp, kind: machineString, decisionId: machineString }),
@@ -3533,6 +3541,7 @@ const approvalDisplaySchema = object({
   handOver: nullable(
     object({
       browser: enumeration(["owner", "public"]),
+      spot: nullable(boundedString(16)),
       signIn: nullable(
         object({
           host: boundedString(253),

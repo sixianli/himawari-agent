@@ -390,9 +390,24 @@ function handOverCalls(
 ): { name: string; input: Record<string, unknown> }[] {
   if (owner.startsWith(HAND_OVER_REQUEST) || owner.startsWith(OWNER_HAND_OVER_REQUEST)) {
     const browser = owner.startsWith(OWNER_HAND_OVER_REQUEST) ? "owner" : "public";
+    const open = {
+      name: BROWSER_TOOL,
+      input: { action: "open", browser, url: HAND_OVER_PAGE_URL },
+    };
+    const opened = results[0]?.content;
+    if (opened === undefined) return [open];
+    const spot = refOf(contentText(opened), /^slider /u);
     return [
-      { name: BROWSER_TOOL, input: { action: "open", browser, url: HAND_OVER_PAGE_URL } },
-      { name: BROWSER_TOOL, input: { action: "hand_over", browser, reason: HAND_OVER_REASON } },
+      open,
+      {
+        name: BROWSER_TOOL,
+        input: {
+          action: "hand_over",
+          browser,
+          reason: HAND_OVER_REASON,
+          ...(spot ? { ref: spot } : {}),
+        },
+      },
     ];
   }
   if (owner.startsWith(SEARCH_REQUEST) || owner.startsWith(FILL_REQUEST))

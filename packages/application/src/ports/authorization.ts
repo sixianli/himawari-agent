@@ -202,6 +202,7 @@ export const APPROVAL_HAND_OVER_TARGET = "browser-hand-over";
 
 export interface ApprovalHandOver {
   readonly browser: (typeof APPROVAL_HAND_OVER_BROWSERS)[number];
+  readonly spot?: string;
   readonly signIn?: {
     readonly host: string;
     readonly fields: readonly (typeof APPROVAL_HAND_OVER_SIGN_IN_FIELDS)[number][];

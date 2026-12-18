@@ -1,0 +1,23 @@
+调用点：packages/runtime-pi/src/tool-result-segments.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== runtime.tool-result-truncated.note ==
+用途：一次工具结果超过上限时，发给模型的那份只放第 1 段，后面跟这一行说明怎么按段取回；原文仍在对话历史里
+位置：tool-result　输出：free-text
+运行时填入：toolName、segments、toolCallId（下面用 ⟦名字⟧ 标出）
+----
+[这次 ⟦toolName⟧ 的结果太长，上面只放了第 1 段，共 ⟦segments⟧ 段，编号 ⟦toolCallId⟧。要看后面的内容，用 tool_result_get 按这个编号取，segment 填段号]
+
+== tools.result.tool-result-recall.segment ==
+用途：tool_result_get 按段取回时，接在那一段原文后面，说明是第几段、共几段
+位置：tool-result　输出：free-text
+运行时填入：toolCallId、segment、segments（下面用 ⟦名字⟧ 标出）
+----
+[编号 ⟦toolCallId⟧ 的结果第 ⟦segment⟧ 段，共 ⟦segments⟧ 段]
+
+== tools.result.tool-result-recall.segment-missing ==
+用途：tool_result_get 要的段号超出这次结果的段数时的结果
+位置：tool-result　输出：free-text
+运行时填入：toolCallId、segments、segment（下面用 ⟦名字⟧ 标出）
+----
+编号 ⟦toolCallId⟧ 的结果只有 ⟦segments⟧ 段，没有第 ⟦segment⟧ 段。

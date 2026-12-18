@@ -315,6 +315,7 @@ describe("[IOS-4] push channels", () => {
         floating: false,
         timeZone: null,
         status: "scheduled",
+        createdBy: "owner",
         dismissedAt: null,
         createdAt: START,
         updatedAt: START,

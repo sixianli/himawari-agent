@@ -65,3 +65,10 @@ cooldownDuration
 doneFill
 hmSunBright
 iconTile
+
+# ADR 0357 决定一节里写的、已被它删掉的规则页旧名字（决定一节改一个字就换版本号，同意记录会对不上，所以不改原文）
+RulesPage
+RuleList
+RulesPageTests
+noRules
+rulesFooter

@@ -16,7 +16,9 @@ export function relayReasoningJudge(input: {
   readonly usage: RelayJudgeUsage;
   readonly attempts?: number;
   readonly retryDelayMs?: number;
+  readonly temperature?: number | null;
 }): ReasoningJudge {
+  const temperature = input.temperature === undefined ? 0 : input.temperature;
   const attempts = input.attempts ?? 4;
   const pause = (attempt: number, retryAfter: string | null) => {
     const seconds = Number(retryAfter);
@@ -36,7 +38,7 @@ export function relayReasoningJudge(input: {
           body: JSON.stringify({
             model: input.model,
             stream: false,
-            temperature: 0,
+            ...(temperature === null ? {} : { temperature }),
             max_tokens: 8000,
             messages: [{ role: "user", content: reasoningPrompt(item) }],
           }),

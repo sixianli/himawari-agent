@@ -14,6 +14,9 @@ Environment=PATH=/opt/himawari/node/bin:/usr/bin:/bin
 Environment=HOME=/var/lib/himawari/state
 Environment=LANG=C.UTF-8
 UnsetEnvironment=TMPDIR
+RuntimeDirectory=himawari
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
