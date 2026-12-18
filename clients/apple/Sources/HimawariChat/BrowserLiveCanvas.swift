@@ -133,11 +133,23 @@ final class BrowserLivePageView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         animate {
             self.scroll.zoomScale = scale
             self.center()
-            self.scroll.contentOffset = self.clamped(CGPoint(
+            let middle = CGPoint(
                 x: spot.midX * scale - self.scroll.bounds.width / 2,
                 y: spot.midY * scale - self.scroll.bounds.height / 2
-            ))
+            )
+            self.reach(middle)
+            self.scroll.contentOffset = self.clamped(middle)
         }
+    }
+
+    private func reach(_ offset: CGPoint) {
+        var inset = scroll.contentInset
+        let size = scroll.contentSize
+        inset.left += max(0, -inset.left - offset.x)
+        inset.top += max(0, -inset.top - offset.y)
+        inset.right += max(0, offset.x + scroll.bounds.width - size.width - inset.right)
+        inset.bottom += max(0, offset.y + scroll.bounds.height - size.height - inset.bottom)
+        scroll.contentInset = inset
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? {
