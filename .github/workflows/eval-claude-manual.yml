@@ -63,6 +63,8 @@ jobs:
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
       - name: 准备 GitHub 托管机器上的沙箱依赖
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
+      - name: 安装编码工具要的 fd
+        run: sudo apt-get install -y -q --no-install-recommends fd-find
       - name: 经真实产品路径跑题集，模型走 Anthropic 的 Messages 接口
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
@@ -71,13 +73,14 @@ jobs:
           EVAL_MODEL: ${{ inputs.model }}
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_RUNS: ${{ inputs.runs }}
-          EVAL_ONLY: ${{ inputs.only }}
+          ONLY: ${{ inputs.only }}
           EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
           EVAL_OUT: ${{ github.workspace }}/.ci-output/eval-claude/result
           EVAL_LOG_DIR: ${{ github.workspace }}/.ci-output/eval-claude/logs
           SUITE: ${{ inputs.suite }}
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
+          if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
           echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/evals/task-tree-live.sh "$SUITE"
