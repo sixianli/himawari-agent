@@ -25,17 +25,17 @@ struct DoneActionsPage: View {
                         .frame(maxWidth: .infinity)
                 }
             }
+            if store.entries.isEmpty, store.phase == .failed || store.phase == .loaded {
+                Section {
+                    if store.phase == .failed {
+                        LoadFailedState(title: M.doneActionsLoadFailed) { await store.load() }
+                    } else {
+                        EmptyState(title: M.doneActionsEmpty, systemImage: "clock.arrow.circlepath")
+                    }
+                }
+            }
             if !store.holdChoices.isEmpty {
                 hold
-            }
-        }
-        .overlay {
-            if store.entries.isEmpty {
-                if store.phase == .failed {
-                    LoadFailedState(title: M.doneActionsLoadFailed) { await store.load() }
-                } else if store.phase == .loaded {
-                    EmptyState(title: M.doneActionsEmpty, systemImage: "clock.arrow.circlepath")
-                }
             }
         }
         .refreshable { await store.load() }
