@@ -28,6 +28,7 @@ import {
 import { standings } from "./evals.js";
 import { featureRows } from "./features.js";
 import { dollars, percent, row, wholeDollars } from "./format.js";
+import { toolOutcomes } from "./tools.js";
 import { skippedMessages } from "./memory.js";
 import { commitOfRelease } from "./release-history.js";
 
@@ -110,9 +111,7 @@ function metrics(context: ScreenContext): Metric[] {
   const hit = hitRate(calls);
   const avoidable = avoidableMisses(calls).length;
   const floor = context.cacheAlert.floorPermille / 1000;
-  const toolRuns = recordedSince(all, context.facts.recordingStarts.toolCalls);
-  const toolCalls = toolRuns.reduce((sum, run) => sum + run.toolCalls, 0);
-  const toolFailures = toolRuns.reduce((sum, run) => sum + run.toolFailures, 0);
+  const tools = toolOutcomes(context);
   const stopRuns = recordedSince(chat, context.facts.recordingStarts.ownerStops);
   const halted = stopRuns.filter(isHalted).length;
   const monthFrom = monthStart(context.now, context.timeZone);
@@ -145,9 +144,10 @@ function metrics(context: ScreenContext): Metric[] {
       open: { screen: "cache", target: null },
     },
     {
-      title: "工具出错",
-      value: `${toolFailures} / ${toolCalls} 次`,
+      title: "工具执行出错",
+      value: `${tools.failed} / ${tools.total} 次`,
       red: false,
+      ...(tools.blocked > 0 ? { detail: `另有 ${tools.blocked} 次没执行就被拦下` } : {}),
       open: { screen: "tools", target: null },
     },
     {
@@ -183,7 +183,9 @@ export function homeScreen(context: ScreenContext): DeveloperBlock[] {
   const metricRow = (metric: Metric): DeveloperRow =>
     row({
       title: metric.title,
-      ...(metric.detail ? { detail: metric.detail, detailTone: "red" as const } : {}),
+      ...(metric.detail
+        ? { detail: metric.detail, detailTone: metric.red ? ("red" as const) : ("sub" as const) }
+        : {}),
       value: metric.value,
       valueTone: metric.red ? "red" : "ink",
       spark: metric.spark ? { values: metric.spark, ticks } : null,

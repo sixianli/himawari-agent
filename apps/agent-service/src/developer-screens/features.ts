@@ -1,7 +1,8 @@
 import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contracts";
-import { recordedSince, runsIn, type ScreenContext, within } from "./context.js";
+import { type ScreenContext, within } from "./context.js";
 import { featureSuiteRows, featureSuites } from "./evals.js";
 import { HOUR_MS, percent, row } from "./format.js";
+import { toolOutcomes } from "./tools.js";
 
 export const PROPOSAL_IGNORED_AFTER_MS = 24 * HOUR_MS;
 
@@ -43,10 +44,8 @@ export function proposalOutcomes(context: ScreenContext) {
 }
 
 function toolTotals(context: ScreenContext) {
-  const runs = recordedSince(runsIn(context), context.facts.recordingStarts.toolCalls);
-  const calls = runs.reduce((sum, run) => sum + run.toolCalls, 0);
-  const failures = runs.reduce((sum, run) => sum + run.toolFailures, 0);
-  return { calls, failures, rate: calls ? failures / calls : null };
+  const tools = toolOutcomes(context);
+  return { rate: tools.total ? tools.failed / tools.total : null };
 }
 
 function evalMisses(context: ScreenContext, feature: string): string {
@@ -92,7 +91,7 @@ const FEATURES: readonly Feature[] = [
   {
     key: "apps",
     title: "接应用办事",
-    short: "工具失败率",
+    short: "工具执行出错率",
     evals: "apps",
     shown: () => true,
     value: (context) => percent(toolTotals(context).rate),
@@ -104,7 +103,7 @@ const FEATURES: readonly Feature[] = [
       const reconnects = context.facts.usage.reconnects;
       return [
         row({
-          title: "工具调用失败率",
+          title: "工具执行出错率",
           value: percent(tools.rate),
           open: { screen: "tools", target: null },
         }),

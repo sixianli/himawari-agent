@@ -63,7 +63,7 @@ export function runFlags(run: DeveloperRunFact): string[] {
   return [
     ...(run.status === "failed" ? ["失败"] : []),
     ...(isHalted(run) ? [run.denied > 0 ? "你拒绝" : "你叫停"] : []),
-    ...(run.toolFailures > 0 ? ["工具出错"] : []),
+    ...(run.toolFailures > 0 ? ["工具执行出错"] : []),
   ];
 }
 
