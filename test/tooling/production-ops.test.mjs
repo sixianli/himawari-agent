@@ -140,12 +140,16 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
   const handle = ({ ownerId, argv, stdin, allowedDomains, runtime, computer }) => {
     seen.push({ ownerId, argv, allowedDomains, runtime, computer });
     const script = argv[2] ?? "";
+    if (allowedDomains?.includes("*") && computer !== "browser")
+      return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: "allowedDomains" } };
     if (computer === "browser" && argv[0] !== "himawari-browser")
       return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: "browser" } };
     if (argv[0] === "himawari-browser" && computer === "browser") {
       const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
       const host = new URL(request.url).host;
-      const permitted = allowedDomains.includes(`${host}:443`);
+      const permitted =
+        allowedDomains.includes(`${host}:443`) ||
+        (allowedDomains.includes("*") && request.profile === "public" && host !== "127.0.0.1");
       return reply({
         stdout: JSON.stringify(
           permitted
@@ -3192,6 +3196,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         "proxy_allows_listed_site",
         "browser_opens_allowed_site",
         "browser_refuses_other_site",
+        "public_browser_opens_any_public_site",
+        "public_browser_refuses_private_address",
+        "command_computer_refuses_any_site",
         "commands_cannot_see_browser_data",
         "browser_computer_runs_only_the_browser",
       ])
@@ -3206,11 +3213,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       );
       expect(
         seen.filter((call) => call.argv[0] === "himawari-browser").map((call) => call.computer),
-      ).toEqual(["browser", "browser"]);
+      ).toEqual(["browser", "browser", "browser", "browser"]);
+      expect(
+        seen
+          .filter((call) => call.allowedDomains?.includes("*"))
+          .map((call) => [call.argv[0], call.computer]),
+      ).toEqual([
+        ["himawari-browser", "browser"],
+        ["himawari-browser", "browser"],
+        ["true", undefined],
+      ]);
       expect(
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
           .filter((call) => !call.argv.join(" ").includes("http=%{http_code}"))
+          .filter((call) => !call.allowedDomains.includes("*"))
           .every((call) => call.allowedDomains.length === 0),
       ).toBe(true);
     } finally {
