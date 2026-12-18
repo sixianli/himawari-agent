@@ -368,6 +368,17 @@ export function findContrastProblems(tokens, rule = TEXT_CONTRAST) {
   for (const [appearance, palette] of Object.entries(tokens.color ?? {})) {
     const base = parseColor(palette.bg).slice(0, 3);
     const solid = (name) => over(parseColor(palette[name]), base);
+    for (const [use, name] of Object.entries(tokens.colorUse ?? {})) {
+      if (
+        !use.startsWith("code") ||
+        palette[name] === undefined ||
+        palette.bubbleCode === undefined
+      )
+        continue;
+      const ratio = contrastRatio(solid(name), solid("bubbleCode"));
+      if (ratio < rule.minimum)
+        problems.push({ appearance, fg: `${use}(${name})`, bg: "bubbleCode", ratio });
+    }
     const pairs = [
       ...rule.foregrounds.flatMap((fg) => rule.backgrounds.map((bg) => [fg, bg])),
       ...rule.pairs,

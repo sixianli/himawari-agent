@@ -458,6 +458,34 @@ it("measures text contrast of the approved tokens in light and dark", () => {
   ).toEqual(["muted", "muted"]);
 });
 
+it("checks every code color against the code block background, not only the page background", () => {
+  const palette = {
+    bg: "#fcfcfb",
+    surface: "#ffffff",
+    text: "#252921",
+    muted: "#565b50",
+    sun: "#9a6200",
+    glyph: "#8a5a00",
+    danger: "#a73c30",
+    success: "#42682a",
+    speak: "#252921",
+    onText: "#fcfcfb",
+    bubbleCode: "rgba(37,41,33,0.11)",
+    diffAddedLine: "rgba(66,104,42,0.12)",
+    diffRemovedLine: "rgba(167,60,48,0.1)",
+    diffAddedWord: "rgba(66,104,42,0.28)",
+    diffRemovedWord: "rgba(167,60,48,0.24)",
+  };
+  const use = { codeKeyword: "glyph", codeString: "success", codeComment: "muted", link: "sun" };
+  expect(findContrastProblems({ color: { light: palette }, colorUse: use })).toEqual([]);
+  const problems = findContrastProblems({
+    color: { light: palette },
+    colorUse: { ...use, codeKeyword: "sun" },
+  });
+  expect(problems.map((p) => [p.fg, p.bg])).toEqual([["codeKeyword(sun)", "bubbleCode"]]);
+  expect(problems[0].ratio).toBeCloseTo(4.03, 1);
+});
+
 it("lets the baseline hold known debt but never more, and flags entries that went stale", () => {
   const found = [
     { file: "A.swift", line: 1, code: "fixed-font" },
