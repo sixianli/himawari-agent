@@ -41,7 +41,7 @@ final class ChatAttachmentsTests: XCTestCase {
         let open = app.buttons["chat.attachment.open"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 5), "the sent file's page has no \(SourceText.zh(module, "chat.file.open")) button")
         open.tap()
-        let content = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "先读 AGENTS.md", "先读 AGENTS.md")).firstMatch
+        let content = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "先读项目说明", "先读项目说明")).firstMatch
         XCTAssertTrue(content.waitForExistence(timeout: 10), "opening the sent file did not show what is in it")
         app.buttons[SourceText.zh("HimawariDesign", "fileViewer.close")].firstMatch.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !content.exists }, "the file viewer did not close")
