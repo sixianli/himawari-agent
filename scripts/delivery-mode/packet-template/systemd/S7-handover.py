@@ -24,6 +24,8 @@ unit = 'himawari-prod.service'
 new_prefix = '/opt/himawari/releases/__PKT_DATE__-__PKT_LABEL__'
 old_prefix = '__PKT_OLD_PREFIX__'
 handover_argument = '--handover-file ' + str(handover_file)
+backup_settings = Path('/etc/himawari-backup/settings.json')
+backup_tool = Path('/usr/local/sbin/himawari-backup')
 service_uid, service_gid = __PKT_SERVICE_UID__, __PKT_SERVICE_GID__
 ready_budget_seconds = __PKT_STARTUP_READY_BUDGET_MS__ / 1000
 NOT_ELIGIBLE = 10
@@ -204,6 +206,16 @@ def observe(new_request, socket_path):
         time.sleep(0.5)
 
 
+def fallback_snapshot():
+    if not backup_settings.exists():
+        return {'skipped': 'backup-not-installed'}
+    output = run(['/usr/bin/python3', '-I', backup_tool, 'snapshot', '--wait-seconds', int(ready_budget_seconds)], 's7-handover-snapshot')
+    lines = [line for line in output.decode().splitlines() if line.startswith('BACKUP_SNAPSHOT ')]
+    if len(lines) != 1:
+        fail('SNAPSHOT_NOT_REPORTED')
+    return json.loads(lines[0][len('BACKUP_SNAPSHOT '):])
+
+
 def hand_back(observation):
     request('retire-current')
     back = wait_for(time.time() - observation['seconds'] - 5, observation['fallbackRequest'], serving, 'HAND_BACK')
@@ -260,6 +272,7 @@ try:
     next_request = request('start-next', prefix=new_prefix, config=str(configuration))
     standby = wait_for(started, next_request, standing_by, 'STANDBY')
     orchestration['standby'] = {'generation': standby['generation'], 'pids': standby['pids'], 'steps': {name: sorted(steps) for name, steps in standby['steps'].items()}, 'seconds': round(time.time() - started, 3)}
+    orchestration['snapshot'] = fallback_snapshot()
     orchestration['retireRequested'] = True
     retire_started = time.time()
     request('retire-current')
@@ -323,5 +336,5 @@ finally:
         handover_file.unlink()
     orchestration['finishedAt'] = time.time()
     receipt = retain_json('s7-handover-result.json', orchestration, service_gid, 0o640)
-    print(json.dumps({'passed': orchestration['passed'], 'receipt': receipt, 'standby': orchestration.get('standby'), 'takeover': orchestration.get('takeover'), 'observation': orchestration.get('observation'), 'oldReleaseStillServing': exit_code in (OLD_STILL_SERVING, HANDED_BACK)}))
+    print(json.dumps({'passed': orchestration['passed'], 'receipt': receipt, 'standby': orchestration.get('standby'), 'snapshot': orchestration.get('snapshot'), 'takeover': orchestration.get('takeover'), 'observation': orchestration.get('observation'), 'oldReleaseStillServing': exit_code in (OLD_STILL_SERVING, HANDED_BACK)}))
 sys.exit(exit_code)

@@ -292,6 +292,40 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual([failure['event'] for failure in result['fallbackFailures']], ['startup.failed'])
 
 
+    def snapshot(self, installed, output=b''):
+        handover = self.handover()
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        node = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == 'fallback_snapshot')
+        calls = []
+
+        class Settings:
+            def exists(self):
+                return installed
+
+        namespace = {**handover, 'backup_settings': Settings(), 'backup_tool': Path('/usr/local/sbin/himawari-backup'), 'ready_budget_seconds': 42.5,
+                     'run': lambda argv, name: calls.append((argv, name)) or output}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), namespace)
+        return namespace['fallback_snapshot'], calls, source
+
+    def test_the_database_is_synced_to_the_backup_replica_just_before_the_old_release_hands_over(self):
+        take, calls, source = self.snapshot(True, b'BACKUP_SNAPSHOT {"bytes": 4096, "path": "/r/product.sqlite", "seconds": 0.4}\n')
+        self.assertEqual(take(), {'bytes': 4096, 'path': '/r/product.sqlite', 'seconds': 0.4})
+        self.assertEqual(calls, [(['/usr/bin/python3', '-I', Path('/usr/local/sbin/himawari-backup'), 'snapshot', '--wait-seconds', 42], 's7-handover-snapshot')])
+        self.assertLess(source.index("orchestration['snapshot'] = fallback_snapshot()"), source.index("request('retire-current')\n    live = "))
+
+    def test_a_host_without_the_backup_tool_hands_over_and_says_there_is_no_snapshot(self):
+        take, calls, source = self.snapshot(False)
+        self.assertEqual(take(), {'skipped': 'backup-not-installed'})
+        self.assertEqual(calls, [])
+
+    def test_a_snapshot_that_does_not_report_itself_stops_the_handover_before_the_old_release_leaves(self):
+        take, calls, source = self.snapshot(True, b'something else\n')
+        with self.assertRaises(RuntimeError) as raised:
+            take()
+        self.assertIn('SNAPSHOT_NOT_REPORTED', str(raised.exception))
+
+
 class StartupPhaseTest(RenderedPacket):
     TAG = '[PG-5]'
 
