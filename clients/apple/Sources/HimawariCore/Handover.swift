@@ -396,7 +396,7 @@ public final class HandoverCourier: Sendable {
                 let tag: MessageAttachment
                 switch attachment {
                 case let .image(dataURL, name):
-                    let ref = try await api.uploadAttachment(requestId: handover.attachmentRequestId, content: dataURL, as: .image)
+                    let ref = try await api.uploadImage(requestId: handover.attachmentRequestId, dataURL: dataURL)
                     tag = try await withOriginal(of: original, ref: ref, name: name, threadId: created.threadId, configuration: configuration)
                 case let .file(data, name):
                     tag = try await api.uploadFile(ChatFileInMemory(data), name: name, requestId: handover.attachmentRequestId, threadId: created.threadId).attachment()

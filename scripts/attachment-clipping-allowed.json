@@ -1,6 +1,1 @@
-{
-  "apps/agent-service/src/production-uploaded-files.ts": 1,
-  "packages/gateway-contracts/src/chat-attachments.ts": 1,
-  "packages/platform-node/src/device-api-routes.ts": 4,
-  "packages/platform-node/src/legacy-shared-places.ts": 1
-}
+{}

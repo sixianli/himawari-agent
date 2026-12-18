@@ -140,12 +140,16 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
   const handle = ({ ownerId, argv, stdin, allowedDomains, runtime, computer }) => {
     seen.push({ ownerId, argv, allowedDomains, runtime, computer });
     const script = argv[2] ?? "";
+    if (allowedDomains?.includes("*") && computer !== "browser")
+      return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: "allowedDomains" } };
     if (computer === "browser" && argv[0] !== "himawari-browser")
       return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: "browser" } };
     if (argv[0] === "himawari-browser" && computer === "browser") {
       const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
       const host = new URL(request.url).host;
-      const permitted = allowedDomains.includes(`${host}:443`);
+      const permitted =
+        allowedDomains.includes(`${host}:443`) ||
+        (allowedDomains.includes("*") && request.profile === "public" && host !== "127.0.0.1");
       return reply({
         stdout: JSON.stringify(
           permitted
@@ -899,6 +903,153 @@ for (let i = 0; i < 9; i++) db.prepare("INSERT INTO tool_call_observations VALUE
       expect(child.stdout).not.toContain(leaked);
   });
 
+  it("rule-book counts rules, rule history, memories by category and rule tool calls, without rule text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE rule_book_rules (owner_id TEXT, agent_id TEXT, rule_id TEXT, revision INTEGER, parameters TEXT, status TEXT, source TEXT, source_memory_id TEXT, updated_at TEXT, suspend_reason TEXT)");
+db.exec("CREATE TABLE rule_book_history (owner_id TEXT, agent_id TEXT, rule_id TEXT, revision INTEGER, parameters TEXT, status TEXT, source TEXT, change_reason TEXT, changed_at TEXT)");
+db.exec("CREATE TABLE memory_records (id TEXT, category TEXT, status TEXT, tentative INTEGER, inference INTEGER, recorded_at TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+db.exec("CREATE TABLE action_ledger (capability_ref TEXT, basis TEXT, state TEXT, created_at TEXT)");
+db.exec("INSERT INTO rule_book_rules VALUES ('owner:a', 'agent:a', 'rule:one', 1, '{\\"type\\":\\"push_quiet_hours\\",\\"summary\\":\\"Osaka nights quiet\\"}', 'active', 'thread:secret-thread', 'memory:x', '2026-12-01T00:00:00.000Z', NULL)");
+db.exec("INSERT INTO rule_book_history VALUES ('owner:a', 'agent:a', 'rule:one', 1, '{\\"type\\":\\"push_quiet_hours\\"}', 'active', 'thread:secret-thread', 'created', '2026-12-01T00:00:00.000Z')");
+db.exec("INSERT INTO memory_records VALUES ('memory:x', 'preference', 'active', 0, 0, '2026-12-02T00:00:00.000Z')");
+db.exec("INSERT INTO tool_call_observations VALUES ('run:a', 'c1', 'rule_create', 'succeeded', '2026-12-01T00:00:00.000Z')");
+db.exec("INSERT INTO tool_call_observations VALUES ('run:a', 'c2', 'web_search', 'succeeded', '2026-12-01T00:00:00.000Z')");
+db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026-12-03T00:00:00.000Z')");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("rule-book", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_RULES_BOOK [{"type":"push_quiet_hours","status":"active","suspend_reason":null,"source_kind":"thread","has_memory":1,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_HISTORY [{"type":"push_quiet_hours","status":"active","change_reason":"created","n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_MEMORY_CATEGORIES [{"category":"preference","status":"active","tentative":0,"inference":0,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_TOOLS [{"day":"2026-12-01","tool":"rule_create","outcome":"succeeded","n":1}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_LEDGER [{"capability_ref":"memory.write","basis":"rule","state":"done","n":1,',
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["Osaka", "secret-thread", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("tool-context counts how much of each round's attached material repeats what earlier rounds already attached", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
+db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+const first = new Date(Date.now() - 60000).toISOString();
+const later = new Date().toISOString();
+const round = (rows) => JSON.stringify(rows);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:a', 'i1', 'chat', 'claude', 1000, 0, ?)").run(first);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:a', 'i2', 'chat', 'claude', 1000, 0, ?)").run(first);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:c', 'i3', 'chat', 'claude', 1000, 0, ?)").run(later);
+const roundA = round([["material", "time", "time", 20, "t1"], ["material", "memory", "Osaka memory", 400, "m1"]]);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:a', 'i1', ?)").run(roundA);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:a', 'i2', ?)").run(roundA);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:c', 'i3', ?)").run(round([["material", "time", "time", 20, "t2"], ["material", "memory", "Osaka memory", 400, "m1"], ["material", "memory", "other", 300, "m2"]]));`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("tool-context", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_TOOLCTX_MATERIAL_KINDS {"time":{"runs":2,"weight":40,"repeatedWeight":0,',
+    );
+    expect(child.stdout).toContain('"memory":{"runs":3,"weight":1100,"repeatedWeight":400,');
+    for (const leaked of ["Osaka", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("tool-context sizes each part of main-thread requests and counts tool use per round, without conversation text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
+db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+const now = new Date().toISOString();
+const parts = JSON.stringify([
+  ["tools", "tool", "web_search", 800, "a"],
+  ["tools", "tool", "settings_list", 3000, "b"],
+  ["system", "section", "Osaka secret heading", 500, "c"],
+  ["history", "tool_result", "secret-result", 60000, "d"],
+  ["history", "owner", "owner", 1000, "e"],
+]);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:a', 'i1', 'chat', 'claude', 65300, 60000, ?)").run(now);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:b', 'i2', 'thread-title', 'claude', 10, 0, ?)").run(now);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:a', 'i1', ?)").run(parts);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:a', 'c1', 'web_search', 'succeeded', ?)").run(now);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:a', 'c2', 'web_search', 'failed', ?)").run(now);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:b', 'c3', 'settings_list', 'succeeded', ?)").run(now);`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("tool-context", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_TOOLCTX_DEFINED [["settings_list",3000],["web_search",800]]',
+    );
+    expect(child.stdout).toContain(
+      '"tool_result":{"n":1,"p10":60000,"p50":60000,"p90":60000,"max":60000}',
+    );
+    expect(child.stdout).toContain('OPS_TOOLCTX_ESTIMATE_PER_100_REAL {"n":1,"p10":100,');
+    expect(child.stdout).toContain('OPS_TOOLCTX_SIZE_BUCKETS {"50k-100k":1}');
+    expect(child.stdout).toContain('OPS_TOOLCTX_RUNS {"chatRuns":1,"runsWithTools":1}');
+    expect(child.stdout).toContain(
+      'OPS_TOOLCTX_USED [{"tool":"web_search","calls":2,"runs":1,"failed":1,',
+    );
+    expect(child.stdout).not.toContain('"tool":"settings_list"');
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["Osaka", "secret-result", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
   it("sandbox-operations counts sandbox records by operation and contract and the copy-save leftovers by kind, without paths", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -1143,6 +1294,8 @@ for (const [id, status, created, updated] of [["run:done", "completed", t.before
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:done', ?)").run(t.before);
 db.exec("INSERT INTO owner_run_stops VALUES ('run:stop')");
 db.prepare("INSERT INTO tool_call_observations VALUES ('run:broke', 'failed', 'web_fetch', 4200, ?)").run(t.after);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:done', 'not_dispatched', 'write', 30, ?)").run(t.before);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:done', 'succeeded', 'read', 30, ?)").run(t.before);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1000, 900, 1, ?, 'inv:1', 50, 100)").run(t.after);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1200, 0, 1, ?, 'inv:2', 40, 1200)").run(t.afterLater);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:broke', 'chat', 'm', 1300, 1200, 1, ?, 'inv:3', 40, 100)").run(t.afterLast);
@@ -1254,6 +1407,10 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
       /OPS_DEVELOPER_STEP \{"run":"run:broke","kind":"model","t":"[^"]+","purpose":"chat","model":"m","i":1000,"o":50,"c":900,"u":1400\}/u,
     );
     expect(child.stdout).not.toMatch(/OPS_DEVELOPER_STEP \{"run":"run:done"/u);
+    expect(child.stdout.match(/^OPS_DEVELOPER_TOOL_NOT_SUCCEEDED /gmu)).toHaveLength(2);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_TOOL_NOT_SUCCEEDED \{"run":"run:done","tool":"write","outcome":"not_dispatched","d":30,"t":"[^"]+"\}/u,
+    );
     expect(child.stdout).not.toMatch(/dinner plans/u);
     expect(child.stdout).toMatch(
       /OPS_DEVELOPER_COST \{"t":"[^"]+","m":"magpie:deepseek","u":1400\}/u,
@@ -3141,6 +3298,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         "proxy_allows_listed_site",
         "browser_opens_allowed_site",
         "browser_refuses_other_site",
+        "public_browser_opens_any_public_site",
+        "public_browser_refuses_private_address",
+        "command_computer_refuses_any_site",
         "commands_cannot_see_browser_data",
         "browser_computer_runs_only_the_browser",
       ])
@@ -3155,11 +3315,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       );
       expect(
         seen.filter((call) => call.argv[0] === "himawari-browser").map((call) => call.computer),
-      ).toEqual(["browser", "browser"]);
+      ).toEqual(["browser", "browser", "browser", "browser"]);
+      expect(
+        seen
+          .filter((call) => call.allowedDomains?.includes("*"))
+          .map((call) => [call.argv[0], call.computer]),
+      ).toEqual([
+        ["himawari-browser", "browser"],
+        ["himawari-browser", "browser"],
+        ["true", undefined],
+      ]);
       expect(
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
           .filter((call) => !call.argv.join(" ").includes("http=%{http_code}"))
+          .filter((call) => !call.allowedDomains.includes("*"))
           .every((call) => call.allowedDomains.length === 0),
       ).toBe(true);
     } finally {
