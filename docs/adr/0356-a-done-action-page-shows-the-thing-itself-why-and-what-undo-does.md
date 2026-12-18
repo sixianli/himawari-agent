@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+implementation: not_started
+approved_version: "db82ec0637a9"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrPYQFSP7ii4G8nNkSN1vMzz"
+approved_at: "2026-12-18T01:43:30Z"
+approved_choice: "同意，照方案做"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0322-one-list-of-what-himawari-did-and-how-to-undo.md"
