@@ -69,13 +69,10 @@ struct ListenLink: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 17))
-                .foregroundStyle(Color.hmText)
-                .frame(minHeight: 44)
-                .padding(.horizontal, 12)
-        }
+        Button(title, action: action)
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .buttonSizing(.flexible)
     }
 }
 
@@ -121,7 +118,7 @@ public struct ListenIntroView: View {
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 6) {
                 Button(L.text("intro.start"), action: onStart)
-                    .buttonStyle(.glassProminent)
+                    .prominentButton()
                     .controlSize(.large)
                     .buttonSizing(.flexible)
                 ListenLink(title: L.text("intro.later"), action: onLater)
@@ -257,7 +254,7 @@ public struct VoiceprintEnrollStatusView: View {
             if case let .failed(failure) = status {
                 VStack(spacing: 6) {
                     Button(L.text("enroll.retry"), action: onRetry)
-                        .buttonStyle(.glassProminent)
+                        .prominentButton()
                         .controlSize(.large)
                         .buttonSizing(.flexible)
                     if failure == .microphone {

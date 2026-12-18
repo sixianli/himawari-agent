@@ -283,7 +283,7 @@ public struct HandoverSheet: View {
             Button(action: model.submit) {
                 Text(L.text(model.phase == .sending ? "sheet.sending" : "sheet.send"))
             }
-            .buttonStyle(.glassProminent)
+            .prominentButton()
             .controlSize(.large)
             .buttonSizing(.flexible)
             .disabled(model.phase == .sending)
@@ -302,7 +302,7 @@ public struct HandoverSheet: View {
                 .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.pillBig)
                 if let title = model.followUpTitle {
                     Button(action: model.followUp) { Text(title) }
-                        .buttonStyle(.glassProminent)
+                        .prominentButton()
                         .controlSize(.large)
                         .buttonSizing(.flexible)
                 }

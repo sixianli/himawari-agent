@@ -107,7 +107,7 @@ struct AllowanceDaysSheet: View {
             .labelsHidden()
             .frame(maxHeight: .infinity)
             Button(M.allowanceDaysDone) { commit() }
-                .buttonStyle(.glassProminent)
+                .prominentButton()
                 .controlSize(.large)
                 .buttonSizing(.flexible)
                 .disabled(saving)
