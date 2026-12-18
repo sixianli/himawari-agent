@@ -201,7 +201,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             nearTopHeight = nil
         }
         let textSize = UIContentSizeCategory(environment.dynamicTypeSize)
-        if view.traitOverrides.preferredContentSizeCategory != textSize {
+        if !view.traitOverrides.contains(UITraitPreferredContentSizeCategory.self) || view.traitOverrides.preferredContentSizeCategory != textSize {
             view.traitOverrides.preferredContentSizeCategory = textSize
         }
         let look = Look(colorScheme: environment.colorScheme, dynamicType: environment.dynamicTypeSize, font: environment.chatFont, timeRevealWidth: environment.timeRevealWidth, offline: environment.processOffline, still: environment.stillFrames)
