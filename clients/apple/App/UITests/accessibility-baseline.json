@@ -802,7 +802,7 @@
   {
     "key": "next-8-background-exchanges|light|contrast",
     "count": 2,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
+    "why": "审计误报，按改色实测：这两段字（“事项 · 花了 X，预算 Y”）放在导航栏标题位（toolbar principal）里，Apple 按栏下面透出来的层量底色。把字从灰色 hmMuted（约 5.5:1）改成正文色 hmText（约 11:1）后仍然报同样 2 项（运行 50097328739），说明和字色无关，改色没用，已改回原样。同一页头也在 next-8-background-subthread 登记"
   },
   {
     "key": "next-8-background-exchanges|light|dynamicType",
@@ -838,6 +838,11 @@
     "key": "next-8-background-subthread|dark|contrast",
     "count": 6,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
+  },
+  {
+    "key": "next-8-background-subthread|light|contrast",
+    "count": 2,
+    "why": "审计误报，按改色实测：这两段字（“事项 · 花了 X，预算 Y”）放在导航栏标题位（toolbar principal）里，Apple 按栏下面透出来的层量底色。把字从灰色 hmMuted（约 5.5:1）改成正文色 hmText（约 11:1）后仍然报同样 2 项（运行 50097328739），说明和字色无关，改色没用，已改回原样。同样的页头在 next-8-background-exchanges 已登记（同一原因）"
   },
   {
     "key": "next-8-background-subthread|light|contrast",

@@ -383,9 +383,9 @@ public struct SubthreadPage: View {
     private func header(_ subthread: BackgroundWork.Subthread) -> some View {
         HStack(spacing: 0) {
             Text((matter ?? "") + " · ")
-                .foregroundStyle(Color.hmText)
+                .foregroundStyle(Color.hmMuted)
             Text(BackgroundWorkText.budgetLine(spent: subthread.spentMicros, budget: subthread.budgetMicros))
-                .foregroundStyle(subthread.nearBudget ? Color.hmSun : Color.hmText)
+                .foregroundStyle(subthread.nearBudget ? Color.hmSun : Color.hmMuted)
                 .monospacedDigit()
         }
         .hmType(DesignTokens.TypeScale.caption)
