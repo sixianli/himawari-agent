@@ -853,3 +853,52 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(calls).toBe(4);
   });
 });
+
+describe("模型中转按请求自己的认证方式换上中转的密钥", () => {
+  async function upstream() {
+    const seen: Record<string, string | string[] | undefined>[] = [];
+    const server: Server = createServer((request, response) => {
+      seen.push(request.headers);
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end("{}");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const { port } = server.address() as AddressInfo;
+    const relay = await startModelRelay({
+      upstream: `http://127.0.0.1:${port}/v1`,
+      apiKey: "relay-key",
+      fetch: (url, init) => fetch(url, init),
+    });
+    closers.push(() => relay.close());
+    return { seen, relay };
+  }
+
+  it("Messages 接口的请求带 x-api-key 和 anthropic 头转发，不带 Bearer", async () => {
+    const { seen, relay } = await upstream();
+    await fetch(`${relay.baseUrl}/messages`, {
+      method: "POST",
+      headers: {
+        "x-api-key": "product-key",
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": "prompt-caching",
+      },
+      body: "{}",
+    });
+    expect(seen[0]?.["x-api-key"]).toBe("relay-key");
+    expect(seen[0]?.["anthropic-version"]).toBe("2023-06-01");
+    expect(seen[0]?.["anthropic-beta"]).toBe("prompt-caching");
+    expect(seen[0]?.["authorization"]).toBeUndefined();
+  });
+
+  it("[reverse] Chat 接口的请求照旧用 Bearer，不带 x-api-key", async () => {
+    const { seen, relay } = await upstream();
+    await fetch(`${relay.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { authorization: "Bearer product-key" },
+      body: "{}",
+    });
+    expect(seen[0]?.["authorization"]).toBe("Bearer relay-key");
+    expect(seen[0]?.["x-api-key"]).toBeUndefined();
+  });
+});
