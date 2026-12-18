@@ -829,6 +829,19 @@ if (typeof computers.stateDirectory === "string") {
   } catch (error) {
     console.log(`OPS_COMPUTERS_BROWSER_DATA unavailable ${error.code ?? error.message}`);
   }
+  const reserved = (folder) => {
+    try {
+      const top = statSync(folder);
+      return { uid: top.uid, mode: (top.mode & 0o7777).toString(8), entries: readdirSync(folder).filter((name) => name.startsWith(".himawari-")).map((name) => {
+        const info = statSync(path.join(folder, name));
+        return { name, uid: info.uid, mode: (info.mode & 0o7777).toString(8) };
+      }) };
+    } catch (error) {
+      return { error: error.code ?? error.message };
+    }
+  };
+  for (const seedRoot of computers.hostPaths?.seedRoots ?? [])
+    console.log(`OPS_COMPUTERS_SEED_RESERVED ${seedRoot} ${JSON.stringify(reserved(seedRoot))}`);
   for (const key of keys) {
     const home = path.join(root, key, "home");
     let mounted = null;
@@ -858,6 +871,7 @@ if (typeof computers.stateDirectory === "string") {
       }
     };
     console.log(`OPS_COMPUTERS_DISK ${key} ${JSON.stringify({ image, used, homeMB: du(home), workspaceMB: du(path.join(home, "workspace")), uploadsMB: du(path.join(home, "workspace", "uploads")), browserMB: du(data) })}`);
+    console.log(`OPS_COMPUTERS_WORKSPACE_RESERVED ${key} ${JSON.stringify(reserved(path.join(home, "workspace")))}`);
   }
 }
 JS
