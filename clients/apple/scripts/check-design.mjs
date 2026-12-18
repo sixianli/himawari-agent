@@ -93,6 +93,10 @@ const RULES = [
     pattern: /\.buttonStyle\(\s*\.pressable\s*\)/u,
   },
   {
+    code: "prominent-button-label",
+    pattern: /\.buttonStyle\(\s*\.glassProminent\s*\)/u,
+  },
+  {
     code: "hidden-navigation-bar",
     pattern:
       /\btoolbar\(\s*\.hidden\s*,\s*for:\s*\.navigationBar|\.navigationBarHidden\(\s*true|\btoolbarVisibility\(\s*\.hidden\s*,\s*for:\s*\.navigationBar/u,
@@ -490,7 +494,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      "APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .glassProminent, .bordered or a List row instead of drawing a Capsule behind a button\n",
+      "APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .primaryButtonStyle(), .bordered or a List row instead of drawing a Capsule behind a button; prominent-button-label: use .primaryButtonStyle(), which puts Color.hmOnText on the prominent button so its label stays readable on the near-white dark-mode accent\n",
     );
     process.exit(1);
   }

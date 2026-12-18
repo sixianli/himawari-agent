@@ -395,7 +395,7 @@ struct VaultFormPage: View {
             if !totpValid { VaultNote(M.vaultTOTPInvalid, tone: .danger) }
             if let failure { VaultNote(failure, tone: .danger) }
             Button(action: save) { Text(M.vaultSave) }
-                .buttonStyle(.glassProminent)
+                .primaryButtonStyle()
                 .controlSize(.large)
                 .buttonSizing(.flexible)
                 .disabled(!valid || busy)
@@ -543,7 +543,7 @@ struct VaultReplacePage: View {
             }
             if let failure { VaultNote(failure, tone: .danger) }
             Button(action: save) { Text(M.vaultReplaceWith) }
-                .buttonStyle(.glassProminent)
+                .primaryButtonStyle()
                 .controlSize(.large)
                 .buttonSizing(.flexible)
                 .disabled(!valid || busy)
@@ -721,7 +721,7 @@ public struct VaultApprovalView: View {
                     Text(M.vaultApprove)
                 }
             }
-            .buttonStyle(.glassProminent)
+            .primaryButtonStyle()
             .controlSize(.large)
             .buttonSizing(.flexible)
         }

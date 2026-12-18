@@ -109,7 +109,7 @@ struct ChecklistView: View {
                             Text(L.text("checklist.approve"))
                         }
                     }
-                    .buttonStyle(.glassProminent)
+                    .primaryButtonStyle()
                     .controlSize(.large)
                     .disabled(asking)
                 }

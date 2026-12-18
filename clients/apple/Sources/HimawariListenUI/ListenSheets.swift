@@ -121,7 +121,7 @@ public struct ListenIntroView: View {
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 6) {
                 Button(L.text("intro.start"), action: onStart)
-                    .buttonStyle(.glassProminent)
+                    .primaryButtonStyle()
                     .controlSize(.large)
                     .buttonSizing(.flexible)
                 ListenLink(title: L.text("intro.later"), action: onLater)
@@ -257,7 +257,7 @@ public struct VoiceprintEnrollStatusView: View {
             if case let .failed(failure) = status {
                 VStack(spacing: 6) {
                     Button(L.text("enroll.retry"), action: onRetry)
-                        .buttonStyle(.glassProminent)
+                        .primaryButtonStyle()
                         .controlSize(.large)
                         .buttonSizing(.flexible)
                     if failure == .microphone {

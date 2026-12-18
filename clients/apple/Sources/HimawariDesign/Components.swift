@@ -110,7 +110,7 @@ public struct DecisionRow: View {
                 .buttonStyle(.glass)
         }
         Button(confirm) { respond(true) }
-            .buttonStyle(.glassProminent)
+            .primaryButtonStyle()
     }
 
     public var body: some View {
@@ -388,4 +388,10 @@ extension View {
 
 extension EnvironmentValues {
     @Entry public var collapseExplanation: (@MainActor () -> Void)? = nil
+}
+
+public extension View {
+    func primaryButtonStyle() -> some View {
+        buttonStyle(.glassProminent).foregroundStyle(Color.hmOnText)
+    }
 }

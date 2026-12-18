@@ -153,7 +153,14 @@ it("rejects the home-made pressable style on new buttons, so list rows and text 
     expect(findViolations(line, "X.swift").map((v) => v.code)).toEqual(["pressable-button"]);
   }
   expect(findViolations(".buttonStyle(.glass)", "X.swift")).toEqual([]);
-  expect(findViolations(".buttonStyle(.glassProminent)", "X.swift")).toEqual([]);
+  expect(findViolations(".primaryButtonStyle()", "X.swift")).toEqual([]);
+});
+
+it("rejects a bare glassProminent style, whose label goes white on the white dark-mode accent (ADR 0352)", () => {
+  for (const line of [".buttonStyle(.glassProminent)", ".buttonStyle( .glassProminent )"]) {
+    expect(findViolations(line, "X.swift").map((v) => v.code)).toEqual(["prominent-button-label"]);
+  }
+  expect(findViolations(".primaryButtonStyle()", "X.swift")).toEqual([]);
 });
 
 it("lets only the answer body use the system serif, New York, and still rejects custom fonts there", () => {

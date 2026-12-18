@@ -189,7 +189,7 @@ struct MacSettingsView: View {
         } trailing: {
             if chrome.state == .notInstalled && !chrome.showingSteps {
                 Button(L.text("settings.chrome.install")) { chrome.startInstall() }
-                    .buttonStyle(.glassProminent)
+                    .primaryButtonStyle()
                     .controlSize(.small)
             }
         }
@@ -202,7 +202,7 @@ struct MacSettingsView: View {
             small(L.text("settings.chrome.step3"), color: Color.hmText)
             small(L.text("settings.chrome.step4"), color: Color.hmText)
             Button(L.text("settings.chrome.open")) { chrome.openChrome() }
-                .buttonStyle(.glassProminent)
+                .primaryButtonStyle()
                 .controlSize(.small)
             if chrome.installFailed {
                 small(L.text("settings.chrome.failed"), color: Color.hmDanger)
@@ -237,7 +237,7 @@ struct MacSettingsView: View {
                     })
                 small(L.text("settings.sees.fullDisk.step3"), color: Color.hmMuted)
                 Button(L.text("settings.sees.openFullDisk")) { MacSettingsStore.openPrivacyPane("Privacy_AllFiles") }
-                    .buttonStyle(.glassProminent)
+                    .primaryButtonStyle()
                     .controlSize(.small)
             }
         } else if let problem = store.messagesProblem {
