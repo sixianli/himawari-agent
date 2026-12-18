@@ -170,7 +170,7 @@ struct ListenEvalKitContent: View {
             } label: {
                 ZStack {
                     Circle()
-                        .fill(recorder.isRecording ? Color.hmDanger : Color.hmSun)
+                        .fill(recorder.isRecording ? Color.hmDanger : Color.hmText)
                         .frame(width: 96, height: 96)
                         .scaleEffect(1 + recorder.level * 0.15)
                     Text(EvalText.text(recorder.isRecording ? "eval.stop" : "eval.record"))
@@ -186,7 +186,7 @@ struct ListenEvalKitContent: View {
                 Button(EvalText.text("eval.skip")) { recorder.skip() }
             }
             .font(.system(size: 17))
-            .foregroundStyle(Color.hmSun)
+            .foregroundStyle(Color.hmText)
             .disabled(recorder.isRecording)
         }
     }

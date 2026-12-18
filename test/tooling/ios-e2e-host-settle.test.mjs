@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
 import { canaryAgainstStalls } from "../../clients/apple/scripts/stall-diagnosis.mjs";
+import { applePrStopsAfterRed } from "../../scripts/ci/check-policy.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
 const scripts = path.join(repositoryRoot, "clients/apple/scripts");
@@ -290,9 +291,9 @@ describe("apple.yml 在模拟器上开测之前先等机器安静", () => {
     }
   });
 
-  it("编译成功就等，超时比脚本的 900 秒上限长", () => {
+  it("编译成功就等（PR 上前面已红就不等，ADR 0354），超时比脚本的 900 秒上限长", () => {
     const waiting = steps[settleIndex];
-    expect(waiting.if).toBe(`\${{ !cancelled() && steps.build.outcome == 'success' }}`);
+    expect(waiting.if).toBe(`\${{ ${applePrStopsAfterRed} && steps.build.outcome == 'success' }}`);
     expect(waiting["timeout-minutes"] * 60).toBeGreaterThan(900);
   });
 

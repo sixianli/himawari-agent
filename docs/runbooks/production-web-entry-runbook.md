@@ -53,13 +53,14 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 - **入口的组成**：
   - `himawari.siyi.win` 经隧道 `himawari-prod`（编号 `5f2c1695-5510-4e12-a44a-85b33a12e87c`）转到生产机 `http://127.0.0.1:8400`。隧道令牌是用户自己用 `cloudflared service install` 装的，Claude 不读、不复制。
+  - `127.0.0.1:8400` 上听的是门口 `himawari-door.service`（Caddy，一个反向代理程序：收下请求再转给后面的服务），不是 Himawari 服务本身（[ADR 0351](../adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md#decision) 第 2 步）。门口把请求转给 Unix 套接字 `/run/himawari/active.sock`（本机进程之间用的、不走网络的连接口），服务配置 `http.listenSocketPath` 指向它。上线换版本、套接字暂时没人听时，门口用 `lb_try_duration` 把请求接住、每 250 毫秒重试，最多等到 Cloudflare 回源超时减 5 秒（实例文件 `scripts/delivery-mode/instances/andy-production.json` 的 `handoffProbe.cloudflareOriginTimeoutSeconds` 和 `door.cloudflareMarginSeconds`），所以 App 看到的是一次慢请求而不是断线。门口的 Caddyfile 和 systemd 单元由 `scripts/operations/door/door.py` 按实例文件生成，每次上线 `ci-deploy.sh` 先跑 `door.py install`；Caddy 版本至少是实例文件 `door.minimumVersion`：Ubuntu 自带的 2.6.2 重试时会丢 POST 正文（返回 502），所以 `door.py` 从 Caddy 官方 apt 源安装并核对签名指纹。端口本身由 `himawari-door.socket` 拿着，以文件描述符 3 交给 Caddy（Caddyfile 里 `bind fd/3`，Caddy 2.9 起支持），所以门口自己重启或升级时新连接在内核里排队、不会被拒；停门口要同时停 `.socket` 和 `.service`。
   - 边缘的 Access 应用 “Himawari” 仍拦着整站，只放一个邮箱；Himawari 服务端不再读它发的身份令牌。
   - 应用 “Himawari app entry (bypass)” 给 iPhone 和 Mac App 用的路径放行所有人（[ADR 0309](../adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md) 第 6 条），这些路径由 Himawari 自己的通行密钥和设备签名把关。它不在控制台手改：要放行的路径写在 `scripts/delivery-mode/cloudflare-public-paths.json` 的 `paths`，每次自动上线成功后，`.github/workflows/deploy-production.yml` 用 production 环境密钥 `CLOUDFLARE_ACCESS_TOKEN`（只有 Access: Apps and Policies 的编辑权限）运行 `scripts/delivery-mode/sync-cloudflare-public-paths.mjs`，把这个应用改成和清单一致，读回核对，再从外网确认每条路径不再跳到 Access 登录页、首页仍然跳。所以接口的代码和它的放行写在同一个 PR 里，代码上线后才放行。原先守着同一路径的其他 Access 应用会让脚本以 `CONFLICTING_APPLICATION` 停下，要在同一个 PR 里把它的名字写进 `retireApplications`，脚本先删它再放行；删除会连同那个旧应用的全部路径一起删掉，所以它只要还守着一条清单之外的路径，脚本就以 `RETIRE_UNCOVERED_PATH` 停下、什么都不改，`plan` 会列出每个要退役的旧应用的全部路径。上线没跑通、或者只想先看会改什么时，在 GitHub Actions 手动运行工作流 “Cloudflare public paths”（`.github/workflows/cloudflare-public-paths.yml`）：`plan` 只读出计划和冲突的旧应用名，`apply` 按清单改并从外网核对。`apply` 只在生产已经跑着带这些接口的版本时用。
   - 放行应用的路径不是精确匹配：Cloudflare 的 Access 应用路径会连带覆盖它下面的子路径，而且实测不分大小写，所以放行 `/sw.js` 也会放行 `/sw.js/x`、`/SW.JS`。这些请求到了应用只会得到 404：网页删除后（2026-12-03）应用不再提供任何网页文件，`/sw.js`、`/manifest.webmanifest` 和图标也一律 404，“Himawari public files (bypass)” 这个放行应用已经没有用处，等关掉整站 Access 时一起删。
   - 生产配置：`publicOrigin` 是 `https://himawari.siyi.win`，`publicMode` 是 `true`，`identity` 只有 `kind: "built-in"` 和 `recentAuthentication`。
   - 域名 `siyi.win` 的整域设置（2026-10-28 读回）：最低 TLS 版本（TLS 是 HTTPS 用的加密协议）`1.2`，TLS 1.3 开，SSL 模式 `full`，自动 HTTPS 改写开，“始终用 HTTPS”（Always Use HTTPS，http 请求自动跳到 https）开。
 - **改 Cloudflare 账号设置要用户在对话里明确同意**（改策略、改隧道、删 Access 应用），Claude 的自动权限检查也会拦。
-- **服务按 Host 头核对来源**：只认 `publicOrigin` 的主机名。这条检查在收到请求时就做，不分 GET、POST 还是 WebSocket 升级：主机名不是 `publicOrigin` 的请求一律 403（`HTTP_GATEWAY_ORIGIN_REJECTED`），不进任何业务处理；例外只有 `/health/*`。所以 Mac 上的 ssh 隧道 `127.0.0.1:8400` 在浏览器里不能用，生产机上 `curl http://127.0.0.1:8400/` 也会得到 403；本机检查要带 `-H "Host: himawari.siyi.win"`。回滚脚本 `scripts/delivery-mode/rollback-remote.py` 查 `/health/ready` 时也按这个 Host 发请求（网页删除后首页是 404，所以回滚和首装都改看 `/health/ready`）。
+- **服务按 Host 头核对来源**：只认 `publicOrigin` 的主机名。这条检查在收到请求时就做，不分 GET、POST 还是 WebSocket 升级：主机名不是 `publicOrigin` 的请求一律 403（`HTTP_GATEWAY_ORIGIN_REJECTED`），不进任何业务处理；例外只有 `/health/*`。所以 Mac 上的 ssh 隧道 `127.0.0.1:8400` 在浏览器里不能用，生产机上 `curl http://127.0.0.1:8400/`（经门口）也会得到 403；本机检查要带 `-H "Host: himawari.siyi.win"`。回滚脚本 `scripts/delivery-mode/rollback-remote.py` 查 `/health/ready` 时也按这个 Host 发请求（网页删除后首页是 404，所以回滚和首装都改看 `/health/ready`）。
 - **授权编号要两处一致**：服务每次启动都把授权编号（fencing token，只增不减）写进数据库 `deployments` 表和 `/var/lib/himawari/state/authority.json`。只换回数据库而不换镜像文件，启动会报 `PRODUCTION_AUTHORITY_MIRROR_MISMATCH`。回退时要么只撤回改过的那一行，要么把同一时刻的数据库和 `authority.json` 一起换回。
 
 [返回导航](#阅读导航)
@@ -70,8 +71,8 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 生产机上没有 `sqlite3` 和 `node` 命令；只读查库用 `ssh root@<生产机地址> 'sudo -u himawari-prod python3 -I -' < 本地脚本`，脚本里用 `mode=ro` 打开 `/var/lib/himawari/state/data/product.sqlite`。
 
-1. `systemctl is-active himawari-prod.service cloudflared.service`：两个都是 `active`。
-2. `curl -s -o /dev/null -w '%{http_code}' -H 'Host: himawari.siyi.win' http://127.0.0.1:8400/health/ready`：200。不带 Host 头的非健康检查请求是 403，属正常。
+1. `systemctl is-active himawari-prod.service himawari-door.service cloudflared.service`：三个都是 `active`。
+2. `curl -s -o /dev/null -w '%{http_code}' -H 'Host: himawari.siyi.win' http://127.0.0.1:8400/health/ready`：200（经门口转到服务）。绕过门口直接查服务：`curl -s -o /dev/null -w '%{http_code}' --unix-socket /run/himawari/active.sock http://localhost/health/ready`。不带 Host 头的非健康检查请求是 403，属正常。
 3. 从外网 `curl -s -o /dev/null -w '%{http_code}' https://himawari.siyi.win/`：302，跳到 Access 登录页；清单里的 App 路径不跳。
 4. 读配置的 `publicOrigin`、`publicMode`、`identity.kind`，不要打印 `secretRef` 指向的内容。
 
@@ -96,7 +97,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 ## Verification
 
 - [目标现场只读检查](#live-state-preflight)第 1–3 步全部符合。
-- 就绪日志（`journalctl -u himawari-prod.service`）里 `service.ready` 带 `"listenPort":8400`。
+- 就绪日志（`journalctl -u himawari-prod.service`）里 `service.ready` 带 `"listenPath":"/run/himawari/active.sock"`；`journalctl -u himawari-door.service` 没有报错。
 - App 能发消息并收到回答。
 - 改了[步骤](#procedure)第 2 步的 TLS 设置后，在 Mac 的沙箱外对 `himawari`、`himawari-test`、`himawari-files` 三个子域名逐个跑 `echo | openssl s_client -connect <主机>:443 -servername <主机> -tls1 -cipher 'DEFAULT@SECLEVEL=0'`，`-tls1` 依次换成 `-tls1_1`、`-tls1_2`、`-tls1_3`。低于最低版本的应报 `tlsv1 alert protocol version`，其余应出现 `New, TLSv1.x`。测 1.0 和 1.1 必须带 `-cipher 'DEFAULT@SECLEVEL=0'`，否则本机 OpenSSL 自己就拒绝发起连接，测不出 Cloudflare 的真实设置；在沙箱里跑会因为代理解析不了域名而失败。
 - 同时确认首页仍 302 到 Access 登录页；开了“始终用 HTTPS”后，`curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://<主机>/` 应得到 301 和对应的 https 地址。
@@ -139,9 +140,10 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
 
 | 现象 | 含义 | 处理 |
 | --- | --- | --- |
-| 外网打开是 Cloudflare 的 502/1033 错误页 | 隧道或服务没在跑 | 生产机上看 cloudflared.service 和 `himawari-prod.service` |
+| 外网打开是 Cloudflare 的 502/1033 错误页 | 隧道、门口或服务没在跑 | 生产机上看 cloudflared.service、`himawari-door.service` 和 `himawari-prod.service` |
+| 外网请求卡很久才回 502 或 524 | 门口在等服务，服务一直没起来听 `/run/himawari/active.sock` | 看 `himawari-prod.service` 日志的错误码；门口本身正常 |
 | App 的请求被跳到 Access 登录页 | 这条路径不在放行清单里，或同步没跑成 | 看清单和最近一次 “Cloudflare public paths” 运行 |
 | 生产机本机 `curl http://127.0.0.1:8400/` 得到 403 | 没带 `publicOrigin` 的 Host 头，属正常 | 加 `-H 'Host: himawari.siyi.win'` 再试 |
-| 就绪日志没有 `listenPort`，外网打不开 | 服务没起来或配置不对 | 看日志里的错误码，读配置的 `publicMode` 和 `http` |
+| 就绪日志没有 `listenPath`，外网打不开 | 服务没起来或配置不对 | 看日志里的错误码，读配置的 `publicMode` 和 `http` |
 
 [返回导航](#阅读导航)

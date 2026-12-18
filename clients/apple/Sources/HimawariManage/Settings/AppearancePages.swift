@@ -17,8 +17,6 @@ struct AppearancePage: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-            } footer: {
-                Text(M.appearanceFooter).foregroundStyle(Color.hmMuted)
             }
         }
     }
@@ -43,8 +41,6 @@ struct BubbleColorPage: View {
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
-            } footer: {
-                Text(M.bubbleColorFooter).foregroundStyle(Color.hmMuted)
             }
         }
     }

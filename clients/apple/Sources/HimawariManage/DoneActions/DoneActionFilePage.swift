@@ -1,0 +1,80 @@
+import HimawariCore
+import HimawariDesign
+import SwiftUI
+
+struct DoneActionFileCounts: View {
+    let files: OwnerFilesStore
+    let fileId: String
+    @State private var diff: OwnerFileDiff?
+
+    var body: some View {
+        ZStack {
+            if let diff, diff.kind == .lines {
+                DiffCounts(added: diff.added, removed: diff.removed)
+            }
+        }
+        .task(id: fileId) {
+            guard diff == nil else { return }
+            diff = await files.changeCounts(ofFileId: fileId)
+        }
+    }
+}
+
+struct DoneActionFilePage: View {
+    let store: DoneActionsStore
+    let files: OwnerFilesStore
+    let entryId: String
+    @State private var file: OwnerFile?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let file {
+                FileChangesPage(store: files, file: file, base: nil, offersScope: true)
+            } else if failed {
+                ContentUnavailableView(M.diffLoadFailed, systemImage: "exclamationmark.triangle")
+            } else {
+                ProgressView()
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let entry = store.entry(entryId) {
+                undoBar(entry)
+            }
+        }
+        .task(id: entryId) {
+            guard file == nil, let fileId = store.entry(entryId)?.changedFileId else {
+                if file == nil { failed = true }
+                return
+            }
+            if let found = try? await files.file(id: fileId) { file = found } else { failed = true }
+        }
+        .alert(M.doneActionChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
+    }
+
+    @ViewBuilder
+    private func undoBar(_ entry: DoneAction) -> some View {
+        if entry.canUndo {
+            Button {
+                Task { await store.change(entry, .undo) }
+            } label: {
+                Text(M.doneActionFileUndo)
+                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .disabled(store.working.contains(entry.entryId))
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(.bar)
+            .accessibilityIdentifier("done-action-file-undo")
+        } else if entry.undo != .none {
+            Text(M.doneActionState(entry))
+                .hmType(DesignTokens.TypeScale.body)
+                .foregroundStyle(DoneActionTone.color(entry))
+                .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
+                .background(.bar)
+                .accessibilityIdentifier("done-action-state")
+        }
+    }
+}

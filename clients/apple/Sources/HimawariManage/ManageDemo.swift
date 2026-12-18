@@ -69,6 +69,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDoneActionChanged = "next-16-done-action-changed"
     case herDoneActionBatch = "next-16-done-action-batch"
     case herDoneActionMemory = "next-16-done-action-memory"
+    case herDoneActionFile = "next-18-done-action-file"
     case herServerStatusMemoryStopped = "next-17-her-server-status-memory-stopped"
     case herMemoryBackground = "next-17-memory-background"
     case herMemoryBackgroundBacklog = "next-17-memory-background-backlog"
@@ -99,7 +100,7 @@ public struct ManageDemoView: View {
         case .memory:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore()) }
         case .memoryDetail:
-            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .memory("m1")) }
+            NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .memory("m8")) }
         case .memoryEdit:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .edit("m5")) }
         case .rules:
@@ -219,7 +220,7 @@ public struct ManageDemoView: View {
         case .herFiles:
             her([.files], files: ManageDemo.latestFiles())
         case .herDoneActions:
-            her([.doneActions])
+            her([.doneActions], fileStore: FileChangesDemo.store())
         case .herDoneActionsEmpty:
             her([.doneActions], doneActions: .demo([]))
         case .herDoneActionUndo:
@@ -234,6 +235,8 @@ public struct ManageDemoView: View {
             her([.doneActions, .doneActionBatch(DoneActionsStore.demoTidyRunId)])
         case .herDoneActionMemory:
             her([.doneActions, .doneAction(DoneActionsStore.demoMemoryUpdateId)])
+        case .herDoneActionFile:
+            her([.doneActions, .doneActionFile(DoneActionsStore.demoFileId)], fileStore: FileChangesDemo.store())
         case .herFileVersions:
             NavigationStack { FileVersionsPage(store: FileChangesDemo.store(), file: FileChangesDemo.gardenV3) }
         case .herFileChanges:
@@ -249,7 +252,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -257,7 +260,7 @@ public struct ManageDemoView: View {
             timers: timers,
             doneActions: doneActions,
             personal: personal ? ManageDemo.personalStore() : nil,
-            files: OwnerFilesStore(files: files),
+            files: fileStore ?? OwnerFilesStore(files: files),
             gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
             memoryImport: memoryImport,
             listening: DemoListening(),
@@ -313,6 +316,7 @@ extension DoneActionsStore {
     static let demoRuleId = "action-rule"
     static let demoTidyRunId = "run-tidy"
     static let demoMemoryUpdateId = "action-memory-update"
+    static let demoFileId = "action-file"
 
     static func demo(_ entries: [DoneAction] = demoEntries()) -> DoneActionsStore {
         let snapshot = DoneActionsSnapshot(entries: entries, holdSeconds: 10, holdChoices: [0, 5, 10, 20, 30], generatedAt: Date())
@@ -348,6 +352,7 @@ extension DoneActionsStore {
             DoneAction(entryId: "action-forget-1", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "12 月 1 日下午三点考试"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
             DoneAction(entryId: "action-forget-2", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "出门前提醒带伞"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
             DoneAction(entryId: "action-forget-3", threadId: "thread-main", tool: "memory_delete", detail: detail("作废一条记忆", "Forget a memory", "記憶を無効化"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 11, 44), settledAt: at(days: 0, 11, 44), runId: demoTidyRunId, ask: "整理一下我的记忆", target: DoneAction.Target(text: "每天早上 7 点提醒起床"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
+            DoneAction(entryId: demoFileId, threadId: "thread-demo", threadTitle: "做个小游戏", tool: "bash", detail: detail("改了 sunflower-garden.html", "Changed sunflower-garden.html", "変更：sunflower-garden.html"), preview: "sunflower-garden.html", state: .done, undo: .available, basis: .policy, createdAt: at(days: 0, 9, 50), settledAt: at(days: 0, 9, 50), runId: "run-garden", ask: "把向日葵换成晶能塔，再加一个冰塔", file: DoneAction.FileLink(fileId: FileChangesDemo.gardenV3.fileId, change: .modified)),
             DoneAction(entryId: demoMemoryUpdateId, threadId: "thread-move", threadTitle: "搬家的事", tool: "memory_update", detail: detail("改一条记忆", "Update a memory", "記憶を更新"), state: .done, undo: .available, basis: .rule, createdAt: at(days: 0, 8, 30), settledAt: at(days: 0, 8, 30), runId: "run-move", ask: "我下个月搬到东京", target: DoneAction.Target(text: "2027 年 1 月搬到东京", before: "12 月搬到东京"), basisNote: DoneAction.Detail(zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。", en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.", ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。")),
             DoneAction(entryId: demoRuleId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "owner_rule_set", detail: detail("立规则", "Set a rule", "ルールを決める"), title: "立了规则“扣款邮件一律提醒”", state: .done, undo: .changed, basis: .approved, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7)),
             DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25)),
@@ -717,6 +722,7 @@ enum ManageDemo {
 
     private static var memories: String {
         let items = [
+            memory("m8", "出行", "出差安排的习惯：去大阪、名古屋这类三小时以内的城市坐新干线，不坐飞机；车票订早上八点前后出发的那一班，座位要靠窗，带插座的车厢优先。酒店选离会场步行十分钟以内的商务酒店，不要胶囊旅馆，也不要需要和别人共用浴室的地方；一晚预算控制在一万五千日元以内，超过了先问他。如果会议在下午，前一天晚上不提前过去，当天早上出发就行；如果会议在上午十点前，就前一天晚上入住。如果同一周有两次出差，中间那天不要再排别的会，留给他整理材料和休息。回程尽量当天回来，除非最后一个会结束已经过了晚上八点。出差期间的晚饭不用安排，他自己解决，但要提前查好酒店附近有没有营业到很晚的拉面店。要是新干线因为天气停运，直接改订第二天最早的一班，再告诉他。所有车票和酒店确认邮件都转到他的工作邮箱，同时在日历上建一个包含车次、座位号和酒店地址的事件。每次出差回来的第二天上午提醒他报销，报销截止是每月二十五号，过了就要等下个月。", inference: false, recordedAt: "2026-11-11T03:00:00Z", lastUsedAt: "2026-11-14T00:30:00Z", quote: "出差都照这个来"),
             memory("m1", "出行", "从家走到车站约 18 分钟", inference: true, recordedAt: "2026-11-10T01:00:00Z", lastUsedAt: "2026-11-12T01:20:00Z", quote: nil),
             memory("m5", "出行", "坐新干线喜欢靠窗", inference: false, recordedAt: "2026-10-30T03:00:00Z", lastUsedAt: nil, quote: "以后都帮我订靠窗的", earlier: ("坐新干线喜欢靠过道", "2026-09-12T03:00:00Z")),
             memory("m2", "工作", "每周五下午和田中有例会", inference: false, recordedAt: "2026-11-03T03:00:00Z", lastUsedAt: "2026-11-07T00:00:00Z", quote: "以后每周五下午都和田中开会"),
@@ -931,9 +937,9 @@ public enum FileChangesDemo {
 
     private static func picture(sun: Bool) -> Data {
         let view = Circle()
-            .fill(sun ? DesignTokens.Colors.sunBright.color : DesignTokens.Colors.success.color)
+            .fill(sun ? DesignTokens.Colors.muted.color : DesignTokens.Colors.success.color)
             .padding(DesignTokens.Size.pagePaddingX * (sun ? 2 : 5))
-            .background(sun ? DesignTokens.Colors.highlight.color : DesignTokens.Colors.successRing.color)
+            .background(sun ? DesignTokens.Colors.fill2.color : DesignTokens.Colors.successRing.color)
             .frame(width: DesignTokens.Size.bubbleMaxWidth, height: DesignTokens.Size.bubbleMaxWidth)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2

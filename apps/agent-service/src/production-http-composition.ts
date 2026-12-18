@@ -465,11 +465,13 @@ function assertProductionConfiguration(configuration: ProductConfiguration): voi
   if (!http || !identity) {
     compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
   }
+  const tcp = http.listenSocketPath === undefined;
   if (
-    (http.listenHost !== "127.0.0.1" && http.listenHost !== "::1") ||
-    !Number.isSafeInteger(http.listenPort) ||
-    http.listenPort < 0 ||
-    http.listenPort > 65_535 ||
+    (tcp &&
+      ((http.listenHost !== "127.0.0.1" && http.listenHost !== "::1") ||
+        !Number.isSafeInteger(http.listenPort) ||
+        http.listenPort < 0 ||
+        http.listenPort > 65_535)) ||
     !Number.isSafeInteger(http.maximumBodyBytes) ||
     http.maximumBodyBytes < 1 ||
     http.maximumBodyBytes > 16 * 1024 * 1024 ||
@@ -833,7 +835,7 @@ export async function createProductionHttpComposition(
   options: ProductionHttpCompositionOptions,
 ): Promise<ProductionHttpComposition> {
   const { configuration, repository, secretSources } = options;
-  const unixSocketPath = options.listenUnixSocketPath;
+  const unixSocketPath = options.listenUnixSocketPath ?? configuration.http?.listenSocketPath;
   let unixSocketIdentity: UnixSocketIdentity | undefined;
   if (unixSocketPath !== undefined) {
     if (!path.isAbsolute(unixSocketPath) || path.normalize(unixSocketPath) !== unixSocketPath)
@@ -2020,6 +2022,8 @@ export async function createProductionHttpComposition(
     }),
     listen: async () => {
       if (unixSocketPath === undefined) {
+        if (httpConfiguration.listenSocketPath !== undefined)
+          compositionError(PRODUCTION_HTTP_COMPOSITION_ERROR_CODES.CONFIGURATION_INCOMPLETE);
         const address = await app.listen({
           host: httpConfiguration.listenHost,
           port: httpConfiguration.listenPort,

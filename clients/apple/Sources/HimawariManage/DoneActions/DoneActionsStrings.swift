@@ -23,9 +23,6 @@ extension M {
     static var doneActionsHoldGroup: String { text("撤回", ja: "取り消し", en: "Undo") }
     static var doneActionsHoldLabel: String { text("发出前等几秒", ja: "送る前に待つ秒数", en: "Wait before sending") }
     static func doneActionsSeconds(_ seconds: Int) -> String { text("\(seconds) 秒", ja: "\(seconds) 秒", en: "\(seconds)s") }
-    static var doneActionsHoldFoot: String {
-        text("发信和连接应用的写操作先等这么久再做，等的时候对话底部能撤回。0 秒就是马上做。", ja: "メール送信や連携アプリへの書き込みは、この時間待ってから実行します。待っている間は会話の下で取り消せます。0 秒ならすぐ実行します。", en: "Sending mail and writing to connected apps wait this long first, and you can take them back from the bottom of the chat meanwhile. 0 seconds means right away.")
-    }
 
     static func doneActionsHoldReason(_ seconds: Int) -> String {
         text("发出前等 \(seconds) 秒", ja: "送る前に \(seconds) 秒待つ", en: "Wait \(seconds)s before sending")
@@ -84,6 +81,7 @@ extension M {
     }
 
     static var doneActionUndo: String { text("撤回", ja: "取り消す", en: "Undo") }
+    static var doneActionFileUndo: String { text("撤回这个文件（回到改之前）", ja: "このファイルを元に戻す（変更前に戻す）", en: "Undo This File (Back to Before)") }
     static var doneActionTry: String { text("试着撤回", ja: "取り消しを試す", en: "Try to undo") }
     static var doneActionChangeFailed: String { text("没撤成，再试一次", ja: "できませんでした。もう一度", en: "That didn't go through. Try again") }
 
@@ -166,7 +164,7 @@ extension M {
         }
     }
 
-    static var doneActionWhyLabel: String { text("为什么没先问你：", ja: "先に聞かなかった理由：", en: "Why it didn't ask first: ") }
+    static var doneActionWhy: String { text("能撤回的事 Himawari 直接做，不先问。", ja: "取り消せることは、Himawari が先に聞かずに行います。", en: "Himawari does things that can be undone without asking first.") }
     static var doneActionMemoryHidden: String { text("这条记忆的内容看不到", ja: "この記憶の内容は表示できません", en: "This memory's text isn't available") }
     static var doneActionBeforeLabel: String { text("原来是", ja: "元は", en: "Was") }
 

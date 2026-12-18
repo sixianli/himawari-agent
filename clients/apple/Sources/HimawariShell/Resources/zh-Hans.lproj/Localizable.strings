@@ -30,7 +30,6 @@
 "signIn.startOver.confirmUnknown" = "只清掉这台设备上的登录。对话和记忆都存在你的服务器上，不会丢；这台设备上如果有还没发出去的消息，会一起删掉。";
 "signIn.code.title" = "输入设置码";
 "signIn.code.placeholder" = "XXXX-XXXX";
-"signIn.code.footer" = "设置码由服务器上的管理命令生成，只能用一次，过一会儿就失效。";
 "signIn.code.continue" = "继续";
 "signIn.code.invalid" = "设置码不对，请检查一下。";
 "signIn.code.expired" = "这个设置码已经失效，请重新生成一个。";
@@ -39,7 +38,6 @@
 "signIn.code.passkeyNeeded" = "要创建通行密钥才能登录。设置码还能再用一会儿。";
 "signIn.server.title" = "服务器";
 "signIn.server.placeholder" = "https://";
-"signIn.server.footer" = "只在换服务器时改。默认是安装包里带的地址。通行密钥只认安装包里登记过的域名。";
 "signIn.server.unreachable" = "连不上这个地址";
 "signIn.server.default" = "恢复默认";
 "push.vaultCode.enter" = "输入验证码";

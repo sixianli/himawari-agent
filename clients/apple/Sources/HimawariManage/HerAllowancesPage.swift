@@ -24,7 +24,6 @@ struct HerAllowancesPage: View {
                     Button { choosingDays = true } label: {
                         SettingsRow(icon: nil, title: M.allowanceDaysTitle, value: M.allowanceDaysValue(days))
                     }
-                    .buttonStyle(.pressable)
                 } footer: {
                     Text(M.allowancesFoot).foregroundStyle(Color.hmMuted)
                 }
@@ -68,7 +67,7 @@ struct AllowanceRow: View {
                     Text(M.allowanceScope(allowance)).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: revoke) {
+                Button(role: .destructive, action: revoke) {
                     Text(M.revoke)
                         .hmType(DesignTokens.TypeScale.rowAction)
                         .foregroundStyle(Color.hmDanger)
@@ -108,7 +107,9 @@ struct AllowanceDaysSheet: View {
             .labelsHidden()
             .frame(maxHeight: .infinity)
             Button(M.allowanceDaysDone) { commit() }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
                 .disabled(saving)
         }
         .padding(.top, DesignTokens.Size.sheetPaddingTop)

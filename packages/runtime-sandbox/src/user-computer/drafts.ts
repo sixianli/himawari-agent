@@ -21,6 +21,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
 import type {
   UserComputerDraftChange,
   UserComputerDraftReport,
@@ -226,7 +227,12 @@ export async function settleDraft(input: {
   const reported = (relative: string): string | null => {
     if (prefix !== "" && !relative.startsWith(prefix)) return null;
     const inside = relative.slice(prefix.length);
-    if (inside === "" || inside.split("/").some((part) => skip.has(part))) return null;
+    if (
+      inside === "" ||
+      inside.split("/").some((part) => skip.has(part)) ||
+      relative.split("/").some((part) => part.startsWith(REJECTED_PATH_COMPONENT_PREFIX))
+    )
+      return null;
     return inside;
   };
   const note = (change: UserComputerDraftChange) => {

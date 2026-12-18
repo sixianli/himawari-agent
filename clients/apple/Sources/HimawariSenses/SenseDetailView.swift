@@ -189,13 +189,12 @@ struct SenseDetailView: View {
         HStack(spacing: DesignTokens.Size.rowGap) {
             SenseValueRow(title: L.text("detail.places"), value: L.text("detail.placesKept"), showsChevron: false)
             if model.canDelete {
-                Button { confirming = true } label: {
+                Button(role: .destructive) { confirming = true } label: {
                     Text(L.text("detail.delete"))
                         .hmType(DesignTokens.TypeScale.body)
                         .foregroundStyle(Color.hmDanger)
                         .frame(minHeight: DesignTokens.Size.minTapTarget)
                 }
-                .buttonStyle(.pressable)
                 .disabled(model.working == item)
             }
         }
@@ -208,14 +207,13 @@ struct SenseDetailView: View {
     @ViewBuilder
     private var dangerLink: some View {
         if showsDangerLink {
-            Button { confirming = true } label: {
+            Button(role: .destructive) { confirming = true } label: {
                 Text(item.isMirror ? item.text("deleteAll") : L.format("detail.deleteAll", item.name))
                     .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmDanger)
                     .frame(minHeight: DesignTokens.Size.minTapTarget)
                     .padding(.horizontal, DesignTokens.Senses.footnotePaddingX)
             }
-            .buttonStyle(.pressable)
             .disabled(model.working == item)
         }
     }
@@ -375,7 +373,9 @@ struct SenseRetentionView: View {
                 } label: {
                     Text(L.text("detail.save"))
                 }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
                 .disabled(!valid || value == retention.days)
                 .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
             }

@@ -444,6 +444,7 @@ export function deviceCallbackSchemeOf(state: string | null): string | undefined
 }
 
 export interface DeviceApiRouteOptions {
+  readonly handover?: AbortSignal;
   readonly home?: DeviceHomePort;
   readonly signIn?: DeviceSignInService;
   readonly connections?: (scope: PairedDeviceScope) => DeviceConnectionsPort | undefined;
@@ -854,28 +855,43 @@ function holdDeviceStream(
   });
 }
 
+function reconnectFrame(reasonCode: string): string {
+  return `event: device.reconnect\ndata: ${JSON.stringify({ reasonCode })}\n\n`;
+}
+
 export async function* boundedStream(
   source: AsyncGenerator<string>,
   maximumMilliseconds: number,
+  handover?: AbortSignal,
 ): AsyncGenerator<string> {
   const deadline = Date.now() + maximumMilliseconds;
   const iterator = source[Symbol.asyncIterator]();
   try {
     while (true) {
+      if (handover?.aborted) {
+        yield reconnectFrame("SERVICE_HANDOVER");
+        return;
+      }
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        yield `event: device.reconnect\ndata: ${JSON.stringify({ reasonCode: "CONNECTION_MAX_LIFETIME" })}\n\n`;
+        yield reconnectFrame("CONNECTION_MAX_LIFETIME");
         return;
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let onHandover: (() => void) | undefined;
       const next = await Promise.race([
         iterator.next(),
         new Promise<"deadline">((resolve) => {
           timer = setTimeout(() => resolve("deadline"), remaining);
         }),
+        new Promise<"handover">((resolve) => {
+          onHandover = () => resolve("handover");
+          handover?.addEventListener("abort", onHandover, { once: true });
+        }),
       ]);
       if (timer) clearTimeout(timer);
-      if (next === "deadline") continue;
+      if (onHandover) handover?.removeEventListener("abort", onHandover);
+      if (next === "deadline" || next === "handover") continue;
       if (next.done) return;
       yield next.value;
     }
@@ -1992,6 +2008,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
                 },
               }),
               configuration.connectionMaxSeconds * 1000,
+              options.handover,
             ),
           );
           holdStream(
@@ -2686,6 +2703,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
               }),
             ),
             configuration.connectionMaxSeconds * 1000,
+            options.handover,
           ),
         );
         holdStream(
