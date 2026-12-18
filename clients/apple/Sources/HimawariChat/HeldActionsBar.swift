@@ -72,7 +72,6 @@ struct HeldActionsBar: View {
                 }
                 .hmType(DesignTokens.TypeScale.rowAction)
                 .foregroundStyle(picked.isEmpty ? Color.hmMuted : Color.hmDanger)
-                .buttonStyle(.pressable)
                 .disabled(picked.isEmpty || working)
                 .accessibilityIdentifier("held-withdraw-picked")
             }

@@ -181,6 +181,9 @@ Environment=PATH=$node_prefix/bin:/usr/bin:/bin
 Environment=HOME=$state_root
 Environment=LANG=C.UTF-8
 UnsetEnvironment=TMPDIR
+RuntimeDirectory=himawari
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -206,9 +209,17 @@ step health
 origin=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["publicOrigin"])' "$config")
 host=${origin#*://}
 host=${host%%/*}
-port=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["http"]["listenPort"])' "$config")
+socket_path=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["http"].get("listenSocketPath", ""))' "$config")
+if [[ -n "$socket_path" ]]; then
+  instance="$source_dir/scripts/delivery-mode/instances/${HIMAWARI_DEPLOY_INSTANCE:-andy-production}.json"
+  python3 -I "$source_dir/scripts/operations/door/door.py" install --instance "$instance"
+  python3 -I "$source_dir/scripts/operations/door/door.py" start --instance "$instance"
+  ready_url="http://$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["door"]["listen"])' "$instance")/health/ready"
+else
+  ready_url="http://127.0.0.1:$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["http"]["listenPort"])' "$config")/health/ready"
+fi
 for attempt in $(seq 1 45); do
-  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" "http://127.0.0.1:$port/health/ready" || true)
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" "$ready_url" || true)
   if [[ "$code" == 200 ]]; then
     echo "FIRST_INSTALL_OK revision=$full_revision prefix=$prefix"
     exit 0
@@ -216,5 +227,5 @@ for attempt in $(seq 1 45); do
   sleep 2
 done
 echo "FIRST_INSTALL_HEALTH_FAILED last_http=$code" >&2
-journalctl -u himawari-prod.service --no-pager -n 40 >&2 || true
+journalctl -u himawari-prod.service -u himawari-door.service --no-pager -n 40 >&2 || true
 exit 1

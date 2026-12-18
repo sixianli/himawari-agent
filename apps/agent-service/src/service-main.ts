@@ -4179,6 +4179,10 @@ export async function startTenantRuntime(
             ruleSummary: async (ruleId) =>
               (await ownerRuleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ??
               null,
+            files: {
+              scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+              store: requireValue(repository).threadArtifacts(),
+            },
           }),
         threadTitle: async (threadId) => {
           const subthread = await requireValue(repository)
@@ -4455,8 +4459,10 @@ export async function startTenantRuntime(
       runs.memoryBackgroundStatus?.start();
       if (authorityLost) throw authorityLossError;
       await http.listen();
-      if (input.listen?.kind === "unix") {
-        boundListenPath = input.listen.path;
+      const listenSocketPath =
+        input.listen?.kind === "unix" ? input.listen.path : configuration.http?.listenSocketPath;
+      if (listenSocketPath !== undefined) {
+        boundListenPath = listenSocketPath;
       } else {
         const listenAddress = http.app.server.address();
         if (listenAddress === null || typeof listenAddress === "string")

@@ -24,59 +24,6 @@ extension View {
     }
 }
 
-public enum CapsuleKind: Sendable {
-    case primary
-    case secondary
-}
-
-public struct CapsuleButtonStyle: ButtonStyle {
-    private let kind: CapsuleKind
-    private let height: CGFloat
-    private let fontSize: CGFloat
-
-    public init(_ kind: CapsuleKind, height: CGFloat = 46, fontSize: CGFloat = 16) {
-        self.kind = kind
-        self.height = height
-        self.fontSize = fontSize
-    }
-
-    public func makeBody(configuration: Configuration) -> some View {
-        CapsuleButtonBody(kind: kind, height: height, fontSize: fontSize, pressed: configuration.isPressed) {
-            configuration.label
-        }
-    }
-}
-
-private struct CapsuleButtonBody<Label: View>: View {
-    let kind: CapsuleKind
-    let height: CGFloat
-    let pressed: Bool
-    let label: Label
-    @ScaledMetric private var fontSize: CGFloat
-    @Environment(\.isEnabled) private var enabled
-
-    init(kind: CapsuleKind, height: CGFloat, fontSize: CGFloat, pressed: Bool, @ViewBuilder label: () -> Label) {
-        self.kind = kind
-        self.height = height
-        self.pressed = pressed
-        self.label = label()
-        _fontSize = ScaledMetric(wrappedValue: fontSize, relativeTo: .body)
-    }
-
-    var body: some View {
-        label
-            .font(.system(size: fontSize, weight: kind == .primary ? .semibold : .regular))
-            .foregroundStyle(kind == .primary ? Color.hmOnText : Color.hmText)
-            .multilineTextAlignment(.center)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: height)
-            .padding(.horizontal, 16)
-            .background(kind == .primary ? Color.hmText : Color.hmFill, in: Capsule())
-            .opacity(pressed ? 0.75 : enabled ? 1 : 0.5)
-            .contentShape(Capsule())
-    }
-}
-
 public struct SystemNavigationTitle: View {
     private let title: Text
 
@@ -110,27 +57,6 @@ extension ButtonStyle where Self == PressableButtonStyle {
     public static var pressable: PressableButtonStyle { PressableButtonStyle() }
 }
 
-public struct RowPillButtonStyle: ButtonStyle {
-    private let filled: Bool
-
-    public init(filled: Bool) {
-        self.filled = filled
-    }
-
-    public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .hmType(filled ? DesignTokens.TypeScale.rowAction : DesignTokens.TypeScale.secondary)
-            .foregroundStyle(filled ? Color.hmText : Color.hmMuted)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 14)
-            .frame(minHeight: DesignTokens.Size.pillSmall)
-            .background(filled ? Color.hmFillStrong : Color.clear, in: Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .contentShape(Capsule())
-    }
-}
-
 public struct DecisionRow: View {
     private let title: String
     private let detail: String?
@@ -153,7 +79,7 @@ public struct DecisionRow: View {
         openLabel: String,
         busy: Bool,
         icon: IconName = .handStop,
-        statusTint: Color = .hmSun,
+        statusTint: Color = .hmMuted,
         open: @escaping () -> Void,
         respond: @escaping (Bool) -> Void
     ) {
@@ -181,10 +107,10 @@ public struct DecisionRow: View {
     private var pills: some View {
         if let decline {
             Button(decline) { respond(false) }
-                .buttonStyle(RowPillButtonStyle(filled: false))
+                .buttonStyle(.glass)
         }
         Button(confirm) { respond(true) }
-            .buttonStyle(RowPillButtonStyle(filled: true))
+            .buttonStyle(.glassProminent)
     }
 
     public var body: some View {

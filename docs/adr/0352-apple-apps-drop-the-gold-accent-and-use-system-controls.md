@@ -2,7 +2,6 @@
 status: active
 document_type: adr
 decision_status: accepted
-implementation: not_started
 approved_version: "f102453d686f"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr1XBcGUnUkq458EkLvzf8bG"
 approved_at: "2026-12-17T12:49:48Z"
@@ -65,8 +64,8 @@ verified_at: afe8ac679bf8862d8dc70fc8b2f432a4f91b2777
 ## 根因
 
 1. **金色到处都是。** 规范第 86 条定了金色是唯一强调色，`RootView` 最外层 `.tint(Color.hmSun)`，于是系统的“完成”钮、开关、链接、所有 `Button` 默认都是金的；另有约 50 处手写 `Color.hmSun`（状态字、对勾、图标、进度点），token 里 `link`、`replyBar`、`codeKeyword`、`streamingDot`、`glyph`、`highlight`、`doneFill` 也都是金或金的变体。删除用的 `danger` 是自定的粉红（深色 `#efa095`），不是系统红。
-2. **记忆详情显示不全。** 详情是一个自己量高度的弹层（`.height(detailHeight)`），量出来的高度超过屏幕就被压到屏幕高，里面是不能滚动的 `VStack`，标题字号又是 26 点粗体，系统只好把字截成“…”。规则详情（`RuleDetailSheet`）是同一种写法；“做过的事”详情里改前原文和内容写死了最多 6 行（`DoneActionPage.swift:44`、`:69`）。
-3. **按钮一边是字一边是胶囊。** 详情页的按钮是自己画的：“删除”是一段红字，“改一改”是灰底胶囊（`MemoryDetailSheet.swift:61-77`、`RuleDetailSheet.swift:64-71`），两个同级的动作长得不一样，也不是系统按钮样式。
+2. **记忆详情显示不全。** 详情是一个自己量高度的弹层（`.height(detailHeight)`），量出来的高度超过屏幕就被压到屏幕高，里面是不能滚动的 `VStack`，标题字号又是 26 点粗体，系统只好把字截成“…”。规则详情（改之前的 [RuleDetailSheet.swift](https://github.com/sixianli/himawari-agent/blob/afe8ac679bf8862d8dc70fc8b2f432a4f91b2777/clients/apple/Sources/HimawariManage/Memory/RuleDetailSheet.swift)，已删）是同一种写法；“做过的事”详情里改前原文和内容写死了最多 6 行（`DoneActionPage.swift:44`、`:69`）。
+3. **按钮一边是字一边是胶囊。** 详情页的按钮是自己画的：“删除”是一段红字，“改一改”是灰底胶囊（改之前的 [MemoryDetailSheet.swift 第 61–77 行](https://github.com/sixianli/himawari-agent/blob/afe8ac679bf8862d8dc70fc8b2f432a4f91b2777/clients/apple/Sources/HimawariManage/Memory/MemoryDetailSheet.swift#L61-L77)、[RuleDetailSheet.swift 第 64–71 行](https://github.com/sixianli/himawari-agent/blob/afe8ac679bf8862d8dc70fc8b2f432a4f91b2777/clients/apple/Sources/HimawariManage/Memory/RuleDetailSheet.swift#L64-L71)，这两个文件已删），两个同级的动作长得不一样，也不是系统按钮样式。
 4. **说明字多。** 每个动作下面都配一句解释（“不要的进回收站，7 天内能恢复”“为什么没先问你：……”），这些话该出现在点了之后的确认里或干脆不需要。
 5. **长按有时不震。** 长回答长按走我们自己的震动 `.sheetSettled`，它和“弹层停稳”共用一个事件，3 秒内第二次被节流规则吞掉；所以“按一下震了，第二次再按又不震”。短消息走系统长按菜单，震动是系统给的，两条路的手感也不一样。震动生成器每次新建、没提前准备（`prepare()`），第一次有延迟。
 6. **发送后停止钮突然冒出来。** 停止钮的来源有两段：发送请求还没回来时算“准备中”，回来后要等到服务器的运行出现才有。两段中间有一个空档，停止钮先出现、消失、再出现；再加上三个各自独立的动画（`hasContent`、`sending`、`stop == nil`），按钮和上面那一行不是同一时刻变，看起来就是跳。

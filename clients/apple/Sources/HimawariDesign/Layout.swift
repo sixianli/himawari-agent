@@ -1,42 +1,6 @@
 import CoreGraphics
 
 public enum ManageLayout {
-    public enum DetailSheet {
-        public static let title = TypeToken(size: 26, weight: 600, lineHeight: 26 * 1.4, face: .system, tracking: 0)
-        public static let fieldLabel = TypeToken(size: 13, weight: 400, lineHeight: nil, face: .system, tracking: 0)
-        public static let fieldValue = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.45, face: .system, tracking: 0)
-        public static let action = TypeToken(size: 17, weight: 400, lineHeight: nil, face: .system, tracking: 0)
-        public static let paddingTop: CGFloat = 8
-        public static let paddingHorizontal: CGFloat = 20
-        public static let paddingBottom: CGFloat = 40
-        public static let gap: CGFloat = 22
-        public static let titleGap: CGFloat = 12
-        public static let titleTopInset: CGFloat = 4
-        public static let grabberWidth: CGFloat = 36
-        public static let grabberHeight: CGFloat = 5
-        public static let grabberRadius: CGFloat = 3
-        public static let closeSize: CGFloat = 48
-        public static let closeIcon: CGFloat = 18
-        public static let fieldPaddingHorizontal: CGFloat = 20
-        public static let fieldPaddingVertical: CGFloat = 13
-        public static let fieldGap: CGFloat = 3
-        public static let actionHeight: CGFloat = 48
-        public static let destructivePadding: CGFloat = 6
-        public static let actionPadding: CGFloat = 28
-    }
-
-    public enum EditSheet {
-        public static let text = TypeToken(size: 22, weight: 600, lineHeight: 22 * 1.55, face: .system, tracking: 0)
-        public static let save = TypeToken(size: 17, weight: 600, lineHeight: nil, face: .system, tracking: 0)
-        public static let gap: CGFloat = 16
-        public static let headerButton: CGFloat = 48
-        public static let closeIcon: CGFloat = 18
-        public static let cardPaddingVertical: CGFloat = 18
-        public static let cardPaddingHorizontal: CGFloat = 20
-        public static let cardMinHeight: CGFloat = 150
-        public static let notePadding: CGFloat = 6
-    }
-
     public enum DetailSheetShape {
         public static let cornerRadius: CGFloat = 36
     }
@@ -85,14 +49,6 @@ public enum ManageLayout {
         public static let hint = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.5, face: .system, tracking: 0)
     }
 
-    public enum RuleSheet {
-        public static let gap: CGFloat = 24
-        public static let summaryPadding: CGFloat = 4
-        public static let destructivePadding: CGFloat = 6
-        public static let actionHeight: CGFloat = 48
-        public static let actionPadding: CGFloat = 28
-        public static let actionGap: CGFloat = 8
-    }
 }
 
 public enum SignInLayout {
