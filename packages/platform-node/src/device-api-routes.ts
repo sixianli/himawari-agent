@@ -37,7 +37,6 @@ import {
   type VoiceTrigger,
 } from "@himawari-agent/application";
 import {
-  CHAT_ATTACHMENT_TEXT_CHARACTERS,
   CHAT_ATTACHMENTS_PER_MESSAGE,
   CHAT_IMAGE_DATA_URL,
   CHAT_IMAGE_DATA_URL_CHARACTERS,
@@ -242,7 +241,6 @@ const MESSAGE_TEXT_MAXIMUM = PLAIN_TEXT_MAXIMUM_CHARACTERS;
 const ATTACHMENT_REQUEST_ID = /^[A-Za-z0-9_-]{16,96}$/u;
 const ATTACHMENT_ENVELOPE_BYTES = 1024;
 const BASE64_BODY = /^[A-Za-z0-9+/]+={0,2}$/u;
-const UTF8_BYTES_PER_CHARACTER = 3;
 export type DeviceTextClassification = TextAdmissionClassification;
 const VOICE_KEYS = [
   "trigger",
@@ -741,10 +739,6 @@ export function presentDeviceAttachments(
     configuration.limits["device.request.body_bytes"] - ATTACHMENT_ENVELOPE_BYTES,
   );
   return {
-    textCharacters: Math.min(
-      CHAT_ATTACHMENT_TEXT_CHARACTERS,
-      Math.floor(room / UTF8_BYTES_PER_CHARACTER),
-    ),
     imageCharacters: chat.images ? Math.min(CHAT_IMAGE_DATA_URL_CHARACTERS, room) : 0,
     perMessage: CHAT_ATTACHMENTS_PER_MESSAGE,
     messageCharacters: MESSAGE_TEXT_MAXIMUM,
@@ -2292,19 +2286,18 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           !ATTACHMENT_REQUEST_ID.test(requestId) ||
           typeof content !== "string" ||
           content.length === 0 ||
-          (kind !== "text" && kind !== "image")
+          kind !== "image"
         )
           return options.rejectBody(400);
-        if (kind === "image" && !chat.images) return options.rejectBody(415);
+        if (!chat.images) return options.rejectBody(415);
         const limits = presentDeviceAttachments(options.configuration(), chat);
-        if (content.length > (kind === "image" ? limits.imageCharacters : limits.textCharacters))
-          return options.rejectBody(413);
-        if (kind === "image" && !CHAT_IMAGE_DATA_URL.test(content)) return options.rejectBody(400);
+        if (content.length > limits.imageCharacters) return options.rejectBody(413);
+        if (!CHAT_IMAGE_DATA_URL.test(content)) return options.rejectBody(400);
         const ref = await options.protectText({
           authentication,
           idempotencyKey: `device-attachment:${stableSuffix(paired.id, requestId)}`,
           content,
-          contentType: kind === "image" ? "text/x-himawari-image" : "text/x-himawari-attachment",
+          contentType: "text/x-himawari-image",
         });
         return options.sendJson(reply, 201, { ref });
       });
