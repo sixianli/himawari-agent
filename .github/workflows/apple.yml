@@ -101,7 +101,7 @@ jobs:
           fi
       - name: 记下这次运行测的是哪个提交，之后同一个 PR 的运行拿它比对改了什么
         run: echo "::notice title=apple-tested::APPLE_TESTED $GITHUB_SHA"
-      - name: 看这次改动有没有碰苹果客户端（iPhone 和 Mac）和端到端测试的后端实际引用到的文件，都没碰就不占 Mac 机器；PR 上再和同一个 PR 上次通过的运行测的提交比，之后没再碰就不重跑；每天定时那次，iPhone 全套从它上次在定时运行里全部通过的提交算起，审计和测速从上次审计过的提交算起（ADR 0336：main 合并后不再跑）
+      - name: 看这次改动有没有碰苹果客户端（iPhone 和 Mac）和端到端测试的后端实际引用到的文件，都没碰就不占 Mac 机器；PR 上再和同一个 PR 上次通过的运行测的提交比，只看 PR 自己改的文件有没有变（这期间 main 合进来的改动不算），没变就不重跑；每天定时那次，iPhone 全套从它上次在定时运行里全部通过的提交算起，审计和测速从上次审计过的提交算起（ADR 0336：main 合并后不再跑）
         id: scope
         env:
           BASE: ${{ github.event_name == 'schedule' && '--since-audit' || '' }}

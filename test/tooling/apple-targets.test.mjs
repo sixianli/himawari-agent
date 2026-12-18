@@ -234,8 +234,8 @@ describe("工作流把范围接到两个作业步骤上", () => {
       base: "b",
       head: "h",
       covered: async () => ({ tested: "t", runId: 1 }),
-      diff: (from) =>
-        from === "b" ? ["clients/apple/Sources/A.swift"] : ["clients/apple/Sources/B.swift"],
+      diff: () => ["clients/apple/Sources/A.swift"],
+      since: () => ["clients/apple/Sources/B.swift"],
       scope: async (files) =>
         files[0].endsWith("A.swift")
           ? { client: true, e2e: true, mac: true, scroll: true }
