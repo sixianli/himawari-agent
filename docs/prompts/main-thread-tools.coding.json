@@ -1193,7 +1193,7 @@
     "type": "function",
     "function": {
       "name": "tool_result_get",
-      "description": "取回本对话里一次已从上下文清理的工具结果原文。上下文变长时，较早的工具结果会换成一行占位，占位里写着编号；之后需要那次结果的细节（网页原文、搜索结果、文件内容）时，把占位里的编号填进 toolCallId。只读，不会重新执行那次工具。",
+      "description": "取回本对话里一次工具结果的原文。上下文变长时，较早的工具结果会换成一行占位，占位里写着编号；一次结果太长时，上下文里只放第 1 段，末尾写着编号和共几段。需要细节（网页原文、搜索结果、文件内容）时，把编号填进 toolCallId；要看第几段就把段号填进 segment，不填是第 1 段。只读，不会重新执行那次工具。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1201,6 +1201,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256
+          },
+          "segment": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
