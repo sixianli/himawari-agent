@@ -12,41 +12,80 @@ public struct ChatFileStatus: Equatable, Sendable {
     }
 }
 
-struct SentFileCard: View {
+struct FileTile: View {
     let attachment: ShownAttachment
     @Environment(\.chatFileStatus) private var status
 
     var body: some View {
         let shown = status?(attachment.ref)
-        HStack(spacing: DesignTokens.Chat.listMarkerGap) {
+        VStack(spacing: DesignTokens.Chat.listGap) {
             Icon(FileType.icon(forName: attachment.name), size: DesignTokens.Chat.attachRowIcon)
                 .foregroundStyle(Color.hmText)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(attachment.name)
-                    .hmType(DesignTokens.TypeScale.secondary)
-                    .foregroundStyle(Color.hmText)
+            Text(attachment.name)
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmText)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if shown?.paused != true, let fraction = SentFileStatus.fraction(shown) {
+                ProgressView(value: fraction)
+                    .tint(Color.hmText)
+                    .accessibilityLabel(Text(L.text("chat.file.progress")))
+            } else if let line = SentFileStatus.tileLine(attachment, shown) {
+                Text(line)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
                     .lineLimit(1)
-                    .truncationMode(.middle)
-                if let line = Self.line(attachment, shown) {
-                    Text(line)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                }
-                if let fraction = Self.fraction(shown) {
-                    ProgressView(value: fraction)
-                        .tint(Color.hmText)
-                        .accessibilityLabel(Text(L.text("chat.file.progress")))
-                }
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, DesignTokens.ProcessRow.fileCardPaddingX)
-        .padding(.vertical, DesignTokens.ProcessRow.fileCardPaddingY)
-        .frame(maxWidth: DesignTokens.ProcessRow.fileCardWidth, alignment: .leading)
-        .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
+        .padding(DesignTokens.Chat.listMarkerGap)
+    }
+}
+
+struct FilePage: View {
+    let attachment: ShownAttachment
+    @Environment(\.chatFileStatus) private var status
+
+    var body: some View {
+        let shown = status?(attachment.ref)
+        VStack(spacing: DesignTokens.Chat.sentPageGap) {
+            Icon(FileType.icon(forName: attachment.name), size: DesignTokens.Chat.sentPageIcon)
+                .foregroundStyle(Color.hmText)
+                .accessibilityHidden(true)
+            Text(attachment.name)
+                .hmType(DesignTokens.TypeScale.body)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.hmText)
+                .multilineTextAlignment(.center)
+            if let line = SentFileStatus.line(attachment, shown) {
+                Text(line)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .multilineTextAlignment(.center)
+            }
+            if let fraction = SentFileStatus.fraction(shown) {
+                ProgressView(value: fraction)
+                    .tint(Color.hmText)
+                    .accessibilityLabel(Text(L.text("chat.file.progress")))
+            }
+        }
+        .padding(DesignTokens.Chat.sentPageGap)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("chat.attachment.tile")
+    }
+}
+
+enum SentFileStatus {
+    static func tileLine(_ attachment: ShownAttachment, _ status: ChatFileStatus?) -> String? {
+        if status?.paused == true { return L.text("chat.file.tile.paused") }
+        switch status?.stage {
+        case let .done(total, placed):
+            return placed ? ChatFileSize.text(total) : L.text("chat.file.tile.unreadable")
+        case let .placing(total):
+            return ChatFileSize.text(total)
+        case let .uploading(_, total):
+            return ChatFileSize.text(total)
+        case nil:
+            return attachment.bytes.map(ChatFileSize.text)
+        }
     }
 
     static func line(_ attachment: ShownAttachment, _ status: ChatFileStatus?) -> String? {

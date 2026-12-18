@@ -121,6 +121,11 @@
 "chat.file.detail.play" = "%@ · 点开直接用";
 "place.title" = "我的位置";
 "place.open" = "在“地图”中打开";
+"chat.attachment.photo" = "照片";
+"chat.attachment.spoken" = "%@，第 %d 个，共 %d 个";
+"chat.attachment.counter" = "%d / %d";
+"chat.file.tile.unreadable" = "读不到";
+"chat.file.tile.paused" = "等联网";
 "tasks.title" = "任务";
 "tasks.empty" = "还没有交代过事";
 "tasks.round.asked" = "你说的";

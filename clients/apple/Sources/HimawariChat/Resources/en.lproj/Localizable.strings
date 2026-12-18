@@ -121,6 +121,11 @@
 "chat.file.detail.play" = "%@ · Opens right here";
 "place.title" = "My Location";
 "place.open" = "Opens in Maps";
+"chat.attachment.photo" = "Photo";
+"chat.attachment.spoken" = "%@, %d of %d";
+"chat.attachment.counter" = "%d / %d";
+"chat.file.tile.unreadable" = "Can’t read";
+"chat.file.tile.paused" = "Waiting for network";
 "tasks.title" = "Tasks";
 "tasks.empty" = "Nothing asked yet";
 "tasks.round.asked" = "You said";

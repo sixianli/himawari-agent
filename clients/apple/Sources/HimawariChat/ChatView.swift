@@ -1317,20 +1317,10 @@ struct OwnerBubble: View {
 
     var body: some View {
         let shown = MessageAttachments.shown(text)
+        let attachments = SentAttachment.all(in: text)
         VStack(alignment: .trailing, spacing: DesignTokens.Chat.listGap) {
-            let pictures = shown.attachments.filter { $0.kind == .image && !$0.ref.isEmpty }
-            if !pictures.isEmpty {
-                HStack(spacing: DesignTokens.Chat.listMarkerGap) {
-                    ForEach(Array(pictures.enumerated()), id: \.offset) { _, picture in
-                        AttachmentThumbnail(attachment: picture, side: pictures.count == 1 ? maxWidth * 0.7 : maxWidth * 0.5 - DesignTokens.Chat.listMarkerGap)
-                    }
-                }
-            }
-            ForEach(Array(MessageAttachments.places(text).enumerated()), id: \.offset) { _, place in
-                PlaceCard(place: place, width: maxWidth * DesignTokens.Chat.placeCardShare)
-            }
-            ForEach(Array(shown.attachments.filter { !($0.kind == .image && !$0.ref.isEmpty) }.enumerated()), id: \.offset) { _, attachment in
-                SentFileCard(attachment: attachment)
+            if !attachments.isEmpty {
+                SentAttachmentGrid(attachments: attachments, width: maxWidth)
             }
             if quote != nil || !shown.text.isEmpty {
                 VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
