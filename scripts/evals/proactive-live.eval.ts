@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { ownerMessagesPrompt } from "@himawari-agent/application";
 import {
   CHAT_IDENTITY,
   CHAT_RUNTIME_ENVIRONMENT_MARKER,
@@ -216,7 +217,10 @@ function userMessage(item: Case): string {
           source: { describe: event.source },
           summary: event.summary,
         }));
-  const body = item.kind === "owner" ? (item.said ?? "") : inboxEventsMessage(events as never);
+  const body =
+    item.kind === "owner"
+      ? ownerMessagesPrompt([{ id: SAID_ID, text: item.said ?? "" }])
+      : inboxEventsMessage(events as never);
   return context
     ? `<himawari-context>\n${CHAT_RUNTIME_ENVIRONMENT_MARKER.text}\n${context}\n</himawari-context>\n${body}`
     : body;
@@ -332,10 +336,36 @@ function chat(messages: unknown[]): Promise<Reply> {
   return MESSAGES_API ? anthropicMessages(messages) : chatCompletions(messages);
 }
 
+const SAID_ID = "message:eval-said";
+
+function historyId(index: number): string {
+  return `message:eval-${index + 1}`;
+}
+
+function history(item: Case) {
+  return (item.history ?? []).map((turn, index) =>
+    turn.role === "user"
+      ? {
+          role: "user",
+          content: ownerMessagesPrompt([{ id: historyId(index), text: turn.content }]),
+        }
+      : turn,
+  );
+}
+
+function ownerMessageIds(item: Case): string[] {
+  return [
+    SAID_ID,
+    ...(item.history ?? []).flatMap((turn, index) =>
+      turn.role === "user" ? [historyId(index)] : [],
+    ),
+  ];
+}
+
 async function converse(item: Case): Promise<Call[]> {
   const messages: unknown[] = [
     { role: "system", content: system },
-    ...(item.history ?? []),
+    ...history(item),
     { role: "user", content: userMessage(item) },
   ];
   const calls: Call[] = [];
@@ -413,7 +443,15 @@ function grade(item: Case, calls: Call[]): string[] {
   }
   if (wanted.scheduleNext && named("review_schedule").length === 0)
     reasons.push("回顾结束没有定下一次");
-  if (wanted.missed && named("missed_record").length === 0) reasons.push("漏说没记");
+  if (wanted.missed) {
+    const known = ownerMessageIds(item);
+    const cited = named("missed_record").filter(({ args }) => {
+      const ids = Array.isArray(args["owner_messages"]) ? args["owner_messages"] : [];
+      return ids.length > 0 && ids.every((id) => known.includes(String(id)));
+    });
+    if (named("missed_record").length === 0) reasons.push("漏说没记");
+    else if (cited.length === 0) reasons.push("漏说记了但没引用真实存在的用户消息");
+  }
   return reasons;
 }
 
