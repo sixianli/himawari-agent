@@ -15,8 +15,8 @@ import {
   transitionRun,
 } from "@himawari-agent/domain";
 import {
-  PORT_ERROR_CODES,
   ApplicationPortError,
+  PORT_ERROR_CODES,
   type AuthorityFence,
   type ClockPort,
   type CommandResultLookup,
@@ -31,9 +31,7 @@ import {
   type RunCompletionInput,
   type RunCancellationInput,
   type RunTransitionReceipt,
-} from "../ports/index.js";
-
-export type { StoredRun, TransitionRunStateInput } from "../ports/run-lifecycle.js";
+} from "@himawari-agent/application";
 
 export interface AdmitRunStateInput extends Omit<RunCommandContext, "ownerId" | "agentId"> {
   readonly run: Run;
@@ -101,7 +99,7 @@ function deserializeRun(record: StateRecord): Run {
   });
 }
 
-export class RunStateCommitCoordinator implements RunLifecyclePort {
+export class InMemoryRunLifecycle implements RunLifecyclePort {
   private readonly repository: ProductStateRepositoryPort;
   private readonly clock: ClockPort;
 

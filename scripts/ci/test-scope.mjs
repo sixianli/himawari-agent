@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-export const relatedEligibleProjects = ["integration", "e2e", "pi-compat", "tooling"];
+export const relatedEligibleProjects = ["integration", "pi-compat", "tooling"];
 
 const ignorable = (file) => file.startsWith(".agents/") || file.endsWith(".md");
 const sourceFile = (file) =>

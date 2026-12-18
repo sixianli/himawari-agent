@@ -146,7 +146,7 @@ describe("PR 上只跑相关测试时的汇总 [ADR-0268]", () => {
   };
   it("PR 上相关测试为零的项目和整个 tooling 检查算通过，汇总标成 related", () => {
     const result = run((input) => {
-      relate(input, "tests", ["integration", "e2e", "pi-compat"]);
+      relate(input, "tests", ["integration", "pi-compat"]);
       relate(input, "tooling", ["tooling"]);
     });
     expect(result.failures).toEqual([]);
@@ -172,7 +172,7 @@ describe("PR 上只跑相关测试时的汇总 [ADR-0268]", () => {
   ])("反向：%s带相关范围时被拒", (_name, mutate, reason) => {
     const result = run((input) => {
       for (const report of input.reports) report.result.event = input.context.event;
-      relate(input, "tests", ["e2e"]);
+      relate(input, "tests", ["pi-compat"]);
       mutate(input);
       for (const report of input.reports) report.result.event = input.context.event;
     });
@@ -199,7 +199,7 @@ describe("tests 拆成四台并行时的汇总 [ADR-0275]", () => {
       ["integration-1", ["integration"]],
       ["integration-2", ["integration"]],
       ["integration-3", ["integration"]],
-      ["others", ["unit", "contracts", "e2e", "pi-compat"]],
+      ["others", ["unit", "contracts", "pi-compat"]],
     ]);
     expect(aggregate(input).status).toBe("passed");
   });

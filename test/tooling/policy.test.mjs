@@ -44,6 +44,7 @@ import {
   upgradeIntegrationInCandidates,
   upgradeRequiredWaitsForApple,
   upgradeRetiredBrowserCheck,
+  upgradeRetiredE2eProject,
   upgradeRetiredTestChecks,
   upgradeRunnerLabel,
   upgradeSelfHostedRunners,
@@ -105,8 +106,26 @@ const withRetiredBrowser = (value) => {
   required.timeoutMinutes = 15;
   return value;
 };
+const withRetiredE2e = (value) => {
+  const at = value.testProjects.findIndex((project) => project.id === "pi-compat");
+  value.testProjects.splice(at, 0, {
+    id: "e2e",
+    include: ["test/e2e/**/*.test.ts"],
+    exclude: [],
+    fileParallelism: true,
+  });
+  const withE2e = (projects) =>
+    projects.includes("pi-compat")
+      ? projects.flatMap((id) => (id === "pi-compat" ? ["e2e", id] : [id]))
+      : projects;
+  const tests = value.checks.find((check) => check.id === "tests");
+  tests.projects = withE2e(tests.projects);
+  for (const member of tests.members)
+    if (member.projects) member.projects = withE2e(member.projects);
+  return value;
+};
 const legacyClone = () => {
-  const value = withRetiredBrowser(clone());
+  const value = withRetiredBrowser(withRetiredE2e(clone()));
   for (const check of value.checks)
     for (const member of check.members)
       if (member.key === "macos-arm64") member.runner = "macos-15";
@@ -375,7 +394,6 @@ function inventory() {
     "apps/a/src/a.unit.test.ts",
     "packages/a/src/a.contract.test.ts",
     "test/integration/a.test.ts",
-    "test/e2e/a.test.ts",
     "packages/runtime-pi/a.compat.test.ts",
     "test/tooling/a.test.mjs",
     ...policy.registeredTests.map((entry) => entry.path),
@@ -476,7 +494,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(20);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(18);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -560,7 +578,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(20);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(18);
   });
   it.each([
     [
@@ -590,7 +608,7 @@ describe("CI policy contract", () => {
     [
       "wrong tooling concurrency",
       (config) => {
-        config.test.projects[5].test.fileParallelism = !policy.testProjects[5].fileParallelism;
+        config.test.projects[4].test.fileParallelism = !policy.testProjects[4].fileParallelism;
       },
     ],
     [
@@ -1111,7 +1129,6 @@ describe("CI policy contract", () => {
       unit: 1,
       contracts: 1,
       integration: 1,
-      e2e: 1,
       "pi-compat": 1,
       tooling: 1,
     });
@@ -1303,11 +1320,15 @@ describe("CI policy contract", () => {
     expect(upgradeHostedRunnerPolicy(legacy)).not.toBe(legacy);
     expect(() =>
       validatePolicy(
-        upgradeRequiredWaitsForApple(
-          upgradeRetiredBrowserCheck(
-            upgradeSelfHostedRunners(
-              toCurrentTests(
-                upgradeArmRunnerPolicy(upgradeGateRunnerPolicy(upgradeHostedRunnerPolicy(legacy))),
+        upgradeRetiredE2eProject(
+          upgradeRequiredWaitsForApple(
+            upgradeRetiredBrowserCheck(
+              upgradeSelfHostedRunners(
+                toCurrentTests(
+                  upgradeArmRunnerPolicy(
+                    upgradeGateRunnerPolicy(upgradeHostedRunnerPolicy(legacy)),
+                  ),
+                ),
               ),
             ),
           ),
@@ -1654,7 +1675,9 @@ describe("CI policy contract", () => {
       },
     ];
     expect(() =>
-      validatePolicy(upgradeRetiredBrowserCheck(upgradeSelfHostedRunners(single))),
+      validatePolicy(
+        upgradeRetiredE2eProject(upgradeRetiredBrowserCheck(upgradeSelfHostedRunners(single))),
+      ),
     ).toThrow("Incomplete matrix: tests");
     expect(upgradeSplitTests(single)).toEqual(legacyPolicy);
     expect(upgradeSplitTests(policy)).toBe(policy);
@@ -1719,10 +1742,10 @@ describe("CI policy contract", () => {
     [
       "一个项目没人跑",
       (members) => {
-        members[3].projects = members[3].projects.filter((id) => id !== "e2e");
+        members[3].projects = members[3].projects.filter((id) => id !== "pi-compat");
         return members;
       },
-      "Tests project must run exactly once across members: e2e",
+      "Tests project must run exactly once across members: pi-compat",
     ],
     [
       "一个项目跑了两次",
@@ -1833,7 +1856,11 @@ describe("CI policy contract", () => {
       legacyRunnerLabels.arm;
     expect(upgradeArmRunnerPolicy(mixed)).toBe(mixed);
     expect(() =>
-      validatePolicy(upgradeRetiredBrowserCheck(upgradeSelfHostedRunners(toCurrentTests(mixed)))),
+      validatePolicy(
+        upgradeRetiredE2eProject(
+          upgradeRetiredBrowserCheck(upgradeSelfHostedRunners(toCurrentTests(mixed))),
+        ),
+      ),
     ).toThrow("Incorrect platform: policy/default");
   });
   it.each([
@@ -1887,7 +1914,12 @@ describe("CI policy contract", () => {
     value.jobs[id] = structuredClone(value.jobs.security);
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow();
   });
-  it.each(["e2e", "pi-compat"])("tests 作业缺 %s 就被拒", (project) => {
+  it("基准上还带着已删空的 e2e 项目时升级成去掉它，现行策略原样返回", () => {
+    expect(upgradeRetiredE2eProject(policy)).toBe(policy);
+    expect(upgradeRetiredE2eProject(withRetiredE2e(clone()))).toEqual(policy);
+    expect(() => validatePolicy(withRetiredE2e(clone()))).toThrow();
+  });
+  it.each(["contracts", "pi-compat"])("tests 作业缺 %s 就被拒", (project) => {
     const value = clone();
     const tests = value.checks.find((check) => check.id === "tests");
     tests.projects = tests.projects.filter((id) => id !== project);

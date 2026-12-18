@@ -68,12 +68,12 @@ describe("PR 上测试范围的选择 [ADR-0268]", () => {
     expect(diffed).toBe(false);
   });
 
-  it("PR 改了源码时只给 integration、e2e、pi-compat、tooling 选相关测试，unit 和 contracts 照跑全量", () => {
+  it("PR 改了源码时只给 integration、pi-compat、tooling 选相关测试，unit 和 contracts 照跑全量", () => {
     const asked = [];
     const plan = planTestScope({
       root: "/r",
       context: context(),
-      projects: ["unit", "contracts", "integration", "e2e", "pi-compat", "tooling"],
+      projects: ["unit", "contracts", "integration", "pi-compat", "tooling"],
       diff: (_root, base, tested) => {
         expect([base, tested]).toEqual(["b".repeat(40), "t".repeat(40)]);
         return ["packages/a/src/x.ts"];
@@ -87,7 +87,6 @@ describe("PR 上测试范围的选择 [ADR-0268]", () => {
     expect(asked.every(([, base]) => base === "b".repeat(40))).toBe(true);
     expect([...plan.related]).toEqual([
       ["integration", ["test/integration/x.test.ts"]],
-      ["e2e", []],
       ["pi-compat", []],
       ["tooling", []],
     ]);

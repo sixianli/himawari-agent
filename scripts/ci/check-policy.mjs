@@ -82,7 +82,8 @@ const jobIds = legacyJobIds.filter((id) => id !== "browser");
 const retiredBrowserEngines = ["chromium", "firefox", "webkit"];
 const coverageArmChecks = ["policy", "static", "security"];
 const coverageJobIds = ["policy", "static", "build", "browser", "coverage", "security", "required"];
-const mainProjects = ["unit", "contracts", "integration", "e2e", "pi-compat", "tooling"];
+const mainProjectsWithE2e = ["unit", "contracts", "integration", "e2e", "pi-compat", "tooling"];
+const mainProjects = mainProjectsWithE2e.filter((id) => id !== "e2e");
 export const chromiumInstall =
   ".ci-output/tools/bin/node node_modules/playwright/cli.js install chromium";
 const chromiumChecks = ["static", "tests", "tooling"];
@@ -221,7 +222,7 @@ export const testsMembers = [
     projects: ["integration"],
     shard: { index: position + 1, count: integrationShardCount },
   })),
-  { key: "others", projects: ["unit", "contracts", "e2e", "pi-compat"] },
+  { key: "others", projects: ["unit", "contracts", "pi-compat"] },
 ].map((member) => ({ ...ciVpsDefaultMember, ...member }));
 
 export function upgradeThreeIntegrationShards(policy) {
@@ -267,11 +268,29 @@ export function upgradeIntegrationInCandidates(policy) {
   return upgraded;
 }
 
+export function upgradeRetiredE2eProject(policy) {
+  if (!policy?.testProjects?.some((project) => project.id === "e2e")) return policy;
+  const upgraded = structuredClone(policy);
+  const withoutE2e = (projects) => projects.filter((id) => id !== "e2e");
+  upgraded.testProjects = upgraded.testProjects.filter((project) => project.id !== "e2e");
+  for (const check of upgraded.checks ?? []) {
+    if (Array.isArray(check.projects)) check.projects = withoutE2e(check.projects);
+    for (const member of check.members ?? [])
+      if (Array.isArray(member.projects)) member.projects = withoutE2e(member.projects);
+  }
+  return upgraded;
+}
+
 export function upgradeSplitTests(policy) {
   const tests = policy?.checks?.find((check) => check.id === "tests");
   if (!tests || canonicalJson(tests.members) !== canonicalJson([ciVpsDefaultMember])) return policy;
   const upgraded = structuredClone(policy);
-  upgraded.checks.find((check) => check.id === "tests").members = structuredClone(testsMembers);
+  const splitWithE2e = tests.projects.includes("e2e");
+  upgraded.checks.find((check) => check.id === "tests").members = testsMembers.map((member) =>
+    splitWithE2e && member.key === "others"
+      ? { ...member, projects: ["unit", "contracts", "e2e", "pi-compat"] }
+      : structuredClone(member),
+  );
   return upgraded;
 }
 
@@ -348,7 +367,7 @@ export function upgradeCoverageToTests(policy) {
       coverageJobIds.filter((id) => id !== "required"),
     ) &&
     sameSet(coverage.needs ?? [], ["policy", "build"]) &&
-    sameSet(coverage.projects ?? [], mainProjects) &&
+    sameSet(coverage.projects ?? [], mainProjectsWithE2e) &&
     sameSet(coverage.outputs ?? [], ["json", "lcov", "artifact"]) &&
     coverage.timeoutMinutes === timeoutMinutesFor("coverage") &&
     canonicalJson(coverage.members) === canonicalJson([ciVpsDefaultMember]);
@@ -363,7 +382,7 @@ export function upgradeCoverageToTests(policy) {
       {
         ...check,
         id: "tests",
-        projects: mainProjects.filter((id) => id !== "tooling"),
+        projects: mainProjectsWithE2e.filter((id) => id !== "tooling"),
         outputs: ["json", "artifact"],
       },
       {
@@ -534,7 +553,7 @@ export function validatePolicy(policy, { allowLegacyIntegration = false } = {}) 
       policy.testProjects.map((project) => project.id),
       mainProjects,
     ),
-    "Policy must declare five main projects and tooling",
+    "Policy must declare four main projects and tooling",
   );
   unique(
     policy.registeredTests.map((test) => test.path),
@@ -1866,19 +1885,21 @@ export function resolvePolicySource({
     ? git(["show", `${baseSha}:${policyPath}`])
     : readFileSync(path.join(root, policyPath), "utf8");
   const policy = validatePolicy(
-    upgradeIntegrationInCandidates(
-      upgradeThreeIntegrationShards(
-        upgradeRequiredWaitsForApple(
-          upgradeRetiredBrowserCheck(
-            upgradeSelfHostedRunners(
-              upgradeSplitTests(
-                upgradeCoverageToTests(
-                  upgradeCoverageCollection(
-                    upgradeArmRunnerPolicy(
-                      upgradeGateRunnerPolicy(
-                        upgradeRetiredTestChecks(
-                          upgradeArtifactRetention(
-                            upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
+    upgradeRetiredE2eProject(
+      upgradeIntegrationInCandidates(
+        upgradeThreeIntegrationShards(
+          upgradeRequiredWaitsForApple(
+            upgradeRetiredBrowserCheck(
+              upgradeSelfHostedRunners(
+                upgradeSplitTests(
+                  upgradeCoverageToTests(
+                    upgradeCoverageCollection(
+                      upgradeArmRunnerPolicy(
+                        upgradeGateRunnerPolicy(
+                          upgradeRetiredTestChecks(
+                            upgradeArtifactRetention(
+                              upgradeRunnerLabel(upgradeHostedRunnerPolicy(JSON.parse(bytes))),
+                            ),
                           ),
                         ),
                       ),
