@@ -32,6 +32,29 @@ body { margin: 0 }
 <button id="button" onclick="document.title = 'clicked'">press</button>
 </body></html>`;
 
+const DRAG_URL = "http://live-test.invalid/drag";
+const DRAG_PAGE = `<!doctype html><html><head><title>drag</title><style>
+body { margin: 0 }
+#knob { position: fixed; top: 100px; left: 0; width: 60px; height: 60px; background: #4e6ef2 }
+#name { position: fixed; top: 400px; left: 100px; width: 300px; height: 40px }
+</style></head><body>
+<div id="knob"></div>
+<input id="name">
+<script>
+let start = null;
+const knob = document.getElementById("knob");
+knob.addEventListener("mousedown", (event) => { start = event.clientX; });
+addEventListener("mousemove", (event) => {
+  if (start !== null && event.buttons === 1) knob.style.left = event.clientX - start + "px";
+});
+addEventListener("mouseup", (event) => {
+  if (start === null) return;
+  document.title = "slid:" + (event.clientX - start) + ":w" + innerWidth;
+  start = null;
+});
+</script>
+</body></html>`;
+
 const WATCH = {
   profile: "owner",
   maxWidth: 640,
@@ -50,6 +73,8 @@ type LiveMessage = {
   readonly mimeType?: string;
   readonly width?: number;
   readonly height?: number;
+  readonly editable?: boolean;
+  readonly box?: { x: number; y: number; width: number; height: number };
 };
 
 let home = "";
@@ -155,9 +180,9 @@ async function titleBecomes(expected: string): Promise<string> {
 
 beforeAll(async () => {
   home = await mkdtemp(path.join(testTemporaryRoot(), "browser-live-"));
-  pageServer = createServer((_request, response) => {
+  pageServer = createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end(PAGE);
+    response.end(request.url?.endsWith("/drag") ? DRAG_PAGE : PAGE);
   });
   await new Promise<void>((resolve) => pageServer.listen(0, "127.0.0.1", resolve));
   const address = pageServer.address();
@@ -376,6 +401,63 @@ describe("watching and taking over the browser", () => {
       await live.next((message) => message.type === "control");
       expect(await titleBecomes("clicked")).toBe("clicked");
       await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "passes the owner's held finger through as a mouse drag without changing the page's size, tells the phone when a text box has focus, and lets go of a drag left held when control ends",
+    async () => {
+      expect(await act({ action: "open", url: DRAG_URL })).toMatchObject({ ok: true });
+      const live = new Live(WATCH);
+      await live.next((message) => message.type === "ready");
+      const frame = await live.frame();
+      const width = frame.width ?? 0;
+      const height = frame.height ?? 0;
+      expect(width).toBeGreaterThan(400);
+      const at = (x: number, y: number) => ({ x: x / width, y: y / height });
+
+      live.send({ type: "press", phase: "down", ...at(30, 130) });
+      expect(await live.next((message) => message.type === "refused")).toMatchObject({
+        reason: "BROWSER_NOT_IN_CONTROL",
+      });
+
+      live.send({ type: "control", mode: "takeover" });
+      await live.next((message) => message.type === "control");
+      live.send({ type: "press", phase: "down", ...at(30, 130) });
+      for (const x of [60, 120, 180, 230])
+        live.send({ type: "press", phase: "move", ...at(x, 132) });
+      live.send({ type: "press", phase: "up", ...at(230, 132) });
+      expect(await live.next((message) => message.type === "focus")).toMatchObject({
+        editable: false,
+      });
+
+      live.send({ type: "tap", ...at(250, 420) });
+      const focus = await live.next((message) => message.type === "focus");
+      expect(focus.editable).toBe(true);
+      expect((focus.box?.x ?? 0) * width).toBeCloseTo(100, 0);
+      expect((focus.box?.y ?? 0) * height).toBeCloseTo(400, 0);
+      expect((focus.box?.width ?? 0) * width).toBeGreaterThanOrEqual(300);
+
+      live.send({ type: "press", phase: "sideways", ...at(30, 130) });
+      expect(await live.next((message) => message.type === "refused")).toMatchObject({
+        reason: "BROWSER_INPUT_INVALID",
+      });
+
+      live.send({ type: "control", mode: "view" });
+      await live.next((message) => message.type === "control");
+      expect(await titleBecomes(`slid:200:w${width}`)).toBe(`slid:200:w${width}`);
+
+      live.send({ type: "control", mode: "takeover" });
+      await live.next((message) => message.type === "control");
+      live.send({ type: "press", phase: "down", ...at(230, 130) });
+      live.send({ type: "press", phase: "move", ...at(300, 130) });
+      live.send({ type: "control", mode: "view" });
+      await live.next((message) => message.type === "control");
+      expect(await titleBecomes(`slid:70:w${width}`)).toBe(`slid:70:w${width}`);
+
+      await live.close();
+      expect(await act({ action: "open", url: PAGE_URL })).toMatchObject({ ok: true });
     },
     CALL_MS,
   );
