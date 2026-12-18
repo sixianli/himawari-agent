@@ -231,12 +231,22 @@ export async function openProductPathBench(build: {
   const dispatcher =
     process.env["HTTPS_PROXY"] || process.env["https_proxy"] ? new EnvHttpProxyAgent() : undefined;
   const offeredTools = new Set<string>();
+  const requestRoot = process.env["EVAL_REQUEST_DIR"]?.trim() || null;
+  let requestDirectory: string | null = null;
+  let requestCount = 0;
   const relay = await startModelRelay({
     upstream: UPSTREAM,
     apiKey: API_KEY,
     fetch: (url, init) =>
       proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
     observe: (bytes) => {
+      if (requestDirectory) {
+        requestCount += 1;
+        writeFileSync(
+          path.join(requestDirectory, `${String(requestCount).padStart(3, "0")}.json`),
+          bytes,
+        );
+      }
       const body = JSON.parse(bytes.toString("utf8")) as {
         tools?: { function?: { name?: string } }[];
       };
@@ -269,6 +279,11 @@ export async function openProductPathBench(build: {
   writeFileSync(keyFile, API_KEY, { mode: 0o600 });
 
   async function run(input: TrialInput): Promise<TrialOutcome> {
+    requestCount = 0;
+    requestDirectory = requestRoot
+      ? path.join(requestRoot, `${input.id.replace(/\W/gu, "-")}-${input.trial}`)
+      : null;
+    if (requestDirectory) mkdirSync(requestDirectory, { recursive: true });
     const installation = await installProductPath({
       artifact: build.artifact,
       context: build.context,

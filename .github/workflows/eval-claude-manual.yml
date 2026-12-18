@@ -90,6 +90,7 @@ jobs:
           EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
           EVAL_OUT: ${{ github.workspace }}/.ci-output/eval-claude/result
           EVAL_LOG_DIR: ${{ github.workspace }}/.ci-output/eval-claude/logs
+          EVAL_REQUEST_DIR: ${{ github.workspace }}/.ci-output/eval-claude/result/requests
           SUITE: ${{ inputs.suite }}
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
