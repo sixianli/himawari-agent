@@ -28,7 +28,6 @@ struct AgentsPage: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.pressable)
                     }
                 } footer: {
                     Text(M.agentsLead).foregroundStyle(Color.hmMuted)

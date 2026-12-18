@@ -5,7 +5,8 @@
   "allowedHttpRoutes": [
     "GET /.well-known/apple-app-site-association",
     "GET /health/live",
-    "GET /health/ready"
+    "GET /health/ready",
+    "GET /health/stream"
   ],
   "forbiddenCapabilityLiterals": ["core.upgrade.auto", "owner.register.public"],
   "forbiddenRouteFragments": ["/api/register", "/api/signup", "/api/core/auto-upgrade"],

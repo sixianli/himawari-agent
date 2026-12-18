@@ -93,13 +93,10 @@ struct ListenActivityLockView: View {
             ListenLockBanner(state: state) { _ in
                 Button(intent: ResumeListeningIntent()) {
                     Text(L.text("notice.continue"))
-                        .font(.system(size: 15))
-                        .foregroundStyle(Color.hmText)
-                        .padding(.horizontal, 16)
-                        .frame(height: 44)
-                        .background(Color.hmFill, in: Capsule())
                 }
-                .buttonStyle(.pressable)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
             } stop: { label in
                 Button(intent: StopListeningIntent()) { label }.buttonStyle(.pressable)
             }

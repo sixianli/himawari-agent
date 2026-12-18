@@ -125,7 +125,6 @@ struct VaultListPage: View {
                                 detail: M.vaultUsedLine(item.origins.map(VaultAssembly.host).joined(separator: " · "), lastUse(item.id)),
                                 chevron: true)
                         }
-                        .buttonStyle(.pressable)
                     }
                     Button(action: add) {
                         Label {
@@ -144,7 +143,6 @@ struct VaultListPage: View {
                     Button(action: security) {
                         SettingsRow(icon: .shieldLock, title: M.vaultSecurityTitle, detail: M.vaultSecuritySubtitle, chevron: true)
                     }
-                    .buttonStyle(.pressable)
                 }
             }
         }
@@ -193,7 +191,6 @@ struct VaultAddPage: View {
                 Button(action: manual) {
                     SettingsRow(icon: .pencil, title: M.vaultManual, detail: M.vaultManualSubtitle, chevron: true)
                 }
-                .buttonStyle(.pressable)
             }
             VaultNote(M.vaultAddLater)
             VaultNote(M.vaultEncryptedHere)
@@ -398,7 +395,9 @@ struct VaultFormPage: View {
             if !totpValid { VaultNote(M.vaultTOTPInvalid, tone: .danger) }
             if let failure { VaultNote(failure, tone: .danger) }
             Button(action: save) { Text(M.vaultSave) }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: VL.buttonHeight, fontSize: DesignTokens.TypeScale.body.size))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
                 .disabled(!valid || busy)
                 .outsideRowCard()
         }
@@ -489,7 +488,7 @@ struct VaultItemPage: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Button { replace(field) } label: {
-                    Text(M.vaultReplace).hmType(DesignTokens.TypeScale.rowAction).foregroundStyle(Color.hmSun)
+                    Text(M.vaultReplace).hmType(DesignTokens.TypeScale.rowAction).foregroundStyle(Color.hmText)
                 }
                 .buttonStyle(.pressable)
             }
@@ -544,7 +543,9 @@ struct VaultReplacePage: View {
             }
             if let failure { VaultNote(failure, tone: .danger) }
             Button(action: save) { Text(M.vaultReplaceWith) }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: VL.buttonHeight, fontSize: DesignTokens.TypeScale.body.size))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
                 .disabled(!valid || busy)
                 .outsideRowCard()
         }
@@ -588,7 +589,7 @@ struct VaultSecurityPage: View {
                             title: device.name,
                             detail: settings.isThisDevice(device) ? M.vaultThisPhone : M.presence(settings.presence(device)))
                         if !settings.isThisDevice(device) {
-                            Button { revoking = device } label: {
+                            Button(role: .destructive) { revoking = device } label: {
                                 Text(M.vaultRevoke).hmType(DesignTokens.TypeScale.rowAction).foregroundStyle(Color.hmDanger)
                             }
                             .buttonStyle(.pressable)
@@ -601,7 +602,6 @@ struct VaultSecurityPage: View {
                 Button { confirmingRotate = true } label: {
                     SettingsRow(icon: .refresh, title: M.vaultRotate, detail: M.vaultRotateSubtitle, chevron: true)
                 }
-                .buttonStyle(.pressable)
                 .disabled(busy || model.phase != .ready)
             }
             if let note { VaultNote(note, tone: note == M.vaultRotateDone ? .muted : .danger) }
@@ -699,7 +699,7 @@ public struct VaultApprovalView: View {
                 }
             }
             HStack(spacing: SL.rowTextGap) {
-                Icon(.check, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmSun)
+                Icon(.check, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmText)
                 Text(M.vaultMatches).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
             }
             Divider()
@@ -712,14 +712,18 @@ public struct VaultApprovalView: View {
         VaultNote(M.vaultApproveFooter)
         HStack(spacing: VL.buttonGap) {
             Button { deny(request) } label: { Text(M.vaultDeny) }
-                .buttonStyle(CapsuleButtonStyle(.secondary, height: VL.buttonHeight, fontSize: DesignTokens.TypeScale.body.size))
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
             Button { approve(items.map(\.name)) } label: {
                 HStack(spacing: VL.buttonGap) {
                     RowIcon(.faceId)
                     Text(M.vaultApprove)
                 }
             }
-            .buttonStyle(CapsuleButtonStyle(.primary, height: VL.buttonHeight, fontSize: DesignTokens.TypeScale.body.size))
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .buttonSizing(.flexible)
         }
         .disabled(busy)
         .outsideRowCard()

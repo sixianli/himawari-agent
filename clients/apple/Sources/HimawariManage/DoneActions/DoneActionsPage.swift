@@ -101,8 +101,6 @@ struct DoneActionsPage: View {
             .accessibilityIdentifier("done-actions-hold")
         } header: {
             Text(M.doneActionsHoldGroup).foregroundStyle(Color.hmMuted)
-        } footer: {
-            TimersNote(text: M.doneActionsHoldFoot)
         }
     }
 }

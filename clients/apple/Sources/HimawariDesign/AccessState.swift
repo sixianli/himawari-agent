@@ -12,11 +12,4 @@ extension SenseState {
         }
         return Bundle.module.localizedString(forKey: "accessState.\(key)", value: nil, table: nil)
     }
-
-    public var color: Color {
-        switch self {
-        case .on, .systemDenied: Color.hmSun
-        case .off, .serverPaused, .serverUnsupported: Color.hmMuted
-        }
-    }
 }

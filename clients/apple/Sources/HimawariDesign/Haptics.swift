@@ -17,6 +17,9 @@ public final class Haptics {
     #if canImport(CoreHaptics) && os(iOS)
     private var engine: CHHapticEngine?
     #endif
+    #if canImport(UIKit) && os(iOS)
+    private var ready: [HapticPattern: UIImpactFeedbackGenerator] = [:]
+    #endif
 
     private init() {
         let stored = UserDefaults.standard.data(forKey: Self.settingsKey)
@@ -47,6 +50,15 @@ public final class Haptics {
         play(pattern)
     }
 
+    public func prepare(_ event: HapticEvent) {
+        #if canImport(UIKit) && os(iOS)
+        guard let style = Self.impactStyle(event.pattern) else { return }
+        let generator = ready[event.pattern] ?? UIImpactFeedbackGenerator(style: style)
+        generator.prepare()
+        ready[event.pattern] = generator
+        #endif
+    }
+
     public func preview(_ event: HapticEvent) {
         play(event.pattern)
     }
@@ -61,11 +73,13 @@ public final class Haptics {
 
     private func play(_ pattern: HapticPattern) {
         #if canImport(UIKit) && os(iOS)
+        if let style = Self.impactStyle(pattern) {
+            let generator = ready.removeValue(forKey: pattern) ?? UIImpactFeedbackGenerator(style: style)
+            generator.impactOccurred()
+            return
+        }
         switch pattern {
-        case .impactLight: UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        case .impactMedium: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        case .impactSoft: UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        case .impactRigid: UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+        case .impactLight, .impactMedium, .impactSoft, .impactRigid: break
         case .success: UINotificationFeedbackGenerator().notificationOccurred(.success)
         case .error: UINotificationFeedbackGenerator().notificationOccurred(.error)
         case .warning: UINotificationFeedbackGenerator().notificationOccurred(.warning)
@@ -75,6 +89,18 @@ public final class Haptics {
         }
         #endif
     }
+
+    #if canImport(UIKit) && os(iOS)
+    private static func impactStyle(_ pattern: HapticPattern) -> UIImpactFeedbackGenerator.FeedbackStyle? {
+        switch pattern {
+        case .impactLight: .light
+        case .impactMedium: .medium
+        case .impactSoft: .soft
+        case .impactRigid: .rigid
+        default: nil
+        }
+    }
+    #endif
 
     #if canImport(CoreHaptics) && os(iOS)
     private func playFile(_ name: String) {

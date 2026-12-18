@@ -163,9 +163,11 @@ export function reminderSchedule(
   dueAt: unknown,
   repeat: unknown,
   sentAt: string | undefined,
-  timeZone = "UTC",
+  ownerTimeZone: string,
   remindBeforeMinutes = 0,
+  pinnedTimeZone: string | null = null,
 ): MemoryReminderSchedule | undefined {
+  const timeZone = pinnedTimeZone ?? ownerTimeZone;
   if (typeof dueAt !== "string" || sentAt === undefined) return undefined;
   if (!Number.isInteger(remindBeforeMinutes) || remindBeforeMinutes < 0) return undefined;
   const lead = remindBeforeMinutes * 60_000;
@@ -197,6 +199,8 @@ export function reminderSchedule(
     dueAt: new Date(resolved.due).toISOString(),
     remindAt: new Date(resolved.remind).toISOString(),
     repeat: yearly ? "yearly" : "none",
+    floating: pinnedTimeZone === null,
+    timeZone,
   };
 }
 

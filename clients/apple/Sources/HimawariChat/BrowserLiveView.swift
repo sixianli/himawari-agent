@@ -63,7 +63,7 @@ struct BrowserLiveView: View {
         let driving = model.mode == .takeover
         return HStack(spacing: 8) {
             Circle()
-                .fill(Color.hmSun)
+                .fill(Color.hmText)
                 .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
                 .accessibilityHidden(true)
             Text(statusText)
@@ -104,13 +104,13 @@ struct BrowserLiveView: View {
     private var trailing: some View {
         if model.mode == .takeover {
             Button(L.text("browser.live.giveBackShort")) { Task { await model.giveBack() } }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.minTapTarget))
+                .buttonStyle(.glassProminent)
                 .fixedSize()
                 .accessibilityLabel(Text(L.text("browser.live.giveBack")))
                 .accessibilityIdentifier("browser.live.giveBack")
         } else if !model.ended {
             Button(L.text("browser.live.takeOver")) { Task { await model.takeOver() } }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.minTapTarget))
+                .buttonStyle(.glassProminent)
                 .fixedSize()
                 .disabled(model.phase != .live)
                 .accessibilityIdentifier("browser.live.takeOver")
@@ -152,7 +152,7 @@ struct BrowserLiveView: View {
                     .foregroundStyle(Color.hmText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(L.text("browser.live.giveBack")) { Task { await model.giveBack() } }
-                    .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.minTapTarget))
+                    .buttonStyle(.glassProminent)
                     .fixedSize()
                     .accessibilityIdentifier("browser.live.giveBackAfterMove")
             }
@@ -267,7 +267,7 @@ struct BrowserLivePreview: View {
                         .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius / 2, style: .continuous))
                 }
                 Circle()
-                    .fill(Color.hmSun)
+                    .fill(Color.hmText)
                     .frame(width: DesignTokens.Size.offlineDot, height: DesignTokens.Size.offlineDot)
                     .padding(3)
             }

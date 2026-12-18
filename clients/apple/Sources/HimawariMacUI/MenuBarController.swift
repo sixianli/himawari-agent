@@ -237,7 +237,7 @@ final class InputBarWindow {
 
     private func makePanel() -> InputPanel {
         let panel = InputPanel()
-        let host = NSHostingView(rootView: InputBarHost(model: model, menu: menu).tint(Color.hmSun))
+        let host = NSHostingView(rootView: InputBarHost(model: model, menu: menu))
         host.sizingOptions = [.preferredContentSize]
         panel.contentView = host
         panel.onClose = { [weak self] in

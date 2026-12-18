@@ -18,6 +18,15 @@ function instantOf(value: string | number): number {
   return typeof value === "number" ? value : Date.parse(value);
 }
 
+export function supportedTimeZone(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 64) return false;
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions().timeZone !== "";
+  } catch {
+    return false;
+  }
+}
+
 export function fixedTimeZone(timeZone: string): OwnerTimeZoneReader {
   return Object.freeze({
     current: () => timeZone,

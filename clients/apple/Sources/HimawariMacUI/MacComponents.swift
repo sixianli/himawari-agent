@@ -3,31 +3,6 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-enum MacButtonRole {
-    case primary
-    case secondary
-}
-
-struct MacButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    let role: MacButtonRole
-    var height: CGFloat = DesignTokens.Mac.buttonHeight
-    var small = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .hmType(small
-                ? (role == .primary ? DesignTokens.TypeScale.macButtonSmallStrong : DesignTokens.TypeScale.macButtonSmall)
-                : (role == .primary ? DesignTokens.TypeScale.macButtonStrong : DesignTokens.TypeScale.macButton))
-            .foregroundStyle(role == .primary ? Color.hmOnText : Color.hmText)
-            .padding(.horizontal, DesignTokens.Mac.buttonPaddingX)
-            .frame(height: height)
-            .background(Capsule().fill(role == .primary ? Color.hmText : Color.hmFill))
-            .opacity(configuration.isPressed || !isEnabled ? DesignTokens.Opacity.emptyMark : 1)
-            .contentShape(Capsule())
-    }
-}
-
 struct GlassPanel<Content: View>: View {
     let radius: CGFloat
     let content: Content

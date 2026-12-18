@@ -51,7 +51,6 @@ enum M {
     static var done: String { text("完成", ja: "完了", en: "Done") }
     static var herPage: String { text("Himawari", ja: "Himawari", en: "Himawari") }
     static var appearanceTitle: String { text("外观", ja: "外観", en: "Appearance") }
-    static var appearanceFooter: String { text("“跟随系统”会随 iPhone 的浅色、深色模式自动切换。", ja: "「システム設定に合わせる」は iPhone のライト／ダークモードに自動で切り替わります。", en: "“System” follows your iPhone’s Light or Dark setting.") }
     static func appearanceName(_ choice: AppearanceChoice) -> String {
         switch choice {
         case .system: text("跟随系统", ja: "システム設定に合わせる", en: "System")
@@ -61,7 +60,6 @@ enum M {
     }
     static var bubbleColorTitle: String { text("气泡颜色", ja: "吹き出しの色", en: "Bubble Color") }
     static var bubbleColorDefault: String { text("默认", ja: "デフォルト", en: "Default") }
-    static var bubbleColorFooter: String { text("只改你发的消息的气泡颜色，浅色和深色模式下都会用这个颜色。", ja: "あなたが送るメッセージの吹き出しの色だけを変えます。ライトでもダークでも同じ色になります。", en: "Changes the color of the bubbles for messages you send, in both Light and Dark.") }
     static func bubbleColorValue(_ preset: BubbleOwnerPreset?) -> String {
         preset.map(bubblePresetTitle) ?? bubbleColorDefault
     }
@@ -338,7 +336,10 @@ enum M {
         text("改完后，“怎么知道的”会记成你亲手改的", ja: "直したあと、「どうして知っているか」はあなたが直したと記録されます", en: "After you edit, \"How I know\" will say you changed it")
     }
     static var actionFailed: String { text("没办成，再试一次", ja: "できませんでした。もう一度", en: "That didn't go through. Try again") }
-    static var confirmDelete: String { text("删除这条记忆", ja: "この記憶を削除", en: "Delete this memory") }
+    static var confirmDelete: String {
+        let days = ClientCapabilities.memoryTrashDays
+        return text("删除这条记忆，进回收站，\(days) 天内能恢复", ja: "この記憶を削除してごみ箱へ。\(days)日以内なら戻せます", en: "Delete this memory. It goes to Trash and can be restored for \(days) days")
+    }
     static var previousVersions: String { text("以前的版本", ja: "以前の版", en: "Earlier versions") }
     static var useThisVersion: String { text("用这版", ja: "この版にする", en: "Use this") }
     static var confirmRestoreVersion: String { text("把这条记忆改回以前的版本", ja: "この記憶を以前の版に戻す", en: "Change this memory back to an earlier version") }
@@ -356,10 +357,6 @@ enum M {
     static var trashFoot: String {
         let days = ClientCapabilities.memoryTrashDays
         return text("\(days) 天后自动删掉。", ja: "\(days)日後に自動で消えます。", en: "Deleted for good after \(days) days.")
-    }
-    static var deleteNote: String {
-        let days = ClientCapabilities.memoryTrashDays
-        return text("不要的进回收站，\(days) 天内能恢复", ja: "削除したものはごみ箱に入り、\(days)日以内なら戻せます", en: "Deleted memories go to Trash and can be restored for \(days) days")
     }
     static var recentTidyUps: String { text("最近的整理", ja: "最近の整理", en: "Recent tidy-ups") }
     static func batchRow(_ batch: MemoryChangeBatch) -> String {
