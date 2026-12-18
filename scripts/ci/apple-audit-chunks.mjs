@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 
-export const AUDIT_CHUNK_SCENES = 20;
+export const AUDIT_CHUNK_SCENES = 10;
 
 export function chunkScenes(scenes, size = AUDIT_CHUNK_SCENES) {
   const chunks = [];

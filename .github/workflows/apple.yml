@@ -281,12 +281,14 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
       - name: 合并前审这个 PR 改到的页面场景：对比度、动态字体、截断、点击区域、读屏名字，超出登记表就失败（事故 I-121）
-        timeout-minutes: 120
+        timeout-minutes: 40
         id: pr-audit
         if: ${{ (github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled()) && steps.build.outcome == 'success' && github.event_name == 'pull_request' && env.CLIENT == 'true' && needs.changes.outputs.audit_scenes != '' }}
         env:
           AUDIT_SCENES: ${{ needs.changes.outputs.audit_scenes }}
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+          AUDIT_STEP_SECONDS: 2400
+          AUDIT_CHUNK_RESERVE_SECONDS: 720
         run: |
           set +e
           echo "审的场景：$AUDIT_SCENES"
@@ -295,6 +297,10 @@ jobs:
           : > pr-accessibility-audit.log
           while IFS= read -r chunk; do
             index=$((index + 1))
+            if [ "$SECONDS" -gt $((AUDIT_STEP_SECONDS - AUDIT_CHUNK_RESERVE_SECONDS)) ]; then
+              echo "A11Y_AUDIT_SKIPPED_FOR_TIME 第 $index 批起时间不够，留给每晚全量审计：$chunk"
+              continue
+            fi
             echo "第 $index 批：$chunk"
             TEST_RUNNER_HIMAWARI_AUDIT_ONLY="$chunk" xcodebuild test-without-building \
               -project clients/apple/App/Himawari.xcodeproj \

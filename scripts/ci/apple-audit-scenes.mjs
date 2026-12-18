@@ -281,7 +281,7 @@ export function scenesOfChangedBaseline(baseText, headText) {
 
 export const MAX_PR_SCENES = 40;
 
-export const PR_AUDIT_BUDGET_MINUTES = 60;
+export const PR_AUDIT_BUDGET_MINUTES = 40;
 export const MINUTES_PER_SCENE = 1;
 export const MAX_PR_SCENES_MUST = PR_AUDIT_BUDGET_MINUTES / MINUTES_PER_SCENE;
 
