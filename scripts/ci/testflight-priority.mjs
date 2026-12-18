@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { ghApi, outdated } from "./capacity-retry.mjs";
 
 export const YIELDING_WORKFLOWS = ["apple.yml", "apple-screens.yml"];
+export const YIELDING_EVENTS = new Set(["pull_request", "schedule"]);
 export const UPLOAD_JOB = "testflight/upload";
 export const HOLD_JOB = "testflight/hold-mac";
 export const HOLD_POLL_MS = 3 * 60 * 1000;
@@ -41,7 +42,7 @@ export async function yieldMacQueue({ repo, api = ghApi }) {
         `repos/${repo}/actions/workflows/${workflow}/runs?status=${status}&per_page=${runsLookedAt}`,
       );
       for (const run of runs) {
-        if (yielded.includes(String(run.id))) continue;
+        if (yielded.includes(String(run.id)) || !YIELDING_EVENTS.has(run.event)) continue;
         if (!(await waitingOnlyForMac({ repo, run, api }))) continue;
         await api("POST", `repos/${repo}/actions/runs/${run.id}/cancel`);
         yielded.push(String(run.id));

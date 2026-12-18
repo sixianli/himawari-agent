@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { parse } from "yaml";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import {
   HOLD_POLL_MS,
   HOLD_ROUNDS,
@@ -40,7 +40,7 @@ const mac = (status) => ({ name: "apple/iphone", labels: ["macos-26"], status })
 const linux = (status) => ({ name: "apple/changes", labels: ["ubuntu-24.04"], status });
 
 describe("出包先拿 Mac：排队中、还没开跑的苹果检查让到出包后面", () => {
-  it("只取消 Mac 作业都还在排队的运行；Mac 已经在跑的、没有 Mac 作业的不动", async () => {
+  it("只取消 PR 和定时触发的、Mac 作业都还在排队的运行；Mac 已经在跑的、没有 Mac 作业的、有人手动触发的不动", async () => {
     const runs = [
       {
         id: 1,
@@ -77,6 +77,13 @@ describe("出包先拿 Mac：排队中、还没开跑的苹果检查让到出包
         event: "schedule",
         head_branch: "main",
       },
+      {
+        id: 6,
+        path: ".github/workflows/apple-screens.yml",
+        status: "queued",
+        event: "pull_request",
+        head_branch: "d",
+      },
     ];
     const jobs = {
       1: [linux("completed"), mac("queued")],
@@ -84,13 +91,14 @@ describe("出包先拿 Mac：排队中、还没开跑的苹果检查让到出包
       3: [linux("queued")],
       4: [mac("queued")],
       5: [mac("in_progress"), { ...mac("queued"), name: "apple/iphone-accessibility 0/3" }],
+      6: [mac("queued")],
     };
     const { api, calls } = fakeGitHub({ runs, jobs });
     const { yielded, lines } = await yieldMacQueue({ repo: "o/r", api });
-    expect(yielded).toEqual(["1", "4"]);
+    expect(yielded).toEqual(["1", "6"]);
     expect(calls.filter((call) => call.startsWith("POST"))).toEqual([
       "POST repos/o/r/actions/runs/1/cancel",
-      "POST repos/o/r/actions/runs/4/cancel",
+      "POST repos/o/r/actions/runs/6/cancel",
     ]);
     expect(lines[0]).toBe(
       "TESTFLIGHT_YIELDED run=1 workflow=apple.yml event=pull_request branch=a",
