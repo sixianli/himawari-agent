@@ -75,6 +75,7 @@ struct DeveloperBlocks: View {
     let open: (DeveloperRoute) -> Void
     var select: (DeveloperRoute) -> Void = { _ in }
     var messageOpener: DeveloperMessageOpener? = nil
+    @Environment(\.developerContextOpen) private var contextOpen
 
     enum Item {
         case row(DeveloperRow)
@@ -241,7 +242,7 @@ struct DeveloperBlocks: View {
                 DeveloperWaterfallRowView(row: row, opens: false)
             }
         case .context(let context):
-            DeveloperContextRows(context: context, open: open)
+            DeveloperContextRows(context: context, open: open, opened: contextOpen)
         case .budget(let budget):
             DeveloperBudgetView(budget: budget)
         case .timeline(let timeline):
@@ -1273,11 +1274,25 @@ struct DeveloperWaterfallRowView: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var developerContextOpen: Set<String> = []
+}
+
 struct DeveloperContextRows: View {
     let context: DeveloperContext
     let open: (DeveloperRoute) -> Void
-    @State private var expanded: Set<Int> = []
-    @State private var expandedItems: Set<String> = []
+    @State private var expanded: Set<Int>
+    @State private var expandedItems: Set<String>
+
+    init(context: DeveloperContext, open: @escaping (DeveloperRoute) -> Void, opened: Set<String> = []) {
+        self.context = context
+        self.open = open
+        let parts = Array(context.parts.enumerated())
+        _expanded = State(initialValue: Set(parts.filter { opened.contains($0.element.name) }.map(\.offset)))
+        _expandedItems = State(initialValue: Set(parts.flatMap { index, part in
+            part.items.enumerated().filter { opened.contains($0.element.name) }.map { "\(index).\($0.offset)" }
+        }))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: SL.rowTextGap) {

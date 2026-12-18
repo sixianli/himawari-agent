@@ -52,6 +52,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperMemoryClean = "next-14-her-developer-memory-clean"
     case herDeveloperRun = "next-14-her-developer-run"
     case herDeveloperStep = "next-14-her-developer-step"
+    case herDeveloperStepMaterials = "next-14-her-developer-step-materials"
     case herDeveloperCache = "next-14-her-developer-cache"
     case herDeveloperMissCall = "next-14-her-developer-misscall"
     case herDeveloperMoney = "next-14-her-developer-money"
@@ -201,6 +202,9 @@ public struct ManageDemoView: View {
             her([.developer, .developerScreen(DeveloperRoute(screen: "runs", target: "all")), .developerScreen(DeveloperRoute(screen: "run", target: "run:weather"))])
         case .herDeveloperStep:
             her([.developer, .developerScreen(DeveloperRoute(screen: "run", target: "run:weather")), .developerScreen(DeveloperRoute(screen: "step", target: "run:weather|3"))])
+        case .herDeveloperStepMaterials:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "run", target: "run:weather")), .developerScreen(DeveloperRoute(screen: "step", target: "run:weather|3"))])
+                .environment(\.developerContextOpen, ["以前的对话", "以前各轮附的资料"])
         case .herDeveloperCache:
             her([.developer, .developerScreen(DeveloperRoute(screen: "cache"))])
         case .herDeveloperMissCall:

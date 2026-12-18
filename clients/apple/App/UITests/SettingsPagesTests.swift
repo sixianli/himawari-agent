@@ -392,6 +392,16 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
     }
 
+    func testEarlierMaterialListsEachKindAndOpensItsText() {
+        let app = DemoApp.launch("next-14-her-developer-step-materials")
+        let environment = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "运行环境说明")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(environment, in: app), "earlier material does not list its kinds")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "时间")).firstMatch.exists, "earlier material leaves a kind out")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "web_search")).firstMatch.exists, "a part that was not opened shows its items")
+        environment.tap()
+        XCTAssertTrue(app.staticTexts["原文"].firstMatch.waitForExistence(timeout: 10), "a kind of earlier material does not open its text")
+    }
+
     func testTheCachePageLeadsToEachAvoidableMissAndShowsWhatChanged() {
         let app = DemoApp.launch("next-14-her-developer-cache")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
