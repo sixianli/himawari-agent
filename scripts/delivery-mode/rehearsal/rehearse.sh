@@ -39,14 +39,34 @@ config_value() {
   python3 -I -c 'import json,sys; value=json.load(open(sys.argv[1])); [value := value[key] for key in sys.argv[2:]]; print(value)' /etc/himawari/config.json "$@"
 }
 
+ready_status() {
+  python3 -I - /etc/himawari/config.json <<'PY'
+import http.client, json, socket, sys, urllib.parse
+config = json.load(open(sys.argv[1]))
+section, host = config['http'], urllib.parse.urlsplit(config['publicOrigin']).netloc
+if 'listenSocketPath' in section:
+    connection = http.client.HTTPConnection('localhost', timeout=5)
+    connection.sock = socket.socket(socket.AF_UNIX)
+    connection.sock.settimeout(5)
+    try:
+        connection.sock.connect(section['listenSocketPath'])
+    except OSError:
+        print('000')
+        sys.exit(0)
+else:
+    connection = http.client.HTTPConnection(section['listenHost'], section['listenPort'], timeout=5)
+try:
+    connection.request('GET', '/health/ready', headers={'Host': host})
+    print(connection.getresponse().status)
+except (OSError, http.client.HTTPException):
+    print('000')
+PY
+}
+
 wait_ready() {
-  local origin host port code attempt
-  origin="$(config_value publicOrigin)"
-  host="${origin#*://}"
-  host="${host%%/*}"
-  port="$(config_value http listenPort)"
+  local code attempt
   for attempt in $(seq 1 60); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $host" "http://127.0.0.1:$port/health/ready" || true)"
+    code="$(ready_status)"
     [[ "$code" == 200 ]] && return 0
     sleep 2
   done
@@ -300,10 +320,9 @@ case "$mode" in
     backups_during ROLLBACK "$marks/output" "$marks/window" "$began" || { [[ "$code" -ne 0 ]] || code=86; }
     rm -rf "$marks"
     after="$(running_release)"
-    port="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["http"]["listenPort"])' /etc/himawari/config.json)"
     ready=no
     for _ in $(seq 1 24); do
-      if systemctl is-active --quiet himawari-prod.service && curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:$port/health/ready"; then
+      if systemctl is-active --quiet himawari-prod.service && [[ "$(ready_status)" == 200 ]]; then
         ready=yes
         break
       fi
