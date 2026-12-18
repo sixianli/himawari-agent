@@ -201,7 +201,7 @@ public final class MemoryStore {
 
     public func summary(categoryLabel: (String) -> String) -> MemorySummary? {
         guard phase == .loaded else { return nil }
-        let shown = groups(categoryLabel: categoryLabel)
+        let shown = MemoryOrganizer.groups(overview?.memories ?? [], categoryLabel: categoryLabel)
         return MemorySummary(memories: shown.reduce(0) { $0 + $1.items.count })
     }
 
