@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-12-12"
 covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/pi-tool-batch-continuation.ts, packages/application/src/services/runtime-history-service.ts, packages/application/src/services/context-projection-service.ts, packages/platform-node/src/payload-protector.ts, packages/persistence-sqlite/src/sqlite-durable-operations.ts, scripts/operations/production-ops.sh"
-verified_at: "629582e79ac5f803956d67a0cb806cbed6e6a83a"
+verified_at: "e5b061e65c992273bcdd8cc4eab2c35508ae1aac"
 ---
 
 # ADR 0329：对话只追加存一份，运行日志到期删除
