@@ -16,6 +16,32 @@ import Testing
         #expect(BrowserLiveEvent.decode(Data(#"{"type":"something-new"}"#.utf8)) == nil)
     }
 
+    @Test func readsWhereToZoomFromTheSpotHimawariPointedAtAndFromTheTextBoxThatHasFocus() {
+        let box = BrowserLiveBox(x: 0.5, y: 0.25, width: 0.25, height: 0.125)
+        #expect(BrowserLiveEvent.decode(Data(#"{"type":"spot","box":{"x":0.5,"y":0.25,"width":0.25,"height":0.125}}"#.utf8)) == .spot(box))
+        #expect(BrowserLiveEvent.decode(Data(#"{"type":"focus","editable":true,"box":{"x":0.5,"y":0.25,"width":0.25,"height":0.125}}"#.utf8)) == .focus(editable: true, box: box))
+        #expect(BrowserLiveEvent.decode(Data(#"{"type":"focus","editable":false}"#.utf8)) == .focus(editable: false, box: nil))
+        #expect(BrowserLiveEvent.decode(Data(#"{"type":"spot","box":{"x":0.5,"y":0.25,"width":0,"height":0.125}}"#.utf8)) == nil)
+        #expect(BrowserLiveEvent.decode(Data(#"{"type":"spot"}"#.utf8)) == nil)
+        #expect(BrowserLiveEvent.decode(Data(#"{"type":"focus","box":{"x":0,"y":0,"width":1,"height":1}}"#.utf8)) == nil)
+    }
+
+    @Test func aHeldFingerGoesToThePageAsPressMoveAndLiftAndATakeOverCanNameTheSpot() throws {
+        func object(_ command: BrowserLiveCommand) throws -> [String: Any] {
+            try #require(try JSONSerialization.jsonObject(with: command.encoded()) as? [String: Any])
+        }
+        let down = try object(.press(.down, x: 0.2, y: -3))
+        #expect(down["type"] as? String == "press")
+        #expect(down["phase"] as? String == "down")
+        #expect((down["x"] as? NSNumber)?.doubleValue == 0.2)
+        #expect((down["y"] as? NSNumber)?.doubleValue == 0)
+        #expect(try object(.press(.up, x: 2, y: 0.5))["phase"] as? String == "up")
+        let takeOver = try object(.takeOver(spot: "f1e3"))
+        #expect(takeOver["type"] as? String == "control")
+        #expect(takeOver["mode"] as? String == "takeover")
+        #expect(takeOver["spot"] as? String == "f1e3")
+    }
+
     @Test func sendsOnlyWhatTheBrowserAcceptsAndKeepsPointsInsideThePage() throws {
         func object(_ command: BrowserLiveCommand) throws -> [String: Any] {
             try #require(try JSONSerialization.jsonObject(with: command.encoded()) as? [String: Any])
@@ -62,6 +88,9 @@ import Testing
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(plain.utf8)).handOver == nil)
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.browser == .owner)
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.signIn == nil)
+        #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.spot == nil)
+        let pointing = #"{"displayTitle":"需要你来一下","bodyPreview":"拖滑块","askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null,"handOver":{"browser":"public","spot":"e7","signIn":null}}"#
+        #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(pointing.utf8)).handOver?.spot == "e7")
     }
 
     @Test func aHandOverCardThatAsksForALoginNamesTheSiteAndTheBoxes() throws {
