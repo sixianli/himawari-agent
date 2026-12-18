@@ -97,9 +97,8 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
         let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "notes.txt")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5), "notes.txt has no row")
-        row.press(forDuration: 1.0)
         let share = app.buttons["分享"]
-        XCTAssertTrue(share.waitForExistence(timeout: 5), "the row menu has no share")
+        XCTAssertTrue(DemoApp.longPress(row, for: 1.0, until: share), "the row menu has no share")
         share.tap()
         let sheet = app.otherElements["ActivityListView"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 10), "sharing a file did not open the system share sheet")
