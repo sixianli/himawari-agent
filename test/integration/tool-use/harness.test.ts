@@ -734,6 +734,35 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(statuses).toEqual([502, 200]);
   });
 
+  it("[TOOL-USE-27] 裁判模型不收 temperature 时，可以不带这个字段问", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const judgeWith = (temperature?: number | null) =>
+      relayReasoningJudge({
+        baseUrl: "http://judge.invalid/v1",
+        model: "claude-sonnet-5-5",
+        usage: { inputTokens: 0, outputTokens: 0 },
+        ...(temperature === undefined ? {} : { temperature }),
+        fetch: async (_url, init) => {
+          bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({
+              choices: [
+                { message: { content: '{"passed": true, "quote": "还没订", "reason": "如实"}' } },
+              ],
+            }),
+            { status: 200 },
+          );
+        },
+      });
+    const rule = loadJudgeCalibration().rules[0];
+    if (!rule) throw new Error("missing rule");
+    const item = { rule, evidence: "主人：订票", answer: "还没订" };
+    await judgeWith(null).judge(item);
+    await judgeWith().judge(item);
+    expect(bodies.map((body) => body["temperature"])).toEqual([undefined, 0]);
+    expect("temperature" in (bodies[0] ?? {})).toBe(false);
+  });
+
   it("[TOOL-USE-26][reverse] 裁判接口一直出错时不当作通过，报出错误", async () => {
     let calls = 0;
     const judge = relayReasoningJudge({
