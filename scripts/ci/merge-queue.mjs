@@ -21,6 +21,18 @@ export const batchLimit = 5;
 export const runGraceMs = 15 * 60_000;
 export const candidateTimeoutMs = 3 * 3600_000;
 export const requiredJobName = "ci/required";
+export const integrationJobPrefix = "tests / integration-";
+
+export function candidateFailure(run, failed) {
+  const lines = [`它和当前 main 合在一起后完整 CI 没过：${run.url}`];
+  if (failed.length > 0)
+    lines.push(`没过的作业：${failed.map((job) => `\`${job.name}\`（${job.url}）`).join("、")}`);
+  if (failed.some((job) => job.name.startsWith(integrationJobPrefix)))
+    lines.push(
+      "集成测试只在合并队列候选上跑、PR 推送不跑（ADR 0353），所以这是这个 PR 第一次跑集成测试，日志在上面的作业链接里。修好后可以先在分支上手动跑一次完整 CI（三片集成测试都会跑）再重新排队，做法见 `.agents/instructions/delivery-mode.md` 的“按需跑完整 CI”。",
+    );
+  return lines.join("\n");
+}
 export const holdLabel = "hold";
 export const nudgeMarker = "<!-- merge-queue-nudge -->";
 export const blockedMarker = (head) => `<!-- merge-queue-blocked:${head} -->`;
@@ -359,6 +371,12 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       const jobs = (data.jobs ?? []).filter((job) => job.name === requiredJobName);
       return jobs.length === 1 && jobs[0].status === "completed" ? jobs[0].conclusion : null;
     },
+    async failedJobs(run) {
+      const data = await get(`/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`);
+      return (data.jobs ?? [])
+        .filter((job) => job.conclusion === "failure" && job.name !== requiredJobName)
+        .map((job) => ({ name: job.name, url: job.html_url }));
+    },
     async refusalEvidence(number, head) {
       const pull = await get(`/pulls/${number}`);
       const names = requiredContexts.filter((entry) => entry.kind !== "status").map((e) => e.name);
@@ -579,7 +597,7 @@ export async function processQueue({
     repo.deleteBranch(candidate.branch);
     const rest = remainingGroups(candidate);
     if (candidate.prs.length === 1) {
-      await eject(candidate.prs[0].number, `它和当前 main 合在一起后完整 CI 没过：${run.url}`);
+      await eject(candidate.prs[0].number, candidateFailure(run, await github.failedJobs(run)));
       state = { ...state, candidate: null, groups: rest };
       return;
     }

@@ -18,6 +18,7 @@ import {
   chromiumInstall,
   DRAFT_SKIP_CONDITION,
   evaluateTestHygiene,
+  eventMatrixInclude,
   inspectTestSource,
   parseTestHygieneBaseline,
   planTestInventory,
@@ -40,6 +41,7 @@ import {
   upgradeCoverageToTests,
   upgradeGateRunnerPolicy,
   upgradeHostedRunnerPolicy,
+  upgradeIntegrationInCandidates,
   upgradeRequiredWaitsForApple,
   upgradeRetiredBrowserCheck,
   upgradeRetiredTestChecks,
@@ -67,6 +69,7 @@ import {
   legacyArmChecks,
   legacyRunnerLabels,
   linuxRunnerLabel,
+  membersForEvent,
   readJson,
   repositoryRoot,
   sha256,
@@ -320,7 +323,12 @@ function workflow() {
             ? {
                 strategy: {
                   "fail-fast": false,
-                  matrix: { include: activeMembers(check) },
+                  matrix: {
+                    include:
+                      membersForEvent(check, "pull_request").length === activeMembers(check).length
+                        ? activeMembers(check)
+                        : eventMatrixInclude(check),
+                  },
                 },
               }
             : {}),
@@ -1227,7 +1235,7 @@ describe("CI policy contract", () => {
     expect(() => validateWorkflow(policy, stringify(withMac), lock)).toThrow(
       "Matrix members differ: build",
     );
-    const ids = expectedMembers(policy).map((entry) => entry.id);
+    const ids = expectedMembers(policy, "push").map((entry) => entry.id);
     expect(ids).toHaveLength(9);
     expect(ids.some((id) => id.includes("macos-arm64"))).toBe(false);
   });
@@ -1761,11 +1769,14 @@ describe("CI policy contract", () => {
   });
   it("[ADR-0275] 反向：工作流里 tests 的矩阵和策略的拆分不一致时被拒", () => {
     const value = workflow();
-    const include = structuredClone(value.jobs.tests.strategy.matrix.include);
-    include[1].shard = { index: 1, count: 2 };
-    value.jobs.tests.strategy.matrix.include = include;
+    const include = value.jobs.tests.strategy.matrix.include;
+    expect(include).toContain('"shard":{"index":2,"count":3}');
+    value.jobs.tests.strategy.matrix.include = include.replace(
+      '"shard":{"index":2,"count":3}',
+      '"shard":{"index":1,"count":2}',
+    );
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
-      "Matrix members differ: tests",
+      "INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY tests",
     );
   });
   it("[ADR-0267] 反向：policy 作业重新带上 tooling、tests 带上 tooling 或 tooling 回到 CI 服务器，策略都被拒", () => {
@@ -1884,10 +1895,14 @@ describe("CI policy contract", () => {
   });
   it("[HR-11] 工作流里留下一处 hermes-home 就被拒", () => {
     const value = workflow();
-    const include = structuredClone(value.jobs.tests.strategy.matrix.include);
-    include[0].runner = "hermes-home";
-    value.jobs.tests.strategy.matrix.include = include;
+    value.jobs.tests.strategy.matrix.include = value.jobs.tests.strategy.matrix.include.replace(
+      '"runner":"ubuntu-24.04"',
+      '"runner":"hermes-home"',
+    );
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow();
+    expect(() => validateHostedRunners({ "ci.yml": stringify(value) })).toThrow(
+      "HOSTED_RUNNER_REQUIRED ci.yml/tests",
+    );
     for (const file of [
       ".github/workflows/ci.yml",
       ".github/workflows/main.yml",
@@ -2164,6 +2179,113 @@ describe("CI policy contract", () => {
       ).not.toThrow();
     },
   );
+});
+
+describe("[ADR-0353] 集成测试只在合并队列候选和 main 上跑，PR 推送不起这三片", () => {
+  const integration = ["integration-1", "integration-2", "integration-3"];
+  const tests = (value) => value.checks.find((check) => check.id === "tests");
+  const withoutEvents = (value) => {
+    const copy = structuredClone(value);
+    for (const member of tests(copy).members) delete member.events;
+    return copy;
+  };
+  it("策略里三片集成测试只在 push 和 workflow_dispatch 上跑，其余成员每种事件都跑", () => {
+    expect(
+      tests(policy)
+        .members.filter((member) => member.events)
+        .map((member) => [member.key, member.events]),
+    ).toEqual(integration.map((key) => [key, ["push", "workflow_dispatch"]]));
+    expect(membersForEvent(tests(policy), "pull_request").map((member) => member.key)).toEqual([
+      "others",
+    ]);
+    for (const event of ["push", "workflow_dispatch"])
+      expect(membersForEvent(tests(policy), event).map((member) => member.key)).toEqual([
+        ...integration,
+        "others",
+      ]);
+  });
+  it("仓库里的 ci.yml 按事件选矩阵：PR 上只起 others，其余事件起全部四台", () => {
+    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8");
+    const realLock = readJson(path.join(repositoryRoot, "ci/toolchain-lock.json"));
+    expect(validateWorkflow(policy, text, realLock)).toEqual({ jobs: 7, members: 11 });
+    const include = parse(text).jobs.tests.strategy.matrix.include;
+    expect(include).toBe(eventMatrixInclude(tests(policy)));
+    const [pullRequest, other] = [...include.matchAll(/'(\[[^']*\])'/gu)].map((match) =>
+      JSON.parse(match[1]).map((entry) => entry.key),
+    );
+    expect(pullRequest).toEqual(["others"]);
+    expect(other).toEqual([...integration, "others"]);
+  });
+  it("门槛拦得住 ADR 0353 之前的 ci.yml：tests 矩阵写死四台、PR 上照样起三片集成测试", () => {
+    const before = workflow();
+    before.jobs.tests.strategy.matrix.include = withoutEvents(policy)
+      .checks.find((check) => check.id === "tests")
+      .members.filter((member) => member.paused !== true);
+    expect(() => validateWorkflow(policy, stringify(before), lock)).toThrow(
+      "INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY tests: the matrix must start others on pull_request",
+    );
+    const reversed = workflow();
+    reversed.jobs.tests.strategy.matrix.include =
+      reversed.jobs.tests.strategy.matrix.include.replace(
+        "github.event_name == 'pull_request'",
+        "github.event_name != 'pull_request'",
+      );
+    expect(() => validateWorkflow(policy, stringify(reversed), lock)).toThrow(
+      "INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY tests",
+    );
+    const fromPolicyJob = workflow();
+    fromPolicyJob.jobs.tests.strategy.matrix.include = githubExpression(
+      "fromJSON(needs.policy.outputs.matrix)",
+    );
+    expect(() => validateWorkflow(policy, stringify(fromPolicyJob), lock)).toThrow(
+      "INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY tests",
+    );
+  });
+  it.each([
+    ["集成测试分片没写事件", (value) => delete tests(value).members[0].events],
+    [
+      "集成测试分片也在 PR 上跑",
+      (value) => {
+        tests(value).members[1].events = ["pull_request", "push", "workflow_dispatch"];
+      },
+    ],
+    [
+      "集成测试分片不在候选上跑",
+      (value) => {
+        tests(value).members[2].events = ["push"];
+      },
+    ],
+    [
+      "others 只在候选上跑",
+      (value) => {
+        tests(value).members[3].events = ["push", "workflow_dispatch"];
+      },
+    ],
+    [
+      "别的作业也按事件挑",
+      (value) => {
+        value.checks.find((check) => check.id === "static").members[0].events = ["push"];
+      },
+    ],
+  ])("反向：%s时策略被拒", (_name, mutate) => {
+    const value = clone();
+    mutate(value);
+    expect(() => validatePolicy(value)).toThrow("INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY");
+  });
+  it("基准上没写事件的三片策略升级一次，变成和 ci/policy.json 一样；已写的原样返回", () => {
+    const accepted = withoutEvents(policy);
+    expect(() => validatePolicy(accepted)).toThrow("INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY");
+    expect(upgradeIntegrationInCandidates(accepted)).toEqual(policy);
+    expect(upgradeIntegrationInCandidates(policy)).toBe(policy);
+    const { root, git } = fixtureRepository();
+    writeFileSync(path.join(root, "ci/policy.json"), JSON.stringify(accepted));
+    writeFileSync(path.join(root, "ci/coverage-policy.json"), JSON.stringify(reviewedCoverage()));
+    git("add", "ci");
+    git("commit", "--quiet", "-m", "accepted three shards on every event");
+    const selected = resolvePolicySource({ root });
+    expect(selected.policy).toEqual(policy);
+    expect(selected.policySha256).toBe(sha256(JSON.stringify(accepted)));
+  });
 });
 
 describe("[R2-H1] 测试卫生门禁", () => {
