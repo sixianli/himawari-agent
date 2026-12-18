@@ -26,9 +26,7 @@
       "version": "onnx-int8-v1",
       "disclosure": "local_only",
       "secretRef": null,
-      "capabilities": [
-        "embedding"
-      ],
+      "capabilities": ["embedding"],
       "cost": {
         "input": 0,
         "output": 0,
@@ -77,14 +75,8 @@
     "applePush": {
       "teamId": "WS6PVS5YQP",
       "keyId": "BG737TB8TB",
-      "topics": [
-        "win.siyi.himawari.app",
-        "win.siyi.himawari.mac"
-      ],
-      "environments": [
-        "development",
-        "production"
-      ],
+      "topics": ["win.siyi.himawari.app", "win.siyi.himawari.mac"],
+      "environments": ["development", "production"],
       "secret": {
         "ref": "apple-push",
         "version": "v1"
