@@ -172,8 +172,8 @@ final class ChatComposerTests: XCTestCase {
 
     func testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree() throws {
         let app = DemoApp.launch("16-chat-states-5-answering")
-        let disc = avatar("answering", in: app)
-        XCTAssertTrue(disc.waitForExistence(timeout: 10), "the answering chat shows no Himawari at the top")
+        let disc = avatar("working", in: app)
+        XCTAssertTrue(disc.waitForExistence(timeout: 10), "the chat looking up a route shows no busy Himawari at the top")
         let area = disc.frame
         var inside: [String] = []
         var pending = [try app.snapshot()]
