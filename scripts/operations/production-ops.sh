@@ -2108,6 +2108,7 @@ const toolSets = new Map();
 const materialRuns = new Set();
 const seenDigests = new Map();
 const materialKinds = new Map();
+const previousRound = new Map();
 let latest = null;
 for (const call of calls) {
   let parts;
@@ -2125,14 +2126,19 @@ for (const call of calls) {
     seenDigests.set(owner, seen);
     for (const part of parts) {
       if (part.section !== "material") continue;
-      const entry = materialKinds.get(part.kind) ?? { runs: 0, weight: 0, repeatedWeight: 0, sizes: [] };
+      const entry = materialKinds.get(part.kind) ?? { runs: 0, weight: 0, repeatedWeight: 0, sameAsLastWeight: 0, digests: new Set(), sizes: [] };
       entry.runs += 1;
       entry.weight += part.weight;
       entry.sizes.push(part.weight);
       if (part.digest !== undefined && seen.has(part.digest)) entry.repeatedWeight += part.weight;
+      if (part.digest !== undefined && (previousRound.get(owner)?.has(part.digest) ?? false)) entry.sameAsLastWeight += part.weight;
+      if (part.digest !== undefined) entry.digests.add(part.digest);
       materialKinds.set(part.kind, entry);
     }
-    for (const part of parts) if (part.section === "material" && part.digest !== undefined) seen.add(part.digest);
+    const round = new Set();
+    for (const part of parts) if (part.section === "material" && part.digest !== undefined) round.add(part.digest);
+    for (const digest of round) seen.add(digest);
+    previousRound.set(owner, round);
   }
   const sums = {};
   const kinds = {};
@@ -2166,7 +2172,7 @@ for (const call of calls) {
 }
 console.log(`OPS_TOOLCTX_CALLS_READ ${JSON.stringify({ since, chatCallsWithParts: calls.length })}`);
 console.log(`OPS_TOOLCTX_SECTIONS ${JSON.stringify(Object.fromEntries([...sectionTotals].map(([section, values]) => [section, quantiles(values)])))}`);
-console.log(`OPS_TOOLCTX_MATERIAL_KINDS ${JSON.stringify(Object.fromEntries([...materialKinds].map(([kind, { sizes, ...entry }]) => [kind, { ...entry, size: quantiles(sizes) }])))}`);
+console.log(`OPS_TOOLCTX_MATERIAL_KINDS ${JSON.stringify(Object.fromEntries([...materialKinds].map(([kind, { sizes, digests, ...entry }]) => [kind, { ...entry, distinct: digests.size, size: quantiles(sizes) }])))}`);
 console.log(`OPS_TOOLCTX_HISTORY_KINDS ${JSON.stringify(Object.fromEntries([...historyKinds].map(([kind, values]) => [kind, quantiles(values)])))}`);
 console.log(`OPS_TOOLCTX_ESTIMATE_PER_100_REAL ${JSON.stringify(quantiles(ratios))}`);
 console.log(`OPS_TOOLCTX_SIZE_BUCKETS ${JSON.stringify(Object.fromEntries(buckets))}`);
