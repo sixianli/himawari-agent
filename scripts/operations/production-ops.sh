@@ -2245,6 +2245,8 @@ console.log(`OPS_RULES_MEMORY_CATEGORIES ${JSON.stringify(all("SELECT category, 
 console.log(`OPS_RULES_TOOLS ${JSON.stringify(all("SELECT substr(occurred_at, 1, 10) AS day, tool, outcome, count(*) AS n FROM tool_call_observations WHERE tool LIKE 'rule%' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
 console.log(`OPS_RULES_TOOLS_SINCE ${JSON.stringify(all("SELECT min(occurred_at) AS first, max(occurred_at) AS last, count(*) AS n FROM tool_call_observations"))}`);
 console.log(`OPS_RULES_LEDGER ${JSON.stringify(all("SELECT capability_ref, basis, state, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM action_ledger WHERE capability_ref LIKE 'rule.%' OR basis = 'rule' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
+console.log(`OPS_RULES_REMINDERS ${JSON.stringify(all("SELECT created_by, status, repeat, remind_at, created_at FROM memory_reminders WHERE status = 'scheduled' ORDER BY remind_at LIMIT 40"))}`);
+console.log(`OPS_RULES_REMINDER_CREATORS ${JSON.stringify(all("SELECT created_by, status, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM memory_reminders GROUP BY 1, 2 ORDER BY 1, 2"))}`);
 JS
   ) 2>&1 | cut -c1-16000
 }

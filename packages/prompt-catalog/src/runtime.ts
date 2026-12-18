@@ -333,6 +333,22 @@ export const COMPACTION_SUMMARY_INSTRUCTION = fixedPrompt({
   ].join("\n"),
 });
 
+export const COMPACTION_SUMMARY_KEPT_NOTE = templatePrompt({
+  id: "runtime.compaction.kept-note",
+  purpose:
+    "压缩摘要请求的指令后面接这一段：说明最后几条消息压缩后原样保留，摘要不用复述它们，但它们之前的内容（包括这一轮做到哪一步）都要写进去",
+  usedBy: ["packages/runtime-pi/src/compaction-prefix.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("压缩以后，上面最后 "),
+    slot("count"),
+    text(
+      " 条消息会原样留在对话里，摘要不用复述它们；它们之前的所有内容，包括这一轮已经做到哪一步、还差什么，都要写进摘要。",
+    ),
+  ],
+});
+
 export const TOOL_RESULT_CLEARED_PLACEHOLDER = templatePrompt({
   id: "runtime.tool-result-cleared.placeholder",
   purpose:
@@ -351,11 +367,63 @@ export const TOOL_RESULT_CLEARED_PLACEHOLDER = templatePrompt({
 
 export const TOOL_RESULT_RECALL = fixedPrompt({
   id: "tools.tool-result-recall",
-  purpose: "tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文",
+  purpose: "tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文，太长的按段取",
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tools",
   output: "free-text",
-  text: "取回本对话里一次已从上下文清理的工具结果原文。上下文变长时，较早的工具结果会换成一行占位，占位里写着编号；之后需要那次结果的细节（网页原文、搜索结果、文件内容）时，把占位里的编号填进 toolCallId。只读，不会重新执行那次工具。",
+  text: "取回本对话里一次工具结果的原文。上下文变长时，较早的工具结果会换成一行占位，占位里写着编号；一次结果太长时，上下文里只放第 1 段，末尾写着编号和共几段。需要细节（网页原文、搜索结果、文件内容）时，把编号填进 toolCallId；要看第几段就把段号填进 segment，不填是第 1 段。只读，不会重新执行那次工具。",
+});
+
+export const TOOL_RESULT_TRUNCATED_NOTE = templatePrompt({
+  id: "runtime.tool-result-truncated.note",
+  purpose:
+    "一次工具结果超过上限时，发给模型的那份只放第 1 段，后面跟这一行说明怎么按段取回；原文仍在对话历史里",
+  usedBy: ["packages/runtime-pi/src/tool-result-segments.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  segments: [
+    text("[这次 "),
+    slot("toolName"),
+    text(" 的结果太长，上面只放了第 1 段，共 "),
+    slot("segments"),
+    text(" 段，编号 "),
+    slot("toolCallId"),
+    text("。要看后面的内容，用 tool_result_get 按这个编号取，segment 填段号]"),
+  ],
+});
+
+export const TOOL_RESULT_SEGMENT_NOTE = templatePrompt({
+  id: "tools.result.tool-result-recall.segment",
+  purpose: "tool_result_get 按段取回时，接在那一段原文后面，说明是第几段、共几段",
+  usedBy: ["packages/runtime-pi/src/tool-result-segments.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  segments: [
+    text("[编号 "),
+    slot("toolCallId"),
+    text(" 的结果第 "),
+    slot("segment"),
+    text(" 段，共 "),
+    slot("segments"),
+    text(" 段]"),
+  ],
+});
+
+export const TOOL_RESULT_SEGMENT_MISSING = templatePrompt({
+  id: "tools.result.tool-result-recall.segment-missing",
+  purpose: "tool_result_get 要的段号超出这次结果的段数时的结果",
+  usedBy: ["packages/runtime-pi/src/tool-result-segments.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  segments: [
+    text("编号 "),
+    slot("toolCallId"),
+    text(" 的结果只有 "),
+    slot("segments"),
+    text(" 段，没有第 "),
+    slot("segment"),
+    text(" 段。"),
+  ],
 });
 
 export const TOOL_SEARCH = fixedPrompt({

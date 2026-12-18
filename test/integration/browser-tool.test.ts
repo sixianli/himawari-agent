@@ -249,4 +249,14 @@ describe("browser tool in the owner's own computer", () => {
     expect(text).toContain("web_search");
     expect(whole).toContain("只用于 owner：open 时一起打开的其他网址主机名");
   });
+
+  it("[ADR-0330] tells the model hand_over can name the block the owner has to handle, so the phone zooms there", () => {
+    const descriptor = browserToolDescriptors().find(({ name }) => name === "browser");
+    const whole = JSON.stringify(descriptor);
+    expect(whole).toContain(
+      "hand_over 请用户接手这个浏览器，reason 写为什么，ref 可以指出要用户处理的那一块",
+    );
+    expect(whole).toContain("hand_over 也可以填：要用户处理的那一块");
+    expect(whole).toContain("用户手机上的画面会先放大到那里");
+  });
 });

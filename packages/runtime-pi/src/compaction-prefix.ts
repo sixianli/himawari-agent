@@ -1,42 +1,21 @@
-import { isDeepStrictEqual } from "node:util";
-import type { Context, Message, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import type { Context, Message } from "@earendil-works/pi-ai";
 import { buildSessionProjection, convertToLlm } from "@earendil-works/pi-coding-agent";
-import { COMPACTION_SUMMARY_INSTRUCTION } from "@himawari-agent/prompt-catalog";
-import { withoutRequestHead } from "./tool-loadout.js";
 import {
-  applyToolResultClearing,
-  clearedToolResultIds,
-  type ToolResultClearingSettings,
-} from "./tool-result-clearing.js";
+  COMPACTION_SUMMARY_INSTRUCTION,
+  COMPACTION_SUMMARY_KEPT_NOTE,
+  renderPrompt,
+} from "@himawari-agent/prompt-catalog";
 
-export function compactionPrefixMessages(
-  event: {
-    readonly reason: "manual" | "threshold" | "overflow";
-    readonly preparation: { readonly isSplitTurn: boolean; readonly firstKeptEntryId: string };
-    readonly branchEntries: Parameters<typeof buildSessionProjection>[0];
-  },
-  clearing?: ToolResultClearingSettings,
-): Message[] | undefined {
-  if (event.reason !== "manual" && event.reason !== "threshold") return undefined;
-  if (event.preparation.isSplitTurn) return undefined;
-  const { entries } = buildSessionProjection(event.branchEntries);
-  const cut = entries.findIndex(
-    (entry) => entry.sourceEntry.id === event.preparation.firstKeptEntryId,
-  );
+export function keptMessageCount(
+  branchEntries: Parameters<typeof buildSessionProjection>[0],
+  firstKeptEntryId: string,
+): number | undefined {
+  const { entries } = buildSessionProjection(branchEntries);
+  const cut = entries.findIndex((entry) => entry.sourceEntry.id === firstKeptEntryId);
   if (cut <= 0) return undefined;
-  const all = entries.flatMap((entry) => entry.messages);
-  const prefix = entries.slice(0, cut).flatMap((entry) => entry.messages);
-  const lastAssistant = all.findLastIndex((message) => message.role === "assistant");
-  const cleared = clearing
-    ? clearedToolResultIds(
-        all.slice(0, Math.max(0, lastAssistant)).filter((message) => message.role !== "system"),
-        clearing,
-      )
-    : new Set<string>();
-  const messages = convertToLlm(
-    withoutRequestHead(applyToolResultClearing(prefix, cleared) ?? prefix) as typeof prefix,
-  );
-  return messages.length > 0 ? messages : undefined;
+  return convertToLlm(entries.slice(cut).flatMap((entry) => entry.messages)).filter(
+    (message) => message.role !== "system",
+  ).length;
 }
 
 const COMPACTION_REQUEST_ROOM_TOKENS = 4096;
@@ -47,46 +26,33 @@ export function approximateTokens(text: string): number {
   return Math.ceil(ascii / 3 + (text.length - ascii) / 1.2);
 }
 
-export function sharedSummaryOptions(
-  options: SimpleStreamOptions | undefined,
-  lastOptions: SimpleStreamOptions | undefined,
-): SimpleStreamOptions {
-  const { cacheRetention: _cache, sessionId: _session, ...rest } = options ?? {};
-  return {
-    ...rest,
-    ...(lastOptions?.cacheRetention === undefined
-      ? {}
-      : { cacheRetention: lastOptions.cacheRetention }),
-    ...(lastOptions?.sessionId === undefined ? {} : { sessionId: lastOptions.sessionId }),
-  };
-}
-
-export function sharedSummaryContext(
-  lastRequest: Context | undefined,
-  prefix: Message[] | undefined,
-  contextWindow: number,
-  maxTokens: number,
-): Context | undefined {
-  if (!lastRequest || !prefix) return undefined;
-  const history = lastRequest.messages.slice(0, prefix.length);
-  if (history.length !== prefix.length || !isDeepStrictEqual(history, prefix)) {
+export function fullSummaryContext(input: {
+  readonly lastRequest: Context | undefined;
+  readonly since: readonly Message[];
+  readonly keptMessages: number | undefined;
+  readonly contextWindow: number;
+  readonly maxTokens: number;
+}): Context | undefined {
+  const { lastRequest, since, keptMessages } = input;
+  if (!lastRequest || keptMessages === undefined || since[0]?.role !== "assistant")
     return undefined;
-  }
+  const history = [...lastRequest.messages, ...since];
+  const instruction = [
+    COMPACTION_SUMMARY_INSTRUCTION.text,
+    renderPrompt(COMPACTION_SUMMARY_KEPT_NOTE, { count: String(keptMessages) }),
+  ].join("\n\n");
   const estimated =
     approximateTokens(lastRequest.systemPrompt ?? "") +
     approximateTokens(JSON.stringify(lastRequest.tools ?? [])) +
-    approximateTokens(COMPACTION_SUMMARY_INSTRUCTION.text) +
+    approximateTokens(instruction) +
     history.reduce((total, message) => total + approximateTokens(JSON.stringify(message)), 0);
-  if (estimated + COMPACTION_REQUEST_ROOM_TOKENS + maxTokens > contextWindow) return undefined;
+  if (estimated + COMPACTION_REQUEST_ROOM_TOKENS + input.maxTokens > input.contextWindow)
+    return undefined;
   return {
     ...lastRequest,
     messages: [
       ...history,
-      {
-        role: "user",
-        content: COMPACTION_SUMMARY_INSTRUCTION.text,
-        timestamp: history.at(-1)?.timestamp ?? 0,
-      },
+      { role: "user", content: instruction, timestamp: history.at(-1)?.timestamp ?? 0 },
     ],
   };
 }
