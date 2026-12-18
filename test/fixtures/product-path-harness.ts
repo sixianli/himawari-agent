@@ -981,6 +981,7 @@ export async function installProductPath(options: {
   const snapshotPath = path.join(testRoot, "capability-deployment.json");
   const qualifyCapabilities = () =>
     writeCodingSnapshot({
+      ownerId,
       snapshotPath,
       runtimeRoot,
       workspace,
@@ -1579,6 +1580,7 @@ async function writeCodingSnapshot(input: {
   readonly jobsRoot: string;
   readonly protectedPaths: readonly string[];
   readonly webSearch: boolean;
+  readonly ownerId: string;
 }) {
   const fileHash = async (filename: string) =>
     createHash("sha256")
@@ -1744,7 +1746,7 @@ async function writeCodingSnapshot(input: {
       },
       cost: { currency: "USD", maxMicrosPerInvocation: 0 },
       health: { status: "healthy", checkedAt: now },
-      reviewedBy: defaultOwnerId,
+      reviewedBy: input.ownerId,
       reviewedAt: now,
       contractCompatibility: ["capability-conformance.v1"],
       runtime: {
