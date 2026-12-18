@@ -307,14 +307,14 @@ async function setup(outsideEvent: boolean) {
       (entry) => entry.capabilityRef === FILE_CHANGE_CAPABILITY_REF,
     );
   const artifact = () => artifacts.latest({ ...scope, threadId: THREAD_ID, path: GAME });
-  const control = new ProductionFilesControl({
-    contentSearch: { payloads: () => repository.payloadStore(OWNER_ID, AGENT_ID), protector },
-    configuration: scope,
-    store: artifacts,
-    threadTitle: async () => null,
-    clock,
-  });
-  const held = async (approvalRequestId: string) => {
+  const held = async (approvalRequestId: string, at = now) => {
+    const control = new ProductionFilesControl({
+      contentSearch: { payloads: () => repository.payloadStore(OWNER_ID, AGENT_ID), protector },
+      configuration: scope,
+      store: artifacts,
+      threadTitle: async () => null,
+      clock: { now: () => at },
+    });
     const snapshot = gatewayV2MessageSchema.parse(
       await control.query(
         gatewayV2MessageSchema.parse({
@@ -390,6 +390,10 @@ it("[I-261216-l8rv] 重放 12-15 18:11 收件箱那一轮删游戏文件：删�
     afterLineCount: 0,
   });
   expect(shown.hunks.flatMap((hunk) => hunk.lines.map((line) => line.change))).toEqual(["removed"]);
+
+  expect(await s.held((card as GovernedApprovalRequest).id, PENDING_UNTIL)).toMatchObject({
+    state: "expired",
+  });
 
   await s.respond(card as GovernedApprovalRequest, "denied");
   expect(await s.changes.answered((card as GovernedApprovalRequest).id, "denied", c.files)).toBe(

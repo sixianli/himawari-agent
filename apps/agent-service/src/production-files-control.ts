@@ -286,7 +286,11 @@ export class ProductionFilesControl {
     return {
       approvalRequestId,
       change: held.kind,
-      state: held.state,
+      state:
+        held.state === "pending" &&
+        Date.parse(held.expiresAt) <= Date.parse(this.#options.clock.now())
+          ? "expired"
+          : held.state,
       current: current === null ? null : entry(current, threadTitle),
       proposedSizeBytes: held.sizeBytes,
       expiresAt: held.expiresAt,
