@@ -274,6 +274,8 @@ describe("[WP-3] web push dispatch", () => {
         dueAt: "2026-11-01T01:00:00.000Z",
         remindAt: T0,
         repeat: "none",
+        floating: false,
+        timeZone: null,
         status: "scheduled",
         dismissedAt: null,
         createdAt: START,
