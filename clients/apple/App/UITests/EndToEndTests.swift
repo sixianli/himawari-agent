@@ -849,6 +849,60 @@ final class EndToEndTests: XCTestCase {
         return formatter.string(fromByteCount: Int64(bytes))
     }
 
+    func testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot() async throws {
+        let bare = "share-\(UUID().uuidString.prefix(6)).png"
+        var send = relaunch(sharing: bare)
+        attachScreenshot("share sheet before sending", app: app)
+        send.tap()
+        XCTAssertTrue(app.waitFor(60) { !send.exists }, "the share sheet stayed open after sending")
+        let bareMessage = try await storedShare(bare)
+        XCTAssertTrue(bareMessage.contains("kind=\"image\""), "the main conversation has the share but not as a picture: \(bareMessage)")
+        XCTAssertTrue(bareMessage.hasPrefix("<file "), "a share without words carries text: \(bareMessage)")
+        XCTAssertTrue(app.waitFor(60) { app.buttons[bare].firstMatch.exists }, "the main chat does not show the shared picture")
+        attachScreenshot("shared picture in the main chat", app: app)
+
+        let worded = "share-\(UUID().uuidString.prefix(6)).png"
+        let words = "看看这张 \(UUID().uuidString.prefix(6))"
+        send = relaunch(sharing: worded)
+        XCTAssertTrue(app.waitFor(10) { app.keyboards.firstMatch.exists }, "the keyboard did not come up on the share sheet")
+        app.descendants(matching: .any)["handover.request"].firstMatch.typeText(words)
+        send.tap()
+        let wordedMessage = try await storedShare(worded)
+        XCTAssertTrue(wordedMessage.hasPrefix(words), "what was written is not the text of the message: \(wordedMessage)")
+        XCTAssertTrue(wordedMessage.contains("kind=\"image\""), "the picture is not in the same message as the words: \(wordedMessage)")
+        XCTAssertTrue(app.waitFor(60) { app.texts(containing: words).firstMatch.exists }, "the main chat does not show what was written")
+
+        let cancelled = "share-\(UUID().uuidString.prefix(6)).png"
+        _ = relaunch(sharing: cancelled)
+        app.buttons["handover.cancel"].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(10) { !app.buttons["handover.send"].exists }, "the share sheet stayed open after cancelling")
+        try await Task.sleep(for: .seconds(5))
+        XCTAssertTrue(try await backend.messages().filter { $0.text.contains(cancelled) }.isEmpty, "a cancelled share still reached the main conversation")
+        XCTAssertFalse(app.buttons[cancelled].exists, "a cancelled share shows up in the main chat")
+        attachScreenshot("main chat after cancelling a share", app: app)
+    }
+
+    private func relaunch(sharing name: String) -> XCUIElement {
+        app.terminate()
+        app.launchEnvironment["HIMAWARI_E2E_SHARE_NAME"] = name
+        app.launch()
+        let send = app.buttons["handover.send"].firstMatch
+        XCTAssertTrue(app.waitFor(60) { send.exists && send.isEnabled }, "the share sheet did not open over the main chat")
+        app.launchEnvironment["HIMAWARI_E2E_SHARE_NAME"] = nil
+        return send
+    }
+
+    private func storedShare(_ name: String) async throws -> String {
+        for _ in 0..<120 {
+            let found = try await backend.messages().filter { $0.role != "agent" && $0.text.contains("name=\"\(name)\"") }
+            XCTAssertLessThanOrEqual(found.count, 1, "the share reached the main conversation \(found.count) times")
+            if let message = found.first { return message.text }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        XCTFail("the shared \(name) never reached the main conversation")
+        return ""
+    }
+
     private func relaunch(attaching bytes: Int, named name: String) {
         app.terminate()
         app.launchEnvironment["HIMAWARI_E2E_ATTACH_BYTES"] = String(bytes)
