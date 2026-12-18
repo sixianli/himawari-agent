@@ -547,7 +547,8 @@ final class EndToEndTests: XCTestCase {
         let stopped = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", AppStrings.text("process.stopped")))
         XCTAssertTrue(
             app.waitFor(15) {
-                request.exists && stopped.allElementsBoundByIndex.contains { $0.frame.minY > request.frame.maxY }
+                guard let requestBottom = try? request.snapshot().frame.maxY else { return false }
+                return stopped.allElementsBoundByIndex.contains { ((try? $0.snapshot().frame.minY) ?? 0) > requestBottom }
             },
             "the stopped round is not marked stopped under the request"
         )
