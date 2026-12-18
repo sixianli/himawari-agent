@@ -1495,6 +1495,30 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     ).toEqual(new Set([true]));
   });
 
+  it("[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again", async () => {
+    const { bodies, requestsPerTurn, turnEvents } = await conversation(
+      THREE_TURNS,
+      (index, body) =>
+        body.includes('"tool_addition"')
+          ? { status: 400 }
+          : index === 1
+            ? { tool: "web_search", input: JSON.stringify({ query: "傍晚天气" }) }
+            : { text: `回答${index}` },
+      () => undefined,
+      { tools: new LateGrantTools() },
+      true,
+      "anthropic-messages",
+    );
+    expect(bodies.filter((body) => body.includes('"tool_addition"'))).toHaveLength(1);
+    expect(bodies.map(toolChanges).slice(2)).toEqual([[], []]);
+    expect(requestTools(bodies[2] ?? "{}")).toContain("web_search");
+    expect(requestTools(bodies.at(-1) ?? "{}")).toEqual(
+      expect.arrayContaining(["reminder_create", "web_search", "background_task_status"]),
+    );
+    expect(requestsPerTurn).toEqual([1, 2, 1]);
+    expect(turnEvents.flat().filter((event) => event.type === "runtime.failed")).toEqual([]);
+  });
+
   it("[ADR-0360] REVERSE: the check fails when a tool loaded mid-conversation is written into the opening tool list", async () => {
     const { bodies } = await messagesConversation();
     const late = JSON.parse(bodies.at(-1) ?? "{}") as {

@@ -159,6 +159,7 @@ import {
   removeToolActivity,
   withToolActivityParameters,
 } from "./tool-activity.js";
+import { ToolChangeSupport } from "./tool-change-support.js";
 import {
   isToolChange,
   requestTranscript,
@@ -1475,6 +1476,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   readonly #activeSessions = new Map<RuntimeRequest["runId"], AgentSession>();
   readonly #cancelledRuns = new Set<RuntimeRequest["runId"]>();
   readonly #runsCancelledForGood = new Set<RuntimeRequest["runId"]>();
+  readonly #toolChangeSupport = new ToolChangeSupport();
   readonly #historyWrites = new Map<
     RuntimeRequest["runId"],
     Promise<RuntimeHistoryReference | undefined>
@@ -2064,7 +2066,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             context,
             options,
             ++streamOrdinal,
-            forward,
+            this.#toolChangeSupport.forward(forward),
             this.#dependencies.logicalSlot,
             this.#dependencies.egress,
             this.#dependencies.onModelAdmissionFailed,
