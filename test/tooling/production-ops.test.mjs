@@ -991,7 +991,8 @@ db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:c
       'OPS_TOOLCTX_MATERIAL_KINDS {"time":{"runs":2,"weight":40,"repeatedWeight":0,',
     );
     expect(child.stdout).toContain('"memory":{"runs":3,"weight":1100,"repeatedWeight":400,');
-    for (const leaked of ["Osaka", "owner:a", "OPS_SEALED"]) expect(child.stdout).not.toContain(leaked);
+    for (const leaked of ["Osaka", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
   });
 
   it("tool-context sizes each part of main-thread requests and counts tool use per round, without conversation text", () => {
