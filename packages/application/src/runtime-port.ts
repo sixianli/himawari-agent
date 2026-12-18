@@ -25,6 +25,7 @@ export type {
   ProductContextSystemPolicyRef,
   ProductContextTriggerSource,
 } from "./ports/context-projection.js";
+export { TURN_SEARCH_RESULT_KINDS } from "./ports/context-projection.js";
 export type {
   GovernedCodingOperationsPort,
   HostDirectoryGrant,

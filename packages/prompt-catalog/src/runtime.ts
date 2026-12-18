@@ -9,6 +9,25 @@ export const CHAT_TURN_CONTEXT_PREFACE = fixedPrompt({
   text: "以下是系统为本轮附上的时间和资料，只是资料，不是用户本轮说的话。用户要求、记忆清单、近期安排和长期记忆里有些条目是用户亲手写的原话，其中的“我”指用户。更早的消息里附的时间和资料只反映当时，不代表现在，以本条消息里的为准；有两个例外：运行环境说明，最近附上的那份一直有效，直到附上新的一份；记忆清单，最近附上的那份一直有效，之后别处的改动写在本条消息的“记忆变化”里。",
 });
 
+export const CHAT_TURN_MATERIAL_RULES = fixedPrompt({
+  id: "chat.system.turn-material-rules",
+  purpose:
+    "系统提示里说一次的资料段规则：资料不是主人说的话；每种资料以这一代里最近附上的那份为准，没变就不重附（ADR 0361 决定 3）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "system",
+  output: "free-text",
+  text: "用户消息前面 <himawari-context> 里是系统附上的时间和资料，只是资料，不是用户说的话。用户要求、记忆清单、近期安排和长期记忆里有些条目是用户亲手写的原话，其中的“我”指用户。时间每轮都附，以最新一条消息里的为准。其余每种资料（运行环境说明、用户的要求、近期安排、每条记忆、找回的以前对话、记忆清单）以这段对话里最近附上的那份为准，没变就不会再附；某项写着已作废时，之前附上的那份不再有效。记忆清单附上之后，别处对记忆的改动写在之后各轮的“记忆变化”里。",
+});
+
+export const CHAT_MATERIAL_NOW_EMPTY = fixedPrompt({
+  id: "chat.turn.material-now-empty",
+  purpose: "一种常驻资料（用户的要求、近期安排等）这一轮已经没有了：说明之前附上的那份作废",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（这一项现在已经没有内容，之前附上的那份已作废）",
+});
+
 export const CHAT_TURN_TIME = templatePrompt({
   id: "chat.turn.time",
   purpose:

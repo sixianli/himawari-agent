@@ -73,7 +73,6 @@ import {
   isModelVisible,
   localizeUtcInstants,
   ModelEgressRefusedError,
-  memoryDateNote,
   modelVisibleCeiling,
   ownerLocalTimestamp,
   storedClassification,
@@ -86,6 +85,7 @@ import {
   CHAT_TOOL_SNIPPETS_HEADER,
   CHAT_TURN_ABORTED,
   CHAT_TURN_CONTEXT_PREFACE,
+  CHAT_TURN_MATERIAL_RULES,
   CHAT_TURN_TIME,
   renderPrompt,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
@@ -138,7 +138,6 @@ import {
 } from "./provider-rejection-observation.js";
 import { observeRequestShape } from "./request-shape-observation.js";
 import {
-  contextBlockMarker,
   runtimeEnvironmentAfterCompaction,
   splitRuntimeEnvironment,
 } from "./runtime-environment-block.js";
@@ -155,6 +154,7 @@ import {
   TOOL_RESULT_RECALL_TOOL_NAME,
 } from "./tool-result-clearing.js";
 import { capToolResults } from "./tool-result-segments.js";
+import { materialToAttach, sentMaterial } from "./turn-material.js";
 
 function previousFileConflict(
   messages: AgentSession["agent"]["state"]["messages"],
@@ -718,6 +718,7 @@ function productSystemPrompt(
   ];
   return [
     systemInstruction,
+    CHAT_TURN_MATERIAL_RULES.text,
     ...(snippets.length > 0 ? [[CHAT_TOOL_SNIPPETS_HEADER.text, ...snippets].join("\n")] : []),
     ...(guidelines.length > 0
       ? [
@@ -737,24 +738,28 @@ function localWeekday(occurredAt: string, timeZone: string): string {
   );
 }
 
-function turnPrompt(projection: RuntimeProjection, timeZone: string): string {
+function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPrompt: string): string {
   const { blocks: withoutEnvironment, environment } = splitRuntimeEnvironment(projection, timeZone);
   const { blocks, snapshot, changes } = splitMemorySnapshot({
     ...projection,
     contextBlocks: withoutEnvironment,
   });
+  const onlyChanged = systemPrompt.includes(CHAT_TURN_MATERIAL_RULES.text);
+  const material = onlyChanged
+    ? materialToAttach(blocks, projection.nativeHistory?.messages ?? [], timeZone)
+    : blocks.map((block) => sentMaterial(block, timeZone));
   return [
     "<himawari-context>",
-    CHAT_TURN_CONTEXT_PREFACE.text,
+    ...(onlyChanged ? [] : [CHAT_TURN_CONTEXT_PREFACE.text]),
     renderPrompt(CHAT_TURN_TIME, {
       timeZone,
       localTime: ownerLocalTimestamp(projection.prompt.occurredAt, timeZone),
       weekday: localWeekday(projection.prompt.occurredAt, timeZone),
     }),
-    ...(snapshot ? [contextBlockContent(snapshot, timeZone)] : []),
-    ...blocks.map((block) => contextBlockContent(block, timeZone)),
-    ...(changes ? [contextBlockContent(changes, timeZone)] : []),
-    ...(environment ? [contextBlockContent(environment, timeZone)] : []),
+    ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
+    ...material,
+    ...(changes ? [sentMaterial(changes, timeZone)] : []),
+    ...(environment ? [sentMaterial(environment, timeZone)] : []),
     "</himawari-context>",
     "",
     ...(projection.prompt.from === "outside"
@@ -765,14 +770,6 @@ function turnPrompt(projection: RuntimeProjection, timeZone: string): string {
         ]
       : ["<owner-message>", projection.prompt.content, "</owner-message>"]),
   ].join("\n");
-}
-
-function contextBlockContent(
-  block: RuntimeProjection["contextBlocks"][number],
-  timeZone: string,
-): string {
-  const dated = block.dates ? memoryDateNote(block.dates, timeZone) : "";
-  return `${contextBlockMarker(block)}\n${localizeUtcInstants(block.content, timeZone)}${dated}`;
 }
 
 function frozenRequestTools(
@@ -1580,7 +1577,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       }
       this.#assertModelVisible(projection.contentClassification ?? request.dataClassification);
       const timeZone = this.#dependencies.timeZone.current();
-      const turn = turnPrompt(projection, timeZone);
       const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
       const handleDescriptors = descriptors.filter(isHandleTool);
       const frozenDefinitions = frozenDescriptors.map((descriptor) =>
@@ -1614,6 +1610,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const systemPrompt =
         bundle?.systemPrompt ??
         productSystemPrompt(projection.systemInstruction, descriptors.map(runToolDefinition));
+      const turn = turnPrompt(projection, timeZone, systemPrompt);
       const requestTools = bundle
         ? [
             ...(JSON.parse(bundle.tools) as Tool[]).map(providerTool),
