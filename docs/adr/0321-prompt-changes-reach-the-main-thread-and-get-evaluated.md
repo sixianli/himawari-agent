@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 date: "2026-12-03"
 covers: "packages/prompt-catalog/**, packages/application/src/services/thread-prompt-bundle-service.ts, apps/agent-service/src/production-run-policy.ts, scripts/evals/**, evals/**"
-verified_at: "4bc26b1e0bac4517f0431b88394ceaeee1dd5044"
+verified_at: "0a4dd669ce20f757c073ebc33615c043aa60348a"
 ---
 
 # ADR 0321：改了提示词，看得到成品、知道何时生效、有分数可比
