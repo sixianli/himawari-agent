@@ -300,5 +300,10 @@ describe("Answer eval gateway judges", () => {
     expect(body.model).toBe(REASONING_JUDGE_MODEL.id);
     expect(usage).toEqual({ inputTokens: 100, outputTokens: 30, costMicros: 500 });
     expect(() => parseReasoningVerdict("我觉得可以")).toThrow("REASONING_JUDGE_NOT_JSON");
+    expect(
+      parseReasoningVerdict(
+        '{"passed": false, "quote": "含 {A11}", "reason": "列了 \\"A11\\""}\n\n补充：{"passed": true}',
+      ),
+    ).toEqual({ passed: false, quote: "含 {A11}", reason: '列了 "A11"' });
   });
 });
