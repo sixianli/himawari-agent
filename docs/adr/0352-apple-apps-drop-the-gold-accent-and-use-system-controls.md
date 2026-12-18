@@ -10,7 +10,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/ui-ux-design-guide.md"
 date: "2026-12-17"
-covers: "clients/apple/Sources/HimawariShell/RootView.swift, clients/apple/Sources/HimawariDesign/Palette.swift, clients/apple/Sources/HimawariDesign/Components.swift, clients/apple/Sources/HimawariDesign/Generated/DesignTokens.swift, clients/apple/Sources/HimawariManage/MemoryRootView.swift, clients/apple/Sources/HimawariManage/Memory/**, clients/apple/Sources/HimawariManage/DoneActions/**, clients/apple/Sources/HimawariChat/ChatInputBar.swift, clients/apple/Sources/HimawariChat/AnswerLift.swift, clients/apple/Sources/HimawariCore/Haptics.swift, clients/apple/scripts/check-design.mjs, docs/assets/apple-clients/2026-11-25-v4/tokens.json"
+covers: "clients/apple/Sources/HimawariShell/**, clients/apple/Sources/HimawariDesign/**, clients/apple/Sources/HimawariManage/**, clients/apple/Sources/HimawariChat/**, clients/apple/Sources/HimawariSenses/**, clients/apple/Sources/HimawariShare/**, clients/apple/Sources/HimawariActions/AlarmActions.swift, clients/apple/Sources/HimawariMacUI/**, clients/apple/Sources/HimawariCore/Haptics.swift, clients/apple/scripts/check-design.mjs, docs/assets/apple-clients/2026-11-25-v4/tokens.json"
 verified_at: afe8ac679bf8862d8dc70fc8b2f432a4f91b2777
 ---
 

@@ -7,12 +7,10 @@ import {
   ContextProjectionService,
   type ExecutionLiveFeed,
   type IdGeneratorPort,
-  INBOX_LOOP_DEFAULTS,
   type IncrementalMemoryProductPort,
   type MemoryPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
-  type ModelInvocationAdmissionPort,
   type ModelInvocationAdmissionResolver,
   ModelInvocationAdmissionService,
   OwnerProfileService,
@@ -67,7 +65,10 @@ import {
   type MemoryBackgroundHealth,
   MemoryBackgroundMonitor,
 } from "./production-memory-background-status.js";
-import { memoryBatchAdmission } from "./production-memory-batch-admission.js";
+import {
+  backgroundModelAdmission,
+  memoryBatchAdmission,
+} from "./production-memory-batch-admission.js";
 import {
   captureErrorCode,
   type MemoryCaptureCall,
@@ -87,6 +88,7 @@ import {
 } from "./production-memory-episodes.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import { ProductionRecallCitations } from "./production-recall-citations.js";
+import { ProductionRoundTitles } from "./production-round-titles.js";
 import {
   ProductionRunDispatchLoop,
   type ProductionRunDispatchLoopFailure,
@@ -113,9 +115,9 @@ export interface ProductionRunCompositionOptions {
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly generateTitle?: (
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     prompt: string,
-    admission: ModelInvocationAdmissionPort,
+    admission: TrustedModelAdmissionGate,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
   readonly memoryCapture?: {
@@ -625,7 +627,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           });
         },
         onFailure: (error) => options.onTitleFailure?.(error),
-        rounds: repository.subthreads(),
+        mainRounds: { wake: (request) => roundTitleBackground?.wake(request) },
       })
     : undefined;
   const memoryCaptureOptions = options.memoryCapture;
@@ -792,6 +794,49 @@ export function createProductionRunComposition(options: ProductionRunComposition
           onFailure: (error) => memoryCaptureOptions.background?.onStatusFailure?.(error),
         })
       : undefined;
+  const generateTitle = options.generateTitle;
+  const roundTitleBackground = generateTitle
+    ? new ProductionMemoryBackground({
+        work: [
+          new ProductionRoundTitles({
+            threads: repository.threadRepository(),
+            rounds: repository.subthreads(),
+            payloads,
+            protector,
+            clock,
+            assertActive: () => authority.assertActive(),
+            externalTag: () => options.egress.externalTag(),
+            generate: (request, prompt, call) =>
+              generateTitle(
+                {
+                  ...request,
+                  runId: `round-title:${call.roundRunId}` as MemoryWorkRequest["runId"],
+                },
+                prompt,
+                backgroundModelAdmission(
+                  {
+                    ownerId,
+                    agentId,
+                    budget: memoryBudget,
+                    assertActive: () => authority.assertActive(),
+                    now: () => clock.now(),
+                  },
+                  { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
+                  `round-titles:${call.threadId}`,
+                  "ROUND_TITLE_MODEL_CALLS_EXHAUSTED",
+                ),
+              ),
+          }),
+        ],
+        settings: () => DEFAULT_MEMORY_BACKGROUND_SETTINGS,
+        clock,
+        paused: async () => false,
+        context: (latest) => memoryBackgroundContext(latest),
+        onFailure: (_name, error) => options.onTitleFailure?.(error),
+        ...(options.modelOutage ? { model: options.modelOutage } : {}),
+        describeFailure: (error) => ({ code: captureErrorCode(error), charged: true }),
+      })
+    : undefined;
   async function memoryBackgroundContext(
     latest: MemoryWorkRequest | undefined,
   ): Promise<MemoryWorkRequest | undefined> {
@@ -888,11 +933,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatch,
     policy: options.policy,
     folds: repository.threadRepository(),
-    foldLimit: async () =>
-      Math.max(
-        0,
-        (configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun) - 1,
-      ),
   });
   const describeSettledRun = (result: {
     readonly checkpoint: {
@@ -1003,6 +1043,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatcher,
     loop,
     titles,
+    roundTitleBackground,
     memoryBackground,
     memoryBackgroundStatus,
     background,

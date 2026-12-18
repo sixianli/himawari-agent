@@ -3,7 +3,6 @@ import {
   type PayloadProtectorPort,
   type PayloadStorePort,
   type RuntimeRequest,
-  type SubthreadStorePort,
   ThreadCommandService,
   type ThreadRepositoryPort,
   type ThreadUpdateInput,
@@ -34,6 +33,19 @@ export function parseThreadTitle(generated: string): string {
   return title;
 }
 
+export function titleFromModel(
+  generated: string,
+  prompt: string,
+  tag: (kind: EgressPlaceholderKind, value: string) => string,
+): string {
+  return parseThreadTitle(
+    restorePlaceholders(
+      generated,
+      placeholderTable(prompt, tag, { trusted: TRUSTED_PROMPT_TEXTS, jsonEmbedded: true }),
+    ),
+  );
+}
+
 export class ProductionThreadTitles {
   readonly #pending = new Map<string, { work: Promise<void>; admitted: Promise<void> }>();
   #stopping = false;
@@ -47,7 +59,7 @@ export class ProductionThreadTitles {
     externalTag: () => Promise<(kind: EgressPlaceholderKind, value: string) => string>;
     generate: (request: RuntimeRequest, prompt: string, onAdmitted: () => void) => Promise<string>;
     onFailure: (error: unknown) => void;
-    rounds?: Pick<SubthreadStorePort, "untitledRounds" | "recordRoundTitle">;
+    mainRounds?: { wake(request: RuntimeRequest): void };
   };
   constructor(options: ProductionThreadTitles["options"]) {
     this.options = options;
@@ -87,82 +99,7 @@ export class ProductionThreadTitles {
       prompt,
       onAdmitted,
     );
-    const tag = await this.options.externalTag();
-    const restored = restorePlaceholders(
-      generated,
-      placeholderTable(prompt, tag, { trusted: TRUSTED_PROMPT_TEXTS, jsonEmbedded: true }),
-    );
-    return parseThreadTitle(restored);
-  }
-
-  async #titleRounds(
-    request: RuntimeRequest,
-    threadId: string,
-    onAdmitted: () => void,
-  ): Promise<void> {
-    const rounds = this.options.rounds;
-    if (!rounds) return;
-    const { ownerId, agentId } = request;
-    const skipped = new Set<string>();
-    while (!this.#stopping) {
-      const batch = (
-        await rounds.untitledRounds({
-          ownerId,
-          agentId,
-          threadId,
-          limit: ROUND_TITLE_BATCH + skipped.size,
-        })
-      ).filter((round) => !skipped.has(round.runId));
-      if (batch.length === 0) return;
-      for (const round of batch) {
-        if (this.#stopping) return;
-        const own = round.runId === request.runId;
-        const source = await this.options.payloads.get(round.contentRef);
-        const text =
-          source &&
-          source.contentType === "text/plain" &&
-          sameClassification(source.dataClassification, round.classification)
-            ? new TextDecoder("utf-8", { fatal: true }).decode(
-                await this.options.protector.unprotect({ ownerId, agentId, payload: source }),
-              )
-            : "";
-        if (!text.trim()) {
-          skipped.add(round.runId);
-          continue;
-        }
-        await this.options.assertActive();
-        let title: string;
-        try {
-          title = await this.#summarize(request, round.classification, text, onAdmitted);
-        } catch (error) {
-          this.options.onFailure(error);
-          if (!own) return;
-          title = openingWords(text);
-        }
-        await this.options.assertActive();
-        const ref = `round-title:${round.runId}`;
-        if (!(await this.options.payloads.get(ref as never)))
-          await this.options.payloads.put(
-            await this.options.protector.protect({
-              ownerId,
-              agentId,
-              ref,
-              contentType: "text/plain",
-              dataClassification: storedClassification(round.classification),
-              plaintext: new TextEncoder().encode(title),
-              createdAt: this.options.clock.now(),
-            }),
-          );
-        await rounds.recordRoundTitle({
-          ownerId,
-          agentId,
-          runId: round.runId,
-          threadId,
-          titleRef: ref,
-          now: this.options.clock.now(),
-        });
-      }
-    }
+    return titleFromModel(generated, prompt, await this.options.externalTag());
   }
 
   async #generate(request: RuntimeRequest, onAdmitted: () => void): Promise<void> {
@@ -171,7 +108,8 @@ export class ProductionThreadTitles {
     const thread = await this.options.threads.read(ownerId, agentId, threadId);
     if (!thread || thread.status !== "active") return;
     if ((await this.options.threads.readMain(ownerId, agentId)) === threadId) {
-      await this.#titleRounds(request, threadId, onAdmitted);
+      onAdmitted();
+      this.options.mainRounds?.wake(request);
       return;
     }
     if (thread.origin === "think" || thread.titleRef || thread.titleSource === "owner") return;
@@ -255,9 +193,8 @@ export class ProductionThreadTitles {
 }
 
 const FALLBACK_TITLE_LENGTH = 24;
-const ROUND_TITLE_BATCH = 20;
 
-function openingWords(text: string): string {
+export function openingWords(text: string): string {
   const characters = Array.from(text.trim().replace(/\s+/gu, " "));
   const opening = characters.slice(0, FALLBACK_TITLE_LENGTH).join("").trim();
   return characters.length > FALLBACK_TITLE_LENGTH ? `${opening}…` : opening;

@@ -55,6 +55,7 @@ export interface OwnerIntentGateInput {
   readonly row: ToolActionRow;
   readonly invocation: RuntimeToolInvocation;
   readonly externalSources: readonly string[];
+  readonly parameters?: Readonly<Record<string, unknown>>;
 }
 
 export function ownerIntentEligible(input: {
@@ -138,7 +139,7 @@ export class OwnerIntentGate {
               tool: input.row.tool,
               capabilityRef: input.invocation.capabilityRef,
               operation: input.row.operation,
-              parameters: input.invocation.arguments,
+              parameters: input.parameters ?? input.invocation.arguments,
             },
           },
           timeout.signal,

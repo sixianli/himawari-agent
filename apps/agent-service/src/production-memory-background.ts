@@ -39,8 +39,8 @@ export type MemoryWorkBacklog =
       readonly ownerMessagesNeeded: number;
     };
 
-export interface MemoryBackgroundWork {
-  readonly name: MemoryWorkName;
+export interface MemoryBackgroundWork<Name extends string = MemoryWorkName> {
+  readonly name: Name;
   run(request: MemoryWorkRequest): Promise<unknown>;
   backlog(scope: MemoryWorkScope): Promise<MemoryWorkBacklog>;
   stop(): void;
@@ -51,8 +51,8 @@ export interface MemoryWorkFailure {
   readonly charged: boolean;
 }
 
-export interface MemoryBackgroundRetry {
-  readonly name: MemoryWorkName;
+export interface MemoryBackgroundRetry<Name extends string = MemoryWorkName> {
+  readonly name: Name;
   readonly failures: number;
   readonly failedAt: string;
   readonly retryAt: string;
@@ -60,19 +60,19 @@ export interface MemoryBackgroundRetry {
   readonly charged: boolean;
 }
 
-export interface MemoryBackgroundState {
+export interface MemoryBackgroundState<Name extends string = MemoryWorkName> {
   readonly started: boolean;
   readonly stopping: boolean;
   readonly startedAt: string | null;
   readonly passStartedAt: string | null;
-  readonly working: MemoryWorkName | null;
+  readonly working: Name | null;
   readonly lastPassAt: string | null;
   readonly nextPassAt: string | null;
-  readonly retries: readonly MemoryBackgroundRetry[];
+  readonly retries: readonly MemoryBackgroundRetry<Name>[];
 }
 
-export interface ProductionMemoryBackgroundOptions {
-  readonly work: readonly MemoryBackgroundWork[];
+export interface ProductionMemoryBackgroundOptions<Name extends string = MemoryWorkName> {
+  readonly work: readonly MemoryBackgroundWork<Name>[];
   readonly settings: () => MemoryBackgroundSettings;
   readonly clock: ClockPort;
   readonly paused: () => Promise<boolean>;
@@ -99,9 +99,9 @@ function systemTimer(run: () => void, ms: number): { cancel(): void } {
   return { cancel: () => clearTimeout(handle) };
 }
 
-export class ProductionMemoryBackground {
-  readonly #options: ProductionMemoryBackgroundOptions;
-  readonly #backoff = new Map<MemoryWorkName, Backoff>();
+export class ProductionMemoryBackground<Name extends string = MemoryWorkName> {
+  readonly #options: ProductionMemoryBackgroundOptions<Name>;
+  readonly #backoff = new Map<Name, Backoff>();
   #latest: MemoryWorkRequest | undefined;
   #running: Promise<void> | undefined;
   #again = false;
@@ -110,11 +110,11 @@ export class ProductionMemoryBackground {
   #stopping = false;
   #startedAt: number | null = null;
   #passStartedAt: number | null = null;
-  #working: MemoryWorkName | null = null;
+  #working: Name | null = null;
   #lastPassAt: number | null = null;
   #nextPassAt: number | null = null;
 
-  constructor(options: ProductionMemoryBackgroundOptions) {
+  constructor(options: ProductionMemoryBackgroundOptions<Name>) {
     this.#options = options;
   }
 
@@ -125,11 +125,11 @@ export class ProductionMemoryBackground {
     this.#kick();
   }
 
-  get work(): readonly MemoryBackgroundWork[] {
+  get work(): readonly MemoryBackgroundWork<Name>[] {
     return this.#options.work;
   }
 
-  state(): MemoryBackgroundState {
+  state(): MemoryBackgroundState<Name> {
     const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
     return Object.freeze({
       started: this.#started,

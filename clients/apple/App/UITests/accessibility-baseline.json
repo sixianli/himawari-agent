@@ -755,6 +755,11 @@
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
   },
   {
+    "key": "next-8-background-subthread|light|contrast",
+    "count": 2,
+    "why": "子任务页顶上那行“事情 · 花了多少、预算多少”用浅灰小字，和后台列表页（next-8-background-exchanges|light|contrast 已登记）是同一行、同一个颜色；PR 1374 改了 StepRow，审计选中这个场景后量到（运行 49995107845 和 50022531923 都是这 2 条）；交 iPhone 编码线程按第 74 条改"
+  },
+  {
     "key": "next-8-background-subthread|light|dynamicType",
     "count": 3,
     "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改"
