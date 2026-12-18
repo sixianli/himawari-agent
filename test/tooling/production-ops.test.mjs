@@ -2503,6 +2503,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     const key = "magpie-secret-key-for-probe";
     const seen = [];
     const shapes = [];
+    const inline = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
       request.on("data", (chunk) => {
@@ -2515,7 +2516,12 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           response.end(
             JSON.stringify({
               data: [
-                { id: "claude-2/claude-sonnet-5-5", context_window: 200000, owned_by: "claude-2" },
+                {
+                  id: "claude-2/claude-sonnet-5-5",
+                  context_window: 200000,
+                  owned_by: "claude-2",
+                  native_endpoints: ["/v1/messages"],
+                },
                 { id: "other/model", context_window: 1000 },
               ],
             }),
@@ -2523,6 +2529,48 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           return;
         }
         const parsed = JSON.parse(body);
+        if (parsed.tools !== undefined) {
+          const beta = request.headers["anthropic-beta"] ?? null;
+          inline.push({
+            beta,
+            model: parsed.model,
+            tools: parsed.tools,
+            messages: parsed.messages,
+          });
+          const midSystem = parsed.messages.some(({ role }) => role === "system");
+          response.setHeader("content-type", "application/json");
+          const misplaced = parsed.messages.some(
+            ({ role }, index) => role === "system" && parsed.messages[index - 1]?.role !== "user",
+          );
+          if (misplaced) {
+            response.statusCode = 400;
+            response.end(
+              JSON.stringify({
+                type: "error",
+                error: { message: "role 'system' must follow a 'user' message" },
+              }),
+            );
+            return;
+          }
+          if (midSystem && beta !== "inline-tools-2026-09-15") {
+            response.statusCode = 400;
+            response.end(
+              JSON.stringify({ type: "error", error: { message: "tool_addition requires beta" } }),
+            );
+            return;
+          }
+          const ask = JSON.stringify(parsed.messages.findLast(({ role }) => role === "user"));
+          response.end(
+            JSON.stringify({
+              stop_reason: ask.includes("Call probe_lookup") ? "tool_use" : "end_turn",
+              content: ask.includes("Call probe_lookup")
+                ? [{ type: "tool_use", id: "toolu_1", name: "probe_lookup", input: {} }]
+                : [{ type: "text", text: "OK" }],
+              usage: { input_tokens: 9, cache_read_input_tokens: midSystem ? 5300 : 0 },
+            }),
+          );
+          return;
+        }
         if (parsed.system === undefined) {
           shapes.push(parsed);
           const refused = parsed.reasoning_effort !== undefined;
@@ -2653,6 +2701,47 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       expect(shape.model).toBe("claude-2/claude-sonnet-5-5");
       expect(shape.max_tokens).toBe(16);
     }
+    expect(result.stdout).toContain(
+      'OPS_CACHE_PROBE catalog_endpoints ["claude-2/claude-sonnet-5-5",["/v1/messages"],null,null]',
+    );
+    expect(result.stdout).toContain("OPS_CACHE_PROBE inline_model claude-2/claude-sonnet-5-5");
+    expect(inline.map(({ beta, messages }) => [beta, messages.length])).toEqual([
+      ["inline-tools-2026-09-15", 1],
+      ["inline-tools-2026-09-15", 4],
+      ["inline-tools-2026-09-15", 6],
+      [null, 1],
+      [null, 4],
+    ]);
+    for (const request of inline)
+      expect(
+        request.tools.map(({ name, defer_loading }) => [name, defer_loading ?? false]),
+      ).toEqual([
+        ["probe_echo", false],
+        ["__pi_deferred_placeholder__", true],
+      ]);
+    expect(inline[1].messages.map(({ role }) => role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "system",
+    ]);
+    expect(inline[1].messages[3]).toEqual({
+      role: "system",
+      content: [
+        {
+          type: "tool_addition",
+          tool: {
+            type: "tool_definition",
+            definition: expect.objectContaining({ name: "probe_lookup" }),
+          },
+        },
+      ],
+    });
+    expect(inline[2].messages.slice(0, 4)).toEqual(inline[1].messages);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE inline_beta_added \{"status":200.*"cache_read_input_tokens":5300.*"called":\["probe_lookup"\]/u,
+    );
+    expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,
