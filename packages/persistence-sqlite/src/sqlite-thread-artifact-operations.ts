@@ -1,4 +1,8 @@
 import {
+  HELD_FILE_CHANGE_STATES,
+  type HeldFileChange,
+  type HeldFileChangeRegistration,
+  type HeldFileChangeState,
   THREAD_ARTIFACT_KINDS,
   THREAD_ARTIFACT_LIST_LIMIT,
   THREAD_ARTIFACT_ORIGINS,
@@ -21,6 +25,11 @@ const columns = `a.id, a.thread_id AS threadId, a.run_id AS runId, a.tool_call_i
      AND (earlier.created_at < run.created_at OR (earlier.created_at = run.created_at AND earlier.id <= run.id))
    WHERE run.id = a.run_id AND run.owner_id = a.owner_id AND run.agent_id = a.agent_id) AS turn`;
 const source = "thread_artifacts a";
+const heldColumns = `id, thread_id AS threadId, run_id AS runId, tool_call_id AS toolCallId,
+  approval_id AS approvalId, path, kind, before_artifact_id AS beforeArtifactId,
+  sha256_before AS sha256Before, sha256_after AS sha256After, state, created_at AS createdAt,
+  expires_at AS expiresAt, settled_at AS settledAt`;
+const SHA256 = /^[0-9a-f]{64}$/;
 
 type Row = Omit<ThreadArtifact, "overlapped"> & { readonly overlapped: number };
 
@@ -91,6 +100,20 @@ export class SqliteThreadArtifactOperations {
             readonly deletedAt: string;
             readonly runId: string;
             readonly toolCallId: string;
+          },
+        );
+      case "threadArtifact.hold":
+        return this.hold(
+          payload as ThreadArtifactScope & { readonly change: HeldFileChangeRegistration },
+        );
+      case "threadArtifact.held":
+        return this.held(payload as ThreadArtifactScope & { readonly approvalId: string });
+      case "threadArtifact.settleHeld":
+        return this.settleHeld(
+          payload as ThreadArtifactScope & {
+            readonly id: string;
+            readonly state: Exclude<HeldFileChangeState, "pending">;
+            readonly settledAt: string;
           },
         );
       default:
@@ -205,6 +228,104 @@ export class SqliteThreadArtifactOperations {
         return changed;
       })
       .immediate();
+  }
+
+  private hold(input: ThreadArtifactScope & { readonly change: HeldFileChangeRegistration }): {
+    readonly change: HeldFileChange;
+    readonly created: boolean;
+  } {
+    const change = input.change;
+    if (
+      (change.kind !== "modified" && change.kind !== "deleted") ||
+      change.path.length === 0 ||
+      change.path.length > 1024 ||
+      (change.sha256Before !== null && !SHA256.test(change.sha256Before)) ||
+      (change.sha256After !== null && !SHA256.test(change.sha256After)) ||
+      (change.kind === "deleted" && change.sha256After !== null) ||
+      !(Date.parse(change.expiresAt) > Date.parse(change.createdAt))
+    )
+      return this.fail("PORT_INVALID_OPERATION", "Held file change is invalid");
+    this.assertDiskHeadroom();
+    return this.database
+      .transaction(() => {
+        const existing = this.heldById(input, change.id);
+        if (existing) return { change: existing, created: false };
+        this.database
+          .prepare(
+            `UPDATE held_file_changes SET state = 'replaced', settled_at = ?
+             WHERE owner_id = ? AND agent_id = ? AND path = ? AND state = 'pending'`,
+          )
+          .run(change.createdAt, input.ownerId, input.agentId, change.path);
+        this.database
+          .prepare(
+            `INSERT INTO held_file_changes (id, owner_id, agent_id, thread_id, run_id, tool_call_id,
+               approval_id, path, kind, before_artifact_id, sha256_before, sha256_after, state,
+               created_at, expires_at, settled_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL)`,
+          )
+          .run(
+            change.id,
+            input.ownerId,
+            input.agentId,
+            change.threadId,
+            change.runId,
+            change.toolCallId,
+            change.approvalId,
+            change.path,
+            change.kind,
+            change.beforeArtifactId,
+            change.sha256Before,
+            change.sha256After,
+            change.createdAt,
+            change.expiresAt,
+          );
+        return { change: this.heldById(input, change.id) as HeldFileChange, created: true };
+      })
+      .immediate();
+  }
+
+  private held(
+    input: ThreadArtifactScope & { readonly approvalId: string },
+  ): HeldFileChange | null {
+    const row = this.database
+      .prepare(
+        `SELECT ${heldColumns} FROM held_file_changes
+         WHERE owner_id = ? AND agent_id = ? AND approval_id = ?`,
+      )
+      .get(input.ownerId, input.agentId, input.approvalId) as HeldFileChange | undefined;
+    return row ? Object.freeze({ ...row }) : null;
+  }
+
+  private settleHeld(
+    input: ThreadArtifactScope & {
+      readonly id: string;
+      readonly state: Exclude<HeldFileChangeState, "pending">;
+      readonly settledAt: string;
+    },
+  ): HeldFileChange | null {
+    if (input.state === ("pending" as string) || !HELD_FILE_CHANGE_STATES.includes(input.state))
+      return this.fail("PORT_INVALID_OPERATION", "Held file change state is invalid");
+    this.assertDiskHeadroom();
+    return this.database
+      .transaction(() => {
+        this.database
+          .prepare(
+            `UPDATE held_file_changes SET state = ?, settled_at = ?
+             WHERE owner_id = ? AND agent_id = ? AND id = ? AND state = 'pending'`,
+          )
+          .run(input.state, input.settledAt, input.ownerId, input.agentId, input.id);
+        return this.heldById(input, input.id);
+      })
+      .immediate();
+  }
+
+  private heldById(scope: ThreadArtifactScope, id: string): HeldFileChange | null {
+    const row = this.database
+      .prepare(
+        `SELECT ${heldColumns} FROM held_file_changes WHERE owner_id = ? AND agent_id = ? AND id = ?`,
+      )
+      .get(scope.ownerId, scope.agentId, id) as HeldFileChange | undefined;
+    return row ? Object.freeze({ ...row }) : null;
   }
 
   private latest(

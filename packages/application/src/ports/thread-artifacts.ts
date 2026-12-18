@@ -60,6 +60,35 @@ export interface ThreadArtifactListQuery extends ThreadArtifactScope {
   readonly limit: number;
 }
 
+export const HELD_FILE_CHANGE_STATES = [
+  "pending",
+  "applied",
+  "dropped",
+  "changed",
+  "replaced",
+  "expired",
+] as const;
+export type HeldFileChangeState = (typeof HELD_FILE_CHANGE_STATES)[number];
+
+export interface HeldFileChange {
+  readonly id: string;
+  readonly threadId: string;
+  readonly runId: string;
+  readonly toolCallId: string;
+  readonly approvalId: string;
+  readonly path: string;
+  readonly kind: "modified" | "deleted";
+  readonly beforeArtifactId: string | null;
+  readonly sha256Before: string | null;
+  readonly sha256After: string | null;
+  readonly state: HeldFileChangeState;
+  readonly createdAt: string;
+  readonly expiresAt: string;
+  readonly settledAt: string | null;
+}
+
+export type HeldFileChangeRegistration = Omit<HeldFileChange, "state" | "settledAt">;
+
 export interface ThreadArtifactPage {
   readonly items: readonly ThreadArtifact[];
   readonly nextCursor: string | null;
@@ -86,4 +115,17 @@ export interface ThreadArtifactStorePort {
       readonly toolCallId: string;
     },
   ): Promise<number>;
+  hold(
+    input: ThreadArtifactScope & { readonly change: HeldFileChangeRegistration },
+  ): Promise<{ readonly change: HeldFileChange; readonly created: boolean }>;
+  held(
+    input: ThreadArtifactScope & { readonly approvalId: string },
+  ): Promise<HeldFileChange | null>;
+  settleHeld(
+    input: ThreadArtifactScope & {
+      readonly id: string;
+      readonly state: Exclude<HeldFileChangeState, "pending">;
+      readonly settledAt: string;
+    },
+  ): Promise<HeldFileChange | null>;
 }

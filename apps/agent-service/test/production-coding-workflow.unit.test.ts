@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type ActionLedgerEntry,
   type GovernedActionIntent,
+  type HeldFileChange,
   HOST_READ_ONLY_ERROR_CODES,
   HostReadOnlyError,
   type PermissionDecision,
@@ -1371,6 +1372,7 @@ it("[NL-2] still asks for permission before a host web search and stops when it 
 
 function memoryArtifactStore() {
   const rows: ThreadArtifact[] = [];
+  const held: HeldFileChange[] = [];
   const latest = (threadId: string, path: string) =>
     rows
       .filter((row) => row.threadId === threadId && row.path === path)
@@ -1418,6 +1420,25 @@ function memoryArtifactStore() {
       });
       return changed;
     },
+    hold: async ({ change }) => {
+      const existing = held.find((row) => row.id === change.id);
+      if (existing) return { change: existing, created: false };
+      held.forEach((row, index) => {
+        if (row.path === change.path && row.state === "pending")
+          held[index] = { ...row, state: "replaced", settledAt: change.createdAt };
+      });
+      const row: HeldFileChange = { ...change, state: "pending", settledAt: null };
+      held.push(row);
+      return { change: row, created: true };
+    },
+    held: async ({ approvalId }) => held.find((row) => row.approvalId === approvalId) ?? null,
+    settleHeld: async ({ id, state, settledAt }) => {
+      const index = held.findIndex((row) => row.id === id);
+      const row = held[index];
+      if (!row) return null;
+      if (row.state === "pending") held[index] = { ...row, state, settledAt };
+      return held[index] ?? null;
+    },
   };
-  return { rows, store };
+  return { rows, held, store };
 }

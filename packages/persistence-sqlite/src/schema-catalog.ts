@@ -1203,6 +1203,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "kept for the life of the database",
   ),
   entry(
+    "held_file_changes",
+    "ThreadArtifactStorePort",
+    "one row per change to an owner's file that a run made in its draft and that waits for the owner's answer on an approval card: the thread, run and tool call, the path, whether it was changed or deleted, the file version and hashes before and after, the card, and whether it was applied, dropped, superseded, refused because the file changed since, or expired",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "paired_device_kinds",
     "PairedDeviceStorePort",
     "reference list of the device kinds a paired device may have; a new kind is one inserted row",
