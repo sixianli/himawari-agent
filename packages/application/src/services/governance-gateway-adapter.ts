@@ -419,6 +419,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
               handOver: approval.display.handOver
                 ? {
                     browser: approval.display.handOver.browser,
+                    spot: approval.display.handOver.spot ?? null,
                     signIn: approval.display.handOver.signIn
                       ? {
                           host: approval.display.handOver.signIn.host,
