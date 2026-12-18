@@ -766,16 +766,40 @@ describe("TestFlight 工作流", () => {
     expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
     expect(Object.keys(workflow.jobs)).toEqual([
       "changes",
+      "make-room",
       "upload",
+      "resume",
       "symbols",
       "installable",
       "claim",
     ]);
     expect(workflow.jobs.changes.if).toContain("github.ref == 'refs/heads/main'");
     expect(workflow.jobs.changes.steps.at(-1).run).toContain("--changed-since-last-build");
-    expect(workflow.jobs.upload.needs).toBe("changes");
+    expect(workflow.jobs.upload.needs).toEqual(["changes", "make-room"]);
     expect(workflow.jobs.upload.if).toContain("!inputs.daily");
     expect(workflow.jobs.upload.if).toContain("needs.changes.outputs.client == 'true'");
+  });
+  it("出包先拿 Mac：排队中的苹果检查先让开，出包拿到 Mac 时重新排上，让位失败也照样出包", () => {
+    const room = workflow.jobs["make-room"];
+    expect(room["runs-on"]).toBe("ubuntu-24.04");
+    expect(room.needs).toBe("changes");
+    expect(room.if).toContain("!inputs.daily || needs.changes.outputs.client == 'true'");
+    expect(room.permissions.actions).toBe("write");
+    expect(room.steps.at(-1).run).toBe("node scripts/ci/testflight-priority.mjs yield");
+    expect(workflow.jobs.upload.if).toMatch(
+      /^\$\{\{ !cancelled\(\) && needs\.changes\.result == 'success'/u,
+    );
+    const resumeAtStart = workflow.jobs.upload.steps.findIndex((step) =>
+      String(step.run ?? "").includes("testflight-priority.mjs resume"),
+    );
+    const firstTest = workflow.jobs.upload.steps.findIndex((step) =>
+      String(step.run ?? "").includes("npm ci"),
+    );
+    expect(resumeAtStart).toBeGreaterThan(-1);
+    expect(resumeAtStart).toBeLessThan(firstTest);
+    expect(workflow.jobs.resume.needs).toEqual(["make-room", "upload"]);
+    expect(workflow.jobs.resume.if).toContain("always()");
+    expect(workflow.jobs.resume.steps.at(-1).run).toContain("testflight-priority.mjs resume");
   });
   it("读崩溃日志是单独的只读工作流，只能手动触发，不出包", () => {
     const crashes = parse(
