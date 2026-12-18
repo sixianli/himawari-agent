@@ -102,7 +102,7 @@ final class SettingsPagesTests: XCTestCase {
         share.tap()
         let sheet = app.otherElements["ActivityListView"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 10), "sharing a file did not open the system share sheet")
-        XCTAssertTrue(sheet.buttons.firstMatch.waitForExistence(timeout: 5), "the share sheet opened empty")
+        XCTAssertTrue(sheet.cells.firstMatch.waitForExistence(timeout: 5), "the share sheet opened empty")
         app.swipeDown(velocity: .fast)
         if sheet.exists { sheet.swipeDown(velocity: .fast) }
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "the share sheet did not close")
@@ -126,8 +126,8 @@ final class SettingsPagesTests: XCTestCase {
         asPdf.tap()
         let sheet = app.otherElements["ActivityListView"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 30), "choosing PDF did not open the system share sheet")
-        let pdfHeader = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "pdf")).firstMatch
-        XCTAssertTrue(pdfHeader.waitForExistence(timeout: 10), "the share sheet is not sharing a PDF")
+        let pdfCaption = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS[c] %@", "LP.CaptionBar", "pdf")).firstMatch
+        XCTAssertTrue(pdfCaption.waitForExistence(timeout: 10), "the share sheet is not sharing a PDF")
         attachScreenshot("markdown shared as PDF", app: app)
     }
 
@@ -161,6 +161,9 @@ final class SettingsPagesTests: XCTestCase {
         asOriginal.tap()
         let sheet = app.otherElements["ActivityListView"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 10), "choosing the original file did not open the system share sheet")
+        let captions = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "LP.CaptionBar"))
+        XCTAssertTrue(captions.firstMatch.waitForExistence(timeout: 10), "the share sheet does not say what it shares")
+        XCTAssertFalse(captions.matching(NSPredicate(format: "label CONTAINS[c] %@", "pdf")).firstMatch.exists, "choosing the original file shared a PDF")
     }
 
     func testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap() throws {
