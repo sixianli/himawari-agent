@@ -86,9 +86,11 @@ struct ChatInputBar: View {
         .keepsKeyboardOnTap()
     }
 
+    @ViewBuilder
     private var primaryButton: some View {
         let stops = trailing.primaryStops
-        return Button(action: stops ? { stop?() } : send) {
+        let enabled = stops ? stop != nil : canSend
+        let button = Button(action: stops ? { stop?() } : send) {
             ZStack {
                 Icon(.arrowUp, size: iconSize)
                     .opacity(stops ? 0 : 1)
@@ -97,14 +99,17 @@ struct ChatInputBar: View {
             }
             .frame(width: iconSize, height: iconSize)
         }
-        .buttonStyle(.borderedProminent)
         .buttonBorderShape(.circle)
         .controlSize(.large)
         .tint(Color.hmText)
-        .foregroundStyle(Color.hmOnText)
-        .disabled(stops ? stop == nil : !canSend)
+        .disabled(!enabled)
         .accessibilityLabel(Text(L.text(stops ? "chat.stop" : "chat.send")))
         .accessibilityIdentifier(stops ? "chat.stop" : "chat.send")
+        if enabled {
+            button.buttonStyle(.borderedProminent).foregroundStyle(Color.hmOnText)
+        } else {
+            button.buttonStyle(.bordered).foregroundStyle(Color.hmText)
+        }
     }
 
     private var middle: some View {
