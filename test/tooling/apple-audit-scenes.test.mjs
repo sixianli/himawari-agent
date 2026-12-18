@@ -10,6 +10,7 @@ import {
   declarationBlocks,
   scenesOfChangedBaseline,
   MAX_PR_SCENES,
+  MAX_PR_SCENES_MUST,
   fixedSample,
   fixedSampleShortfall,
   FIXED_SAMPLE_WANTED,
@@ -86,6 +87,34 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
     expect(reason).toBe("affected:fixed-sample");
     expect(scenes.filter((scene) => scene.startsWith("23-listen"))).toHaveLength(7);
     expect(scenes).not.toContain("04-chat");
+  });
+
+  it("直接改到的页面场景不会被 40 个上限挤掉（2026-12-17 事故：改了登录页、权限说明页、记忆编辑页、规则详情页，同一个 PR 里还改了共用文件，这几页的审计一个也没跑）", () => {
+    const screens = [
+      "clients/apple/Sources/HimawariShell/SignInView.swift",
+      "clients/apple/Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
+      "clients/apple/Sources/HimawariManage/Memory/MemoryDetailPage.swift",
+      "clients/apple/Sources/HimawariManage/Memory/RuleDetailPage.swift",
+    ];
+    const reported = [
+      "15-sign-in-1-code",
+      "15-sign-in-4-server",
+      "18-memory-more-1-edit",
+      "18-memory-more-3-rule-detail",
+      "19-settings-more-2-permission-primer",
+      "19-settings-more-3-permission-denied",
+    ];
+    const withShared = pick([...screens, "clients/apple/Sources/HimawariDesign/Palette.swift"]);
+    expect(withShared.reason).toBe("affected:fixed-sample");
+    for (const scene of reported) expect(withShared.scenes).toContain(scene);
+    expect(withShared.scenes.length).toBeLessThanOrEqual(MAX_PR_SCENES_MUST);
+    const withProject = pick([...screens, "clients/apple/App/Himawari.xcodeproj/project.pbxproj"]);
+    expect(withProject.reason).toMatch(/fixed-sample/u);
+    for (const scene of reported) expect(withProject.scenes).toContain(scene);
+    expect(withProject.scenes.length).toBeLessThanOrEqual(MAX_PR_SCENES_MUST);
+    const withAsset = pick([...screens, "clients/apple/App/Brand.xcassets/Contents.json"]);
+    expect(withAsset.reason).toMatch(/fixed-sample/u);
+    for (const scene of reported) expect(withAsset.scenes).toContain(scene);
   });
 
   it("只改测试、文档、脚本不挑场景；改审计测试自己不挑场景（由每晚的全量审计验证），改工程文件、Package.swift 时全部场景都审", () => {

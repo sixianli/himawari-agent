@@ -13,14 +13,16 @@ public struct BrowserLiveOpening: Identifiable, Equatable, Sendable {
     public let runId: String?
     public let browser: BrowserProfile
     public let takeOver: Bool
+    public let spot: String?
 
     public var id: String { "\(threadId)#\(browser.rawValue)" }
 
-    public init(threadId: String, runId: String?, browser: BrowserProfile, takeOver: Bool) {
+    public init(threadId: String, runId: String?, browser: BrowserProfile, takeOver: Bool, spot: String? = nil) {
         self.threadId = threadId
         self.runId = runId
         self.browser = browser
         self.takeOver = takeOver
+        self.spot = spot
     }
 }
 
@@ -36,9 +38,34 @@ public struct BrowserLiveFrame: Sendable, Equatable {
     public let url: String
 }
 
+public struct BrowserLiveBox: Sendable, Equatable {
+    public let x: Double
+    public let y: Double
+    public let width: Double
+    public let height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    static func decode(_ value: Any?) -> BrowserLiveBox? {
+        guard let object = value as? [String: Any] else { return nil }
+        let numbers = ["x", "y", "width", "height"].map { (object[$0] as? NSNumber)?.doubleValue }
+        guard let x = numbers[0], let y = numbers[1], let width = numbers[2], let height = numbers[3],
+              [x, y, width, height].allSatisfy(\.isFinite), width > 0, height > 0
+        else { return nil }
+        return BrowserLiveBox(x: x, y: y, width: width, height: height)
+    }
+}
+
 public enum BrowserLiveEvent: Sendable, Equatable {
     case ready(mode: BrowserLiveMode, url: String?)
     case frame(BrowserLiveFrame)
+    case spot(BrowserLiveBox)
+    case focus(editable: Bool, box: BrowserLiveBox?)
     case control(mode: BrowserLiveMode, secondsLeft: Int?, reason: String?)
     case controlEnding(secondsLeft: Int)
     case refused(reason: String)
@@ -60,6 +87,12 @@ public enum BrowserLiveEvent: Sendable, Equatable {
         case "control":
             guard let mode = (object["mode"] as? String).flatMap(BrowserLiveMode.init(rawValue:)) else { return nil }
             return .control(mode: mode, secondsLeft: object["secondsLeft"] as? Int, reason: object["reason"] as? String)
+        case "spot":
+            guard let box = BrowserLiveBox.decode(object["box"]) else { return nil }
+            return .spot(box)
+        case "focus":
+            guard let editable = object["editable"] as? Bool else { return nil }
+            return .focus(editable: editable, box: editable ? BrowserLiveBox.decode(object["box"]) : nil)
         case "notice":
             guard object["reason"] as? String == "control_ending", let seconds = object["secondsLeft"] as? Int else { return nil }
             return .controlEnding(secondsLeft: seconds)
@@ -103,10 +136,18 @@ public struct BrowserLiveSize: Sendable, Equatable {
     }
 }
 
+public enum BrowserLivePress: String, Sendable, Equatable {
+    case down
+    case move
+    case up
+}
+
 public enum BrowserLiveCommand: Sendable, Equatable {
     case ack
     case control(BrowserLiveMode)
+    case takeOver(spot: String)
     case tap(x: Double, y: Double)
+    case press(BrowserLivePress, x: Double, y: Double)
     case scroll(x: Double, y: Double, dx: Double, dy: Double)
     case text(String)
     case key(BrowserLiveKey)
@@ -121,8 +162,12 @@ public enum BrowserLiveCommand: Sendable, Equatable {
             object = ["type": "ack"]
         case let .control(mode):
             object = ["type": "control", "mode": mode.rawValue]
+        case let .takeOver(spot):
+            object = ["type": "control", "mode": BrowserLiveMode.takeover.rawValue, "spot": spot]
         case let .tap(x, y):
             object = ["type": "tap", "x": Self.share(x), "y": Self.share(y)]
+        case let .press(phase, x, y):
+            object = ["type": "press", "phase": phase.rawValue, "x": Self.share(x), "y": Self.share(y)]
         case let .scroll(x, y, dx, dy):
             object = ["type": "scroll", "x": Self.share(x), "y": Self.share(y), "dx": Self.shift(dx), "dy": Self.shift(dy)]
         case let .text(text):

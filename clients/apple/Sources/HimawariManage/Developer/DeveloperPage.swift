@@ -73,6 +73,7 @@ struct DeveloperBlocks: View {
     let blocks: [DeveloperBlock]
     var select: (DeveloperRoute) -> Void = { _ in }
     var messageOpener: DeveloperMessageOpener? = nil
+    @Environment(\.developerContextOpen) private var contextOpen
 
     enum Item {
         case row(DeveloperRow)
@@ -239,7 +240,7 @@ struct DeveloperBlocks: View {
                 DeveloperWaterfallRowView(row: row)
             }
         case .context(let context):
-            DeveloperContextRows(context: context)
+            DeveloperContextRows(context: context, opened: contextOpen)
         case .budget(let budget):
             DeveloperBudgetView(budget: budget)
         case .timeline(let timeline):
@@ -1257,9 +1258,23 @@ struct DeveloperWaterfallRowView: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var developerContextOpen: Set<String> = []
+}
+
 struct DeveloperContextRows: View {
     let context: DeveloperContext
-    @State private var expanded: Set<Int> = []
+    @State private var expanded: Set<Int>
+    @State private var expandedItems: Set<String>
+
+    init(context: DeveloperContext, opened: Set<String> = []) {
+        self.context = context
+        let parts = Array(context.parts.enumerated())
+        _expanded = State(initialValue: Set(parts.filter { opened.contains($0.element.name) }.map(\.offset)))
+        _expandedItems = State(initialValue: Set(parts.flatMap { index, part in
+            part.items.enumerated().filter { opened.contains($0.element.name) }.map { "\(index).\($0.offset)" }
+        }))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: SL.rowTextGap) {
@@ -1291,17 +1306,26 @@ struct DeveloperContextRows: View {
             }
             .accessibilityValue(expanded.contains(index) ? M.developerExpanded : M.developerCollapsed)
             if expanded.contains(index) {
-                ForEach(Array(part.items.enumerated()), id: \.offset) { _, item in
-                    if let route = item.open {
-                        NavigationLink(value: HerPage.Page.developerScreen(route)) {
+                ForEach(Array(part.items.enumerated()), id: \.offset) { itemIndex, item in
+                    let key = "\(index).\(itemIndex)"
+                    if item.items.isEmpty {
+                        DeveloperContextItemRow(item: item, swatch: part.swatch, depth: 1)
+                    } else {
+                        Button {
+                            if expandedItems.contains(key) { expandedItems.remove(key) } else { expandedItems.insert(key) }
+                        } label: {
                             DeveloperContextRow(
                                 swatch: nil, name: item.name, count: nil, mark: item.mark,
-                                tokens: item.tokens, share: item.share, chevron: nil, flipped: false)
+                                tokens: item.tokens, share: item.share,
+                                chevron: .chevronDown, flipped: expandedItems.contains(key),
+                                depth: 1, width: item.width, barSwatch: part.swatch)
                         }
-                    } else {
-                        DeveloperContextRow(
-                            swatch: nil, name: item.name, count: nil, mark: item.mark,
-                            tokens: item.tokens, share: item.share, chevron: nil, flipped: false)
+                        .accessibilityValue(expandedItems.contains(key) ? M.developerExpanded : M.developerCollapsed)
+                        if expandedItems.contains(key) {
+                            ForEach(Array(item.items.enumerated()), id: \.offset) { _, child in
+                                DeveloperContextItemRow(item: child, swatch: part.swatch, depth: 2)
+                            }
+                        }
                     }
                 }
             }
@@ -1318,6 +1342,27 @@ struct DeveloperContextRows: View {
     }
 }
 
+struct DeveloperContextItemRow: View {
+    let item: DeveloperContextItem
+    let swatch: String
+    let depth: Int
+
+    var body: some View {
+        if let route = item.open {
+            NavigationLink(value: HerPage.Page.developerScreen(route)) { row(chevron: nil) }
+        } else {
+            row(chevron: nil)
+        }
+    }
+
+    private func row(chevron: IconName?) -> DeveloperContextRow {
+        DeveloperContextRow(
+            swatch: nil, name: item.name, count: nil, mark: item.mark,
+            tokens: item.tokens, share: item.share, chevron: chevron, flipped: false,
+            depth: depth, width: item.width, barSwatch: swatch)
+    }
+}
+
 struct DeveloperContextRow: View {
     let swatch: String?
     let name: String
@@ -1327,6 +1372,9 @@ struct DeveloperContextRow: View {
     let share: String
     let chevron: IconName?
     let flipped: Bool
+    var depth: Int = 0
+    var width: Double? = nil
+    var barSwatch: String? = nil
 
     var body: some View {
         HStack(spacing: SL.rowGap) {
@@ -1343,13 +1391,24 @@ struct DeveloperContextRow: View {
                         .accessibilityHidden(true)
                 }
             }
-            HStack(alignment: .firstTextBaseline, spacing: SL.rowTextGap) {
-                Text(name).foregroundStyle(Color.hmText)
-                if let count {
-                    Text(count).font(.footnote).foregroundStyle(Color.hmMuted)
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                HStack(alignment: .firstTextBaseline, spacing: SL.rowTextGap) {
+                    Text(name).foregroundStyle(Color.hmText)
+                    if let count {
+                        Text(count).font(.footnote).foregroundStyle(Color.hmMuted)
+                    }
+                }
+                if let width, let barSwatch {
+                    GeometryReader { box in
+                        Capsule()
+                            .fill(DeveloperSwatch.color(barSwatch))
+                            .frame(width: max(DesignTokens.Size.contextItemBar, box.size.width * width))
+                    }
+                    .frame(height: DesignTokens.Size.contextItemBar)
+                    .accessibilityHidden(true)
                 }
             }
-            .padding(.leading, swatch == nil ? DesignTokens.Size.swatchDot + SL.rowGap : 0)
+            .padding(.leading, swatch == nil ? CGFloat(max(depth, 1)) * (DesignTokens.Size.swatchDot + SL.rowGap) : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             if let mark {
                 Text(M.developerContextMark(mark))

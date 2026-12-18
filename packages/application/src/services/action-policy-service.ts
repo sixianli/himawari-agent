@@ -590,6 +590,7 @@ export class ActionPolicyService {
         ? {
             handOver: Object.freeze({
               browser: input.handOver.browser,
+              ...(input.handOver.spot ? { spot: input.handOver.spot } : {}),
               ...(input.handOver.signIn
                 ? {
                     signIn: Object.freeze({
