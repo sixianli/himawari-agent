@@ -841,7 +841,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
       bodyPreview: HAND_OVER_REASON,
       handOver: { browser: "public", spot: expect.stringMatching(/^e\d+$/u) },
     });
-    const spotRef = (approval.display as { handOver: { spot: string } }).handOver.spot;
+    const spotRef = approval.display?.handOver?.spot;
     const socket = device.browserLive(
       threadId,
       "browser=public&maxHeight=480&maxWidth=640&quality=50",
