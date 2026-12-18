@@ -281,24 +281,34 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
       - name: 合并前审这个 PR 改到的页面场景：对比度、动态字体、截断、点击区域、读屏名字，超出登记表就失败（事故 I-121）
-        timeout-minutes: 40
+        timeout-minutes: 240
         id: pr-audit
         if: ${{ (github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled()) && steps.build.outcome == 'success' && github.event_name == 'pull_request' && env.CLIENT == 'true' && needs.changes.outputs.audit_scenes != '' }}
         env:
-          TEST_RUNNER_HIMAWARI_AUDIT_ONLY: ${{ needs.changes.outputs.audit_scenes }}
-        run: >-
-          set -o pipefail;
-          echo "审的场景：$TEST_RUNNER_HIMAWARI_AUDIT_ONLY";
-          xcodebuild test-without-building
-          -project clients/apple/App/Himawari.xcodeproj
-          -scheme Himawari
-          -configuration Debug
-          -destination "id=${{ steps.simulator.outputs.udid }}"
-          -derivedDataPath "$RUNNER_TEMP/dd"
-          -only-testing:HimawariUITests/AccessibilityAuditTests
-          -resultBundlePath pr-accessibility-audit.xcresult
-          | tee pr-accessibility-audit.log
-          | grep -E 'A11Y_AUDIT_|error:|Test Case .* (passed|failed)|\*\* TEST'
+          AUDIT_SCENES: ${{ needs.changes.outputs.audit_scenes }}
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set +e
+          echo "审的场景：$AUDIT_SCENES"
+          failed=0
+          index=0
+          : > pr-accessibility-audit.log
+          while IFS= read -r chunk; do
+            index=$((index + 1))
+            echo "第 $index 批：$chunk"
+            TEST_RUNNER_HIMAWARI_AUDIT_ONLY="$chunk" xcodebuild test-without-building \
+              -project clients/apple/App/Himawari.xcodeproj \
+              -scheme Himawari \
+              -configuration Debug \
+              -destination "id=$SIMULATOR_UDID" \
+              -derivedDataPath "$RUNNER_TEMP/dd" \
+              -only-testing:HimawariUITests/AccessibilityAuditTests \
+              -resultBundlePath "pr-accessibility-audit-$index.xcresult" < /dev/null 2>&1 \
+              | tee -a pr-accessibility-audit.log \
+              | grep -E 'A11Y_AUDIT_|error:|Test Case .* (passed|failed)|\*\* TEST'
+            if [ "${PIPESTATUS[0]}" -ne 0 ]; then failed=1; fi
+          done < <(node scripts/ci/apple-audit-chunks.mjs "$AUDIT_SCENES")
+          exit $failed
       - name: 列出这次审计发现的问题
         timeout-minutes: 2
         if: ${{ always() && steps.pr-audit.outcome != 'skipped' }}
@@ -309,7 +319,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: pr-accessibility-audit
-          path: pr-accessibility-audit.xcresult
+          path: pr-accessibility-audit-*.xcresult
           retention-days: 7
           if-no-files-found: ignore
       - name: 滚长对话、在长对话上开记忆页和模型列表，出现数得清的卡顿病根（滚动时主线程现场排字、一行排两遍、记忆页滚动时底下聊天页跟着重排）、掉帧远超同代码噪声、静止时主线程太忙就失败（事故 I-261205-4ysa）
