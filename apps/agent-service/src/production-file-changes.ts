@@ -17,6 +17,7 @@ import {
   type ThreadArtifactSource,
   type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
+import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import {
   DRAFT_RUN_END_CALL,
   type ProductionComputerFiles,
@@ -134,6 +135,7 @@ export class ProductionFileChanges {
   readonly #warn: (event: Record<string, unknown>) => void;
   readonly #ask: FileChangeAsker | undefined;
   readonly #outsideRun: (runId: string) => Promise<boolean>;
+  readonly #notes: Pick<ProductionFileChangeNotes, "tell"> | undefined;
 
   constructor(options: {
     readonly scope: ThreadArtifactScope;
@@ -144,7 +146,9 @@ export class ProductionFileChanges {
     readonly now: () => string;
     readonly ask?: FileChangeAsker;
     readonly outsideRun?: (runId: string) => Promise<boolean>;
+    readonly notes?: Pick<ProductionFileChangeNotes, "tell">;
   }) {
+    this.#notes = options.notes;
     this.#scope = options.scope;
     this.#store = options.store;
     this.#ledger = options.ledger;
@@ -193,27 +197,32 @@ export class ProductionFileChanges {
         runId,
         ...(hold ? { hold } : {}),
       });
-      if (settled.changes.length === 0) return 0;
       if (!context) {
-        this.#warn({
-          event: "computer.draft_unrecorded_changes",
-          runId,
-          changes: settled.changes.length,
-          at: this.#now(),
-        });
+        if (settled.changes.length > 0)
+          this.#warn({
+            event: "computer.draft_unrecorded_changes",
+            runId,
+            changes: settled.changes.length,
+            at: this.#now(),
+          });
         return 0;
       }
-      return await this.record({
-        ...context,
-        runId,
-        toolCallId: DRAFT_RUN_END_CALL,
-        settled,
-        reader: files.reader(
-          this.#scope.ownerId,
-          new Date(Date.parse(this.#now()) + 60_000).toISOString(),
-        ),
-        files,
-      });
+      const recorded =
+        settled.changes.length === 0
+          ? 0
+          : await this.record({
+              ...context,
+              runId,
+              toolCallId: DRAFT_RUN_END_CALL,
+              settled,
+              reader: files.reader(
+                this.#scope.ownerId,
+                new Date(Date.parse(this.#now()) + 60_000).toISOString(),
+              ),
+              files,
+            });
+      await this.#notes?.tell(runId, context.threadId);
+      return recorded;
     } finally {
       this.#runs.delete(runId);
       this.#live.delete(runId);

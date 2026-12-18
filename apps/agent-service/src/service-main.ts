@@ -168,6 +168,7 @@ import {
   type FileChangeAsker,
   ProductionFileChangeUndo,
 } from "./production-file-changes.js";
+import { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
@@ -1502,9 +1503,11 @@ export async function startTenantRuntime(
     let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
     let fileChangeAsker: FileChangeAsker | undefined;
+    let fileChangeNotes: ProductionFileChangeNotes | undefined;
     const fileReadServices = createProductionFileReadServices({
       configuration,
       fileChangeAsker: () => fileChangeAsker,
+      fileChangeNotes: () => fileChangeNotes,
       threadTitle: async (threadId) => (approvalThreadTitle ? approvalThreadTitle(threadId) : null),
       repository,
       authority: invocationAuthority,
@@ -2249,6 +2252,19 @@ export async function startTenantRuntime(
           timeStyle: "short",
           timeZone: ownerTimeZone.current(),
         });
+      fileChangeNotes = new ProductionFileChangeNotes({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        store: repository.threadArtifacts(),
+        threads: repository.threadRepository(),
+        commands: new ThreadCommandService({
+          repository: repository.threadRepository(),
+          clock: { now: () => clock.now() },
+          authority: () => activeAuthority.authorityFence(),
+        }),
+        payloads,
+        protector,
+        now: () => clock.now(),
+      });
       reminderInbox = new ProductionReminderInbox({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
