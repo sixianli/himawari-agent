@@ -37,7 +37,6 @@ struct DeveloperPage: View {
                     Button(action: openStatus) {
                         SettingsRow(icon: nil, title: M.serverStatusTitle, chevron: true)
                     }
-                    .buttonStyle(.pressable)
                 }
             }
         }
@@ -211,11 +210,9 @@ struct DeveloperBlocks: View {
         case .row(let row):
             if let route = row.open {
                 Button { open(route) } label: { DeveloperRowView(row: row, opens: true) }
-                    .buttonStyle(.pressable)
                     .developerRowAccessibility(row)
             } else if let reveal = row.reveal, let opens = messageOpener?(reveal.threadId, reveal.messageId) {
                 Button(action: opens) { DeveloperRowView(row: row, opens: true) }
-                    .buttonStyle(.pressable)
                     .developerRowAccessibility(row)
                     .accessibilityIdentifier("developer.skippedMessage")
             } else {
@@ -240,7 +237,6 @@ struct DeveloperBlocks: View {
         case .waterfall(let row):
             if let route = row.open {
                 Button { open(route) } label: { DeveloperWaterfallRowView(row: row, opens: true) }
-                    .buttonStyle(.pressable)
             } else {
                 DeveloperWaterfallRowView(row: row, opens: false)
             }
@@ -890,7 +886,6 @@ struct DeveloperScatterView: View {
         ForEach(Array(hits.prefix(Self.shown).enumerated()), id: \.offset) { _, point in
             if let route = point.row.open {
                 Button { open(route) } label: { DeveloperPointRow(point: point, opens: true) }
-                    .buttonStyle(.pressable)
             } else {
                 DeveloperPointRow(point: point, opens: false)
             }
@@ -1317,7 +1312,6 @@ struct DeveloperContextRows: View {
                     tokens: part.tokens, share: part.share,
                     chevron: .chevronDown, flipped: expanded.contains(index))
             }
-            .buttonStyle(.pressable)
             .accessibilityValue(expanded.contains(index) ? M.developerExpanded : M.developerCollapsed)
             if expanded.contains(index) {
                 ForEach(Array(part.items.enumerated()), id: \.offset) { _, item in
@@ -1327,7 +1321,6 @@ struct DeveloperContextRows: View {
                                 swatch: nil, name: item.name, count: nil, mark: item.mark,
                                 tokens: item.tokens, share: item.share, chevron: .chevronRight, flipped: false)
                         }
-                        .buttonStyle(.pressable)
                     } else {
                         DeveloperContextRow(
                             swatch: nil, name: item.name, count: nil, mark: item.mark,

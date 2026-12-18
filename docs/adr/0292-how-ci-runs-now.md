@@ -101,7 +101,9 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 ### PR 上跑哪些测试
 
 - 只在 `pull_request` 事件上缩小范围；手动触发、推送和 main 上的运行一律全量。
-- unit 和 contracts 照跑全量。integration、e2e、pi-compat、tooling 只跑 `vitest list --changed <PR 基线>` 选出的测试，可以是零个（`scripts/ci/test-scope.mjs`）。
+- integration 在 PR 上根本不跑：`ci/policy.json` 里三片集成测试的成员写着 `"events": ["push", "workflow_dispatch"]`，`ci.yml` 的 `tests` 矩阵按 `github.event_name` 选成员，PR 上只起 `others` 一台，三片只在合并队列候选（手动触发）和 main 上跑（[ADR 0353](0353-integration-tests-run-in-queue-candidates-not-on-every-pull-request-push.md)）。PR 上 `ci/required` 只等 PR 该跑的成员，汇总的 `deferred` 和作业摘要写明哪几片留给了候选；这种汇总不能当 main 的完整证据（`MAIN_COMPLETE_GATE_REQUIRED`）。`check-policy.mjs` 用 `INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY` 拦两件事：策略里集成测试成员的事件不是恰好 push 和 workflow_dispatch（或别的成员按事件挑），以及工作流的矩阵不是由策略生成的那条按事件选择的表达式（`eventMatrixInclude`）；基准 main 上还没写事件的策略由 `upgradeIntegrationInCandidates` 补上。想在合并前确认集成测试，在自己分支上手动触发一次 `ci.yml`（[交付模式](../../.agents/instructions/delivery-mode.md#full-ci-on-demand)）。
+- PR 上的 `apple/iphone` 有一步红了，后面的等机器安静、UI 测试、无障碍审计、滚动测速、Mac 编译和端到端都不再跑（回到 GitHub 默认的“前面都成功才跑”），作业最后一步打印 `APPLE_SKIPPED_AFTER_RED` 列出因此没跑的步骤；每天定时和手动触发的运行照旧前面红了也跑完（[ADR 0354](0354-pull-request-iphone-check-stops-at-the-first-red-step.md)）。`check-policy.mjs` 的 `validateApplePrStopsAfterFirstRed` 拦这几步在 PR 上仍带 `!cancelled()`、`always()` 或 `failure()` 接着跑。
+- unit 和 contracts 照跑全量。e2e、pi-compat、tooling 只跑 `vitest list --changed <PR 基线>` 选出的测试，可以是零个（`scripts/ci/test-scope.mjs`）。
 - 改动里只要有一个文件不是 `apps/`、`packages/`、`test/` 下的源码（配置文件 `*.config.*`、`vitest.*` 不算源码），也不是 `.md` 或 `.agents/` 下的记录，就全部全量。所以改依赖、SQL、JSON、`scripts/`、`ci/`、`.github/` 都跑全量。某个项目的 `vitest list` 出错时，那个项目退回全量。
 - 改动里的 `.md` 或 `.agents/` 文件（包括删掉的），只要 `apps/`、`packages/`、`test/`、`scripts/` 下有代码文件按路径写着它（`findPathReaders` 用 `git grep` 找），也全部全量，结果的范围说明写 `full-readers <读它的文件>`。`vitest list --changed` 只顺着 `import` 找，看不见测试用 `readFileSync` 读的文档；起因见 [I-261128-26h3](../incidents-and-gates.md#incidents)。
 - 汇总结果标 `scope: related`，只在 PR 上接受这种范围。完整测试在合进 `main` 后由 `Main confirmation` 补上。
@@ -122,7 +124,7 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 ### 合并和 main 上的确认
 
 - 合并前 PR 最新提交上的 `ci/required` 和 `apple/iphone` 必须都是成功（跳过算通过）。CI 本身坏了（GitHub 故障，并已确认失败和这个 PR 无关）时，只有 Andy 明确说这次不等 CI，才能在没变绿时合并，线程把他的原话和失败原因写进 PR 描述。什么时候由线程自己合并，见[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)。
-- 合进 `main` 后，`main.yml` 先找合并 PR 最新的成功运行，从它 `ci/required` 的日志里取回汇总结论（`main-evidence.mjs discover`）：只对 `api.github.com` 带令牌，要求标记恰好一段、base64 合法、SHA-256 相符。取到并核对通过时走轻量确认；拿不到、PR 运行超过 24 小时、结果标着 `related`（`MAIN_GATE_RELATED_SCOPE`），或改了 `.github`、`ci`、`scripts/ci`（`MAIN_VALIDATION_CHANGED`）时跑全量。确认作业自己再取一次证据，核对不过时以 `MAIN_EVIDENCE_NO_LONGER_VALID` 失败。
+- 合进 `main` 后，`main.yml` 先找测过同一份内容的完整 CI，从它 `ci/required` 的日志里取回汇总结论（`main-evidence.mjs discover`）：先找合并队列的候选运行（`mq/` 分支上手动触发的 CI），它测的提交和这次 `main` 提交的源代码树（git 里一个提交全部文件内容的指纹）一模一样才算；找不到再找合并 PR 最新的成功运行，它测的必须正好是“合并前的 main + 这个 PR”。2026-12-18 起先找候选：所有 PR 都走队列以后，PR 自己那次运行测的是更早的 main，几乎每次都以 `MAIN_GATE_CONTEXT` 对不上，12-17 一天 36 次 `main` 推送里 25 次重跑了整套 CI（约 2245 机器分钟），上线也跟着多等约 40 分钟。证据下载：只对 `api.github.com` 带令牌，要求标记恰好一段、base64 合法、SHA-256 相符。取到并核对通过时走轻量确认；拿不到、PR 运行超过 24 小时、结果标着 `related`（`MAIN_GATE_RELATED_SCOPE`），或改了 `.github`、`ci`、`scripts/ci`（`MAIN_VALIDATION_CHANGED`）时跑全量。确认作业自己再取一次证据，核对不过时以 `MAIN_EVIDENCE_NO_LONGER_VALID` 失败。
 
 <a id="merge-queue"></a>
 

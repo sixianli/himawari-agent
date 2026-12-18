@@ -41,9 +41,13 @@ struct ApprovalCard: View {
             AllowancePicker(approval: approval, days: allowanceDays, selection: $allowFor)
             HStack(spacing: 8) {
                 Button(ApprovalWords.decline(approval)) { respond(false, .once) }
-                    .buttonStyle(CapsuleButtonStyle(.secondary, height: DesignTokens.Size.pill))
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
                 Button(ApprovalWords.confirm(approval)) { respond(true, allowFor) }
-                    .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pill))
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
             }
             .disabled(busy)
         }
@@ -73,15 +77,28 @@ struct HandOverCard: View {
             VStack(spacing: 10) {
                 if let signIn {
                     Button(L.text("handOver.signIn"), action: signIn)
-                        .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pill))
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.large)
+                        .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.signIn")
                 }
                 HStack(spacing: 10) {
-                    Button(L.text("handOver.takeOver"), action: takeOver)
-                        .buttonStyle(CapsuleButtonStyle(signIn == nil ? .primary : .secondary, height: DesignTokens.Size.pill))
-                        .accessibilityIdentifier("handOver.takeOver")
+                    Group {
+                        if signIn == nil {
+                            Button(L.text("handOver.takeOver"), action: takeOver)
+                                .buttonStyle(.glassProminent)
+                        } else {
+                            Button(L.text("handOver.takeOver"), action: takeOver)
+                                .buttonStyle(.glass)
+                        }
+                    }
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+                    .accessibilityIdentifier("handOver.takeOver")
                     Button(L.text("handOver.decline"), action: decline)
-                        .buttonStyle(CapsuleButtonStyle(.secondary, height: DesignTokens.Size.pill))
+                        .buttonStyle(.glass)
+                        .controlSize(.large)
+                        .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.decline")
                 }
             }
@@ -250,7 +267,6 @@ public struct InlineApprovalCard: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .tint(Color.hmSun)
             }
         }
         .task { await model.refresh() }
@@ -331,13 +347,19 @@ public struct ApprovalDetailView: View {
                     }
                     HStack(spacing: 8) {
                         Button(ApprovalWords.decline(approval)) { decide(false) }
-                            .buttonStyle(CapsuleButtonStyle(.secondary, height: DesignTokens.Size.pillBig))
+                            .buttonStyle(.glass)
+                            .controlSize(.large)
+                            .buttonSizing(.flexible)
                         if let handOver = approval.display?.handOver {
                             Button(L.text("handOver.takeOver")) { takeOver(handOver) }
-                                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                                .buttonStyle(.glassProminent)
+                                .controlSize(.large)
+                                .buttonSizing(.flexible)
                         } else {
                             Button(ApprovalWords.confirm(approval)) { decide(true) }
-                                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                                .buttonStyle(.glassProminent)
+                                .controlSize(.large)
+                                .buttonSizing(.flexible)
                         }
                     }
                 }
@@ -501,7 +523,6 @@ struct PermissionAbilitiesPage: View {
                             title: L.text("abilities.systemAccess"),
                             value: L.text("permission.status.\(permission.status.rawValue)"))
                     }
-                    .buttonStyle(.pressable)
                 }
                 if !entries.isEmpty {
                     Section(L.text("abilities.title")) {
@@ -572,7 +593,7 @@ public struct PermissionPrimerView: View {
             case .authorized:
                 Text(L.text("permission.allowed"))
                     .hmType(DesignTokens.TypeScale.secondary)
-                    .foregroundStyle(Color.hmSun)
+                    .foregroundStyle(Color.hmMuted)
             case .notDetermined:
                 Text(L.text("permission.next"))
                     .hmType(DesignTokens.TypeScale.secondary)
@@ -586,15 +607,21 @@ public struct PermissionPrimerView: View {
             switch permission.status {
             case .notDetermined:
                 Button(L.text("permission.continue"), action: ask)
-                    .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                    .buttonStyle(.glassProminent)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
             case .denied:
                 Button(L.text("permission.openSettings")) {
                     if let url = URL(string: SystemSettings.appURL) { openURL(url) }
                 }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
             default:
                 Button(L.text("common.done"), action: close)
-                    .buttonStyle(CapsuleButtonStyle(.secondary, height: DesignTokens.Size.pillBig))
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
             }
         }
         .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)

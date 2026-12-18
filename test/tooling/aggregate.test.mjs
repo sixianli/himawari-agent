@@ -47,8 +47,8 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-function positive() {
-  const reports = expectedMembers(policy).map(({ check, member }) => {
+function positive(event = context.event) {
+  const reports = expectedMembers(policy, event).map(({ check, member }) => {
     const projects = (member.projects ?? check.projects).map((id) => ({ id, counts: count() }));
     const counts = projects.length
       ? Object.fromEntries(
@@ -80,6 +80,7 @@ function positive() {
         checkId: check.id,
         matrixKey: member.key,
         ...context,
+        event,
         toolchain: {
           node: member.node,
           npm: "11.8.0",
@@ -107,7 +108,7 @@ function positive() {
   return {
     policy,
     toolchainLock,
-    context: structuredClone(context),
+    context: { ...structuredClone(context), event },
     needs: Object.fromEntries(
       policy.checks
         .filter((check) => check.id !== "required")
@@ -116,8 +117,8 @@ function positive() {
     reports,
   };
 }
-const run = (mutate) => {
-  const input = positive();
+const run = (mutate, event) => {
+  const input = positive(event);
   mutate(input);
   return aggregate(input);
 };
@@ -171,7 +172,7 @@ describe("PR 上只跑相关测试时的汇总 [ADR-0268]", () => {
   ])("反向：%s带相关范围时被拒", (_name, mutate, reason) => {
     const result = run((input) => {
       for (const report of input.reports) report.result.event = input.context.event;
-      relate(input, "tests", ["integration"]);
+      relate(input, "tests", ["e2e"]);
       mutate(input);
       for (const report of input.reports) report.result.event = input.context.event;
     });
@@ -182,14 +183,14 @@ describe("PR 上只跑相关测试时的汇总 [ADR-0268]", () => {
     const result = run((input) => {
       const check = selected(input, "tests", "integration-1");
       check.result.projects.find((project) => project.id === "integration").counts = zero();
-    });
+    }, "workflow_dispatch");
     expect(result.status).toBe("failed");
   });
 });
 
 describe("tests 拆成四台并行时的汇总 [ADR-0275]", () => {
   it("每台只报自己那几个项目时通过", () => {
-    const input = positive();
+    const input = positive("workflow_dispatch");
     expect(
       input.reports
         .filter((entry) => entry.result.checkId === "tests")
@@ -212,7 +213,7 @@ describe("tests 拆成四台并行时的汇总 [ADR-0275]", () => {
           shard.projects.reduce((sum, project) => sum + project.counts[key], 0),
         ]),
       );
-    });
+    }, "workflow_dispatch");
     expect(extra.failures.map((failure) => failure.reason)).toContain(
       "Project count set differs from policy",
     );
@@ -221,9 +222,45 @@ describe("tests 拆成四台并行时的汇总 [ADR-0275]", () => {
         (entry) =>
           !(entry.result.checkId === "tests" && entry.result.matrixKey === "integration-2"),
       );
-    });
+    }, "workflow_dispatch");
     expect(missing.status).toBe("failed");
     expect(missing.missing).toContain("tests/integration-2");
+  });
+});
+
+describe("集成测试只在合并队列候选上跑 [ADR-0353]", () => {
+  const integration = ["tests/integration-1", "tests/integration-2", "tests/integration-3"];
+  it("PR 上不等三片集成测试，汇总写明它们留给候选", () => {
+    const result = aggregate(positive("pull_request"));
+    expect(result.status).toBe("passed");
+    expect(result.expected).toHaveLength(6);
+    expect(result.expected.filter((id) => integration.includes(id))).toEqual([]);
+    expect(result.deferred).toEqual(integration);
+    expect(validateRecord("GateSummary", result)).toBe(result);
+  });
+  it.each(["push", "workflow_dispatch"])("%s 上三片集成测试一片都不能少", (event) => {
+    expect(aggregate(positive(event)).expected).toEqual(expect.arrayContaining(integration));
+    const result = run((input) => {
+      input.reports = input.reports.filter(
+        (entry) =>
+          !(entry.result.checkId === "tests" && entry.result.matrixKey === "integration-3"),
+      );
+    }, event);
+    expect(result.status).toBe("failed");
+    expect(result.missing).toEqual(["tests/integration-3"]);
+  });
+  it("反向：PR 上冒出集成测试的报告被拒，不当成多跑了一片", () => {
+    const pullRequest = positive("pull_request");
+    const shard = positive("workflow_dispatch").reports.find(
+      (entry) => entry.result.matrixKey === "integration-1",
+    );
+    shard.result.event = "pull_request";
+    pullRequest.reports.push(shard);
+    const result = aggregate(pullRequest);
+    expect(result.status).toBe("failed");
+    expect(result.failures.map((failure) => failure.reason)).toContain(
+      "Matrix member does not run on pull_request",
+    );
   });
 });
 
@@ -236,9 +273,10 @@ describe("complete-attempt gate", () => {
     ).toThrow("CI_EVENT_UNSUPPORTED");
   });
   it("accepts the complete positive control and emits a closed GateSummary", () => {
-    const result = aggregate(positive());
+    const result = aggregate(positive("workflow_dispatch"));
     expect(result.status).toBe("passed");
     expect(result.expected).toHaveLength(9);
+    expect(result.deferred).toEqual([]);
     expect(result.failures).toEqual([]);
     expect(validateRecord("GateSummary", result)).toBe(result);
   });

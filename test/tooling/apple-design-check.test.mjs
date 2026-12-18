@@ -9,14 +9,23 @@ import {
   findContrastProblems,
   findFontViolations,
   findPronounViolations,
+  findStructureViolations,
+  findThemeViolations,
   findViolations,
   findWebViolations,
 } from "../../clients/apple/scripts/check-design.mjs";
 import {
   generate,
+  generateAccentColor,
   generateCss,
   parseColor,
 } from "../../clients/apple/scripts/make-design-tokens.mjs";
+
+async function writeAccent(apple, tokens) {
+  const folder = path.join(apple, "App/Brand.xcassets/AccentColor.colorset");
+  await mkdir(folder, { recursive: true });
+  await writeFile(path.join(folder, "Contents.json"), generateAccentColor(tokens));
+}
 
 it("rejects color literals in page code", () => {
   for (const line of [
@@ -136,7 +145,15 @@ it("rejects plain buttons whose empty space cannot be tapped", () => {
   ]) {
     expect(findViolations(line, "X.swift").map((v) => v.code)).toEqual(["plain-button"]);
   }
-  expect(findViolations(".buttonStyle(.pressable)", "X.swift")).toEqual([]);
+  expect(findViolations(".buttonStyle(.bordered)", "X.swift")).toEqual([]);
+});
+
+it("rejects the home-made pressable style on new buttons, so list rows and text buttons keep the system press feedback (ADR 0352)", () => {
+  for (const line of [".buttonStyle(.pressable)", ".buttonStyle( .pressable )"]) {
+    expect(findViolations(line, "X.swift").map((v) => v.code)).toEqual(["pressable-button"]);
+  }
+  expect(findViolations(".buttonStyle(.glass)", "X.swift")).toEqual([]);
+  expect(findViolations(".buttonStyle(.glassProminent)", "X.swift")).toEqual([]);
 });
 
 it("lets only the answer body use the system serif, New York, and still rejects custom fonts there", () => {
@@ -195,18 +212,9 @@ const DIFF_BACKGROUNDS = ["diffAddedLine", "diffRemovedLine", "diffAddedWord", "
 
 const readable = (bg, fg) =>
   Object.fromEntries(
-    [
-      "surface",
-      "text",
-      "muted",
-      "sun",
-      "danger",
-      "success",
-      "glyph",
-      "onText",
-      "speak",
-      ...DIFF_BACKGROUNDS,
-    ].map((name) => [name, ["surface", "onText", ...DIFF_BACKGROUNDS].includes(name) ? bg : fg]),
+    ["surface", "text", "muted", "danger", "success", "onText", "speak", ...DIFF_BACKGROUNDS].map(
+      (name) => [name, ["surface", "onText", ...DIFF_BACKGROUNDS].includes(name) ? bg : fg],
+    ),
   );
 const tokens = {
   color: {
@@ -277,6 +285,7 @@ it("fails when page code has a literal and when generated tokens are stale", asy
       path.join(apple, "Sources/HimawariDesign/Generated/DesignTokens.swift"),
       generate(tokens),
     );
+    await writeAccent(apple, tokens);
     await writeFile(
       path.join(apple, "Sources/HimawariChat/Good.swift"),
       ".hmType(DesignTokens.TypeScale.body)\n",
@@ -339,6 +348,7 @@ it("rejects literal colors and sizes in the Safari panel and keeps its token CSS
       path.join(apple, "Sources/HimawariDesign/Generated/DesignTokens.swift"),
       generate(tokens),
     );
+    await writeAccent(apple, tokens);
     await writeFile(path.join(web, "tokens.css"), css);
     await writeFile(path.join(web, "popup.css"), "body { background: var(--color-bg); }\n");
     expect(checkDesign(apple, repo)).toEqual({ problems: [], tokensChecked: true });
@@ -413,10 +423,8 @@ it("measures text contrast of the approved tokens in light and dark", () => {
     surface: "#ffffff",
     text: "#000000",
     muted: "#767676",
-    sun: "#000000",
     danger: "#000000",
     success: "#000000",
-    glyph: "#000000",
     speak: "#000000",
     onText: "#ffffff",
     diffAddedLine: "rgba(0,128,0,0.12)",
@@ -437,10 +445,10 @@ it("measures text contrast of the approved tokens in light and dark", () => {
   ]);
   expect(low[0].ratio).toBeLessThan(4.5);
   expect(
-    findContrastProblems({ color: { dark: { ...palette, glyph: "rgba(0,0,0,0.2)" } } }).map(
+    findContrastProblems({ color: { dark: { ...palette, muted: "rgba(0,0,0,0.2)" } } }).map(
       (p) => p.fg,
     ),
-  ).toEqual(["glyph", "glyph"]);
+  ).toEqual(["muted", "muted"]);
 });
 
 it("lets the baseline hold known debt but never more, and flags entries that went stale", () => {
@@ -516,4 +524,135 @@ it("emits bubble color presets and checks their text contrast in both appearance
     "light sample.on",
     "dark sample.on",
   ]);
+});
+
+it("rejects the gold theme color and an app-wide tint at the root, with the lines that painted the app gold (ADR 0352)", () => {
+  expect(
+    findThemeViolations("        .tint(Color.hmSun)\n", "Sources/HimawariShell/RootView.swift").map(
+      (v) => v.code,
+    ),
+  ).toEqual(["no-theme-color"]);
+  expect(
+    findThemeViolations(
+      "        let host = UIHostingController(rootView: HandoverSheetScene(model: model).tint(Color.hmSun))\n",
+      "Sources/HimawariShare/ExtensionSupport.swift",
+    ).map((v) => v.code),
+  ).toEqual(["no-theme-color"]);
+  expect(
+    findThemeViolations(
+      "                    .foregroundStyle(Color.hmSun)\n",
+      "Sources/HimawariChat/BackgroundWorkView.swift",
+    ).map((v) => v.code),
+  ).toEqual(["no-theme-color"]);
+  expect(
+    findThemeViolations(
+      ".fill(sun ? DesignTokens.Colors.sunBright.color : DesignTokens.Colors.success.color)\n",
+      "Sources/HimawariManage/ManageDemo.swift",
+    ).map((v) => v.code),
+  ).toEqual(["no-theme-color"]);
+  expect(
+    findThemeViolations(
+      "        .tint(Color.hmPurple)\n",
+      "Sources/HimawariShell/RootView.swift",
+    ).map((v) => v.code),
+  ).toEqual(["no-theme-color"]);
+  expect(
+    findThemeViolations("        .tint(Color.hmText)\n", "Sources/HimawariShell/RootView.swift"),
+  ).toEqual([]);
+  expect(
+    findThemeViolations(
+      "            .tint(Color.hmText)\n",
+      "Sources/HimawariShell/SignInView.swift",
+    ),
+  ).toEqual([]);
+  expect(
+    findThemeViolations("let petal = Color.hmSun\n", "Sources/HimawariDesign/Sunflower.swift"),
+  ).toEqual([]);
+});
+
+it("rejects a sheet sized to its measured content, which cut a long memory off (I-261217-vcpz)", () => {
+  expect(
+    findStructureViolations(
+      "            .presentationDetents(detailHeight > 0 ? [.height(detailHeight)] : [.medium])\n",
+      "Sources/HimawariManage/MemoryRootView.swift",
+    ).map((v) => v.code),
+  ).toEqual(["no-measured-sheet"]);
+  expect(
+    findStructureViolations("            .presentationDetents([.medium, .large])\n", "X.swift"),
+  ).toEqual([]);
+  expect(
+    findStructureViolations("            .presentationDetents([.height(320)])\n", "X.swift"),
+  ).toEqual([]);
+});
+
+it("rejects a capsule drawn behind a button, and accepts system button styles", () => {
+  const memoryDetail = [
+    "            Button(action: edit) {",
+    "                Text(M.memoryEditAction)",
+    "                    .hmType(L.action)",
+    "                    .foregroundStyle(Color.hmText)",
+    "                    .padding(.horizontal, L.pillPaddingHorizontal)",
+    "                    .frame(minHeight: L.pill)",
+    "                    .background(Color.hmFill, in: Capsule())",
+    "            }",
+    "            .buttonStyle(.pressable)",
+  ].join("\n");
+  expect(
+    findStructureViolations(
+      memoryDetail,
+      "Sources/HimawariManage/Memory/MemoryDetailSheet.swift",
+    ).map((v) => [v.code, v.line]),
+  ).toEqual([["no-hand-drawn-button", 1]]);
+  const style = [
+    "public struct CapsuleButtonStyle: ButtonStyle {",
+    "    public func makeBody(configuration: Configuration) -> some View {",
+    "        CapsuleButtonBody { configuration.label }",
+    "    }",
+    "}",
+    "private struct CapsuleButtonBody<Label: View>: View {",
+    "    var body: some View {",
+    "        label.background(Color.hmText, in: Capsule())",
+    "    }",
+    "}",
+  ].join("\n");
+  expect(findStructureViolations(style, "X.swift").map((v) => v.code)).toEqual([
+    "no-hand-drawn-button",
+  ]);
+  const bar = [
+    "        Button {",
+    "            viewing = true",
+    "        } label: {",
+    "            WritingBar()",
+    "        }",
+    "struct WritingBar: View {",
+    "    var body: some View {",
+    "        Capsule().fill(Color.hmFill)",
+    "    }",
+    "}",
+  ].join("\n");
+  expect(findStructureViolations(bar, "X.swift")).toEqual([]);
+  const system = [
+    "            Button(M.memoryEditAction, action: edit)",
+    "                .buttonStyle(.glass)",
+    "            Button(role: .destructive) {",
+    "                delete()",
+    "            } label: {",
+    "                Text(M.memoryDeleteAction)",
+    "            }",
+    "            .buttonStyle(.glass)",
+  ].join("\n");
+  expect(findStructureViolations(system, "X.swift")).toEqual([]);
+});
+
+it("generates the app accent color from the text token, so buttons and links are black or white", () => {
+  const accent = JSON.parse(generateAccentColor(tokens));
+  expect(accent.colors).toHaveLength(2);
+  expect(accent.colors[0].color.components).toEqual({
+    alpha: "1.000",
+    blue: "0.129",
+    green: "0.161",
+    red: "0.145",
+  });
+  expect(accent.colors[1].appearances).toEqual([{ appearance: "luminosity", value: "dark" }]);
+  expect(accent.colors[1].color.components.red).toBe("0.894");
 });

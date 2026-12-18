@@ -1,19 +1,14 @@
 import Foundation
 
-public enum AttachmentUpload: String, Codable, Sendable {
-    case text
-    case image
-}
-
 extension DeviceAPI {
-    public func uploadAttachment(requestId: String, content: String, as upload: AttachmentUpload) async throws -> String {
+    public func uploadImage(requestId: String, dataURL: String) async throws -> String {
         struct Body: Encodable {
             let requestId: String
             let content: String
-            let `as`: AttachmentUpload
+            let `as` = "image"
         }
         struct Reply: Decodable { let ref: String }
-        let body = try JSONEncoder().encode(Body(requestId: requestId, content: content, as: upload))
+        let body = try JSONEncoder().encode(Body(requestId: requestId, content: dataURL))
         let data = try await http.send(DeviceRequest(method: "POST", path: "attachments", body: body))
         let ref = try decode(Reply.self, data).ref
         guard !ref.isEmpty, !ref.contains(where: { $0.isWhitespace || "\"<>".contains($0) }) else {

@@ -1,7 +1,6 @@
 "senses.title" = "让 Himawari 感知";
 "senses.thisDevice" = "这台 iPhone";
 "senses.handedOver" = "你交给 Himawari 的";
-"senses.footnote" = "每一项都能单独关。关掉后不再记新的，已经记下的留在“感知到的”里，可以删。";
 "senses.close" = "关闭";
 
 "item.location.name" = "位置";
@@ -135,7 +134,6 @@
 "delete.segment.episodes" = "按经历";
 "delete.segment.days" = "按天";
 "delete.segment.kinds" = "按种类";
-"delete.footer" = "服务器和这台 iPhone 上的一起删掉。";
 "delete.confirmBody" = "服务器和这台 iPhone 上的一起删掉，删了不能恢复。";
 "delete.confirmEpisode" = "删掉“%@”这段经历？";
 "delete.confirmThisEpisode" = "删掉这段经历？";

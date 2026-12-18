@@ -123,6 +123,7 @@ public final class ChatStore {
     @ObservationIgnored public var heldActions: (any HeldActionsSource)?
     @ObservationIgnored private var heldExpiry: [String: Task<Void, Never>] = [:]
     @ObservationIgnored public var onConnectionChange: (@MainActor (_ online: Bool, _ offlineShown: Bool) -> Void)?
+    @ObservationIgnored public var onOwnerSent: (@MainActor () -> Void)?
 
     public init(
         api: DeviceAPI,
@@ -337,6 +338,13 @@ public final class ChatStore {
     public func awaitsReply(in threadId: String) -> Bool {
         !showsStreaming(in: threadId)
             && TranscriptLayout.awaitsReply(runs: details[threadId]?.runs ?? [], acceptedNotShown: !acceptedMessages(in: threadId).isEmpty)
+    }
+
+    public func isAnswering(in threadId: String) -> Bool {
+        isPreparing(in: threadId)
+            || sending.values.contains { $0.threadId == threadId }
+            || awaitsReply(in: threadId)
+            || isBusy(in: threadId)
     }
 
     public func workingRun(in threadId: String) -> ThreadRunSummary? {
@@ -619,6 +627,7 @@ public final class ChatStore {
             #endif
             return
         }
+        onOwnerSent?()
         let revision = details[threadId]?.thread.revision ?? threads.first(where: { $0.threadId == threadId })?.revision ?? createdRevisions[threadId] ?? 1
         let message = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: trimmed, createdAt: Date(), spoken: spoken)
         sending[messageId] = message
@@ -632,6 +641,7 @@ public final class ChatStore {
             return
         }
         guard !frozen else { return }
+        onOwnerSent?()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let early = MessageAttachments.provisional(text: trimmed, attachments: attachments)
         for (ref, data) in early.images { attachmentImages[ref] = data }

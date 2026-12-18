@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { openNetworkEgress } from "../network-egress.ts";
 import type { ComputerFirewall } from "./firewall.ts";
+import { ANY_PUBLIC_SITE } from "./types.ts";
+
+export { ANY_PUBLIC_SITE };
 
 const HOST =
   /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
@@ -9,6 +12,10 @@ export function normalizeAllowedDomains(domains: readonly string[]): readonly st
   const targets = new Set<string>();
   for (const raw of domains) {
     const entry = raw.trim().toLowerCase();
+    if (entry === ANY_PUBLIC_SITE) {
+      targets.add(ANY_PUBLIC_SITE);
+      continue;
+    }
     const match = /^([^:]+)(?::([1-9][0-9]{0,4}))?$/.exec(entry);
     const host = match?.[1];
     const port = match?.[2] ? Number(match[2]) : null;
@@ -21,8 +28,6 @@ export function normalizeAllowedDomains(domains: readonly string[]): readonly st
   }
   return [...targets].sort();
 }
-
-export const ANY_PUBLIC_SITE = "*";
 
 export class CallAllowlist {
   private readonly calls = new Map<number, readonly string[]>();

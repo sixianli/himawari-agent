@@ -33,10 +33,6 @@ public struct TasksPage: View {
                             .accessibilityIdentifier("tasks.round")
                         }
                     }
-                } footer: {
-                    Text(L.text("tasks.subtitle"))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
                 }
             }
         }
@@ -294,7 +290,7 @@ struct TreeSubthreadRow: View {
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
             Icon(.subtask, size: DesignTokens.IconSize.listRow)
-                .foregroundStyle(subthread.tag == .working ? Color.hmSun : Color.hmText)
+                .foregroundStyle(Color.hmText)
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
                 Text(BackgroundWorkText.name(subthread))
                     .hmType(DesignTokens.TypeScale.body)
