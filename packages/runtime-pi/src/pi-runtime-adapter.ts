@@ -1455,6 +1455,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   readonly #activeSessions = new Map<RuntimeRequest["runId"], AgentSession>();
   readonly #cancelledRuns = new Set<RuntimeRequest["runId"]>();
   readonly #runsCancelledForGood = new Set<RuntimeRequest["runId"]>();
+  readonly #shownAnswers = new Map<
+    RuntimeRequest["runId"],
+    { readonly request: RuntimeRequest; readonly texts: Map<unknown, string> }
+  >();
   readonly #historyWrites = new Map<
     RuntimeRequest["runId"],
     Promise<RuntimeHistoryReference | undefined>
@@ -1506,6 +1510,19 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     if (!isModelVisible(classification)) throw new TypeError("RUNTIME_CONTENT_NOT_MODEL_VISIBLE");
   }
 
+  async captureStoppedAnswer(runId: RuntimeRequest["runId"]): Promise<PayloadRef | null> {
+    const shown = this.#shownAnswers.get(runId);
+    const capture = this.#dependencies.projection.captureStoppedAnswer;
+    if (!shown || !capture) return null;
+    const text = [...shown.texts.values()].filter((part) => part.trim()).join("\n\n");
+    if (!text.trim()) return null;
+    return capture.call(this.#dependencies.projection, {
+      runId,
+      text: redactMachineSecrets(text),
+      dataClassification: this.#visibleOf(shown.request),
+    });
+  }
+
   async cancel(runId: RuntimeRequest["runId"], reason: RuntimeCancelReason): Promise<void> {
     this.#cancelledRuns.add(runId);
     if (reason === "run_cancelled") this.#runsCancelledForGood.add(runId);
@@ -1550,6 +1567,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const runLog: RunLogPointers = { assistantRef: undefined, toolEndedAt: new Map() };
     let finalAssistant: AssistantMessage | undefined;
     const answeredTexts: string[] = [];
+    const shownAnswer = new Map<unknown, string>();
+    this.#shownAnswers.set(request.runId, { request, texts: shownAnswer });
     let suspended: Extract<RuntimeEvent, { type: "runtime.suspended" }> | undefined;
     let unknownTool: Extract<RuntimeEvent, { type: "runtime.result_unknown" }> | undefined;
     const parallelToolsInFlight = new Set<string>();
@@ -2179,6 +2198,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         }
 
         if (
+          (event.type === "message_update" || event.type === "message_end") &&
+          event.message.role === "assistant"
+        )
+          shownAnswer.set(
+            event.message.timestamp,
+            event.message.content
+              .flatMap((block) => (block.type === "text" ? [block.text] : []))
+              .join(""),
+          );
+
+        if (
           this.#dependencies.onAssistantText &&
           event.type === "message_update" &&
           event.message.role === "assistant" &&
@@ -2385,6 +2415,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             : runtimeFailure(request, this.now(), code)),
       );
       this.#activeSessions.delete(request.runId);
+    } finally {
+      this.#shownAnswers.delete(request.runId);
     }
   }
 

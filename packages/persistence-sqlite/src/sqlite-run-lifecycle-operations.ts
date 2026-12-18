@@ -134,11 +134,14 @@ function cancellation(value: unknown): RunCancellationInput {
     throw new TypeError("Owner cancellation cannot carry an execution lease");
   const parsed = command({ ...input, nextStatus: "cancelled" });
   const { nextStatus: _nextStatus, executionLease: _executionLease, ...base } = parsed;
-  return base;
+  return input["stoppedAnswerRef"] === undefined
+    ? base
+    : { ...base, stoppedAnswerRef: string(input["stoppedAnswerRef"]) };
 }
 
 function cancelledMutation(input: RunCancellationInput): TransitionRunStateInput {
-  return { ...input, nextStatus: "cancelled" };
+  const { stoppedAnswerRef: _stoppedAnswerRef, ...base } = input;
+  return { ...base, nextStatus: "cancelled" };
 }
 
 function completion(value: unknown): RunCompletionInput {
@@ -346,7 +349,9 @@ export class SqliteRunLifecycleOperations {
   private readonly assertDiskHeadroom: () => void;
   private readonly thread: Pick<
     SqliteThreadOperations,
-    "commitAssistantMessage" | "admitBackgroundNoticeInTransaction"
+    | "commitAssistantMessage"
+    | "admitBackgroundNoticeInTransaction"
+    | "keepStoppedAnswerInTransaction"
   >;
   private readonly executionLease: ExecutionLeaseGuardFactory;
 
@@ -356,7 +361,9 @@ export class SqliteRunLifecycleOperations {
     assertDiskHeadroom: () => void,
     thread: Pick<
       SqliteThreadOperations,
-      "commitAssistantMessage" | "admitBackgroundNoticeInTransaction"
+      | "commitAssistantMessage"
+      | "admitBackgroundNoticeInTransaction"
+      | "keepStoppedAnswerInTransaction"
     >,
     executionLease: ExecutionLeaseGuardFactory,
   ) {
@@ -664,6 +671,14 @@ export class SqliteRunLifecycleOperations {
             runId: input.runId,
           });
         this.writeCancelledCheckpoint(input, now);
+        if (input.stoppedAnswerRef !== undefined)
+          this.thread.keepStoppedAnswerInTransaction({
+            ownerId: input.ownerId,
+            agentId: input.agentId,
+            runId: input.runId,
+            contentRef: input.stoppedAnswerRef,
+            committedAt: now,
+          });
         return writeRunReceiptInTransaction(this.database, mutation, authority, now, revision);
       })
       .immediate();
