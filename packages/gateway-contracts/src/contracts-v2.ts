@@ -1033,6 +1033,13 @@ export const ACTION_ENTRY_UNDO = [
   "failed",
 ] as const;
 export const ACTION_ENTRY_BASES = ["approved", "rule", "allowance", "option", "policy"] as const;
+export const ACTION_OPEN_SCREENS = ["timer"] as const;
+const actionWording = (limit: number, options?: { readonly allowLineBreaks?: boolean }) =>
+  object({
+    zh: codePointString(limit, options),
+    en: codePointString(limit, options),
+    ja: codePointString(limit, options),
+  });
 const actionEntrySchema = object({
   entryId: machineString,
   threadId: machineString,
@@ -1067,6 +1074,28 @@ const actionEntrySchema = object({
       en: codePointString(400),
       ja: codePointString(400),
     }),
+  ),
+  name: nullable(actionWording(80)),
+  thing: nullable(
+    object({
+      text: actionWording(2001, { allowLineBreaks: true }),
+      before: nullable(actionWording(2001, { allowLineBreaks: true })),
+      facts: array(
+        object({
+          label: actionWording(80),
+          value: nullable(actionWording(401)),
+          at: nullable(timestamp),
+        }),
+      ),
+      live: booleanValue,
+      open: nullable(object({ screen: enumeration(ACTION_OPEN_SCREENS), id: machineString })),
+    }),
+  ),
+  source: nullable(object({ label: actionWording(120), at: timestamp })),
+  reason: nullable(object({ text: codePointString(201), owner: booleanValue })),
+  grant: nullable(actionWording(400)),
+  undoAction: nullable(
+    object({ label: actionWording(80), destructive: booleanValue, done: actionWording(120) }),
   ),
 });
 const actionsQuerySchema = object({

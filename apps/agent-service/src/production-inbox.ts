@@ -30,6 +30,7 @@ const SWEEP_BATCH = 50;
 export interface InboxSource {
   readonly kind: string;
   readonly describe: string;
+  readonly label?: Readonly<{ zh: string; en: string; ja: string }>;
   readonly externalContent: boolean;
   readonly fromOwner: boolean;
   readonly priority: number;

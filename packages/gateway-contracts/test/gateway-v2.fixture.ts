@@ -709,6 +709,31 @@ export const governanceMessages = [
           en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.",
           ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。",
         },
+        name: { zh: "改了的记忆", en: "Changed memory", ja: "変更した記憶" },
+        thing: {
+          text: { zh: "12 月搬到东京", en: "12 月搬到东京", ja: "12 月搬到东京" },
+          before: { zh: "11 月搬到东京", en: "11 月搬到东京", ja: "11 月搬到东京" },
+          facts: [
+            {
+              label: { zh: "时间", en: "Time", ja: "日時" },
+              value: null,
+              at: "2026-12-20T00:00:00.000Z",
+            },
+          ],
+          live: true,
+          open: { screen: "timer", id: "reminder:memory:0001" },
+        },
+        source: {
+          label: { zh: "你在对话里说", en: "You said in the chat", ja: "チャットであなたが言った" },
+          at: "2026-12-12T00:29:58.000Z",
+        },
+        reason: { text: "整理一下我的记忆", owner: true },
+        grant: { zh: "你点过同意", en: "You approved it", ja: "あなたが承認しました" },
+        undoAction: {
+          label: { zh: "改回原来的样子", en: "Change it back", ja: "元に戻す" },
+          destructive: false,
+          done: { zh: "已改回原来的样子", en: "Changed back", ja: "元に戻しました" },
+        },
       },
     ],
     more: false,
