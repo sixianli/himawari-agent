@@ -40,7 +40,7 @@ public enum DesignTokens {
         public static let badge = danger
         public static let codeComment = muted
         public static let codeKeyword = text
-        public static let codeNumber = danger
+        public static let codeNumber = text
         public static let codeString = success
         public static let codeType = muted
         public static let link = text

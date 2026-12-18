@@ -3,7 +3,7 @@ set -eu
 
 repository=sixianli/himawari-agent
 ruleset_id=22256403
-up_to_date_ruleset_name="main 直接合并前分支必须最新"
+queue_only_ruleset_name="main 只许合并队列更新"
 queue_app_slug=himawari-merge-queue-andy
 
 case "${1:-}" in
@@ -72,8 +72,8 @@ printf '{"rules": %s}\n' "$rules" |
   gh api --method PUT "repos/$repository/rulesets/$ruleset_id" --input - \
     --jq '"\(.name) \(.enforcement): " + ([.rules[].type] | join(", "))'
 
-up_to_date_ruleset='{
-  "name": "'"$up_to_date_ruleset_name"'",
+queue_only_ruleset='{
+  "name": "'"$queue_only_ruleset_name"'",
   "target": "branch",
   "enforcement": "active",
   "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
@@ -81,16 +81,10 @@ up_to_date_ruleset='{
     {"actor_id": '"$queue_app_id"', "actor_type": "Integration", "bypass_mode": "always"}
   ],
   "rules": [
-    {"type": "required_status_checks", "parameters": {
-      "strict_required_status_checks_policy": true,
-      "do_not_enforce_on_create": false,
-      "required_status_checks": [
-        {"context": "ci/required", "integration_id": 15368}
-      ]
-    }}
+    {"type": "update"}
   ]
 }'
-existing_id="$(gh api "repos/$repository/rulesets" --jq '.[] | select(.name == "'"$up_to_date_ruleset_name"'") | .id')"
+existing_id="$(gh api "repos/$repository/rulesets" --jq '.[] | select(.name == "'"$queue_only_ruleset_name"'") | .id')"
 if [ -n "$existing_id" ]; then
   method=PUT
   endpoint="repos/$repository/rulesets/$existing_id"
@@ -98,6 +92,6 @@ else
   method=POST
   endpoint="repos/$repository/rulesets"
 fi
-printf '%s\n' "$up_to_date_ruleset" |
+printf '%s\n' "$queue_only_ruleset" |
   gh api --method "$method" "$endpoint" --input - \
     --jq '"\(.name) \(.enforcement): " + ([.rules[].type] | join(", ")) + "；可跳过: " + ([.bypass_actors[].actor_type] | join(", "))'
