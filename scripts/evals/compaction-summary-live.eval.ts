@@ -43,7 +43,10 @@ const BASE_URL =
 const MODEL_ID = process.env["EVAL_MODEL"]?.trim() || OPENCODE_GO_MODEL;
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
-const ONLY = process.env["EVAL_ONLY"]?.split(",");
+const ONLY = process.env["EVAL_ONLY"]
+  ?.split(",")
+  .map((id) => id.trim())
+  .filter((id) => id !== "");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/compaction-summary";
 const CONTEXT_WINDOW = Number(process.env["EVAL_CONTEXT_WINDOW"] ?? "200000");
 const MAX_TOKENS = Number(process.env["EVAL_MAX_TOKENS"] ?? "8000");
@@ -382,7 +385,7 @@ describe("[ADR-0339-D5] the summary that repeats the whole last request loses no
     setGlobalDispatcher(new EnvHttpProxyAgent());
     const scenarios = (
       JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: Scenario[] }
-    ).questions.filter((scenario) => !ONLY || ONLY.includes(scenario.id));
+    ).questions.filter((scenario) => !ONLY?.length || ONLY.includes(scenario.id));
     const rows = [];
     for (const scenario of scenarios) {
       const messages = conversationOf(scenario);
@@ -424,6 +427,7 @@ describe("[ADR-0339-D5] the summary that repeats the whole last request loses no
         `COMPACTION_EVAL ${scenario.id} split=${cut.isSplitTurn} old(${before.arm})=${old.points}/5 missed=${old.missed.join("|") || "-"} new=${now.points}/5 missed=${now.missed.join("|") || "-"}`,
       );
     }
+    if (rows.length === 0) throw new Error("EVAL_NO_SCENARIOS");
     const oldTotal = rows.reduce((total, row) => total + row.old.points, 0);
     const newTotal = rows.reduce((total, row) => total + row.new.points, 0);
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
