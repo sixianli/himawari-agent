@@ -1810,9 +1810,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.reminder-set": {
-    "sha256": "9ab0f3f046c169fa971d4035d34216f2d01dfc25410ec85d5286f924f53b10f4",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "640aab7d96712f7affe89c40dfa90aee60861c06c3837c9ac272c2fd61b8d9f2",
+    "changedIn": "claude/project-thread-o9ogz3",
+    "reason": "一条提醒只管一件事：第一次回顾把两件不相干的事合进一条提醒"
   },
   "tools.result.app-action.describe": {
     "sha256": "8526f941a68a5327e9913c2c6adf0183100efc8d47ab89ee6b5aa51f24c0ca26",
