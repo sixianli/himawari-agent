@@ -4,9 +4,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 const repositoryRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const script = path.join(repositoryRoot, "scripts/delivery-mode/github-ruleset.sh");
+const ci = parse(readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8"));
+const requiredJobName = Object.values(ci.jobs).find((job) => job.name === "ci/required").name;
 const queueAppId = 6039887;
 
 const fakeGh = `#!/bin/sh
@@ -71,20 +74,26 @@ function run(mode, existing, { noApp = false } = {}) {
   return { calls, bodies, failed };
 }
 
-describe("规则集：只有合并队列的 App 能改 main，PR 不用和 main 同步", () => {
+describe("规则集：不经合并队列合进 main 的 PR，分支必须包含最新的 main", () => {
   for (const mode of ["fast", "full"]) {
-    it(`${mode} 模式新建这条规则集：限制更新 main，只有队列的 App 能跳过，不要求分支最新`, () => {
+    it(`${mode} 模式新建这条规则集：只认 ci/required、要求分支最新、只有队列的 App 能跳过`, () => {
       const { calls, bodies } = run(mode, "");
       expect(calls).toContain("POST repos/sixianli/himawari-agent/rulesets");
-      const queueOnly = bodies.find((body) => body.name);
-      expect(queueOnly.name).toBe("main 只许合并队列更新");
-      expect(queueOnly.conditions.ref_name.include).toEqual(["refs/heads/main"]);
-      expect(queueOnly.bypass_actors).toEqual([
+      const upToDate = bodies.find((body) => body.name);
+      expect(upToDate.conditions.ref_name.include).toEqual(["refs/heads/main"]);
+      expect(upToDate.bypass_actors).toEqual([
         { actor_id: queueAppId, actor_type: "Integration", bypass_mode: "always" },
       ]);
-      expect(queueOnly.rules).toEqual([{ type: "update" }]);
-      if (mode === "fast")
-        expect(JSON.stringify(bodies)).not.toContain('"strict_required_status_checks_policy":true');
+      expect(upToDate.rules).toEqual([
+        {
+          type: "required_status_checks",
+          parameters: {
+            strict_required_status_checks_policy: true,
+            do_not_enforce_on_create: false,
+            required_status_checks: [{ context: requiredJobName, integration_id: 15368 }],
+          },
+        },
+      ]);
     });
   }
 
