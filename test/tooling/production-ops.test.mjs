@@ -2539,6 +2539,19 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           });
           const midSystem = parsed.messages.some(({ role }) => role === "system");
           response.setHeader("content-type", "application/json");
+          const misplaced = parsed.messages.some(
+            ({ role }, index) => role === "system" && parsed.messages[index - 1]?.role !== "user",
+          );
+          if (misplaced) {
+            response.statusCode = 400;
+            response.end(
+              JSON.stringify({
+                type: "error",
+                error: { message: "role 'system' must follow a 'user' message" },
+              }),
+            );
+            return;
+          }
           if (midSystem && beta !== "inline-tools-2026-09-15") {
             response.statusCode = 400;
             response.end(
@@ -2546,7 +2559,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
             );
             return;
           }
-          const ask = JSON.stringify(parsed.messages.at(-1));
+          const ask = JSON.stringify(parsed.messages.findLast(({ role }) => role === "user"));
           response.end(
             JSON.stringify({
               stop_reason: ask.includes("Call probe_lookup") ? "tool_use" : "end_turn",
@@ -2706,7 +2719,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         ["probe_echo", false],
         ["__pi_deferred_placeholder__", true],
       ]);
-    expect(inline[1].messages[2]).toEqual({
+    expect(inline[1].messages.map(({ role }) => role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "system",
+    ]);
+    expect(inline[1].messages[3]).toEqual({
       role: "system",
       content: [
         {
