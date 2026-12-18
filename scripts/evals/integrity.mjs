@@ -9,6 +9,8 @@ export const APPROVAL_COMMAND = "/eval-ok";
 export const COMMENT_MARKER = "<!-- eval-integrity:";
 export const SELF_FILES = [
   "scripts/evals/integrity.mjs",
+  "scripts/evals/eval.mjs",
+  "scripts/evals/suites.mjs",
   ".github/workflows/eval-integrity.yml",
   "scripts/delivery-mode/github-ruleset.sh",
 ];
@@ -30,7 +32,12 @@ const KNOWN_FIELDS = new Set([
   "manual",
   "judges",
   "gate",
+  "coverage",
 ]);
+const PRODUCT_ROOTS = ["apps/", "packages/"];
+const CODE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
+const IMPORT_PATTERN =
+  /\b(?:import|export)\s+(type\s+)?(?:[^'";]*?\sfrom\s*)?["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|\brequire\s*\(\s*["']([^"']+)["']\s*\)/gu;
 const IGNORED_FIELDS = new Set(["schema", "title", "cost", "manual"]);
 
 function git(root, args, { allowFail = false } = {}) {
@@ -220,6 +227,47 @@ function filesForTokens(tokens, tree) {
   return [...files];
 }
 
+const isProduct = (file) => PRODUCT_ROOTS.some((root) => file.startsWith(root));
+
+function importCandidates(importer, specifier) {
+  const target = path.posix.normalize(path.posix.join(path.posix.dirname(importer), specifier));
+  return [
+    target,
+    target.replace(/\.js$/u, ".ts"),
+    target.replace(/\.mjs$/u, ".mts"),
+    target.replace(/\.jsx$/u, ".tsx"),
+    ...[".ts", ".mts", ".mjs", ".js", ".json", "/index.ts", "/index.mjs", "/index.js"].map(
+      (suffix) => `${target}${suffix}`,
+    ),
+  ];
+}
+
+export function judgingCode(tree, roots) {
+  const files = new Map(roots.map((file) => [file, null]));
+  const missing = new Map();
+  const pending = [...roots];
+  while (pending.length > 0) {
+    const importer = pending.shift();
+    if (!CODE_FILE.test(importer)) continue;
+    const text = tree.read(importer) ?? "";
+    for (const match of text.matchAll(IMPORT_PATTERN)) {
+      if (match[1]) continue;
+      const specifier = match[2] ?? match[3] ?? match[4];
+      if (!specifier.startsWith(".")) continue;
+      const candidates = [...new Set(importCandidates(importer, specifier))];
+      const found = candidates.find((candidate) => tree.has(candidate));
+      if (!found) {
+        for (const candidate of candidates) missing.set(candidate, importer);
+        continue;
+      }
+      if (files.has(found) || isProduct(found)) continue;
+      files.set(found, importer);
+      pending.push(found);
+    }
+  }
+  return { files, missing };
+}
+
 function compareManifest(id, base, head, add) {
   const where = `evals/${id}/suite.json`;
   for (const field of ["features", "watch", "prompts", "judges"])
@@ -228,6 +276,8 @@ function compareManifest(id, base, head, add) {
   if (base.set === "regression" && head.set !== "regression")
     add(where, `从回归集改成了 ${head.set ?? "空"}`);
   if (base.weekly === true && head.weekly !== true) add(where, "关掉了每周自动跑");
+  if (base.coverage !== undefined && head.coverage !== base.coverage)
+    add(where, `成绩核对从 ${base.coverage} 改成了 ${head.coverage ?? "不核对"}`);
   if (base.judge !== head.judge) add(where, `判分方式从 ${base.judge} 改成了 ${head.judge}`);
   if (base.run && typeof base.run === "object") {
     const run = head.run && typeof head.run === "object" ? head.run : null;
@@ -258,7 +308,7 @@ function compareManifest(id, base, head, add) {
   }
 }
 
-export function evaluate({ base, head, changed }) {
+export function evaluate({ base, head, changed, policy = base }) {
   const items = [];
   const seen = new Set();
   const add = (file, detail) => {
@@ -269,6 +319,9 @@ export function evaluate({ base, head, changed }) {
   };
   const changedSet = new Set(changed);
   const handled = new Set();
+  const runners = new Map();
+  const declaredChanges = new Set();
+  const importedChanges = new Map();
   const basePackage = parseJson(base.read("package.json") ?? "null").value ?? null;
   const headPackage = parseJson(head.read("package.json") ?? "null").value ?? null;
 
@@ -332,25 +385,34 @@ export function evaluate({ base, head, changed }) {
       }
     }
 
+    const declared = [];
     for (const glob of stringList(baseManifest.judges)) {
       const pattern = globToRegExp(glob);
-      for (const file of base.files)
-        if (pattern.test(file) && changedSet.has(file)) {
-          handled.add(file);
-          add(file, head.has(file) ? "改了裁判或判分文件" : "删除了裁判或判分文件");
-        }
+      for (const file of base.files) if (pattern.test(file)) declared.push(file);
     }
+    const judging = judgingCode(base, declared);
+    for (const [file, importer] of judging.files)
+      if (changedSet.has(file)) {
+        handled.add(file);
+        if (importer === null) declaredChanges.add(file);
+        else if (!importedChanges.has(file)) importedChanges.set(file, importer);
+      }
+    for (const [file, importer] of judging.missing)
+      if (changedSet.has(file)) add(file, `新加了判分代码引用的文件（${importer} 引用它）`);
 
     if (baseManifest.run && typeof baseManifest.run === "object") {
       const { scripts, tokens } = resolveCommand(baseManifest.run.command, basePackage);
       for (const name of scripts)
         if (basePackage?.scripts?.[name] !== headPackage?.scripts?.[name])
           add("package.json", `改了判分命令 npm run ${name}`);
-      for (const file of filesForTokens(tokens, base))
-        if (changedSet.has(file)) {
-          handled.add(file);
-          add(file, head.has(file) ? "改了判分脚本" : "删除了判分脚本");
-        }
+      for (const file of filesForTokens(tokens, base)) {
+        const users = runners.get(file) ?? { checked: [], unchecked: [] };
+        const checked =
+          parseJson(policy.read(manifestFile) ?? "null").value?.coverage !== undefined;
+        users[checked ? "checked" : "unchecked"].push(id);
+        runners.set(file, users);
+        if (changedSet.has(file)) handled.add(file);
+      }
     }
 
     for (const file of base.files) {
@@ -362,6 +424,17 @@ export function evaluate({ base, head, changed }) {
       } else add(file, "改了题集目录里的文件（门槛、基线或成绩）");
     }
   }
+  for (const file of declaredChanges)
+    add(file, head.has(file) ? "改了裁判或判分文件" : "删除了裁判或判分文件");
+  for (const [file, importer] of importedChanges)
+    if (!declaredChanges.has(file))
+      add(file, `${head.has(file) ? "改了" : "删除了"}判分代码引用的文件（${importer} 引用它）`);
+  for (const [file, { unchecked }] of runners)
+    if (changedSet.has(file) && unchecked.length > 0)
+      add(
+        file,
+        `${head.has(file) ? "改了" : "删除了"}跑题脚本（题集 ${unchecked.join("、")} 没写 coverage，核对不了成绩，按判分算）`,
+      );
   const order = (item) => `${item.file}\0${item.detail}`;
   items.sort((left, right) =>
     order(left) < order(right) ? -1 : order(left) > order(right) ? 1 : 0,
@@ -384,7 +457,7 @@ export function checkRefs(root, baseRef, headRef) {
     .filter(Boolean);
   const base = gitTree(root, mergeBase);
   const head = gitTree(root, headRef);
-  const items = evaluate({ base, head, changed });
+  const items = evaluate({ base, head, changed, policy: gitTree(root, baseRef) });
   const print = fingerprint(items, (file) =>
     git(root, ["diff", "--no-renames", "--no-ext-diff", "-U0", mergeBase, headRef, "--", file])
       .split("\n")

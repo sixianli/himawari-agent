@@ -32,7 +32,9 @@ const FIELDS = [
   "weekly",
   "run",
   "manual",
+  "coverage",
 ];
+export const COVERAGE_METRICS = ["trial-pass-rate", "question-pass-rate"];
 const RUN_FIELDS = ["command", "trials", "budgetUsd"];
 const QUESTION_SOURCE_FIELDS = ["file", "list", "id", "where"];
 const GATE_FIELDS = ["metric", "threshold", "higherIsBetter"];
@@ -317,6 +319,22 @@ function manifestProblems(id, manifest, { features, files, root, promptIds }) {
   }
   if (manifest.manual !== undefined)
     problems.push(`EVAL_SUITE_RUN ${where} 能重跑的题集不写 manual`);
+  if (manifest.coverage !== undefined) {
+    if (!COVERAGE_METRICS.includes(manifest.coverage))
+      problems.push(
+        `EVAL_SUITE_COVERAGE ${where} coverage 只能是 ${COVERAGE_METRICS.join(" 或 ")}：每次通过的比例，或每题全过的比例`,
+      );
+    else if (!(manifest.questions ?? []).every((source) => typeof source?.id === "string"))
+      problems.push(
+        `EVAL_SUITE_COVERAGE ${where} 写了 coverage 的题集，每个题文件都要写明 list 和 id，才能核对每道题都跑了`,
+      );
+    else
+      try {
+        expectedQuestionIds(root, manifest);
+      } catch (error) {
+        problems.push(`EVAL_SUITE_COVERAGE ${where} ${error.message}`);
+      }
+  }
   const run = manifest.run;
   if (typeof run !== "object" || Array.isArray(run)) {
     field("run 必须是对象或 null");
@@ -618,4 +636,71 @@ export function gateFailures(manifest, result) {
       );
   }
   return failures;
+}
+
+const shortId = (id) => String(id).slice(String(id).lastIndexOf("#") + 1);
+
+export function expectedQuestionIds(root, manifest, { questionsFile } = {}) {
+  const ids = [];
+  for (const source of manifest.questions ?? []) {
+    if (questionsFile) {
+      const parsed = JSON.parse(readFileSync(questionsFile, "utf8"));
+      const items = listAt(parsed, source.list);
+      if (!Array.isArray(items)) throw new Error(`私有题文件里 ${source.list ?? "顶层"} 不是列表`);
+      for (const item of items)
+        if (matchesWhere(item, source.where)) ids.push(String(item?.[source.id]));
+    } else
+      for (const entry of questionEntries(root, source))
+        if (!entry.id.endsWith("#shared")) ids.push(shortId(entry.id));
+  }
+  const seen = new Set();
+  for (const id of ids) {
+    if (seen.has(id)) throw new Error(`题号 ${id} 在这个题集里出现了不止一次，核对不了`);
+    seen.add(id);
+  }
+  return ids;
+}
+
+export function coverageScore(metric, questions) {
+  if (metric === "question-pass-rate")
+    return questions.length === 0
+      ? 0
+      : questions.filter((question) => question.ok).length / questions.length;
+  const trials = questions.reduce((sum, question) => sum + question.trials, 0);
+  const passes = questions.reduce((sum, question) => sum + question.passes, 0);
+  return trials === 0 ? 0 : passes / trials;
+}
+
+export function coverageProblems(root, manifest, result, { questionsFile } = {}) {
+  if (manifest.coverage === undefined) return [];
+  if (result === null)
+    return ["EVAL_RESULT_MISSING 写了 coverage 的题集必须写结果文件，核对每道题都跑了"];
+  const problems = [];
+  const expected = expectedQuestionIds(root, manifest, { questionsFile });
+  const byId = new Map(result.questions.map((question) => [shortId(question.id), question]));
+  for (const id of expected)
+    if (!byId.has(id)) problems.push(`EVAL_RESULT_INCOMPLETE 少了题 ${id}`);
+  for (const id of byId.keys())
+    if (!expected.includes(id)) problems.push(`EVAL_RESULT_UNKNOWN_QUESTION 题集里没有题 ${id}`);
+  for (const [id, question] of byId) {
+    if (!isCount(question.trials) || !isCount(question.passes)) {
+      problems.push(`EVAL_RESULT_TRIALS_UNREPORTED 题 ${id} 没写跑了几次、过了几次`);
+      continue;
+    }
+    if (question.trials < manifest.run.trials)
+      problems.push(
+        `EVAL_RESULT_TRIALS_SHORT 题 ${id} 只跑了 ${question.trials} 次，要 ${manifest.run.trials} 次`,
+      );
+    if (question.ok !== (question.trials > 0 && question.passes === question.trials))
+      problems.push(
+        `EVAL_RESULT_OK_MISMATCH 题 ${id} 的 ok 和 ${question.passes}/${question.trials} 对不上`,
+      );
+  }
+  if (problems.length > 0) return problems;
+  const value = coverageScore(manifest.coverage, [...byId.values()]);
+  if (!result.metric || Math.abs(result.metric.value - value) > 1e-9)
+    problems.push(
+      `EVAL_RESULT_METRIC_MISMATCH 按 ${manifest.coverage} 算成绩是 ${value}，结果里写的是 ${result.metric?.value ?? "空"}`,
+    );
+  return problems;
 }

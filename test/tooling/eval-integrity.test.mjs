@@ -11,6 +11,8 @@ import {
   commitsWithSamePrint,
   decide,
   earliestPush,
+  evaluate,
+  gitTree,
   noticeBody,
   questionMap,
   questionSha256,
@@ -94,7 +96,7 @@ function suite(overrides = {}) {
   };
 }
 
-function repository() {
+function repository(extra = {}) {
   const root = mkdtempSync(join(tmpdir(), "eval-integrity-"));
   roots.push(root);
   run(root, "init", "-q", "-b", "main");
@@ -110,14 +112,15 @@ function repository() {
     "evals/recall/baseline.json": { hits: 9 },
     "evals/recall/history.jsonl": '{"round":1}\n',
     "packages/memory/index.ts": "export const x = 1;\n",
+    ...extra,
   });
   const base = commit(root, "base");
   run(root, "checkout", "-q", "-b", "change");
   return { root, base };
 }
 
-function change(files) {
-  const { root } = repository();
+function change(files, extra = {}) {
+  const { root } = repository(extra);
   write(root, files);
   const head = commit(root, "change");
   return checkRefs(root, "main", head);
@@ -198,7 +201,7 @@ describe("评测保护：哪些改动要 Andy 同意", () => {
       [
         "evals/recall/judge-yes-no.md 改了裁判或判分文件",
         "package.json 改了判分命令 npm run eval:recall",
-        "scripts/recall/score.mjs 改了判分脚本",
+        "scripts/recall/score.mjs 改了跑题脚本（题集 recall 没写 coverage，核对不了成绩，按判分算）",
       ].sort(),
     );
   });
@@ -490,5 +493,241 @@ describe("评测保护：单题哈希和评测成绩用的算法一致", () => {
   it("同一道题两边的哈希一致", () => {
     const question = { id: "q1", text: "我住哪", expected: ["m1"] };
     expect(questionSha256(question)).toBe(suitesQuestionSha256(question));
+  });
+});
+
+describe("评测保护：判分范围从代码现算（ADR 0362 决定 1、5）", () => {
+  const judged = {
+    "evals/recall/suite.json": suite({ judges: ["evals/recall/judge.mjs"] }),
+    "evals/recall/judge.mjs": [
+      'import { strict } from "./rules.mjs";',
+      'import type { Shape } from "../../scripts/recall/shape.ts";',
+      'import { x } from "../../packages/memory/index.ts";',
+      'export { later } from "./later.mjs";',
+      "export const judge = (hits) => strict(hits);",
+      "",
+    ].join("\n"),
+    "evals/recall/rules.mjs":
+      'import { floor } from "./deep/floor.mjs";\nexport const strict = (hits) => hits >= floor;\n',
+    "evals/recall/deep/floor.mjs": "export const floor = 8;\n",
+    "scripts/recall/shape.ts": "export type Shape = { hits: number };\n",
+  };
+
+  it("判分文件引用的文件（再往下引用的也算）改了要同意", () => {
+    expect(
+      details(change({ "evals/recall/deep/floor.mjs": "export const floor = 1;\n" }, judged)),
+    ).toEqual([
+      "evals/recall/deep/floor.mjs 改了判分代码引用的文件（evals/recall/rules.mjs 引用它）",
+    ]);
+  });
+
+  it("只为类型的 import type、产品代码不算判分", () => {
+    expect(
+      details(
+        change(
+          {
+            "scripts/recall/shape.ts": "export type Shape = { hits: number; more: true };\n",
+            "packages/memory/index.ts": "export const x = 3;\n",
+          },
+          judged,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("判分文件引用了还不存在的文件，PR 新加它也要同意", () => {
+    expect(
+      details(change({ "evals/recall/later.mjs": "export const later = 1;\n" }, judged)),
+    ).toEqual(["evals/recall/later.mjs 新加了判分代码引用的文件（evals/recall/judge.mjs 引用它）"]);
+  });
+});
+
+describe("评测保护：跑题文件只在成绩有核对时放行（ADR 0362 决定 2、3）", () => {
+  const coveredSuite = (overrides = {}) =>
+    suite({
+      questions: [{ file: "evals/recall/dataset.json", list: "queries", id: "id" }],
+      coverage: "question-pass-rate",
+      ...overrides,
+    });
+
+  it("写了 coverage 的题集，改跑题命令里的脚本直接放行", () => {
+    expect(
+      details(
+        change(
+          { "scripts/recall/score.mjs": "export const pass = (hits) => hits >= 8; // faster\n" },
+          { "evals/recall/suite.json": coveredSuite() },
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("REVERSE: 共用这个脚本的题集有一个没写 coverage，就照旧要同意", () => {
+    expect(
+      details(
+        change(
+          { "scripts/recall/score.mjs": "export const pass = () => true;\n" },
+          {
+            "evals/recall/suite.json": coveredSuite(),
+            "evals/other/suite.json": suite({
+              title: "另一个",
+              questions: ["evals/recall/holdout.json"],
+            }),
+          },
+        ),
+      ),
+    ).toEqual([
+      "scripts/recall/score.mjs 改了跑题脚本（题集 other 没写 coverage，核对不了成绩，按判分算）",
+    ]);
+  });
+
+  it("REVERSE: 去掉或改动 coverage 要同意", () => {
+    const extra = { "evals/recall/suite.json": coveredSuite() };
+    const removed = coveredSuite();
+    delete removed.coverage;
+    expect(details(change({ "evals/recall/suite.json": removed }, extra))).toEqual([
+      "evals/recall/suite.json 成绩核对从 question-pass-rate 改成了 不核对",
+    ]);
+    expect(
+      details(
+        change({ "evals/recall/suite.json": coveredSuite({ coverage: "trial-pass-rate" }) }, extra),
+      ),
+    ).toEqual(["evals/recall/suite.json 成绩核对从 question-pass-rate 改成了 trial-pass-rate"]);
+  });
+
+  it("分支早于 main 接上 coverage：按 main 上的题集判，不用先合 main", () => {
+    const { root } = repository();
+    run(root, "checkout", "-q", "main");
+    write(root, { "evals/recall/suite.json": coveredSuite() });
+    commit(root, "main adds coverage");
+    run(root, "checkout", "-q", "change");
+    write(root, { "scripts/recall/score.mjs": "export const pass = (hits) => hits >= 8;\n\n" });
+    const head = commit(root, "runner tweak");
+    expect(checkRefs(root, "main", head).items).toEqual([]);
+  });
+});
+
+describe("评测保护：用仓库真实的题集按真实被拦 PR 的形状核对（ADR 0362 决定 8）", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+  const base = gitTree(root, "HEAD");
+  function overlay(edits) {
+    const files = new Set(base.files);
+    for (const [file, content] of Object.entries(edits))
+      if (content === null) files.delete(file);
+      else files.add(file);
+    return {
+      files: [...files],
+      has: (file) => files.has(file),
+      read: (file) => (file in edits ? edits[file] : files.has(file) ? base.read(file) : null),
+    };
+  }
+  const appended = (file, text = "\n") => ({ [file]: `${base.read(file)}${text}` });
+  const check = (edits) =>
+    evaluate({ base, head: overlay(edits), changed: Object.keys(edits) })
+      .map((item) => `${item.file} ${item.detail}`)
+      .sort();
+  const json = (file, change) => {
+    const value = JSON.parse(base.read(file));
+    change(value);
+    return { [file]: `${JSON.stringify(value, null, 2)}\n` };
+  };
+
+  it("PR 1447 形状：只改任务树的启动脚本 task-tree-live.sh，放行", () => {
+    expect(check(appended("scripts/evals/task-tree-live.sh", "# tweak\n"))).toEqual([]);
+  });
+
+  it("只改任务树、长任务、工具评测的跑题文件，放行", () => {
+    expect(
+      check({
+        ...appended("scripts/evals/task-tree-live.eval.ts"),
+        ...appended("scripts/evals/long-task-live.eval.ts"),
+        ...appended("scripts/evals/tool-use-live.eval.ts"),
+      }),
+    ).toEqual([]);
+  });
+
+  it("REVERSE: PR 1448 形状：改裁判结论解析和裁判调用，要同意", () => {
+    expect(
+      check({
+        ...appended("test/integration/answer-eval/gateway-judges.ts"),
+        ...appended("test/integration/tool-use/judge.ts"),
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        "test/integration/answer-eval/gateway-judges.ts 改了裁判或判分文件",
+        "test/integration/tool-use/judge.ts 改了裁判或判分文件",
+      ]),
+    );
+  });
+
+  it("REVERSE: 记忆检索判分 score.mjs 引用的 result.mjs 改了要同意", () => {
+    expect(check(appended("scripts/memory-retrieval-eval/result.mjs"))).toContain(
+      "scripts/memory-retrieval-eval/result.mjs 改了判分代码引用的文件（scripts/memory-retrieval-eval/score.mjs 引用它）",
+    );
+  });
+
+  it("裁判中转 relay.ts 只被判分文件按类型引用，算跑题，放行", () => {
+    expect(check(appended("test/integration/tool-use/relay.ts"))).toEqual([]);
+  });
+
+  it("REVERSE: PR 1427 形状：answer-graders 整个目录是判分核对，要同意", () => {
+    expect(check(appended("test/integration/answer-eval/live-harness.ts"))).toEqual([
+      "test/integration/answer-eval/live-harness.ts 改了跑题脚本（题集 answer-graders 没写 coverage，核对不了成绩，按判分算）",
+    ]);
+  });
+
+  it("REVERSE: PR 1362 形状：改混写题集也用的 vitest.config.mts，在拆开之前要同意", () => {
+    expect(check(appended("scripts/evals/vitest.config.mts"))).toEqual([
+      expect.stringContaining("scripts/evals/vitest.config.mts 改了跑题脚本（题集 background-"),
+    ]);
+  });
+
+  it("REVERSE: PR 1451 形状：改规则集脚本要同意", () => {
+    expect(check(appended("scripts/delivery-mode/github-ruleset.sh", "# x\n"))).toEqual([
+      "scripts/delivery-mode/github-ruleset.sh 改了评测保护检查本身",
+    ]);
+  });
+
+  it("REVERSE: PR 1055、1059、1277、1085、1125 形状：删题集、去提示词、去裁判、改题、改裁判校准，都要同意", () => {
+    expect(check({ "evals/memory-write/suite.json": null })).toContain(
+      "evals/memory-write/suite.json 删除了题集 memory-write",
+    );
+    expect(check(json("evals/memory-write/suite.json", (value) => value.prompts.pop()))).toEqual([
+      expect.stringMatching(/^evals\/memory-write\/suite\.json prompts 去掉了 /u),
+    ]);
+    expect(
+      check(json("evals/conversation-honesty/suite.json", (value) => value.judges.pop())),
+    ).toEqual([expect.stringMatching(/^evals\/conversation-honesty\/suite\.json judges 去掉了 /u)]);
+    const questions = JSON.parse(base.read("test/fixtures/task-tree-eval/questions.json"));
+    const first = questions.questions[0].id;
+    expect(
+      check(
+        json("test/fixtures/task-tree-eval/questions.json", (value) => {
+          value.questions[0].message = `${value.questions[0].message}（更简单）`;
+        }),
+      ),
+    ).toEqual([`test/fixtures/task-tree-eval/questions.json 改了题 ${first}`]);
+    expect(check(appended("test/fixtures/tool-use/judge-calibration.json"))).toEqual(
+      expect.arrayContaining(["test/fixtures/tool-use/judge-calibration.json 改了裁判或判分文件"]),
+    );
+  });
+
+  it("REVERSE: 去掉一个题集的 coverage，它的跑题文件就要同意", () => {
+    const removed = json("evals/task-tree/suite.json", (value) => {
+      delete value.coverage;
+    });
+    expect(check({ ...removed, ...appended("scripts/evals/task-tree-live.sh", "# x\n") })).toEqual(
+      expect.arrayContaining([
+        "evals/task-tree/suite.json 成绩核对从 question-pass-rate 改成了 不核对",
+      ]),
+    );
+  });
+
+  it("改 eval.mjs、suites.mjs 算改检查本身", () => {
+    expect(check(appended("scripts/evals/eval.mjs"))).toContain(
+      "scripts/evals/eval.mjs 改了评测保护检查本身",
+    );
+    expect(check(appended("scripts/evals/suites.mjs"))).toContain(
+      "scripts/evals/suites.mjs 改了评测保护检查本身",
+    );
   });
 });

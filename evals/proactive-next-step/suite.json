@@ -40,5 +40,6 @@
     "test/integration/answer-eval/judge.ts",
     "test/integration/answer-eval/gateway-judges.ts",
     "test/integration/answer-eval/grade.ts"
-  ]
+  ],
+  "coverage": "trial-pass-rate"
 }

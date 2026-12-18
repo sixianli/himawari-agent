@@ -7,6 +7,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   changedPromptIds,
+  coverageProblems,
   gateFailures,
   PROMPT_MANIFEST_PATH,
   questionsSha256,
@@ -125,6 +126,17 @@ function readResult(file) {
   return problems.length === 0 ? { result, problems } : { result: null, problems };
 }
 
+function checkedResult(manifest, read, questionsFile) {
+  if (read.problems.length > 0) return read;
+  let problems;
+  try {
+    problems = coverageProblems(root, manifest, read.result, { questionsFile });
+  } catch (error) {
+    problems = [`EVAL_RESULT_UNCHECKABLE ${error.message}`];
+  }
+  return problems.length === 0 ? read : { result: null, problems };
+}
+
 const options = parse(process.argv.slice(2));
 const { suites, errors, budget } = readSuites(root);
 if (errors.length > 0) {
@@ -219,8 +231,9 @@ for (const entry of runnable) {
     },
   });
   const exitCode = result.status ?? 1;
-  const outcome = readResult(resultFile);
+  const read = readResult(resultFile);
   rmSync(resultDirectory, { recursive: true, force: true });
+  const outcome = checkedResult(entry.manifest, read, privateQuestions);
   for (const problem of outcome.problems)
     console.error(`EVAL_RESULT_INVALID ${entry.id} ${problem}`);
   const gates = outcome.problems.length === 0 ? gateFailures(entry.manifest, outcome.result) : [];

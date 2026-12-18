@@ -766,3 +766,126 @@ describe("npm run eval", () => {
     expect(result.stdout).toContain("regression");
   });
 });
+
+describe("npm run eval 核对成绩（ADR 0362 coverage）", () => {
+  const HASH = "b".repeat(64);
+  const QUESTIONS = JSON.stringify({ questions: [{ id: "q1" }, { id: "q2" }] });
+  const covered = (coverage = "trial-pass-rate") =>
+    suite({
+      questions: [{ file: "evals/recall/questions.json", list: "questions", id: "id" }],
+      run: { command: "node run.mjs", trials: 2, budgetUsd: 0 },
+      coverage,
+    });
+
+  function evalRun(root) {
+    return spawnSync(
+      process.execPath,
+      [join(repositoryRoot, "scripts/evals/eval.mjs"), "--suite", "recall", "--record"],
+      { cwd: root, encoding: "utf8", env: { ...process.env, EVAL_REPOSITORY_ROOT: root } },
+    );
+  }
+
+  function reported(result, manifest = covered()) {
+    const root = fixture({
+      suites: { recall: manifest },
+      files: {
+        "evals/recall/questions.json": QUESTIONS,
+        "run.mjs":
+          result === null
+            ? "process.exit(0);\n"
+            : `import { writeFileSync } from "node:fs";\nwriteFileSync(process.env.EVAL_RESULT, ${JSON.stringify(JSON.stringify(result))});\n`,
+      },
+    });
+    const outcome = evalRun(root);
+    const round = JSON.parse(readFileSync(join(root, "evals/recall/rounds.jsonl"), "utf8"));
+    return { outcome, round };
+  }
+
+  const question = (id, trials, passes, extra = {}) => ({
+    id: `evals/recall/questions.json#${id}`,
+    sha256: HASH,
+    ok: trials > 0 && passes === trials,
+    trials,
+    passes,
+    ...extra,
+  });
+  const result = (questions, value) => ({
+    schema: "himawari-eval-result.v1",
+    metric: { name: "平均通过率", value, higherIsBetter: true },
+    questions,
+  });
+
+  it("每道题都在、次数够、成绩和自己重算的一样，才算过（每次通过的比例）", () => {
+    const { outcome, round } = reported(result([question("q1", 2, 2), question("q2", 2, 1)], 0.75));
+    expect(outcome.status, outcome.stderr).toBe(0);
+    expect(round.passed).toBe(true);
+  });
+
+  it("每题全过的比例：两题过一题，成绩 0.5", () => {
+    const { outcome } = reported(
+      result([question("q1", 2, 2), question("q2", 2, 1)], 0.5),
+      covered("question-pass-rate"),
+    );
+    expect(outcome.status, outcome.stderr).toBe(0);
+  });
+
+  it("REVERSE: 少一道题不算过，哪怕跑了的都过了", () => {
+    const { outcome, round } = reported(result([question("q1", 2, 2)], 1));
+    expect(outcome.status).toBe(1);
+    expect(outcome.stderr).toContain("EVAL_RESULT_INCOMPLETE 少了题 q2");
+    expect(round.passed).toBe(false);
+  });
+
+  it("REVERSE: 少跑一次不算过", () => {
+    const { outcome } = reported(result([question("q1", 2, 2), question("q2", 1, 1)], 1));
+    expect(outcome.status).toBe(1);
+    expect(outcome.stderr).toContain("EVAL_RESULT_TRIALS_SHORT 题 q2 只跑了 1 次，要 2 次");
+  });
+
+  it("REVERSE: 成绩写得比逐题算出来的高，不算过", () => {
+    const { outcome } = reported(result([question("q1", 2, 2), question("q2", 2, 1)], 1));
+    expect(outcome.status).toBe(1);
+    expect(outcome.stderr).toContain("EVAL_RESULT_METRIC_MISMATCH");
+  });
+
+  it("REVERSE: 没写结果、题集外的题、ok 和次数对不上、没写次数，都不算过", () => {
+    expect(reported(null).outcome.stderr).toContain("EVAL_RESULT_MISSING");
+    expect(
+      reported(result([question("q1", 2, 2), question("q2", 2, 2), question("q3", 2, 2)], 1))
+        .outcome.stderr,
+    ).toContain("EVAL_RESULT_UNKNOWN_QUESTION 题集里没有题 q3");
+    expect(
+      reported(result([question("q1", 2, 2), question("q2", 2, 1, { ok: true })], 0.75)).outcome
+        .stderr,
+    ).toContain("EVAL_RESULT_OK_MISMATCH 题 q2");
+    expect(
+      reported(
+        result(
+          [question("q1", 2, 2), { id: "evals/recall/questions.json#q2", sha256: HASH, ok: true }],
+          1,
+        ),
+      ).outcome.stderr,
+    ).toContain("EVAL_RESULT_TRIALS_UNREPORTED 题 q2");
+  });
+
+  it("没写 coverage 的题集照旧：少一道题也只看退出码", () => {
+    const manifest = { ...covered() };
+    delete manifest.coverage;
+    const { outcome } = reported(result([question("q1", 2, 2)], 1), manifest);
+    expect(outcome.status, outcome.stderr).toBe(0);
+  });
+
+  it("REVERSE: coverage 只能是两种算法之一，题文件都要写明题号", () => {
+    const wrong = readSuites(
+      fixture({
+        suites: { recall: { ...covered(), coverage: "anything" } },
+        files: { "evals/recall/questions.json": QUESTIONS },
+      }),
+    ).errors;
+    expect(codes(wrong)).toContain("EVAL_SUITE_COVERAGE");
+    const wholeFile = readSuites(
+      fixture({ suites: { recall: suite({ coverage: "trial-pass-rate" }) } }),
+    ).errors;
+    expect(wholeFile.join("\n")).toContain("每个题文件都要写明 list 和 id");
+  });
+});

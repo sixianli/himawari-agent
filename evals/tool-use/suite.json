@@ -36,5 +36,6 @@
     "command": "EVAL_SPLIT=dev npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/tool-use-live.eval.ts",
     "trials": 3,
     "budgetUsd": 0.6
-  }
+  },
+  "coverage": "trial-pass-rate"
 }

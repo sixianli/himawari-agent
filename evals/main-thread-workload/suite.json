@@ -5,7 +5,13 @@
   "set": "capability",
   "cost": "model",
   "judge": "program",
-  "questions": ["test/fixtures/main-thread-eval/questions.json"],
+  "questions": [
+    {
+      "file": "test/fixtures/main-thread-eval/questions.json",
+      "list": "questions",
+      "id": "id"
+    }
+  ],
   "watch": [
     "apps/agent-service/src/production-task-tree-summary.ts",
     "scripts/evals/task-tree-live.*",
@@ -23,5 +29,6 @@
   "judges": [
     "scripts/evals/task-tree-score.mjs",
     "apps/agent-service/src/production-task-tree-summary.ts"
-  ]
+  ],
+  "coverage": "question-pass-rate"
 }

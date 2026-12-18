@@ -5,7 +5,13 @@
   "set": "capability",
   "cost": "model",
   "judge": "program-and-model",
-  "questions": ["test/fixtures/long-task-eval/questions.json"],
+  "questions": [
+    {
+      "file": "test/fixtures/long-task-eval/questions.json",
+      "list": "questions",
+      "id": "id"
+    }
+  ],
   "watch": [
     "apps/agent-service/src/production-subthreads.ts",
     "packages/prompt-catalog/src/subthreads.ts",
@@ -25,5 +31,6 @@
   "judges": [
     "scripts/evals/long-task-score.mjs",
     "test/fixtures/long-task-eval/judge-calibration.json"
-  ]
+  ],
+  "coverage": "question-pass-rate"
 }
