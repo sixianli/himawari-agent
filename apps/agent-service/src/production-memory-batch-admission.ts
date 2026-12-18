@@ -1,5 +1,7 @@
 import {
   ApplicationPortError,
+  type ModelBudgetActiveParent,
+  type ModelBudgetAllocation,
   type ModelBudgetPort,
   type ModelInvocationAdmissionInput,
   type ModelInvocationExecutionContext,
@@ -9,7 +11,11 @@ import {
 } from "@himawari-agent/application";
 import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 
-const MAXIMUM_KEYS_PER_CALL = 32;
+const MAXIMUM_PAID_TRIES_PER_CALL = 32;
+
+function refusedFreeOfCharge(allocation: ModelBudgetAllocation): boolean {
+  return allocation.status === "settled" && allocation.actualCostMicros === 0;
+}
 
 export interface MemoryBatchClaim {
   readonly batchId: string;
@@ -28,16 +34,25 @@ export function memoryBatchAdmission(
   options: MemoryBatchAdmissionOptions,
   claim: MemoryBatchClaim,
 ): TrustedModelAdmissionGate {
-  const parent = {
-    kind: "memory-batch" as const,
-    batchId: claim.batchId,
-    claimedBy: claim.claimedBy,
-  };
+  return backgroundModelAdmission(
+    options,
+    { kind: "memory-batch", batchId: claim.batchId, claimedBy: claim.claimedBy },
+    `memory-batch:${claim.batchId}`,
+    "MEMORY_BATCH_MODEL_CALLS_EXHAUSTED",
+  );
+}
+
+export function backgroundModelAdmission(
+  options: MemoryBatchAdmissionOptions,
+  parent: Extract<ModelBudgetActiveParent, { kind: "memory-batch" | "round-titles" }>,
+  contextRunId: string,
+  exhaustedSite: string,
+): TrustedModelAdmissionGate {
   return Object.freeze({
     context: Object.freeze({
       ownerId: options.ownerId,
       agentId: options.agentId,
-      runId: `memory-batch:${claim.batchId}` as ModelInvocationExecutionContext["runId"],
+      runId: contextRunId as ModelInvocationExecutionContext["runId"],
     }),
     async begin(input: ModelInvocationAdmissionInput) {
       await options.assertActive();
@@ -52,15 +67,15 @@ export function memoryBatchAdmission(
           reservedAt: options.now(),
         });
       let admitted = await reserve();
-      for (let key = 2; admitted.replayed && key <= MAXIMUM_KEYS_PER_CALL; key++) {
+      let paidTries = 0;
+      for (let key = 2; admitted.replayed; key++) {
+        if (!refusedFreeOfCharge(admitted.allocation)) paidTries += 1;
+        if (paidTries >= MAXIMUM_PAID_TRIES_PER_CALL) break;
         identity = { parent, operationKey: `${base}:${key}` };
         admitted = await reserve();
       }
       if (admitted.replayed || admitted.allocation.status !== "reserved")
-        throw new ApplicationPortError(
-          PORT_ERROR_CODES.CONFLICT,
-          "MEMORY_BATCH_MODEL_CALLS_EXHAUSTED",
-        );
+        throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, exhaustedSite);
       const permit: ModelInvocationPermit = {
         assertActive: options.assertActive,
         markStarted: async () => {

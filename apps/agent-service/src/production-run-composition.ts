@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ClockPort,
   type ContextConversationRecallPort,
@@ -6,12 +7,10 @@ import {
   ContextProjectionService,
   type ExecutionLiveFeed,
   type IdGeneratorPort,
-  INBOX_LOOP_DEFAULTS,
   type IncrementalMemoryProductPort,
   type MemoryPort,
   type ModelEgress,
   type ModelInvocationAdmissionDescriptor,
-  type ModelInvocationAdmissionPort,
   type ModelInvocationAdmissionResolver,
   ModelInvocationAdmissionService,
   OwnerProfileService,
@@ -66,7 +65,10 @@ import {
   type MemoryBackgroundHealth,
   MemoryBackgroundMonitor,
 } from "./production-memory-background-status.js";
-import { memoryBatchAdmission } from "./production-memory-batch-admission.js";
+import {
+  backgroundModelAdmission,
+  memoryBatchAdmission,
+} from "./production-memory-batch-admission.js";
 import {
   captureErrorCode,
   type MemoryCaptureCall,
@@ -86,6 +88,7 @@ import {
 } from "./production-memory-episodes.js";
 import type { ModelUsageRecording } from "./production-model-composition.js";
 import { ProductionRecallCitations } from "./production-recall-citations.js";
+import { ProductionRoundTitles } from "./production-round-titles.js";
 import {
   ProductionRunDispatchLoop,
   type ProductionRunDispatchLoopFailure,
@@ -103,21 +106,23 @@ import { ProductionThreadTitles } from "./production-thread-titles.js";
 import { createProductionTitledRuntime } from "./production-titled-runtime.js";
 import { createProductionToolResultRecovery } from "./production-tool-result-recovery.js";
 import { ProductionUploadedFiles } from "./production-uploaded-files.js";
+import type { ModelOutageBreaker } from "./retry-backoff.js";
 
 export interface ProductionRunCompositionOptions {
   readonly egress: ModelEgress;
   readonly modelRoute?: Pick<ModelRouteMonitor, "watch">;
+  readonly modelOutage?: ModelOutageBreaker;
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
   readonly generateTitle?: (
-    request: RuntimeRequest,
+    request: MemoryWorkRequest,
     prompt: string,
-    admission: ModelInvocationAdmissionPort,
+    admission: TrustedModelAdmissionGate,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
   readonly memoryCapture?: {
     readonly product: IncrementalMemoryProductPort;
-    readonly timeZone?: string;
+    readonly timeZone: OwnerTimeZoneReader;
     readonly generate: (
       request: MemoryWorkRequest,
       prompt: string,
@@ -215,7 +220,7 @@ export interface ProductionRunCompositionOptions {
   readonly instanceId: string;
   readonly cwd: string;
   readonly agentDir: string;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly memorySnapshotCharacters?: number;
   readonly onFailure: (failure: ProductionRunDispatchLoopFailure) => void;
   readonly isolateFailure?: (error: unknown, source: FailureSource) => Promise<void>;
@@ -349,7 +354,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.memorySnapshotCharacters
       ? { snapshotCharacterBudget: options.memorySnapshotCharacters }
       : {}),
-    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
+    timeZone: options.timeZone,
   });
   const context = timings.methods(
     new ContextFormationService({
@@ -538,7 +543,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     cwd: options.cwd,
     ...(configuration.runPolicy?.userComputers ? { toolsRunInComputer: true } : {}),
     agentDir: options.agentDir,
-    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
+    timeZone: options.timeZone,
     admission,
     measure: (runId, name, work) => timings.measure(runId, name, work),
     now: () => clock.now(),
@@ -622,6 +627,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           });
         },
         onFailure: (error) => options.onTitleFailure?.(error),
+        mainRounds: { wake: (request) => roundTitleBackground?.wake(request) },
       })
     : undefined;
   const memoryCaptureOptions = options.memoryCapture;
@@ -656,7 +662,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           store: memoryBatchStore,
           state: repository.productMemoryState(),
           book: repository.memoryBook(),
-          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
+          timeZone: memoryCaptureOptions.timeZone,
           payloads,
           protector,
           clock,
@@ -676,7 +682,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           state: repository.productMemoryState(),
           rules: repository.ownerRules(),
           book: repository.memoryBook(),
-          ...(memoryCaptureOptions.timeZone ? { timeZone: memoryCaptureOptions.timeZone } : {}),
+          timeZone: memoryCaptureOptions.timeZone,
           payloads,
           protector,
           clock,
@@ -764,6 +770,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
           paused: memoryPaused,
           context: (latest) => memoryBackgroundContext(latest),
           onFailure: (name, error) => memoryCaptureOptions.onBackgroundFailure?.(name, error),
+          ...(options.modelOutage ? { model: options.modelOutage } : {}),
           describeFailure: (error) => ({
             code: captureErrorCode(error),
             charged: !(error instanceof MemoryModelNotChargedError),
@@ -787,6 +794,49 @@ export function createProductionRunComposition(options: ProductionRunComposition
           onFailure: (error) => memoryCaptureOptions.background?.onStatusFailure?.(error),
         })
       : undefined;
+  const generateTitle = options.generateTitle;
+  const roundTitleBackground = generateTitle
+    ? new ProductionMemoryBackground({
+        work: [
+          new ProductionRoundTitles({
+            threads: repository.threadRepository(),
+            rounds: repository.subthreads(),
+            payloads,
+            protector,
+            clock,
+            assertActive: () => authority.assertActive(),
+            externalTag: () => options.egress.externalTag(),
+            generate: (request, prompt, call) =>
+              generateTitle(
+                {
+                  ...request,
+                  runId: `round-title:${call.roundRunId}` as MemoryWorkRequest["runId"],
+                },
+                prompt,
+                backgroundModelAdmission(
+                  {
+                    ownerId,
+                    agentId,
+                    budget: memoryBudget,
+                    assertActive: () => authority.assertActive(),
+                    now: () => clock.now(),
+                  },
+                  { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
+                  `round-titles:${call.threadId}`,
+                  "ROUND_TITLE_MODEL_CALLS_EXHAUSTED",
+                ),
+              ),
+          }),
+        ],
+        settings: () => DEFAULT_MEMORY_BACKGROUND_SETTINGS,
+        clock,
+        paused: async () => false,
+        context: (latest) => memoryBackgroundContext(latest),
+        onFailure: (_name, error) => options.onTitleFailure?.(error),
+        ...(options.modelOutage ? { model: options.modelOutage } : {}),
+        describeFailure: (error) => ({ code: captureErrorCode(error), charged: true }),
+      })
+    : undefined;
   async function memoryBackgroundContext(
     latest: MemoryWorkRequest | undefined,
   ): Promise<MemoryWorkRequest | undefined> {
@@ -883,11 +933,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatch,
     policy: options.policy,
     folds: repository.threadRepository(),
-    foldLimit: async () =>
-      Math.max(
-        0,
-        (configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun) - 1,
-      ),
   });
   const describeSettledRun = (result: {
     readonly checkpoint: {
@@ -998,6 +1043,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     dispatcher,
     loop,
     titles,
+    roundTitleBackground,
     memoryBackground,
     memoryBackgroundStatus,
     background,

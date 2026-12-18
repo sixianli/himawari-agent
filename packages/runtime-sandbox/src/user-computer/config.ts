@@ -8,7 +8,11 @@ export interface UserComputerConfig {
   readonly image: { readonly reference: string | null; readonly digest: string };
   readonly stateDirectory: string;
   readonly socket: { readonly path: string; readonly groupId: number | null };
-  readonly disk: { readonly mode: "loop" | "directory"; readonly sizeBytes: number };
+  readonly disk: {
+    readonly mode: "loop" | "directory";
+    readonly sizeBytes: number;
+    readonly draftSizeBytes: number;
+  };
   readonly resources: {
     readonly memoryBytes: number;
     readonly cpus: number;
@@ -24,6 +28,7 @@ export interface UserComputerConfig {
     readonly stopAfterMs: number;
     readonly checkIntervalMs: number;
     readonly staleAfterMs: number;
+    readonly draftAbandonAfterMs: number;
   };
   readonly commandTimeoutMs: number;
   readonly stopGraceSeconds: number;
@@ -88,7 +93,7 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
   const docker = record(root["docker"], "docker", ["executable", "host"]);
   const image = record(root["image"], "image", ["reference", "digest"]);
   const socket = record(root["socket"], "socket", ["path", "groupId"]);
-  const disk = record(root["disk"], "disk", ["mode", "sizeBytes"]);
+  const disk = record(root["disk"], "disk", ["mode", "sizeBytes", "draftSizeBytes"]);
   const resources = record(root["resources"], "resources", ["memoryBytes", "cpus", "maxProcesses"]);
   const admission = record(root["admission"], "admission", [
     "startBytes",
@@ -96,7 +101,12 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
     "waitMs",
     "pollMs",
   ]);
-  const idle = record(root["idle"], "idle", ["stopAfterMs", "checkIntervalMs", "staleAfterMs"]);
+  const idle = record(root["idle"], "idle", [
+    "stopAfterMs",
+    "checkIntervalMs",
+    "staleAfterMs",
+    "draftAbandonAfterMs",
+  ]);
   const digest = text(image["digest"], "image.digest");
   if (!/^sha256:[a-f0-9]{64}$/.test(digest)) fail("image.digest");
   const runtime = text(root["runtime"], "runtime");
@@ -140,6 +150,7 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
     disk: Object.freeze({
       mode: disk["mode"],
       sizeBytes: whole(disk["sizeBytes"], "disk.sizeBytes"),
+      draftSizeBytes: whole(disk["draftSizeBytes"], "disk.draftSizeBytes"),
     }),
     resources: Object.freeze({
       memoryBytes: whole(resources["memoryBytes"], "resources.memoryBytes"),
@@ -156,6 +167,7 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
       stopAfterMs: positive(idle["stopAfterMs"], "idle.stopAfterMs"),
       checkIntervalMs: positive(idle["checkIntervalMs"], "idle.checkIntervalMs"),
       staleAfterMs: positive(idle["staleAfterMs"], "idle.staleAfterMs"),
+      draftAbandonAfterMs: positive(idle["draftAbandonAfterMs"], "idle.draftAbandonAfterMs"),
     }),
     commandTimeoutMs: positive(root["commandTimeoutMs"], "commandTimeoutMs"),
     stopGraceSeconds: whole(root["stopGraceSeconds"], "stopGraceSeconds"),

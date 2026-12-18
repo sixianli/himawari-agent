@@ -38,6 +38,7 @@ export function messageFileFrom(artifact: ThreadArtifact): MessageFileV3 {
     kind: artifact.kind,
     mediaType: displayText(artifact.mediaType, 128),
     sizeBytes: artifact.sizeBytes,
+    version: artifact.version,
   };
 }
 

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { RunArtifactKey } from "@himawari-agent/application";
 import {
   ApplicationPortError,
+  fixedTimeZone,
   type PayloadRef,
   type RuntimeToolInvocation,
   ToolActionRegistry,
@@ -2332,6 +2333,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "memory_create",
     "memory_delete",
     "memory_update",
+    "missed_record",
     "plan_item_create",
     "plan_item_update",
     "proposal_outcome_record",
@@ -2340,6 +2342,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "reply_options_create",
     "result_board_post",
     "result_board_wait",
+    "review_schedule",
     "rule_create",
     "rule_revoke",
     "scheduled_task_create",
@@ -2351,11 +2354,12 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "subthread_stop",
     "user_notify",
   ]);
-  expect(builtin).toHaveLength(45);
+  expect(builtin).toHaveLength(47);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
   const f = fixture();
+  const reviews = { schedule: { run: vi.fn() }, missed: { run: vi.fn() } };
   const kinds: Readonly<Record<string, "main" | "subthread" | "other">> = {
     "run:main": "main",
     "run:sub": "subthread",
@@ -2365,6 +2369,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
   const tools = new ProductionRuntimeTools({
     ...f.options,
     tellOwner: { run: vi.fn() },
+    reviews,
     messageOptions: { offer: vi.fn(), offerLaunch: vi.fn(), recordProposalOutcome: vi.fn() },
     subthreads: {
       run: vi.fn(),
@@ -2393,6 +2398,8 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
       "subthread_stop",
       "subthread_view",
       "result_board_read",
+      "review_schedule",
+      "missed_record",
       ...plan,
     ]),
   );
@@ -2421,8 +2428,17 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     "subthread_send",
   ])
     expect(sub).not.toContain(name);
-  for (const name of ["subthread_open", "main_thread_notify", "result_board_read", ...plan])
+  for (const name of [
+    "subthread_open",
+    "main_thread_notify",
+    "result_board_read",
+    "review_schedule",
+    "missed_record",
+    ...plan,
+  ])
     expect(other).not.toContain(name);
+  expect(sub).not.toContain("review_schedule");
+  expect(sub).not.toContain("missed_record");
   expect(other).toContain("user_notify");
   expect(await names("run:main")).toEqual(main);
   expect(mid).toEqual(
@@ -2522,11 +2538,11 @@ const EVERY_TOOL_NAMES = [
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "df3c4039894bc4e1514e67e54caa03dd5e432c3e261b9e83aebbe5899b80775c";
+  "8db29e46c81b8831bb286cc7079065055171f34365dcdd4965fb2e8be2e9b79f";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "79a69f39d1ecec73d31a9f6c775d66280c93309b06384cf7e0f4a20f2137d897";
+  "43cbb654c52fbefcc89ecc26c7e224f09ad082f353c130708370f575c938a599";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "afef0288ddc926bfb266bb6916d75429e7ba449cf82967fdde482c2d04f04557";
+  "8f149cc387555656feec683396dcd0720ee1d836359c4203b39b094b5b8f3ac3";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>
@@ -2644,7 +2660,7 @@ it("[I-261215-gshp] 网页原文里的 UTC 时间原样给模型，只有系统�
   };
   const tools = new ProductionRuntimeTools({
     ...base,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     publicFetch: route,
     fileRead: {
       ...base.fileRead,

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type ContextConversationRecall,
   type ContextConversationRecallPort,
@@ -29,7 +30,7 @@ export interface ProductionConversationRecallOptions {
   readonly maximumCharacters: number;
   readonly providerRequestMs: number;
   readonly relevance?: RelevanceTuning;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now: () => string;
   readonly onFailure?: (error: unknown) => void;
 }
@@ -100,7 +101,7 @@ export class ProductionConversationRecall implements ContextConversationRecallPo
     if (embeddingFailed) return undefined;
     const shown = conversationRecallText(hits, {
       maximumCharacters: this.#options.maximumCharacters,
-      ...(this.#options.timeZone ? { timeZone: this.#options.timeZone } : {}),
+      timeZone: this.#options.timeZone,
     });
     if (!shown) return undefined;
     const digest = createHash("sha256")

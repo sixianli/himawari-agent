@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   AutomaticMemoryService,
   type ClockPort,
@@ -162,9 +163,11 @@ export function reminderSchedule(
   dueAt: unknown,
   repeat: unknown,
   sentAt: string | undefined,
-  timeZone = "UTC",
+  ownerTimeZone: string,
   remindBeforeMinutes = 0,
+  pinnedTimeZone: string | null = null,
 ): MemoryReminderSchedule | undefined {
+  const timeZone = pinnedTimeZone ?? ownerTimeZone;
   if (typeof dueAt !== "string" || sentAt === undefined) return undefined;
   if (!Number.isInteger(remindBeforeMinutes) || remindBeforeMinutes < 0) return undefined;
   const lead = remindBeforeMinutes * 60_000;
@@ -196,6 +199,8 @@ export function reminderSchedule(
     dueAt: new Date(resolved.due).toISOString(),
     remindAt: new Date(resolved.remind).toISOString(),
     repeat: yearly ? "yearly" : "none",
+    floating: pinnedTimeZone === null,
+    timeZone,
   };
 }
 
@@ -223,7 +228,7 @@ export function parseMemoryCandidates(input: {
   readonly ownerMessage?: string;
   readonly supportVerdicts?: ReadonlyMap<string, boolean>;
   readonly sentAt?: string;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly subCategories?: Readonly<Record<string, readonly string[]>>;
   readonly knownPersonIds?: ReadonlySet<string>;
   readonly restore?: (text: string) => string;
@@ -408,7 +413,7 @@ export function parseMemoryCandidates(input: {
             value["dueAt"],
             value["repeat"],
             input.sentAt,
-            input.timeZone,
+            input.sentAt === undefined ? input.timeZone.current() : input.timeZone.at(input.sentAt),
             Number.isInteger(value["remindBefore"]) && (value["remindBefore"] as number) >= 0
               ? (value["remindBefore"] as number)
               : 0,
@@ -537,6 +542,7 @@ export function createProductionAutomaticMemory(
                 ownerId,
                 agentId,
                 memoryId,
+                createdBy: "owner",
                 status: "scheduled",
                 dismissedAt: null,
                 createdAt: now,

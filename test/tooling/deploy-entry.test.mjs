@@ -87,10 +87,39 @@ function runEntry(request, repo, tools = fakeTools(), base = temporary(), extra 
   });
 }
 
-function holdLock(base, { detached, lock = path.join(base, "deploy.lock"), seconds = 60 }) {
+function runEntryReleasingAfterWait(request, repo, base, holder, extra) {
+  const child = spawn("bash", [entry], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      SSH_ORIGINAL_COMMAND: request,
+      HIMAWARI_DEPLOY_BASE: base,
+      HIMAWARI_DEPLOY_REPO_URL: repo,
+      HIMAWARI_DEPLOY_TOOLS: fakeTools(),
+      ...extra,
+    },
+  });
+  let stdout = "";
+  let stderr = "";
+  let released = false;
+  child.stdout.setEncoding("utf8").on("data", (text) => {
+    stdout += text;
+    if (released || !stdout.includes("DEPLOY_ENTRY_WAITING")) return;
+    released = true;
+    process.kill(holder, "SIGKILL");
+  });
+  child.stderr.setEncoding("utf8").on("data", (text) => {
+    stderr += text;
+  });
+  return new Promise((resolve) => {
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+function holdLock(base, { detached, lock = path.join(base, "deploy.lock") }) {
   const ready = path.join(base, "holder.ready");
   const pidFile = path.join(base, "holder.pid");
-  const script = `exec 9> ${JSON.stringify(lock)}; flock -n 9 || exit 3; echo $$ > ${JSON.stringify(pidFile)}; touch ${JSON.stringify(ready)}; exec sleep ${seconds}`;
+  const script = `exec 9> ${JSON.stringify(lock)}; flock -n 9 || exit 3; echo $$ > ${JSON.stringify(pidFile)}; touch ${JSON.stringify(ready)}; exec sleep 60`;
   const child = detached
     ? spawn("setsid", ["-f", "bash", "-c", script], { stdio: "ignore" })
     : spawn("bash", ["-c", script], { stdio: "ignore" });
@@ -219,11 +248,11 @@ describe("himawari-deploy-entry", () => {
     expect(alive(pid)).toBe(true);
   });
 
-  it("[I-261210-n3jw] waits for an ops action that holds the lock in a connected session and deploys after it", () => {
+  it("[I-261210-n3jw] waits for an ops action that holds the lock in a connected session and deploys after it", async () => {
     const { repo, main } = source();
     const base = temporary();
-    const { pid } = holdLock(base, { detached: false, seconds: 3 });
-    const child = runEntry(`deploy ${main} - 1`, repo, fakeTools(), base, {
+    const { pid } = holdLock(base, { detached: false });
+    const child = await runEntryReleasingAfterWait(`deploy ${main} - 1`, repo, base, pid, {
       HIMAWARI_DEPLOY_SESSION_COMMAND: "node",
       HIMAWARI_DEPLOY_LOCK_POLL_SECONDS: "1",
     });

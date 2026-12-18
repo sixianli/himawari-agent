@@ -23,6 +23,7 @@ import type {
   InboxStorePort,
   LedgerObservationPort,
   LegacyRunStoragePort,
+  MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
@@ -36,6 +37,7 @@ import type {
   MemoryProjectionJobStatePort,
   MemoryReminderStorePort,
   MemoryReviewStorePort,
+  MissedRecordStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
@@ -43,6 +45,7 @@ import type {
   ModelUsageStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerTimeZoneStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -1120,6 +1123,9 @@ export class SqliteDurableAdapters {
       branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
       listOrphans: (input) => this.context.read("subthread.listOrphans", input),
       taskTreeFacts: (input) => this.context.read("subthread.taskTreeFacts", input),
+      recordRoundTitle: (input) => this.context.write("subthread.recordRoundTitle", input),
+      untitledRounds: (input) => this.context.read("subthread.untitledRounds", input),
+      roundSummaries: (input) => this.context.read("subthread.roundSummaries", input),
       createTask: (input) => this.context.write("subthread.createTask", input),
       updateTask: (input) => this.context.write("subthread.updateTask", input),
       listTasks: (input) => this.context.read("subthread.listTasks", input),
@@ -1135,6 +1141,7 @@ export class SqliteDurableAdapters {
       createTimer: (input) => this.context.write("subthread.createTimer", input),
       readTimer: (input) => this.context.read("subthread.readTimer", input),
       listTimers: (input) => this.context.read("subthread.listTimers", input),
+      listActiveTimers: (input) => this.context.read("subthread.listActiveTimers", input),
       listDueTimers: (input) => this.context.read("subthread.listDueTimers", input),
       advanceTimer: (input) => this.context.write("subthread.advanceTimer", input),
       setTimerStatus: (input) => this.context.write("subthread.setTimerStatus", input),
@@ -1153,6 +1160,23 @@ export class SqliteDurableAdapters {
     });
   }
 
+  mainThreadReviews(): MainThreadReviewStorePort {
+    return Object.freeze<MainThreadReviewStorePort>({
+      create: (input) => this.context.write("mainThreadReview.create", input),
+      listDue: (input) => this.context.read("mainThreadReview.listDue", input),
+      listOpen: (input) => this.context.read("mainThreadReview.listOpen", input),
+      read: (input) => this.context.read("mainThreadReview.read", input),
+      change: (input) => this.context.write("mainThreadReview.change", input),
+    });
+  }
+
+  missedRecords(): MissedRecordStorePort {
+    return Object.freeze<MissedRecordStorePort>({
+      create: (input) => this.context.write("mainThreadReview.missed.create", input),
+      latest: (input) => this.context.read("mainThreadReview.missed.latest", input),
+    });
+  }
+
   inbox(): InboxStorePort {
     return Object.freeze<InboxStorePort>({
       enqueue: (input) => this.context.write("inbox.enqueue", input),
@@ -1160,12 +1184,14 @@ export class SqliteDurableAdapters {
       finish: (input) => this.context.write("inbox.finish", input),
       release: (input) => this.context.write("inbox.release", input),
       recoverStalled: (input) => this.context.write("inbox.recoverStalled", input),
+      releaseRunning: (input) => this.context.write("inbox.releaseRunning", input),
       usage: (input) => this.context.write("inbox.usage", input),
       settledSummaries: (input) => this.context.write("inbox.settledSummaries", input),
       summaryReferenced: (input) => this.context.write("inbox.summaryReferenced", input),
       clearSummary: (input) => this.context.write("inbox.clearSummary", input),
       recordUrgency: (input) => this.context.write("inbox.recordUrgency", input),
       readUrgency: (input) => this.context.write("inbox.readUrgency", input),
+      unhandled: (input) => this.context.read("inbox.unhandled", input),
     });
   }
 
@@ -1218,6 +1244,7 @@ export class SqliteDurableAdapters {
       markUndone: (input) => this.context.write("memoryChangeBatch.markUndone", input),
       pendingCascades: (input) => this.context.read("memoryChangeBatch.pendingCascades", input),
       cascadeBacklog: (input) => this.context.read("memoryChangeBatch.cascadeBacklog", input),
+      cascadeRequest: (input) => this.context.read("memoryChangeBatch.cascadeRequest", input),
       outcomesSince: (input) => this.context.read("memoryChangeBatch.outcomesSince", input),
       requestCascadeForNew: (input) =>
         this.context.write("memoryChangeBatch.requestCascadeForNew", input),
@@ -1238,6 +1265,8 @@ export class SqliteDurableAdapters {
       countDue: (input) => this.context.read("memoryReminder.countDue", input),
       listUpcoming: (input) => this.context.read("memoryReminder.listUpcoming", input),
       listCancelled: (input) => this.context.read("memoryReminder.listCancelled", input),
+      listFloating: (input) => this.context.read("memoryReminder.listFloating", input),
+      moveFloating: (input) => this.context.write("memoryReminder.moveFloating", input),
       read: (id) => this.context.read("memoryReminder.read", { id }),
       update: (input) => this.context.write("memoryReminder.update", input),
     });
@@ -1326,6 +1355,14 @@ export class SqliteDurableAdapters {
       removeExpired: (input) => this.context.write("pendingAuthorizations.removeExpired", input),
     });
   }
+  ownerTimeZones(): OwnerTimeZoneStorePort {
+    return Object.freeze<OwnerTimeZoneStorePort>({
+      changes: (input) => this.context.read("ownerTimeZones.changes", input),
+      seed: (input) => this.context.write("ownerTimeZones.seed", input),
+      report: (input) => this.context.write("ownerTimeZones.report", input),
+    });
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return Object.freeze<ModelRouteAlertPort>({
       read: (input) => this.context.read("modelRouteAlerts.read", input),
@@ -1661,7 +1698,7 @@ export class SqliteDurableAdapters {
       readFoldedOwnerMessages: (input) =>
         this.context.read("thread.readFoldedOwnerMessages", input),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
-      foldQueuedOwnerRuns: (input) => this.context.write("thread.foldQueuedOwnerRuns", { input }),
+      foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
       fork: (input) => this.context.write("thread.fork", { input }),

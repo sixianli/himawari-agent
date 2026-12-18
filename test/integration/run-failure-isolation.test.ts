@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   ApplicationPortError,
+  fixedTimeZone,
   PORT_ERROR_CODES,
   ThreadCommandService,
 } from "@himawari-agent/application";
@@ -132,6 +133,7 @@ async function service(options: {
   });
   cleanups.push(async () => isolation.stop());
   const composed = createProductionRunComposition({
+    timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
     configuration: {
       ownerId,

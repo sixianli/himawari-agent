@@ -140,7 +140,7 @@ final class DataTransferTests: XCTestCase {
         XCTAssertEqual(store.phase, .failed("DATA_EXPORT_TOO_LARGE"))
     }
 
-    private static let preview = #"{"payload":{"files":[{"name":"MEMORY.md","state":"read","found":3}],"found":3,"items":[{"contentRef":"memory-import:private:a","text":"每天早上跑步","from":"MEMORY.md","category":"preference","subCategory":null,"topic":null,"flag":null,"selectable":true,"checked":true},{"contentRef":"memory-import:private:b","text":"住在东京","from":"MEMORY.md","category":"identity","subCategory":null,"topic":null,"flag":"duplicate","selectable":false,"checked":false},{"contentRef":"memory-import:sensitive:c","text":"在吃降压药","from":"MEMORY.md","category":"health","subCategory":null,"topic":"health","flag":"unchecked","selectable":true,"checked":false}]}}"#
+    private static let preview = #"{"payload":{"files":[{"name":"MEMORY.md","state":"read","found":3}],"found":3,"items":[{"contentRef":"memory-import:private:a","text":"每天早上跑步","from":"MEMORY.md","category":"preference","subCategory":null,"flag":null,"selectable":true,"checked":true},{"contentRef":"memory-import:private:b","text":"住在东京","from":"MEMORY.md","category":"identity","subCategory":null,"flag":"duplicate","selectable":false,"checked":false},{"contentRef":"memory-import:sensitive:c","text":"在吃降压药","from":"MEMORY.md","category":"health","subCategory":null,"flag":"unchecked","selectable":true,"checked":false}]}}"#
 
     func testImportUploadsEachFileAsksForAPreviewAndImportsOnlyTheTickedEntries() async {
         let server = TransferServer(preview: Self.preview)
@@ -175,8 +175,8 @@ final class DataTransferTests: XCTestCase {
                 "batchId": .string("memory-import-test"),
                 "source": .string("codex"),
                 "items": .array([
-                    .object(["contentRef": .string("memory-import:private:a"), "category": .string("preference"), "subCategory": .null, "topic": .null]),
-                    .object(["contentRef": .string("memory-import:sensitive:c"), "category": .string("health"), "subCategory": .null, "topic": .string("health")]),
+                    .object(["contentRef": .string("memory-import:private:a"), "category": .string("preference"), "subCategory": .null]),
+                    .object(["contentRef": .string("memory-import:sensitive:c"), "category": .string("health"), "subCategory": .null]),
                 ]),
             ])
         )
@@ -444,7 +444,6 @@ final class DataTransferTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let line = ServerStatusPage.lastHealthyLine(now.addingTimeInterval(-300), now: now)
         XCTAssertEqual(line?.title, M.statusLastHealthy)
-        XCTAssertFalse(M.statusLastHealthyDefinition.isEmpty)
         XCTAssertEqual(line?.value, now.addingTimeInterval(-300).formatted(date: .omitted, time: .shortened))
     }
 }

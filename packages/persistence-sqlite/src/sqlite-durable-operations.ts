@@ -94,6 +94,7 @@ import { SqliteDeviceActionOperations } from "./sqlite-device-action-operations.
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
 import { SqliteInboxOperations } from "./sqlite-inbox-operations.ts";
 import { SqliteLegacyRunStorageOperations } from "./sqlite-legacy-run-storage-operations.ts";
+import { SqliteMainThreadReviewOperations } from "./sqlite-main-thread-review-operations.ts";
 import { SqliteMcpConnectionOperations } from "./sqlite-mcp-connection-operations.ts";
 import { SqliteMcpMemorySyncOperations } from "./sqlite-mcp-memory-sync-operations.ts";
 import { SqliteMcpOAuthOperations } from "./sqlite-mcp-oauth-operations.ts";
@@ -112,6 +113,7 @@ import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
 import { SqliteLedgerObservationOperations } from "./sqlite-observation-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
+import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operations.ts";
 import { SqlitePairedDeviceOperations } from "./sqlite-paired-device-operations.ts";
 import { SqlitePendingAuthorizationOperations } from "./sqlite-pending-authorization-operations.ts";
 import { SqlitePerceptionOperations } from "./sqlite-perception-operations.ts";
@@ -413,6 +415,7 @@ export class SqliteDurableOperations {
   private readonly memoryReminders: SqliteMemoryReminderOperations;
   private readonly ownerRules: SqliteOwnerRuleOperations;
   private readonly inbox: SqliteInboxOperations;
+  private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
   private readonly memoryCaptureBacklog: SqliteMemoryCaptureBacklogOperations;
@@ -433,6 +436,7 @@ export class SqliteDurableOperations {
   private readonly ledgerObservation: SqliteLedgerObservationOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
+  private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
   private readonly modelUsage: SqliteModelUsageOperations;
   private readonly runObservations: SqliteRunObservationOperations;
   private readonly modelRequestTexts: SqliteModelRequestTextOperations;
@@ -518,6 +522,11 @@ export class SqliteDurableOperations {
     this.memoryReminders = new SqliteMemoryReminderOperations(database, fail, assertDiskHeadroom);
     this.ownerRules = new SqliteOwnerRuleOperations(database, fail, assertDiskHeadroom);
     this.inbox = new SqliteInboxOperations(database, fail, assertDiskHeadroom);
+    this.mainThreadReviews = new SqliteMainThreadReviewOperations(
+      database,
+      fail,
+      assertDiskHeadroom,
+    );
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
     this.correctionReview = new SqliteCorrectionReviewOperations(
       database,
@@ -571,6 +580,7 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
     );
     this.modelRouteAlerts = new SqliteModelRouteAlertOperations(database, fail, assertDiskHeadroom);
+    this.ownerTimeZones = new SqliteOwnerTimeZoneOperations(database, fail, assertDiskHeadroom);
     this.modelUsage = new SqliteModelUsageOperations(database, fail, assertDiskHeadroom);
     this.runObservations = new SqliteRunObservationOperations(database, fail, assertDiskHeadroom);
     this.modelRequestTexts = new SqliteModelRequestTextOperations(
@@ -771,6 +781,8 @@ export class SqliteDurableOperations {
       return this.developerMetrics.execute(operation, payload);
     if (operation.startsWith("ownerRule.")) return this.ownerRules.execute(operation, payload);
     if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
+    if (operation.startsWith("mainThreadReview."))
+      return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
     if (operation.startsWith("ruleReview.") || operation.startsWith("memoryReview."))
       return this.correctionReview.execute(operation, payload);
@@ -782,6 +794,8 @@ export class SqliteDurableOperations {
       return this.ownerPreferences.execute(operation, payload);
     if (operation.startsWith("modelRouteAlerts."))
       return this.modelRouteAlerts.execute(operation, payload);
+    if (operation.startsWith("ownerTimeZones."))
+      return this.ownerTimeZones.execute(operation, payload);
     if (operation.startsWith("modelUsage.")) return this.modelUsage.execute(operation, payload);
     if (operation.startsWith("runObservations."))
       return this.runObservations.execute(operation, payload);

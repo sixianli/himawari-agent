@@ -12,6 +12,7 @@ export interface UserComputerExecInput {
   readonly maxOutputBytes: number;
   readonly runtime?: string;
   readonly computer?: UserComputerKind;
+  readonly draft?: string;
   readonly signal?: AbortSignal;
 }
 
@@ -71,6 +72,39 @@ export interface UserComputerWorkspaces {
   seedWorkspace(input: UserComputerSeedInput): Promise<UserComputerSeedResult>;
 }
 
+export interface UserComputerDraftReport {
+  readonly scope: string;
+  readonly skipNames: readonly string[];
+  readonly limit: number;
+  readonly hashLimitBytes: number;
+}
+
+export interface UserComputerDraftChange {
+  readonly path: string;
+  readonly kind: "created" | "modified" | "deleted";
+  readonly sha256Before: string | null;
+  readonly sha256After: string | null;
+  readonly sizeBytes: number;
+  readonly conflict: boolean;
+}
+
+export interface UserComputerDraftSettleResult {
+  readonly changes: readonly UserComputerDraftChange[];
+  readonly truncated: boolean;
+}
+
+export interface UserComputerDraftInput {
+  readonly ownerId: string;
+  readonly draft: string;
+  readonly settleId: string;
+  readonly report: UserComputerDraftReport;
+}
+
+export interface UserComputerDrafts {
+  settleDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
+  closeDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
+}
+
 export const USER_COMPUTER_ERROR_CODES = [
   "COMPUTER_START_FAILED",
   "COMPUTER_WAITING_FOR_MEMORY",
@@ -79,6 +113,7 @@ export const USER_COMPUTER_ERROR_CODES = [
   "COMPUTER_REQUEST_INVALID",
   "COMPUTER_SEED_FAILED",
   "COMPUTER_CANCELLED",
+  "COMPUTER_DRAFT_FAILED",
 ] as const;
 
 export type UserComputerErrorCode = (typeof USER_COMPUTER_ERROR_CODES)[number];
@@ -99,5 +134,6 @@ export const COMPUTER_HOME = "/home/himawari";
 export const COMPUTER_WORKSPACE = PI_COMPUTER_WORKSPACE;
 export const COMPUTER_RUNTIME = "/opt/himawari";
 export const BROWSER_PROGRAM = "himawari-browser";
+export const ANY_PUBLIC_SITE = "*";
 export const BROWSER_DATA_DIRECTORY = ".himawari/browser";
 export const BROWSER_PROFILE_DIRECTORY = "profile";

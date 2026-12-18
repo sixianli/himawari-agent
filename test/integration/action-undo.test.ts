@@ -1,11 +1,19 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import { DurableMemoryService, type RuntimeToolInvocation } from "@himawari-agent/application";
+import {
+  DurableMemoryService,
+  fixedTimeZone,
+  type RuntimeToolInvocation,
+} from "@himawari-agent/application";
 import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { expect, it } from "vitest";
+import {
+  ActionEntryDescriber,
+  runAskReader,
+} from "../../apps/agent-service/src/action-entry-details.js";
 import {
   ActionUndoService,
   actionUndoHandlers,
@@ -142,7 +150,7 @@ async function setup() {
     payloads,
     protector,
     clock,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
   });
   const ruleWriter = new ProductionOwnerRuleWriter({
     configuration: scope,
@@ -187,7 +195,11 @@ async function setup() {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     assertRunActive: async () => undefined,
-    reminders: new ProductionReminderTools({ writer: reminderWriter, timeZone: "Asia/Tokyo" }),
+    reminders: new ProductionReminderTools({
+      writer: reminderWriter,
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      runSources: repository.runExecutionSource(OWNER_ID, AGENT_ID),
+    }),
     memoryWrite: { tools: new ProductionMemoryWriteTools({ writer: memoryWriter }), limits },
     ownerRules: new ProductionOwnerRuleTools(ruleWriter),
     ownerScope,
@@ -198,6 +210,14 @@ async function setup() {
   });
   await tools.listAuthorized(RUN_ID, []);
   const ledger = repository.actionLedger();
+  const recordedOutput = (runId: string, toolCallId: string) =>
+    recordedToolOutput({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      artifacts: f.options.artifacts,
+      payloads: f.options.payloads,
+      protector: f.options.protector,
+    })(runId as RuntimeToolInvocation["runId"], toolCallId);
   const undo = new ActionUndoService({
     scope,
     ledger,
@@ -206,14 +226,7 @@ async function setup() {
       reminders: reminderWriter,
       rules: ruleWriter,
     }),
-    output: (runId, toolCallId) =>
-      recordedToolOutput({
-        ownerId: OWNER_ID,
-        agentId: AGENT_ID,
-        artifacts: f.options.artifacts,
-        payloads: f.options.payloads,
-        protector: f.options.protector,
-      })(runId as RuntimeToolInvocation["runId"], toolCallId),
+    output: recordedOutput,
     clock,
   });
   const run = async (capabilityRef: string, toolCallId: string, args: Record<string, unknown>) => {
@@ -269,6 +282,14 @@ async function setup() {
       clock,
     }),
     threadTitle: async (threadId) => (threadId === THREAD_ID ? "搬家的事" : null),
+    describer: () =>
+      new ActionEntryDescriber({
+        memory: memoryWriter,
+        output: recordedOutput,
+        ask: runAskReader({ scope, sources: source, payloads, protector }),
+        ruleSummary: async (ruleId) =>
+          (await ruleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ?? null,
+      }),
     clock,
   });
   return {
@@ -614,7 +635,16 @@ function actionsRead(threadId: string | null = null) {
 async function entriesOf(s: Awaited<ReturnType<typeof setup>>, threadId: string | null = null) {
   const snapshot = (await s.control.query(actionsRead(threadId))) as unknown as {
     payload: {
-      entries: { entryId: string; undo: string; state: string; title: string | null }[];
+      entries: {
+        entryId: string;
+        undo: string;
+        state: string;
+        title: string | null;
+        runId: string;
+        ask: string | null;
+        target: { text: string; before: string | null } | null;
+        basisNote: { zh: string } | null;
+      }[];
       holdSeconds: number;
     };
   };
@@ -662,6 +692,54 @@ it("[ADR-0322] the list of what Himawari did shows each entry once with whether 
       } as never),
     ).rejects.toThrow("ACTION_OWNER_REQUIRED");
     expect((await entriesOf(s, "thread-other")).entries).toEqual([]);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[I-261216-fy47] each memory entry in the list says which memory it was, what it said before a change, what the owner asked, and why it needed no asking", async () => {
+  const s = await setup();
+  try {
+    const saved = await s.run("memory.save", "call:describe-save", {
+      text: "2026年12月搬到东京",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const number = saved.result["number"] as number;
+    const updated = await s.run("memory.update", "call:describe-update", {
+      number,
+      text: "2027年1月搬到东京",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const forgotten = await s.run("memory.forget", "call:describe-forget", { number });
+    const reminder = await s.run("reminder.set", "call:describe-reminder", {
+      text: "交房租",
+      due: "2026-09-10T15:00",
+    });
+    const { entries } = await entriesOf(s);
+    const byId = new Map(entries.map((entry) => [entry.entryId, entry]));
+    const ask = OWNER_SAID;
+    expect(byId.get(saved.entry.id)).toMatchObject({
+      runId: RUN_ID,
+      ask,
+      target: { text: "2026年12月搬到东京", before: null },
+    });
+    expect(byId.get(updated.entry.id)).toMatchObject({
+      runId: RUN_ID,
+      ask,
+      target: { text: "2027年1月搬到东京", before: "2026年12月搬到东京" },
+    });
+    expect(byId.get(forgotten.entry.id)).toMatchObject({
+      target: { text: "2027年1月搬到东京", before: null },
+    });
+    expect(byId.get(reminder.entry.id)).toMatchObject({ runId: RUN_ID, ask, target: null });
+    for (const entry of [saved.entry, updated.entry, forgotten.entry]) {
+      expect(entry).toMatchObject({ basis: "rule" });
+      expect(byId.get(entry.id)?.basisNote?.zh).toBe(
+        "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。",
+      );
+    }
   } finally {
     await s.close();
   }

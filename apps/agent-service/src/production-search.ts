@@ -2,6 +2,7 @@ import type {
   DataClassification,
   MemoryProviderProjectionPort,
   MemoryTimeScope,
+  OwnerTimeZoneReader,
   ProductMemoryRecord,
   ProductMemoryStatePort,
   SearchAskConfiguration,
@@ -87,7 +88,7 @@ export interface ProductionSearchOptions {
   readonly ownerId: ProductMemoryRecord["ownerId"];
   readonly agentId: ProductMemoryRecord["agentId"];
   readonly settings: SearchAskConfiguration;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly provider: Pick<MemoryProviderProjectionPort, "search">;
   readonly state: Pick<ProductMemoryStatePort, "readMany" | "listActive">;
   readonly episodes?: {
@@ -365,7 +366,7 @@ export class ProductionSearchControl {
         ...basis,
         label: BASIS_LABELS[locale](
           labelKind,
-          dateParts(basis.at, now, this.#options.timeZone ?? "UTC"),
+          dateParts(basis.at, now, this.#options.timeZone.current()),
         ),
       })),
       asks: [],

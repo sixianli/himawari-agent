@@ -19,6 +19,9 @@ struct EndToEndBackend: Sendable {
         let longAnswerLines: Int
         let toolRequest: String
         let toolActivity: String
+        let splitRequest: String
+        let splitActivity: String
+        let splitTitle: String
         let approvalRequest: String
         let sent: String
         let notSent: String
@@ -33,6 +36,12 @@ struct EndToEndBackend: Sendable {
         let signedInHost: String
         let appSignInRequest: String
         let signedInFromApp: String
+        let searchRequest: String
+        let searchWord: String
+        let searchDone: String
+        let fillRequest: String
+        let filled: String
+        let notFilled: String
     }
 
     struct Login: Decodable, Sendable {
@@ -44,6 +53,7 @@ struct EndToEndBackend: Sendable {
         let id: String
         let runId: String
         let status: String
+        let byRule: Bool
     }
 
     struct StoredMessage: Decodable, Sendable {

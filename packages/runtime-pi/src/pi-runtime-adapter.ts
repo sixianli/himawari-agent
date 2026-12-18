@@ -50,6 +50,7 @@ import type {
   ModelInvocationUsage,
   ModelRequestTextKeeperPort,
   ModelUsageStorePort,
+  OwnerTimeZoneReader,
   PayloadRef,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
@@ -241,7 +242,7 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly cwd: string;
   readonly toolsRunInComputer?: boolean;
   readonly agentDir?: string;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now?: () => string;
   readonly admission?: ModelInvocationAdmissionResolver;
   readonly logicalSlot: (request: RuntimeRequest, ordinal: number) => string;
@@ -1578,7 +1579,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         throw new TypeError("RUNTIME_PROJECTION_EMPTY_PROMPT");
       }
       this.#assertModelVisible(projection.contentClassification ?? request.dataClassification);
-      const turn = turnPrompt(projection, this.#dependencies.timeZone ?? "UTC");
+      const turn = turnPrompt(projection, this.#dependencies.timeZone.current());
       const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
       const handleDescriptors = descriptors.filter(isHandleTool);
       const frozenDefinitions = frozenDescriptors.map((descriptor) =>

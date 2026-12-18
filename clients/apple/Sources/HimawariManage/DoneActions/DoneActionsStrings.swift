@@ -23,9 +23,6 @@ extension M {
     static var doneActionsHoldGroup: String { text("撤回", ja: "取り消し", en: "Undo") }
     static var doneActionsHoldLabel: String { text("发出前等几秒", ja: "送る前に待つ秒数", en: "Wait before sending") }
     static func doneActionsSeconds(_ seconds: Int) -> String { text("\(seconds) 秒", ja: "\(seconds) 秒", en: "\(seconds)s") }
-    static var doneActionsHoldFoot: String {
-        text("发信和连接应用的写操作先等这么久再做，等的时候对话底部能撤回。0 秒就是马上做。", ja: "メール送信や連携アプリへの書き込みは、この時間待ってから実行します。待っている間は会話の下で取り消せます。0 秒ならすぐ実行します。", en: "Sending mail and writing to connected apps wait this long first, and you can take them back from the bottom of the chat meanwhile. 0 seconds means right away.")
-    }
 
     static func doneActionsHoldReason(_ seconds: Int) -> String {
         text("发出前等 \(seconds) 秒", ja: "送る前に \(seconds) 秒待つ", en: "Wait \(seconds)s before sending")
@@ -84,6 +81,7 @@ extension M {
     }
 
     static var doneActionUndo: String { text("撤回", ja: "取り消す", en: "Undo") }
+    static var doneActionFileUndo: String { text("撤回这个文件（回到改之前）", ja: "このファイルを元に戻す（変更前に戻す）", en: "Undo This File (Back to Before)") }
     static var doneActionTry: String { text("试着撤回", ja: "取り消しを試す", en: "Try to undo") }
     static var doneActionChangeFailed: String { text("没撤成，再试一次", ja: "できませんでした。もう一度", en: "That didn't go through. Try again") }
 
@@ -96,11 +94,85 @@ extension M {
     static func doneActionBasis(_ basis: DoneAction.Basis?) -> String {
         switch basis {
         case .approved: text("你在对话里点了同意", ja: "会話で同意しました", en: "You approved it in the chat")
-        case .rule: text("照你立的规则做的", ja: "あなたが決めたルールどおり", en: "A rule you set")
+        case .rule: text("照规则做的", ja: "ルールどおり", en: "By a rule")
         case .allowance: text("“不用再问”里给过的授权", ja: "「もう聞かない」で許可済み", en: "Allowed in No More Asking")
         case .option: text("你在这件事里选了不用再问", ja: "この件では聞かなくていいと選びました", en: "You chose not to be asked for this task")
         case .policy: text("照默认做法，这类事不用问你", ja: "既定でこの種のことは確認不要", en: "By default this kind of thing doesn't need asking")
         case nil: text("没记下", ja: "記録なし", en: "Not recorded")
+        }
+    }
+
+    static func doneActionBasisText(_ entry: DoneAction) -> String {
+        entry.basisNote?.text(for: Locale.preferredLanguages) ?? doneActionBasis(entry.basis)
+    }
+
+    static func doneActionBatchTitle(_ batch: DoneActionBatch) -> String {
+        let saved = batch.count(.saved), updated = batch.count(.updated), forgotten = batch.count(.forgotten)
+        var zh: [String] = [], ja: [String] = [], en: [String] = []
+        if saved > 0 { zh.append("存了 \(saved) 条"); ja.append("\(saved) 件覚えた"); en.append("saved \(saved)") }
+        if updated > 0 { zh.append("改了 \(updated) 条"); ja.append("\(updated) 件直した"); en.append("updated \(updated)") }
+        if forgotten > 0 { zh.append("作废了 \(forgotten) 条"); ja.append("\(forgotten) 件無効にした"); en.append("forgot \(forgotten)") }
+        let english = en.joined(separator: ", ")
+        return text(
+            zh.joined(separator: "、") + "记忆",
+            ja: "記憶を" + ja.joined(separator: "、"),
+            en: String(english.prefix(1)).uppercased() + String(english.dropFirst()) + (saved + updated + forgotten == 1 ? " memory" : " memories")
+        )
+    }
+
+    static func doneActionAsked(_ ask: String) -> String {
+        text("“\(ask)”", ja: "「\(ask)」", en: "“\(ask)”")
+    }
+
+    static func doneActionBatchWhen(_ batch: DoneActionBatch, now: Date) -> String {
+        let when = doneActionWhen(batch.createdAt, now: now)
+        guard let ask = batch.ask else { return when }
+        return text("\(when)，你说“\(ask)”", ja: "\(when)、あなたが「\(ask)」と言いました", en: "\(when), you said “\(ask)”")
+    }
+
+    static func doneActionBatchSection(_ change: DoneAction.MemoryChange) -> String {
+        switch change {
+        case .forgotten: text("作废的记忆", ja: "無効にした記憶", en: "Forgotten")
+        case .updated: text("改了的", ja: "直した記憶", en: "Updated")
+        case .saved: text("新存的", ja: "新しく覚えた記憶", en: "Saved")
+        }
+    }
+
+    static func doneActionUndoMemory(_ change: DoneAction.MemoryChange?) -> String {
+        switch change {
+        case .forgotten: text("恢复这条记忆", ja: "この記憶を戻す", en: "Restore This Memory")
+        case .saved, .updated: text("撤回这条记忆的改动", ja: "この記憶の変更を取り消す", en: "Undo This Change")
+        case nil: doneActionUndo
+        }
+    }
+
+    static func doneActionUndoShort(_ change: DoneAction.MemoryChange?) -> String {
+        change == .forgotten ? text("恢复", ja: "戻す", en: "Restore") : doneActionUndo
+    }
+
+    static func doneActionUndoAll(_ batch: DoneActionBatch) -> String {
+        batch.undoable.allSatisfy { $0.memoryChange == .forgotten }
+            ? text("全部恢复", ja: "すべて戻す", en: "Restore All")
+            : text("全部撤回", ja: "すべて取り消す", en: "Undo All")
+    }
+
+    static func doneActionMemoryState(_ entry: DoneAction) -> String? {
+        switch entry.undo {
+        case .undone: entry.memoryChange == .forgotten ? text("已恢复", ja: "戻しました", en: "Restored") : doneActionState(entry)
+        case .available, .none: nil
+        default: doneActionState(entry)
+        }
+    }
+
+    static var doneActionWhy: String { text("能撤回的事 Himawari 直接做，不先问。", ja: "取り消せることは、Himawari が先に聞かずに行います。", en: "Himawari does things that can be undone without asking first.") }
+    static var doneActionMemoryHidden: String { text("这条记忆的内容看不到", ja: "この記憶の内容は表示できません", en: "This memory's text isn't available") }
+    static var doneActionBeforeLabel: String { text("原来是", ja: "元は", en: "Was") }
+
+    static func doneActionMemoryWhenLabel(_ change: DoneAction.MemoryChange) -> String {
+        switch change {
+        case .forgotten: text("作废于", ja: "無効にした日時", en: "Forgotten")
+        case .updated: text("改于", ja: "直した日時", en: "Updated")
+        case .saved: text("存于", ja: "覚えた日時", en: "Saved")
         }
     }
 

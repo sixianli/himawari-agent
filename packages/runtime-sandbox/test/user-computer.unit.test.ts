@@ -28,10 +28,15 @@ function validConfig(): Record<string, unknown> {
     image: { reference: "ghcr.io/example/computer", digest: `sha256:${"a".repeat(64)}` },
     stateDirectory: "/var/lib/himawari-computers",
     socket: { path: "/run/himawari-computers/computers.sock", groupId: 998 },
-    disk: { mode: "loop", sizeBytes: 10 * 1024 * MIB },
+    disk: { mode: "loop", sizeBytes: 10 * 1024 * MIB, draftSizeBytes: 4 * 1024 * MIB },
     resources: { memoryBytes: 2048 * MIB, cpus: 1, maxProcesses: 512 },
     admission: { startBytes: 512 * MIB, reserveBytes: 4096 * MIB, waitMs: 120_000, pollMs: 2000 },
-    idle: { stopAfterMs: 900_000, checkIntervalMs: 60_000, staleAfterMs: 2_592_000_000 },
+    idle: {
+      stopAfterMs: 900_000,
+      checkIntervalMs: 60_000,
+      staleAfterMs: 2_592_000_000,
+      draftAbandonAfterMs: 86_400_000,
+    },
     commandTimeoutMs: 60_000,
     stopGraceSeconds: 5,
     beforeStop: { argv: ["himawari-browser", "stop"], timeoutSeconds: 10 },
@@ -44,6 +49,7 @@ describe("电脑配置", () => {
     expect(parseUserComputerConfig(validConfig()).disk).toEqual({
       mode: "loop",
       sizeBytes: 10 * 1024 * MIB,
+      draftSizeBytes: 4 * 1024 * MIB,
     });
   });
 
@@ -157,8 +163,10 @@ describe("主人接手浏览器时的出网", () => {
     expect(allowlist.allows("passport.bilibili.com:443")).toBe(false);
   });
 
-  it("反向：模型给的网址清单里不能写成任意网站", () => {
-    expect(() => normalizeAllowedDomains([ANY_PUBLIC_SITE])).toThrow(/COMPUTER_DOMAIN_INVALID/);
+  it("[ADR-0350] 任意公网网站只能整项写成 *，混进网址里照样拒绝", () => {
+    expect(normalizeAllowedDomains([ANY_PUBLIC_SITE])).toEqual([ANY_PUBLIC_SITE]);
+    for (const entry of ["*.example.com", "*:443", "example.*"])
+      expect(() => normalizeAllowedDomains([entry])).toThrow(/COMPUTER_DOMAIN_INVALID/);
   });
 });
 
@@ -258,6 +266,10 @@ describe("浏览器电脑", () => {
     ["带环境变量", { argv: ["himawari-browser"], env: { NODE_OPTIONS: "--inspect" } }],
     ["挂程序目录", { argv: ["himawari-browser"], runtime: "/opt/himawari-agent/v1" }],
     ["不认识的电脑", { argv: ["himawari-browser"], computer: "other" }],
+    [
+      "跑命令的电脑要放行所有公网网站",
+      { argv: ["true"], computer: undefined, allowedDomains: [ANY_PUBLIC_SITE] },
+    ],
   ])("反向：%s 在碰 Docker 之前就拒绝", async (_name, change) => {
     const manager = new UserComputerManager(
       parseUserComputerConfig({

@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   DurableMemoryService,
   enforceableOwnerRule,
+  fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
   type ImportDuplicateAnswer,
   type MemoryExtractionAuditRecord,
@@ -329,7 +330,7 @@ describe("memory page, reminders and rules", () => {
       dailyLimitMicros: 1_000,
       batchCharacters: 6000,
       outputTokensPerItem: 60,
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       now: () => clock.value,
       newId: () => "classify",
       onFailure: (error) => classifyFailures.push(error),
@@ -365,6 +366,7 @@ describe("memory page, reminders and rules", () => {
       ledger: repository.decisionLedger(),
       book: repository.memoryBook(),
       profile: new OwnerProfileService({
+        timeZone: fixedTimeZone("UTC"),
         state: repository.productMemoryState(),
         pins: repository.memoryBook(),
         readText: async (record) => {
@@ -379,7 +381,7 @@ describe("memory page, reminders and rules", () => {
       payloads,
       protector: adapters.payloadProtector,
       clock: { now: () => clock.value },
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       onAudit: (record) => audits.push(record),
     });
     const reminderTools = new ProductionReminderTools({
@@ -392,9 +394,10 @@ describe("memory page, reminders and rules", () => {
         payloads,
         protector: adapters.payloadProtector,
         clock: { now: () => clock.value },
-        timeZone: "Asia/Shanghai",
+        timeZone: fixedTimeZone("Asia/Shanghai"),
       }),
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
+      runSources: repository.runExecutionSource(OWNER_ID, AGENT_ID),
     });
     const protect = async (
       ref: string,
@@ -734,7 +737,6 @@ describe("memory page, reminders and rules", () => {
         contentRef: "payload-coffee",
         category: "preference",
         subCategory: null,
-        topic: null,
         pinned: false,
       },
       "manual-coffee",
@@ -1324,6 +1326,49 @@ describe("memory page, reminders and rules", () => {
     await expect(
       tool("set", { text: "开会", due: "2026-10-30T16:00", remindBefore: -1 }, "call-negative"),
     ).rejects.toMatchObject({ code: "REMINDER_INPUT_INVALID" });
+  });
+
+  it("[I-261218] marks a reminder set in a run the owner did not start as Himawari's own, and one set while answering the owner as the owner's", async () => {
+    const context = await setup("下周提醒我交房租");
+    const said = await context.turn("owner", "下周提醒我交房租", "run-owner-asked");
+    context.sql((rows) => {
+      rows
+        .prepare("UPDATE thread_messages SET run_id = ? WHERE content_ref = ?")
+        .run("run-owner-asked", said);
+      rows
+        .prepare(
+          `INSERT INTO triggers (
+            id, owner_id, agent_id, thread_id, idempotency_key, source_type, source_id,
+            payload_ref, source_proof_ref, occurred_at
+          ) VALUES ('trigger-review', ?, ?, ?, 'idempotency-review', 'external_event',
+            'inbox:review', ?, 'inbox:review', ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, THREAD_ID, said, T0);
+      rows
+        .prepare(
+          `INSERT INTO runs (
+            id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+            status, created_at, updated_at
+          ) VALUES ('run-review', ?, ?, ?, 'session', 'trigger-review', 1, 'completed', ?, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, THREAD_ID, T0, T0);
+    });
+    const set = async (runId: string, text: string) =>
+      (await context.reminderTools.run({
+        runId: createRunId(runId),
+        toolCallId: "call-1",
+        capabilityRef: "reminder.set",
+        capabilityHandleRef: null,
+        arguments: { text, due: "2026-10-30T09:00", repeat: "none" },
+        dataClassification: "private",
+        context: { threadId: THREAD_ID },
+      } as never)) as { reminderId: string };
+    const reminders = context.repository.memoryReminders();
+    const asked = await set("run-owner-asked", "交房租");
+    const thought = await set("run-review", "女儿的小玩具");
+
+    expect((await reminders.read(asked.reminderId))?.createdBy).toBe("owner");
+    expect((await reminders.read(thought.reminderId))?.createdBy).toBe("self");
   });
 
   it("[P2-3] [I-129] keeps a standing sentence that carries a card number or a password as an enforced rule, its quote ordinary because passwords are masked on the way to any model", async () => {
@@ -2672,7 +2717,6 @@ describe("memory page, reminders and rules", () => {
         contentRef: "payload-color",
         category: "preference",
         subCategory: "颜色",
-        topic: null,
         pinned: false,
       },
       "create-color",
@@ -2745,7 +2789,6 @@ describe("memory page, reminders and rules", () => {
         contentRef: "payload-manual",
         category: "preference",
         subCategory: "运动",
-        topic: null,
         pinned: false,
       },
       "manual-1",
@@ -2770,7 +2813,6 @@ describe("memory page, reminders and rules", () => {
         contentRef: "payload-card",
         category: "finance",
         subCategory: null,
-        topic: null,
         pinned: false,
       },
       "manual-2",
@@ -2797,7 +2839,6 @@ describe("memory page, reminders and rules", () => {
         contentRef: "payload-coffee",
         category: "preference",
         subCategory: null,
-        topic: null,
         pinned: true,
       },
       "manual-pinned",
@@ -2809,7 +2850,6 @@ describe("memory page, reminders and rules", () => {
         contentRef: "payload-run",
         category: "preference",
         subCategory: null,
-        topic: null,
         pinned: false,
       },
       "manual-plain",
@@ -2880,7 +2920,6 @@ describe("memory page, reminders and rules", () => {
         contentRef: "payload-mood",
         category: "health",
         subCategory: null,
-        topic: null,
         pinned: false,
       },
       "manual-mood",
@@ -2910,7 +2949,6 @@ describe("memory page, reminders and rules", () => {
         contentRef: "payload-sister",
         category: "relationship",
         subCategory: null,
-        topic: null,
         pinned: false,
       },
       "manual-sister",
@@ -2954,7 +2992,6 @@ describe("memory page, reminders and rules", () => {
         contentRef: "payload-coffee",
         category: "identity",
         subCategory: "饮食",
-        topic: null,
         pinned: true,
       },
       "manual-coffee",
@@ -2966,7 +3003,6 @@ describe("memory page, reminders and rules", () => {
         contentRef: "payload-mood",
         category: "health",
         subCategory: null,
-        topic: null,
         pinned: false,
       },
       "manual-mood",
@@ -3182,9 +3218,7 @@ describe("memory page, reminders and rules", () => {
       {
         batchId: "memory-import-codex-2",
         source: "codex",
-        items: [
-          { contentRef: "payload-import-1", category: "rule", subCategory: null, topic: null },
-        ],
+        items: [{ contentRef: "payload-import-1", category: "rule", subCategory: null }],
       },
       "import-p11",
     );
@@ -3331,9 +3365,8 @@ describe("memory page, reminders and rules", () => {
               contentRef: "payload-import-1",
               category: "rule",
               subCategory: "回答方式",
-              topic: null,
             },
-            { contentRef: "payload-import-2", category: "goal", subCategory: null, topic: null },
+            { contentRef: "payload-import-2", category: "goal", subCategory: null },
           ],
         },
         "import-1",
@@ -3376,9 +3409,7 @@ describe("memory page, reminders and rules", () => {
       {
         batchId: "memory-import-sensitive-1",
         source: "assistant",
-        items: [
-          { contentRef: "payload-import-pwd", category: "other", subCategory: null, topic: null },
-        ],
+        items: [{ contentRef: "payload-import-pwd", category: "other", subCategory: null }],
       },
       "import-sensitive-1",
     );
@@ -3434,13 +3465,12 @@ describe("memory page, reminders and rules", () => {
     expect(snapshot.payload.files).toEqual([{ name: "MEMORY.md", state: "read", found: 4 }]);
     expect(snapshot.payload.found).toBe(4);
     expect(
-      snapshot.payload.items.map(({ text, category, flag, selectable, checked, topic }) => ({
+      snapshot.payload.items.map(({ text, category, flag, selectable, checked }) => ({
         text,
         category,
         flag,
         selectable,
         checked,
-        topic,
       })),
     ).toEqual([
       {
@@ -3449,7 +3479,6 @@ describe("memory page, reminders and rules", () => {
         flag: "duplicate",
         selectable: false,
         checked: false,
-        topic: null,
       },
       {
         text: "我每天早上跑步",
@@ -3457,7 +3486,6 @@ describe("memory page, reminders and rules", () => {
         flag: null,
         selectable: true,
         checked: true,
-        topic: null,
       },
       {
         text: "我的身份证号是 110101199003071234",
@@ -3465,7 +3493,6 @@ describe("memory page, reminders and rules", () => {
         flag: null,
         selectable: true,
         checked: true,
-        topic: null,
       },
       {
         text: "用 pnpm 而不是 npm",
@@ -3473,7 +3500,6 @@ describe("memory page, reminders and rules", () => {
         flag: "coding",
         selectable: true,
         checked: false,
-        topic: null,
       },
     ]);
     const ticked = snapshot.payload.items.filter(({ checked }) => checked);
@@ -3483,11 +3509,10 @@ describe("memory page, reminders and rules", () => {
       {
         batchId: "memory-import-preview",
         source: "codex",
-        items: ticked.map(({ contentRef, category, subCategory, topic }) => ({
+        items: ticked.map(({ contentRef, category, subCategory }) => ({
           contentRef,
           category,
           subCategory,
-          topic,
         })),
       },
       "import-preview",
@@ -3590,7 +3615,7 @@ describe("memory page, reminders and rules", () => {
       {
         batchId: "memory-import-two",
         source: "assistant",
-        items: [{ contentRef: "payload-t1", category: "other", subCategory: null, topic: null }],
+        items: [{ contentRef: "payload-t1", category: "other", subCategory: null }],
       },
       "import-two",
     );
@@ -3627,7 +3652,7 @@ describe("memory page, reminders and rules", () => {
       {
         batchId: "memory-import-a-private",
         source: "assistant",
-        items: [{ contentRef: "payload-s3", category: "other", subCategory: null, topic: null }],
+        items: [{ contentRef: "payload-s3", category: "other", subCategory: null }],
       },
       "import-a-private",
     );
@@ -3706,31 +3731,30 @@ describe("memory page, reminders and rules", () => {
     await context.protect("payload-bp-topic", "我在吃抗抑郁的药");
     await context.protect("payload-plain", "我喜欢早上跑步");
     await context.protect("payload-password", "我的网银密码是 Tr0ub4dor&3xyz");
-    const add = (contentRef: string, category: string, topic: string | null, key: string) =>
+    const add = (contentRef: string, category: string, key: string) =>
       command(
         context.control,
         "memory.create",
-        { contentRef, category, subCategory: null, topic, pinned: false },
+        { contentRef, category, subCategory: null, pinned: false },
         key,
       );
-    await add("payload-id", "identity", null, "t5-id");
-    await add("payload-bp", "health", null, "t5-bp");
-    await add("payload-bp-topic", "preference", "health", "t5-topic");
-    await add("payload-plain", "preference", null, "t5-plain");
-    await add("payload-password", "other", null, "t5-password");
+    await add("payload-id", "identity", "t5-id");
+    await add("payload-bp", "health", "t5-bp");
+    await add("payload-bp-topic", "preference", "t5-topic");
+    await add("payload-plain", "preference", "t5-plain");
+    await add("payload-password", "other", "t5-password");
     const stored = Object.fromEntries(
       (await overview(context.control)).memories
         .filter(({ memoryId }) => memoryId.startsWith("memory:owner:t5-"))
-        .map(({ memoryId, dataClassification, topic, sourceRefs }) => [
+        .map(({ memoryId, dataClassification, sourceRefs }) => [
           memoryId.slice("memory:owner:".length),
           {
             dataClassification,
-            topic,
             raised: sourceRefs.some((ref) => ref.startsWith("memory-raised:")),
           },
         ]),
     );
-    const ordinary = { dataClassification: "private", topic: null, raised: false };
+    const ordinary = { dataClassification: "private", raised: false };
     expect(stored).toEqual({
       "t5-id": ordinary,
       "t5-bp": ordinary,

@@ -101,11 +101,16 @@ public final class OwnerFilesStore {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private let read: (OwnerFileFilter, String, String?) async throws -> OwnerFilePage
     @ObservationIgnored private let fetch: (OwnerFile) async throws -> Data
-    @ObservationIgnored private let readVersions: (OwnerFile) async throws -> [OwnerFile]
+    @ObservationIgnored private let readVersions: (String) async throws -> [OwnerFile]
+    @ObservationIgnored private let readDiff: (String, String?) async throws -> OwnerFileDiff
 
     public init(gateway: ManageGateway, api: DeviceAPI) {
-        readVersions = { file in
-            let payload: JSONValue = ["fileId": .string(file.fileId)]
+        readDiff = { fileId, baseId in
+            let payload: JSONValue = ["fileId": .string(fileId), "baseFileId": baseId.map { .string($0) } ?? .null]
+            return try OwnerFileDiff.decode(try await gateway.read(.v2, "files.diff.read", payload: payload))
+        }
+        readVersions = { fileId in
+            let payload: JSONValue = ["fileId": .string(fileId)]
             return try OwnerFileVersions.decode(try await gateway.read(.v2, "files.versions.read", payload: payload)).versions
         }
         read = { filter, search, cursor in
@@ -124,8 +129,18 @@ public final class OwnerFilesStore {
         }
     }
 
-    init(files: [OwnerFile]?) {
+    public convenience init(api: DeviceAPI, confirmKey: DeviceKeySigner) {
+        self.init(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey)), api: api)
+    }
+
+    init(files: [OwnerFile]?, diffs: [String: OwnerFileDiff] = [:], contents: [String: Data] = [:]) {
         let shown = files
+        readDiff = { fileId, baseId in
+            guard let diff = diffs[baseId.map { "\(fileId)|\($0)" } ?? fileId] else {
+                throw ManageGatewayError.unknownType(.v2, "files.diff.read")
+            }
+            return diff
+        }
         read = { filter, search, _ in
             guard let shown else { throw ManageGatewayError.unknownType(.v2, "files.list.read") }
             let kept = shown.filter { file in
@@ -137,9 +152,10 @@ public final class OwnerFilesStore {
             }
             return OwnerFilePage(files: OwnerFileFilter.matching(kept, search: search), nextCursor: nil)
         }
-        fetch = { _ in Data() }
-        readVersions = { file in
-            (shown ?? []).filter { $0.threadId == file.threadId && $0.name == file.name }.sorted { $0.version > $1.version }
+        fetch = { file in contents[file.fileId] ?? Data() }
+        readVersions = { fileId in
+            guard let file = (shown ?? []).first(where: { $0.fileId == fileId }) else { return [] }
+            return (shown ?? []).filter { $0.threadId == file.threadId && $0.name == file.name }.sorted { $0.version > $1.version }
         }
         self.files = files ?? []
         phase = files == nil ? .unsupported : .loaded
@@ -181,7 +197,23 @@ public final class OwnerFilesStore {
     }
 
     public func versions(of file: OwnerFile) async throws -> [OwnerFile] {
-        try await readVersions(file)
+        try await readVersions(file.fileId)
+    }
+
+    public func changes(of file: OwnerFile, since base: OwnerFile?) async throws -> OwnerFileDiff {
+        try await readDiff(file.fileId, base?.fileId)
+    }
+
+    public func file(id fileId: String) async throws -> OwnerFile? {
+        try await readVersions(fileId).first { $0.fileId == fileId }
+    }
+
+    public func changeCounts(ofFileId fileId: String) async -> OwnerFileDiff? {
+        try? await readDiff(fileId, nil)
+    }
+
+    public func content(of file: OwnerFile) async throws -> Data {
+        try await fetch(file)
     }
 
     public func openCopy(_ file: OwnerFile) async throws -> URL {

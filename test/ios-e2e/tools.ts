@@ -5,12 +5,15 @@ import path from "node:path";
 import {
   type ClockPort,
   type HostDirectoryGrant,
+  type OwnerIntentCheckPort,
   type RuntimeToolDescriptor,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
   type RuntimeToolPort,
   runtimeToolAuthorizationResult,
 } from "@himawari-agent/application";
+import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.ts";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import {
   BROWSER_CAPABILITY_REF,
@@ -20,10 +23,17 @@ import {
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
 import { MacChromeBridge } from "../../apps/agent-service/src/production-mac-chrome.ts";
+import {
+  mainSubthreadDescriptors,
+  type ProductionSubthreads,
+  SUBTHREAD_CAPABILITY_PREFIX,
+} from "../../apps/agent-service/src/production-subthreads.ts";
+import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
 import { ProductionThreadArtifacts } from "../../apps/agent-service/src/production-thread-artifacts.ts";
 import {
   browserHandOverRow,
   productionToolActionRegistry,
+  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { saveToolDisplayImage } from "../../apps/agent-service/src/tool-display-images.ts";
 import {
@@ -46,7 +56,11 @@ import {
   BROWSE_TOOL,
   FILE_BODY,
   FILE_TOOL,
+  FILL_PAGE,
+  FILL_PAGE_URL,
   HAND_OVER_PAGE,
+  SEARCH_PAGE,
+  SEARCH_PAGE_URL,
   TOOL_NAME,
   VAULT_REQUEST,
   WRITE_FILE_ACTIVITY,
@@ -125,16 +139,22 @@ function followDaemonLog(file: string) {
   };
 }
 
+function pageFor(url: string): string {
+  if (url.startsWith(SEARCH_PAGE_URL)) return SEARCH_PAGE;
+  if (url.startsWith(FILL_PAGE_URL)) return FILL_PAGE;
+  return HAND_OVER_PAGE;
+}
+
 export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
   const browserEnv = chromiumEnv();
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
   const site = await startSignInSite();
-  const pages: Server = createServer((_request, response) => {
+  const pages: Server = createServer((request, response) => {
     response.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
       "set-cookie": "session=e2e; Max-Age=3600; Path=/",
     });
-    response.end(HAND_OVER_PAGE);
+    response.end(pageFor(request.url ?? ""));
   });
   pages.on("connect", site.tunnel);
   await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
@@ -185,6 +205,20 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
   };
 }
 
+const wordsOnPageCheck: OwnerIntentCheckPort = {
+  check: async ({ ownerWords, action }) => {
+    const parameters = action.parameters as { text?: unknown; element?: unknown };
+    const named =
+      typeof parameters.text === "string"
+        ? parameters.text
+        : /"([^"]+)"/u.exec(String(parameters.element ?? ""))?.[1];
+    const quote = named ? ownerWords.find((words) => words.includes(named)) : undefined;
+    return quote && named
+      ? { verdict: "explicit", confidence: 1000, quote: named }
+      : { verdict: "not_explicit", confidence: 1000, quote: null };
+  },
+};
+
 class GateStopped extends Error {
   readonly result: RuntimeToolExecutionResult;
   constructor(result: RuntimeToolExecutionResult) {
@@ -199,6 +233,7 @@ export function e2eTools(input: {
   readonly workspace: string;
   readonly ids: { next(namespace: string): string };
   readonly browser: E2eBrowser;
+  readonly subthreads?: ProductionSubthreads | undefined;
 }): E2eTools {
   const { h, clock, workspace, ids } = input;
   const registry = productionToolActionRegistry();
@@ -208,7 +243,36 @@ export function e2eTools(input: {
   if (!browserRow) throw new Error("IOS_E2E_BROWSER_TOOL_NOT_REGISTERED");
   const browserTools = input.browser.tools;
   const approvalCapability = approvalRow.capabilityRef;
+  const externalContent = new ContextExternalContent({
+    configuration: { ownerId, agentId },
+    state: h.repository,
+    source: h.repository.runExecutionSource(ownerId, agentId),
+    authority: () => authorityLease as never,
+    clock,
+  });
+  const ownerIntent = new OwnerIntentGate({
+    configuration: { ownerId, agentId },
+    settings: {
+      enabled: true,
+      minConfidence: 900,
+      timeoutMs: 10_000,
+      model: "ios-e2e-owner-intent",
+      secretRef: "ios-e2e",
+    },
+    check: wordsOnPageCheck,
+    ownerWords: (source) =>
+      collectOwnerWords(
+        { ownerId, agentId, threads: h.repository.threadRepository(), readText: h.readText },
+        source,
+      ),
+    state: h.repository,
+    audit: h.repository.auditLedger(),
+    authority: () => authorityLease as never,
+    clock,
+  });
   const ownerScope = new OwnerScopeAuthorization({
+    externalContent,
+    ownerIntent,
     configuration: { ownerId, agentId },
     store: h.repository.authorizationStore(),
     audit: h.repository.auditLedger(),
@@ -262,6 +326,9 @@ export function e2eTools(input: {
   });
   const descriptors: readonly RuntimeToolDescriptor[] = [
     ...browserToolDescriptors(),
+    ...(input.subthreads
+      ? mainSubthreadDescriptors().filter((descriptor) => descriptor.name === "subthread_open")
+      : []),
     {
       name: TOOL_NAME,
       capabilityRef: LOOKUP_CAPABILITY,
@@ -325,11 +392,18 @@ export function e2eTools(input: {
   ): Promise<RuntimeToolExecutionResult> => {
     try {
       const outcome = await browserTools.run(invocation, {
-        authorizeSites: async (sites, display) => {
-          const decision = await ownerScope.authorize(invocation, browserRow, freeze, signal, {
-            targets: sites.map((ref) => ({ type: "browser-site", ref })),
-            display,
-          });
+        authorizeSites: async (sites, display, publicStep) => {
+          const decision = await ownerScope.authorize(
+            invocation,
+            publicStep ? publicBrowserRow(browserRow) : browserRow,
+            freeze,
+            signal,
+            {
+              targets: sites.map((ref) => ({ type: "browser-site", ref })),
+              display,
+              ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
+            },
+          );
           if (decision.decision !== "ALLOW")
             throw new GateStopped(runtimeToolAuthorizationResult(decision));
         },
@@ -348,7 +422,9 @@ export function e2eTools(input: {
           if (!outcome) throw new GateStopped(runtimeToolAuthorizationResult(decision));
           return outcome;
         },
-        markExternalContent: async () => undefined,
+        markExternalContent: async () => {
+          await externalContent.mark(invocation.runId, "browser_page");
+        },
       });
       const shown = outcome.displayImages?.[0];
       const displayImageRef = shown ? await saveImage(invocation, shown) : null;
@@ -424,6 +500,8 @@ export function e2eTools(input: {
         reasonCode: "ios_e2e",
       }),
       execute: async (invocation, options) => {
+        if (input.subthreads && invocation.capabilityRef.startsWith(SUBTHREAD_CAPABILITY_PREFIX))
+          return succeeded(JSON.stringify((await input.subthreads.run(invocation)).value));
         if (invocation.capabilityRef === approvalCapability)
           return send(invocation, options?.signal);
         if (invocation.capabilityRef === FILE_CAPABILITY) return writeFileTool(invocation);

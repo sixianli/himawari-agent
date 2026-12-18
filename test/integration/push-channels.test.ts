@@ -9,6 +9,7 @@ import {
   type ApplePushConfiguration,
   type ApprovalRequest,
   type DeviceActionRecord,
+  fixedTimeZone,
   herWordsPushKey,
   type MemoryReminder,
   type ProductMemoryRecord,
@@ -300,7 +301,7 @@ describe("[IOS-4] push channels", () => {
             ? { dataClassification: "private", readText: async () => "明早 9 点那班改好了。" }
             : undefined),
       publicOrigin: ORIGIN,
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       now: () => clock,
       onFailure: (error) => failures.push(error),
     });
@@ -351,7 +352,10 @@ describe("[IOS-4] push channels", () => {
         dueAt: remindAt,
         remindAt,
         repeat: "none",
+        floating: false,
+        timeZone: null,
         status: "scheduled",
+        createdBy: "owner",
         dismissedAt: null,
         createdAt: START,
         updatedAt: START,
@@ -1355,7 +1359,7 @@ describe("[IOS-4] push channels", () => {
     } as unknown as PushGate;
     const context = await setup(
       {},
-      { gate, readPushRules: async () => [], timeZone: "Asia/Tokyo" },
+      { gate, readPushRules: async () => [], timeZone: fixedTimeZone("Asia/Tokyo") },
     );
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
@@ -1662,7 +1666,7 @@ describe("[IOS-4] push channels", () => {
       subthreadId: "sub-1",
       parentSubthreadId: null,
       openedByRunId: "run-1",
-      openedByToolCallId: null,
+      openedByStepId: null,
       layer: 2,
       waitingApproval: false,
       doing: null,

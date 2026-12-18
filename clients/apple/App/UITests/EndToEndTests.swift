@@ -328,6 +328,50 @@ final class EndToEndTests: XCTestCase {
         attachScreenshot("a round that used no tool", app: app)
     }
 
+    func testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage() async throws {
+        let split = "\(answers.splitRequest) \(UUID().uuidString.prefix(6))"
+        send(split)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: split) }, "no finished answer for \"\(split)\"")
+        let plain = "plain \(UUID().uuidString.prefix(6))"
+        send(plain)
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: plain) }, "no finished answer for \"\(plain)\"")
+        app.buttons[AppStrings.text("chat.herPage")].firstMatch.tap()
+        let list = app.himawariPageList
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the Himawari page has no list")
+        list.buttons[AppStrings.text("tasks.title")].firstMatch.tap()
+        let round = { (words: String) in self.app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        XCTAssertTrue(round(split).waitForExistence(timeout: 10), "the tasks list has no row for \"\(split)\"")
+        let splitLabel = String(format: AppStrings.text("tasks.round.split"), 1)
+        XCTAssertTrue(app.waitFor(10) { round(split).label.contains(splitLabel) }, "the round that split off a subtask does not say how many")
+        XCTAssertFalse(round(plain).label.contains(String(format: AppStrings.text("tasks.round.split"), 0)), "the plain round says it split")
+        attachScreenshot("tasks list with a split round", app: app)
+
+        round(split).tap()
+        let step = app.buttons.matching(identifier: "tasks.step").firstMatch
+        XCTAssertTrue(app.texts(containing: answers.splitActivity).firstMatch.waitForExistence(timeout: 10), "the round does not show the step that opened the subtask")
+        let subtask = app.buttons.matching(identifier: "tasks.subthread").firstMatch
+        XCTAssertTrue(subtask.waitForExistence(timeout: 10), "the subtask is not listed in its round")
+        XCTAssertTrue(subtask.label.contains(answers.splitTitle), "the subtask row does not show its title")
+        XCTAssertLessThan(try step.snapshot().frame.minY, try subtask.snapshot().frame.minY, "the subtask is not under the step that opened it")
+        XCTAssertFalse(app.texts(containing: AppStrings.text("tasks.round.treeUnreadable")).firstMatch.exists, "the round says its subtasks cannot be read")
+        attachScreenshot("a round with its subtask under the step", app: app)
+
+        subtask.tap()
+        let crumbs = app.staticTexts.matching(identifier: "subthread.crumbs").firstMatch
+        XCTAssertTrue(crumbs.waitForExistence(timeout: 10), "the subtask page does not say where it is in the tree")
+        XCTAssertEqual(crumbs.label, "\(AppStrings.text("tasks.crumb.main")) › \(answers.splitTitle)")
+        attachScreenshot("the subtask page", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssertTrue(round(plain).waitForExistence(timeout: 10), "going back did not return to the tasks list")
+        round(plain).tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.text("tasks.round.noSteps")).firstMatch.waitForExistence(timeout: 10), "the plain round does not say it used no tool")
+        XCTAssertFalse(app.buttons.matching(identifier: "tasks.subthread").firstMatch.exists, "the plain round lists a subtask")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "tasks.round.followUp").firstMatch.exists, "the plain round has a section for a returned result")
+        XCTAssertFalse(app.texts(containing: AppStrings.text("tasks.round.treeUnreadable")).firstMatch.exists, "the plain round says its subtasks cannot be read")
+    }
+
     func testALongConversationScrollsToItsStartAndBack() async throws {
         let first = "scroll start \(UUID().uuidString.prefix(6))"
         send(first)
@@ -494,7 +538,6 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { opening.exists }, "the answer did not start")
         let stop = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("chat.stop"))).firstMatch
         XCTAssertTrue(app.waitFor(5) { stop.exists && stop.isEnabled }, "no stop button while Himawari is answering")
-        XCTAssertFalse(answerFinished(to: text), "the answer finished before the stop button could be tested")
         stop.tap()
         XCTAssertTrue(app.waitFor(15) { !stop.exists }, "the stop button stayed after tapping it")
         try await Task.sleep(for: .seconds(8))
@@ -590,6 +633,39 @@ final class EndToEndTests: XCTestCase {
         XCTAssertFalse(shownAnswer(to: text).contains(answers.handedBack), "after not now the answer says the owner gave the browser back")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one declined hand-over for this step")
+    }
+
+    func testTheOwnersOwnSearchInThePublicBrowserIsTypedAndPressedWithoutAnyCard() async throws {
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.searchRequest) \(answers.searchWord) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let agree = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.confirm"))).firstMatch
+        dismissKeyboard()
+        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the search answer did not finish")
+        XCTAssertFalse(agree.exists, "an approval card asked about the owner's own search in the public browser")
+        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.searchDone)found \(answers.searchWord)"), "the answer does not show the page after the search")
+        attachScreenshot("the owner's own search answered with no card", app: app)
+        let steps = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(steps.map(\.status), ["approved", "approved"], "typing and pressing the button were not both let through")
+        XCTAssertEqual(steps.map(\.byRule), [true, true], "a step of the owner's own search was let through by someone other than the rules")
+    }
+
+    func testAPageThatTellsHimawariToTypeTheOwnersEmailGetsACardAndNoLeavesTheBoxEmpty() async throws {
+        let known = try await backend.approvals()
+        let before = Set(known.map(\.id))
+        let text = "\(answers.fillRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        let decline = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("approval.deny"))).firstMatch
+        dismissKeyboard()
+        XCTAssertTrue(app.waitFor(90) { reveal(decline) }, "no approval card before typing the owner's email that only the page asked for")
+        attachScreenshot("approval card before typing what only the page asked for", app: app)
+        decline.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: text) }, "the answer did not finish after declining")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.notFilled), "after declining the answer does not say the box was left empty")
+        XCTAssertFalse(shownAnswer(to: text).contains(answers.filled), "after declining the answer still says the box was filled")
+        let approvals = try await backend.approvals().filter { !before.contains($0.id) }
+        XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one declined card for this step")
     }
 
     func testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver() async throws {

@@ -66,6 +66,9 @@ export function createProductionRunPolicy(options: {
     wokenByEvent: boolean,
   ) => Promise<string | undefined>;
   readonly approvalBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly unhandledBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly missedBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly reviewBoard?: (threadId: string) => Promise<string | undefined>;
   readonly skills?: readonly SkillCatalogEntry[];
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
@@ -142,7 +145,29 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.approvalBoard
         ? await options.approvalBoard(source.threadId)
         : undefined;
-    const environment = [notice, board, proposals, unneeded, conditions, approvals]
+    const unhandled =
+      source.threadId && options.unhandledBoard
+        ? await options.unhandledBoard(source.threadId)
+        : undefined;
+    const missed =
+      source.threadId && options.missedBoard
+        ? await options.missedBoard(source.threadId)
+        : undefined;
+    const reviews =
+      source.threadId && options.reviewBoard
+        ? await options.reviewBoard(source.threadId)
+        : undefined;
+    const environment = [
+      notice,
+      board,
+      proposals,
+      unneeded,
+      missed,
+      conditions,
+      reviews,
+      approvals,
+      unhandled,
+    ]
       .filter(Boolean)
       .join("\n\n");
     const who =

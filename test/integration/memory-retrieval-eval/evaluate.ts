@@ -29,13 +29,13 @@ import {
   LOCAL_ONNX_BASE_URL,
   QWEN3_EMBEDDING_8B_DIMENSIONS,
 } from "@himawari-agent/memory-engine";
-import { LocalOnnxEmbeddingRuntime } from "@himawari-agent/platform-node";
 import {
   applyMigrations,
   loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { LocalOnnxEmbeddingRuntime } from "@himawari-agent/platform-node";
 import { testModelEgress } from "@himawari-agent/testing";
 import {
   type RetrievalMetrics,
@@ -321,7 +321,6 @@ export async function evaluateRetrieval(
           embeddableClassifications: ["public", "private"],
           minimumSimilarity,
           now: () => dataset.today,
-          timeZone: "Asia/Tokyo",
           ...(options.queryChunks ? { queryChunkChars: profile.queryChunkChars } : {}),
         }),
         content,

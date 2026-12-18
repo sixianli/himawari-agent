@@ -32,7 +32,6 @@ export interface ExtractedMemoryCandidate {
   readonly confidencePermille: number;
   readonly inference: boolean;
   readonly sourceRefs: readonly string[];
-  readonly sensitiveTopic?: SensitiveMemoryTopic;
   readonly attributes?: ProductMemoryAttributes;
   readonly supersedes?: MemoryId | null;
   readonly reminder?: MemoryReminderSchedule;
@@ -71,19 +70,6 @@ export interface IncrementalMemoryProductPort {
     ledger?: DecisionLedgerWrite,
   ): Promise<ProductMemoryRecord>;
 }
-
-export const SENSITIVE_MEMORY_TOPICS = [
-  "health",
-  "finance",
-  "beliefs",
-  "intimacy",
-  "third_party",
-  "location",
-  "legal",
-  "other",
-] as const;
-
-export type SensitiveMemoryTopic = (typeof SENSITIVE_MEMORY_TOPICS)[number];
 
 export interface MemoryExtractionAuditRecord {
   readonly ownerId: OwnerId;

@@ -42,7 +42,7 @@ describe("restore computer artifacts migration", () => {
       database,
       path.join(directory, "snapshot.sqlite"),
     );
-    applyMigrations(database, migrations, { snapshot });
+    applyMigrations(database, migrations.slice(0, index + 1), { snapshot });
 
     const rows = database
       .prepare("SELECT id, deleted_at AS deletedAt FROM thread_artifacts ORDER BY id")

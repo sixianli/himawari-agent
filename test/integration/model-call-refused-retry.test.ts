@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   claimFromRunExecutionLease,
+  fixedTimeZone,
   ModelInvocationAdmissionService,
   type RuntimeEvent,
   type RuntimeRequest,
@@ -251,7 +252,7 @@ async function turnWithOneRetry(first: FirstReply) {
       },
       models,
       cwd: process.cwd(),
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       now: () => NOW,
       admission: async () => watches.at(-1)?.gate,
       logicalSlot: (_request, ordinal) => `agent-stream:${ordinal}`,

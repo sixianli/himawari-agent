@@ -50,6 +50,69 @@ extension M {
         return text("第 \(version) 版 · 更新于 \(when)", ja: "第 \(version) 版 · \(when) 更新", en: "Version \(version) · Updated \(when)")
     }
 
+    static var fileVersionsAndChanges: String { text("版本和改动", ja: "バージョンと変更", en: "Versions and Changes") }
+    static var fileVersionsHint: String { text("点一个版本，看它比上一版改了什么", ja: "バージョンをタップすると、前の版からの変更が見られます", en: "Tap a version to see what changed from the one before") }
+    static var fileVersionFirst: String { text("最早的版本", ja: "最初の版", en: "First Version") }
+    static var fileVersionsLoadFailed: String { text("没读到版本，稍后再试", ja: "バージョンを読み込めませんでした。あとでもう一度", en: "Couldn't load versions. Try again later") }
+    static var diffScopeRound: String { text("这一轮改了什么", ja: "今回の変更", en: "This Round") }
+    static var diffScopeEarliest: String { text("和最早一版比", ja: "最初の版と比べる", en: "Since First Version") }
+    static var diffScope: String { text("比较范围", ja: "比較の範囲", en: "Compare") }
+    static var diffBefore: String { text("改前", ja: "変更前", en: "Before") }
+    static var diffAfter: String { text("改后", ja: "変更後", en: "After") }
+    static var diffOpenBefore: String { text("打开改前", ja: "変更前を開く", en: "Open Before") }
+    static var diffOpenAfter: String { text("打开改后", ja: "変更後を開く", en: "Open After") }
+    static var diffNoLines: String { text("这类文件不能逐行比", ja: "このファイルは行ごとに比べられません", en: "This File Can't Be Compared Line by Line") }
+    static var diffTooLarge: String { text("文件太大，没法逐行比", ja: "ファイルが大きすぎて行ごとに比べられません", en: "Too Large to Compare Line by Line") }
+    static var diffUnavailable: String { text("这两版的内容读不到了", ja: "この 2 つの版の内容を読み込めません", en: "These Versions Can't Be Read") }
+    static var diffLoadFailed: String { text("没读到改动，稍后再试", ja: "変更を読み込めませんでした。あとでもう一度", en: "Couldn't load the changes. Try again later") }
+    static var diffNothing: String { text("这两版内容一样", ja: "2 つの版は同じ内容です", en: "No Differences") }
+
+    static func fileVersion(_ number: Int) -> String {
+        text("第 \(number) 版", ja: "第 \(number) 版", en: "Version \(number)")
+    }
+
+    static func diffCounts(added: Int, removed: Int) -> String {
+        "+\(added) \u{2212}\(removed)"
+    }
+
+    static func diffCountsSpoken(added: Int, removed: Int) -> String {
+        text("加了 \(added) 行，删了 \(removed) 行", ja: "\(added) 行追加、\(removed) 行削除", en: "\(added) lines added, \(removed) lines removed")
+    }
+
+    static func diffFolded(_ count: Int) -> String {
+        text("省略 \(count) 行没变的", ja: "変更のない \(count) 行を省略", en: "\(count) unchanged lines")
+    }
+
+    static func diffChangedAt(_ date: Date, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        let time = date.formatted(.dateTime.hour().minute())
+        let when: String
+        if calendar.isDate(date, inSameDayAs: now) {
+            when = text("今天 \(time)", ja: "今日 \(time)", en: "Today \(time)")
+        } else if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            when = text("昨天 \(time)", ja: "昨日 \(time)", en: "Yesterday \(time)")
+        } else {
+            when = date.formatted(.dateTime.month().day().hour().minute())
+        }
+        return text("\(when) 改的", ja: "\(when) に変更", en: "Changed \(when)")
+    }
+
+    static func diffSizes(before: Int, after: Int) -> String {
+        let style = ByteCountFormatStyle(style: .file)
+        let old = Int64(before).formatted(style)
+        let new = Int64(after).formatted(style)
+        return text("改前 \(old)，改后 \(new)。可以分别打开两版看。", ja: "変更前 \(old)、変更後 \(new)。それぞれ開いて見られます。", en: "Before \(old), after \(new). You can open each version.")
+    }
+
+    static func diffLineSpoken(_ line: OwnerFileDiff.Line) -> String {
+        let content = line.text.isEmpty ? text("空行", ja: "空行", en: "blank line") : line.text
+        switch line.change {
+        case .added: return text("加上第 \(line.newNumber ?? 0) 行：\(content)", ja: "\(line.newNumber ?? 0) 行目を追加：\(content)", en: "Added line \(line.newNumber ?? 0): \(content)")
+        case .removed: return text("删掉第 \(line.oldNumber ?? 0) 行：\(content)", ja: "\(line.oldNumber ?? 0) 行目を削除：\(content)", en: "Removed line \(line.oldNumber ?? 0): \(content)")
+        case .context: return text("第 \(line.newNumber ?? 0) 行没变：\(content)", ja: "\(line.newNumber ?? 0) 行目は変更なし：\(content)", en: "Line \(line.newNumber ?? 0) unchanged: \(content)")
+        }
+    }
+
     static func fileFilter(_ filter: OwnerFileFilter) -> String {
         switch filter {
         case .all: text("全部", ja: "すべて", en: "All")

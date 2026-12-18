@@ -41,6 +41,7 @@ enum DemoScene: String, CaseIterable {
     case chatArrivals = "next-17-chat-arrivals"
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
+    case chatFileChanges = "next-18-chat-file-changes"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -62,6 +63,13 @@ enum DemoScene: String, CaseIterable {
     case herDoneActionTry = "next-16-done-action-try"
     case herDoneActionSent = "next-16-done-action-sent"
     case herDoneActionChanged = "next-16-done-action-changed"
+    case herDoneActionBatch = "next-16-done-action-batch"
+    case herDoneActionMemory = "next-16-done-action-memory"
+    case herDoneActionFile = "next-18-done-action-file"
+    case herFileVersions = "next-18-her-file-versions"
+    case herFileChanges = "next-18-her-file-changes"
+    case herFileChangesImage = "next-18-her-file-changes-image"
+    case herFileChangesTooLarge = "next-18-her-file-changes-too-large"
     case herTransfer = "next-10-her-transfer"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
@@ -94,6 +102,9 @@ enum DemoScene: String, CaseIterable {
     case backgroundSubthread = "next-8-background-subthread"
     case backgroundExchanges = "next-8-background-exchanges"
     case backgroundQuiet = "next-8-background-quiet"
+    case taskRounds = "next-8-tasks"
+    case taskRoundSplit = "next-8-tasks-round-split"
+    case taskRoundPlain = "next-8-tasks-round-plain"
     case deletePerception = "next-7-delete-perception"
     case deletePerceptionDays = "next-7-delete-perception-days"
     case deletePerceptionEpisode = "next-7-delete-perception-episode"
@@ -253,6 +264,8 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.fruitList())
         case .chatLongAnswer:
             chat(DemoChatFixtures.longTrip())
+        case .chatFileChanges:
+            ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -298,7 +311,19 @@ struct DemoSceneView: View {
             subthread(DemoChatFixtures.backgroundFlightsId, opensExchanges: true)
         case .backgroundQuiet:
             NavigationStack {
-                SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), route: SubthreadRoute(matter: "报销", subthreadId: "thread-sub-0000000000000000000000000000000d"))
+                SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), subthreadId: "thread-sub-0000000000000000000000000000000d")
+            }
+        case .taskRounds:
+            NavigationStack {
+                TasksPage(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId)
+            }
+        case .taskRoundSplit:
+            NavigationStack {
+                RoundPage(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId, runId: DemoChatFixtures.splitRunId)
+            }
+        case .taskRoundPlain:
+            NavigationStack {
+                RoundPage(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId, runId: DemoChatFixtures.plainRunId)
             }
         case .chatReplied:
             chat(DemoChatFixtures.replied())
@@ -383,7 +408,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .listenIntro, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperCache, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged:
+        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperCache, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
             EmptyView()
         }
     }
@@ -395,7 +420,7 @@ struct DemoSceneView: View {
 
     private func subthread(_ id: String, opensExchanges: Bool) -> some View {
         NavigationStack {
-            SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), route: SubthreadRoute(matter: "12 月 3 日大阪出差", subthreadId: id), exchangesOpen: opensExchanges)
+            SubthreadPage(store: .demo(DemoChatFixtures.backgroundWork()), subthreadId: id, exchangesOpen: opensExchanges)
         }
     }
 

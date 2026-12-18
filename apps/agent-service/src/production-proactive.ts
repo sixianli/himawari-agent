@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import type { PendingAuthorizationStorePort } from "@himawari-agent/application";
+import type {
+  OwnerTimeZoneReader,
+  PendingAuthorizationStorePort,
+} from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type ClockPort,
@@ -177,7 +180,7 @@ export function createProactivePushSource(options: {
 export interface ProductionProactiveOptions {
   readonly scope: ProactiveScope;
   readonly configuration: ProactiveConfiguration;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly store: ProactiveStorePort;
   readonly ownerRules?: Pick<OwnerRuleStorePort, "list">;
   readonly seal: ProactiveSealPort;
@@ -736,8 +739,8 @@ export class ProductionProactive {
     }
     if (query.type === "proactive.sources.read") {
       const { scope, store, clock, timeZone } = this.#options;
-      const since = startOfZonedDay(clock.now(), timeZone);
-      const resetsAt = startOfNextZonedDay(clock.now(), timeZone);
+      const since = startOfZonedDay(clock.now(), timeZone.current());
+      const resetsAt = startOfNextZonedDay(clock.now(), timeZone.current());
       const settings = new Map(
         (await store.listSourceSettings(scope)).map((entry) => [entry.source, entry]),
       );

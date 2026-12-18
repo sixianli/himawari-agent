@@ -34,6 +34,7 @@ import type {
   InboxStorePort,
   LedgerObservationPort,
   LegacyRunStoragePort,
+  MainThreadReviewStorePort,
   McpConnectionStorePort,
   McpMemorySyncStorePort,
   McpOAuthStorePort,
@@ -47,6 +48,7 @@ import type {
   MemoryProjectionJobStatePort,
   MemoryReminderStorePort,
   MemoryReviewStorePort,
+  MissedRecordStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
@@ -54,6 +56,7 @@ import type {
   ModelUsageStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerTimeZoneStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
@@ -660,6 +663,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.ownerRules();
   }
 
+  mainThreadReviews(): MainThreadReviewStorePort {
+    return this.durable.mainThreadReviews();
+  }
+
+  missedRecords(): MissedRecordStorePort {
+    return this.durable.missedRecords();
+  }
+
   inbox(): InboxStorePort {
     return this.durable.inbox();
   }
@@ -786,6 +797,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   runObservations(): RunObservationStorePort {
     return this.durable.runObservations();
+  }
+
+  ownerTimeZones(): OwnerTimeZoneStorePort {
+    return this.durable.ownerTimeZones();
   }
 
   modelRouteAlerts(): ModelRouteAlertPort {

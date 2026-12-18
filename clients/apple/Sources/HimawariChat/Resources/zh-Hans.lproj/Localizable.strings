@@ -84,7 +84,6 @@
 "background.capsule.over" = "%d 件超预算";
 "background.capsule.andMore" = "· 等 %d 件";
 "background.title" = "后台在办";
-"background.subtitle" = "你交代的大事，Himawari 分给几个子线程在办，下一层缩进显示。左滑可以停下一件事或其中一个子线程。有话在主对话里说，Himawari 会转过去。";
 "background.dollars" = "%@ 美元";
 "background.dollars.tiny" = "不到 0.01 美元";
 "background.spent" = "花了 %@";
@@ -105,8 +104,7 @@
 "background.plan" = "计划";
 "background.latest" = "Himawari 最近说";
 "background.process" = "过程";
-"background.earlier" = "更早一次 · %@";
-"background.earlierSteps" = "更早一次 · %@ · %d 步";
+"background.run" = "%@ 那次";
 "background.exchanges.count" = "和别的子线程、主对话的往来 · %d 条";
 "background.exchange.brief" = "主对话交代的事";
 "background.exchange.message" = "主对话转来你的话";
@@ -124,13 +122,18 @@
 "place.title" = "我的位置";
 "place.open" = "在“地图”中打开";
 "tasks.title" = "任务";
-"tasks.subtitle" = "你交代的每一件事一行，最新的在上面。点进去看 Himawari 做了哪几步、分出了哪些子任务。";
 "tasks.empty" = "还没有交代过事";
 "tasks.round.asked" = "你说的";
 "tasks.round.steps" = "每一步";
 "tasks.round.noSteps" = "这一轮没有用工具，直接回答了";
 "tasks.round.unreadable" = "暂时读不到这一轮的步骤";
 "tasks.round.retry" = "重试";
+"tasks.round.split" = "分了 %d 个子任务";
+"tasks.round.after" = "收到“%@”交回的结果后";
+"tasks.round.causeSeparator" = "”“";
+"tasks.round.treeUnreadable" = "暂时读不到这一轮的子任务";
+"tasks.crumb.main" = "主对话";
+"tasks.subthread.steps" = "做了 %d 步";
 "tasks.step.input" = "交给工具的内容";
 "tasks.step.output" = "得到的结果";
 "tasks.step.picture" = "当时的画面";
@@ -143,8 +146,8 @@
 "tasks.step.more" = "展开全部";
 "tasks.step.less" = "收起";
 "chat.memory.cascade.changed" = "顺带改了 %d 条记忆";
-"chat.memory.cascade.unsure" = "%d 条拿不准";
-"chat.memory.cascade.unsureOnly" = "有 %d 条记忆拿不准要不要改";
+"chat.memory.cascade.unsure" = "%d 条可能要改";
+"chat.memory.cascade.unsureOnly" = "有 %d 条记忆可能要改";
 "chat.memory.cascade.stale" = "%d 条可能过时了";
 "chat.memory.cascade.staleOnly" = "有 %d 条记忆可能过时了";
 "chat.memory.cascade.rulesChanged" = "改了 %d 条规则";
@@ -153,7 +156,7 @@
 "chat.memory.dream.trashed" = "整理时作废了 %d 条记忆";
 "chat.memory.separator" = "，";
 "chat.memory.dot" = " · ";
-"chat.memory.view" = "查看";
+"chat.memory.view" = "看看";
 "process.file.writing" = "正在写";
 "process.file.open" = "点开看已写的部分";
 "held.bar" = "%1$d 秒后发出 %2$d 件";
@@ -199,3 +202,7 @@
 "browser.live.key.ArrowDown" = "下";
 "browser.live.key.ArrowLeft" = "左";
 "browser.live.key.ArrowRight" = "右";
+"chat.file.changes" = "看改动";
+"chat.file.changes.spoken" = "“%@”的改动";
+"chat.file.changes.counted" = "“%@”的改动，加了 %@ 行，删了 %@ 行";
+"chat.file.changes.close" = "关闭";

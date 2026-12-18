@@ -170,6 +170,9 @@ export interface MemoryChangeBatchStorePort {
     input: MemoryChangeBatchScope & { readonly limit: number },
   ): Promise<readonly MemoryCascadeRequest[]>;
   cascadeBacklog(input: MemoryChangeBatchScope): Promise<MemoryCascadeBacklog>;
+  cascadeRequest(
+    input: MemoryChangeBatchScope & { readonly id: number },
+  ): Promise<MemoryCascadeRequest | undefined>;
   outcomesSince(
     input: MemoryChangeBatchScope & { readonly since: string },
   ): Promise<MemoryChangeBatchOutcomes>;

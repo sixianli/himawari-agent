@@ -30,7 +30,6 @@
 "signIn.startOver.confirmUnknown" = "このデバイスのサインインだけを消去します。会話と記憶はサーバにあるので消えませんが、未送信のメッセージがあれば一緒に削除されます。";
 "signIn.code.title" = "セットアップコードを入力";
 "signIn.code.placeholder" = "XXXX-XXXX";
-"signIn.code.footer" = "セットアップコードはサーバの管理コマンドで作ります。一度だけ使え、しばらくすると無効になります。";
 "signIn.code.continue" = "続ける";
 "signIn.code.invalid" = "セットアップコードが違います。確認してください。";
 "signIn.code.expired" = "このセットアップコードはもう使えません。新しく作ってください。";
@@ -39,7 +38,6 @@
 "signIn.code.passkeyNeeded" = "サインインするにはパスキーの作成が必要です。セットアップコードはしばらく使えます。";
 "signIn.server.title" = "サーバ";
 "signIn.server.placeholder" = "https://";
-"signIn.server.footer" = "サーバを変えるときだけ変更します。既定値はアプリに組み込まれたアドレスです。パスキーはアプリに登録されたドメインでしか使えません。";
 "signIn.server.unreachable" = "このアドレスに接続できません";
 "signIn.server.default" = "既定に戻す";
 "push.vaultCode.enter" = "コードを入力";

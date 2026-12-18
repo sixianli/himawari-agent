@@ -9,25 +9,92 @@ enum MessageFileStyle {
     }
 }
 
+public struct FileChangeCounts: Sendable, Equatable {
+    public let added: Int?
+    public let removed: Int?
+
+    public init(added: Int?, removed: Int?) {
+        self.added = added
+        self.removed = removed
+    }
+}
+
+public struct ChatFileChanges {
+    public let counts: @MainActor (MessageFile) async -> FileChangeCounts?
+    public let page: @MainActor (MessageFile) -> AnyView
+
+    public init(counts: @escaping @MainActor (MessageFile) async -> FileChangeCounts?, page: @escaping @MainActor (MessageFile) -> AnyView) {
+        self.counts = counts
+        self.page = page
+    }
+}
+
 struct MessageFilesView: View {
     let files: [MessageFile]
     let open: (_ file: MessageFile, _ group: [MessageFile]) -> Void
+    var changes: (@MainActor (MessageFile) async -> FileChangeCounts?)? = nil
+    var openChanges: ((MessageFile) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
             ForEach(files) { file in
-                #if os(iOS)
-                if file.kind == .image {
-                    FilePreviewCard(file: file) { open(file, files) }
-                        .accessibilityIdentifier("chat.file.\(file.fileId)")
-                } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    #if os(iOS)
+                    if file.kind == .image {
+                        FilePreviewCard(file: file) { open(file, files) }
+                            .accessibilityIdentifier("chat.file.\(file.fileId)")
+                    } else {
+                        FileCard(file: file) { open(file, files) }
+                    }
+                    #else
                     FileCard(file: file) { open(file, files) }
+                    #endif
+                    if file.hasEarlierVersions, let changes, let openChanges {
+                        FileChangesLink(file: file, counts: changes) { openChanges(file) }
+                    }
                 }
-                #else
-                FileCard(file: file) { open(file, files) }
-                #endif
             }
         }
+    }
+}
+
+struct FileChangesLink: View {
+    let file: MessageFile
+    let counts: @MainActor (MessageFile) async -> FileChangeCounts?
+    let open: () -> Void
+    @State private var loaded: FileChangeCounts?
+    @ScaledMetric(relativeTo: .body) private var padding = DesignTokens.Chat.fileCardPadding
+
+    var body: some View {
+        Button(action: open) {
+            HStack {
+                Text(L.text("chat.file.changes"))
+                    .font(.subheadline)
+                    .foregroundStyle(Color.hmText)
+                Spacer(minLength: 0)
+                if let added = loaded?.added, let removed = loaded?.removed {
+                    (Text("+\(added)").foregroundStyle(DesignTokens.Colors.success.color) + Text(" \u{2212}\(removed)").foregroundStyle(DesignTokens.Colors.danger.color))
+                        .font(.subheadline.monospacedDigit())
+                }
+                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                    .foregroundStyle(Color.hmMuted)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, padding)
+            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(Text(spoken))
+        .accessibilityIdentifier("chat.file.changes.\(file.fileId)")
+        .task(id: file.fileId) {
+            loaded = await counts(file)
+        }
+    }
+
+    private var spoken: String {
+        guard let added = loaded?.added, let removed = loaded?.removed else { return L.format("chat.file.changes.spoken", file.name) }
+        return L.format("chat.file.changes.counted", file.name, String(added), String(removed))
     }
 }
 

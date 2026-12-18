@@ -3,6 +3,7 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import {
   DurableMemoryService,
+  fixedTimeZone,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   type HostDirectoryGrant,
@@ -256,7 +257,6 @@ export async function openToolUseWorld(input: {
     embedder,
     embeddableClassifications: ["public", "private"],
     now: clock.now,
-    timeZone: input.timeZone,
   });
   const readPayload = async (ref: string) => {
     const payload = await payloads.get(ref as never);
@@ -308,7 +308,7 @@ export async function openToolUseWorld(input: {
     embeddableClassifications: ["public", "private"],
     minimumSimilarity: 0,
     now: clock.now,
-    timeZone: input.timeZone,
+    timeZone: fixedTimeZone(input.timeZone),
   });
   const writer = new ProductionReminderWriter({
     configuration: scope,
@@ -319,11 +319,12 @@ export async function openToolUseWorld(input: {
     payloads,
     protector,
     clock,
-    timeZone: input.timeZone,
+    timeZone: fixedTimeZone(input.timeZone),
   });
   for (const [index, seed] of input.reminders.entries())
     await writer.create({
       key: `seed-${index}`,
+      createdBy: "owner",
       text: seed.text,
       due: seed.due,
       repeat: "none",
@@ -394,7 +395,7 @@ export async function openToolUseWorld(input: {
   const policy = input.configuration.runPolicy;
   const production = new ProductionRuntimeTools({
     ...runtimeToolFixture().options,
-    timeZone: input.timeZone,
+    timeZone: fixedTimeZone(input.timeZone),
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
     assertRunActive: async () => undefined,
@@ -406,8 +407,15 @@ export async function openToolUseWorld(input: {
     ...(policy.coding ? { coding: policy.coding } : {}),
     ...(policy.publicSearch ? { publicSearch: policy.publicSearch } : {}),
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
-    reminders: new ProductionReminderTools({ writer, timeZone: input.timeZone }),
-    mailRead: new ProductionMailRead(() => testMailbox(input.mailbox), input.timeZone),
+    reminders: new ProductionReminderTools({
+      writer,
+      timeZone: fixedTimeZone(input.timeZone),
+      runSources: repository.runExecutionSource(OWNER_ID, AGENT_ID),
+    }),
+    mailRead: new ProductionMailRead(
+      () => testMailbox(input.mailbox),
+      fixedTimeZone(input.timeZone),
+    ),
     mailSend: new ProductionMailSend(
       () => ({
         async senderAccount() {
@@ -445,7 +453,7 @@ export async function openToolUseWorld(input: {
       readText: async (record) => (await readPayload(record.contentRef))?.text,
       embedWithin: passThrough,
       now: clock.now,
-      timeZone: input.timeZone,
+      timeZone: fixedTimeZone(input.timeZone),
     }),
     memoryWrite: {
       limits: MEMORY_WRITE_LIMITS,
@@ -470,7 +478,7 @@ export async function openToolUseWorld(input: {
       turns,
       pageCharacters,
       embedWithin: passThrough,
-      timeZone: input.timeZone,
+      timeZone: fixedTimeZone(input.timeZone),
     }),
     memoryOpen: new ProductionMemoryOpen({
       ...scope,
@@ -493,7 +501,7 @@ export async function openToolUseWorld(input: {
       readText: async (contentRef) => (await readPayload(contentRef))?.text,
       configuration: () => PERCEPTION_CONFIGURATION_DEFAULTS,
       now: clock.now,
-      timeZone: input.timeZone,
+      timeZone: fixedTimeZone(input.timeZone),
     }),
     vault: new ProductionVaultTools({ scope, list: async () => [] }),
     apps: new ProductionAppTools({

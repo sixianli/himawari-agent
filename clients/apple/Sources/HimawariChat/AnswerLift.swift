@@ -48,7 +48,7 @@ struct AnswerMenu: ViewModifier {
     private func start() {
         guard let lift else { return }
         let pressed = PressedPoint.peekAnswer().map { $0.point.y + paddingY }
-        Haptics.shared.report(.sheetSettled)
+        Haptics.shared.report(.messageLifted)
         lift(LiftedAnswer(bubble: bubble, size: size, pressedY: pressed, actions: actions))
     }
 }
@@ -61,11 +61,42 @@ private struct OwnLiftOrSystemMenu: ViewModifier {
     func body(content: Content) -> some View {
         if own {
             content
-                .gesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in lift() })
+                .gesture(AnswerLiftPress(lift: lift))
                 .accessibilityActions { MessageMenuItems(actions: actions) }
         } else {
             content
                 .contextMenu { MessageMenuItems(actions: actions) }
+        }
+    }
+}
+
+struct AnswerLiftPress: UIGestureRecognizerRepresentable {
+    let lift: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let press = UILongPressGestureRecognizer()
+        press.minimumPressDuration = DesignTokens.Chat.liftPressSeconds
+        press.cancelsTouchesInView = false
+        press.delegate = context.coordinator
+        return press
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        if recognizer.state == .began { lift() }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            Haptics.shared.prepare(.messageLifted)
+            return true
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            !(otherGestureRecognizer is UILongPressGestureRecognizer)
         }
     }
 }

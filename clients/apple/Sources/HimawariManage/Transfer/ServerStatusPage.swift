@@ -214,14 +214,13 @@ struct ServerStatusPage: View {
                 if line.opensMemoryBackground, let openMemoryBackground {
                     Button(action: openMemoryBackground) {
                         HStack(spacing: 8) {
-                            ServerStatusLineRow(line: line)
+                            ServerStatusLineRow(line: line, ownElement: false)
                             Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                                 .foregroundStyle(Color.hmMuted)
                                 .accessibilityHidden(true)
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.pressable)
                     .accessibilityIdentifier("server-status-memory-background")
                 } else {
                     ServerStatusLineRow(line: line)
@@ -253,8 +252,6 @@ struct ServerStatusPage: View {
         if let line = Self.lastHealthyLine(store.lastHealthyAt) {
             Section {
                 ServerStatusLineRow(line: line)
-            } footer: {
-                Text(M.statusLastHealthyDefinition).foregroundStyle(Color.hmMuted)
             }
         }
     }
@@ -294,8 +291,17 @@ struct ServerStatusSummaryRow: View {
 
 struct ServerStatusLineRow: View {
     let line: ServerStatusReport.Line
+    var ownElement = true
 
     var body: some View {
+        if ownElement {
+            content.accessibilityElement(children: .combine)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         LabeledContent {
             HStack(spacing: 6) {
                 if let level = line.level {
@@ -311,6 +317,5 @@ struct ServerStatusLineRow: View {
                 Text(detail).foregroundStyle(Color.hmMuted)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 }

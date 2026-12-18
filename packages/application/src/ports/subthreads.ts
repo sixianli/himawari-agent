@@ -61,6 +61,18 @@ export interface TaskTreeUsageFact {
   readonly occurredAt: string;
 }
 
+export interface UntitledRoundRecord {
+  readonly runId: string;
+  readonly contentRef: string;
+  readonly classification: DataClassification;
+}
+
+export interface RoundSummaryRecord {
+  readonly runId: string;
+  readonly titleRef: string | null;
+  readonly subthreadCount: number;
+}
+
 export interface TaskTreeRoundRunFact {
   readonly runId: string;
   readonly status: string;
@@ -288,6 +300,20 @@ export interface SubthreadStorePort {
   branchSpentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
   listOrphans(input: OwnerRuleScope): Promise<readonly string[]>;
   taskTreeFacts(input: OwnerRuleScope & { readonly runId: string }): Promise<TaskTreeFacts>;
+  recordRoundTitle(
+    input: OwnerRuleScope & {
+      readonly runId: string;
+      readonly threadId: string;
+      readonly titleRef: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  untitledRounds(
+    input: OwnerRuleScope & { readonly threadId: string; readonly limit: number },
+  ): Promise<readonly UntitledRoundRecord[]>;
+  roundSummaries(
+    input: OwnerRuleScope & { readonly runIds: readonly string[] },
+  ): Promise<readonly RoundSummaryRecord[]>;
   recordExchange(
     input: OwnerRuleScope & {
       readonly id: string;
@@ -321,6 +347,7 @@ export interface SubthreadStorePort {
   listTimers(
     input: OwnerRuleScope & { readonly limit: number },
   ): Promise<readonly SubthreadTimerRecord[]>;
+  listActiveTimers(input: OwnerRuleScope): Promise<readonly SubthreadTimerRecord[]>;
   listDueTimers(
     input: OwnerRuleScope & { readonly now: string; readonly limit: number },
   ): Promise<readonly SubthreadTimerRecord[]>;

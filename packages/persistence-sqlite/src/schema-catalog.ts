@@ -1049,11 +1049,32 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner, Agent or the conversation",
   ),
   entry(
+    "main_thread_reviews",
+    "MainThreadReviewStorePort",
+    "one row per review of the main conversation: the ones Himawari set for herself, and the single first review the upgrade sets for a main conversation that already existed; when it is due, whether it is waiting, paused, cancelled or already handed to the inbox and when, and the run that set it; what she means to look at and why she chose that time stay in protected payloads the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent",
+  ),
+  entry(
+    "missed_records",
+    "MissedRecordStorePort",
+    "one row per thing Himawari noticed she should have told the owner earlier: the run that noted it, how many of the owner's messages and memories it cites, and when; what the thing was, the cited words and memory numbers, and when she should have said it stay in one protected payload the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent",
+  ),
+  entry(
     "result_board_entries",
     "SubthreadStorePort",
     "append-only result board of a matter: one row per version of a named result a hidden conversation wrote for its sibling conversations, with protected payload links to its one-line summary and full text, their data classification and whether the writer had read outside content",
     "payload_reference",
     "cascade with Owner, Agent or the hidden conversation that wrote it",
+  ),
+  entry(
+    "round_titles",
+    "SubthreadStorePort",
+    "one row per main conversation round the model summed up in a short title for the task list: the run, its conversation and when; the title text stays in a protected payload the row points to",
+    "payload_reference",
+    "cascade with Owner, Agent, the conversation or the run",
   ),
   entry(
     "result_board_waits",
@@ -1086,7 +1107,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "inbox_events",
     "InboxStorePort",
-    "one row per new thing that reached Himawari's inbox (an owner message, an email, a reminder, a message between conversations): the source and its version, whether it is outside content, whether it came from the owner, its priority, the conversation it goes to (empty means the main conversation), the queue state (queued, running, done or failed), what she did with it, why it ended, the run that handled it and how many times it was tried; the short summary the conversation reads stays in a protected payload the row points to and is swept in batches by the inbox maintenance after the event settles; a transient queue, not exported",
+    "one row per new thing that reached Himawari's inbox (an owner message, an email, a reminder, a message between conversations): the source and its version, whether it is outside content, whether it came from the owner, its priority, the conversation it goes to (empty means the main conversation), the queue state (queued, running, done or failed, where failed means tried until the limit and kept for an operator to put back), what she did with it, why it ended, the run that handled it, how many times it was taken, how many of those failures counted against the limit (a refused model never counts) and the earliest time it may be taken again; the short summary the conversation reads stays in a protected payload the row points to and is swept in batches by the inbox maintenance after the event is done, while a failed event keeps it; a transient queue, not exported",
     "payload_reference",
     "cascade with Owner, Agent or its conversation; the summary link clears with its payload",
   ),
@@ -1170,9 +1191,16 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "thread_artifacts",
     "ThreadArtifactStorePort",
-    "one row per version of a file Himawari wrote or changed in a conversation, or the owner attached to a message; a new version only when the content fingerprint changes",
+    "one row per version of a file Himawari wrote or changed in a conversation, or the owner attached to a message; a new version only when the content fingerprint changes; a deletion records which run and tool call removed it",
     "metadata_only",
     "cascade with Run deletion",
+  ),
+  entry(
+    "thread_artifact_sources",
+    "ThreadArtifactStorePort",
+    "reference list of how a file version came about (a tool, an upload, or an undo); a new source is one inserted row",
+    "metadata_only",
+    "kept for the life of the database",
   ),
   entry(
     "paired_device_kinds",
@@ -1208,6 +1236,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per one-time setup code that created a passkey: only the SHA-256 of the code, which passkey it created and when; never exported",
     "metadata_only",
     "cascade with the passkey, Owner or Agent deletion",
+  ),
+  entry(
+    "device_time_zones",
+    "OwnerTimeZoneStorePort",
+    "one row per paired device: the IANA time zone it last reported and when the owner last used it; the owner's current time zone is the one of the most recently used device",
+    "metadata_only",
+    "overwritten by the next report from the same device, and cascade with the device, Owner or Agent deletion",
+  ),
+  entry(
+    "owner_time_zone_changes",
+    "OwnerTimeZoneStorePort",
+    "append-only list of when the owner's time zone changed and to which zone, so past moments are read in the zone in effect then",
+    "metadata_only",
+    "retain; updates are refused; cascade with Owner or Agent deletion",
   ),
   entry(
     "sign_in_setup_code_attempts",
@@ -1691,13 +1733,6 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "pending to enqueued; one combined notification per check or per quiet period",
     "metadata_only",
     "cascade with Owner or Agent deletion",
-  ),
-  entry(
-    "memory_approval_requests",
-    "none",
-    "no longer written since ADR 0331; old rows stay until the owner decides whether to drop the table",
-    "metadata_only",
-    "cascade with source Run or generation deletion",
   ),
   entry(
     "github_installations",

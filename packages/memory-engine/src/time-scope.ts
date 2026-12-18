@@ -1,4 +1,4 @@
-import type { MemoryTimeScope } from "@himawari-agent/application";
+import type { MemoryTimeScope, OwnerTimeZoneReader } from "@himawari-agent/application";
 
 const DAY_MS = 86_400_000;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
@@ -62,13 +62,20 @@ export function localDayStart(day: string, timeZone = "UTC"): string | null {
   return instant === null ? null : new Date(startOfLocalDay(instant, timeZone)).toISOString();
 }
 
+function startOfOwnerDay(utcMidnight: number, zone: OwnerTimeZoneReader): number {
+  const now = zone.current();
+  const start = startOfLocalDay(utcMidnight, now);
+  const then = zone.at(start);
+  return then === now ? start : startOfLocalDay(utcMidnight, then);
+}
+
 export function requestedTimeScope(
   input: {
     readonly from?: string | undefined;
     readonly to?: string | undefined;
     readonly includeHistory: boolean;
   },
-  timeZone: string,
+  zone: OwnerTimeZoneReader,
 ): MemoryTimeScope {
   if (input.from === undefined && input.to === undefined)
     return Object.freeze({ includeHistory: input.includeHistory, from: null, to: null });
@@ -77,7 +84,7 @@ export function requestedTimeScope(
   if (from === null || to === null || from > to) throw new RangeError("MEMORY_TIME_SCOPE_INVALID");
   return Object.freeze({
     includeHistory: true,
-    from: new Date(startOfLocalDay(from, timeZone)).toISOString(),
-    to: new Date(startOfLocalDay(to + DAY_MS, timeZone) - 1).toISOString(),
+    from: new Date(startOfOwnerDay(from, zone)).toISOString(),
+    to: new Date(startOfOwnerDay(to + DAY_MS, zone) - 1).toISOString(),
   });
 }

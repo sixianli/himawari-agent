@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
   DurableMemoryService,
+  fixedTimeZone,
   memorySources,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   PERCEPTION_REASON_CODES,
@@ -121,7 +122,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
     payloads,
     protector: h.protector,
     clock: h.clock,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
   });
   const scripted: Scripted = { prompts: [], replies: [], costMicros: 120, estimateMicros: 200 };
   const model: PerceptionExtractionModel = {
@@ -146,7 +147,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
   const episodes = new ProductionPerceptionInbox({
     scope: perceptionScope,
     store: h.repository.perception(),
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     clock: h.clock,
   });
   episodes.registerSource(inbox.sources);
@@ -170,7 +171,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
     tag: async () => sequentialPlaceholderTag(),
     configuration: () => configuration.current,
     deviceConfiguration: () => h.configuration.current,
-    timeZone: "Asia/Tokyo",
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     clock: h.clock,
   });
   const closeEpisode = () =>
@@ -418,6 +419,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     );
     const created = await s.reminders.create({
       key: "legacy-clinic",
+      createdBy: "owner",
       contentRef,
       due: "2026-11-13T18:00",
       repeat: "none",
@@ -438,6 +440,7 @@ describe("[iOS-5] perception extraction turns a finished episode into memories a
     const s = await setup();
     const todo = await s.reminders.create({
       key: "weekly-report",
+      createdBy: "owner",
       text: "交周报",
       due: "2026-11-13T18:00",
       repeat: "none",

@@ -17,9 +17,13 @@ export interface StoredInboxEvent {
   readonly reasonCode: string | null;
   readonly runId: string | null;
   readonly attempts: number;
+  readonly failures: number;
+  readonly notBefore: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
+
+export { OWNER_INBOX_PRIORITY, OWNER_MESSAGE_INBOX_KIND } from "@himawari-agent/domain";
 
 export interface InboxConversation {
   readonly threadId: string | null;
@@ -34,6 +38,18 @@ export interface InboxUsage {
   readonly queued: number;
   readonly running: number;
   readonly byStatus: Readonly<Record<string, number>>;
+}
+
+export interface InboxUnhandledGroup {
+  readonly sourceKind: string;
+  readonly reasonCode: string;
+  readonly count: number;
+  readonly latestAt: string;
+}
+
+export interface InboxUnhandled {
+  readonly count: number;
+  readonly groups: readonly InboxUnhandledGroup[];
 }
 
 export interface InboxStorePort {
@@ -57,6 +73,7 @@ export interface InboxStorePort {
       readonly now: string;
       readonly limit: number;
       readonly skip?: readonly InboxConversation[];
+      readonly fromOwnerOnly?: boolean;
     },
   ): Promise<readonly StoredInboxEvent[]>;
   finish(
@@ -72,9 +89,14 @@ export interface InboxStorePort {
   release(
     input: OwnerRuleScope & {
       readonly ids: readonly string[];
-      readonly countAttempt: boolean;
+      readonly failed: boolean;
+      readonly retryAt: string | null;
       readonly now: string;
     },
+  ): Promise<number>;
+  unhandled(input: OwnerRuleScope & { readonly limit: number }): Promise<InboxUnhandled>;
+  releaseRunning(
+    input: OwnerRuleScope & { readonly sourceKind: string; readonly now: string },
   ): Promise<number>;
   recoverStalled(
     input: OwnerRuleScope & {

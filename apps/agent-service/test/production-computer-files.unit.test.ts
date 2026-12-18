@@ -4,6 +4,8 @@ import {
   HostReadOnlyError,
 } from "@himawari-agent/application";
 import type {
+  UserComputerDraftInput,
+  UserComputerDrafts,
   UserComputerExecInput,
   UserComputers,
 } from "@himawari-agent/runtime-sandbox/computers";
@@ -12,7 +14,10 @@ import {
   createConfiguredComputerTools,
   createProductionComputerFiles,
   createProductionComputerTools,
+  DRAFT_REPORTED_CHANGES,
+  DRAFT_RUN_END_CALL,
 } from "../src/production-computer-tools.js";
+import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "../src/production-thread-artifacts.js";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -27,39 +32,47 @@ function computers(
     const result = respond(input);
     return { stderr: new Uint8Array(), truncated: false, ...result };
   });
-  return { exec, port: { exec } as UserComputers };
+  return { exec, port: { exec, ...unusedDrafts } as UserComputers & UserComputerDrafts };
 }
 
-describe("电脑里的文件", () => {
-  it("列出某个时间之后改过的文件，大小和相对路径从 find 的输出里取", async () => {
-    const { exec, port } = computers(() => ({
-      exitCode: 0,
-      stdout: bytes("18\tsnake.html\u0000120\t游戏/说明.md\u0000bad\u0000x\tnope\u0000"),
-    }));
-    const files = createProductionComputerFiles({ computers: port });
-    const found = await files.changedSince({
-      ownerId: "owner",
-      sinceEpochSeconds: 1000.9,
-      deadlineAt: "2026-11-29T16:20:00.000Z",
-      limit: 10,
-    });
-    expect(found).toEqual([
-      { path: "snake.html", sizeBytes: 18 },
-      { path: "游戏/说明.md", sizeBytes: 120 },
-    ]);
-    const argv = exec.mock.calls[0]?.[0].argv ?? [];
-    expect(argv).toContain("-newermt");
-    expect(argv).toContain("@1000");
-    expect(argv).toContain("node_modules");
-    expect(exec.mock.calls[0]?.[0].allowedDomains).toEqual([]);
-  });
+const unusedDrafts = {
+  settleDraft: async () => ({ changes: [], truncated: false }),
+  closeDraft: async () => ({ changes: [], truncated: false }),
+};
 
-  it("反向：find 失败时当作没有改动，不抛错", async () => {
-    const { port } = computers(() => ({ exitCode: 1, stdout: new Uint8Array() }));
-    const files = createProductionComputerFiles({ computers: port });
-    expect(
-      await files.changedSince({ ownerId: "o", sinceEpochSeconds: 0, deadlineAt: "x", limit: 5 }),
-    ).toEqual([]);
+describe("电脑里的文件", () => {
+  it("收草稿：按运行号找这一轮的草稿，每次调用一个收取号，只报工作目录里的文件", async () => {
+    const settled: UserComputerDraftInput[] = [];
+    const closed: UserComputerDraftInput[] = [];
+    const files = createProductionComputerFiles({
+      computers: {
+        exec: vi.fn(),
+        settleDraft: async (input) => {
+          settled.push(input);
+          return { changes: [], truncated: false };
+        },
+        closeDraft: async (input) => {
+          closed.push(input);
+          return { changes: [], truncated: false };
+        },
+      },
+    });
+    await files.settle({ ownerId: "owner", runId: "run:inbox:1", settleId: "call-1" });
+    await files.close({ ownerId: "owner", runId: "run:inbox:1" });
+    expect(settled).toEqual([
+      {
+        ownerId: "owner",
+        draft: "run:inbox:1",
+        settleId: "call-1",
+        report: {
+          scope: "workspace",
+          skipNames: expect.arrayContaining(["node_modules", ".git"]),
+          limit: DRAFT_REPORTED_CHANGES,
+          hashLimitBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES,
+        },
+      },
+    ]);
+    expect(closed).toEqual([{ ...settled[0], settleId: DRAFT_RUN_END_CALL }]);
   });
 
   it("读文件：原样返回内容；太大报超长；不存在报找不到", async () => {
@@ -105,11 +118,12 @@ describe("电脑里的工具调用", () => {
     pathPolicy: "same_filesystem_no_links",
     mountPolicy: "fixed_device",
   };
-  const tools = (signalSeen: (signal: AbortSignal | undefined) => void) =>
+  const tools = (signalSeen: (signal: AbortSignal | undefined, draft?: string) => void) =>
     createProductionComputerTools({
       computers: {
+        ...unusedDrafts,
         exec: async (input) => {
-          signalSeen(input.signal);
+          signalSeen(input.signal, input.draft);
           return {
             exitCode: 0,
             stdout: bytes(JSON.stringify({ isError: false })),
@@ -123,6 +137,7 @@ describe("电脑里的工具调用", () => {
     });
   const input = {
     ownerId: "owner-a",
+    runId: "run-a",
     tool: "bash" as const,
     toolCallId: "call-a",
     hostId: "host-a",
@@ -139,6 +154,12 @@ describe("电脑里的工具调用", () => {
     await tools((signal) => seen.push(signal)).execute({ ...input, signal: stop.signal });
     await tools((signal) => seen.push(signal)).execute(input);
     expect(seen).toEqual([stop.signal, undefined]);
+  });
+
+  it("命令在这一轮自己的草稿里跑：草稿名就是运行号", async () => {
+    const drafts: (string | undefined)[] = [];
+    await tools((_signal, draft) => drafts.push(draft)).execute(input);
+    expect(drafts).toEqual(["run-a"]);
   });
 });
 

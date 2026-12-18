@@ -9,8 +9,7 @@ export const LEGACY_PLACE_MAXIMUM_BYTES = 1024;
 
 const LEGACY_POINT = /^lat (-?\d{1,2}\.\d{5}), lon (-?\d{1,3}\.\d{5}) \(±(-?\d+) m\)$/u;
 const LEGACY_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u;
-const TEXT_FILE_TAG =
-  /^<file name="[^"<>\n]*" ref="([^"<>\s]+)" bytes="(\d+)" kind="text"(?: truncated="1")?\/>$/u;
+const TEXT_FILE_TAG = /^<file name="[^"<>\n]*" ref="([^"<>\s]+)" bytes="(\d+)" kind="text"\/>$/u;
 
 export function legacySharedPlace(content: string): SharedPlace | null {
   const lines = content.split("\n");

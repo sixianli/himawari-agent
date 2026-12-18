@@ -1,6 +1,5 @@
 import {
   type AttachmentImage,
-  type ClockPort,
   classificationRank,
   type DataClassification,
   expandAttachmentTags,
@@ -13,28 +12,21 @@ import {
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
 
-type FoldInput = Parameters<ThreadRepositoryPort["foldQueuedOwnerRuns"]>[0];
-type RunId = FoldInput["runId"];
-
-const DEFAULT_INTERVAL_MS = 500;
+type FoldedOwnerMessage = Awaited<
+  ReturnType<ThreadRepositoryPort["readFoldedOwnerMessages"]>
+>[number];
+type Scope = Parameters<ThreadRepositoryPort["readFoldedOwnerMessages"]>[0];
 
 export interface ProductionOwnerSteeringOptions {
-  readonly ownerId: FoldInput["ownerId"];
-  readonly agentId: FoldInput["agentId"];
-  readonly threads: Pick<ThreadRepositoryPort, "foldQueuedOwnerRuns" | "unfoldOwnerRun">;
+  readonly ownerId: Scope["ownerId"];
+  readonly agentId: Scope["agentId"];
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
-  readonly clock: ClockPort;
-  readonly limit: () => Promise<number>;
-  readonly intervalMs?: number;
-  readonly onFailure?: (error: unknown) => void;
 }
 
 export class ProductionOwnerSteering {
   readonly #options: ProductionOwnerSteeringOptions;
   readonly #listeners = new Map<string, (note: RuntimeSteerNote) => boolean>();
-  #timer: ReturnType<typeof setInterval> | undefined;
-  #polling: Promise<void> | undefined;
 
   constructor(options: ProductionOwnerSteeringOptions) {
     this.#options = options;
@@ -42,81 +34,45 @@ export class ProductionOwnerSteering {
 
   subscribe(runId: string, listener: (note: RuntimeSteerNote) => boolean): () => void {
     this.#listeners.set(runId, listener);
-    if (!this.#timer) {
-      this.#timer = setInterval(() => {
-        void this.poll();
-      }, this.#options.intervalMs ?? DEFAULT_INTERVAL_MS);
-      this.#timer.unref?.();
-    }
     return () => {
       if (this.#listeners.get(runId) === listener) this.#listeners.delete(runId);
-      if (this.#listeners.size === 0 && this.#timer) {
-        clearInterval(this.#timer);
-        this.#timer = undefined;
-      }
     };
   }
 
-  poll(): Promise<void> {
-    this.#polling ??= this.#pollAll().finally(() => {
-      this.#polling = undefined;
-    });
-    return this.#polling;
+  listening(runId: string): boolean {
+    return this.#listeners.has(runId);
   }
 
-  async #pollAll(): Promise<void> {
-    for (const [runId, listener] of [...this.#listeners])
-      await this.#steer(runId as RunId, listener).catch((error: unknown) => {
-        try {
-          this.#options.onFailure?.(error);
-        } catch {}
-      });
-  }
-
-  async #steer(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): Promise<void> {
-    const { ownerId, agentId, threads, clock } = this.#options;
-    const folded = await threads.foldQueuedOwnerRuns({
-      ownerId,
-      agentId,
-      runId,
-      limit: await this.#options.limit(),
-      now: clock.now(),
-      whileRunning: true,
-    });
+  async deliver(runId: string, folded: readonly FoldedOwnerMessage[]): Promise<boolean> {
     const first = folded[0];
-    if (!first) return;
-    let delivered = false;
-    try {
-      const parts = [];
-      for (const message of folded)
-        parts.push({
-          id: message.messageId,
-          text: await this.#text(message.contentRef),
-          viaPhoneVoice: message.viaPhoneVoice === true,
-          viaTalk: message.viaTalk === true,
-        });
-      const images: AttachmentImage[] = [];
-      const ceiling = highestClassification(
-        "public",
-        folded.map(({ dataClassification }) => dataClassification),
-      );
-      const expanded = await expandAttachmentTags(
-        ownerMessagesPrompt(parts),
-        (ref, contentType) => this.#attachment(ref, contentType, ceiling),
-        images,
-      );
-      delivered =
-        this.#listeners.get(runId) === listener &&
-        listener({
-          ref: `owner-follow-up:${runId}:${first.position}`,
-          modelContent: expanded.text,
-          ...(images.length ? { images } : {}),
-        });
-    } finally {
-      if (!delivered)
-        for (const message of folded)
-          await threads.unfoldOwnerRun({ ownerId, agentId, runId, foldedRunId: message.runId });
-    }
+    const listener = this.#listeners.get(runId);
+    if (!first || !listener) return false;
+    const parts = [];
+    for (const message of folded)
+      parts.push({
+        id: message.messageId,
+        text: await this.#text(message.contentRef),
+        viaPhoneVoice: message.viaPhoneVoice === true,
+        viaTalk: message.viaTalk === true,
+      });
+    const images: AttachmentImage[] = [];
+    const ceiling = highestClassification(
+      "private",
+      folded.map(({ dataClassification }) => dataClassification),
+    );
+    const expanded = await expandAttachmentTags(
+      ownerMessagesPrompt(parts),
+      (ref, contentType) => this.#attachment(ref, contentType, ceiling),
+      images,
+    );
+    return (
+      this.#listeners.get(runId) === listener &&
+      listener({
+        ref: `owner-follow-up:${runId}:${first.position}`,
+        modelContent: expanded.text,
+        ...(images.length ? { images } : {}),
+      })
+    );
   }
 
   async #attachment(

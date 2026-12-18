@@ -18,6 +18,7 @@ import {
   chromiumInstall,
   DRAFT_SKIP_CONDITION,
   evaluateTestHygiene,
+  eventMatrixInclude,
   inspectTestSource,
   parseTestHygieneBaseline,
   planTestInventory,
@@ -40,12 +41,14 @@ import {
   upgradeCoverageToTests,
   upgradeGateRunnerPolicy,
   upgradeHostedRunnerPolicy,
+  upgradeIntegrationInCandidates,
   upgradeRequiredWaitsForApple,
   upgradeRetiredBrowserCheck,
   upgradeRetiredTestChecks,
   upgradeRunnerLabel,
   upgradeSelfHostedRunners,
   upgradeSplitTests,
+  upgradeThreeIntegrationShards,
   validateHostedRunners,
   validatePolicy,
   validateTestFileSource,
@@ -66,6 +69,7 @@ import {
   legacyArmChecks,
   legacyRunnerLabels,
   linuxRunnerLabel,
+  membersForEvent,
   readJson,
   repositoryRoot,
   sha256,
@@ -319,7 +323,12 @@ function workflow() {
             ? {
                 strategy: {
                   "fail-fast": false,
-                  matrix: { include: activeMembers(check) },
+                  matrix: {
+                    include:
+                      membersForEvent(check, "pull_request").length === activeMembers(check).length
+                        ? activeMembers(check)
+                        : eventMatrixInclude(check),
+                  },
                 },
               }
             : {}),
@@ -639,7 +648,7 @@ describe("CI policy contract", () => {
     expect(validatePolicy(policy)).toBe(policy);
     expect(validateWorkflow(policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it.each([
@@ -1215,7 +1224,7 @@ describe("CI policy contract", () => {
     expect(selected.policySha256).toBe(sha256(JSON.stringify(accepted)));
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it("暂停的 macOS 成员不进矩阵，也不进闸门要等的结果", () => {
@@ -1226,8 +1235,8 @@ describe("CI policy contract", () => {
     expect(() => validateWorkflow(policy, stringify(withMac), lock)).toThrow(
       "Matrix members differ: build",
     );
-    const ids = expectedMembers(policy).map((entry) => entry.id);
-    expect(ids).toHaveLength(8);
+    const ids = expectedMembers(policy, "push").map((entry) => entry.id);
+    expect(ids).toHaveLength(9);
     expect(ids.some((id) => id.includes("macos-arm64"))).toBe(false);
   });
   it("把已接受的托管 runner 政策升级成 ci-vps 加暂停 macOS 一次", () => {
@@ -1328,7 +1337,7 @@ describe("CI policy contract", () => {
     expect(selected.policySha256).toBe(sha256(JSON.stringify(accepted)));
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it("[HR-11] 只升级完整的 hermes-home 写法，混写、未暂停 macOS、时限不对的照样被拒", () => {
@@ -1428,7 +1437,7 @@ describe("CI policy contract", () => {
     expect(selected.policySha256).toBe(sha256(JSON.stringify(accepted)));
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it.each([
@@ -1536,7 +1545,7 @@ describe("CI policy contract", () => {
     expect(selected.policySha256).toBe(sha256(JSON.stringify(accepted)));
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it("[ADR-0287] 只升级汇总作业在 ci-vps 的七作业写法，现行策略原样返回，别的写法照样被拒", () => {
@@ -1630,7 +1639,7 @@ describe("CI policy contract", () => {
     expect(toCurrentTests(value)).toBe(value);
     expect(() => validatePolicy(toCurrentTests(value))).toThrow();
   });
-  it("[ADR-0275] tests 拆成两份集成测试和其余项目三台并行，基准上的单台写法升级一次", () => {
+  it("[ADR-0275] tests 拆成三份集成测试和其余项目四台并行，基准上的单台写法升级一次", () => {
     expect(policy.checks.find((check) => check.id === "tests").members).toEqual(
       testsMembers.map((member) => ({ ...member, runner: linuxRunnerLabel })),
     );
@@ -1659,8 +1668,31 @@ describe("CI policy contract", () => {
     expect(selected.policySha256).toBe(sha256(JSON.stringify(single)));
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
+  });
+  it("集成测试从两片改成三片：基准上的两片写法升级成和 ci/policy.json 一样的三片，别的写法不动", () => {
+    const twoShards = clone();
+    const tests = twoShards.checks.find((check) => check.id === "tests");
+    tests.members = tests.members
+      .filter((member) => member.key !== "integration-3")
+      .map((member) =>
+        member.shard ? { ...member, shard: { index: member.shard.index, count: 2 } } : member,
+      );
+    expect(() => validatePolicy(twoShards)).toThrow("Incomplete matrix: tests");
+    expect(upgradeThreeIntegrationShards(twoShards)).toEqual(policy);
+    expect(upgradeThreeIntegrationShards(policy)).toBe(policy);
+    const reordered = structuredClone(twoShards);
+    reordered.checks.find((check) => check.id === "tests").members.reverse();
+    expect(upgradeThreeIntegrationShards(reordered)).toBe(reordered);
+    const { root, git } = fixtureRepository();
+    writeFileSync(path.join(root, "ci/policy.json"), JSON.stringify(twoShards));
+    writeFileSync(path.join(root, "ci/coverage-policy.json"), JSON.stringify(reviewedCoverage()));
+    git("add", "ci");
+    git("commit", "--quiet", "-m", "accepted two integration shards");
+    const selected = resolvePolicySource({ root });
+    expect(selected.policy).toEqual(policy);
+    expect(selected.policySha256).toBe(sha256(JSON.stringify(twoShards)));
   });
   it.each([
     [
@@ -1679,7 +1711,7 @@ describe("CI policy contract", () => {
     [
       "分片总数和份数不符",
       (members) => {
-        for (const member of members.slice(0, 2)) member.shard.count = 3;
+        for (const member of members.slice(0, 3)) member.shard.count = 4;
         return members;
       },
       "Tests project must run exactly once across members: integration",
@@ -1687,7 +1719,7 @@ describe("CI policy contract", () => {
     [
       "一个项目没人跑",
       (members) => {
-        members[2].projects = members[2].projects.filter((id) => id !== "e2e");
+        members[3].projects = members[3].projects.filter((id) => id !== "e2e");
         return members;
       },
       "Tests project must run exactly once across members: e2e",
@@ -1695,7 +1727,7 @@ describe("CI policy contract", () => {
     [
       "一个项目跑了两次",
       (members) => {
-        members[2].projects.push("integration");
+        members[3].projects.push("integration");
         return members;
       },
       "Tests project must run exactly once across members: integration",
@@ -1711,7 +1743,7 @@ describe("CI policy contract", () => {
     [
       "成员跑 tests 以外的项目",
       (members) => {
-        members[2].projects.push("tooling");
+        members[3].projects.push("tooling");
         return members;
       },
       "Split tests member runs a project outside tests: others",
@@ -1719,7 +1751,7 @@ describe("CI policy contract", () => {
     [
       "成员没写项目",
       (members) => {
-        delete members[2].projects;
+        delete members[3].projects;
         return members;
       },
       "Split tests member names no projects: others",
@@ -1737,11 +1769,14 @@ describe("CI policy contract", () => {
   });
   it("[ADR-0275] 反向：工作流里 tests 的矩阵和策略的拆分不一致时被拒", () => {
     const value = workflow();
-    const include = structuredClone(value.jobs.tests.strategy.matrix.include);
-    include[1].shard = { index: 1, count: 2 };
-    value.jobs.tests.strategy.matrix.include = include;
+    const include = value.jobs.tests.strategy.matrix.include;
+    expect(include).toContain('"shard":{"index":2,"count":3}');
+    value.jobs.tests.strategy.matrix.include = include.replace(
+      '"shard":{"index":2,"count":3}',
+      '"shard":{"index":1,"count":2}',
+    );
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
-      "Matrix members differ: tests",
+      "INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY tests",
     );
   });
   it("[ADR-0267] 反向：policy 作业重新带上 tooling、tests 带上 tooling 或 tooling 回到 CI 服务器，策略都被拒", () => {
@@ -1783,7 +1818,7 @@ describe("CI policy contract", () => {
       ]);
     expect(validateWorkflow(selected.policy, stringify(workflow()), lock)).toEqual({
       jobs: 7,
-      members: 10,
+      members: 11,
     });
   });
   it("[ADR-0287] 三项检查还在共享 runner 上的写法一起升级成 ci-arm，现行策略原样返回，只有部分搬过去的混写照样被拒", () => {
@@ -1860,10 +1895,14 @@ describe("CI policy contract", () => {
   });
   it("[HR-11] 工作流里留下一处 hermes-home 就被拒", () => {
     const value = workflow();
-    const include = structuredClone(value.jobs.tests.strategy.matrix.include);
-    include[0].runner = "hermes-home";
-    value.jobs.tests.strategy.matrix.include = include;
+    value.jobs.tests.strategy.matrix.include = value.jobs.tests.strategy.matrix.include.replace(
+      '"runner":"ubuntu-24.04"',
+      '"runner":"hermes-home"',
+    );
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow();
+    expect(() => validateHostedRunners({ "ci.yml": stringify(value) })).toThrow(
+      "HOSTED_RUNNER_REQUIRED ci.yml/tests",
+    );
     for (const file of [
       ".github/workflows/ci.yml",
       ".github/workflows/main.yml",
@@ -2140,6 +2179,113 @@ describe("CI policy contract", () => {
       ).not.toThrow();
     },
   );
+});
+
+describe("[ADR-0353] 集成测试只在合并队列候选和 main 上跑，PR 推送不起这三片", () => {
+  const integration = ["integration-1", "integration-2", "integration-3"];
+  const tests = (value) => value.checks.find((check) => check.id === "tests");
+  const withoutEvents = (value) => {
+    const copy = structuredClone(value);
+    for (const member of tests(copy).members) delete member.events;
+    return copy;
+  };
+  it("策略里三片集成测试只在 push 和 workflow_dispatch 上跑，其余成员每种事件都跑", () => {
+    expect(
+      tests(policy)
+        .members.filter((member) => member.events)
+        .map((member) => [member.key, member.events]),
+    ).toEqual(integration.map((key) => [key, ["push", "workflow_dispatch"]]));
+    expect(membersForEvent(tests(policy), "pull_request").map((member) => member.key)).toEqual([
+      "others",
+    ]);
+    for (const event of ["push", "workflow_dispatch"])
+      expect(membersForEvent(tests(policy), event).map((member) => member.key)).toEqual([
+        ...integration,
+        "others",
+      ]);
+  });
+  it("仓库里的 ci.yml 按事件选矩阵：PR 上只起 others，其余事件起全部四台", () => {
+    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8");
+    const realLock = readJson(path.join(repositoryRoot, "ci/toolchain-lock.json"));
+    expect(validateWorkflow(policy, text, realLock)).toEqual({ jobs: 7, members: 11 });
+    const include = parse(text).jobs.tests.strategy.matrix.include;
+    expect(include).toBe(eventMatrixInclude(tests(policy)));
+    const [pullRequest, other] = [...include.matchAll(/'(\[[^']*\])'/gu)].map((match) =>
+      JSON.parse(match[1]).map((entry) => entry.key),
+    );
+    expect(pullRequest).toEqual(["others"]);
+    expect(other).toEqual([...integration, "others"]);
+  });
+  it("门槛拦得住 ADR 0353 之前的 ci.yml：tests 矩阵写死四台、PR 上照样起三片集成测试", () => {
+    const before = workflow();
+    before.jobs.tests.strategy.matrix.include = withoutEvents(policy)
+      .checks.find((check) => check.id === "tests")
+      .members.filter((member) => member.paused !== true);
+    expect(() => validateWorkflow(policy, stringify(before), lock)).toThrow(
+      "INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY tests: the matrix must start others on pull_request",
+    );
+    const reversed = workflow();
+    reversed.jobs.tests.strategy.matrix.include =
+      reversed.jobs.tests.strategy.matrix.include.replace(
+        "github.event_name == 'pull_request'",
+        "github.event_name != 'pull_request'",
+      );
+    expect(() => validateWorkflow(policy, stringify(reversed), lock)).toThrow(
+      "INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY tests",
+    );
+    const fromPolicyJob = workflow();
+    fromPolicyJob.jobs.tests.strategy.matrix.include = githubExpression(
+      "fromJSON(needs.policy.outputs.matrix)",
+    );
+    expect(() => validateWorkflow(policy, stringify(fromPolicyJob), lock)).toThrow(
+      "INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY tests",
+    );
+  });
+  it.each([
+    ["集成测试分片没写事件", (value) => delete tests(value).members[0].events],
+    [
+      "集成测试分片也在 PR 上跑",
+      (value) => {
+        tests(value).members[1].events = ["pull_request", "push", "workflow_dispatch"];
+      },
+    ],
+    [
+      "集成测试分片不在候选上跑",
+      (value) => {
+        tests(value).members[2].events = ["push"];
+      },
+    ],
+    [
+      "others 只在候选上跑",
+      (value) => {
+        tests(value).members[3].events = ["push", "workflow_dispatch"];
+      },
+    ],
+    [
+      "别的作业也按事件挑",
+      (value) => {
+        value.checks.find((check) => check.id === "static").members[0].events = ["push"];
+      },
+    ],
+  ])("反向：%s时策略被拒", (_name, mutate) => {
+    const value = clone();
+    mutate(value);
+    expect(() => validatePolicy(value)).toThrow("INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY");
+  });
+  it("基准上没写事件的三片策略升级一次，变成和 ci/policy.json 一样；已写的原样返回", () => {
+    const accepted = withoutEvents(policy);
+    expect(() => validatePolicy(accepted)).toThrow("INTEGRATION_RUNS_IN_QUEUE_CANDIDATES_ONLY");
+    expect(upgradeIntegrationInCandidates(accepted)).toEqual(policy);
+    expect(upgradeIntegrationInCandidates(policy)).toBe(policy);
+    const { root, git } = fixtureRepository();
+    writeFileSync(path.join(root, "ci/policy.json"), JSON.stringify(accepted));
+    writeFileSync(path.join(root, "ci/coverage-policy.json"), JSON.stringify(reviewedCoverage()));
+    git("add", "ci");
+    git("commit", "--quiet", "-m", "accepted three shards on every event");
+    const selected = resolvePolicySource({ root });
+    expect(selected.policy).toEqual(policy);
+    expect(selected.policySha256).toBe(sha256(JSON.stringify(accepted)));
+  });
 });
 
 describe("[R2-H1] 测试卫生门禁", () => {

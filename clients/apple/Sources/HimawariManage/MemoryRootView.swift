@@ -13,17 +13,15 @@ public struct MemoryRootView: View {
     enum Opening: Equatable {
         case memory(String)
         case edit(String)
-        case batch(String)
+        case batch([String])
     }
 
     @State private var store: MemoryStore
     @State private var selected: MemoryItem?
     @State private var editing: MemoryItem?
-    @State private var pendingEdit: MemoryItem?
-    @State private var detailHeight: CGFloat = 0
     @State private var actionFailed = false
     @State private var trashOpen = false
-    @State private var openBatch: String?
+    @State private var openBatch: [String]?
     @State private var openingDone = false
     @State private var query = ""
     @State private var search = SearchState.idle
@@ -73,44 +71,28 @@ public struct MemoryRootView: View {
                 open(opening)
             }
         }
-        .sheet(item: $selected, onDismiss: openPendingEdit) { item in
-            MemoryDetailSheet(
-                item: item,
-                basis: M.basis(store.basis(item)),
-                lastUsed: M.lastUsed(item.lastUsedAt.flatMap(Timestamp.parse)),
-                versions: MemoryStore.previousVersions(of: item),
-                useVersion: { historyId in
+        .navigationDestination(item: $selected) { item in
+            MemoryDetailPage(
+                store: store,
+                shown: item,
+                useVersion: { item, historyId in
                     Task {
                         if await perform({ try await store.restoreVersion(item, historyId: historyId, reason: M.confirmRestoreVersion) }) { selected = nil }
                     }
                 },
-                close: { selected = nil },
-                delete: { delete(item) },
-                edit: {
-                    pendingEdit = item
-                    selected = nil
-                }
+                delete: delete,
+                save: save
             )
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailHeight = $0 }
-            .presentationDetents(detailHeight > 0 ? [.height(detailHeight)] : [.medium])
-            .presentationCornerRadius(ManageLayout.DetailSheetShape.cornerRadius)
-            .presentationBackground(Color.hmBackground)
-            .onAppear { Haptics.shared.report(.sheetSettled) }
         }
-        .sheet(item: $editing) { item in
-            MemoryEditSheet(original: item.text, close: { editing = nil }) { text in
-                await perform { try await store.correct(item, text: text, reason: M.confirmEdit) }
-            }
-            .presentationDetents([.large])
-            .presentationCornerRadius(DesignTokens.Radius.sheetTop)
-            .presentationBackground(Color.hmBackground)
+        .navigationDestination(item: $editing) { item in
+            MemoryEditPage(original: item.text) { text in await save(item, text) }
         }
         .alert(M.actionFailed, isPresented: $actionFailed) {}
         .navigationDestination(isPresented: $trashOpen) {
             MemoryTrashPage(store: store) { trashOpen = false }
         }
-        .navigationDestination(item: $openBatch) { batchId in
-            MemoryBatchPage(store: store, batchId: batchId) { openBatch = nil }
+        .navigationDestination(item: $openBatch) { batchIds in
+            MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
         }
     }
 
@@ -141,14 +123,17 @@ public struct MemoryRootView: View {
         switch opening {
         case .memory(let id): selected = memories.first { $0.memoryId == id }
         case .edit(let id): editing = memories.first { $0.memoryId == id }
-        case .batch(let id): openBatch = id
+        case .batch(let ids): openBatch = ids
         case nil: break
         }
     }
 
-    private func openPendingEdit() {
-        editing = pendingEdit
-        pendingEdit = nil
+    private func openMemory(_ memoryId: String) {
+        selected = store.overview?.memories.first { $0.memoryId == memoryId }
+    }
+
+    private func save(_ item: MemoryItem, _ text: String) async -> Bool {
+        await perform { try await store.correct(item, text: text, reason: M.confirmEdit) }
     }
 
     private func delete(_ item: MemoryItem) {
@@ -178,10 +163,9 @@ public struct MemoryRootView: View {
                 Toggle(isOn: Binding(get: { !overview.capturePaused }, set: { setRemembering($0) })) {
                     Text(M.rememberNew).foregroundStyle(Color.hmText)
                 }
-                .tint(Color.hmSun)
                 .himawariCard()
             }
-            RecentBatchesList(batches: store.recentBatches) { openBatch = $0 }
+            RecentBatchesList(batches: store.recentBatches) { openBatch = [$0] }
             RememberedList(store: store, openTrash: { trashOpen = true }) { selected = $0 }
         }
     }

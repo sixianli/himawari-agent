@@ -4,10 +4,14 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const PENDING_FILE = "ci/classification-gates-pending.json";
 const SOURCE_ROOTS = ["apps", "packages"];
 const SKIPPED = new Set(["node_modules", "dist", "build", "coverage", "test", "tests", "Tests"]);
 const LEVEL = String.raw`"(?:public|private|sensitive)"`;
+const LEGACY = String.raw`"(?:public|sensitive)"`;
+const CURRENT = String.raw`"(?:private|restricted)"`;
+export const FOLDING_FILE = "packages/domain/src/data-classification.ts";
+const LEGACY_HINT =
+  "only private and restricted remain; old public and sensitive values are read through @himawari-agent/domain (storedClassification, storedValuesAtMost, isDataClassification) (ADR 0331)";
 
 export const GATE_PATTERNS = Object.freeze([
   {
@@ -30,6 +34,38 @@ export const GATE_PATTERNS = Object.freeze([
     code: "CLASSIFICATION_ALLOW_LIST",
     pattern: /\[\s*"public"\s*,\s*"private"\s*\]/g,
   },
+  {
+    code: "CLASSIFICATION_LEGACY_LIST",
+    pattern: /\[[^[\]]*\]/g,
+    accept: (text) => new RegExp(LEGACY).test(text) && new RegExp(CURRENT).test(text),
+    hint: LEGACY_HINT,
+  },
+  {
+    code: "CLASSIFICATION_LEGACY_LIST",
+    pattern: new RegExp(String.raw`${LEGACY}\s*\|\s*${CURRENT}|${CURRENT}\s*\|\s*${LEGACY}`, "g"),
+    hint: LEGACY_HINT,
+  },
+  {
+    code: "CLASSIFICATION_LEGACY_LIST",
+    pattern: new RegExp(
+      String.raw`[!=]==\s*${LEGACY}\s*(?:\|\||&&)\s*[\w?.]+\s*[!=]==\s*${CURRENT}|[!=]==\s*${CURRENT}\s*(?:\|\||&&)\s*[\w?.]+\s*[!=]==\s*${LEGACY}`,
+      "g",
+    ),
+    hint: LEGACY_HINT,
+  },
+  {
+    code: "CLASSIFICATION_LEGACY_SQL",
+    pattern: /'(?:public|sensitive)'/g,
+    hint: LEGACY_HINT,
+  },
+  {
+    code: "CLASSIFICATION_LEGACY_VALUE",
+    pattern: new RegExp(
+      String.raw`[cC]lassification\w*\??\s*(?::|=(?!=)|\?\?)\s*${LEGACY}|\b(?:highestClassification|storedValuesAtMost|classificationRank|storedClassification|sameClassification|isDataClassification|isStoredClassification)\(\s*${LEGACY}`,
+      "g",
+    ),
+    hint: LEGACY_HINT,
+  },
 ]);
 
 function sourceFiles(relative, files) {
@@ -50,44 +86,25 @@ function sourceFiles(relative, files) {
 
 export function findGates(text) {
   const found = [];
-  for (const { code, pattern, hint } of GATE_PATTERNS)
+  for (const { code, pattern, hint, accept } of GATE_PATTERNS)
     for (const match of text.matchAll(pattern))
-      found.push({ code, hint, line: text.slice(0, match.index).split("\n").length });
+      if (!accept || accept(match[0]))
+        found.push({ code, hint, line: text.slice(0, match.index).split("\n").length });
   return found;
 }
 
 export function checkClassificationGates({
   files = SOURCE_ROOTS.flatMap((root) => sourceFiles(root, [])),
   read = (file) => readFileSync(path.join(repositoryRoot, file), "utf8"),
-  pending = JSON.parse(readFileSync(path.join(repositoryRoot, PENDING_FILE), "utf8")),
 } = {}) {
-  const allowed = new Map(pending.files.map((entry) => [entry.path, entry]));
   const errors = [];
-  const seen = new Set();
   for (const file of files) {
-    const gates = findGates(read(file));
-    if (gates.length === 0) continue;
-    seen.add(file);
-    const entry = allowed.get(file);
-    if (!entry)
-      for (const gate of gates)
-        errors.push(
-          `${gate.code} ${file}:${gate.line} ${gate.hint ?? "only passwords and keys may be kept from a model; remove the classification check (Andy 2026-11-28)"}`,
-        );
-    else if (gates.length > entry.count)
+    if (file === FOLDING_FILE) continue;
+    for (const gate of findGates(read(file)))
       errors.push(
-        `CLASSIFICATION_GATE_ADDED ${file} has ${gates.length} classification checks, ${PENDING_FILE} allows ${entry.count}`,
+        `${gate.code} ${file}:${gate.line} ${gate.hint ?? "only passwords and keys may be kept from a model; remove the classification check (Andy 2026-11-28)"}`,
       );
   }
-  for (const entry of pending.files)
-    if (!seen.has(entry.path))
-      errors.push(
-        `CLASSIFICATION_PENDING_STALE ${entry.path} no longer has classification checks; remove it from ${PENDING_FILE}`,
-      );
-    else if (findGates(read(entry.path)).length < entry.count)
-      errors.push(
-        `CLASSIFICATION_PENDING_STALE ${entry.path} has fewer checks than ${PENDING_FILE} allows; lower its count`,
-      );
   return errors;
 }
 

@@ -3,6 +3,7 @@ import {
   type AgentGatewayV2Port,
   type AgentThreadGatewayPort,
   ApplicationPortError,
+  DEVICE_CONFIGURATION_DEFAULTS,
   type GatewayAccessPolicyPort,
   type GatewayAuthenticationContext,
   type GatewayCommandExecution,
@@ -25,6 +26,7 @@ import type {
   ThreadSnapshot,
   TraceQuery,
 } from "@himawari-agent/gateway-contracts";
+import { get as httpGet, type IncomingMessage } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserThreadFiles } from "../src/browser-thread-files.js";
 import {
@@ -353,6 +355,65 @@ describe("HTTP Gateway contract and security boundary", () => {
     expect(health.json()).toEqual({ status: "alive" });
   });
 
+  it("[ADR 0351] keeps a health stream open with heartbeats for the deploy probe, and drops the oldest past the device stream limit", async () => {
+    const { app } = fixture();
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const open = () =>
+      new Promise<{ response: IncomingMessage; first: string }>((resolve, reject) => {
+        const request = httpGet(
+          { host: "127.0.0.1", port: address.port, path: "/health/stream" },
+          (response) => {
+            response.setEncoding("utf8");
+            response.once("data", (first: string) => resolve({ response, first }));
+          },
+        );
+        request.once("error", reject);
+      });
+    const first = await open();
+    expect(first.response.statusCode).toBe(200);
+    expect(first.response.headers["content-type"]).toContain("text/event-stream");
+    expect(first.first).toContain("event: gateway.heartbeat");
+    const second = await new Promise<string>((resolve) =>
+      first.response.once("data", (chunk: string) => resolve(chunk)),
+    );
+    expect(second).toContain("event: gateway.heartbeat");
+    const ended = new Promise<void>((resolve) => first.response.once("close", () => resolve()));
+    const others = [];
+    for (let index = 0; index < DEVICE_CONFIGURATION_DEFAULTS.streamConnections; index += 1)
+      others.push(await open());
+    await ended;
+    for (const other of others) other.response.destroy();
+  });
+
+  it("[ADR 0351] tells every open stream to reconnect before the service closes, so the app hands over without showing a disconnect", async () => {
+    const { app } = fixture();
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const address = app.server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
+      const request = httpGet(
+        { host: "127.0.0.1", port: address.port, path: "/health/stream" },
+        resolve,
+      );
+      request.once("error", reject);
+    });
+    response.setEncoding("utf8");
+    let received = "";
+    response.on("data", (chunk: string) => {
+      received += chunk;
+    });
+    const ended = new Promise<void>((resolve) => response.once("close", () => resolve()));
+    await new Promise<void>((resolve) => response.once("data", () => resolve()));
+    await app.close();
+    await ended;
+    const frames = received.trim().split("\n\n");
+    expect(frames.at(-1)).toBe(
+      `event: device.reconnect\ndata: ${JSON.stringify({ reasonCode: "SERVICE_HANDOVER" })}`,
+    );
+  });
+
   it("[FD-2] reads a delivered file's bytes, media type and name for its owner only", async () => {
     const artifacts: ThreadArtifact[] = [
       ["file-html-1", "game/index.html", "web", "text/html", 1],
@@ -376,6 +437,8 @@ describe("HTTP Gateway contract and security boundary", () => {
       overlapped: false,
       createdAt: NOW,
       deletedAt: null,
+      deletedRunId: null,
+      deletedToolCallId: null,
     }));
     const store: ThreadArtifactStorePort = {
       register: async () => {

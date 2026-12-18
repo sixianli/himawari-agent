@@ -13,6 +13,11 @@ import {
   type InboxSource,
   type ProductionInbox,
 } from "./production-inbox.js";
+import {
+  type ModelOutageBreaker,
+  type RetryBackoffSettings,
+  retryDelayMs,
+} from "./retry-backoff.js";
 
 const RUN_SETTLE_MS = 60_000;
 const STORED_OUTCOME = /^[a-z][a-z0-9_]{0,31}$/u;
@@ -38,6 +43,9 @@ export type InboxDeliveryResult =
       readonly outcome: string;
       readonly reasonCode: string;
       readonly runId: string | null;
+      readonly each?: Readonly<
+        Record<string, { readonly outcome: string; readonly runId: string | null }>
+      >;
     }
   | { readonly status: "retry"; readonly reasonCode: string }
   | { readonly status: "yield" };
@@ -63,8 +71,16 @@ export interface InboxWorkerOptions {
   readonly runTimeoutMs: number;
   readonly eventsPerRun?: number;
   readonly maxAttempts?: number;
+  readonly retry?: () => RetryBackoffSettings;
+  readonly random?: () => number;
+  readonly model?: Pick<ModelOutageBreaker, "settle" | "down" | "allows">;
   readonly onFailure?: (entryId: string, error: unknown) => void;
 }
+
+const DEFAULT_RETRY: RetryBackoffSettings = Object.freeze({
+  firstRetryMs: INBOX_LOOP_DEFAULTS.firstRetrySeconds * 1000,
+  longestRetryMs: INBOX_LOOP_DEFAULTS.longestRetryMinutes * 60_000,
+});
 
 export interface InboxClaim {
   readonly threadId: string | null;
@@ -83,6 +99,7 @@ export type InboxWorkStep =
 
 export class ProductionInboxWorker {
   readonly #options: InboxWorkerOptions;
+  #restarted = false;
 
   constructor(options: InboxWorkerOptions) {
     this.#options = options;
@@ -100,8 +117,21 @@ export class ProductionInboxWorker {
       .maintain({ runsLastUpToMs: this.#options.runTimeoutMs + RUN_SETTLE_MS })
       .catch((error: unknown) => this.#report("", error));
     await this.#options.delivery.sweep?.().catch((error: unknown) => this.#report("", error));
+    if (!this.#restarted) {
+      for (const source of this.#options.inbox.sources.list())
+        if (source.contentInThread)
+          await store.releaseRunning({ ...scope, sourceKind: source.kind, now: clock.now() });
+      this.#restarted = true;
+    }
+    const fromOwnerOnly = this.#options.model ? !this.#options.model.allows(clock.now()) : false;
     const limit = this.#options.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun;
-    const entries = await store.claimBatch({ ...scope, now: clock.now(), limit, skip });
+    const entries = await store.claimBatch({
+      ...scope,
+      now: clock.now(),
+      limit,
+      skip,
+      ...(fromOwnerOnly ? { fromOwnerOnly } : {}),
+    });
     const first = entries[0];
     if (!first) return undefined;
     return Object.freeze({ threadId: first.threadId, fromOwner: first.fromOwner, entries });
@@ -130,14 +160,28 @@ export class ProductionInboxWorker {
         now: clock.now(),
       });
     };
-    const putBack = async (countAttempt: boolean, reasonCode: string) => {
-      const spent = countAttempt
-        ? claim.entries.filter((entry) => entry.attempts >= maxAttempts).map((entry) => entry.id)
-        : [];
-      await settle(spent, "failed", null, reasonCode, null);
-      const rest = ids.filter((id) => !spent.includes(id));
-      if (rest.length > 0)
-        await store.release({ ...scope, ids: rest, countAttempt, now: clock.now() });
+    const putBack = async (reasonCode: string) => {
+      const model = this.#options.model;
+      if (model) {
+        await model.settle().catch((error: unknown) => this.#report(ids[0] ?? "", error));
+        if (model.down()) {
+          await store.release({ ...scope, ids, failed: false, retryAt: null, now: clock.now() });
+          return;
+        }
+      }
+      const settings = this.#options.retry?.() ?? DEFAULT_RETRY;
+      const now = clock.now();
+      for (const entry of claim.entries) {
+        const failures = entry.failures + 1;
+        if (failures >= maxAttempts) {
+          await settle([entry.id], "failed", null, reasonCode, null);
+          continue;
+        }
+        const retryAt = new Date(
+          Date.parse(now) + retryDelayMs(failures, settings, this.#options.random),
+        ).toISOString();
+        await store.release({ ...scope, ids: [entry.id], failed: true, retryAt, now });
+      }
     };
     try {
       const events: InboxDeliveryEvent[] = [];
@@ -147,7 +191,7 @@ export class ProductionInboxWorker {
           await settle([entry.id], "failed", null, "source_unregistered", null);
           continue;
         }
-        const summary = await this.#summary(entry);
+        const summary = source.contentInThread ? "" : await this.#summary(entry);
         if (summary === undefined) {
           await settle([entry.id], "failed", null, "summary_missing", null);
           continue;
@@ -172,31 +216,48 @@ export class ProductionInboxWorker {
               return false;
             },
           );
-        const settled: Parameters<typeof settle> = storableResult(result)
-          ? [deliveredIds, "done", result.outcome, result.reasonCode, result.runId]
-          : [deliveredIds, "done", null, "result_invalid", null];
-        if (!storableResult(result))
-          this.#report(deliveredIds[0] ?? "", new Error("Inbox delivery result is invalid"));
-        if (!(await recorded(settled)) && !(await recorded(settled)))
-          return { status: "unsettled", entryIds: ids };
+        const groups = new Map<string, { result: typeof result; ids: string[] }>();
+        for (const id of deliveredIds) {
+          const own = result.each?.[id];
+          const each = own ? { ...result, outcome: own.outcome, runId: own.runId } : result;
+          const key = JSON.stringify([each.outcome, each.runId]);
+          const group = groups.get(key) ?? { result: each, ids: [] };
+          group.ids.push(id);
+          groups.set(key, group);
+        }
+        for (const group of groups.values()) {
+          const settled: Parameters<typeof settle> = storableResult(group.result)
+            ? [group.ids, "done", group.result.outcome, group.result.reasonCode, group.result.runId]
+            : [group.ids, "done", null, "result_invalid", null];
+          if (!storableResult(group.result))
+            this.#report(group.ids[0] ?? "", new Error("Inbox delivery result is invalid"));
+          if (!(await recorded(settled)) && !(await recorded(settled)))
+            return { status: "unsettled", entryIds: ids };
+        }
         return { status: "done", entryIds: ids, result: "handled" };
       }
       if (result.status === "yield") {
-        await store.release({ ...scope, ids: deliveredIds, countAttempt: false, now: clock.now() });
+        await store.release({
+          ...scope,
+          ids: deliveredIds,
+          failed: false,
+          retryAt: null,
+          now: clock.now(),
+        });
         return { status: "done", entryIds: ids, result: "yield" };
       }
-      await putBack(true, result.reasonCode);
+      await putBack(result.reasonCode);
       return { status: "done", entryIds: ids, result: "retry" };
     } catch (error) {
       this.#report(ids[0] ?? "", error);
       if (signal?.aborted) {
         await store
-          .release({ ...scope, ids, countAttempt: false, now: clock.now() })
+          .release({ ...scope, ids, failed: false, retryAt: null, now: clock.now() })
           .catch((releaseError: unknown) => this.#report(ids[0] ?? "", releaseError));
         return { status: "aborted", entryIds: ids };
       }
       try {
-        await putBack(true, "delivery_failed");
+        await putBack("delivery_failed");
         return { status: "done", entryIds: ids, result: "retry" };
       } catch (settleError) {
         this.#report(ids[0] ?? "", settleError);

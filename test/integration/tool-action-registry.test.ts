@@ -42,6 +42,7 @@ import { ProductionApprovalBoard } from "../../apps/agent-service/src/production
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   browserHandOverRow,
+  publicBrowserRow,
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.js";
@@ -1560,6 +1561,103 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
   }
 });
 
+it("[ADR-0350] lets the public browser type and press what the owner asked for after outside pages were read, judging the step with the element and page it acts on, and still asks before the owner's own browser does the same", async () => {
+  const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
+  const s = await setup({ ownerIntent: { check } });
+  try {
+    const row = s.registry.forTool("browser");
+    if (!row) throw new Error("browser row missing");
+    const frozen = new Map<string, unknown>();
+    const freeze = async (key: string, value: unknown) => {
+      if (!frozen.has(key)) frozen.set(key, value);
+      return frozen.get(key);
+    };
+    const invocation = (toolCallId: string, browser: string): RuntimeToolInvocation => ({
+      runId: RUN_ID,
+      toolCallId,
+      capabilityRef: row.capabilityRef as string,
+      capabilityHandleRef: null,
+      arguments: { action: "click", browser, ref: "e7" },
+      dataClassification: "private",
+      executionDeadlineAt: DEADLINE,
+    });
+    await s.externalContent.mark(RUN_ID, "browser_page");
+    const targets = [{ type: "browser-site", ref: "www.baidu.com" }];
+    const intentParameters = {
+      action: "click",
+      browser: "public",
+      ref: "e7",
+      page: { url: "https://www.baidu.com/", title: "百度一下，你就知道" },
+      element: 'button "百度一下"',
+    };
+    const allowed = await s.ownerScope.authorize(
+      invocation("call:public-click", "public"),
+      publicBrowserRow(row),
+      freeze,
+      undefined,
+      { targets, intentParameters },
+    );
+    expect(allowed.decision).toBe("ALLOW");
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(check.mock.calls[0]?.[0].action.parameters).toEqual(intentParameters);
+    expect(await s.approvals()).toEqual([
+      expect.objectContaining({ status: "approved", policyAuthorization: expect.anything() }),
+    ]);
+    const asked = await s.ownerScope.authorize(
+      invocation("call:owner-click", "owner"),
+      row,
+      freeze,
+      undefined,
+      { targets },
+    );
+    expect(asked.decision).toBe("ASK");
+    expect(check).toHaveBeenCalledTimes(1);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0350][reverse] asks before the public browser types something the owner's words do not cover", async () => {
+  const check = vi.fn(async (_request: OwnerIntentCheckRequest) => ({
+    verdict: "not_explicit",
+    confidence: 950,
+    quote: null,
+  }));
+  const s = await setup({ ownerIntent: { check } });
+  try {
+    const row = s.registry.forTool("browser");
+    if (!row) throw new Error("browser row missing");
+    await s.externalContent.mark(RUN_ID, "browser_page");
+    const asked = await s.ownerScope.authorize(
+      {
+        runId: RUN_ID,
+        toolCallId: "call:public-type-email",
+        capabilityRef: row.capabilityRef as string,
+        capabilityHandleRef: null,
+        arguments: { action: "type", ref: "e3", text: "owner@example.com" },
+        dataClassification: "private",
+        executionDeadlineAt: DEADLINE,
+      },
+      publicBrowserRow(row),
+      async (_key, value) => value,
+      undefined,
+      {
+        targets: [{ type: "browser-site", ref: "form.example.com" }],
+        intentParameters: {
+          action: "type",
+          ref: "e3",
+          text: "owner@example.com",
+          element: 'textbox "邮箱"',
+        },
+      },
+    );
+    expect(asked.decision).toBe("ASK");
+    expect(check).toHaveBeenCalledTimes(1);
+  } finally {
+    await s.close();
+  }
+});
+
 it("[ADR-0257] follows the record that won a race for the same intent, so the action and the record never disagree", async () => {
   const check = vi.fn(async (_request: OwnerIntentCheckRequest) => EXPLICIT);
   const s = await setup({ registry: notHimawariSideRegistry(), ownerIntent: { check } });
@@ -2236,6 +2334,7 @@ it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row
     tasks: { conditions: {} } as never,
     devices: {} as never,
     settings: {} as never,
+    files: {} as never,
   });
   expect(new Set(handlers.keys())).toEqual(ONE_TAP_UNDO_CAPABILITY_REFS);
   const oneTap = productionToolActionRegistry().rows.filter(({ undo }) => undo === "program");

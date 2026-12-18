@@ -8,6 +8,7 @@ import type {
   ClockPort,
   DataClassification,
   OwnerRuleScope,
+  OwnerTimeZoneReader,
   PayloadProtectorPort,
   PayloadStorePort,
   ResultEntryRecord,
@@ -34,16 +35,22 @@ import {
   classificationRank,
   type DurableSchedule,
   evaluateDurableSchedule,
+  executionToolItemId,
   highestClassification,
   inboxSettingDefinition,
   modelToolActivity,
   PORT_ERROR_CODES,
   runLogTool,
   subthreadLayer,
+  supportedTimeZone,
   threadCommandFingerprint,
 } from "@himawari-agent/application";
 import type { RecordedClassification } from "@himawari-agent/application/runtime-port";
-import type { ThreadBackgroundWork, ThreadTaskTreeRuns } from "@himawari-agent/gateway-contracts";
+import type {
+  ThreadBackgroundWork,
+  ThreadRounds,
+  ThreadTaskTreeRuns,
+} from "@himawari-agent/gateway-contracts";
 import {
   RESULT_BOARD_CHANGED,
   RESULT_BOARD_GONE,
@@ -131,14 +138,13 @@ export const RESULT_BOARD_EVENT_KIND = "result_board";
 export const SUBTHREAD_CONTINUE_EVENT_KIND = "subthread_continue";
 export const DEFAULT_SUBTHREAD_BUDGET_MICROS = 500_000;
 export const TIMER_EVENT_KIND = "timer";
-export const DEFAULT_TIMER_TIME_ZONE = "Asia/Tokyo";
 const TIMER_TICK_MS = 10_000;
 const TIMER_MISFIRE_GRACE_MS = 400 * 86_400_000;
 const TIMER_MIN_MINUTES = 5;
 const TIMER_MAX_MINUTES = 525_600;
 const TIMER_DUE_BATCH = 50;
 const TIMER_LIST_LIMIT = 200;
-const TIMER_CREATORS: readonly SubthreadTimerCreator[] = ["owner", "agreed", "self"];
+const TIMER_CREATORS: readonly SubthreadTimerCreator[] = ["owner", "agreed"];
 const DAILY_TIME = /^([01][0-9]|2[0-3]):([0-5][0-9])$/u;
 
 const FIELD_LIMIT = 4000;
@@ -339,6 +345,7 @@ export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
         matter: field(MATTER_LIMIT),
         title: field(SUBTHREAD_TITLE_LIMIT),
         budget: budgetField,
+        time_zone: field(64),
       },
       required: ["task", "schedule", "created_by", "matter", "title"],
       additionalProperties: false,
@@ -347,7 +354,10 @@ export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
   ];
 }
 
-type TimerSchedule = DurableSchedule & { readonly timeZone: string };
+type DailySchedule = Extract<DurableSchedule, { kind: "daily" }>;
+type TimerSchedule =
+  | (Exclude<DurableSchedule, DailySchedule> & { readonly timeZone: string })
+  | (Omit<DailySchedule, "timeZone"> & { readonly timeZone?: string });
 
 export function localTime(iso: string, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -364,13 +374,13 @@ export function localTime(iso: string, timeZone: string): string {
   return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")}（${timeZone}）`;
 }
 
-function scheduleText(schedule: TimerSchedule): string {
+function scheduleText(schedule: TimerSchedule, ownerTimeZone: string): string {
   if (schedule.kind === "one_shot")
     return renderPrompt(TIMER_SCHEDULE_ONCE, { at: localTime(schedule.at, schedule.timeZone) });
   if (schedule.kind === "daily")
     return renderPrompt(TIMER_SCHEDULE_DAILY, {
       time: `${String(schedule.hour).padStart(2, "0")}:${String(schedule.minute).padStart(2, "0")}`,
-      timeZone: schedule.timeZone,
+      timeZone: schedule.timeZone ?? ownerTimeZone,
     });
   return renderPrompt(TIMER_SCHEDULE_EVERY, {
     minutes: String(Math.round(schedule.intervalMs / 60_000)),
@@ -521,7 +531,12 @@ function nameArgument(value: unknown): string {
   return name;
 }
 
-function scheduleArgument(value: unknown, now: string, timeZone: string): TimerSchedule {
+function scheduleArgument(
+  value: unknown,
+  now: string,
+  timeZone: string,
+  pinnedTimeZone: string | undefined,
+): TimerSchedule {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw new SubthreadToolError("INPUT_INVALID");
   const entries = Object.entries(value as Record<string, unknown>);
@@ -544,7 +559,7 @@ function scheduleArgument(value: unknown, now: string, timeZone: string): TimerS
     if (!match) throw new SubthreadToolError("INPUT_INVALID");
     return {
       kind: "daily",
-      timeZone,
+      ...(pinnedTimeZone === undefined ? {} : { timeZone: pinnedTimeZone }),
       hour: Number(match[1]),
       minute: Number(match[2]),
       misfireGraceMs: TIMER_MISFIRE_GRACE_MS,
@@ -569,9 +584,14 @@ function scheduleArgument(value: unknown, now: string, timeZone: string): TimerS
   throw new SubthreadToolError("INPUT_INVALID");
 }
 
-function nextFrom(schedule: TimerSchedule, now: string): string | null {
-  if (schedule.kind === "one_shot") return schedule.at < now ? now : schedule.at;
-  return evaluateDurableSchedule(schedule, { now, lastScheduledAt: null }).nextAt;
+function zonedSchedule(schedule: TimerSchedule, ownerTimeZone: string): DurableSchedule {
+  return schedule.kind === "daily"
+    ? { ...schedule, timeZone: schedule.timeZone ?? ownerTimeZone }
+    : schedule;
+}
+
+function localDate(instant: string, timeZone: string): string {
+  return localTime(instant, timeZone).slice(0, 10);
 }
 
 function storedSchedule(value: Readonly<Record<string, unknown>>): TimerSchedule {
@@ -603,7 +623,7 @@ export interface ProductionSubthreadsOptions {
   readonly traces?: Pick<TraceStorePort, "readRun">;
   readonly ledger?: Pick<ActionLedgerStorePort, "list" | "withdraw">;
   readonly toolActions?: Pick<ToolActionRegistry, "forTool" | "forCapability">;
-  readonly timeZone?: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly timerTickMs?: number;
   readonly onTimerFailure?: (error: unknown) => void;
 }
@@ -1215,6 +1235,20 @@ export class ProductionSubthreads {
     return this.#matters(roots, main);
   }
 
+  async rounds(runIds: readonly string[]): Promise<ThreadRounds> {
+    const summaries = await this.#options.store.roundSummaries({ ...this.#scope, runIds });
+    const rounds = [];
+    for (const summary of summaries) {
+      const title = summary.titleRef ? await this.#text(summary.titleRef) : undefined;
+      rounds.push({
+        runId: summary.runId,
+        title: title?.trim() ? [...title.trim()].slice(0, 120).join("") : null,
+        subthreadCount: summary.subthreadCount,
+      });
+    }
+    return rounds;
+  }
+
   async taskTree(
     runId: string,
   ): Promise<{ readonly work: ThreadBackgroundWork; readonly runs: ThreadTaskTreeRuns }> {
@@ -1310,7 +1344,10 @@ export class ProductionSubthreads {
       subthreadId: subthread.threadId,
       parentSubthreadId,
       openedByRunId: subthread.openedByRunId,
-      openedByToolCallId: subthread.openedByToolCallId,
+      openedByStepId:
+        subthread.openedByToolCallId === null
+          ? null
+          : executionToolItemId(subthread.openedByToolCallId),
       layer: subthreadLayer(subthread),
       waitingApproval,
       doing: activity === "running" ? await this.#doing(runs) : null,
@@ -1929,6 +1966,7 @@ export class ProductionSubthreads {
       "matter",
       "title",
       "budget",
+      "time_zone",
     ]);
     const ids = args["owner_messages"] ?? [];
     if (
@@ -1951,7 +1989,15 @@ export class ProductionSubthreads {
     if (!TIMER_CREATORS.includes(createdBy as SubthreadTimerCreator))
       throw new SubthreadToolError("INPUT_INVALID");
     const now = this.#options.clock.now();
-    const schedule = scheduleArgument(args["schedule"], now, this.#timeZone);
+    const pinnedTimeZone = args["time_zone"];
+    if (pinnedTimeZone !== undefined && !supportedTimeZone(pinnedTimeZone))
+      throw new SubthreadToolError("INPUT_INVALID");
+    const schedule = scheduleArgument(
+      args["schedule"],
+      now,
+      pinnedTimeZone ?? this.#timeZone,
+      pinnedTimeZone,
+    );
     const openKey = digest([invocation.runId, invocation.toolCallId]);
     const timerId = `timer:${openKey}`;
     const existing = await this.#options.store.readTimer({ ...this.#scope, id: timerId });
@@ -1961,7 +2007,10 @@ export class ProductionSubthreads {
       };
     const threadId = `thread:subthread:${openKey}`;
     const briefRef = `subthread-brief:${openKey}`;
-    const briefText = renderPrompt(TIMER_BRIEF, { task, schedule: scheduleText(schedule) });
+    const briefText = renderPrompt(TIMER_BRIEF, {
+      task,
+      schedule: scheduleText(schedule, this.#timeZone),
+    });
     const classification = await this.#put(briefRef, briefText);
     const taskRef = `timer-task:${openKey}`;
     await this.#put(taskRef, task);
@@ -2007,7 +2056,7 @@ export class ProductionSubthreads {
       taskRef,
       ownerWordsRef,
       createdBy: createdBy as SubthreadTimerCreator,
-      nextAt: nextFrom(schedule, now),
+      nextAt: this.#nextFrom(schedule, now),
       runBudgetMicros,
       now,
     });
@@ -2022,7 +2071,49 @@ export class ProductionSubthreads {
   }
 
   get #timeZone(): string {
-    return this.#options.timeZone ?? DEFAULT_TIMER_TIME_ZONE;
+    return this.#options.timeZone.current();
+  }
+
+  #nextFrom(schedule: TimerSchedule, now: string): string | null {
+    if (schedule.kind === "one_shot") return schedule.at < now ? now : schedule.at;
+    return evaluateDurableSchedule(zonedSchedule(schedule, this.#timeZone), {
+      now,
+      lastScheduledAt: null,
+    }).nextAt;
+  }
+
+  #evaluate(timer: SubthreadTimerRecord, now: string) {
+    const schedule = storedSchedule(timer.schedule);
+    const floating = schedule.kind === "daily" && schedule.timeZone === undefined;
+    return evaluateDurableSchedule(zonedSchedule(schedule, this.#timeZone), {
+      now,
+      lastScheduledAt: timer.lastScheduledAt,
+      ...(floating && timer.lastScheduledAt !== null
+        ? {
+            lastLocalDate: localDate(
+              timer.lastScheduledAt,
+              this.#options.timeZone.at(timer.lastScheduledAt),
+            ),
+          }
+        : {}),
+    });
+  }
+
+  async followOwnerTimeZone(): Promise<void> {
+    const now = this.#options.clock.now();
+    for (const timer of await this.#options.store.listActiveTimers(this.#scope)) {
+      const schedule = storedSchedule(timer.schedule);
+      if (schedule.kind !== "daily" || schedule.timeZone !== undefined) continue;
+      const evaluation = this.#evaluate(timer, now);
+      await this.#options.store.advanceTimer({
+        ...this.#scope,
+        id: timer.id,
+        scheduledAt: null,
+        nextAt: evaluation.outcome === "due" ? evaluation.scheduledAt : evaluation.nextAt,
+        finished: false,
+        now,
+      });
+    }
   }
 
   startTimers(): void {
@@ -2075,10 +2166,7 @@ export class ProductionSubthreads {
       return;
     }
     const schedule = storedSchedule(timer.schedule);
-    const evaluation = evaluateDurableSchedule(schedule, {
-      now,
-      lastScheduledAt: timer.lastScheduledAt,
-    });
+    const evaluation = this.#evaluate(timer, now);
     if (evaluation.outcome !== "due" || evaluation.scheduledAt === null) {
       await this.#options.store.advanceTimer({
         ...this.#scope,
@@ -2099,7 +2187,12 @@ export class ProductionSubthreads {
     });
     const due = renderPrompt(TIMER_DUE, {
       run: String(timer.runCount + 1),
-      due: localTime(evaluation.scheduledAt, schedule.timeZone ?? this.#timeZone),
+      due: localTime(
+        evaluation.scheduledAt,
+        schedule.kind === "daily" && schedule.timeZone !== undefined
+          ? schedule.timeZone
+          : this.#timeZone,
+      ),
     });
     const brief = timer.runCount === 0 ? await this.#text(subthread.briefRef) : undefined;
     await this.#submit({
@@ -2161,7 +2254,7 @@ export class ProductionSubthreads {
         task: (await this.#text(timer.taskRef)) ?? "",
         ownerWords: timer.ownerWordsRef ? ((await this.#text(timer.ownerWordsRef)) ?? null) : null,
         lastResult: await this.#lastResult(timer),
-        schedule: scheduleText(storedSchedule(timer.schedule)),
+        schedule: scheduleText(storedSchedule(timer.schedule), this.#timeZone),
         spentMicros: await this.#options.store.spentMicros({
           ...this.#scope,
           threadId: timer.threadId,
@@ -2205,7 +2298,7 @@ export class ProductionSubthreads {
       id,
       ["paused"],
       "active",
-      nextFrom(storedSchedule(timer.schedule), this.#options.clock.now()),
+      this.#nextFrom(storedSchedule(timer.schedule), this.#options.clock.now()),
     );
   }
 
@@ -2232,7 +2325,7 @@ export class ProductionSubthreads {
       id,
       ["cancelled"],
       "active",
-      nextFrom(storedSchedule(timer.schedule), now),
+      this.#nextFrom(storedSchedule(timer.schedule), now),
     );
   }
 

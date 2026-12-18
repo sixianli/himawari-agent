@@ -1,6 +1,6 @@
 {
-  "about": "clients/apple/scripts/e2e.sh 这一步（apple.yml 里 apple/iphone 作业的“起真后端，在同一台模拟器上跑端到端测试”）在 apple.yml 的 2026-12-14 当天实际用时。每条是一次尝试的这一步总用时（xcodebuild 跑测试加上跑完后收日志）、当时的用例数（该运行里通过或失败的 Test Case 行数；两条被时限截断的按提交 EndToEndTests.swift 里的 func test 数），stoppedAt 是被截断时的时限分钟数，真实用时只会更长。读法：gh api repos/{owner}/{repo}/actions/runs/{run}/attempts/{attempt}/jobs 里该步的 completed_at 减 started_at。",
-  "measuredOn": "2026-12-14",
+  "about": "clients/apple/scripts/e2e.sh 这一步（apple.yml 里 apple/iphone 作业的“起真后端，在同一台模拟器上跑端到端测试”）在 apple.yml 的 2026-12-14 至 2026-12-17 实际用时。每条是一次尝试的这一步总用时（xcodebuild 跑测试加上跑完后收日志）、当时的用例数（该运行里通过或失败的 Test Case 行数；两条被时限截断的按提交 EndToEndTests.swift 里的 func test 数），stoppedAt 是被截断时的时限分钟数，真实用时只会更长。读法：gh api repos/{owner}/{repo}/actions/runs/{run}/attempts/{attempt}/jobs 里该步的 completed_at 减 started_at。",
+  "measuredOn": "2026-12-17",
   "fixedMinutes": 2,
   "runs": [
     {
@@ -261,6 +261,54 @@
       "startedAt": "2026-12-15T11:46:34Z",
       "tests": 27,
       "stepMinutes": 33.9
+    },
+    {
+      "run": 49970920897,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-17T04:51:02Z",
+      "tests": 27,
+      "stepMinutes": 32.3
+    },
+    {
+      "run": 49979752655,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-17T07:05:37Z",
+      "tests": 27,
+      "stepMinutes": 31.1
+    },
+    {
+      "run": 49997340824,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-17T07:30:13Z",
+      "tests": 28,
+      "stepMinutes": 41.0
+    },
+    {
+      "run": 50006044297,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-17T08:34:58Z",
+      "tests": 28,
+      "stepMinutes": 34.1
+    },
+    {
+      "run": 50013150552,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-17T11:15:02Z",
+      "tests": 28,
+      "stepMinutes": 34.9
+    },
+    {
+      "run": 50020849290,
+      "attempt": 1,
+      "event": "pull_request",
+      "startedAt": "2026-12-17T10:11:08Z",
+      "tests": 28,
+      "stepMinutes": 36.3
     }
   ]
 }

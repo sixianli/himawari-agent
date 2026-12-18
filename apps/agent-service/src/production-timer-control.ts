@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   ApplicationPortError,
   type ClockPort,
@@ -15,11 +16,8 @@ import {
   TIMER_SCHEDULE_YEARLY,
 } from "@himawari-agent/prompt-catalog";
 import type { ProductionReminderWriter } from "./production-reminder-writer.js";
-import {
-  DEFAULT_TIMER_TIME_ZONE,
-  localTime,
-  type ProductionSubthreads,
-} from "./production-subthreads.js";
+import { type ProductionReviews, REVIEW_ID_PREFIX } from "./production-reviews.js";
+import { localTime, type ProductionSubthreads } from "./production-subthreads.js";
 
 export const PRODUCTION_TIMER_OPERATIONS = Object.freeze(["timers.read", "timers.change"] as const);
 
@@ -56,11 +54,13 @@ export class ProductionTimerControl {
   readonly #scope: { readonly ownerId: string; readonly agentId: string };
   readonly #clock: ClockPort;
   readonly #reminders: TimerReminders | undefined;
-  readonly #timeZone: string;
+  readonly #timeZone: OwnerTimeZoneReader;
+  readonly #reviews: Pick<ProductionReviews, "timers" | "change"> | undefined;
 
   constructor(options: {
     readonly reminders?: TimerReminders;
-    readonly timeZone?: string;
+    readonly reviews?: Pick<ProductionReviews, "timers" | "change">;
+    readonly timeZone: OwnerTimeZoneReader;
     readonly subthreads: TimerSubthreads;
     readonly scope: { readonly ownerId: string; readonly agentId: string };
     readonly clock: ClockPort;
@@ -69,7 +69,8 @@ export class ProductionTimerControl {
     this.#scope = options.scope;
     this.#clock = options.clock;
     this.#reminders = options.reminders;
-    this.#timeZone = options.timeZone ?? DEFAULT_TIMER_TIME_ZONE;
+    this.#reviews = options.reviews;
+    this.#timeZone = options.timeZone;
   }
 
   async #reminderRows() {
@@ -78,7 +79,8 @@ export class ProductionTimerControl {
     const rows = [];
     for (const reminder of reminders) {
       const stored = await this.#reminders.read(reminder.reminderId);
-      const at = localTime(reminder.remindAt, this.#timeZone);
+      if (!stored) continue;
+      const at = localTime(reminder.remindAt, this.#timeZone.current());
       rows.push({
         timerId: reminder.reminderId,
         kind: "reminder",
@@ -89,7 +91,7 @@ export class ProductionTimerControl {
           reminder.repeat === "yearly"
             ? renderPrompt(TIMER_SCHEDULE_YEARLY, { at })
             : renderPrompt(TIMER_SCHEDULE_ONCE, { at }),
-        createdBy: "owner",
+        createdBy: stored.createdBy,
         status: "active",
         nextAt: reminder.remindAt,
         lastAt: null,
@@ -97,7 +99,7 @@ export class ProductionTimerControl {
         spentMicros: 0,
         runBudgetMicros: null,
         lastResult: null,
-        createdAt: stored?.createdAt ?? reminder.remindAt,
+        createdAt: stored.createdAt,
         condition: null,
         checkEveryMinutes: null,
       });
@@ -167,6 +169,7 @@ export class ProductionTimerControl {
             };
           }),
           ...(await this.#reminderRows()),
+          ...((await this.#reviews?.timers()) ?? []),
         ],
         generatedAt: this.#clock.now(),
       },
@@ -183,6 +186,7 @@ export class ProductionTimerControl {
     if (command.type !== "timers.change") throw new Error("TIMER_OPERATION_NOT_INSTALLED");
     const { timerId, action } = (command as TimersCommand).payload;
     if (timerId.startsWith(CONDITION_PREFIX)) return this.#changeCondition(timerId, action);
+    if (timerId.startsWith(REVIEW_ID_PREFIX)) return this.#changeReview(timerId, action);
     if (!timerId.startsWith(TIMER_PREFIX)) return this.#changeReminder(timerId, action);
     const timer =
       action === "pause"
@@ -196,6 +200,19 @@ export class ProductionTimerControl {
     if (timer.status !== wanted)
       throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "TIMER_STATE_CHANGED");
     return { resultRef: `${timer.id}:${timer.status}:${timer.updatedAt}`, replayed: false };
+  }
+
+  async #changeReview(
+    id: string,
+    action: "pause" | "resume" | "cancel",
+  ): Promise<{ resultRef: string; replayed: boolean }> {
+    const review = this.#reviews ? await this.#reviews.change(id, action) : undefined;
+    if (!review)
+      throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "TIMER_NOT_FOUND");
+    const wanted = action === "pause" ? "paused" : action === "resume" ? "active" : "cancelled";
+    if (review.status !== wanted)
+      throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "TIMER_STATE_CHANGED");
+    return { resultRef: `${review.id}:${review.status}:${review.updatedAt}`, replayed: false };
   }
 
   async #changeCondition(

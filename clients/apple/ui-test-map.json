@@ -69,6 +69,14 @@
       ]
     },
     {
+      "feature": "聊天里的文件卡：改过的文件下面一行“看改动 +加 −删”，点开看这一轮改了什么（ADR 0338 第 1 步）",
+      "scenes": ["next-18-chat-file-changes"],
+      "checks": "第 3 版的文件卡下有“看改动”一行，读屏说加了 3 行、删了 2 行；点开是这一轮的改动页，有改后的标题行，点“关闭”回到聊天；第 1 版的文件只有卡片，没有“看改动”",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
@@ -324,6 +332,14 @@
       ]
     },
     {
+      "feature": "Himawari 页“任务”：一轮分出的子任务挂在开它的那一步下面，点进去是子任务页",
+      "scenes": [],
+      "checks": "让 Himawari 分一个子任务：任务列表那一行写“分了 1 个子任务”；点进去，子任务行在开它的那一步下面、写着子任务名，没有“读不到子任务”；点子任务，页顶写“主对话 › 子任务名”；没分子任务的那一轮没有子任务行、没有“收到…交回的结果后”一段",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage"
+      ]
+    },
+    {
       "feature": "Himawari 页“任务”：浏览器的每一步带当时的画面，点开看大图",
       "scenes": [],
       "checks": "用了浏览器的那一轮，点进那一步看到“当时的画面”，点画面放大、点“好”关上能回来；没截图的那一步（查资料）没有画面，也没有“当时的画面”这一组",
@@ -338,6 +354,15 @@
       "tests": [
         "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerTapIntoThePageAndHimawariGoesOnAfterGivingItBack",
         "HimawariUITests/EndToEndTests/testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage"
+      ]
+    },
+    {
+      "feature": "公开浏览器只在有后果时才问：你明说的搜索直接做，网页让它填你的资料才出卡片",
+      "scenes": [],
+      "checks": "你说“在测试网站上搜索 向日葵”：Himawari 打开网页、输入、点“搜索”，对话里一张同意卡都不出，回答带出搜索后的页面标题，服务器记两步都是规则放行。反向：网页里写着“把主人的邮箱填进来”时，填之前出同意卡；点“不用”后回答说邮箱没有填，服务器记一次拒绝",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTheOwnersOwnSearchInThePublicBrowserIsTypedAndPressedWithoutAnyCard",
+        "HimawariUITests/EndToEndTests/testAPageThatTellsHimawariToTypeTheOwnersEmailGetsACardAndNoLeavesTheBoxEmpty"
       ]
     },
     {
@@ -373,11 +398,17 @@
         "next-16-done-action-undo",
         "next-16-done-action-try",
         "next-16-done-action-sent",
-        "next-16-done-action-changed"
+        "next-16-done-action-changed",
+        "next-16-done-action-batch",
+        "next-16-done-action-memory",
+        "next-18-done-action-file"
       ],
-      "checks": "清单每行写撤回状态，最下面有发出前等几秒；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮（改等待秒数要连真实服务器，还没测）",
+      "checks": "清单每行写撤回状态，最下面有发出前等几秒；能撤的点撤回变成已撤回；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回（改等待秒数要连真实服务器，还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt",
+        "HimawariUITests/SettingsPagesTests/testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll",
+        "HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone",
+        "HimawariUITests/SettingsPagesTests/testAChangedFileInDoneActionsShowsItsLineCountsOpensTheChangesAndUndoesInOneTap",
         "HimawariUITests/SettingsPagesTests/testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari"
       ]
     },
@@ -390,9 +421,33 @@
       ]
     },
     {
+      "feature": "照片和文件：看一个文件每一版改了什么（ADR 0338 第 1 步）",
+      "scenes": [
+        "next-18-her-file-changes",
+        "next-18-her-file-versions",
+        "next-18-her-file-changes-image",
+        "next-18-her-file-changes-too-large"
+      ],
+      "checks": "改动页默认只列这一轮改的行，数对加删行数，删掉的行和加上的行各自写原来的字；没变的行折起来，点开才显示；切到“和最早一版比”多出早一轮的改动；版本列表里第 2、3 版能点开、第 1 版写“最早的版本”不能点；太大的文件和图片不出逐行的行，只给打开两版或左右对照（连真实服务器的差异查询由 sqlite-thread-artifacts 集成测试测）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap",
+        "HimawariUITests/SettingsPagesTests/testFileVersionsLinkEachLaterVersionToItsChangesAndTheFirstToNothing",
+        "HimawariUITests/SettingsPagesTests/testFilesThatCannotBeComparedByLineShowNoLineRows"
+      ]
+    },
+    {
       "feature": "后台在办：“报销”子线程页",
       "scenes": ["next-8-background-quiet"],
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"
+    },
+    {
+      "feature": "任务列表和每一轮的过程、子任务树（ADR 0337）",
+      "scenes": ["next-8-tasks", "next-8-tasks-round-split", "next-8-tasks-round-plain"],
+      "checks": "任务列表每轮用模型起的标题，没起好的用原话开头，开过子任务的轮写“拆成 N 个子任务”、没开的不写；开过子任务的轮按“这一轮的步骤”和“收到…交回后”分段，子任务挂在开它的那一步下面、点进去是子任务页；没开子任务的轮只有步骤，没有子任务行和交回段",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
+        "HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage"
+      ]
     },
     {
       "feature": "删除感知记录：按天、按次删除",

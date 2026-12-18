@@ -213,9 +213,15 @@ async function fixture(
           AND name NOT IN ('schema_migration_ledger','schema_metadata') ORDER BY name`)
         .pluck()
         .all() as string[];
+      const current = new Set(
+        source
+          .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
+          .pluck()
+          .all() as string[],
+      );
       legacy
         .transaction(() => {
-          for (const table of tables) {
+          for (const table of tables.filter((name) => current.has(name))) {
             const rows = source.prepare(`SELECT * FROM ${table}`).all() as Row[];
             const legacyColumns = new Set(
               (legacy.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(
@@ -752,7 +758,8 @@ describe("[R2-L4][prod-sandbox-D2-admin] offline reservation administration", ()
     }
     const migrated = snapshot(f);
     for (const [table, rows] of Object.entries(before)) {
-      if (table !== "schema_migration_ledger" && table !== "schema_metadata")
+      if (!(table in migrated)) expect(rows).toEqual([]);
+      else if (table !== "schema_migration_ledger" && table !== "schema_metadata")
         expect(
           migrated[table]?.map((row) =>
             table === "threads" || table === "runs"

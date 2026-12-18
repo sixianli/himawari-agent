@@ -240,6 +240,8 @@ describe("[FD-1] thread artifact storage", () => {
           threadId: "thread-1",
           paths: ["a.docx", "missing.docx"],
           deletedAt: "2026-10-28T05:05:00.000Z",
+          runId: "run-1",
+          toolCallId: "call-rm",
         }),
       ).toBe(1);
       const page = await store.list({
@@ -250,9 +252,18 @@ describe("[FD-1] thread artifact storage", () => {
         before: null,
         limit: 50,
       });
-      expect(page.items.map(({ path, deletedAt }) => [path, deletedAt !== null]).sort()).toEqual([
-        ["a.docx", true],
-        ["b.docx", false],
+      expect(
+        page.items
+          .map(({ path, deletedAt, deletedRunId, deletedToolCallId }) => [
+            path,
+            deletedAt !== null,
+            deletedRunId,
+            deletedToolCallId,
+          ])
+          .sort(),
+      ).toEqual([
+        ["a.docx", true, "run-1", "call-rm"],
+        ["b.docx", false, null, null],
       ]);
       const back = await store.register({
         ...scope,
@@ -268,6 +279,8 @@ describe("[FD-1] thread artifact storage", () => {
           threadId: "thread-2",
           paths: ["a.docx"],
           deletedAt: "2026-10-28T05:06:00.000Z",
+          runId: "run-1",
+          toolCallId: "call-rm",
         }),
       ).toBe(0);
     } finally {
@@ -426,6 +439,8 @@ describe("[FD-1] thread artifact storage", () => {
         threadId: "thread-2",
         paths: ["notes/plan.md"],
         deletedAt: "2026-10-28T05:03:00.000Z",
+        runId: "run-1",
+        toolCallId: "call-rm",
       });
       const threadTitle = classifiedThreadTitleReader({
         configuration: scope,
@@ -630,6 +645,226 @@ describe("[FD-1] thread artifact storage", () => {
       await expect(
         control.query(message("files.versions.read", { fileId: "missing" }) as never, signedIn),
       ).rejects.toThrow();
+    } finally {
+      await repository.close();
+    }
+  });
+
+  it("[iOS] 网关文件差异：默认比这一轮之前的最后一版，也能指定任意旧版；按行分段、带 3 行上下文、成对的行标出改了哪几个字，图片并排、太大和没副本的不算差异", async () => {
+    const { repository, store } = await open();
+    try {
+      const protector = newProtector();
+      const payloads = repository.payloadStore(OWNER_ID, AGENT_ID);
+      const saved = async (ref: string, bytes: Uint8Array) =>
+        payloads.put(
+          await protector.protect({
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            ref,
+            dataClassification: "private",
+            contentType: "application/octet-stream",
+            plaintext: bytes,
+            createdAt: T0,
+          } as never),
+        );
+      const page = (edit: (lines: string[]) => void) => {
+        const lines = Array.from({ length: 20 }, (_, index) => `第 ${index + 1} 行`);
+        lines[4] = "<title>向日葵花园</title>";
+        lines[9] = "const speed = 2;";
+        edit(lines);
+        return `${lines.join("\n")}\n`;
+      };
+      const secondEdit = (lines: string[]) => {
+        lines[4] = "<title>向日葵后院</title>";
+        lines[9] = "const speed = 3;";
+        lines.splice(17, 1);
+        lines.splice(15, 0, "const night = true;");
+      };
+      const texts = {
+        v1: page(() => {}),
+        v2: page(secondEdit),
+        v3: page((lines) => {
+          secondEdit(lines);
+          lines[0] = "<!doctype html>";
+        }),
+      };
+      const bytes = (text: string) => new TextEncoder().encode(text);
+      const versions = [
+        ["d1", "copy-d1", texts.v1, "run-1", "2026-10-28T05:01:00.000Z"],
+        ["d2", "copy-d2", texts.v2, "run-2", "2026-10-28T05:02:00.000Z"],
+        ["d3", "copy-d3", texts.v3, "run-2", "2026-10-28T05:03:00.000Z"],
+      ] as const;
+      for (const [id, copyRef, text, runId, createdAt] of versions) {
+        await saved(copyRef, bytes(text));
+        await store.register({
+          ...scope,
+          artifact: artifact(id, {
+            runId,
+            copyRef,
+            sizeBytes: bytes(text).byteLength,
+            sha256: id.repeat(32),
+            createdAt,
+          }),
+        });
+      }
+      const png = (seed: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, seed, 0xff]);
+      for (const [id, seed, createdAt] of [
+        ["p1", 1, "2026-10-28T05:04:00.000Z"],
+        ["p2", 2, "2026-10-28T05:05:00.000Z"],
+      ] as const) {
+        await saved(`copy-${id}`, png(seed));
+        await store.register({
+          ...scope,
+          artifact: artifact(id, {
+            runId: id === "p1" ? "run-1" : "run-2",
+            path: "game/cover.png",
+            kind: "image",
+            mediaType: "image/png",
+            sizeBytes: 7,
+            sha256: `${seed}`.repeat(64),
+            createdAt,
+          }),
+        });
+      }
+      await store.register({
+        ...scope,
+        artifact: artifact("m1", { path: "notes.md", copyRef: "copy-missing", createdAt: T0 }),
+      });
+      await store.register({
+        ...scope,
+        artifact: artifact("m2", {
+          path: "notes.md",
+          copyRef: "copy-missing-2",
+          sha256: SHA_B,
+          createdAt: "2026-10-28T05:06:00.000Z",
+        }),
+      });
+      const control = (maximumBytes?: number) =>
+        new ProductionFilesControl({
+          configuration: {
+            ...scope,
+            ...(maximumBytes === undefined
+              ? {}
+              : { runPolicy: { fileDiff: { maximumBytes, timeoutMilliseconds: 2000 } } }),
+          } as never,
+          store,
+          contentSearch: { payloads: () => payloads, protector },
+          threadTitle: async () => "做个小游戏",
+          clock: { now: () => T0 },
+        });
+      const signedIn = { authentication: { ownerId: OWNER_ID } } as never;
+      const diff = async (fileId: string, baseFileId: string | null, maximumBytes?: number) => {
+        const snapshot = gatewayV2MessageSchema.parse(
+          await control(maximumBytes).query(
+            gatewayV2MessageSchema.parse({
+              schemaVersion: "gateway.v2",
+              kind: "query",
+              type: "files.diff.read",
+              messageId: "message-diff",
+              correlationId: "correlation-diff",
+              causationId: null,
+              dataClassification: "private",
+              risk: "low",
+              authorizationRef: null,
+              scope,
+              authority: { deploymentId: "deployment-01", authorityEpoch: 1, fencingToken: 1 },
+              actor: { actorType: "owner", actorId: OWNER_ID },
+              payload: { fileId, baseFileId },
+            }) as never,
+            signedIn,
+          ),
+        );
+        if (snapshot.type !== "files.diff.snapshot") throw new Error(snapshot.type);
+        return snapshot.payload;
+      };
+      const shown = (payload: Awaited<ReturnType<typeof diff>>) =>
+        payload.hunks.flatMap((hunk) =>
+          hunk.lines.map((line) => [
+            line.change,
+            line.oldNumber,
+            line.newNumber,
+            line.parts.map((part) => (part.changed ? `[${part.text}]` : part.text)).join(""),
+          ]),
+        );
+
+      const second = await diff("d2", null);
+      expect([second.kind, second.before?.fileId, second.after.fileId]).toEqual([
+        "lines",
+        "d1",
+        "d2",
+      ]);
+      expect([second.before?.version, second.after.version]).toEqual([1, 2]);
+      expect([second.added, second.removed, second.beforeLineCount, second.afterLineCount]).toEqual(
+        [3, 3, 20, 20],
+      );
+      expect(second.after.threadTitle).toBe("做个小游戏");
+      expect(shown(second)).toEqual([
+        ["context", 2, 2, "第 2 行"],
+        ["context", 3, 3, "第 3 行"],
+        ["context", 4, 4, "第 4 行"],
+        ["removed", 5, null, "<title>向日葵[花园]</title>"],
+        ["added", null, 5, "<title>向日葵[后院]</title>"],
+        ["context", 6, 6, "第 6 行"],
+        ["context", 7, 7, "第 7 行"],
+        ["context", 8, 8, "第 8 行"],
+        ["context", 9, 9, "第 9 行"],
+        ["removed", 10, null, "const speed = [2];"],
+        ["added", null, 10, "const speed = [3];"],
+        ["context", 11, 11, "第 11 行"],
+        ["context", 12, 12, "第 12 行"],
+        ["context", 13, 13, "第 13 行"],
+        ["context", 14, 14, "第 14 行"],
+        ["context", 15, 15, "第 15 行"],
+        ["added", null, 16, "const night = true;"],
+        ["context", 16, 17, "第 16 行"],
+        ["context", 17, 18, "第 17 行"],
+        ["removed", 18, null, "第 18 行"],
+        ["context", 19, 19, "第 19 行"],
+        ["context", 20, 20, "第 20 行"],
+      ]);
+
+      const third = await diff("d3", "d2");
+      expect([third.before?.fileId, third.added, third.removed]).toEqual(["d2", 1, 1]);
+      expect(shown(third)).toEqual([
+        ["removed", 1, null, "第 1 行"],
+        ["added", null, 1, "<!doctype html>"],
+        ["context", 2, 2, "第 2 行"],
+        ["context", 3, 3, "第 3 行"],
+        ["context", 4, 4, "第 4 行"],
+      ]);
+
+      const thisRound = await diff("d3", null);
+      expect(thisRound.before?.fileId).toBe("d1");
+      const sinceFirst = await diff("d3", "d1");
+      expect([sinceFirst.before?.fileId, sinceFirst.added, sinceFirst.removed]).toEqual([
+        "d1",
+        4,
+        4,
+      ]);
+
+      const first = await diff("d1", null);
+      expect([first.kind, first.before, first.added, first.removed]).toEqual([
+        "lines",
+        null,
+        20,
+        0,
+      ]);
+      expect(
+        first.hunks.flatMap((hunk) => hunk.lines).every((line) => line.change === "added"),
+      ).toBe(true);
+
+      const image = await diff("p2", null);
+      expect([image.kind, image.before?.fileId, image.hunks]).toEqual(["side_by_side", "p1", []]);
+      expect(image.before?.contentPath).toMatch(/p1$/);
+      expect(image.after.contentPath).toMatch(/p2$/);
+
+      expect((await diff("d2", null, texts.v1.length - 1)).kind).toBe("too_large");
+      expect((await diff("d2", null, texts.v1.length - 1)).hunks).toEqual([]);
+      expect((await diff("m2", null)).kind).toBe("unavailable");
+
+      await expect(diff("d2", "p1")).rejects.toThrow();
+      await expect(diff("d2", "d2")).rejects.toThrow();
+      await expect(diff("missing", null)).rejects.toThrow();
     } finally {
       await repository.close();
     }

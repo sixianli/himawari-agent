@@ -1,3 +1,4 @@
+import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import type {
   ProactiveDecision,
   ProactiveScope,
@@ -41,7 +42,7 @@ export function limitedSourceReader<
   readonly scope: ProactiveScope;
   readonly store: Pick<ProactiveStorePort, "listSourceSettings" | "processedSince" | "unprocessed">;
   readonly clock: ClockPort;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly onLimit?: (hit: ProactiveSourceLimitHit) => void;
 }): Reader {
   const { reader, scope, store } = options;
@@ -58,7 +59,7 @@ export function limitedSourceReader<
     const usedToday = await store.processedSince({
       ...scope,
       source,
-      since: startOfZonedDay(options.clock.now(), options.timeZone),
+      since: startOfZonedDay(options.clock.now(), options.timeZone.current()),
     });
     const leftToday = Math.max(0, settings.perDay - usedToday);
     const allowance = Math.min(settings.perCheck, leftToday);
@@ -123,7 +124,7 @@ export interface ProactiveProgramEntryOptions {
   readonly seal: ProactiveSealPort;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly registry?: ProactiveSourceRegistry<ProactiveSource>;
   readonly onLimit?: (hit: ProactiveSourceLimitHit) => void;
 }
@@ -190,7 +191,7 @@ export async function recordProactiveProgramEntry(
     const usedToday = await store.processedSince({
       ...scope,
       source: entry.source,
-      since: startOfZonedDay(now, options.timeZone),
+      since: startOfZonedDay(now, options.timeZone.current()),
     });
     if (usedToday >= sourceSettings.perDay) {
       options.onLimit?.({
@@ -204,7 +205,7 @@ export async function recordProactiveProgramEntry(
   }
   const wanted = entry.deliverAt !== null && entry.deliverAt > now ? entry.deliverAt : now;
   const rules = ruleBookFor(settings);
-  const quiet = quietEnd(wanted, rules, settings.quietHours, options.timeZone);
+  const quiet = quietEnd(wanted, rules, settings.quietHours, options.timeZone.current());
   const readyAt = quiet ?? wanted;
   const pending = readyAt > now ? await store.pendingPush({ ...scope, readyAt }) : undefined;
   const push = { id: pending?.id ?? ids.next("proactive-push"), readyAt };
@@ -250,7 +251,7 @@ export async function recordProactiveProgramEntry(
       ...scope,
       decision,
       inputs: {
-        ruleIds: quiet ? [...quietHitRefs(wanted, rules, options.timeZone)].sort() : [],
+        ruleIds: quiet ? [...quietHitRefs(wanted, rules, options.timeZone.current())].sort() : [],
         sourceIds: [entry.entryId],
         floorHits: {},
         ruleHits: {},
@@ -291,7 +292,7 @@ export async function recordProactiveProgramEntry(
       cursor: null,
       onlyIfNew: {
         source: entry.source,
-        since: startOfZonedDay(now, options.timeZone),
+        since: startOfZonedDay(now, options.timeZone.current()),
       },
     });
     if (recorded.refused !== undefined) {

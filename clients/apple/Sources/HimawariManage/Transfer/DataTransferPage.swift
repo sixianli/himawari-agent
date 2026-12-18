@@ -56,7 +56,6 @@ struct DataTransferPage: View {
                                 detail: M.importSourceHelp(source),
                                 chevron: true)
                         }
-                        .buttonStyle(.pressable)
                         .disabled(export.running)
                     }
                 }
@@ -127,7 +126,6 @@ struct DataTransferPage: View {
             Button { Task { await export.start(reason: M.confirmExport) } } label: {
                 SettingsRow(icon: nil, title: M.exportAction, chevron: true)
             }
-            .buttonStyle(.pressable)
         case .running(let read, let total):
             HStack(spacing: SL.rowGap) {
                 ProgressView()
@@ -145,12 +143,10 @@ struct DataTransferPage: View {
             Button { saving = true } label: {
                 SettingsRow(icon: nil, title: M.exportSave, value: saved ? M.exportSaved : nil, chevron: !saved)
             }
-            .buttonStyle(.pressable)
         case .failed:
             Button { Task { await export.start(reason: M.confirmExport) } } label: {
                 SettingsRow(icon: nil, title: M.exportAction, warning: M.exportFailed, chevron: true)
             }
-            .buttonStyle(.pressable)
         }
     }
 

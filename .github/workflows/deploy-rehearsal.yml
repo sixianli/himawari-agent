@@ -125,7 +125,7 @@ jobs:
         if: ${{ always() }}
         run: |
           df -h / >> "$REHEARSAL_LOGS/disk.txt"
-          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
+          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
           sudo find /var/lib/himawari-deploy/production -path '*/run-logs/*' -type f -exec cp --parents {} "$REHEARSAL_LOGS" \; 2>/dev/null || true
           sudo chmod -R a+rX "$REHEARSAL_LOGS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -207,6 +207,7 @@ jobs:
           sudo -E bash scripts/delivery-mode/rehearsal/rehearse.sh deploy "$NEW" "$GITHUB_WORKSPACE" > "$log" 2>&1
           code=$?
           tail -n 80 "$log"
+          grep -h '^HANDOFF_GAP' "$log" >> "$GITHUB_STEP_SUMMARY" || echo "- 这次上线没有 HANDOFF_GAP 行" >> "$GITHUB_STEP_SUMMARY"
           python3 -I scripts/delivery-mode/rehearsal/expect.py "$log" "$code" passed
       - name: 再退回旧版本，旧版本要能起来
         run: |
@@ -216,7 +217,7 @@ jobs:
         if: ${{ always() }}
         run: |
           df -h / >> "$REHEARSAL_LOGS/disk.txt"
-          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
+          sudo journalctl --no-pager -u himawari-prod.service -u himawari-computers.service -u himawari-door.service > "$REHEARSAL_LOGS/journal.txt" 2>&1 || true
           sudo find /var/lib/himawari-deploy/production -path '*/run-logs/*' -type f -exec cp --parents {} "$REHEARSAL_LOGS" \; 2>/dev/null || true
           sudo chmod -R a+rX "$REHEARSAL_LOGS"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

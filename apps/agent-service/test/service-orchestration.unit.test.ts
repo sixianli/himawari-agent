@@ -335,6 +335,11 @@ beforeEach(() => {
     repointForkPin: vi.fn(async () => false),
   }));
   repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
+  repository["ownerTimeZones"] = vi.fn(() => ({
+    changes: vi.fn(async () => []),
+    seed: vi.fn(async () => null),
+    report: vi.fn(async () => ({ change: null, previous: null })),
+  }));
   boundary.open.mockResolvedValue(repository);
   lease = {
     start: vi.fn(async () => {
@@ -826,6 +831,8 @@ function web() {
     "actionLedger",
   ])
     repository[key] = vi.fn(() => port);
+  repository["memoryReminders"] = vi.fn(() => ({ ...port, listFloating: vi.fn(async () => []) }));
+  repository["subthreads"] = vi.fn(() => ({ ...port, listActiveTimers: vi.fn(async () => []) }));
   repository["modelRouteAlerts"] = vi.fn(() => ({
     read: vi.fn(async () => ({ lastSuccessAt: null, outage: null })),
     alert: vi.fn(async () => null),

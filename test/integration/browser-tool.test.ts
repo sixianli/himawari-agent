@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { GovernedActionIntent, RuntimeToolInvocation } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
+import { ANY_PUBLIC_SITE } from "@himawari-agent/runtime-sandbox/computers";
 import { describe, expect, it } from "vitest";
 import {
   BROWSER_SITE_TARGET,
@@ -162,6 +163,7 @@ describe("browser tool in the owner's own computer", () => {
     for (const args of [
       { action: "open", url: "file:///etc/passwd" },
       { action: "open", url: "https://example.com/", hosts: ["not a host"] },
+      { action: "open", browser: "owner", url: "https://example.com/", hosts: ["*"] },
       { action: "click" },
       { action: "read", url: "https://example.com/" },
       { action: "delete" },
@@ -181,7 +183,7 @@ describe("browser tool in the owner's own computer", () => {
   });
 
   it(
-    "opens a site in the no-login public browser without asking the owner, even after outside pages were read, and keeps each task's browser apart",
+    "[ADR-0350] opens a site in the no-login public browser without asking the owner, lets it reach every public site, and keeps each task's browser apart",
     async () => {
       await externalContent.mark(createRunId(RUN_ID), "browser_page");
       const before = computer.calls.length;
@@ -191,10 +193,7 @@ describe("browser tool in the owner's own computer", () => {
       );
       expect(await pendingCount()).toBe(0);
       expect(computer.calls.length).toBe(before + 2);
-      expect(computer.calls.at(-2)?.allowedDomains).toEqual([
-        "unreachable-site.invalid:443",
-        "unreachable-site.invalid:80",
-      ]);
+      expect(computer.calls.at(-2)?.allowedDomains).toEqual([ANY_PUBLIC_SITE]);
       expect(first).toMatchObject({
         profile: "public",
         session: sessionOf("thread-capability-invocation"),
@@ -237,5 +236,17 @@ describe("browser tool in the owner's own computer", () => {
     expect(text).toContain("这里都没有登录");
     expect(text).not.toContain("用户自己的电脑");
     expect(JSON.stringify(descriptor)).toContain("owner 是云端电脑里专给用户用的浏览器");
+  });
+
+  it("[ADR-0350] tells the model the public browser opens every public site, asks only for steps the user did not ask for, and hands a captcha over instead of passing it", () => {
+    const descriptor = browserToolDescriptors().find(({ name }) => name === "browser");
+    const text = descriptor && "description" in descriptor ? descriptor.description : "";
+    const whole = JSON.stringify(descriptor);
+    expect(text).toContain("能打开所有公网网站");
+    expect(text).toContain("用户明说要做的直接做");
+    expect(text).not.toContain("点按钮、输入、按键时系统会先请用户同意");
+    expect(text).toContain("公开浏览器碰到验证码");
+    expect(text).toContain("web_search");
+    expect(whole).toContain("只用于 owner：open 时一起打开的其他网址主机名");
   });
 });

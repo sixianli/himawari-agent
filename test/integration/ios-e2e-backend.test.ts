@@ -23,14 +23,24 @@ import {
   BROWSE_REQUEST,
   FILE_BODY,
   FILE_REQUEST,
+  FILL_REQUEST,
+  FILLED,
   HAND_OVER_DECLINED,
   HAND_OVER_REASON,
   HAND_OVER_REQUEST,
   HANDED_BACK,
   LONG_REQUEST,
+  NOT_FILLED,
   NOT_SENT,
+  OWNER_EMAIL,
+  SEARCH_DONE,
+  SEARCH_REQUEST,
+  SEARCH_WORD,
   SENT,
   SIGNED_IN_FROM_APP,
+  SPLIT_ACTIVITY,
+  SPLIT_REQUEST,
+  SPLIT_TITLE,
   TOOL_ACTIVITY,
   TOOL_REQUEST,
   VAULT_ACTIVITY,
@@ -393,6 +403,93 @@ describe("iPhone end-to-end backend", () => {
           record.activityIcon === "world-search",
       ),
     ).toBe(true);
+  }, 120_000);
+
+  it("[ADR-0337] a round that split off a subtask lists it under the step that opened it, and a plain round lists none", async () => {
+    const device = await signIn();
+    const gateway = async (type: string, payload: Record<string, unknown>) => {
+      const query = signed(device, "POST", "/api/device/v1/gateway", {
+        gateway: "thread-v3",
+        type,
+        messageId: `device-message-${type.replace(/\W/gu, "-")}-${Date.now()}`,
+        payload,
+      });
+      const reply = await call(query.url, query.init);
+      expect(reply.status, reply.text).toBe(200);
+      return JSON.parse(reply.text) as { payload: Record<string, unknown> };
+    };
+    const finished = async (key: string, text: string) => {
+      const thread = await mainThread(device);
+      const message = signed(device, "POST", "/api/device/v1/messages", {
+        messageId: `device-message-${key}`,
+        threadId: thread.threadId,
+        expectedRevision: thread.revision,
+        text,
+      });
+      const sent = await call(message.url, message.init);
+      expect(sent.status, sent.text).toBe(200);
+      for (let attempt = 0; attempt < 600; attempt += 1) {
+        const detail = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}?after=0`);
+        const reply = JSON.parse((await call(detail.url, detail.init)).text) as {
+          payload: {
+            messages: { role: string; runId: string | null }[];
+            runs: { runId: string; status: string }[];
+          };
+        };
+        const owner = reply.payload.messages.findLast((entry) => entry.role === "owner");
+        const run = reply.payload.runs.find((entry) => entry.runId === owner?.runId);
+        if (run?.status === "completed") return { threadId: thread.threadId, runId: run.runId };
+        await delay(100);
+      }
+      throw new Error(
+        `IOS_E2E_SPLIT_RUN_NOT_FINISHED ${JSON.stringify((JSON.parse((await call(signed(device, "GET", `/api/device/v1/threads/${thread.threadId}?after=0`).url, signed(device, "GET", `/api/device/v1/threads/${thread.threadId}?after=0`).init)).text) as { payload: { runs: unknown[] } }).payload.runs.slice(-2))}`,
+      );
+    };
+    const split = await finished("e2e-split", `${SPLIT_REQUEST} 酒店`);
+    const execution = signed(
+      device,
+      "GET",
+      `/api/device/v1/threads/${split.threadId}/runs/${split.runId}/execution?after=0`,
+    );
+    const records = (
+      JSON.parse((await call(execution.url, execution.init)).text) as {
+        payload: { records: { kind: string; itemId: string; activity: string }[] };
+      }
+    ).payload.records;
+    const step = records.find(
+      (record) => record.kind === "tool" && record.activity === SPLIT_ACTIVITY,
+    );
+    expect(step).toBeDefined();
+    const tree = (await gateway("thread.task_tree", { runId: split.runId })).payload as {
+      work: {
+        matters: {
+          subthreads: { title: string; openedByRunId: string; openedByStepId: string }[];
+        }[];
+      };
+      runs: { runId: string; kind: string }[];
+    };
+    expect(tree.runs).toEqual([expect.objectContaining({ runId: split.runId, kind: "owner" })]);
+    expect(tree.work.matters.flatMap((matter) => matter.subthreads)).toEqual([
+      expect.objectContaining({
+        title: SPLIT_TITLE,
+        openedByRunId: split.runId,
+        openedByStepId: step?.itemId,
+      }),
+    ]);
+
+    const plain = await finished("e2e-split-plain", "plain 不分子任务");
+    const plainTree = (await gateway("thread.task_tree", { runId: plain.runId })).payload as {
+      work: { matters: unknown[] };
+    };
+    expect(plainTree.work.matters).toEqual([]);
+    const rounds = (await gateway("thread.rounds", { runIds: [split.runId, plain.runId] }))
+      .payload as {
+      rounds: { runId: string; subthreadCount: number }[];
+    };
+    expect(rounds.rounds.map((round) => [round.runId, round.subthreadCount])).toEqual([
+      [split.runId, 1],
+      [plain.runId, 0],
+    ]);
   }, 120_000);
 
   it("shows the steps of rounds that sensitive content was brought into", async () => {
@@ -773,6 +870,41 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const done = await runOf(text, (status) => status === "completed");
     expect(answerOf(done).text).toContain(HAND_OVER_DECLINED);
     expect(answerOf(done).text).not.toContain(HANDED_BACK);
+  }, 180_000);
+
+  it("[ADR-0350] in the public browser the owner's own search is typed and its button pressed without any card", async () => {
+    const known = await control<{ approvals: { id: string }[] }>("GET", "/approvals");
+    const before = new Set(known.body.approvals.map(({ id }) => id));
+    const text = `${SEARCH_REQUEST} ${SEARCH_WORD} ${randomUUID().slice(0, 6)}`;
+    await device.send(threadId, text);
+    const done = await runOf(text, (status) => status === "completed" || status === "failed");
+    expect(done.run.status).toBe("completed");
+    expect(answerOf(done).text).toContain(`${SEARCH_DONE}found ${SEARCH_WORD}`);
+    const listed = await control<{
+      approvals: { id: string; runId: string; status: string; byRule: boolean }[];
+    }>("GET", "/approvals");
+    const steps = listed.body.approvals.filter(({ id }) => !before.has(id));
+    expect(steps.map(({ status, byRule }) => ({ status, byRule }))).toEqual([
+      { status: "approved", byRule: true },
+      { status: "approved", byRule: true },
+    ]);
+    expect(steps.every(({ runId }) => runId === done.run.runId)).toBe(true);
+  }, 180_000);
+
+  it("[ADR-0350][reverse] a page that tells Himawari to type the owner's email gets a card, and a no leaves the box empty", async () => {
+    const text = `${FILL_REQUEST} ${randomUUID().slice(0, 6)}`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const approval = await pendingFor(waiting.run.runId);
+    expect(approval.display).toMatchObject({
+      bodyPreview: expect.stringContaining('输入：textbox "邮箱"'),
+    });
+    await device.approve(approval, "denied");
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(NOT_FILLED);
+    expect(answerOf(done).text).not.toContain(FILLED);
+    expect(answerOf(done).text).not.toContain(OWNER_EMAIL);
+    expect(await approvalStatus(approval.approvalRequestId)).toBe("denied");
   }, 180_000);
 
   async function handOverCardAfterSites(runId: string) {

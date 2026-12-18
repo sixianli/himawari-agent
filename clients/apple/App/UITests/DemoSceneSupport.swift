@@ -79,6 +79,19 @@ enum DemoApp {
         return appears.exists
     }
 
+    static func singlePressSeconds(_ target: XCUIElement, for duration: TimeInterval, until appears: XCUIElement, patience: TimeInterval) -> TimeInterval? {
+        let start = Date()
+        target.press(forDuration: duration)
+        return appears.waitForExistence(timeout: patience) ? Date().timeIntervalSince(start) : nil
+    }
+
+    static func wobblyPressSeconds(_ target: XCUIElement, drift: CGFloat, hold: TimeInterval, until appears: XCUIElement, patience: TimeInterval) -> TimeInterval? {
+        let start = Date()
+        let down = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        down.press(forDuration: 0.05, thenDragTo: down.withOffset(CGVector(dx: drift, dy: drift)), withVelocity: XCUIGestureVelocity(drift * 5), thenHoldForDuration: hold)
+        return appears.waitForExistence(timeout: patience) ? Date().timeIntervalSince(start) : nil
+    }
+
     static func longPress(at target: XCUICoordinate, for duration: TimeInterval, until appears: XCUIElement, attempts: Int = 3, patience: TimeInterval = 3) -> Bool {
         for _ in 0..<attempts {
             target.press(forDuration: duration)
@@ -117,6 +130,15 @@ enum DemoApp {
             drag(app, contentUp: !(frame.map { $0.minY < window.minY } ?? false))
         }
         return onScreen(element, in: app)
+    }
+
+    static func scrollUntilBottomOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {
+        let window = app.windows.firstMatch.frame
+        for _ in 0..<(swipes * 3) {
+            if let frame = try? element.snapshot().frame, frame.maxY > window.minY, frame.maxY <= window.maxY + 1 { return true }
+            drag(app, contentUp: true)
+        }
+        return false
     }
 
     static func scrollBackUntilOnScreen(_ element: XCUIElement, in app: XCUIApplication, swipes: Int = 10) -> Bool {

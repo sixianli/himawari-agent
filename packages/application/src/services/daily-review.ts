@@ -16,6 +16,7 @@ import type {
   MemoryCheckupItem,
   MemoryCheckupReason,
 } from "../ports/memory-checkup.js";
+import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import type { ProactiveRating, ProactiveScope } from "../ports/proactive-checks.js";
 import { highestClassification, isModelVisible } from "./model-visibility.js";
 import type { ProactiveOverview } from "./proactive-overview.js";
@@ -313,7 +314,7 @@ interface DailyReviewSourceOptions {
   readonly readMemoryText: (ref: string) => Promise<string | undefined>;
   readonly readMemoryClassification?: (ref: string) => Promise<DataClassification | undefined>;
   readonly readMemory?: (memoryId: string) => Promise<DailyReviewMemoryText | undefined>;
-  readonly timeZone: string;
+  readonly timeZone: OwnerTimeZoneReader;
   readonly now: string;
   readonly checkup?: readonly MemoryCheckupItem[];
 }
@@ -346,7 +347,7 @@ async function collectReviewCandidates(
   ratedSince: (since: string, dayStart: string) => string,
 ): Promise<{ readonly dayStart: string; readonly candidates: Map<string, ReviewCandidate> }> {
   const { scope, overview, now } = options;
-  const dayStart = startOfZonedDay(now, options.timeZone);
+  const dayStart = startOfZonedDay(now, options.timeZone.current());
   const since = new Date(Date.parse(now) - DAILY_REVIEW_WINDOW_DAYS * 86_400_000).toISOString();
   const entries = await options.ledger.listReviewPool({
     ...scope,

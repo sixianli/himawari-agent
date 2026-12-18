@@ -8,6 +8,7 @@ import {
   type DataClassification,
   DEFAULT_MEMORY_ATTRIBUTES,
   DurableMemoryService,
+  fixedTimeZone,
   type MemoryCategory,
   OwnerProfileService,
   ruleBookFor,
@@ -277,9 +278,15 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       payloads,
       protector: adapters.payloadProtector,
       clock,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
-    await writer.create({ key: "dentist", text: DENTIST, due: "2026-11-12T10:00", repeat: "none" });
+    await writer.create({
+      key: "dentist",
+      createdBy: "owner",
+      text: DENTIST,
+      due: "2026-11-12T10:00",
+      repeat: "none",
+    });
     const sensitiveReminder = async (key: string, text: string, due: string) => {
       const contentRef = `payload:reminder:${key}:saved-as-sensitive`;
       await payloads.put(
@@ -292,10 +299,16 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
           createdAt: clock.now(),
         }),
       );
-      await writer.create({ key, contentRef, due, repeat: "none" });
+      await writer.create({ key, createdBy: "owner", contentRef, due, repeat: "none" });
     };
     await sensitiveReminder("wifi", WIFI, "2026-11-12T20:00");
-    await writer.create({ key: "trip", text: TRIP, due: "2026-11-13T13:00", repeat: "none" });
+    await writer.create({
+      key: "trip",
+      createdBy: "owner",
+      text: TRIP,
+      due: "2026-11-13T13:00",
+      repeat: "none",
+    });
     await memory.runProjectionBatch(10);
     const episodeStore = repository.memoryEpisodes();
     const seedSummary = async (
@@ -356,7 +369,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       },
       embedder: null,
       now: () => clock.now(),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const recall = new ProductionMemoryRecall({
       ...scope,
@@ -372,7 +385,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         throw new Error("RUN_EMBEDDING_NOT_EXPECTED");
       },
       now: () => clock.now(),
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
     });
     const embeddingContexts: { deadlineAt: string; aborted: boolean }[] = [];
     const failures: unknown[] = [];
@@ -394,7 +407,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
           return oauth.authorization.verifyAccessToken(token);
         },
       },
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       connections: repository.mcpConnections(),
       ...(options.hookReadsPerMinute ? { hookReadsPerMinute: options.hookReadsPerMinute } : {}),
       ...(options.readTools ? { readTools: options.readTools } : {}),
@@ -408,7 +421,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
             readText: async (record) => readText(record.contentRef),
             storeText: async () => undefined,
             digest: (text) => createHash("sha256").update(text).digest("hex"),
-            timeZone: TIME_ZONE,
+            timeZone: fixedTimeZone(TIME_ZONE),
           }).outline({ ...scope, maxClassification, now: clock.now() });
         },
         recall: (args, within, ceiling) => recall.recallOutsideRun(args, within, ceiling),
@@ -569,6 +582,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       url,
       token,
       clock,
+      stateRoot,
       createConnection,
       connections,
       usage,
@@ -1121,6 +1135,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       const before = JSON.parse((await f.call(client, "start_here")).text);
       await f.writer.create({
         key: "extra",
+        createdBy: "owner",
         text: "明天下午三点开会",
         due: "2026-11-12T15:00",
         repeat: "none",
@@ -1162,6 +1177,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       for (let index = 0; index < 201; index += 1)
         await f.writer.create({
           key: `crowd-${index}`,
+          createdBy: "owner",
           text: `家里 Wi-Fi 密码：Crowd-${index}-abc`,
           due: `2026-11-12T${String(Math.floor(index / 60) + 4).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}`,
           repeat: "none",
@@ -1251,6 +1267,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         await f.seedProfile("memory-number", "preference", 900, `常用的号码 ${code}`);
         await f.writer.create({
           key: "login-code",
+          createdBy: "owner",
           text: named ? `登录验证码是 ${code}` : "明天登录一下网银",
           due: "2026-11-12T09:00",
           repeat: "none",
@@ -1267,6 +1284,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       await f.seedProfile("memory-number", "preference", 900, "常用的号码 482913");
       await f.writer.create({
         key: "login-code",
+        createdBy: "owner",
         text: "登录验证码是 482913",
         due: "2026-11-12T09:00",
         repeat: "none",
@@ -1284,6 +1302,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       for (let index = 0; index < 5; index += 1)
         await f.writer.create({
           key: `dentist-extra-${index}`,
+          createdBy: "owner",
           text: `牙医第${index}次复诊的注意事项`,
           due: "2026-11-20T10:00",
           repeat: "none",
@@ -1365,6 +1384,19 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       expect((await post(f.url, f.token, listTools)).status).toBe(401);
       expect(JSON.stringify(f.failures)).not.toContain(f.token);
       expect(await f.usage()).toEqual([]);
+    });
+
+    it("[ADR 0331] stores a new connection's read ceiling as private, never the old sensitive", async () => {
+      const f = await setup();
+      await f.createConnection("conn-second");
+      const database = openQualifiedDatabase(path.join(f.stateRoot, "product.sqlite"));
+      try {
+        expect(
+          database.prepare("SELECT DISTINCT read_ceiling FROM mcp_connections").pluck().all(),
+        ).toEqual(["private"]);
+      } finally {
+        database.close();
+      }
     });
 
     it("keeps one connection's counts apart from another's, and both read the same memories", async () => {

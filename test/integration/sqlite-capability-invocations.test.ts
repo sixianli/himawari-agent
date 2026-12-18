@@ -12,6 +12,7 @@ import {
   ApplicationPortError,
   CapabilityHandleService,
   type CapabilityManifest,
+  fixedTimeZone,
   PORT_ERROR_CODES,
   type PortErrorCode,
   type RuntimeToolInvocation,
@@ -287,7 +288,7 @@ describe("SQLite capability invocation authority", () => {
       const handles = new CapabilityHandleService({ store: capabilities, clock, ids });
       const results = repository.capabilityInvocationResultPort(OWNER_ID, AGENT_ID);
       return new ProductionRuntimeTools({
-        timeZone: "UTC",
+        timeZone: fixedTimeZone("UTC"),
         ownerId: OWNER_ID,
         agentId: AGENT_ID,
         capabilities,
@@ -485,7 +486,7 @@ describe("SQLite capability invocation authority", () => {
       let sequence = 0;
       const create = () =>
         new ProductionRuntimeTools({
-          timeZone: "UTC",
+          timeZone: fixedTimeZone("UTC"),
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           capabilities: registry,

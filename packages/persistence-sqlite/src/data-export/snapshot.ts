@@ -58,7 +58,7 @@ export function readSnapshot(
         `SELECT id, status, revision, classification, inference, confidence_permille,
           policy_version, updated_at, recorded_at, last_used_at, category,
           sub_category, importance_permille, valid_from, valid_to, superseded_by, use_count,
-          evidence_verified, sensitive_topic, tentative, stance, import_batch_id, content_ref
+          evidence_verified, tentative, stance, import_batch_id, content_ref
         FROM memory_records
         WHERE owner_id = @ownerId AND agent_id = @agentId AND status IN ${EXPORTABLE_STATUSES}
           AND classification != 'restricted'

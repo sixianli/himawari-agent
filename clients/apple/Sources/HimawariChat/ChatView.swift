@@ -33,6 +33,7 @@ public struct ChatView: View {
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @State private var liveOpening: BrowserLiveOpening?
     @State private var stopping = false
+    @State private var stopWanted = false
     @State private var attachments: [ChatAttachment] = []
     @State private var attachOpen = false
     @State private var aboveComposerHeight: CGFloat = 0
@@ -71,6 +72,8 @@ public struct ChatView: View {
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
+    private let fileChanges: ChatFileChanges?
+    @State private var changing: MessageFile?
 
     public init(
         store: ChatStore,
@@ -78,11 +81,13 @@ public struct ChatView: View {
         draft: String = "",
         openHerPage: (() -> Void)? = nil,
         close: (() -> Void)? = nil,
-        explainSpoken: ((ThreadMessage) -> AnyView)? = nil
+        explainSpoken: ((ThreadMessage) -> AnyView)? = nil,
+        fileChanges: ChatFileChanges? = nil
     ) {
         self.store = store
         self.close = close
         self.explainSpoken = explainSpoken
+        self.fileChanges = fileChanges
         self.openHerPage = openHerPage
         self.threadId = threadId
         _draft = State(initialValue: draft)
@@ -207,6 +212,7 @@ public struct ChatView: View {
             text: $draft,
             focused: $inputFocused,
             sending: store.isPreparing(in: threadId),
+            answering: store.isAnswering(in: threadId),
             hasAttachments: !attachments.isEmpty,
             voice: voice != nil,
             dictating: dictating,
@@ -316,6 +322,8 @@ public struct ChatView: View {
             .onChange(of: attachmentIds) { _, _ in
                 sendRequestId = OutgoingMessage.newId()
             }
+            .onChange(of: store.workingRun(in: threadId)?.runId) { _, _ in stopOnceTheRunAppears() }
+            .onChange(of: store.isAnswering(in: threadId)) { _, _ in stopOnceTheRunAppears() }
             .task(id: copiedCount) {
                 guard copiedCount > 0 else { return }
                 try? await Task.sleep(for: .seconds(DesignTokens.Chat.copiedToastSeconds))
@@ -331,6 +339,19 @@ public struct ChatView: View {
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
                 .presentationBackground(Color.hmBackground)
+            }
+            .sheet(item: $changing) { file in
+                if let fileChanges {
+                    NavigationStack {
+                        fileChanges.page(file)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button(L.text("chat.file.changes.close")) { changing = nil }
+                                }
+                            }
+                    }
+                    .presentationBackground(Color.hmBackground)
+                }
             }
             #if os(iOS)
             .sheet(item: $shownSteps) { shown in
@@ -765,6 +786,8 @@ public struct ChatView: View {
             discard: { id in Task { await store.discard(id) } },
             showExecution: { [store, threadId] runId in await store.showExecution(runId, in: threadId) },
             openFile: { openFile($0, in: $1) },
+            fileChanges: fileChanges.map { changes in changes.counts },
+            openFileChanges: fileChanges == nil ? nil : { changing = $0 },
             openApprovals: openHerPage,
             approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
             browserPreview: { [store, threadId] runId, browser in
@@ -818,21 +841,41 @@ public struct ChatView: View {
     }
 
     private var stopAction: (() -> Void)? {
+        guard store.isAnswering(in: threadId) else { return nil }
         if store.isPreparing(in: threadId) { return { [store, threadId] in store.withdrawPreparing(in: threadId) } }
-        guard let stopRun, !stopping, let run = store.workingRun(in: threadId) else { return nil }
+        guard stopRun != nil, !stopping, !stopWanted else { return nil }
         return {
             Haptics.shared.report(.stopPressed)
-            stopping = true
-            Task {
-                defer { stopping = false }
-                do {
-                    try await stopRun(threadId, run)
-                } catch {
-                    attachProblem = L.text("chat.stop.failed")
-                }
-                await store.load(threadId)
+            guard let run = store.workingRun(in: threadId) else {
+                stopWanted = true
+                return
             }
+            stop(run)
         }
+    }
+
+    private func stop(_ run: ThreadRunSummary) {
+        guard let stopRun else { return }
+        stopWanted = false
+        stopping = true
+        Task {
+            defer { stopping = false }
+            do {
+                try await stopRun(threadId, run)
+            } catch {
+                attachProblem = L.text("chat.stop.failed")
+            }
+            await store.load(threadId)
+        }
+    }
+
+    private func stopOnceTheRunAppears() {
+        if !store.isAnswering(in: threadId) {
+            stopWanted = false
+            return
+        }
+        guard stopWanted, !stopping, let run = store.workingRun(in: threadId) else { return }
+        stop(run)
     }
 
     private func submit() {
@@ -974,6 +1017,8 @@ struct ChatRowActions {
     let discard: (String) -> Void
     let showExecution: (String) async -> Void
     let openFile: (_ file: MessageFile, _ group: [MessageFile]) -> Void
+    let fileChanges: (@MainActor (MessageFile) async -> FileChangeCounts?)?
+    let openFileChanges: ((MessageFile) -> Void)?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
     let browserPreview: ((String, BrowserProfile) -> AnyView)?
@@ -1086,7 +1131,6 @@ struct ChatRowView: View, @MainActor Equatable {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .tint(Color.hmSun)
             .task(id: runId) { await actions.showExecution(runId) }
         } else {
             withPreview(runId: runId, line: line) {
@@ -1104,7 +1148,7 @@ struct ChatRowView: View, @MainActor Equatable {
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
                 HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
                 if !message.files.isEmpty {
-                    MessageFilesView(files: message.files, open: actions.openFile)
+                    MessageFilesView(files: message.files, open: actions.openFile, changes: actions.fileChanges, openChanges: actions.openFileChanges)
                         .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
                 ForEach(message.memoryNotices) { notice in
@@ -1354,10 +1398,10 @@ struct QueuedMessageRow: View {
                             .foregroundStyle(Color.hmDanger)
                         Button(L.text("chat.queued.retry"), action: retry)
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.hmSun)
+                            .foregroundStyle(Color.hmText)
                         Button(L.text("chat.queued.discard"), action: discard)
                             .fontWeight(.semibold)
-                            .foregroundStyle(Color.hmSun)
+                            .foregroundStyle(Color.hmText)
                     }
                 case .waiting where !online || item.attempts > 0:
                     HStack(spacing: 12) {
@@ -1366,11 +1410,10 @@ struct QueuedMessageRow: View {
                         Button(action: retry) {
                             Text(L.text("chat.queued.retryNow"))
                                 .fontWeight(.semibold)
-                                .foregroundStyle(Color.hmSun)
+                                .foregroundStyle(Color.hmText)
                                 .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.pressable)
                     }
                 case .waiting, .sending:
                     Text(L.text("chat.queued.sending"))
@@ -1378,7 +1421,6 @@ struct QueuedMessageRow: View {
                 }
             }
             .hmType(DesignTokens.TypeScale.caption)
-            .buttonStyle(.pressable)
             .frame(minHeight: DesignTokens.Size.minTapTarget)
             .contentShape(Rectangle())
             .padding(.vertical, -(DesignTokens.Size.minTapTarget - (DesignTokens.TypeScale.caption.lineHeight ?? DesignTokens.Size.minTapTarget)) / 2)

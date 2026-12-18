@@ -21,6 +21,7 @@
 "fileViewer.systemTitle" = "この種類のファイルはシステムのプレビューで開きます";
 "fileViewer.systemOpen" = "開く";
 "fileViewer.versions" = "バージョン";
+"fileViewer.changes" = "バージョンと変更";
 "fileViewer.versionNumber" = "第 %d 版";
 "fileViewer.versionEntry" = "第 %1$d 版 · %2$@";
 "fileViewer.position" = "%1$d / %2$d";

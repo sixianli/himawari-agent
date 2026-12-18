@@ -100,7 +100,10 @@ systemctl status himawari-prod.service --no-pager
 systemctl stop himawari-prod.service
 systemctl start himawari-prod.service
 journalctl -u himawari-prod.service -n 100 --no-pager
+journalctl -u himawari-door.service -n 50 --no-pager
 ```
+
+配置里有 `http.listenSocketPath` 时，服务不再自己听端口，外面进来的请求先到门口 `himawari-door.service`（Caddy 反向代理，听实例文件 `door.listen`），再转到这个套接字（[ADR 0351](../adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md#decision)）。只停 `himawari-prod.service` 时门口还开着：请求会被接住、等服务重新起来，最长等到实例文件里的 Cloudflare 回源超时减余量。要让外面立刻看到断开，再停 `himawari-door.service`。
 
 停止时 systemd 先发 SIGTERM，35 秒内没退出再强制结束。不要只停 Agent 或只停 Worker：两个进程由同一个单元成对管理。
 
@@ -119,9 +122,9 @@ iPhone、Mac 的 App 只用通行密钥（passkey，存在苹果钥匙串里、�
 
 ## Verification
 
-- 首次安装：输出里有 `FIRST_INSTALL_OK` 和 `PREPARE_HOST_OK`；`curl -s -o /dev/null -w '%{http_code}' -H 'Host: <域名>' http://127.0.0.1:<配置里的 http.listenPort>/` 是 200。
+- 首次安装：输出里有 `FIRST_INSTALL_OK` 和 `PREPARE_HOST_OK`；`curl -s -o /dev/null -w '%{http_code}' -H 'Host: <域名>' http://<实例文件 door.listen，配置用端口时是 127.0.0.1:http.listenPort>/health/ready` 是 200。
 - 上线钥匙：脚本最后打印 `DEPLOY_KEY_INSTALLED`；下一次合进 `main` 的上线工作流不再提示钥匙缺失。
-- 启停：`systemctl is-active himawari-prod.service` 是 `active`，日志里有 `service.ready`。
+- 启停：`systemctl is-active himawari-prod.service himawari-door.service` 都是 `active`，日志里有 `service.ready`。
 
 <a id="evidence"></a>
 
@@ -151,5 +154,5 @@ iPhone、Mac 的 App 只用通行密钥（passkey，存在苹果钥匙串里、�
 | 现象 | 排查 | 处理 |
 | --- | --- | --- |
 | 沙箱工具报用户命名空间被拒绝 | `sysctl kernel.apparmor_restrict_unprivileged_userns`、`aa-status` | 重跑 `prepare-host-tools.sh`，它会重新加载两条 AppArmor 规则 |
-| 本机 `curl http://127.0.0.1:<配置里的 http.listenPort>/` 是 403 | 没带 `publicOrigin` 的 Host 头 | 加 `-H 'Host: <域名>'` |
+| 本机 `curl http://<door.listen 或 127.0.0.1:http.listenPort>/` 是 403 | 没带 `publicOrigin` 的 Host 头 | 加 `-H 'Host: <域名>'` |
 | 服务反复重启 | `journalctl -u himawari-prod.service -n 100` | 按日志里的错误码查；内核和资格签名不一致时看上线前检查的提示 |

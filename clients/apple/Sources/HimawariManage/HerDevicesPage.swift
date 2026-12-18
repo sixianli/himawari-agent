@@ -18,7 +18,7 @@ struct HerDevicesPage: View {
             if let device = store.thisDevice {
                 Section(M.thisDevice(device.kind)) {
                     NavigationLink(value: HerPage.Page.device(device.id)) {
-                        DeviceRow(device: device, subtitle: M.inUse(signedIn: Timestamp.parse(device.pairedAt)), subtitleColor: Color.hmMuted)
+                        DeviceRow(device: device, subtitle: M.inUse(signedIn: Timestamp.parse(device.pairedAt)))
                     }
                 }
             }
@@ -26,7 +26,7 @@ struct HerDevicesPage: View {
                 Section(M.otherDevices) {
                     ForEach(store.otherDevices) { device in
                         NavigationLink(value: HerPage.Page.device(device.id)) {
-                            DeviceRow(device: device, subtitle: M.presence(store.presence(device)), subtitleColor: Color.hmMuted, online: store.presence(device) == .connected)
+                            DeviceRow(device: device, subtitle: M.presence(store.presence(device)))
                         }
                         .listRowBackground(flashing == device.id ? Color.hmFill : nil)
                         .swipeActions {
@@ -77,21 +77,14 @@ extension HerDevicesPage {
 struct DeviceRow: View {
     let device: PairedDevice
     let subtitle: String
-    let subtitleColor: Color
-    var online = false
 
     var body: some View {
         Label {
             VStack(alignment: .leading) {
                 Text(device.name).foregroundStyle(Color.hmText)
-                HStack(spacing: DesignTokens.Size.rowGap / 2) {
-                    if online {
-                        Icon(.point, size: DesignTokens.IconSize.chevron / 2)
-                            .foregroundStyle(Color.hmSun)
-                    }
-                    Text(subtitle).foregroundStyle(subtitleColor)
-                }
-                .font(.footnote)
+                Text(subtitle)
+                    .foregroundStyle(Color.hmMuted)
+                    .font(.footnote)
             }
         } icon: {
             DeviceKindIcon(kind: device.kind)
@@ -111,7 +104,7 @@ struct DeviceKindIcon: View {
             default: RowIcon(.infoCircle)
             }
         }
-        .foregroundStyle(Color.hmSun)
+        .foregroundStyle(Color.hmText)
         .accessibilityHidden(true)
     }
 }

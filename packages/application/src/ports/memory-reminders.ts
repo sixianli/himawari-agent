@@ -4,10 +4,15 @@ export interface MemoryReminderSchedule {
   readonly dueAt: string;
   readonly remindAt: string;
   readonly repeat: "none" | "yearly";
+  readonly floating: boolean;
+  readonly timeZone: string | null;
 }
+
+export type MemoryReminderCreator = "owner" | "self";
 
 export interface MemoryReminder extends MemoryReminderSchedule {
   readonly id: string;
+  readonly createdBy: MemoryReminderCreator;
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly memoryId: MemoryId;
@@ -43,6 +48,18 @@ export interface MemoryReminderStorePort {
     readonly agentId: AgentId;
     readonly limit: number;
   }): Promise<readonly MemoryReminder[]>;
+  listFloating(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+  }): Promise<readonly MemoryReminder[]>;
+  moveFloating(input: {
+    readonly id: string;
+    readonly expectedUpdatedAt: string;
+    readonly dueAt: string;
+    readonly remindAt: string;
+    readonly timeZone: string;
+    readonly updatedAt: string;
+  }): Promise<boolean>;
   read(id: string): Promise<MemoryReminder | undefined>;
   update(input: {
     readonly id: string;

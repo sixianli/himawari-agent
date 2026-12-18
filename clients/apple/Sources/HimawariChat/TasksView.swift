@@ -24,18 +24,15 @@ public struct TasksPage: View {
                                 RoundPage(store: store, threadId: threadId, runId: runId)
                             } label: {
                                 RoundRow(
-                                    words: store.texts[message.contentRef] ?? "",
+                                    words: title(message, runId: runId),
                                     at: BubbleDates.date(message.committedAt),
-                                    working: store.run(runId, in: threadId)?.isWorking == true
+                                    working: store.run(runId, in: threadId)?.isWorking == true,
+                                    subthreads: store.roundSummaries[runId]?.subthreadCount ?? 0
                                 )
                             }
                             .accessibilityIdentifier("tasks.round")
                         }
                     }
-                } footer: {
-                    Text(L.text("tasks.subtitle"))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
                 }
             }
         }
@@ -46,6 +43,13 @@ public struct TasksPage: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .task(id: rounds.compactMap(\.runId)) {
+            await store.loadRoundSummaries(rounds.compactMap(\.runId))
+        }
+    }
+
+    private func title(_ message: ThreadMessage, runId: String) -> String {
+        store.roundSummaries[runId]?.title ?? store.texts[message.contentRef] ?? ""
     }
 
     private var rounds: [ThreadMessage] {
@@ -57,6 +61,7 @@ private struct RoundRow: View {
     let words: String
     let at: Date?
     let working: Bool
+    let subthreads: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
@@ -69,6 +74,15 @@ private struct RoundRow: View {
                     Text(at, format: .relative(presentation: .named))
                         .hmType(DesignTokens.TypeScale.caption)
                         .foregroundStyle(Color.hmMuted)
+                }
+                if subthreads > 0 {
+                    HStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
+                        Icon(.subtask, size: DesignTokens.IconSize.chevron)
+                        Text(L.format("tasks.round.split", subthreads))
+                    }
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .accessibilityIdentifier("tasks.round.split")
                 }
                 if working {
                     Text(L.text("background.tag.working"))
@@ -87,8 +101,8 @@ public struct RoundPage: View {
     let store: ChatStore
     let threadId: String
     let runId: String
-    @State private var tree: BackgroundWork?
-    @State private var loadFailed = false
+    @State private var failedRuns: Set<String> = []
+    @State private var treeFailed = false
 
     public init(store: ChatStore, threadId: String, runId: String) {
         self.store = store
@@ -105,55 +119,36 @@ public struct RoundPage: View {
                         .foregroundStyle(Color.hmText)
                         .textSelection(.enabled)
                 } header: {
-                    sectionTitle("tasks.round.asked")
+                    sectionTitle(L.text("tasks.round.asked"))
                 }
             }
-            Section {
-                switch RoundSteps.of(records: store.executions[runId], failed: loadFailed) {
-                case let .steps(steps):
-                    ForEach(steps) { step in
-                        NavigationLink {
-                            StepPage(step: step, picture: picture)
-                        } label: {
-                            StepRow(step: step, picture: picture)
+            ForEach(runs) { run in
+                Section {
+                    runRows(run.runId)
+                } header: {
+                    if run.kind == .owner {
+                        sectionTitle(L.text("tasks.round.steps"))
+                    } else {
+                        HStack(spacing: DesignTokens.Chat.backgroundRowLineGap) {
+                            Icon(.arrowBackUp, size: DesignTokens.IconSize.chevron)
+                            sectionTitle(L.format("tasks.round.after", causes(run)))
                         }
-                        .accessibilityIdentifier("tasks.step")
-                    }
-                case .noTools:
-                    Text(L.text("tasks.round.noSteps"))
-                        .hmType(DesignTokens.TypeScale.body)
                         .foregroundStyle(Color.hmMuted)
-                case .unreadable:
+                        .accessibilityIdentifier("tasks.round.followUp")
+                    }
+                }
+            }
+            if treeFailed {
+                Section {
                     VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
-                        Text(L.text("tasks.round.unreadable"))
+                        Text(L.text("tasks.round.treeUnreadable"))
                             .hmType(DesignTokens.TypeScale.body)
                             .foregroundStyle(Color.hmMuted)
                         Button(L.text("tasks.round.retry")) {
-                            Task { await load() }
+                            Task { await loadTree() }
                         }
                     }
-                case .loading:
-                    ProgressView()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            } header: {
-                sectionTitle("tasks.round.steps")
-            }
-            ForEach(matters) { matter in
-                Section {
-                    ForEach(matter.subthreads) { subthread in
-                        NavigationLink {
-                            SubthreadPage(store: store, route: SubthreadRoute(matter: matter.matter, subthreadId: subthread.subthreadId), tree: tree)
-                        } label: {
-                            SubthreadRow(subthread: subthread, icon: subthread.doingIcon.map(ProcessRowView.icon) ?? .point)
-                                .padding(.leading, CGFloat(matter.depth(of: subthread)) * DesignTokens.Chat.backgroundLayerIndent)
-                        }
-                        .accessibilityIdentifier("tasks.subthread")
-                    }
-                } header: {
-                    Text(matter.matter)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
+                    .accessibilityIdentifier("tasks.round.treeUnreadable")
                 }
             }
         }
@@ -165,24 +160,65 @@ public struct RoundPage: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task(id: runId) {
-            await load()
-            tree = await store.taskTree(runId)
+            await load(runId)
+            await loadTree()
         }
     }
 
-    private func load() async {
-        loadFailed = false
-        await store.showExecution(runId, in: threadId)
-        loadFailed = store.executions[runId] == nil
+    @ViewBuilder
+    private func runRows(_ id: String) -> some View {
+        switch RoundSteps.of(records: store.executions[id], failed: failedRuns.contains(id)) {
+        case let .steps(steps):
+            ForEach(StepTreeRow.rows(runId: id, steps: steps, work: tree?.work, under: nil)) { row in
+                StepTreeRowLink(store: store, row: row, threadId: threadId, work: tree?.work)
+            }
+        case .noTools:
+            Text(L.text("tasks.round.noSteps"))
+                .hmType(DesignTokens.TypeScale.body)
+                .foregroundStyle(Color.hmMuted)
+            ForEach(StepTreeRow.rows(runId: id, steps: [], work: tree?.work, under: nil)) { row in
+                StepTreeRowLink(store: store, row: row, threadId: threadId, work: tree?.work)
+            }
+        case .unreadable:
+            VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
+                Text(L.text("tasks.round.unreadable"))
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmMuted)
+                Button(L.text("tasks.round.retry")) {
+                    Task { await load(id) }
+                }
+            }
+        case .loading:
+            ProgressView()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .task(id: id) { await load(id) }
+        }
     }
 
-    private var picture: StepPictureLoader {
-        let store = store, threadId = threadId, runId = runId
-        return { sequence in await store.stepImage(threadId: threadId, runId: runId, sequence: sequence) }
+    private var tree: TaskTree? { store.taskTrees[runId] }
+
+    private var runs: [TaskTree.RoundRun] {
+        if let runs = tree?.runs, !runs.isEmpty { return runs.sorted { $0.startedAt < $1.startedAt } }
+        return [TaskTree.RoundRun(runId: runId, startedAt: .distantPast, kind: .owner, causedBy: [])]
     }
 
-    private func sectionTitle(_ key: String) -> some View {
-        Text(L.text(key))
+    private func causes(_ run: TaskTree.RoundRun) -> String {
+        run.causedBy.compactMap { tree?.work.subthread($0).map(BackgroundWorkText.name) }.joined(separator: L.text("tasks.round.causeSeparator"))
+    }
+
+    private func load(_ id: String) async {
+        failedRuns.remove(id)
+        await store.showExecution(id, in: threadId)
+        if store.executions[id] == nil { failedRuns.insert(id) }
+    }
+
+    private func loadTree() async {
+        treeFailed = false
+        treeFailed = !(await store.loadTaskTree(runId))
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
             .hmType(DesignTokens.TypeScale.caption)
             .foregroundStyle(Color.hmMuted)
     }
@@ -193,9 +229,98 @@ public struct RoundPage: View {
         else { return nil }
         return text
     }
+}
 
-    private var matters: [BackgroundWork.Matter] {
-        tree?.matters ?? []
+struct StepTreeRowLink: View {
+    let store: ChatStore
+    let row: StepTreeRow
+    let threadId: String
+    let work: BackgroundWork?
+
+    var body: some View {
+        switch row {
+        case let .step(step, runId):
+            NavigationLink {
+                StepPage(step: step, picture: picture(runId))
+            } label: {
+                StepRow(step: step, picture: picture(runId))
+            }
+            .accessibilityIdentifier("tasks.step")
+        case let .subthread(subthread, last):
+            NavigationLink {
+                SubthreadPage(store: store, subthreadId: subthread.subthreadId, work: work)
+            } label: {
+                TreeSubthreadRow(store: store, subthread: subthread)
+                    .padding(.leading, DesignTokens.Chat.backgroundLayerIndent)
+                    .background(alignment: .leading) { TreeLine(last: last) }
+            }
+            .accessibilityIdentifier("tasks.subthread")
+        }
+    }
+
+    private func picture(_ runId: String) -> StepPictureLoader {
+        let store = store, threadId = threadId
+        return { sequence in await store.stepImage(threadId: threadId, runId: runId, sequence: sequence) }
+    }
+}
+
+struct TreeLine: View {
+    let last: Bool
+
+    var body: some View {
+        GeometryReader { box in
+            let x = DesignTokens.IconSize.listRow / 2
+            Path { path in
+                path.move(to: CGPoint(x: x, y: -DesignTokens.Chat.backgroundRowPaddingY))
+                path.addLine(to: CGPoint(x: x, y: last ? box.size.height / 2 : box.size.height + DesignTokens.Chat.backgroundRowPaddingY))
+                path.move(to: CGPoint(x: x, y: box.size.height / 2))
+                path.addLine(to: CGPoint(x: DesignTokens.Chat.backgroundLayerIndent - DesignTokens.Chat.backgroundRowLineGap, y: box.size.height / 2))
+            }
+            .stroke(Color.hmMuted.opacity(DesignTokens.Chat.backgroundTreeLineOpacity), lineWidth: DesignTokens.IconSize.stroke)
+        }
+        .frame(width: DesignTokens.Chat.backgroundLayerIndent)
+        .accessibilityHidden(true)
+    }
+}
+
+struct TreeSubthreadRow: View {
+    let store: ChatStore
+    let subthread: BackgroundWork.Subthread
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Size.rowGap) {
+            Icon(.subtask, size: DesignTokens.IconSize.listRow)
+                .foregroundStyle(Color.hmText)
+            VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+                Text(BackgroundWorkText.name(subthread))
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmText)
+                if let detail {
+                    Text(detail)
+                        .hmType(DesignTokens.TypeScale.caption)
+                        .foregroundStyle(Color.hmMuted)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
+        .frame(minHeight: DesignTokens.Size.rowMinHeight)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .task(id: subthread.runs.map(\.updatedAt)) {
+            for run in subthread.runs { await store.showExecution(run.runId, in: subthread.subthreadId) }
+        }
+    }
+
+    private var detail: String? {
+        let status = subthread.tag.map(BackgroundWorkText.tag)
+        let loaded = subthread.runs.compactMap { store.executions[$0.runId] }
+        let steps = loaded.count == subthread.runs.count && !subthread.runs.isEmpty
+            ? L.format("tasks.subthread.steps", loaded.reduce(0) { $0 + ProcessLine.steps(from: $1).count })
+            : nil
+        let parts = [status, steps].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 

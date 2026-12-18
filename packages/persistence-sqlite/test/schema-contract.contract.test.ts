@@ -53,6 +53,52 @@ describe("SQLite product schema contract", () => {
     });
   });
 
+  it("[I-261212-hijf] describes the inbox's counted failures, its retry time and that a failed event keeps its summary", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-inbox-"));
+    temporaryDirectories.push(directory);
+    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    try {
+      applyMigrations(database, await loadBundledMigrations());
+      const columns = database
+        .prepare(
+          "SELECT name FROM pragma_table_info('inbox_events') WHERE name IN ('failures', 'not_before') ORDER BY name",
+        )
+        .all();
+      expect(columns).toEqual([{ name: "failures" }, { name: "not_before" }]);
+    } finally {
+      database.close();
+    }
+    const lifecycle = schemaCatalog.find(({ table }) => table === "inbox_events")?.lifecycle;
+    expect(lifecycle).toContain("how many of those failures counted against the limit");
+    expect(lifecycle).toContain("the earliest time it may be taken again");
+    expect(lifecycle).toContain("a failed event keeps it");
+  });
+
+  it("[ADR-0341] catalogs the review and missed-record tables the migrations create, with their text kept in payloads", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-review-"));
+    temporaryDirectories.push(directory);
+    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    try {
+      applyMigrations(database, await loadBundledMigrations());
+      const created = database
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('main_thread_reviews', 'missed_records') ORDER BY name",
+        )
+        .all();
+      expect(created).toEqual([{ name: "main_thread_reviews" }, { name: "missed_records" }]);
+    } finally {
+      database.close();
+    }
+    expect(schemaCatalog.find(({ table }) => table === "main_thread_reviews")).toMatchObject({
+      productPort: "MainThreadReviewStorePort",
+      encryption: "payload_reference",
+    });
+    expect(schemaCatalog.find(({ table }) => table === "missed_records")).toMatchObject({
+      productPort: "MissedRecordStorePort",
+      encryption: "payload_reference",
+    });
+  });
+
   it("catalogues exactly the tables the migrations leave behind, so a dropped table leaves the catalogue too", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-tables-"));
     temporaryDirectories.push(directory);
@@ -73,6 +119,7 @@ describe("SQLite product schema contract", () => {
       .filter((table) => !tables.includes(table));
     expect(missing).toEqual([]);
     expect(tables).not.toContain("inbox_settings");
+    expect(tables).not.toContain("memory_approval_requests");
   });
 
   it("catalogues where each sense was used as metadata that leaves with its round", async () => {

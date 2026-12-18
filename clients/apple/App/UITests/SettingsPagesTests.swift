@@ -91,6 +91,55 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(single.label.contains("第"), "a one-version file shows a version number: \(single.label)")
     }
 
+    func testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap() throws {
+        let app = DemoApp.launch("next-18-her-file-changes")
+        let any = app.descendants(matching: .any)
+        let counts = any.matching(NSPredicate(format: "label == %@", "加了 3 行，删了 2 行")).firstMatch
+        XCTAssertTrue(counts.waitForExistence(timeout: 10), "the changes page does not count this round's lines")
+        XCTAssertTrue(any.matching(NSPredicate(format: "label == %@", "删掉第 5 行：<title>向日葵花园</title>")).firstMatch.exists, "the removed title line is missing")
+        XCTAssertTrue(any.matching(NSPredicate(format: "label == %@", "加上第 5 行：<title>向日葵后院</title>")).firstMatch.exists, "the added title line is missing")
+        XCTAssertFalse(any.matching(NSPredicate(format: "label BEGINSWITH %@", "加上第 118 行")).firstMatch.exists, "this round shows a line added in an earlier round")
+        let fold = app.buttons["省略 1 行没变的"]
+        XCTAssertTrue(fold.exists, "the unchanged first line is not folded")
+        XCTAssertFalse(any.matching(NSPredicate(format: "label BEGINSWITH %@", "第 1 行没变")).firstMatch.exists, "the folded line shows before tapping")
+        fold.tap()
+        XCTAssertTrue(any.matching(NSPredicate(format: "label == %@", "第 1 行没变：<!doctype html>")).firstMatch.waitForExistence(timeout: 5), "tapping the fold did not show the hidden line")
+
+        let earliest = app.buttons["和最早一版比"]
+        XCTAssertTrue(earliest.exists, "a file with three versions offers no comparison with the first one")
+        earliest.tap()
+        XCTAssertTrue(any.matching(NSPredicate(format: "label == %@", "加了 5 行，删了 2 行")).firstMatch.waitForExistence(timeout: 5), "comparing with the first version does not count every change since then")
+        let night = any.matching(NSPredicate(format: "label == %@", "加上第 118 行：// 夜里也能玩")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(night, in: app, swipes: 6), "comparing with the first version leaves out a change from the earlier round")
+    }
+
+    func testFileVersionsLinkEachLaterVersionToItsChangesAndTheFirstToNothing() throws {
+        let app = DemoApp.launch("next-18-her-file-versions")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the versions page has no list")
+        let third = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "第 3 版")).firstMatch
+        XCTAssertTrue(third.waitForExistence(timeout: 5), "version 3 has no row to open")
+        XCTAssertTrue(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "第 2 版")).firstMatch.exists, "version 2 has no row to open")
+        XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "第 1 版")).firstMatch.exists, "the first version opens a comparison with nothing")
+        XCTAssertTrue(page.staticTexts["最早的版本"].exists, "the first version does not say it is the first")
+        third.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "加了 3 行，删了 2 行")).firstMatch.waitForExistence(timeout: 5), "version 3 does not open its changes against version 2")
+        XCTAssertFalse(app.buttons["和最早一版比"].exists, "a version opened from the list offers the scope switch meant for the newest copy")
+    }
+
+    func testFilesThatCannotBeComparedByLineShowNoLineRows() throws {
+        let large = DemoApp.launch("next-18-her-file-changes-too-large")
+        XCTAssertTrue(large.staticTexts["文件太大，没法逐行比"].waitForExistence(timeout: 10), "a too-large file does not say why there are no lines")
+        XCTAssertTrue(large.buttons["打开改后"].exists, "a too-large file offers no way to open the new version")
+        XCTAssertFalse(large.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "加上第", "删掉第")).firstMatch.exists, "a too-large file shows line rows")
+
+        let image = DemoApp.launch("next-18-her-file-changes-image")
+        let any = image.descendants(matching: .any)
+        XCTAssertTrue(any.matching(NSPredicate(format: "label BEGINSWITH %@", "改前")).firstMatch.waitForExistence(timeout: 10), "an image change has no before picture")
+        XCTAssertTrue(any.matching(NSPredicate(format: "label BEGINSWITH %@", "改后")).firstMatch.exists, "an image change has no after picture")
+        XCTAssertFalse(any.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "加上第", "删掉第")).firstMatch.exists, "an image change shows line rows")
+    }
+
     func testDoneActionsListEachThingWithItsUndoStateAndOneTapUndoesIt() throws {
         let app = DemoApp.launch("next-16-done-actions")
         let page = app.collectionViews.firstMatch
@@ -114,6 +163,68 @@ final class SettingsPagesTests: XCTestCase {
         button.tap()
         XCTAssertTrue(undo.staticTexts["已撤回"].waitForExistence(timeout: 5), "tapping undo did not mark the entry undone")
         XCTAssertFalse(undo.buttons["done-action-undo"].exists, "the undo button stays after undoing")
+    }
+
+    func testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll() throws {
+        let app = DemoApp.launch("next-16-done-actions")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the done-actions page has no list")
+        let tidy = page.buttons["done-action-batch-run-tidy"]
+        XCTAssertTrue(tidy.waitForExistence(timeout: 5), "the three forgotten memories of one request have no row")
+        XCTAssertTrue(tidy.label.contains("作废了 3 条记忆"), "the request row does not say how many memories it forgot: \(tidy.label)")
+        XCTAssertTrue(tidy.label.contains("整理一下我的记忆"), "the request row does not quote what the owner asked: \(tidy.label)")
+        XCTAssertFalse(page.buttons["done-action-action-forget-1"].exists, "each forgotten memory still has its own row in the list")
+        XCTAssertTrue(page.buttons["done-action-action-calendar"].exists, "an action that is not a memory change lost its own row")
+        app.terminate()
+
+        let batch = DemoApp.launch("next-16-done-action-batch")
+        let umbrella = batch.buttons["done-action-action-forget-2"]
+        XCTAssertTrue(umbrella.waitForExistence(timeout: 10), "the request page does not list the forgotten memories")
+        XCTAssertTrue(umbrella.label.contains("出门前提醒带伞"), "a forgotten memory is not named: \(umbrella.label)")
+        XCTAssertTrue(batch.staticTexts["能撤回的事 Himawari 直接做，不先问。"].exists, "the request page does not say why it did not ask first")
+        XCTAssertEqual(batch.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "照你立的规则")).count, 0, "a built-in default is shown as a rule the owner set")
+        umbrella.tap()
+        let restore = batch.buttons["done-action-undo"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5), "a forgotten memory has no restore button on its own page")
+        XCTAssertTrue(restore.label.contains("恢复这条记忆"), "the restore button does not say what it does: \(restore.label)")
+        restore.tap()
+        XCTAssertTrue(batch.staticTexts["已撤回"].waitForExistence(timeout: 5), "restoring did not mark the memory restored")
+        batch.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(umbrella.waitForExistence(timeout: 5), "going back does not return to the request page")
+        XCTAssertTrue(umbrella.label.contains("已恢复"), "the restored memory is not marked restored in the request: \(umbrella.label)")
+        let all = batch.buttons["done-action-batch-undo"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5), "the request page has no restore-all button")
+        XCTAssertTrue(all.label.contains("全部恢复"), "the restore-all button does not say what it does: \(all.label)")
+        all.tap()
+        XCTAssertTrue(batch.buttons["done-action-action-forget-1"].label.contains("已恢复"), "restore-all left a memory forgotten")
+        XCTAssertFalse(batch.buttons["done-action-batch-undo"].waitForExistence(timeout: 2), "restore-all stays after everything is restored")
+    }
+
+    func testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone() throws {
+        let app = DemoApp.launch("next-16-done-action-memory")
+        XCTAssertTrue(app.staticTexts["2027 年 1 月搬到东京"].waitForExistence(timeout: 10), "the changed memory's page does not say which memory it was")
+        XCTAssertTrue(app.staticTexts["12 月搬到东京"].exists, "the changed memory's page does not show what it said before")
+        XCTAssertTrue(app.staticTexts["只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。"].exists, "the page does not give the real reason it was done")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "照你立的规则")).count, 0, "a built-in default is shown as a rule the owner set")
+    }
+
+    func testAChangedFileInDoneActionsShowsItsLineCountsOpensTheChangesAndUndoesInOneTap() throws {
+        let app = DemoApp.launch("next-16-done-actions")
+        let row = app.buttons["done-action-action-file"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "a changed file has no row in done actions")
+        XCTAssertTrue(row.label.contains("改了 sunflower-garden.html"), "the file row does not name the file: \(row.label)")
+        XCTAssertTrue(app.waitFor(10) { row.label.contains("加了 3 行，删了 2 行") }, "the file row does not count the changed lines: \(row.label)")
+        XCTAssertFalse(app.buttons["done-action-action-calendar"].label.contains("行，删了"), "a row that is not a file shows line counts")
+        app.terminate()
+
+        let page = DemoApp.launch("next-18-done-action-file")
+        XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "晶能塔")).firstMatch.waitForExistence(timeout: 10), "the file row does not open the changed lines")
+        let undo = page.buttons["done-action-file-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "the changes page has no undo button")
+        XCTAssertEqual(undo.label, "撤回这个文件（回到改之前）")
+        undo.tap()
+        XCTAssertTrue(page.staticTexts["已撤回"].waitForExistence(timeout: 5), "undoing the file did not mark it undone")
+        XCTAssertFalse(page.buttons["done-action-file-undo"].exists, "the undo button stays after undoing")
     }
 
     func testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari() throws {
@@ -182,12 +293,31 @@ final class SettingsPagesTests: XCTestCase {
                 app.terminate()
                 continue
             }
-            let target = app.staticTexts[last.label].firstMatch
+            let target = app.staticTexts.matching(NSPredicate(format: "label == %@", last.label)).firstMatch
+            let reached = last.frame.height > window.height
+                ? DemoApp.scrollUntilBottomOnScreen(target, in: app, swipes: 12)
+                : DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12)
             XCTAssertTrue(
-                DemoApp.scrollUntilOnScreen(target, in: app, swipes: 12),
+                reached,
                 "\(scene): \"\(last.label)\" sits below the screen and swiping up never brought it into view"
             )
             print("UI_SCROLL_REACHED \(scene)")
+            app.terminate()
+        }
+    }
+
+    func testALongMemoryShowsItsWholeTextAndTheButtonsBelowItAtEveryTextSize() throws {
+        let lastSentence = "报销截止是每月二十五号，过了就要等下个月。"
+        for size in [nil, DemoApp.largestText] {
+            let app = DemoApp.launch("06-memory-detail", textSize: size)
+            let text = app.descendants(matching: .any)["memory-detail-text"].firstMatch
+            XCTAssertTrue(text.waitForExistence(timeout: 10), "the memory page does not show the memory text")
+            XCTAssertTrue(text.label.hasSuffix(lastSentence), "the memory page does not carry the memory's last sentence")
+            let delete = app.buttons["删除"].firstMatch
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(delete, in: app, swipes: 20), "the delete button under a long memory cannot be scrolled into view")
+            let textFrame = text.frame
+            XCTAssertLessThanOrEqual(textFrame.maxY, delete.frame.minY, "the long memory text runs into the buttons below it")
+            XCTAssertGreaterThan(textFrame.height, delete.frame.height * 5, "the long memory text is cut to a few lines")
             app.terminate()
         }
     }
@@ -209,11 +339,11 @@ final class SettingsPagesTests: XCTestCase {
 
     func testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames() {
         let app = DemoApp.launch("next-14-her-developer-app")
-        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("滚动掉帧 · 2026.1209.1").waitForExistence(timeout: 10), "the app page does not lead with the newest build's scroll hitches")
         XCTAssertTrue(line("目标 < 5 ms/s").exists, "the app page does not say the target")
         XCTAssertTrue(app.descendants(matching: .any)["developer.timeline"].firstMatch.exists, "the app page has no MetricKit line")
-        let worse = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "比上一版多"))
+        let worse = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "比上一版多", "比上一版多"))
         XCTAssertTrue(worse.firstMatch.exists, "the newest build is not compared with the one before")
         XCTAssertEqual(worse.count, 1, "a build that did not get worse is marked worse")
         let hangs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "卡死")).firstMatch
@@ -230,7 +360,7 @@ final class SettingsPagesTests: XCTestCase {
 
     func testARunPageShowsItsTimeWaterfallAndContextAndEachRowOpensItsStep() {
         let app = DemoApp.launch("next-14-her-developer-run")
-        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("明天适合去镰仓吗").waitForExistence(timeout: 10), "the run page does not show its question")
         XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single run shows a time range it does not use")
         XCTAssertTrue(line("明天晴，适合去").exists, "the run page does not show its answer")
@@ -254,9 +384,11 @@ final class SettingsPagesTests: XCTestCase {
 
     func testTheCachePageLeadsToEachAvoidableMissAndShowsWhatChanged() {
         let app = DemoApp.launch("next-14-her-developer-cache")
-        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("本该命中却没命中").waitForExistence(timeout: 10), "the cache page does not lead with the misses that should not happen")
         XCTAssertTrue(line("目标 0").exists, "the cache page does not say the target for avoidable misses")
+        let rate = app.descendants(matching: .any)["developer.timeline"].firstMatch
+        XCTAssertTrue((rate.value as? String ?? "").contains("35%"), "VoiceOver cannot read the daily hit rate line")
         let near = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "5 分钟内又调却没命中")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(near, in: app), "the cache page has no row for avoidable misses")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "隔了 1 小时以上")).firstMatch.exists, "a row with nothing behind it opens")
@@ -269,11 +401,13 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("变了").exists, "the comparison does not say which part changed")
         let changed = app.staticTexts["变了什么"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(changed, in: app), "the comparison does not show what changed")
+        let now = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND value CONTAINS %@", "这一次", "10:02:00")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(now, in: app), "VoiceOver does not read the changed text under its label")
     }
 
     func testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns() {
         let app = DemoApp.launch("next-14-her-developer-money")
-        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("本月到昨天").waitForExistence(timeout: 10), "the money page does not lead with this month")
         XCTAssertTrue(line("月底预计").exists, "the money page does not forecast the month end")
         XCTAssertTrue(app.descendants(matching: .any)["developer.budget"].firstMatch.exists, "the money page has no month chart")
@@ -285,7 +419,7 @@ final class SettingsPagesTests: XCTestCase {
 
     func testTheServerPageShowsReleasesAndMachineLoadAndOpensOneRelease() {
         let app = DemoApp.launch("next-14-her-developer-server")
-        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("已合并没上线").waitForExistence(timeout: 10), "the server page does not say what is merged but not live")
         XCTAssertTrue(line("可用时间").exists, "the server page does not say how long it was up")
         XCTAssertTrue(line("上线失败").exists, "a failed deploy is not listed")
@@ -303,7 +437,7 @@ final class SettingsPagesTests: XCTestCase {
 
     func testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions() {
         let app = DemoApp.launch("next-14-her-developer-evals")
-        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("套比上一版退步").waitForExistence(timeout: 10), "the evals page does not lead with how many suites went back")
         XCTAssertTrue(app.staticTexts["这一版新错的题"].firstMatch.exists, "the evals page does not list the newly wrong questions")
         let wrong = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "那家拉面店叫什么")).firstMatch
@@ -333,7 +467,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "an operator instance shows no developer entry")
         entry.tap()
         XCTAssertTrue(app.staticTexts["要处理 4"].firstMatch.waitForExistence(timeout: 10), "the developer page shows nothing to fix")
-        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("2 / 46 轮").exists, "the failed runs are not shown")
         XCTAssertTrue(app.buttons["7 天"].firstMatch.exists, "the developer page has no time range")
         let firstText = line("对话 10 秒内出字")
@@ -387,7 +521,7 @@ final class SettingsPagesTests: XCTestCase {
     }
     func testServerStatusShowsBackgroundMemoryUpkeepAndOpensWhatWaitsRetriesAndTheTidyUps() {
         let line = { (app: XCUIApplication, text: String) in
-            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
         }
         let app = DemoApp.launch("next-10-her-server-status")
         XCTAssertTrue(app.staticTexts["一切正常"].firstMatch.waitForExistence(timeout: 10), "the server status page did not open")
@@ -428,7 +562,7 @@ final class SettingsPagesTests: XCTestCase {
 
     func testTheMemoryPageListsEachSkippedMessageAsAWayBackAndSaysSoWhenNoneWasSkipped() {
         let app = DemoApp.launch("next-14-her-developer")
-        let line = { (app: XCUIApplication, text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let line = { (app: XCUIApplication, text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         let entry = line(app, "记忆整理")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "the developer page has no memory consolidation line")
         XCTAssertTrue(line(app, "跳过 1 条消息").exists, "the memory consolidation line does not say a message was skipped")

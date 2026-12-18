@@ -1,3 +1,4 @@
+import { fixedTimeZone } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import {
   parseMemoryCandidates,
@@ -26,6 +27,7 @@ describe("memory evidence from the Owner's own words", () => {
 
   it("[RULE-memory-visible] keeps verified candidates with their attributes, drops names that look like secrets and counts the rest", () => {
     const parsed = parseMemoryCandidates({
+      timeZone: fixedTimeZone("UTC"),
       output: JSON.stringify({
         memories: [
           {
@@ -103,6 +105,7 @@ describe("memory evidence from the Owner's own words", () => {
       supports: boolean | null = true,
     ) =>
       parseMemoryCandidates({
+        timeZone: fixedTimeZone("UTC"),
         output: JSON.stringify({
           memories: [
             {
@@ -229,6 +232,7 @@ describe("memory evidence from the Owner's own words", () => {
 
   it("turns a changed fact into a new memory that supersedes the old one", () => {
     const parsed = parseMemoryCandidates({
+      timeZone: fixedTimeZone("UTC"),
       output: JSON.stringify({
         memories: [
           {
@@ -281,6 +285,7 @@ describe("memory evidence from the Owner's own words", () => {
     });
     const parse = (memories: readonly unknown[]) =>
       parseMemoryCandidates({
+        timeZone: fixedTimeZone("UTC"),
         output: JSON.stringify({ memories }),
         sourceRef: "payload-owner",
         sourceClassification: "private",
@@ -318,6 +323,7 @@ describe("memory evidence from the Owner's own words", () => {
       quote: "以后回答都先说结论，这次也太长了",
     });
     const parsed = parseMemoryCandidates({
+      timeZone: fixedTimeZone("UTC"),
       output: JSON.stringify({
         memories: [rule("回答先说结论", true), rule("回答要简短", false)],
       }),
@@ -338,16 +344,22 @@ describe("memory evidence from the Owner's own words", () => {
       dueAt: "2026-10-30T07:00:00.000Z",
       remindAt: "2026-10-30T07:00:00.000Z",
       repeat: "none",
+      floating: true,
+      timeZone: "Asia/Shanghai",
     });
     expect(reminderSchedule("2026-11-03", undefined, sentAt, "Asia/Shanghai")).toEqual({
       dueAt: "2026-11-03T01:00:00.000Z",
       remindAt: "2026-11-03T01:00:00.000Z",
       repeat: "none",
+      floating: true,
+      timeZone: "Asia/Shanghai",
     });
     expect(reminderSchedule("2026-10-25T20:30", "none", sentAt, "Asia/Shanghai")).toEqual({
       dueAt: "2026-10-25T12:30:00.000Z",
       remindAt: "2026-10-25T12:30:00.000Z",
       repeat: "none",
+      floating: true,
+      timeZone: "Asia/Shanghai",
     });
     expect(reminderSchedule("2026-05-12", "yearly", sentAt, "Asia/Shanghai")?.dueAt).toBe(
       "2027-05-12T01:00:00.000Z",
@@ -356,11 +368,15 @@ describe("memory evidence from the Owner's own words", () => {
       dueAt: "2027-10-25T11:30:00.000Z",
       remindAt: "2027-10-25T11:30:00.000Z",
       repeat: "yearly",
+      floating: true,
+      timeZone: "Asia/Shanghai",
     });
     expect(reminderSchedule("1990-05-12", "yearly", sentAt, "Asia/Shanghai")).toEqual({
       dueAt: "2027-05-12T01:00:00.000Z",
       remindAt: "2027-05-12T01:00:00.000Z",
       repeat: "yearly",
+      floating: true,
+      timeZone: "Asia/Shanghai",
     });
     expect(reminderSchedule("1826-11-01", "yearly", sentAt, "Asia/Shanghai")?.dueAt).toBe(
       "2026-11-01T01:00:00.000Z",
@@ -370,16 +386,22 @@ describe("memory evidence from the Owner's own words", () => {
       dueAt: "2027-03-01T01:00:00.000Z",
       remindAt: "2027-03-01T01:00:00.000Z",
       repeat: "yearly",
+      floating: true,
+      timeZone: "Asia/Shanghai",
     });
     expect(reminderSchedule("2026-10-30T15:00", "none", sentAt, "Asia/Shanghai", 10)).toEqual({
       dueAt: "2026-10-30T07:00:00.000Z",
       remindAt: "2026-10-30T06:50:00.000Z",
       repeat: "none",
+      floating: true,
+      timeZone: "Asia/Shanghai",
     });
     expect(reminderSchedule("2026-10-25T20:30", "none", sentAt, "Asia/Shanghai", 60)).toEqual({
       dueAt: "2026-10-25T12:30:00.000Z",
       remindAt: sentAt,
       repeat: "none",
+      floating: true,
+      timeZone: "Asia/Shanghai",
     });
     expect(
       reminderSchedule("2026-10-30T15:00", "none", sentAt, "Asia/Shanghai", -5),
@@ -392,6 +414,15 @@ describe("memory evidence from the Owner's own words", () => {
     expect(reminderSchedule("2026-10-30T25:00", "none", sentAt, "Asia/Shanghai")).toBeUndefined();
     expect(reminderSchedule("下周五", "none", sentAt, "Asia/Shanghai")).toBeUndefined();
     expect(reminderSchedule("2026-10-30", "none", undefined, "Asia/Shanghai")).toBeUndefined();
+    expect(
+      reminderSchedule("2026-10-30T15:00", "none", sentAt, "Europe/London", 0, "Asia/Shanghai"),
+    ).toEqual({
+      dueAt: "2026-10-30T07:00:00.000Z",
+      remindAt: "2026-10-30T07:00:00.000Z",
+      repeat: "none",
+      floating: false,
+      timeZone: "Asia/Shanghai",
+    });
     const parsed = parseMemoryCandidates({
       output: JSON.stringify({
         memories: [
@@ -413,12 +444,14 @@ describe("memory evidence from the Owner's own words", () => {
       existingIds: new Set(),
       ownerMessage: "我周五下午三点要交季度报告",
       sentAt,
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
     });
     expect(parsed.candidates[0]?.reminder).toEqual({
       dueAt: "2026-10-30T07:00:00.000Z",
       remindAt: "2026-10-30T07:00:00.000Z",
       repeat: "none",
+      floating: true,
+      timeZone: "Asia/Shanghai",
     });
   });
 });

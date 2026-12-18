@@ -84,7 +84,6 @@
 "background.capsule.over" = "%d over budget";
 "background.capsule.andMore" = "· %d in all";
 "background.title" = "In the background";
-"background.subtitle" = "Bigger jobs you gave Himawari, split across a few subthreads, with lower ones indented. Swipe left to stop a job or one subthread. Talk to Himawari in the main chat and Himawari will pass it on.";
 "background.dollars" = "$%@";
 "background.dollars.tiny" = "under $0.01";
 "background.spent" = "%@ spent";
@@ -105,8 +104,7 @@
 "background.plan" = "Plan";
 "background.latest" = "Latest from Himawari";
 "background.process" = "Steps";
-"background.earlier" = "Earlier run · %@";
-"background.earlierSteps" = "Earlier run · %@ · %d steps";
+"background.run" = "Run at %@";
 "background.exchanges.count" = "Messages with other subthreads and the main chat · %d";
 "background.exchange.brief" = "Brief from the main chat";
 "background.exchange.message" = "Your words, passed on";
@@ -124,13 +122,18 @@
 "place.title" = "My Location";
 "place.open" = "Opens in Maps";
 "tasks.title" = "Tasks";
-"tasks.subtitle" = "One row for each thing you asked, newest first. Open one to see each step Himawari took and the subtasks it started.";
 "tasks.empty" = "Nothing asked yet";
 "tasks.round.asked" = "You said";
 "tasks.round.steps" = "Steps";
 "tasks.round.noSteps" = "No tools this time; Himawari answered directly";
 "tasks.round.unreadable" = "Can’t load the steps of this round right now";
 "tasks.round.retry" = "Try Again";
+"tasks.round.split" = "Split into %d subtasks";
+"tasks.round.after" = "After “%@” reported back";
+"tasks.round.causeSeparator" = "”, “";
+"tasks.round.treeUnreadable" = "Can’t load the subtasks of this round right now";
+"tasks.crumb.main" = "Main conversation";
+"tasks.subthread.steps" = "%d steps";
 "tasks.step.input" = "What the tool was given";
 "tasks.step.output" = "What came back";
 "tasks.step.picture" = "What the page looked like";
@@ -199,3 +202,7 @@
 "browser.live.key.ArrowDown" = "Down";
 "browser.live.key.ArrowLeft" = "Left";
 "browser.live.key.ArrowRight" = "Right";
+"chat.file.changes" = "See Changes";
+"chat.file.changes.spoken" = "Changes to “%@”";
+"chat.file.changes.counted" = "Changes to “%@”, %@ lines added, %@ lines removed";
+"chat.file.changes.close" = "Close";

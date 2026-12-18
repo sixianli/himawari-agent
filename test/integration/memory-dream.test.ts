@@ -1,7 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DurableMemoryService, type RuntimeRequest } from "@himawari-agent/application";
+import {
+  DurableMemoryService,
+  fixedTimeZone,
+  type RuntimeRequest,
+} from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
@@ -159,7 +163,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       payloads,
       protector,
       clock,
-      timeZone: TIME_ZONE,
+      timeZone: fixedTimeZone(TIME_ZONE),
       assertActive: async () => {},
       claimant: () => "lease:memory-dream-fixture",
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
@@ -381,6 +385,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     expect((await notices.notices({ ...scope, messages: reply } as never)).get("reply")).toEqual([
       {
         batchId: thrown?.batchId,
+        batchIds: [thrown?.batchId],
         kind: "dream",
         changed: 0,
         trashed: 1,

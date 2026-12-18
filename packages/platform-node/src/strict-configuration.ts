@@ -28,6 +28,7 @@ import {
   DEVICE_HARD_LIMITS,
   type DeviceConfiguration,
   type DeviceHardLimitKey,
+  type FileDiffConfiguration,
   findEmbeddingProfile,
   GATEWAY_EMBEDDING_PROVIDER,
   type HttpConfiguration,
@@ -679,20 +680,44 @@ function loopbackHttpUrl(value: unknown, field: string): string {
   return candidate;
 }
 
-function parseHttpConfiguration(value: unknown): HttpConfiguration {
-  const input = record(value, "configuration.http");
-  rejectUnknown(
-    input,
-    ["listenHost", "listenPort", "maximumBodyBytes", "heartbeatMilliseconds"],
-    "configuration.http",
-  );
+function parseHttpListen(
+  input: Record<string, unknown>,
+):
+  | { readonly listenHost: string; readonly listenPort: number }
+  | { readonly listenSocketPath: string } {
+  if (input["listenSocketPath"] !== undefined) {
+    if (input["listenHost"] !== undefined || input["listenPort"] !== undefined)
+      throw invalid(
+        "configuration.http.listenSocketPath",
+        "must not be combined with listenHost or listenPort",
+      );
+    return {
+      listenSocketPath: absolutePath(
+        input["listenSocketPath"],
+        "configuration.http.listenSocketPath",
+      ),
+    };
+  }
   const listenHost = string(input["listenHost"], "configuration.http.listenHost");
   if (listenHost !== "127.0.0.1" && listenHost !== "::1") {
     throw invalid("configuration.http.listenHost", "must be a loopback address");
   }
-  return Object.freeze({
+  return {
     listenHost,
     listenPort: integer(input["listenPort"], "configuration.http.listenPort", 0, 65_535),
+  };
+}
+
+function parseHttpConfiguration(value: unknown): HttpConfiguration {
+  const input = record(value, "configuration.http");
+  rejectUnknown(
+    input,
+    ["listenHost", "listenPort", "listenSocketPath", "maximumBodyBytes", "heartbeatMilliseconds"],
+    "configuration.http",
+  );
+  const listen = parseHttpListen(input);
+  return Object.freeze({
+    ...listen,
     maximumBodyBytes: integer(
       input["maximumBodyBytes"],
       "configuration.http.maximumBodyBytes",
@@ -1513,6 +1538,21 @@ function parseCacheAlert(value: unknown): CacheAlertConfiguration {
   });
 }
 
+function parseFileDiff(value: unknown): FileDiffConfiguration {
+  const field = "configuration.runPolicy.fileDiff";
+  const input = record(value, field);
+  rejectUnknown(input, ["maximumBytes", "timeoutMilliseconds"], field);
+  return Object.freeze({
+    maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1, 64 * 1024 * 1024),
+    timeoutMilliseconds: integer(
+      input["timeoutMilliseconds"],
+      `${field}.timeoutMilliseconds`,
+      1,
+      60_000,
+    ),
+  });
+}
+
 function parseRunPolicy(value: unknown): RunPolicyConfiguration {
   const input = record(value, "configuration.runPolicy");
   rejectUnknown(
@@ -1526,6 +1566,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "freezeThreadPrompts",
       "operator",
       "cacheAlert",
+      "fileDiff",
       "requestTextRetentionDays",
       "machineSampleRetentionDays",
       "dailySpendBudgetMicros",
@@ -1630,6 +1671,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     ...(input["cacheAlert"] === undefined
       ? {}
       : { cacheAlert: parseCacheAlert(input["cacheAlert"]) }),
+    ...(input["fileDiff"] === undefined ? {} : { fileDiff: parseFileDiff(input["fileDiff"]) }),
     ...(input["requestTextRetentionDays"] === undefined
       ? {}
       : {

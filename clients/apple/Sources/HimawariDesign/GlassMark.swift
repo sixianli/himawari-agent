@@ -14,7 +14,7 @@ public struct GlassMark: View {
     }
 
     public var body: some View {
-        SunflowerMark(motion: motion, seeds: seeds, finish: .beads)
+        SunflowerMark(motion: motion, seeds: seeds)
             .frame(width: mark, height: mark)
             .frame(width: side, height: side)
             .hmRaised(Circle(), fill: .ultraThinMaterial, shadow: DesignTokens.Shadows.puck)
@@ -35,6 +35,7 @@ public struct GlassAvatar: View {
     public var body: some View {
         AvatarView(mood: mood, side: side)
             .frame(width: side, height: side)
+            .clipShape(Circle())
             .hmRaised(Circle(), fill: .ultraThinMaterial, shadow: DesignTokens.Shadows.puck)
             .overlay(Circle().strokeBorder(Color.hmGlassLine, lineWidth: DesignTokens.Chat.puckLine))
     }

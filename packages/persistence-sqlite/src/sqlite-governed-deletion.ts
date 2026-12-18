@@ -1150,11 +1150,6 @@ export class SqliteGovernedDeletionAdapter {
       ),
       ...this.#values(
         database,
-        "SELECT source_ref FROM memory_approval_requests WHERE thread_id = ?",
-        [threadId],
-      ),
-      ...this.#values(
-        database,
         "SELECT system_prompt_ref FROM thread_prompt_bundles WHERE thread_id = ?",
         [threadId],
       ),
@@ -1286,6 +1281,7 @@ export class SqliteGovernedDeletionAdapter {
       ["trace_events", "payload_ref"],
       ["attention_decisions", "decision_ref"],
       ["inbox_deliveries", "result_ref"],
+      ["round_titles", "title_ref"],
     ] as const;
     for (const [table, column] of bindings) {
       refs.push(

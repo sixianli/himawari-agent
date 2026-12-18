@@ -43,7 +43,7 @@ import Testing
 
     @Test func theConfigCarriesTheAttachmentLimitsAndAnOlderServerHasNone() throws {
         let base = #""heartbeatSeconds":30,"connectionMaxSeconds":600,"signatureToleranceSeconds":300,"limits":[]"#
-        let newer = try JSONDecoder().decode(DeviceConfiguration.self, from: Data(("{" + base + #","attachments":{"textCharacters":262144,"imageCharacters":1047552,"perMessage":10,"messageCharacters":65536,"fileBytes":209715200,"chunkBytes":786048}}"#).utf8))
+        let newer = try JSONDecoder().decode(DeviceConfiguration.self, from: Data(("{" + base + #","attachments":{"imageCharacters":1047552,"perMessage":10,"messageCharacters":65536,"fileBytes":209715200,"chunkBytes":786048}}"#).utf8))
         #expect(newer.attachments == limits)
         let older = try JSONDecoder().decode(DeviceConfiguration.self, from: Data(("{" + base + "}").utf8))
         #expect(older.attachments == nil)
@@ -335,7 +335,7 @@ import Testing
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"ref":"a\" kind=\"image"}"#.utf8))])
         let http = try uploadClient(exchange)
         await #expect(throws: DeviceAPIError.invalidResponse) {
-            _ = try await DeviceAPI(http: http).uploadAttachment(requestId: "r", content: "x", as: .text)
+            _ = try await DeviceAPI(http: http).uploadImage(requestId: "r", dataURL: "x")
         }
     }
 }

@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MEMORY_ATTRIBUTES,
+  fixedTimeZone,
   importantSenderRule,
   type MemoryCategory,
   memoryDateNote,
@@ -76,6 +77,7 @@ function service(
 ) {
   const stored: { ref: string; text: string; dataClassification: string }[] = [];
   const profile = new OwnerProfileService({
+    timeZone: fixedTimeZone("UTC"),
     state: { listActive: async () => records, numbers: numbersOf(records) },
     pins: {
       listProfilePins: async () =>
@@ -99,6 +101,7 @@ describe("owner name from settings", () => {
   const named = (name: string | null, records: readonly ProductMemoryRecord[] = []) => {
     const stored: { text: string; dataClassification: string }[] = [];
     const profile = new OwnerProfileService({
+      timeZone: fixedTimeZone("UTC"),
       state: { listActive: async () => records, numbers: numbersOf(records) },
       readText: async (record) => TEXT[record.id],
       storeText: async ({ text, dataClassification }) => {
@@ -214,6 +217,7 @@ describe("owner profile composition", () => {
     };
     const spans: unknown[] = [];
     const profile = new OwnerProfileService({
+      timeZone: fixedTimeZone("UTC"),
       state: { listActive: async () => records, numbers: numbersOf(records) },
       conversations: {
         span: async (input) => {
@@ -288,7 +292,7 @@ describe("owner profile composition", () => {
         stored.push(text);
       },
       digest: (text) => `digest-${text.length}`,
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
     });
     await profile.compose({
       ownerId: OWNER_ID,
@@ -404,6 +408,7 @@ describe("owner profile composition", () => {
     const snapshotOf = async (snapshotCharacterBudget?: number) => {
       const stored: string[] = [];
       const profile = new OwnerProfileService({
+        timeZone: fixedTimeZone("UTC"),
         state: { listActive: async () => listed, numbers: numbersOf(listed) },
         conversations: {
           span: async () => ({
@@ -648,7 +653,7 @@ describe("owner agenda", () => {
         stored.push({ ref, text });
       },
       digest: (text) => `digest-${text.length}`,
-      timeZone: "Asia/Shanghai",
+      timeZone: fixedTimeZone("Asia/Shanghai"),
       reminders: {
         listUpcoming: async ({ from, to }) => {
           windows.push({ from, to });
@@ -660,7 +665,10 @@ describe("owner agenda", () => {
             dueAt: "2026-10-27T07:00:00.000Z",
             remindAt: "2026-10-27T06:00:00.000Z",
             repeat: "none" as const,
+            floating: false,
+            timeZone: null,
             status: "scheduled" as const,
+            createdBy: "owner" as const,
             dismissedAt: null,
             createdAt: NOW,
             updatedAt: NOW,
@@ -727,7 +735,7 @@ describe("owner agenda", () => {
         stored.push({ ref, text });
       },
       digest: (text) => `digest-${text.length}-${text}`,
-      timeZone: "Asia/Tokyo",
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       ...(options.pins
         ? {
             pins: {
@@ -755,7 +763,10 @@ describe("owner agenda", () => {
                   dueAt,
                   remindAt: dueAt,
                   repeat: "none" as const,
+                  floating: false,
+                  timeZone: null,
                   status: "scheduled" as const,
+                  createdBy: "owner" as const,
                   dismissedAt: null,
                   createdAt: NOW,
                   updatedAt: NOW,

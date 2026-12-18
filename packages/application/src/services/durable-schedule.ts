@@ -111,7 +111,11 @@ function dailyCandidates(
 
 export function evaluateDurableSchedule(
   schedule: DurableSchedule,
-  input: { readonly now: string; readonly lastScheduledAt: string | null },
+  input: {
+    readonly now: string;
+    readonly lastScheduledAt: string | null;
+    readonly lastLocalDate?: string | null;
+  },
 ): ScheduleEvaluation {
   const now = canonicalTimestamp(input.now, "now");
   const last =
@@ -194,19 +198,21 @@ export function evaluateDurableSchedule(
   }
   const start = Math.max((last ?? now - 4 * 86_400_000) + 1, now - 4 * 86_400_000);
   const lastLocalDate =
-    last === null
-      ? null
-      : (dailyCandidates(schedule, last, last, null).at(0)?.localDate ??
-        (() => {
-          const formatter = new Intl.DateTimeFormat("en-CA", {
-            timeZone: schedule.timeZone,
-            year: "numeric",
-            month: "2-digit",
-            day: "2-digit",
-          });
-          const parts = formatter.formatToParts(new Date(last));
-          return `${requiredDatePart(parts, "year")}-${requiredDatePart(parts, "month")}-${requiredDatePart(parts, "day")}`;
-        })());
+    input.lastLocalDate !== undefined
+      ? input.lastLocalDate
+      : last === null
+        ? null
+        : (dailyCandidates(schedule, last, last, null).at(0)?.localDate ??
+          (() => {
+            const formatter = new Intl.DateTimeFormat("en-CA", {
+              timeZone: schedule.timeZone,
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            });
+            const parts = formatter.formatToParts(new Date(last));
+            return `${requiredDatePart(parts, "year")}-${requiredDatePart(parts, "month")}-${requiredDatePart(parts, "day")}`;
+          })());
   const candidates = dailyCandidates(schedule, start, now + 4 * 86_400_000, lastLocalDate).filter(
     ({ at }) => last === null || at > last,
   );

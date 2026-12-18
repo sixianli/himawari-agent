@@ -3,8 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   type ApprovalRequest,
+  fixedTimeZone,
+  type OwnerTimeZoneReader,
   type PayloadProtectorPort,
   ProductThreadGatewayAdapter,
+  type RuntimeRequest,
   SessionTraceRecorder,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
@@ -51,6 +54,8 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionReviews } from "../../apps/agent-service/src/production-reviews.ts";
+import { ProductionRoundTitles } from "../../apps/agent-service/src/production-round-titles.ts";
 import { HIMAWARI_IDENTITY } from "../../apps/agent-service/src/production-run-policy.ts";
 import { subthreadLedgerRow } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import {
@@ -105,6 +110,29 @@ describe("subthreads opened by the main conversation", () => {
       "子线程测试结束时全库不能有游离节点",
     ).toEqual([]);
   });
+
+  class TravellingOwner implements OwnerTimeZoneReader {
+    readonly #stays: { readonly timeZone: string; readonly from: number }[] = [
+      { timeZone: "Asia/Tokyo", from: Number.NEGATIVE_INFINITY },
+    ];
+
+    current(): string {
+      return this.#stays.at(-1)?.timeZone ?? "UTC";
+    }
+
+    at(instant: string | number): string {
+      const at = typeof instant === "number" ? instant : Date.parse(instant);
+      return this.#stays.findLast((stay) => stay.from <= at)?.timeZone ?? "UTC";
+    }
+
+    known(): boolean {
+      return true;
+    }
+
+    moveTo(timeZone: string, from: string): void {
+      this.#stays.push({ timeZone, from: Date.parse(from) });
+    }
+  }
 
   async function fixture(
     options: {
@@ -185,7 +213,9 @@ describe("subthreads opened by the main conversation", () => {
       conversation: (runId) => subthreads.conversation(runId),
     });
     const reportedOrphans: string[] = [];
+    const owner = new TravellingOwner();
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
+      timeZone: owner,
       ...scope,
       mainThread,
       threads,
@@ -563,7 +593,11 @@ describe("subthreads opened by the main conversation", () => {
       }
     };
     return {
+      owner,
       repository,
+      payloads,
+      protector,
+      now,
       traceTool,
       spend,
       reportedOrphans,
@@ -626,6 +660,22 @@ describe("subthreads opened by the main conversation", () => {
     expect(HIMAWARI_IDENTITY).toContain("也每件开一个子线程同时去办");
   });
 
+  it("[ADR 0335] tells the model every field the scheduled task tool takes, and which hour moves with the owner", () => {
+    const tool = mainSubthreadDescriptors().find((entry) => entry.name === "scheduled_task_create");
+    const text = tool && "description" in tool ? tool.description : "";
+    const parameters = (tool && "parameters" in tool ? tool.parameters : {}) as {
+      properties: Record<string, { properties?: Record<string, unknown> }>;
+    };
+    const fields = Object.entries(parameters.properties).flatMap(([name, schema]) => [
+      name,
+      ...Object.keys(schema.properties ?? {}),
+    ]);
+    expect(fields).toContain("time_zone");
+    expect(fields.filter((name) => !text.includes(name))).toEqual([]);
+    expect(text).toContain("用户换了时区就按新地方的同一个钟点做");
+    expect(text).toContain("用户换时区它也不动");
+  });
+
   it("[ADR-0285] schedules a daily task in its own subthread and wakes it once per due time", async () => {
     const f = await fixture();
     const said = await f.ownerSays("umbrella", "每晚九点查一下明天要不要带伞");
@@ -677,6 +727,77 @@ describe("subthreads opened by the main conversation", () => {
     expect(f.query("SELECT status FROM subthreads")).toEqual([{ status: "open" }]);
   });
 
+  it("[ADR 0335] a daily task follows the owner to a new zone once per local day, and one pinned to a place stays put", async () => {
+    const f = await fixture();
+    const said = await f.ownerSays(
+      "travel",
+      "每天早上八点给我简报，另外每个交易日东京八点看一下盘",
+    );
+    const brief = (await f.call(said.runId, "scheduled_task_create", {
+      task: "整理今天的简报",
+      schedule: { daily_at: "08:00" },
+      created_by: "owner",
+      matter: "简报",
+      title: "每日简报",
+    })) as { value: { timer: string; next_at: string } };
+    const market = (await f.call(said.runId, "scheduled_task_create", {
+      task: "看一下东京开盘",
+      schedule: { daily_at: "08:00" },
+      time_zone: "Asia/Tokyo",
+      created_by: "owner",
+      matter: "看盘",
+      title: "东京开盘",
+    })) as { value: { timer: string; next_at: string } };
+    expect(brief.value.next_at).toBe("2026-11-25T23:00:00.000Z");
+    expect(market.value.next_at).toBe("2026-11-25T23:00:00.000Z");
+    await expect(
+      f.call(said.runId, "scheduled_task_create", {
+        task: "火星上看日出",
+        schedule: { daily_at: "06:00" },
+        time_zone: "Mars/Olympus",
+        created_by: "owner",
+        matter: "日出",
+        title: "火星日出",
+      }),
+    ).rejects.toThrow();
+    const nextOf = (id: string) =>
+      f.query<{ next_at: string | null }>(
+        "SELECT next_at FROM subthread_timers WHERE id = ?",
+        id,
+      )[0]?.next_at;
+
+    f.setNow("2026-11-25T23:00:05.000Z");
+    await f.subthreads.tickTimers();
+    expect(timerEvents(f).map((event) => event.source_version)).toEqual([
+      "2026-11-25T23:00:00.000Z",
+      "2026-11-25T23:00:00.000Z",
+    ]);
+
+    f.setNow("2026-11-26T00:00:00.000Z");
+    f.owner.moveTo("Europe/London", "2026-11-26T00:00:00.000Z");
+    await f.subthreads.followOwnerTimeZone();
+    expect(nextOf(brief.value.timer)).toBe("2026-11-27T08:00:00.000Z");
+    expect(nextOf(market.value.timer)).toBe("2026-11-26T23:00:00.000Z");
+
+    f.setNow("2026-11-26T08:00:05.000Z");
+    await f.subthreads.tickTimers();
+    expect(timerEvents(f)).toHaveLength(2);
+    f.setNow("2026-11-27T08:00:05.000Z");
+    await f.subthreads.tickTimers();
+    expect(
+      timerEvents(f)
+        .filter((event) => event.source_ref === brief.value.timer)
+        .map((event) => event.source_version),
+    ).toEqual(["2026-11-25T23:00:00.000Z", "2026-11-27T08:00:00.000Z"]);
+    const views = await f.subthreads.listTimers();
+    expect(views.find((view) => view.timer.id === brief.value.timer)?.schedule).toBe(
+      "每天 08:00（Europe/London）",
+    );
+    expect(views.find((view) => view.timer.id === market.value.timer)?.schedule).toBe(
+      "每天 08:00（Asia/Tokyo）",
+    );
+  });
+
   it("REVERSE: after the service was down a recurring task runs only its latest missed time, and a late follow-up runs once", async () => {
     const f = await fixture();
     const said = await f.ownerSays("watch", "每五分钟看一下那个页面，下午再跟进一次");
@@ -691,7 +812,7 @@ describe("subthreads opened by the main conversation", () => {
     const once = (await f.call(said.runId, "scheduled_task_create", {
       task: "跟进那封信有没有回",
       schedule: { once_at: "2026-11-25T09:10:00+09:00" },
-      created_by: "self",
+      created_by: "agreed",
       matter: "跟进回信",
       title: "跟进回信",
     })) as { value: { timer: string; next_at: string } };
@@ -789,6 +910,7 @@ describe("subthreads opened by the main conversation", () => {
       dueAt: "2026-11-27T23:00:00.000Z",
       remindAt: "2026-11-27T23:00:00.000Z",
       repeat: "none",
+      createdBy: "self",
       dismissedAt: null,
       createdAt: START,
       updatedAt: START,
@@ -797,6 +919,7 @@ describe("subthreads opened by the main conversation", () => {
       [rent.id, rent],
     ]);
     const control = new ProductionTimerControl({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       subthreads: f.subthreads,
       scope,
       clock: { now: () => START },
@@ -812,6 +935,9 @@ describe("subthreads opened by the main conversation", () => {
                 dueAt: row.dueAt,
                 remindAt: row.remindAt,
                 repeat: row.repeat,
+                floating: true,
+                timeZone: "Asia/Tokyo",
+                createdAt: row.createdAt,
               })),
             more: false,
           }),
@@ -870,7 +996,7 @@ describe("subthreads opened by the main conversation", () => {
         task: "交房租",
         ownerWords: null,
         schedule: "一次，2026-11-28 08:00（Asia/Tokyo）",
-        createdBy: "owner",
+        createdBy: "self",
         status: "active",
         nextAt: rent.remindAt,
         lastAt: null,
@@ -943,6 +1069,7 @@ describe("subthreads opened by the main conversation", () => {
     });
     await f.settle(wake);
     const control = new ProductionTimerControl({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       subthreads: f.subthreads,
       scope,
       clock: { now: () => START },
@@ -963,6 +1090,120 @@ describe("subthreads opened by the main conversation", () => {
       ownerWords: "- 每晚九点查一下明天要不要带伞\n- 下雨的话顺便提醒我穿厚点",
       lastResult: { text: "明天有雨\n记得带伞" },
     });
+  });
+
+  it("[ADR-0341] lists the reviews she set herself in the task list as her own follow-ups, with why, and lets the owner pause, resume and cancel them", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const reviews = new ProductionReviews({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store: f.repository.mainThreadReviews(),
+      payloads: f.payloads,
+      protector: f.protector,
+      clock: { now: () => START },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      mainThread: { read: async () => main },
+    });
+    const set = (await reviews.run({
+      runId: "run:owner-ticket",
+      toolCallId: "call-ticket",
+      capabilityRef: "owner.review",
+      capabilityHandleRef: null,
+      arguments: {
+        at: "2026-11-28T08:00:00+09:00",
+        about: "火车票开售，提醒用户去抢",
+        basis: "用户说“12 月的票 11 月 28 日开售”",
+      },
+    } as never)) as { value: { review: string } };
+    await reviews.run({
+      runId: "run:owner-ticket",
+      toolCallId: "call-whole",
+      capabilityRef: "owner.review",
+      capabilityHandleRef: null,
+      arguments: { at: "2026-11-29T08:00:00+09:00", basis: "周末前整体看一遍" },
+    } as never);
+    const control = new ProductionTimerControl({
+      subthreads: f.subthreads,
+      reviews,
+      scope,
+      clock: { now: () => START },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+    });
+    const read = async () => {
+      const snapshot = await control.query({
+        kind: "query",
+        type: "timers.read",
+        payload: {},
+      } as never);
+      return (
+        gatewayV2MessageSchema.parseJson(
+          gatewayV2MessageSchema.serialize(
+            contractFixture("snapshot", "timers.snapshot", snapshot.payload) as never,
+          ),
+        ) as unknown as { payload: { timers: Record<string, unknown>[] } }
+      ).payload.timers;
+    };
+    const change = (action: string, timerId = set.value.review) =>
+      control.execute({
+        kind: "command",
+        type: "timers.change",
+        actor: { actorType: "owner", actorId: "owner" },
+        scope,
+        payload: { timerId, action },
+      } as never);
+    expect(await read()).toEqual([
+      {
+        timerId: set.value.review,
+        kind: "follow_up",
+        title: null,
+        task: "火车票开售，提醒用户去抢",
+        ownerWords: "用户说“12 月的票 11 月 28 日开售”",
+        schedule: "一次，2026-11-28 08:00（Asia/Tokyo）",
+        createdBy: "self",
+        status: "active",
+        nextAt: "2026-11-27T23:00:00.000Z",
+        lastAt: null,
+        runCount: 0,
+        spentMicros: 0,
+        runBudgetMicros: null,
+        lastResult: null,
+        createdAt: START,
+        condition: null,
+        checkEveryMinutes: null,
+      },
+      expect.objectContaining({
+        kind: "follow_up",
+        task: "把整体情况过一遍，看有没有你该知道或该拿主意的事",
+        ownerWords: "周末前整体看一遍",
+        createdBy: "self",
+      }),
+    ]);
+    await change("pause");
+    expect((await read())[0]).toMatchObject({ status: "paused" });
+    await change("resume");
+    expect((await read())[0]).toMatchObject({ status: "active" });
+    await change("cancel");
+    expect((await read()).map((row) => row["task"])).toEqual([
+      "把整体情况过一遍，看有没有你该知道或该拿主意的事",
+    ]);
+    await expect(change("resume")).rejects.toThrow("TIMER_STATE_CHANGED");
+    await expect(change("cancel", "review:unknown")).rejects.toThrow("TIMER_NOT_FOUND");
+  });
+
+  it("[ADR-0341] lets scheduled_task_create take only what the owner asked for or agreed to, and points her own follow-ups to review_schedule", () => {
+    const schedule = mainSubthreadDescriptors().find(
+      ({ name }) => name === "scheduled_task_create",
+    ) as
+      | {
+          readonly description: string;
+          readonly parameters: { properties: Record<string, { enum?: string[] }> };
+        }
+      | undefined;
+    const properties = schedule?.parameters.properties ?? {};
+    expect(properties["created_by"]?.enum).toEqual(["owner", "agreed"]);
+    expect(schedule?.description).toContain("你自己想到的跟进不用这个，用 review_schedule");
+    expect(schedule?.description).not.toContain("self 是你自己想到的");
   });
 
   it("REVERSE: refuses a schedule that is not exactly one of the three kinds and stores nothing", async () => {
@@ -991,6 +1232,15 @@ describe("subthreads opened by the main conversation", () => {
         created_by: "someone",
         matter: "天气",
         title: "查天气",
+      }),
+    ).rejects.toBeInstanceOf(SubthreadToolError);
+    await expect(
+      f.call(said.runId, "scheduled_task_create", {
+        task: "跟进那封信有没有回",
+        schedule: { once_at: "2026-11-25T21:00:00+09:00" },
+        created_by: "self",
+        matter: "跟进回信",
+        title: "跟进回信",
       }),
     ).rejects.toBeInstanceOf(SubthreadToolError);
     expect(f.query("SELECT COUNT(*) AS n FROM subthread_timers")).toEqual([{ n: 0 }]);
@@ -1936,6 +2186,12 @@ describe("subthreads opened by the main conversation", () => {
     expect(
       f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_kind = 'subthread_continue'"),
     ).toEqual([{ n: 0 }]);
+    const notBefore = f.query<{ notBefore: string }>(
+      "SELECT not_before AS notBefore FROM inbox_events WHERE run_id IS NULL AND status = 'queued'",
+    )[0]?.notBefore;
+    if (!notBefore) throw new Error("the failed run left no retry time");
+    expect(await f.worker.claim()).toBeUndefined();
+    f.setNow(notBefore);
     const retried = await f.started(opened.subthread);
     fail(retried.runId, "RUN_EXECUTION_DEADLINE_EXCEEDED");
     expect(await retried.handled).toMatchObject({ status: "done", result: "handled" });
@@ -2574,6 +2830,7 @@ describe("subthreads opened by the main conversation", () => {
     ).value.task;
     await f.call(said.runId, "condition_task_update", { task: polled, met_note: "降到 4800" });
     const control = new ProductionTimerControl({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       subthreads: f.subthreads,
       scope,
       clock: { now: () => START },
@@ -3405,7 +3662,7 @@ describe("subthreads opened by the main conversation", () => {
       ]),
     );
     expect(rows.map((row) => row.subthreadId)).not.toContain(other.subthread);
-    expect(rows.every((row) => typeof row.openedByToolCallId === "string")).toBe(true);
+    expect(rows.every((row) => row.openedByStepId?.startsWith("tool:"))).toBe(true);
     expect(
       f.query<{ subthread_id: string | null; run_id: string | null }>(
         "SELECT subthread_id, run_id FROM inbox_events WHERE source_ref LIKE 'result:%'",
@@ -3419,6 +3676,102 @@ describe("subthreads opened by the main conversation", () => {
     expect(
       alone.work.matters.flatMap((matter) => matter.subthreads).map((row) => row.subthreadId),
     ).toEqual([other.subthread]);
+  });
+
+  const roundTitles = (
+    f: Awaited<ReturnType<typeof fixture>>,
+    generate: (prompt: string) => Promise<string>,
+  ) => {
+    const work = new ProductionRoundTitles({
+      threads: f.threads,
+      rounds: f.store,
+      payloads: f.payloads,
+      protector: f.protector,
+      clock: { now: f.now },
+      assertActive: async () => {},
+      externalTag: async () => (kind: string, value: string) => `${kind}${value.length}`,
+      generate: (_request, prompt) => generate(prompt),
+    });
+    const run = async (runId: string) => {
+      const main = await f.mainThread.ensure();
+      await work.run({ ...scope, threadId: main, runId } as RuntimeRequest);
+    };
+    return { run, backlog: () => work.backlog(scope) };
+  };
+
+  it("[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const umbrella = await f.ownerSays("umbrella", "明天东京要不要带伞，帮我看下");
+    await f.finish(main, umbrella.runId);
+    const hotels = await f.open("hotels", "比较难波附近三家酒店，看价格和离车站远近");
+    await f.call(hotels.runId, "subthread_open", {
+      ...BRIEF,
+      title: "查第二家",
+      owner_messages: [hotels.messageId],
+    });
+    await f.finish(main, hotels.runId);
+    const prompts: string[] = [];
+    const { run, backlog } = roundTitles(f, async (prompt) => {
+      prompts.push(prompt);
+      return prompt.includes("酒店") ? "比较难波附近三家酒店" : "明天东京要不要带伞";
+    });
+    expect(await backlog()).toEqual({ kind: "queue", count: 2, oldestAt: null, more: false });
+    await run(hotels.runId);
+    expect(prompts).toHaveLength(2);
+    expect(await f.subthreads.rounds([umbrella.runId, hotels.runId, "run:unknown"])).toEqual([
+      { runId: umbrella.runId, title: "明天东京要不要带伞", subthreadCount: 0 },
+      { runId: hotels.runId, title: "比较难波附近三家酒店", subthreadCount: 2 },
+      { runId: "run:unknown", title: null, subthreadCount: 0 },
+    ]);
+    expect((await f.threads.read(OWNER_ID, AGENT_ID, main))?.titleRef ?? null).toBeNull();
+    expect(await backlog()).toMatchObject({ count: 0 });
+
+    const again = await f.ownerSays("again", "再查一下大阪的天气");
+    await run(again.runId);
+    expect(prompts).toHaveLength(3);
+    expect((await f.subthreads.rounds([again.runId]))[0]?.title).toBe("明天东京要不要带伞");
+  });
+
+  it("[ADR-0337] REVERSE: a failed model call leaves every round untitled for the next try, an unusable answer falls back to the opening words, and a round started by a subthread's result gets no title", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const said = await f.open("old", "比较难波三家酒店");
+    await f.finish(main, said.runId);
+    const child = await f.started(said.subthread);
+    await f.call(child.runId, "subthread_return", {
+      conclusion: "第一家每晚 1.8 万日元",
+      criteria: ["价格：查了"],
+    });
+    await f.settle(child);
+    const followUp = await f.started(main);
+    await f.settle(followUp);
+    const fresh = await f.ownerSays(
+      "fresh",
+      "帮我把今天收到的三封工作邮件挑出要回的并起草回复，语气客气一点",
+    );
+    const failing = roundTitles(f, async () => {
+      throw new Error("provider unavailable");
+    });
+    await expect(failing.run(fresh.runId)).rejects.toThrow("provider unavailable");
+    expect(await f.subthreads.rounds([fresh.runId, said.runId, followUp.runId])).toEqual([
+      { runId: fresh.runId, title: null, subthreadCount: 0 },
+      { runId: said.runId, title: null, subthreadCount: 1 },
+      { runId: followUp.runId, title: null, subthreadCount: 0 },
+    ]);
+    const rambling = roundTitles(f, async (prompt) =>
+      prompt.includes("邮件") ? "第一行\n第二行" : "比较难波三家酒店",
+    );
+    await rambling.run(fresh.runId);
+    expect(await f.subthreads.rounds([fresh.runId, said.runId, followUp.runId])).toEqual([
+      {
+        runId: fresh.runId,
+        title: "帮我把今天收到的三封工作邮件挑出要回的并起草回复…",
+        subthreadCount: 0,
+      },
+      { runId: said.runId, title: "比较难波三家酒店", subthreadCount: 1 },
+      { runId: followUp.runId, title: null, subthreadCount: 0 },
+    ]);
   });
 
   it("[ADR-0320] REVERSE: a run that opened no first-layer subthread sums up to an empty tree, and an unknown run to nothing", async () => {

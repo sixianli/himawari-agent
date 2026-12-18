@@ -31,6 +31,7 @@ import {
   type RecordedClassification,
   sameClassification,
   storedClassification,
+  storedValuesAtMost,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { isKnownMemorySourceType, PERCEPTION_MEMORY_SOURCE_ID } from "./memory-source-types.ts";
@@ -64,7 +65,6 @@ interface MemoryRow {
   readonly supersededBy: string | null;
   readonly useCount: number;
   readonly evidenceVerified: number;
-  readonly sensitiveTopic: string | null;
   readonly recordedAt: string | null;
   readonly tentative: number;
   readonly subCategory: string | null;
@@ -159,16 +159,6 @@ const CATEGORIES = new Set<string>([
   "event",
   "other",
 ] satisfies MemoryCategory[]);
-const SENSITIVE_TOPICS = new Set<string>([
-  "health",
-  "finance",
-  "beliefs",
-  "intimacy",
-  "third_party",
-  "location",
-  "legal",
-  "other",
-]);
 const DEFAULT_MEMORY_ATTRIBUTES: ProductMemoryAttributes = Object.freeze({
   category: "other",
   importancePermille: 500,
@@ -178,8 +168,8 @@ const DEFAULT_MEMORY_ATTRIBUTES: ProductMemoryAttributes = Object.freeze({
   supersededBy: null,
   evidenceVerified: false,
 });
-const MODEL_VISIBLE_CLASSIFICATIONS = new Set(["public", "private", "sensitive"]);
-const CLASSIFICATIONS = new Set(["public", "private", "sensitive", "restricted"]);
+const MODEL_VISIBLE_CLASSIFICATIONS = new Set<string>(storedValuesAtMost("private"));
+const CLASSIFICATIONS = new Set<string>(storedValuesAtMost("restricted"));
 const MAXIMUM_ENTITIES = 16;
 const MAXIMUM_INDEX_TERMS = 512;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -252,7 +242,7 @@ const memorySelect = `SELECT id, owner_id AS ownerId, agent_id AS agentId, revis
   provider_record_id AS providerRecordId, last_used_at AS lastUsedAt, updated_at AS updatedAt,
   category, importance_permille AS importancePermille, valid_from AS validFrom,
   valid_to AS validTo, superseded_by AS supersededBy, use_count AS useCount,
-  evidence_verified AS evidenceVerified, sensitive_topic AS sensitiveTopic,
+  evidence_verified AS evidenceVerified,
   recorded_at AS recordedAt, tentative, sub_category AS subCategory,
   import_batch_id AS importBatchId, stance
   FROM memory_records`;
@@ -528,13 +518,6 @@ export class SqliteMemoryOperations {
         validTo: row.validTo,
         supersededBy: row.supersededBy as MemoryId | null,
         evidenceVerified: row.evidenceVerified === 1,
-        ...(row.sensitiveTopic
-          ? {
-              sensitiveTopic: row.sensitiveTopic as NonNullable<
-                ProductMemoryAttributes["sensitiveTopic"]
-              >,
-            }
-          : {}),
         ...(row.tentative === 1 ? { tentative: true } : {}),
         ...(row.subCategory ? { subCategory: row.subCategory } : {}),
         ...(row.importBatchId ? { importBatchId: row.importBatchId } : {}),
@@ -653,7 +636,6 @@ export class SqliteMemoryOperations {
       !validMemoryTime(attributes.validFrom) ||
       !validMemoryTime(attributes.validTo) ||
       attributes.supersededBy === memory.id ||
-      !(attributes.sensitiveTopic == null || SENSITIVE_TOPICS.has(attributes.sensitiveTopic)) ||
       attributes.entities.length > MAXIMUM_ENTITIES ||
       (attributes.subCategory != null &&
         (attributes.subCategory.trim().length === 0 || [...attributes.subCategory].length > 32)) ||
@@ -760,9 +742,9 @@ export class SqliteMemoryOperations {
               id, owner_id, agent_id, revision, status, content_ref, classification,
               source_thread_id, inference, confidence_permille, policy_version,
               provider_record_id, last_used_at, updated_at, category, importance_permille,
-              valid_from, valid_to, superseded_by, evidence_verified, sensitive_topic,
+              valid_from, valid_to, superseded_by, evidence_verified,
               recorded_at, tentative, sub_category, import_batch_id, stance
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             input.memory.id,
@@ -785,7 +767,6 @@ export class SqliteMemoryOperations {
             attributes.validTo,
             attributes.supersededBy,
             attributes.evidenceVerified ? 1 : 0,
-            attributes.sensitiveTopic ?? null,
             input.memory.updatedAt,
             attributes.tentative === true ? 1 : 0,
             attributes.subCategory ?? null,
@@ -809,7 +790,7 @@ export class SqliteMemoryOperations {
               classification = ?, source_thread_id = ?, inference = ?, confidence_permille = ?,
               policy_version = ?, provider_record_id = ?, last_used_at = ?, updated_at = ?,
               category = ?, importance_permille = ?, valid_from = ?, valid_to = ?,
-              superseded_by = ?, evidence_verified = ?, sensitive_topic = ?, tentative = ?,
+              superseded_by = ?, evidence_verified = ?, tentative = ?,
               sub_category = ?, stance = ?
             WHERE id = ?`,
           )
@@ -831,7 +812,6 @@ export class SqliteMemoryOperations {
             attributes.validTo,
             attributes.supersededBy,
             attributes.evidenceVerified ? 1 : 0,
-            attributes.sensitiveTopic ?? null,
             attributes.tentative === true ? 1 : 0,
             attributes.subCategory ?? null,
             attributes.stance ?? null,

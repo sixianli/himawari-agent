@@ -7,7 +7,11 @@ import {
   type ThreadRepositoryPort,
   type ThreadUpdateInput,
 } from "@himawari-agent/application";
-import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
+import {
+  type RecordedClassification,
+  sameClassification,
+  storedClassification,
+} from "@himawari-agent/application/runtime-port";
 import { THREAD_TITLE, TRUSTED_PROMPT_TEXTS } from "@himawari-agent/prompt-catalog";
 import {
   type EgressPlaceholderKind,
@@ -29,6 +33,19 @@ export function parseThreadTitle(generated: string): string {
   return title;
 }
 
+export function titleFromModel(
+  generated: string,
+  prompt: string,
+  tag: (kind: EgressPlaceholderKind, value: string) => string,
+): string {
+  return parseThreadTitle(
+    restorePlaceholders(
+      generated,
+      placeholderTable(prompt, tag, { trusted: TRUSTED_PROMPT_TEXTS, jsonEmbedded: true }),
+    ),
+  );
+}
+
 export class ProductionThreadTitles {
   readonly #pending = new Map<string, { work: Promise<void>; admitted: Promise<void> }>();
   #stopping = false;
@@ -42,6 +59,7 @@ export class ProductionThreadTitles {
     externalTag: () => Promise<(kind: EgressPlaceholderKind, value: string) => string>;
     generate: (request: RuntimeRequest, prompt: string, onAdmitted: () => void) => Promise<string>;
     onFailure: (error: unknown) => void;
+    mainRounds?: { wake(request: RuntimeRequest): void };
   };
   constructor(options: ProductionThreadTitles["options"]) {
     this.options = options;
@@ -69,19 +87,32 @@ export class ProductionThreadTitles {
     this.#stopping = true;
     await Promise.allSettled([...this.#pending.values()].map(({ work }) => work));
   }
+  async #summarize(
+    request: RuntimeRequest,
+    dataClassification: RecordedClassification,
+    text: string,
+    onAdmitted: () => void,
+  ): Promise<string> {
+    const prompt = threadTitlePrompt(text);
+    const generated = await this.options.generate(
+      { ...request, dataClassification: storedClassification(dataClassification) },
+      prompt,
+      onAdmitted,
+    );
+    return titleFromModel(generated, prompt, await this.options.externalTag());
+  }
+
   async #generate(request: RuntimeRequest, onAdmitted: () => void): Promise<void> {
     const { threadId, ownerId, agentId } = request;
     if (!threadId) return;
     const thread = await this.options.threads.read(ownerId, agentId, threadId);
-    if (
-      !thread ||
-      thread.origin === "think" ||
-      thread.status !== "active" ||
-      thread.titleRef ||
-      thread.titleSource === "owner" ||
-      (await this.options.threads.readMain(ownerId, agentId)) === threadId
-    )
+    if (!thread || thread.status !== "active") return;
+    if ((await this.options.threads.readMain(ownerId, agentId)) === threadId) {
+      onAdmitted();
+      this.options.mainRounds?.wake(request);
       return;
+    }
+    if (thread.origin === "think" || thread.titleRef || thread.titleSource === "owner") return;
     const messages = await this.options.threads.listMessages(ownerId, agentId, threadId, 0, 20);
     const first = messages.find(
       (message) => message.role === "owner" && message.status === "committed",
@@ -99,20 +130,9 @@ export class ProductionThreadTitles {
     );
     if (!text.trim()) return;
     await this.options.assertActive();
-    const prompt = threadTitlePrompt(text);
     let title: string;
     try {
-      const generated = await this.options.generate(
-        { ...request, dataClassification: storedClassification(first.dataClassification) },
-        prompt,
-        onAdmitted,
-      );
-      const tag = await this.options.externalTag();
-      const restored = restorePlaceholders(
-        generated,
-        placeholderTable(prompt, tag, { trusted: TRUSTED_PROMPT_TEXTS, jsonEmbedded: true }),
-      );
-      title = parseThreadTitle(restored);
+      title = await this.#summarize(request, first.dataClassification, text, onAdmitted);
     } catch (error) {
       this.options.onFailure(error);
       title = openingWords(text);
@@ -174,7 +194,7 @@ export class ProductionThreadTitles {
 
 const FALLBACK_TITLE_LENGTH = 24;
 
-function openingWords(text: string): string {
+export function openingWords(text: string): string {
   const characters = Array.from(text.trim().replace(/\s+/gu, " "));
   const opening = characters.slice(0, FALLBACK_TITLE_LENGTH).join("").trim();
   return characters.length > FALLBACK_TITLE_LENGTH ? `${opening}…` : opening;
