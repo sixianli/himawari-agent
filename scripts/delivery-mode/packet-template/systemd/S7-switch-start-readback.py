@@ -210,6 +210,11 @@ def static_root_configuration(original):
         expected['runPolicy'][key] = value
     for secret in json.loads('__PKT_TARGET_SECRET_REFERENCES_JSON__'):
         expected['secretReferences'] = [entry for entry in expected.get('secretReferences') or [] if not (isinstance(entry, dict) and entry.get('ref') == secret['ref'])] + [secret]
+    approved_socket = json.loads('__PKT_TARGET_HTTP_SOCKET_JSON__')
+    if approved_socket is not None:
+        expected['http'].pop('listenHost', None)
+        expected['http'].pop('listenPort', None)
+        expected['http']['listenSocketPath'] = approved_socket
     return expected
 static_root_config = static_root_configuration(original_configuration)
 static_root_config_bytes = (json.dumps(static_root_config, indent=2, ensure_ascii=False) + '\n').encode()

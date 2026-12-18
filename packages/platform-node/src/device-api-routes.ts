@@ -26,6 +26,7 @@ import {
   PERCEPTION_UTTERANCE_ID_PATTERN,
   PHONE_VOICE_PROOF_PREFIX,
   PORT_ERROR_CODES,
+  supportedTimeZone,
   TALK_PROOF_PREFIX,
   type ThreadGatewayRequestMessage,
   type UploadGrantPurpose,
@@ -91,15 +92,6 @@ import {
 
 const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 
-function supportedTimeZone(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 64) return false;
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
 const NOTIFICATION_ID = /^[A-Za-z0-9_-]{1,64}$/u;
 const SETTLED_MAXIMUM_IDS = 200;
 
@@ -452,6 +444,7 @@ export function deviceCallbackSchemeOf(state: string | null): string | undefined
 }
 
 export interface DeviceApiRouteOptions {
+  readonly handover?: AbortSignal;
   readonly home?: DeviceHomePort;
   readonly signIn?: DeviceSignInService;
   readonly connections?: (scope: PairedDeviceScope) => DeviceConnectionsPort | undefined;
@@ -862,28 +855,43 @@ function holdDeviceStream(
   });
 }
 
-async function* bounded(
+function reconnectFrame(reasonCode: string): string {
+  return `event: device.reconnect\ndata: ${JSON.stringify({ reasonCode })}\n\n`;
+}
+
+export async function* boundedStream(
   source: AsyncGenerator<string>,
   maximumMilliseconds: number,
+  handover?: AbortSignal,
 ): AsyncGenerator<string> {
   const deadline = Date.now() + maximumMilliseconds;
   const iterator = source[Symbol.asyncIterator]();
   try {
     while (true) {
+      if (handover?.aborted) {
+        yield reconnectFrame("SERVICE_HANDOVER");
+        return;
+      }
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        yield `event: device.reconnect\ndata: ${JSON.stringify({ reasonCode: "CONNECTION_MAX_LIFETIME" })}\n\n`;
+        yield reconnectFrame("CONNECTION_MAX_LIFETIME");
         return;
       }
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let onHandover: (() => void) | undefined;
       const next = await Promise.race([
         iterator.next(),
         new Promise<"deadline">((resolve) => {
           timer = setTimeout(() => resolve("deadline"), remaining);
         }),
+        new Promise<"handover">((resolve) => {
+          onHandover = () => resolve("handover");
+          handover?.addEventListener("abort", onHandover, { once: true });
+        }),
       ]);
       if (timer) clearTimeout(timer);
-      if (next === "deadline") continue;
+      if (onHandover) handover?.removeEventListener("abort", onHandover);
+      if (next === "deadline" || next === "handover") continue;
       if (next.done) return;
       yield next.value;
     }
@@ -1989,7 +1997,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             payload: { threadId },
           }) as ThreadExecutionEventsSubscription;
           const stream = Readable.from(
-            bounded(
+            boundedStream(
               options.streamExecution({
                 authentication,
                 subscription,
@@ -2000,6 +2008,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
                 },
               }),
               configuration.connectionMaxSeconds * 1000,
+              options.handover,
             ),
           );
           holdStream(
@@ -2678,7 +2687,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             : withActions;
         };
         const stream = Readable.from(
-          bounded(
+          boundedStream(
             signalled(
               options.streamThreadEvents({
                 gateway: options.threadGateway,
@@ -2694,6 +2703,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
               }),
             ),
             configuration.connectionMaxSeconds * 1000,
+            options.handover,
           ),
         );
         holdStream(

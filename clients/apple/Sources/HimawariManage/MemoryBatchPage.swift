@@ -75,7 +75,6 @@ struct MemoryBatchPage: View {
                         Button { openMemory(row.item.memoryId) } label: {
                             BatchItemRow(item: row.item, because: row.because, showsKept: row.showsKept)
                         }
-                        .buttonStyle(.pressable)
                         .accessibilityHint(M.batchUnsureFoot)
                     }
                 }

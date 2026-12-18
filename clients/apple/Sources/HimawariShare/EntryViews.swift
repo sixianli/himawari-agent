@@ -93,7 +93,7 @@ struct EntryHero: View {
     var body: some View {
         VStack(spacing: DesignTokens.Handover.heroGap) {
             Icon(icon, size: DesignTokens.Handover.heroIcon)
-                .foregroundStyle(Color.hmSun)
+                .foregroundStyle(Color.hmText)
             Text(title)
                 .font(.system(.title, weight: .semibold))
                 .foregroundStyle(Color.hmText)
@@ -164,7 +164,7 @@ public struct SafariEntryView: View {
     public var body: some View {
         VStack(spacing: DesignTokens.Handover.pageGap) {
             if model.settings.state(.safari) == .notSetUp {
-                EntryHero(icon: .brandSafariLarge, title: L.text("safari.hero"), purpose: L.text("safari.purpose"))
+                EntryHero(icon: .brandSafariLarge, title: L.text("safari.hero"))
                 EntrySteps(steps: steps)
                 EntryNote(text: L.text("safari.note"))
                 Spacer(minLength: 0)
@@ -173,16 +173,16 @@ public struct SafariEntryView: View {
                 } label: {
                     Text(L.text("safari.open"))
                 }
-                .buttonStyle(CapsuleButtonStyle(.primary, height: DesignTokens.Size.pillBig, fontSize: DesignTokens.Handover.buttonFontSize))
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .buttonSizing(.flexible)
             } else {
                 GroupedSection {
                     ToggleRow(Text(L.text("safari.toggle")), isOn: Binding(get: { model.isOn(.safari) }, set: { model.set(.safari, on: $0) })) {
                         Icon(.brandSafari)
                     }
                 }
-                EntryNote(text: L.text("safari.purpose"))
                 EntrySteps(steps: steps)
-                EntryNote(text: L.text("entry.note"))
                 Spacer(minLength: 0)
             }
         }
@@ -218,7 +218,6 @@ public struct ShareEntryView: View {
                 (.number2, L.text("share.step2.key"), L.text("share.step2")),
                 (.number3, L.text("share.step3.key"), L.text("share.step3")),
             ])
-            EntryNote(text: L.text("entry.note"))
             Spacer(minLength: 0)
         }
         .padding(EdgeInsets(top: DesignTokens.Size.sheetPaddingTop, leading: DesignTokens.Size.pagePaddingX, bottom: DesignTokens.Size.sheetPaddingBottom, trailing: DesignTokens.Size.pagePaddingX))

@@ -1,7 +1,6 @@
 "senses.title" = "Himawari に感じ取らせる";
 "senses.thisDevice" = "この iPhone";
 "senses.handedOver" = "あなたが渡すもの";
-"senses.footnote" = "どれも個別にオフにできます。オフにすると新しくは記録しません。記録済みのものは「感じ取ったこと」に残り、削除できます。";
 "senses.close" = "閉じる";
 
 "item.location.name" = "位置情報";
@@ -135,7 +134,6 @@
 "delete.segment.episodes" = "出来事ごと";
 "delete.segment.days" = "日ごと";
 "delete.segment.kinds" = "種類ごと";
-"delete.footer" = "サーバーとこの iPhone の両方から削除します。";
 "delete.confirmBody" = "サーバーとこの iPhone の両方から削除します。元には戻せません。";
 "delete.confirmEpisode" = "「%@」の出来事を削除しますか？";
 "delete.confirmThisEpisode" = "この出来事を削除しますか？";

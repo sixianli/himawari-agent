@@ -96,5 +96,31 @@
     "sandbox-services-created": 6000,
     "execution-worker-ready": 5800,
     "agent-service-ready": 830
+  },
+  "handoffProbe": {
+    "enforce": false,
+    "intervalSeconds": 0.25,
+    "cloudflareOriginTimeoutSeconds": 125,
+    "cloudflareOriginTimeoutSource": "https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-524/",
+    "appGraceSource": "clients/apple/Sources/HimawariCore/OfflineNotice.swift"
+  },
+  "door": {
+    "unit": "himawari-door.service",
+    "socketUnit": "himawari-door.socket",
+    "socketUnitReason": "端口由 systemd 拿着，以文件描述符 3 交给 Caddy（Caddyfile 写 bind fd/3，Caddy 2.9 起支持，https://github.com/caddyserver/caddy/pull/6573）；门口自己重启或升级时新连接在内核里排队，不会被拒",
+    "package": "caddy",
+    "listen": "127.0.0.1:8400",
+    "socket": "/run/himawari/active.sock",
+    "cloudflareMarginSeconds": 5,
+    "tryIntervalMilliseconds": 250,
+    "shutdownGraceSeconds": 10,
+    "shutdownGraceReason": "门口重启时等手上请求做完的上限；App 长连接到点被断后立即重连，新连接由 systemd 拿着的端口接住",
+    "minimumVersion": "2.11.9",
+    "minimumVersionReason": "Ubuntu 24.04 的 caddy 2.6.2 在 lb_try_duration 重试时丢掉 POST 请求体（http: invalid Read on closed Body，502），2.11.9 实测正常；见 scripts/operations/door/test_door.py",
+    "installGuide": "https://caddyserver.com/docs/install#debian-ubuntu-raspbian",
+    "aptKeyUrl": "https://dl.cloudsmith.io/public/caddy/stable/gpg.key",
+    "aptSigningFingerprint": "65760C51EDEA2017CEA2CA15155B6D79CA56EA34",
+    "aptKeyring": "/usr/share/keyrings/caddy-stable-archive-keyring.gpg",
+    "aptSource": "https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"
   }
 }

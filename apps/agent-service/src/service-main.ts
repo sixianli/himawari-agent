@@ -276,6 +276,7 @@ import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
+import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
@@ -2313,6 +2314,16 @@ export async function startTenantRuntime(
           }),
       });
       timerSubthreads = subthreads;
+      void followOwnerTimeZone(
+        ownerTimeZone,
+        [() => reminderWriter.followOwnerTimeZone(), () => subthreads.followOwnerTimeZone()],
+        (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "owner_time_zone.follow_failed",
+            code: stableErrorCode(error),
+          }),
+      )();
       const steering = new ProductionOwnerSteering({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -4168,6 +4179,10 @@ export async function startTenantRuntime(
             ruleSummary: async (ruleId) =>
               (await ownerRuleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ??
               null,
+            files: {
+              scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+              store: requireValue(repository).threadArtifacts(),
+            },
           }),
         threadTitle: async (threadId) => {
           const subthread = await requireValue(repository)
@@ -4444,8 +4459,10 @@ export async function startTenantRuntime(
       runs.memoryBackgroundStatus?.start();
       if (authorityLost) throw authorityLossError;
       await http.listen();
-      if (input.listen?.kind === "unix") {
-        boundListenPath = input.listen.path;
+      const listenSocketPath =
+        input.listen?.kind === "unix" ? input.listen.path : configuration.http?.listenSocketPath;
+      if (listenSocketPath !== undefined) {
+        boundListenPath = listenSocketPath;
       } else {
         const listenAddress = http.app.server.address();
         if (listenAddress === null || typeof listenAddress === "string")

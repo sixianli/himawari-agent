@@ -129,7 +129,10 @@ resume_backup_timers() {
   paused_backup_timers=""
 }
 prepare_log=""
+handoff_pid=""
+handoff_samples=""
 on_exit() {
+  [[ -z "$handoff_pid" ]] || kill -TERM "$handoff_pid" 2>/dev/null || true
   resume_backup_timers
   [[ -z "$prepare_log" ]] || rm -f "$prepare_log"
 }
@@ -201,24 +204,68 @@ new_release="$(/usr/bin/python3 -I -c 'import json, re, sys; parameters = json.l
 mkdir -p "$release_commits" && printf '%s\n' "$commit" > "$release_commits/$new_release" || refuse RELEASE_COMMIT_NOT_RECORDED "cannot record which commit $new_release is under $release_commits; the next deploy could not tell what is running" 3
 echo "CI_DEPLOY_RELEASE_RECORDED $new_release $commit"
 
+door_listen="$(instance_value door.listen)" || refuse INSTANCE_UNREADABLE "$instance_name has no door.listen"
+door_host="${door_listen%:*}"
+door_port="${door_listen##*:}"
+door() {
+  remote "/usr/bin/python3 -I '$repo/scripts/operations/door/door.py' $1 --instance '$repo/scripts/delivery-mode/instances/$instance_name.json'"
+}
+echo "CI_DEPLOY_DOOR_INSTALL"
+door install || refuse DOOR_INSTALL_FAILED "could not install or refresh the door in front of the service on $host; see the DOOR_FAILED line above" 3
+
+handoff_start() {
+  local authority
+  authority="$(remote "/usr/bin/python3 -I - '$(instance_value fixedByTemplate.config)'" <<'PY'
+import json, sys, urllib.parse
+print(urllib.parse.urlsplit(json.load(open(sys.argv[1]))['publicOrigin']).netloc)
+PY
+)" || { echo "CI_DEPLOY_HANDOFF_PROBE_NOT_STARTED: cannot read the public origin from the service configuration on $host" >&2; return 0; }
+  handoff_samples="$packet/run-logs/handoff-probe-$(date -u +%Y%m%dT%H%M%SZ).jsonl"
+  /usr/bin/python3 -I "$here/handoff_probe.py" run --connect-host "$door_host" --port "$door_port" --authority "$authority" --request-timeout "$(instance_value handoffProbe.cloudflareOriginTimeoutSeconds)" --interval "$(instance_value handoffProbe.intervalSeconds)" --samples "$handoff_samples" &
+  handoff_pid=$!
+  echo "CI_DEPLOY_HANDOFF_PROBE_STARTED pid=$handoff_pid samples=$handoff_samples"
+}
+
+handoff_finish() {
+  local enforce=0
+  [[ -n "$handoff_pid" ]] || return 0
+  kill -TERM "$handoff_pid" 2>/dev/null
+  wait "$handoff_pid" 2>/dev/null
+  handoff_pid=""
+  [[ "$(instance_value handoffProbe.enforce)" == True ]] && enforce=1
+  /usr/bin/python3 -I "$here/handoff_probe.py" report --samples "$handoff_samples" --swift "$repo/$(instance_value handoffProbe.appGraceSource)" --enforce "$enforce" && return 0
+  [[ "$enforce" -eq 1 ]] && return 1
+  echo "CI_DEPLOY_HANDOFF_PROBE_UNREADABLE: the handoff probe could not report; recorded only because handoffProbe.enforce is false" >&2
+  return 0
+}
+
+handoff_start
 echo "CI_DEPLOY_START $packet"
 HIMAWARI_DEPLOY_ON_FAILURE="${HIMAWARI_DEPLOY_ON_FAILURE:-rollback}" bash "$here/deploy.sh" "$packet"
 deploy_code=$?
 if [[ "$deploy_code" -ne 0 ]]; then
+  handoff_finish
   echo "CI_DEPLOY_FAILED exit=$deploy_code" >&2
   ( ensure_computers ) || echo "CI_DEPLOY_COMPUTERS_NOT_RESTARTED: the deploy failed and each user's computer service did not start again on the release that runs now" >&2
   exit 4
 fi
 
+echo "CI_DEPLOY_DOOR_OPEN"
+door start || { handoff_finish; refuse DOOR_NOT_OPEN "the new release runs on its socket, but the door in front of it did not open on $door_listen; see the DOOR_FAILED line above" 5; }
+
 echo "CI_DEPLOY_READBACK"
 for attempt in $(seq 1 24); do
-  if [[ "$(remote "/usr/bin/systemctl is-active '$unit_name'" 2>/dev/null)" == active ]] && remote "curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8400/health/ready" 2>/dev/null; then
+  if [[ "$(remote "/usr/bin/systemctl is-active '$unit_name'" 2>/dev/null)" == active ]] && remote "curl -fsS -o /dev/null --max-time 5 http://$door_listen/health/ready" 2>/dev/null; then
     echo "CI_DEPLOY_READY $commit"
+    handoff_noticed=0
+    handoff_finish || handoff_noticed=1
     ensure_computers
+    [[ "$handoff_noticed" -eq 0 ]] || refuse HANDOFF_GAP_OVER "the new release runs, but the app would have noticed the switch; see the HANDOFF_GAP line above" 9
     exit 0
   fi
   sleep 5
 done
+handoff_finish
 echo "CI_DEPLOY_NOT_READY: $unit_name is not active or /health/ready did not answer within 120 seconds" >&2
 ( ensure_computers ) || echo "CI_DEPLOY_COMPUTERS_NOT_RESTARTED: each user's computer service did not start again on the release that runs now" >&2
 exit 5

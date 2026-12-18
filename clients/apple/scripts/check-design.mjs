@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { generate, generateCss, parseColor } from "./make-design-tokens.mjs";
+import { generate, generateAccentColor, generateCss, parseColor } from "./make-design-tokens.mjs";
 
 const appleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = path.resolve(appleRoot, "../..");
@@ -24,10 +24,11 @@ export const TOKENS_OUTPUT = "Sources/HimawariDesign/Generated/DesignTokens.swif
 export const WEB_DIRECTORY = "App/SafariExtension/Resources";
 export const CSS_OUTPUT = `${WEB_DIRECTORY}/tokens.css`;
 export const BASELINE = "scripts/design-baseline.json";
+export const ACCENT_OUTPUT = "App/Brand.xcassets/AccentColor.colorset/Contents.json";
 
 export const TEXT_CONTRAST = {
   minimum: 4.5,
-  foregrounds: ["text", "muted", "sun", "danger", "success", "glyph"],
+  foregrounds: ["text", "muted", "danger", "success"],
   backgrounds: ["bg", "surface"],
   pairs: [
     ["onText", "text"],
@@ -86,6 +87,10 @@ const RULES = [
     code: "plain-button",
     pattern:
       /\.buttonStyle\(\s*\.plain\s*\)|\bPlainButtonStyle\(\)|\.buttonStyle\(\s*\.borderless\s*\)/u,
+  },
+  {
+    code: "pressable-button",
+    pattern: /\.buttonStyle\(\s*\.pressable\s*\)/u,
   },
   {
     code: "hidden-navigation-bar",
@@ -207,6 +212,95 @@ export function findFontViolations(source, file) {
   source.split("\n").forEach((line, index) => {
     if (CUSTOM_FONT.test(line) || (!serifAllowed && SERIF_FONT.test(line)))
       violations.push({ file, line: index + 1, code: "custom-font", text: line.trim() });
+  });
+  return violations;
+}
+
+export const THEME_DIRECTORIES = ["Sources", "App"];
+export const BRAND_FILES = [
+  "Sources/HimawariDesign/Sunflower.swift",
+  "Sources/HimawariDesign/SunflowerSeeds.swift",
+  "Sources/HimawariDesign/GlassMark.swift",
+  "Sources/HimawariDesign/Wordmark.swift",
+];
+export const ROOT_FILES = [
+  "Sources/HimawariShell/RootView.swift",
+  "Sources/HimawariMacUI/MacScenes.swift",
+];
+const THEME_COLOR = /\bhmSun(?:Bright)?\b|\bDesignTokens\.Colors\.sun(?:Bright)?\b/u;
+const ROOT_TINT = /\.tint\((?!\s*Color\.hmText\s*\))/u;
+const MEASURED_SHEET = /\.presentationDetents\([^\n]*\.height\(\s*[A-Za-z_]/u;
+const BUTTON_OPEN = /\bButton\b[^\n]*\{\s*$|\bButton\b[^\n]*\blabel:\s*\{/u;
+const BUTTON_STYLE_OPEN = /\b(?:struct|class)\s+\w+\s*:\s*[^{]*\bButtonStyle\b[^{]*\{/u;
+function block(lines, start) {
+  let depth = 0;
+  let opened = false;
+  const taken = [];
+  for (let index = start; index < lines.length; index += 1) {
+    const line = lines[index];
+    taken.push(line);
+    for (const character of line) {
+      if (character === "{") {
+        depth += 1;
+        opened = true;
+      }
+      if (character === "}") depth -= 1;
+    }
+    if (opened && depth <= 0) {
+      const next = lines[index + 1] ?? "";
+      if (/^\s*\}?\s*label:\s*\{/u.test(next)) continue;
+      return taken;
+    }
+  }
+  return taken;
+}
+
+function drawsCapsule(lines) {
+  return lines.some((line, index) => {
+    if (/\.background\([^\n]*\bCapsule\(\)/u.test(line)) return true;
+    if (/\bCapsule\(\)\s*\.(?:fill|stroke|strokeBorder)\b/u.test(line)) return true;
+    return (
+      /^\s*Capsule\(\)\s*$/u.test(line) &&
+      /^\s*\.(?:fill|stroke|strokeBorder)\b/u.test(lines[index + 1] ?? "")
+    );
+  });
+}
+
+function backsWithCapsule(taken) {
+  return taken.some((line) => /\.background\([^\n]*\bCapsule\(\)/u.test(line));
+}
+
+function helpers(lines, taken) {
+  const names = new Set([...taken.join("\n").matchAll(/\b([A-Z]\w+)\s*[({]/gu)].map((m) => m[1]));
+  return lines.flatMap((line, index) => {
+    const declared = /^\s*(?:private\s+|fileprivate\s+)?struct\s+(\w+)/u.exec(line);
+    return declared && names.has(declared[1]) ? block(lines, index) : [];
+  });
+}
+
+export function findThemeViolations(source, file) {
+  if (BRAND_FILES.some((brand) => file.endsWith(brand))) return [];
+  const root = ROOT_FILES.some((name) => file.endsWith(name));
+  const violations = [];
+  source.split("\n").forEach((line, index) => {
+    const rootTint = ROOT_TINT.test(line) && (root || /\brootView:/u.test(line));
+    if (THEME_COLOR.test(line) || rootTint)
+      violations.push({ file, line: index + 1, code: "no-theme-color", text: line.trim() });
+  });
+  return violations;
+}
+
+export function findStructureViolations(source, file) {
+  const violations = [];
+  const lines = source.split("\n");
+  lines.forEach((line, index) => {
+    if (MEASURED_SHEET.test(line))
+      violations.push({ file, line: index + 1, code: "no-measured-sheet", text: line.trim() });
+    if (
+      (BUTTON_OPEN.test(line) || BUTTON_STYLE_OPEN.test(line)) &&
+      (drawsCapsule(block(lines, index)) || backsWithCapsule(helpers(lines, block(lines, index))))
+    )
+      violations.push({ file, line: index + 1, code: "no-hand-drawn-button", text: line.trim() });
   });
   return violations;
 }
@@ -342,6 +436,14 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
       problems.push(...findFontViolations(readFileSync(file, "utf8"), path.relative(root, file)));
     }
   }
+  for (const directory of THEME_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      const source = readFileSync(file, "utf8");
+      const relative = path.relative(root, file);
+      problems.push(...findThemeViolations(source, relative));
+      problems.push(...findStructureViolations(source, relative));
+    }
+  }
   for (const directory of PRONOUN_DIRECTORIES) {
     for (const file of pronounFiles(path.join(root, directory))) {
       problems.push(
@@ -374,6 +476,12 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
     const actual = existsSync(output) ? readFileSync(output, "utf8") : "";
     if (expected !== actual)
       problems.push({ file: TOKENS_OUTPUT, line: 0, code: "tokens-stale", text: TOKENS_SOURCE });
+    const accent = path.join(root, ACCENT_OUTPUT);
+    if (
+      generateAccentColor(JSON.parse(readFileSync(tokens, "utf8"))) !==
+      (existsSync(accent) ? readFileSync(accent, "utf8") : "")
+    )
+      problems.push({ file: ACCENT_OUTPUT, line: 0, code: "tokens-stale", text: TOKENS_SOURCE });
     if (existsSync(web)) {
       const parsed = JSON.parse(readFileSync(tokens, "utf8"));
       const css = path.join(root, CSS_OUTPUT);
@@ -393,7 +501,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      "APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs\n",
+      "APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .glassProminent, .bordered or a List row instead of drawing a Capsule behind a button\n",
     );
     process.exit(1);
   }

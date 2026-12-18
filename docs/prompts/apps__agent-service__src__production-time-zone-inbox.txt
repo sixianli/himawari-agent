@@ -4,6 +4,21 @@
 == inbox.time-zone-changed ==
 用途：用户手里设备的时区变了时送进主对话的那件事的正文：原来和现在的时区、哪台设备、从几点起；让模型知道之后的时间按新时区算，自己判断要不要告诉用户
 位置：last-user-message　输出：free-text
-运行时填入：from、to、device、at（下面用 ⟦名字⟧ 标出）
+运行时填入：from、to、device、at、pinned（下面用 ⟦名字⟧ 标出）
 ----
-用户手里设备的时区变了：从 ⟦from⟧ 变成 ⟦to⟧（⟦device⟧，当地时间 ⟦at⟧ 起）。之后系统给你的时间、“今天”“明早”都按新时区算。用户多半是出门或回来了；有用户现在该知道的再开口，没有就不出声。
+用户手里设备的时区变了：从 ⟦from⟧ 变成 ⟦to⟧（⟦device⟧，当地时间 ⟦at⟧ 起）。之后系统给你的时间、“今天”“明早”都按新时区算。用户多半是出门或回来了；有用户现在该知道的再开口，没有就不出声。⟦pinned⟧
+
+== inbox.time-zone-changed.pinned-reminder-line ==
+用途：时区变了时，钉在某地的一条提醒：事项、原地时间、换算到用户新时区的时间
+位置：last-user-message　输出：free-text
+运行时填入：text、there、here（下面用 ⟦名字⟧ 标出）
+----
+
+- ⟦text⟧：⟦there⟧（用户这边 ⟦here⟧）
+
+== inbox.time-zone-changed.pinned-reminders ==
+用途：时区变了时，列出钉在某地、7 天内要响的提醒之前的那句说明
+位置：last-user-message　输出：free-text
+----
+
+下面这些提醒钉在某个地方的时间，不跟着用户走，7 天内要响；括号里换算成了用户新时区的时间：
