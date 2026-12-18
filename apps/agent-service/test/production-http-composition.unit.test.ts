@@ -1741,6 +1741,59 @@ describe("production HTTP startup rejection contracts", () => {
       await repository.close();
     }
   });
+  it("[ADR 0351] listens on the socket the configuration names, for the door to forward to, and refuses a port next to it", async () => {
+    const socketPath = path.join(
+      await mkdtemp(path.join(tmpdir(), "himawari-door-")),
+      "run",
+      "active.sock",
+    );
+    roots.push(path.dirname(path.dirname(socketPath)));
+    const paths = await fixture();
+    const raw = rawConfiguration(paths);
+    const {
+      listenHost: _host,
+      listenPort: _port,
+      ...rest
+    } = raw["http"] as Record<string, unknown>;
+    const parsed = parseProductConfiguration(
+      { ...raw, http: { ...rest, listenSocketPath: socketPath } },
+      NOW.toISOString(),
+    );
+    let combined: unknown;
+    try {
+      parseProductConfiguration(
+        { ...raw, http: { ...(raw["http"] as object), listenSocketPath: socketPath } },
+        NOW.toISOString(),
+      );
+    } catch (error) {
+      combined = error;
+    }
+    expect(combined).toMatchObject({
+      details: { field: "configuration.http.listenSocketPath" },
+    });
+    const repository = await SqliteProductStateRepository.open({
+      stateRoot: paths.stateRoot,
+      databasePath: paths.databasePath,
+      minimumFreeBytes: 0,
+      now: () => NOW.toISOString(),
+    });
+    try {
+      const composition = await createProductionHttpComposition({
+        ownerTimeZone: await ownerTimeZone(repository, parsed),
+        configuration: parsed,
+        repository,
+        authority: () => authority(parsed),
+        secretSources: secretSources(),
+        now: () => new Date(NOW),
+      });
+      expect(await composition.listen()).toBe(socketPath);
+      expect(await getOverSocket(socketPath, "/health/live")).toBeGreaterThan(0);
+      await composition.close();
+      await expect(lstat(socketPath)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await repository.close();
+    }
+  });
   it("[MU-A] refuses a socket directory that already exists with open permissions and leaves it untouched", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-mu-open-"));
     roots.push(directory);

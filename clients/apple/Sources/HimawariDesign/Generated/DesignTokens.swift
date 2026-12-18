@@ -40,7 +40,7 @@ public enum DesignTokens {
         public static let badge = danger
         public static let codeComment = muted
         public static let codeKeyword = text
-        public static let codeNumber = danger
+        public static let codeNumber = text
         public static let codeString = success
         public static let codeType = muted
         public static let link = text
@@ -415,8 +415,11 @@ public enum DesignTokens {
         public static let liveActivityIslandMark: CGFloat = 18
         public static let liveActivityIslandTrailing: CGFloat = 52
         public static let liveActivityMark: CGFloat = 40
+        public static let liveDoubleTapZoom: CGFloat = 2.5
         public static let liveFrameRadius: CGFloat = 18
+        public static let livePointsPerPagePixel: CGFloat = 2
         public static let liveQuality: CGFloat = 70
+        public static let liveSpotPadding: CGFloat = 12
         public static let liveThumbHeight: CGFloat = 44
         public static let liveThumbQuality: CGFloat = 40
         public static let liveThumbWidth: CGFloat = 64
@@ -425,11 +428,11 @@ public enum DesignTokens {
         public static let placeMapShare: CGFloat = 0.6
         public static let puckBannerGap: CGFloat = 8
         public static let puckContentGap: CGFloat = 12
-        public static let puckLargestSize: CGFloat = 100
+        public static let puckLargestSize: CGFloat = 130
         public static let puckLine: CGFloat = 0.5
-        public static let puckMark: CGFloat = 55
+        public static let puckMark: CGFloat = 72
         public static let puckSeeds: CGFloat = 105
-        public static let puckSize: CGFloat = 67
+        public static let puckSize: CGFloat = 87
         public static let puckTop: CGFloat = 6
         public static let quoteBar: CGFloat = 3
         public static let quoteGap: CGFloat = 10

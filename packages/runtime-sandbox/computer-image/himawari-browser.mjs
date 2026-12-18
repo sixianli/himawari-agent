@@ -41,6 +41,15 @@ const PUBLIC_SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
 const PUBLIC_IDLE_MS = 15 * 60 * 1000;
 const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
+const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
+const LIVE_SPOT_TIMEOUT_MS = 2000;
+const LIVE_FOCUS_SCRIPT = `(() => {
+  const element = document.activeElement;
+  const editable = !!element && (element.isContentEditable || (element.tagName === "INPUT" && !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(element.type)) || element.tagName === "TEXTAREA");
+  if (!editable) return { editable: false };
+  const box = element.getBoundingClientRect();
+  return { editable: true, box: { x: box.x, y: box.y, width: box.width, height: box.height } };
+})()`;
 const LIVE_KEYS = new Set([
   "Enter",
   "Backspace",
@@ -262,11 +271,22 @@ export function validateLiveInput(message) {
     case "control":
       if (message.mode !== "takeover" && message.mode !== "view")
         throw new BrowserError("BROWSER_INPUT_INVALID", "mode");
+      if (
+        message.spot !== undefined &&
+        (message.mode !== "takeover" || !REF_PATTERN.test(String(message.spot)))
+      )
+        throw new BrowserError("BROWSER_INPUT_INVALID", "spot");
       return message;
     case "frame":
       validateLiveFrame(message);
       return message;
     case "tap":
+      if (!share(message.x) || !share(message.y))
+        throw new BrowserError("BROWSER_INPUT_INVALID", "point");
+      return message;
+    case "press":
+      if (!LIVE_PRESS_PHASES.has(message.phase))
+        throw new BrowserError("BROWSER_INPUT_INVALID", "phase");
       if (!share(message.x) || !share(message.y))
         throw new BrowserError("BROWSER_INPUT_INVALID", "point");
       return message;
@@ -469,6 +489,15 @@ class BrowserSession {
     await this.#busy;
   }
 
+  async spotBox(ref) {
+    const page = this.#page;
+    if (!page || page.isClosed()) return null;
+    const target = await this.#locate(page, ref).catch(() => null);
+    if (!target) return null;
+    await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
+    return target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
+  }
+
   giveBack(watcher) {
     if (this.#controller === null || this.#controller !== watcher) return;
     this.#controlledMs += Date.now() - this.#controlStartedAt;
@@ -624,6 +653,7 @@ class BrowserSession {
     }
     if (request.action === "vault_fill") return this.#vaultFill(request);
     if (request.action === "read") return this.#result(request, true);
+
     if (request.action === "status") return this.#result(request, false);
     if (request.action === "screenshot") {
       const page = this.page();
@@ -857,6 +887,7 @@ class LiveView {
   #unacked = null;
   #size = null;
   #mode = "view";
+  #pressed = null;
   #ended = false;
   #buffer = "";
   #inbox = Promise.resolve();
@@ -901,6 +932,7 @@ class LiveView {
 
   yieldControl(reason) {
     this.#clearControlTimers();
+    this.#letGo();
     if (this.#mode === "view") return;
     this.#mode = "view";
     this.#send({ type: "control", mode: "view", reason });
@@ -938,6 +970,7 @@ class LiveView {
     if (this.#ended) return;
     this.#ended = true;
     this.#clearControlTimers();
+    this.#letGo();
     this.#session.unwatch(this);
     const cdp = this.#cdp;
     this.#cdp = null;
@@ -1020,6 +1053,7 @@ class LiveView {
         this.#startControlTimers();
       } else {
         this.#clearControlTimers();
+        this.#letGo();
         this.#session.giveBack(this);
       }
       this.#mode = message.mode;
@@ -1030,6 +1064,10 @@ class LiveView {
           ? { secondsLeft: Math.round(this.#control.limitMs / 1000) }
           : {}),
       });
+      if (message.mode === "takeover" && cdp) {
+        if (message.spot) await this.#reportSpot(message.spot);
+        await this.#reportFocus(cdp);
+      }
       return;
     }
     if (this.#mode !== "takeover") {
@@ -1049,6 +1087,12 @@ class LiveView {
           button: "left",
           clickCount: 1,
         });
+      await this.#reportFocus(cdp);
+      return;
+    }
+    if (message.type === "press") {
+      await this.#press(cdp, message.phase, x, y);
+      if (message.phase === "up") await this.#reportFocus(cdp);
       return;
     }
     if (message.type === "scroll") {
@@ -1066,6 +1110,93 @@ class LiveView {
       return;
     }
     await this.#page.keyboard.press(message.key);
+    await this.#reportFocus(cdp);
+  }
+
+  async #press(cdp, phase, x, y) {
+    if (phase === "down") {
+      if (this.#pressed)
+        await this.#press(this.#pressed.cdp, "up", this.#pressed.x, this.#pressed.y);
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      this.#pressed = { cdp, x, y };
+      await cdp.send("Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        x,
+        y,
+        button: "left",
+        buttons: 1,
+        clickCount: 1,
+      });
+      return;
+    }
+    if (!this.#pressed) return;
+    if (phase === "move") {
+      this.#pressed = { cdp, x, y };
+      await cdp.send("Input.dispatchMouseEvent", {
+        type: "mouseMoved",
+        x,
+        y,
+        button: "left",
+        buttons: 1,
+      });
+      return;
+    }
+    this.#pressed = null;
+    await cdp.send("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      x,
+      y,
+      button: "left",
+      buttons: 0,
+      clickCount: 1,
+    });
+  }
+
+  #letGo() {
+    const pressed = this.#pressed;
+    if (!pressed) return;
+    this.#pressed = null;
+    pressed.cdp
+      .send("Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        x: pressed.x,
+        y: pressed.y,
+        button: "left",
+        buttons: 0,
+        clickCount: 1,
+      })
+      .catch(() => undefined);
+  }
+
+  async #reportSpot(ref) {
+    const size = this.#size;
+    const box = await this.#session.spotBox(ref).catch(() => null);
+    if (!size || !box) return;
+    this.#send({ type: "spot", box: this.#share(box, size) });
+  }
+
+  #share(box, size) {
+    return {
+      x: box.x / size.width,
+      y: box.y / size.height,
+      width: box.width / size.width,
+      height: box.height / size.height,
+    };
+  }
+
+  async #reportFocus(cdp) {
+    const size = this.#size;
+    const result = await cdp
+      .send("Runtime.evaluate", { expression: LIVE_FOCUS_SCRIPT, returnByValue: true })
+      .catch(() => null);
+    const value = result?.result?.value;
+    if (!size || !value || typeof value.editable !== "boolean") return;
+    const box = value.editable ? value.box : null;
+    this.#send({
+      type: "focus",
+      editable: value.editable,
+      ...(box ? { box: this.#share(box, size) } : {}),
+    });
   }
 }
 
