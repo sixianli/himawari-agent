@@ -1,8 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-implementation: not_started
+decision_status: accepted
+approved_version: "87b1baef4e64"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrStGuRQ8vzESuTeX1k7mwmY"
+approved_at: "2026-12-18T00:48:36Z"
+approved_choice: "同意(版本 87b1baef4e64)"
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0292-how-ci-runs-now.md"
@@ -22,6 +26,7 @@ verified_at: "527bc36ed04e80cb52d5c45e7b6f5087d4293213"
 - [决定](#decision)
 - [放弃的做法](#options)
 - [后果](#consequences)
+- [实现](#implementation)
 
 本文的“iPhone 检查”指 `Apple` 工作流里的 `apple/iphone` 作业：在 GitHub 的 Mac 机器上编 iPhone App，依次跑单元测试、示例场景的界面测试（UI 测试）、PR 无障碍审计（审计：用苹果的工具查对比度、动态字体、读屏名字等）、滚动测速、Mac 编译和真服务器端到端测试。“重步骤”指其中要在模拟器上跑十几到几十分钟的这五步：UI 测试、审计、滚动测速、Mac 编译、端到端，以及它们前面的“等机器安静”。“Mac 分钟”指占用 GitHub Mac 机器的时间，免费账号同时只给 5 台。
 
@@ -75,3 +80,11 @@ verified_at: "527bc36ed04e80cb52d5c45e7b6f5087d4293213"
 - 按前提 5 的数据，每天省下约 8 个 Mac 小时（5 台 Mac 一天最多 120 个 Mac 小时，约 6%），主要让排队的 PR 和每天的 TestFlight 包更早拿到机器。
 - 代价：一个 PR 若同时有审计问题和另一个独立的端到端问题，要多跑一轮才看到第二个。过去 4 天的 98 次红里没出现过这种情况（前提 5）；上线后看 20 次 PR 红：若有 2 次以上是“修好第一步后，第二轮又红在另一个独立的代码问题”，就回到本文重新评估。
 - 每天定时的 main 全套不受影响，照旧跑完并认领。
+
+<a id="implementation"></a>
+
+## 实现
+
+- `.github/workflows/apple.yml` 的 `apple/iphone`：等机器安静、审计、滚动测速、端到端四步的条件开头换成 `applePrStopsAfterRed` 那条表达式（PR 上是 `success()`，其他事件是 `!cancelled()`）；UI 测试、滚动测速、Mac 编译、端到端加了步骤编号，作业最后一步在 PR 上失败时按“这次本该跑、结果是跳过”列出没跑的步骤，打印 `APPLE_SKIPPED_AFTER_RED` 并写进作业摘要。作业时限因多出的 1 分钟收尾步骤从 358 改成 359 分钟。
+- `scripts/ci/check-policy.mjs` 的 `validateApplePrStopsAfterFirstRed`：`apple/iphone` 里调 `xcodebuild`、`scroll-bench.sh`、`e2e.sh`、`wait-host-settled.sh` 的步骤，去掉那条表达式后条件里不许再有 `always()`、`cancelled()`、`failure()`。在合入前 main（527bc36ed）的 `apple.yml` 上运行，报 `APPLE_PR_STOPS_AFTER_FIRST_RED`（第一处就是等机器安静那一步）；改后的工作流通过。
+- 测试：`test/tooling/hosted-ci-setup.test.mjs` 一条正向、三条反向（端到端带回 `!cancelled()`、滚动测速用 `always()`、UI 测试用 `failure() ||`），`test/tooling/ios-e2e-host-settle.test.mjs` 改成认新条件。

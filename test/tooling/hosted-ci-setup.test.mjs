@@ -8,6 +8,7 @@ import {
   validateAppleAuditSchedule,
   validateAppleIphoneDaily,
   validateAppleMacSlots,
+  validateApplePrStopsAfterFirstRed,
   validateHostedRunners,
   validateMacReleaseNightly,
   validateManualMacRunsSupersede,
@@ -552,6 +553,46 @@ describe("iPhone 工作流", () => {
     const changed = structuredClone(workflow);
     change(changed);
     expect(() => validateAppleIphoneDaily(stringify(changed))).toThrow(message);
+  });
+  it("PR 上 iPhone 检查红了一步，后面的模拟器重步骤不再跑，定时和手动照旧跑完，并列出没跑的步骤（ADR 0354）", () => {
+    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
+    expect(() => validateApplePrStopsAfterFirstRed(text)).not.toThrow();
+    const steps = workflow.jobs.iphone.steps;
+    const e2e = steps.find((step) => step.run === "clients/apple/scripts/e2e.sh");
+    expect(e2e.if).toContain("github.event_name == 'pull_request' && success()");
+    expect(e2e.if).toContain("github.event_name != 'pull_request' && !cancelled()");
+    const report = steps.find((step) => String(step.run).includes("APPLE_SKIPPED_AFTER_RED"));
+    expect(report.if).toBe(`\${{ failure() && github.event_name == 'pull_request' }}`);
+    expect(steps.indexOf(report)).toBe(steps.length - 1);
+  });
+  it.each([
+    [
+      "端到端在 PR 上红了以后照跑",
+      (steps) => {
+        const e2e = steps.find((step) => step.run === "clients/apple/scripts/e2e.sh");
+        e2e.if = `\${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.e2e == 'true' }}`;
+      },
+    ],
+    [
+      "滚动测速用 always() 照跑",
+      (steps) => {
+        const scroll = steps.find((step) => String(step.run).includes("scroll-bench.sh"));
+        scroll.if = `\${{ always() && env.SCROLL == 'true' }}`;
+      },
+    ],
+    [
+      "UI 测试在前面失败后照跑",
+      (steps) => {
+        const ui = steps.find((step) => String(step.run).includes("feature-ui-tests.xcresult"));
+        ui.if = `\${{ failure() || ${ui.if.slice(4)}`;
+      },
+    ],
+  ])("PR 上红了就停的规则拒绝%s", (_label, change) => {
+    const changed = structuredClone(workflow);
+    change(changed.jobs.iphone.steps);
+    expect(() => validateApplePrStopsAfterFirstRed(stringify(changed))).toThrow(
+      "APPLE_PR_STOPS_AFTER_FIRST_RED",
+    );
   });
   it("三份审计共用同一次运行里编译一次的 App，只重跑审计时也找得到那次编译", () => {
     const build = workflow.jobs["iphone-accessibility-build"];
