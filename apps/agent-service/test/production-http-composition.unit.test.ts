@@ -268,8 +268,6 @@ async function ownerTimeZone(
   return OwnerTimeZoneBook.open({
     store: repository.ownerTimeZones(),
     scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
-    configured: "UTC",
-    now: NOW.toISOString(),
   });
 }
 

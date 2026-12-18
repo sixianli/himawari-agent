@@ -1358,7 +1358,6 @@ export class SqliteDurableAdapters {
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return Object.freeze<OwnerTimeZoneStorePort>({
       changes: (input) => this.context.read("ownerTimeZones.changes", input),
-      seed: (input) => this.context.write("ownerTimeZones.seed", input),
       report: (input) => this.context.write("ownerTimeZones.report", input),
     });
   }
