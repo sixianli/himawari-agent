@@ -216,6 +216,8 @@ export class SqliteSubthreadOperations {
         return this.readTimer(payload as Input<"readTimer">);
       case "subthread.listTimers":
         return this.listTimers(payload as Input<"listTimers">);
+      case "subthread.listActiveTimers":
+        return this.listActiveTimers(payload as Input<"listActiveTimers">);
       case "subthread.listDueTimers":
         return this.listDueTimers(payload as Input<"listDueTimers">);
       case "subthread.advanceTimer":
@@ -743,6 +745,20 @@ export class SqliteSubthreadOperations {
              LIMIT ?`,
           )
           .all(input.ownerId, input.agentId, input.limit) as TimerRow[]
+      ).map(timer),
+    );
+  }
+
+  private listActiveTimers(input: Input<"listActiveTimers">): readonly SubthreadTimerRecord[] {
+    return Object.freeze(
+      (
+        this.database
+          .prepare(
+            `SELECT ${timerColumns} FROM subthread_timers
+             WHERE owner_id = ? AND agent_id = ? AND status = 'active'
+             ORDER BY id`,
+          )
+          .all(input.ownerId, input.agentId) as TimerRow[]
       ).map(timer),
     );
   }

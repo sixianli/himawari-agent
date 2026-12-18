@@ -352,6 +352,8 @@ describe("[IOS-4] push channels", () => {
         dueAt: remindAt,
         remindAt,
         repeat: "none",
+        floating: false,
+        timeZone: null,
         status: "scheduled",
         createdBy: "owner",
         dismissedAt: null,
