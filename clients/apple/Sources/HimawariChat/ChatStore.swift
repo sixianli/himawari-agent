@@ -106,7 +106,7 @@ public final class ChatStore {
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
     @ObservationIgnored private let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
-    @ObservationIgnored private var attachmentImages: [String: Data] = [:]
+    @ObservationIgnored var attachmentImages: [String: Data] = [:]
     @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]
     @ObservationIgnored private var preparingTasks: [String: Task<String, Error>] = [:]
     @ObservationIgnored private var preparingWithdrawn: Set<String> = []

@@ -22,6 +22,7 @@ struct AttachmentThumbnail: View {
                 }
                 .buttonStyle(.pressable)
                 .accessibilityLabel(Text(attachment.name))
+                .accessibilityIdentifier("chat.attachment.tile")
                 #if os(iOS)
                 .fullScreenCover(isPresented: $zoomed) { AttachmentViewer(image: image, name: attachment.name) }
                 #endif

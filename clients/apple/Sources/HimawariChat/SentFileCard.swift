@@ -45,6 +45,8 @@ struct SentFileCard: View {
         .frame(maxWidth: DesignTokens.ProcessRow.fileCardWidth, alignment: .leading)
         .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("chat.attachment.tile")
     }
 
     static func line(_ attachment: ShownAttachment, _ status: ChatFileStatus?) -> String? {

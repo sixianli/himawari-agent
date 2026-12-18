@@ -41,6 +41,7 @@ struct PlaceCard: View {
         .accessibilityLabel(Text(L.text("place.title")))
         .accessibilityValue(Text(place.address ?? ""))
         .accessibilityHint(Text(L.text("place.open")))
+        .accessibilityIdentifier("chat.attachment.tile")
     }
 
     @ViewBuilder

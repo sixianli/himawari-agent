@@ -1,0 +1,72 @@
+import XCTest
+
+@MainActor
+final class ChatAttachmentsTests: XCTestCase {
+    private let module = "HimawariChat"
+    private let bubbleShareOfTheScreen: CGFloat = 0.78
+    private let roundingSlack: CGFloat = 1
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+    }
+
+    func testTwoAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble() {
+        let app = DemoApp.launch("next-18-chat-attachments-2")
+        let tiles = sentTiles(expected: 2, in: app)
+        assertInsideTheScreenAsEqualTiles(tiles, in: app)
+    }
+
+    func testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble() {
+        let app = DemoApp.launch("next-18-chat-attachments-4")
+        let tiles = sentTiles(expected: 4, in: app)
+        assertInsideTheScreenAsEqualTiles(tiles, in: app)
+    }
+
+    func testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble() {
+        let app = DemoApp.launch("next-18-chat-attachments-10")
+        let tiles = sentTiles(expected: 10, in: app)
+        assertInsideTheScreenAsEqualTiles(tiles, in: app)
+    }
+
+    func testTappingTheSecondTileOpensEveryAttachmentFullScreenAndSwipingReachesTheLast() {
+        let app = DemoApp.launch("next-18-chat-attachments-4")
+        let tiles = sentTiles(expected: 4, in: app)
+        let counter = app.staticTexts["chat.attachment.counter"].firstMatch
+        XCTAssertTrue(DemoApp.tap(tiles[1], until: counter), "tapping the second attachment did not open the full-screen viewer")
+        XCTAssertEqual(counter.label, "2 / 4", "the viewer did not open on the attachment that was tapped")
+        app.swipeLeft()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { counter.label == "3 / 4" }, "swiping left did not go to the next attachment, the title reads \(counter.label)")
+        app.swipeLeft()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { counter.label == "4 / 4" }, "swiping left again did not reach the last attachment, the title reads \(counter.label)")
+        let close = app.navigationBars.buttons[SourceText.zh(module, "common.ok")].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "the full-screen viewer has no close button")
+        close.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !counter.exists }, "the close button did not close the full-screen viewer")
+    }
+
+    func testAMessageWithoutAttachmentsShowsNoTiles() {
+        let app = DemoApp.launch("04-chat")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch.waitForExistence(timeout: 10), "the chat did not show its answer")
+        XCTAssertEqual(app.buttons.matching(identifier: "chat.attachment.tile").count, 0, "a chat whose messages carry no attachments shows attachment tiles")
+    }
+
+    private func sentTiles(expected count: Int, in app: XCUIApplication) -> [XCUIElement] {
+        let query = app.buttons.matching(identifier: "chat.attachment.tile")
+        XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 10), "the message shows no attachment tiles")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { query.count == count }, "the message shows \(query.count) attachment tiles, expected \(count)")
+        return query.allElementsBoundByIndex
+    }
+
+    private func assertInsideTheScreenAsEqualTiles(_ tiles: [XCUIElement], in app: XCUIApplication) {
+        let screen = app.windows.firstMatch.frame
+        let frames = tiles.map(\.frame)
+        let outside = frames.filter { $0.minX < screen.minX - roundingSlack || $0.maxX > screen.maxX + roundingSlack }
+        XCTAssertEqual(outside, [], "these attachment tiles run off the \(screen.width)-point screen")
+        let groupWidth = (frames.map(\.maxX).max() ?? 0) - (frames.map(\.minX).min() ?? 0)
+        XCTAssertLessThanOrEqual(groupWidth, screen.width * bubbleShareOfTheScreen + roundingSlack, "the attachments together are wider than a bubble")
+        let first = frames[0].size
+        let unequal = frames.filter { abs($0.width - first.width) > roundingSlack || abs($0.height - first.height) > roundingSlack }
+        XCTAssertEqual(unequal, [], "the attachment tiles are not all the size of the first one, \(first)")
+        XCTAssertEqual(first.width, first.height, accuracy: roundingSlack, "the attachment tiles are not square")
+    }
+}
