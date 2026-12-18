@@ -1,16 +1,16 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import {
-  type Api,
-  type AssistantMessage,
-  type Context,
-  completeSimple,
-  type Message,
-  type Model,
-  type Tool,
-  type ToolResultMessage,
-  type Usage,
+import type {
+  Api,
+  AssistantMessage,
+  Context,
+  Message,
+  Model,
+  Tool,
+  ToolResultMessage,
+  Usage,
 } from "@earendil-works/pi-ai";
+import { completeSimple } from "@earendil-works/pi-ai/compat";
 import {
   type CompactionPreparation,
   compact,
