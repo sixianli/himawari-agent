@@ -138,7 +138,7 @@ describe("direct memory generations migration", () => {
     database.close();
   });
 
-  it("loses the child rows when the same rebuild runs without declaring it, which is why the engine needs rebuilds", async () => {
+  it("refuses the same rebuild when it is not declared, because it would cascade the child rows away", async () => {
     const { database, migrations, index, snapshot } = await beforeDirectGenerations();
     const undeclared = migrations.map((migration, position) => {
       if (position !== index) return migration;
@@ -146,8 +146,13 @@ describe("direct memory generations migration", () => {
       return rest;
     });
     expect(migrations[index]?.rebuilds).toEqual(["memory_generations"]);
-    applyMigrations(database, undeclared, { snapshot });
-    expect(projectionJobs(database)).toEqual([]);
+    expect(() => applyMigrations(database, undeclared, { snapshot })).toThrow(
+      expect.objectContaining({
+        code: SQLITE_MIGRATION_ERROR_CODES.DEFINITION_INVALID,
+        details: expect.objectContaining({ table: "memory_generations" }),
+      }),
+    );
+    expect(projectionJobs(database)).toEqual([{ id: "job-1", generationId: "generation-1" }]);
     database.close();
   });
 

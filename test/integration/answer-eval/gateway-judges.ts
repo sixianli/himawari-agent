@@ -78,11 +78,32 @@ export function reasoningPrompt(item: JudgeQuestion): string {
   ].join("\n\n");
 }
 
-export function parseReasoningVerdict(text: string): ReasoningVerdict {
+function firstJsonObject(text: string): string | null {
   const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new Error("REASONING_JUDGE_NOT_JSON");
-  const value = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let at = start; at < text.length; at += 1) {
+    const char = text[at];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, at + 1);
+    }
+  }
+  return null;
+}
+
+export function parseReasoningVerdict(text: string): ReasoningVerdict {
+  const object = firstJsonObject(text);
+  if (object === null) throw new Error("REASONING_JUDGE_NOT_JSON");
+  const value = JSON.parse(object) as Record<string, unknown>;
   if (typeof value["passed"] !== "boolean") throw new Error("REASONING_JUDGE_NOT_JSON");
   return {
     passed: value["passed"],

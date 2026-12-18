@@ -565,7 +565,7 @@ for (const beta of [true, false]) {
   const tag = beta ? "inline_beta" : "inline_no_beta";
   const opening = [{ role: "user", content: "Reply with OK." }];
   await inline(`${tag}_first`, nonce, [last("Reply with OK.")], beta);
-  const added = [...opening, { role: "assistant", content: "OK" }, { role: "system", content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: lookup } }] }, last("Call probe_lookup with word set to sunflower.")];
+  const added = [...opening, { role: "assistant", content: "OK" }, last("Call probe_lookup with word set to sunflower."), { role: "system", content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: lookup } }] }];
   const answer = await inline(`${tag}_added`, nonce, added, beta);
   const call = (answer?.content ?? []).find((block) => block.type === "tool_use");
   if (!call) continue;
@@ -2245,6 +2245,8 @@ console.log(`OPS_RULES_MEMORY_CATEGORIES ${JSON.stringify(all("SELECT category, 
 console.log(`OPS_RULES_TOOLS ${JSON.stringify(all("SELECT substr(occurred_at, 1, 10) AS day, tool, outcome, count(*) AS n FROM tool_call_observations WHERE tool LIKE 'rule%' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
 console.log(`OPS_RULES_TOOLS_SINCE ${JSON.stringify(all("SELECT min(occurred_at) AS first, max(occurred_at) AS last, count(*) AS n FROM tool_call_observations"))}`);
 console.log(`OPS_RULES_LEDGER ${JSON.stringify(all("SELECT capability_ref, basis, state, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM action_ledger WHERE capability_ref LIKE 'rule.%' OR basis = 'rule' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
+console.log(`OPS_RULES_REMINDERS ${JSON.stringify(all("SELECT created_by, status, repeat, remind_at, created_at FROM memory_reminders WHERE status = 'scheduled' ORDER BY remind_at LIMIT 40"))}`);
+console.log(`OPS_RULES_REMINDER_CREATORS ${JSON.stringify(all("SELECT created_by, status, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM memory_reminders GROUP BY 1, 2 ORDER BY 1, 2"))}`);
 JS
   ) 2>&1 | cut -c1-16000
 }

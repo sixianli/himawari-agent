@@ -15,6 +15,8 @@ import { threadCommandFingerprint } from "@himawari-agent/application";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   INBOX_EVENT_ENTRY,
+  INBOX_EVENTS_ASK_BATCH,
+  INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
   renderPrompt,
@@ -34,6 +36,7 @@ import type {
 import type { ProductionMainThread } from "./production-main-thread.js";
 import { isOwnerMessageEvent, type ProductionOwnerMessages } from "./production-owner-messages.js";
 import { isReminderEvent, type ProductionReminderInbox } from "./production-reminder-inbox.js";
+import { REVIEW_EVENT_KIND } from "./production-reviews.js";
 import { type ProductionSubthreads, SUBTHREAD_EVENT_KIND } from "./production-subthreads.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
@@ -106,8 +109,17 @@ export function inboxEventsMessage(
   events: readonly InboxDeliveryEvent[],
   answering = false,
 ): string {
+  const outside = events.filter(({ entry }) => entry.sourceKind !== REVIEW_EVENT_KIND);
+  const ask = answering
+    ? undefined
+    : outside.length > 1
+      ? INBOX_EVENTS_ASK_BATCH.text
+      : outside.length === 1
+        ? INBOX_EVENTS_ASK_ONE.text
+        : undefined;
   return [
     (answering ? INBOX_SUBTHREAD_RESULTS_PREFACE : INBOX_EVENTS_PREFACE).text,
+    ...(ask ? [ask] : []),
     ...events.map((event) =>
       renderPrompt(INBOX_EVENT_ENTRY, {
         eventId: event.entry.id,

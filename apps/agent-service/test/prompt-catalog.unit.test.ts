@@ -468,4 +468,13 @@ describe("[ICON-1] the icon names the model is told are the names the server acc
       ]),
     );
   });
+
+  it("[ADR-0341] tells the model that one reminder holds one matter, timed by that matter's own time", () => {
+    expect(catalog.TOOL_REMINDER_SET.text).toContain(
+      "一条提醒只管一件事：几件不相干的事各设一条，不合进一条，即使时间挨着。",
+    );
+    expect(catalog.TOOL_REMINDER_SET.text).toContain(
+      "due 写这件事自己的时间（截止的事写截止时间）",
+    );
+  });
 });

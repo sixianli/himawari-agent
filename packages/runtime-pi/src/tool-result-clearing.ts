@@ -6,19 +6,22 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { namesRememberedValue } from "@himawari-agent/sensitive-capture";
 import { approximateTokens } from "./compaction-prefix.js";
+import { TOOL_RESULT_RECALL_TOOL_NAME, toolResultSegment } from "./tool-result-segments.js";
 
-export const TOOL_RESULT_RECALL_TOOL_NAME = "tool_result_get";
+export { TOOL_RESULT_RECALL_TOOL_NAME };
 
 export interface ToolResultClearingSettings {
   readonly triggerTokens: number;
+  readonly compactionTokens: number;
   readonly keepToolUses: number;
-  readonly clearAtLeastTokens: number;
   readonly keepToolNames: ReadonlySet<string>;
+  readonly model: { readonly provider: string; readonly id: string };
 }
 
 export const DEFAULT_KEEP_TOOL_USES = 3;
-export const DEFAULT_CLEAR_AT_LEAST_TOKENS = 5_000;
 const IMAGE_TOKENS = 1_600;
+const FIVE_MINUTE_TIER_MS = 5 * 60_000;
+const ONE_HOUR_TIER_MS = 60 * 60_000;
 
 type ClearableMessage = { readonly role: string; readonly timestamp?: unknown };
 
@@ -31,16 +34,25 @@ function isToolResult(message: ClearableMessage): message is ToolResultMessage {
   );
 }
 
-function usageTokens(message: ClearableMessage): number | undefined {
+function usageOf(message: ClearableMessage): Record<string, unknown> | undefined {
   if (message.role !== "assistant") return undefined;
-  const usage = (message as { usage?: Record<string, unknown> }).usage;
+  const usage = (message as { usage?: unknown }).usage;
+  return typeof usage === "object" && usage !== null
+    ? (usage as Record<string, unknown>)
+    : undefined;
+}
+
+function count(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function usageTokens(message: ClearableMessage): number | undefined {
+  const usage = usageOf(message);
   if (!usage) return undefined;
-  const total = ["input", "cacheRead", "cacheWrite"].reduce((sum, key) => {
-    const value = usage[key];
-    return typeof value === "number" && Number.isSafeInteger(value) && value > 0
-      ? sum + value
-      : sum;
-  }, 0);
+  const total = ["input", "cacheRead", "cacheWrite"].reduce(
+    (sum, key) => sum + (count(usage[key]) ?? 0),
+    0,
+  );
   return total > 0 ? total : undefined;
 }
 
@@ -73,6 +85,59 @@ function messageTokens(message: ClearableMessage): number {
   return approximateTokens(JSON.stringify(message) ?? "");
 }
 
+interface ModelCall {
+  readonly at: number | undefined;
+  readonly provider: string | undefined;
+  readonly model: string | undefined;
+  readonly retentionMs: number | undefined;
+  readonly stopReason: unknown;
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function sameModel(
+  left: { readonly provider: string | undefined; readonly model: string | undefined },
+  right: { readonly provider: string | undefined; readonly model: string | undefined },
+): boolean {
+  return (
+    left.provider === undefined ||
+    right.provider === undefined ||
+    left.model === undefined ||
+    right.model === undefined ||
+    (left.provider === right.provider && left.model === right.model)
+  );
+}
+
+function modelCall(message: ClearableMessage, previous: ModelCall | undefined): ModelCall {
+  const fields = message as { provider?: unknown; model?: unknown; stopReason?: unknown };
+  const usage = usageOf(message) ?? {};
+  const call = {
+    at: timestampOf(message),
+    provider: text(fields.provider),
+    model: text(fields.model),
+    stopReason: fields.stopReason,
+  };
+  const oneHour = count(usage["cacheWrite1h"]);
+  const written = count(usage["cacheWrite"]) ?? 0;
+  const retentionMs =
+    oneHour === undefined
+      ? undefined
+      : oneHour > 0
+        ? ONE_HOUR_TIER_MS
+        : written > 0
+          ? FIVE_MINUTE_TIER_MS
+          : previous && sameModel(previous, call)
+            ? previous.retentionMs
+            : undefined;
+  return { ...call, retentionMs };
+}
+
+function placeholderTokens(message: ToolResultMessage): number {
+  return contentTokens(clearedToolResultPlaceholder(message).content);
+}
+
 export function clearedToolResultIds(
   messages: readonly ClearableMessage[],
   settings: ToolResultClearingSettings,
@@ -82,30 +147,73 @@ export function clearedToolResultIds(
     readonly id: string;
     readonly name: string;
     readonly tokens: number;
+    readonly turn: number;
     readonly message: ToolResultMessage;
     namesSecret?: boolean;
   }[] = [];
   let measured: number | undefined;
   let sinceMeasured = 0;
+  let clearedSinceMeasured = 0;
   let compactedAt: number | undefined;
-  const evaluate = () => {
-    if (measured === undefined || measured + sinceMeasured <= settings.triggerTokens) return;
-    const older = seen.slice(0, Math.max(0, seen.length - settings.keepToolUses));
-    const candidates = older.filter((result) => {
-      if (cleared.has(result.id) || settings.keepToolNames.has(result.name)) return false;
-      result.namesSecret ??= namesMaskedSecret(result.message);
-      return !result.namesSecret;
-    });
-    const tokens = candidates.reduce((total, result) => total + result.tokens, 0);
-    if (candidates.length === 0 || tokens < settings.clearAtLeastTokens) return;
-    for (const result of candidates) cleared.add(result.id);
+  let turn = 0;
+  let turnStartedAt: number | undefined;
+  let requestsThisTurn = 0;
+  let lastCall: ModelCall | undefined;
+  const eligible = (result: (typeof seen)[number]) => {
+    if (cleared.has(result.id) || settings.keepToolNames.has(result.name)) return false;
+    result.namesSecret ??= namesMaskedSecret(result.message);
+    return !result.namesSecret;
+  };
+  const clear = (result: (typeof seen)[number]) => {
+    cleared.add(result.id);
+    clearedSinceMeasured += Math.max(0, result.tokens - placeholderTokens(result.message));
+  };
+  const cacheExpired = (next: { provider: string | undefined; model: string | undefined }) => {
+    if (!lastCall || requestsThisTurn > 0) return false;
+    if (!sameModel(lastCall, next)) return true;
+    return (
+      lastCall.retentionMs !== undefined &&
+      lastCall.at !== undefined &&
+      turnStartedAt !== undefined &&
+      turnStartedAt - lastCall.at > lastCall.retentionMs
+    );
+  };
+  const evaluate = (next: { provider: string | undefined; model: string | undefined }) => {
+    if (measured === undefined) return;
+    const estimate = () => (measured ?? 0) + sinceMeasured - clearedSinceMeasured;
+    if (estimate() > settings.triggerTokens && cacheExpired(next)) {
+      for (const result of seen.slice(0, Math.max(0, seen.length - settings.keepToolUses)))
+        if (eligible(result)) clear(result);
+    }
+    if (estimate() <= settings.compactionTokens) return;
+    const ordered = [
+      ...seen.filter((result) => result.turn !== turn),
+      ...seen.filter((result) => result.turn === turn),
+    ];
+    for (const result of ordered) {
+      if (estimate() <= settings.triggerTokens) break;
+      if (eligible(result)) clear(result);
+    }
   };
   for (const message of messages) {
-    if (message.role === "assistant") evaluate();
+    if (message.role === "assistant") {
+      const call = modelCall(message, lastCall);
+      evaluate(call);
+      requestsThisTurn++;
+      lastCall = call;
+    } else if (
+      (message.role === "user" || message.role === "custom") &&
+      (turn === 0 || (requestsThisTurn > 0 && lastCall?.stopReason !== "toolUse"))
+    ) {
+      turn++;
+      turnStartedAt = timestampOf(message);
+      requestsThisTurn = 0;
+    }
     if (message.role === "compactionSummary") {
       compactedAt = timestampOf(message) ?? compactedAt;
       measured = undefined;
       sinceMeasured = 0;
+      clearedSinceMeasured = 0;
       continue;
     }
     const usage = usageTokens(message);
@@ -114,14 +222,15 @@ export function clearedToolResultIds(
     if (usage !== undefined && fresh) {
       measured = usage;
       sinceMeasured = 0;
+      clearedSinceMeasured = 0;
       continue;
     }
     const tokens = messageTokens(message);
     sinceMeasured += tokens;
     if (isToolResult(message))
-      seen.push({ id: message.toolCallId, name: message.toolName, tokens, message });
+      seen.push({ id: message.toolCallId, name: message.toolName, tokens, turn, message });
   }
-  evaluate();
+  evaluate({ provider: settings.model.provider, model: settings.model.id });
   return cleared;
 }
 
@@ -164,6 +273,8 @@ export function clearToolResults<T extends ClearableMessage>(
 export function recallToolResult(
   messages: readonly ClearableMessage[],
   toolCallId: unknown,
+  segment: unknown,
+  capTokens: number,
 ): { readonly content: (TextContent | ImageContent)[]; readonly found: boolean } {
   const id = typeof toolCallId === "string" ? toolCallId.trim() : "";
   const found =
@@ -173,8 +284,12 @@ export function recallToolResult(
           (message): message is ToolResultMessage =>
             isToolResult(message) && message.toolCallId === id,
         );
-  if (found && !(found.toolName === TOOL_RESULT_RECALL_TOOL_NAME && found.isError))
-    return { content: structuredClone(found.content), found: true };
+  if (found && !(found.toolName === TOOL_RESULT_RECALL_TOOL_NAME && found.isError)) {
+    if (found.toolName === TOOL_RESULT_RECALL_TOOL_NAME)
+      return { content: structuredClone(found.content), found: true };
+    const wanted = typeof segment === "number" && Number.isSafeInteger(segment) ? segment : 1;
+    return toolResultSegment(found, Math.max(1, wanted), capTokens);
+  }
   return {
     content: [
       { type: "text", text: renderPrompt(TOOL_RESULT_RECALL_NOT_FOUND, { toolCallId: id }) },
