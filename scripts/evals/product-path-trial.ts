@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import Database from "better-sqlite3";
 import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
 import { ProductPathDevice } from "../../test/fixtures/product-path-device-client.ts";
@@ -18,6 +19,11 @@ import {
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
+import {
+  assertToolsReachedComputer,
+  readComputerWorkspace,
+  requireEvalComputers,
+} from "./eval-computer.ts";
 import { settleState } from "./task-tree-score.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
@@ -221,6 +227,7 @@ export async function openProductPathBench(build: {
   readonly artifact: string;
   readonly context: string;
 }): Promise<ProductPathBench> {
+  const computers = new UserComputerClient(requireEvalComputers());
   const dispatcher =
     process.env["HTTPS_PROXY"] || process.env["https_proxy"] ? new EnvHttpProxyAgent() : undefined;
   const offeredTools = new Set<string>();
@@ -281,6 +288,7 @@ export async function openProductPathBench(build: {
           cost: { ...PRODUCT_PATH_MODEL.cost },
         },
       },
+      userComputers: { socketPath: requireEvalComputers() },
     });
     let summary: unknown;
     let ending: Ending = "timeout";
@@ -358,7 +366,12 @@ export async function openProductPathBench(build: {
       const finalCounts = busy(installation.databasePath);
       toolCalls = finalCounts.toolCalls;
       ledgerUsd = finalCounts.ledgerMicros / 1_000_000;
-      workspace = readWorkspace(installation.workspace);
+      assertToolsReachedComputer(toolSteps);
+      workspace =
+        (await readComputerWorkspace(computers, installation.ownerId, {
+          files: WORKSPACE_FILE_LIMIT,
+          bytes: WORKSPACE_BYTES_LIMIT,
+        })) ?? readWorkspace(installation.workspace);
       approvalsPending = pendingApprovals(installation.databasePath);
       await installation.stop();
       summary = await installation.taskTreeSummary(mainRunId);

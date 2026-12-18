@@ -60,7 +60,7 @@ import { ACCEPTANCE_SELECTABLE_MODELS } from "./release-acceptance-models.ts";
 export const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 export const publicHost = "agent.example.test";
 export const publicOrigin = `https://${publicHost}`;
-const ownerId = "owner-product-path";
+const defaultOwnerId = "owner-product-path";
 const agentId = "agent-product-path";
 const deploymentId = "deployment-product-path";
 const hostId = "product-path-host";
@@ -325,6 +325,7 @@ async function prepareProductPathBash(testRoot: string, runtimeRoot: string, log
 }
 
 export interface ProductPathInstallation {
+  readonly ownerId: string;
   readonly origin: string;
   readonly frontPort: number;
   readonly workspace: string;
@@ -586,9 +587,13 @@ export async function installProductPath(options: {
     readonly keyFile: string;
     readonly model?: ProductPathPrimaryModel;
   };
+  readonly userComputers?: { readonly socketPath: string };
 }): Promise<ProductPathInstallation> {
   if (options.realMagpie) assertLoopbackMagpieUrl(options.realMagpie.url);
   const testRoot = await realpath(await mkdtemp(productPathTemporaryPrefix()));
+  const ownerId = options.userComputers
+    ? `${defaultOwnerId}-${path.basename(testRoot).replace(/[^a-zA-Z0-9]/gu, "")}`
+    : defaultOwnerId;
   const stateRoot = path.join(testRoot, "state");
   const runtimePrefix = path.join(testRoot, "prefix");
   const secretDirectory = path.join(testRoot, "secrets");
@@ -1000,6 +1005,7 @@ export async function installProductPath(options: {
     webSearch: options.webSearch,
     modelCatalogUrl: magpieUrl,
     primaryModel: options.realMagpie?.model,
+    userComputers: options.userComputers,
   });
   await writeFile(configurationPath, JSON.stringify(configuration), { mode: 0o600 });
 
@@ -1233,6 +1239,7 @@ export async function installProductPath(options: {
 
   await recordHostIdentity("installation-after", 0);
   return {
+    ownerId,
     origin: publicOrigin,
     frontPort,
     workspace,
@@ -1737,7 +1744,7 @@ async function writeCodingSnapshot(input: {
       },
       cost: { currency: "USD", maxMicrosPerInvocation: 0 },
       health: { status: "healthy", checkedAt: now },
-      reviewedBy: ownerId,
+      reviewedBy: defaultOwnerId,
       reviewedAt: now,
       contractCompatibility: ["capability-conformance.v1"],
       runtime: {
