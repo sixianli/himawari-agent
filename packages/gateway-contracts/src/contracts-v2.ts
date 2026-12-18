@@ -2962,6 +2962,7 @@ const memoryRulesSnapshotSchema = object({
         quote: nullable(boundedString(500)),
         quoteSuperseded: booleanValue,
         quoteLatestMemoryId: nullable(machineString),
+        sourceMemoryId: nullable(machineString),
         changes: integer(0),
         lastUsed: nullable(
           object({ at: timestamp, kind: machineString, decisionId: machineString }),

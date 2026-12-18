@@ -21,7 +21,6 @@ public struct HerPage: View {
 
     enum Page: Hashable {
         case memory
-        case rules
         case personalization
         case notifications
         case voice
@@ -63,7 +62,6 @@ public struct HerPage: View {
         var screen: String {
             switch self {
             case .memory: "memory"
-            case .rules: "rules"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -365,9 +363,12 @@ public struct HerPage: View {
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
         case .memory:
-            MemoryRootView(store: memory, opening: memoryOpening, talk: talk)
-        case .rules:
-            RulesPage(store: memory, quietHours: quietHours.hours, talk: talk)
+            MemoryRootView(
+                store: memory,
+                opening: memoryOpening,
+                rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
+                talk: talk
+            )
         case .notifications:
             NotificationsPage(store: quietHours) { path.removeLast() }
         case .agent(let id):

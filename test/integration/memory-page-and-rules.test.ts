@@ -2505,6 +2505,7 @@ describe("memory page, reminders and rules", () => {
       quote: sentence,
       quoteSuperseded: false,
       quoteLatestMemoryId: null,
+      sourceMemoryId: sourceId,
     });
     await revise(sourceId, { attributes: { supersededBy: newer.id } });
     expect(await listed()).toMatchObject({

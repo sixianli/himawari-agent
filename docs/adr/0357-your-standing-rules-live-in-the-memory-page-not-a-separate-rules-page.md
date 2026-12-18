@@ -2,7 +2,7 @@
 status: active
 document_type: adr
 decision_status: accepted
-implementation: not_started
+implementation: implemented
 approved_version: "b3f9424d19e2"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrPiiT7Q5etmMEE5mBkBbkLi"
 approved_at: "2026-12-18T01:40:59Z"
@@ -42,7 +42,7 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 
 ## 前提
 
-1. 规则页只列程序执行的规则，并且去掉了勿扰时段那几条：`clients/apple/Sources/HimawariManage/Memory/RulesPage.swift` 的 `ownPageRules`，“`rules.filter { !shownInSettings.contains($0.ruleId) }`”。
+1. 规则页只列程序执行的规则，并且去掉了勿扰时段那几条：[`clients/apple/Sources/HimawariManage/Memory/RulesPage.swift` 的 `ownPageRules`](https://github.com/sixianli/himawari-agent/blob/97d9e732d37e580bcd0e646225168f7d018b2181/clients/apple/Sources/HimawariManage/Memory/RulesPage.swift)（本 ADR 实施时已删，链接指向删之前的 main），“`rules.filter { !shownInSettings.contains($0.ruleId) }`”。
 2. 程序执行的规则只有三种：`packages/application/src/rules/rule-types.ts:343-358` 的 `RULE_TYPES` 是 `mail_must_notify`、`mail_read_whole_thread`、`push_quiet_hours`。语气、格式、回答长短这类要求记成偏好记忆：`packages/prompt-catalog/src/tools.ts` 的 `TOOL_RULE_SET` 原话“都不合适或者是语气、格式、回答长短这类偏好时填 soft，只记成给你参考的偏好”，`apps/agent-service/src/production-owner-rules.ts` 的 soft 分支写 `category: "preference"`。
 3. 每条程序执行的规则生效时，同时写一条分类为 `rule` 的记忆：`production-owner-rules.ts` `#activate` 里 `#writeMemory({ ..., category: "rule" })`。记忆页已经把这类记忆列在“规矩”分组：`ManageStrings.swift` `case "rule": text("规矩", ...)`。所以同一条规则现在出现在两页。
 4. 勿扰时段的规则已经在 通知 页列出：`clients/apple/Sources/HimawariManage/Settings/NotificationsPage.swift` `ForEach(hours.rules, ...)`。
