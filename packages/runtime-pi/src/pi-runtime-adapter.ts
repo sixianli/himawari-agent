@@ -2380,12 +2380,12 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         name: TOOL_RESULT_RECALL_TOOL_NAME,
         label: TOOL_RESULT_RECALL_TOOL_NAME,
         description: TOOL_RESULT_RECALL.text,
-        parameters: {
+        parameters: withActivity({
           type: "object",
           properties: { toolCallId: { type: "string", minLength: 1, maxLength: 256 } },
           required: ["toolCallId"],
           additionalProperties: false,
-        } as unknown as ToolDefinition["parameters"],
+        } as unknown as ToolDefinition["parameters"]),
       };
     return {
       name: descriptor.name,
