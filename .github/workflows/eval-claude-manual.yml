@@ -79,7 +79,7 @@ jobs:
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
-          echo "提交 $(git rev-parse HEAD)，题集 $SUITE，模型 $EVAL_MODEL，每题 $EVAL_RUNS 次，上限 $EVAL_CONFIRM_COST 美元" >> "$GITHUB_STEP_SUMMARY"
+          echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/evals/task-tree-live.sh "$SUITE"
       - name: 留下成绩（只有题集自己的题和回答，没有用户数据）
         if: ${{ always() }}
