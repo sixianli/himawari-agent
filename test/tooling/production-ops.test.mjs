@@ -140,12 +140,16 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
   const handle = ({ ownerId, argv, stdin, allowedDomains, runtime, computer }) => {
     seen.push({ ownerId, argv, allowedDomains, runtime, computer });
     const script = argv[2] ?? "";
+    if (allowedDomains?.includes("*") && computer !== "browser")
+      return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: "allowedDomains" } };
     if (computer === "browser" && argv[0] !== "himawari-browser")
       return { ok: false, error: { code: "COMPUTER_REQUEST_INVALID", detail: "browser" } };
     if (argv[0] === "himawari-browser" && computer === "browser") {
       const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
       const host = new URL(request.url).host;
-      const permitted = allowedDomains.includes(`${host}:443`);
+      const permitted =
+        allowedDomains.includes(`${host}:443`) ||
+        (allowedDomains.includes("*") && request.profile === "public" && host !== "127.0.0.1");
       return reply({
         stdout: JSON.stringify(
           permitted
@@ -896,6 +900,112 @@ for (let i = 0; i < 9; i++) db.prepare("INSERT INTO tool_call_observations VALUE
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["Osaka", "hotel", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("rule-book counts rules, rule history, memories by category and rule tool calls, without rule text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE rule_book_rules (owner_id TEXT, agent_id TEXT, rule_id TEXT, revision INTEGER, parameters TEXT, status TEXT, source TEXT, source_memory_id TEXT, updated_at TEXT, suspend_reason TEXT)");
+db.exec("CREATE TABLE rule_book_history (owner_id TEXT, agent_id TEXT, rule_id TEXT, revision INTEGER, parameters TEXT, status TEXT, source TEXT, change_reason TEXT, changed_at TEXT)");
+db.exec("CREATE TABLE memory_records (id TEXT, category TEXT, status TEXT, tentative INTEGER, inference INTEGER, recorded_at TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+db.exec("CREATE TABLE action_ledger (capability_ref TEXT, basis TEXT, state TEXT, created_at TEXT)");
+db.exec("INSERT INTO rule_book_rules VALUES ('owner:a', 'agent:a', 'rule:one', 1, '{\\"type\\":\\"push_quiet_hours\\",\\"summary\\":\\"Osaka nights quiet\\"}', 'active', 'thread:secret-thread', 'memory:x', '2026-12-01T00:00:00.000Z', NULL)");
+db.exec("INSERT INTO rule_book_history VALUES ('owner:a', 'agent:a', 'rule:one', 1, '{\\"type\\":\\"push_quiet_hours\\"}', 'active', 'thread:secret-thread', 'created', '2026-12-01T00:00:00.000Z')");
+db.exec("INSERT INTO memory_records VALUES ('memory:x', 'preference', 'active', 0, 0, '2026-12-02T00:00:00.000Z')");
+db.exec("INSERT INTO tool_call_observations VALUES ('run:a', 'c1', 'rule_create', 'succeeded', '2026-12-01T00:00:00.000Z')");
+db.exec("INSERT INTO tool_call_observations VALUES ('run:a', 'c2', 'web_search', 'succeeded', '2026-12-01T00:00:00.000Z')");
+db.exec("INSERT INTO action_ledger VALUES ('memory.write', 'rule', 'done', '2026-12-03T00:00:00.000Z')");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("rule-book", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_RULES_BOOK [{"type":"push_quiet_hours","status":"active","suspend_reason":null,"source_kind":"thread","has_memory":1,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_HISTORY [{"type":"push_quiet_hours","status":"active","change_reason":"created","n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_MEMORY_CATEGORIES [{"category":"preference","status":"active","tentative":0,"inference":0,"n":1,',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_TOOLS [{"day":"2026-12-01","tool":"rule_create","outcome":"succeeded","n":1}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RULES_LEDGER [{"capability_ref":"memory.write","basis":"rule","state":"done","n":1,',
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["Osaka", "secret-thread", "owner:a", "OPS_SEALED"])
+      expect(child.stdout).not.toContain(leaked);
+  });
+
+  it("tool-context sizes each part of main-thread requests and counts tool use per round, without conversation text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
+db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+const now = new Date().toISOString();
+const parts = JSON.stringify([
+  { section: "tools", kind: "tool", name: "web_search", weight: 800, digest: "a" },
+  { section: "tools", kind: "tool", name: "settings_list", weight: 3000, digest: "b" },
+  { section: "system", kind: "section", name: "Osaka secret heading", weight: 500, digest: "c" },
+  { section: "history", kind: "tool_result", name: "secret-result", weight: 60000, digest: "d" },
+  { section: "history", kind: "owner", name: "owner", weight: 1000, digest: "e" },
+]);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:a', 'i1', 'chat', 'claude', 65300, 60000, ?)").run(now);
+db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', 'run:b', 'i2', 'thread-title', 'claude', 10, 0, ?)").run(now);
+db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:a', 'i1', ?)").run(parts);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:a', 'c1', 'web_search', 'succeeded', ?)").run(now);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:a', 'c2', 'web_search', 'failed', ?)").run(now);
+db.prepare("INSERT INTO tool_call_observations VALUES ('run:b', 'c3', 'settings_list', 'succeeded', ?)").run(now);`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const { child } = run("tool-context", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_TOOLCTX_DEFINED [["settings_list",3000],["web_search",800]]',
+    );
+    expect(child.stdout).toContain(
+      '"tool_result":{"n":1,"p10":60000,"p50":60000,"p90":60000,"max":60000}',
+    );
+    expect(child.stdout).toContain('OPS_TOOLCTX_ESTIMATE_PER_100_REAL {"n":1,"p10":100,');
+    expect(child.stdout).toContain('OPS_TOOLCTX_SIZE_BUCKETS {"50k-100k":1}');
+    expect(child.stdout).toContain('OPS_TOOLCTX_RUNS {"chatRuns":1,"runsWithTools":1}');
+    expect(child.stdout).toContain(
+      'OPS_TOOLCTX_USED [{"tool":"web_search","calls":2,"runs":1,"failed":1,',
+    );
+    expect(child.stdout).not.toContain('"tool":"settings_list"');
+    expect(child.stdout).toContain("OPS_DONE");
+    for (const leaked of ["Osaka", "secret-result", "owner:a", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
   });
 
@@ -1650,6 +1760,9 @@ db.prepare("INSERT INTO memory_episodes VALUES ('thread:main', '2026-12-11', 'da
     expect(child.stdout).toContain(
       'OPS_MEMORY_BACKGROUND_FAILURES since="30 days ago" 2026-12-14/memory-dream/PORT_NOT_AUTHORITATIVE=1 2026-12-14/memory-episode/PORT_NOT_AUTHORITATIVE=2',
     );
+    expect(child.stdout).toContain(
+      'OPS_MEMORY_BACKGROUND_SITES since="30 days ago" memory-dream|PORT_NOT_AUTHORITATIVE|Model invocation admission is unavailable|1|2026-12-14T21:58:57.895Z;memory-episode|PORT_NOT_AUTHORITATIVE|Model invocation admission is unavailable|2|2026-12-14T22:58:56.347Z;',
+    );
     expect(child.stdout).not.toContain("should-not-print");
   });
 
@@ -1725,6 +1838,12 @@ memory.run("memory-b", "payload:memory-text-should-not-print", "fact", 0, 0, 1, 
 const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE memory_change_batches (id TEXT, kind TEXT, status TEXT, attempts INTEGER, charged_attempts INTEGER, error_code TEXT, started_at TEXT, finished_at TEXT, source_through_at TEXT, undone_at TEXT)");
 db.exec("CREATE TABLE memory_cascade_requests (id INTEGER, outcome TEXT, requested_at TEXT, done_at TEXT)");
+db.exec("CREATE TABLE model_budget_allocations (account_id TEXT, operation_key TEXT, model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, status TEXT, reserved_at TEXT)");
+const allocation = db.prepare("INSERT INTO model_budget_allocations VALUES (?, ?, ?, ?, ?, ?, ?)");
+allocation.run("memory-batch:cascade:4", "agent-stream:1", "magpie:a", 100, 0, "settled", "2026-12-10T10:00:00.000Z");
+allocation.run("memory-batch:cascade:4", "agent-stream:1:2", "magpie:a", 100, 0, "settled", "2026-12-10T10:01:00.000Z");
+allocation.run("memory-batch:cascade:4", "agent-stream:1:3", "magpie:a", 100, 7, "settled", "2026-12-10T10:02:00.000Z");
+allocation.run("memory-batch:dream:done", "agent-stream:1", "magpie:a", 100, 9, "settled", "2026-12-11T18:00:00.000Z");
 const batch = db.prepare("INSERT INTO memory_change_batches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)");
 batch.run("dream:done", "dream", "completed", 1, 0, null, "2026-12-11T18:00:00.000Z", "2026-12-11T18:01:00.000Z", "2026-12-11T13:00:00.000Z");
 batch.run("dream:waiting", "dream", "failed", 1, 0, "AI_GATEWAY_AUTH_REJECTED", "2026-12-10T23:37:01.617Z", "2026-12-10T23:37:02.174Z", "2026-12-10T11:26:13.645Z");
@@ -1759,6 +1878,19 @@ request.run(4, "skipped", "2026-12-10T09:00:00.000Z", "2026-12-10T10:00:01.000Z"
     ).toEqual([
       ["dream:waiting", "failed", 0],
       ["cascade:4", "gave_up", 3],
+    ]);
+    expect(
+      line("OPS_MEMORY_BATCH_ALLOCATIONS").map((entry) => [
+        entry.batch,
+        entry.status,
+        entry.free,
+        entry.n,
+        entry.first_key,
+        entry.last_key,
+      ]),
+    ).toEqual([
+      ["cascade:4", "settled", 0, 1, "agent-stream:1:3", "agent-stream:1:3"],
+      ["cascade:4", "settled", 1, 2, "agent-stream:1", "agent-stream:1:2"],
     ]);
     expect(line("OPS_MEMORY_CASCADES").map((entry) => [entry.outcome, entry.n])).toEqual([
       ["cascaded", 1],
@@ -3119,6 +3251,9 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         "proxy_allows_listed_site",
         "browser_opens_allowed_site",
         "browser_refuses_other_site",
+        "public_browser_opens_any_public_site",
+        "public_browser_refuses_private_address",
+        "command_computer_refuses_any_site",
         "commands_cannot_see_browser_data",
         "browser_computer_runs_only_the_browser",
       ])
@@ -3133,11 +3268,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       );
       expect(
         seen.filter((call) => call.argv[0] === "himawari-browser").map((call) => call.computer),
-      ).toEqual(["browser", "browser"]);
+      ).toEqual(["browser", "browser", "browser", "browser"]);
+      expect(
+        seen
+          .filter((call) => call.allowedDomains?.includes("*"))
+          .map((call) => [call.argv[0], call.computer]),
+      ).toEqual([
+        ["himawari-browser", "browser"],
+        ["himawari-browser", "browser"],
+        ["true", undefined],
+      ]);
       expect(
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
           .filter((call) => !call.argv.join(" ").includes("http=%{http_code}"))
+          .filter((call) => !call.allowedDomains.includes("*"))
           .every((call) => call.allowedDomains.length === 0),
       ).toBe(true);
     } finally {

@@ -276,6 +276,7 @@ import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
+import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
@@ -934,6 +935,7 @@ export async function startTenantRuntime(
       runs?.dispatcher.stopAccepting();
       runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
+      void runs?.roundTitleBackground?.stop().catch(() => undefined);
       runDrain = runs?.loop.stop(runStopTimeoutMs);
       void runDrain?.catch(() => undefined);
       runInterruption = runs?.coordinator.interruptAllExecutions("SERVICE_STOPPING");
@@ -952,6 +954,7 @@ export async function startTenantRuntime(
         await runs?.titles?.stop();
         runs?.memoryBackgroundStatus?.close();
         await stopWithin(runs?.memoryBackground?.stop(), runStopTimeoutMs);
+        await stopWithin(runs?.roundTitleBackground?.stop(), runStopTimeoutMs);
         await webPush?.stop();
         modelRoute?.close();
         applePushSender?.close();
@@ -2311,6 +2314,16 @@ export async function startTenantRuntime(
           }),
       });
       timerSubthreads = subthreads;
+      void followOwnerTimeZone(
+        ownerTimeZone,
+        [() => reminderWriter.followOwnerTimeZone(), () => subthreads.followOwnerTimeZone()],
+        (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "owner_time_zone.follow_failed",
+            code: stableErrorCode(error),
+          }),
+      )();
       const steering = new ProductionOwnerSteering({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -4438,6 +4451,7 @@ export async function startTenantRuntime(
       await memoryWorker?.start();
       await runs.loop.start();
       runs.memoryBackground?.start();
+      runs.roundTitleBackground?.start();
       runs.memoryBackgroundStatus?.start();
       if (authorityLost) throw authorityLossError;
       await http.listen();

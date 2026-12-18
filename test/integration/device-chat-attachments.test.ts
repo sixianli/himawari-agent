@@ -1,5 +1,4 @@
 import {
-  CHAT_ATTACHMENT_TEXT_CHARACTERS,
   CHAT_ATTACHMENTS_PER_MESSAGE,
   CHAT_IMAGE_DATA_URL_CHARACTERS,
 } from "@himawari-agent/gateway-contracts";
@@ -54,7 +53,6 @@ describe("[ATTACH] iPhone chat attachments", () => {
     const client = await pairAndConfirm(h);
     const bodyBytes = h.configuration.current.limits["device.request.body_bytes"];
     expect((await config(h, client))["attachments"]).toEqual({
-      textCharacters: Math.min(CHAT_ATTACHMENT_TEXT_CHARACTERS, Math.floor((bodyBytes - 1024) / 3)),
       imageCharacters: Math.min(CHAT_IMAGE_DATA_URL_CHARACTERS, bodyBytes - 1024),
       perMessage: CHAT_ATTACHMENTS_PER_MESSAGE,
       messageCharacters: 64 * 1024,
@@ -79,17 +77,12 @@ describe("[ATTACH] iPhone chat attachments", () => {
     expect(again.statusCode).toBe(201);
     expect(again.json()["ref"]).toBe(photoRef);
 
-    const file = await attach(h, client, {
+    const text = await attach(h, client, {
       requestId: `${REQUEST}-1`,
       content: "合同第一页：租期两年",
       as: "text",
     });
-    expect(file.statusCode, file.body).toBe(201);
-    const fileRef = file.json()["ref"] as string;
-    expect(await stored(h, fileRef)).toEqual({
-      contentType: "text/x-himawari-attachment",
-      content: "合同第一页：租期两年",
-    });
+    expect(text.statusCode, "文件改走 files/begin|chunk|complete 整份上传").toBe(400);
 
     await createThread(h, "thread-device-attach");
     const message = await send(
@@ -101,7 +94,7 @@ describe("[ATTACH] iPhone chat attachments", () => {
           messageId: "device-message-attach-01",
           threadId: "thread-device-attach",
           expectedRevision: 1,
-          text: `这是什么\n\n<file name="照片" ref="${photoRef}" bytes="10" kind="image"/>\n\n<file name="合同.pdf" ref="${fileRef}" bytes="30" kind="pdf"/>`,
+          text: `这是什么\n\n<file name="照片" ref="${photoRef}" bytes="10" kind="image"/>`,
         }),
       }),
     );
@@ -120,12 +113,6 @@ describe("[ATTACH] iPhone chat attachments", () => {
       as: "image",
     });
     expect(photo.statusCode).toBe(415);
-    const file = await attach(h, client, {
-      requestId: `${REQUEST}-1`,
-      content: "笔记",
-      as: "text",
-    });
-    expect(file.statusCode).toBe(201);
     await h.repository.close();
   });
 
@@ -133,7 +120,7 @@ describe("[ATTACH] iPhone chat attachments", () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
     expect(await config(h, client)).not.toHaveProperty("attachments");
-    const response = await attach(h, client, { requestId: REQUEST, content: "x", as: "text" });
+    const response = await attach(h, client, { requestId: REQUEST, content: PHOTO, as: "image" });
     expect(response.statusCode).toBe(404);
     await h.repository.close();
   });
@@ -144,15 +131,16 @@ describe("[ATTACH] iPhone chat attachments", () => {
     const limits = (await config(h, client))["attachments"] as Record<string, number>;
     for (const [body, status] of [
       [{ requestId: REQUEST, content: "不是图片", as: "image" }, 400],
-      [{ requestId: "short", content: "x", as: "text" }, 400],
-      [{ requestId: REQUEST, content: "", as: "text" }, 400],
+      [{ requestId: "short", content: PHOTO, as: "image" }, 400],
+      [{ requestId: REQUEST, content: "", as: "image" }, 400],
       [{ requestId: REQUEST, content: "x", as: "audio" }, 400],
-      [{ requestId: REQUEST, content: "x", as: "text", extra: 1 }, 400],
+      [{ requestId: REQUEST, content: "x", as: "text" }, 400],
+      [{ requestId: REQUEST, content: PHOTO, as: "image", extra: 1 }, 400],
       [
         {
           requestId: REQUEST,
-          content: "字".repeat((limits["textCharacters"] ?? 0) + 1),
-          as: "text",
+          content: `data:image/png;base64,${"A".repeat(limits["imageCharacters"] ?? 0)}`,
+          as: "image",
         },
         413,
       ],

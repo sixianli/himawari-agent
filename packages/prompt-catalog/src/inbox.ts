@@ -115,6 +115,33 @@ export const TIME_ZONE_CHANGED_EVENT = templatePrompt({
     text(
       " 起）。之后系统给你的时间、“今天”“明早”都按新时区算。用户多半是出门或回来了；有用户现在该知道的再开口，没有就不出声。",
     ),
+    slot("pinned"),
+  ],
+});
+
+export const TIME_ZONE_PINNED_REMINDERS = fixedPrompt({
+  id: "inbox.time-zone-changed.pinned-reminders",
+  purpose: "时区变了时，列出钉在某地、7 天内要响的提醒之前的那句说明",
+  usedBy: ["apps/agent-service/src/production-time-zone-inbox.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "\n下面这些提醒钉在某个地方的时间，不跟着用户走，7 天内要响；括号里换算成了用户新时区的时间：",
+});
+
+export const TIME_ZONE_PINNED_REMINDER_LINE = templatePrompt({
+  id: "inbox.time-zone-changed.pinned-reminder-line",
+  purpose: "时区变了时，钉在某地的一条提醒：事项、原地时间、换算到用户新时区的时间",
+  usedBy: ["apps/agent-service/src/production-time-zone-inbox.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("\n- "),
+    slot("text"),
+    text("："),
+    slot("there"),
+    text("（用户这边 "),
+    slot("here"),
+    text("）"),
   ],
 });
 

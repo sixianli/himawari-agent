@@ -134,5 +134,6 @@ export const COMPUTER_HOME = "/home/himawari";
 export const COMPUTER_WORKSPACE = PI_COMPUTER_WORKSPACE;
 export const COMPUTER_RUNTIME = "/opt/himawari";
 export const BROWSER_PROGRAM = "himawari-browser";
+export const ANY_PUBLIC_SITE = "*";
 export const BROWSER_DATA_DIRECTORY = ".himawari/browser";
 export const BROWSER_PROFILE_DIRECTORY = "profile";

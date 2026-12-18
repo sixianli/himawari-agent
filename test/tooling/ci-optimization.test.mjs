@@ -395,7 +395,7 @@ it("job 之间的文件经本次运行的缓存传递：汇总先取回再收齐
   );
   const collect = steps.findIndex((step) => step.run?.includes("run-share.mjs collect"));
   const gate = steps.findIndex((step) => step.run?.includes("required.mjs"));
-  expect(restores.length).toBe(8);
+  expect(restores.length).toBe(9);
   expect(Math.max(...restores)).toBeLessThan(collect);
   expect(gate).toBeGreaterThan(collect);
   expect(steps.some((step) => step.run?.includes("run-share.mjs remove"))).toBe(false);

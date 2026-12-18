@@ -163,8 +163,10 @@ describe("主人接手浏览器时的出网", () => {
     expect(allowlist.allows("passport.bilibili.com:443")).toBe(false);
   });
 
-  it("反向：模型给的网址清单里不能写成任意网站", () => {
-    expect(() => normalizeAllowedDomains([ANY_PUBLIC_SITE])).toThrow(/COMPUTER_DOMAIN_INVALID/);
+  it("[ADR-0350] 任意公网网站只能整项写成 *，混进网址里照样拒绝", () => {
+    expect(normalizeAllowedDomains([ANY_PUBLIC_SITE])).toEqual([ANY_PUBLIC_SITE]);
+    for (const entry of ["*.example.com", "*:443", "example.*"])
+      expect(() => normalizeAllowedDomains([entry])).toThrow(/COMPUTER_DOMAIN_INVALID/);
   });
 });
 
@@ -264,6 +266,10 @@ describe("浏览器电脑", () => {
     ["带环境变量", { argv: ["himawari-browser"], env: { NODE_OPTIONS: "--inspect" } }],
     ["挂程序目录", { argv: ["himawari-browser"], runtime: "/opt/himawari-agent/v1" }],
     ["不认识的电脑", { argv: ["himawari-browser"], computer: "other" }],
+    [
+      "跑命令的电脑要放行所有公网网站",
+      { argv: ["true"], computer: undefined, allowedDomains: [ANY_PUBLIC_SITE] },
+    ],
   ])("反向：%s 在碰 Docker 之前就拒绝", async (_name, change) => {
     const manager = new UserComputerManager(
       parseUserComputerConfig({

@@ -83,6 +83,7 @@ export interface OwnerScopeIntentExtras {
   readonly covers?: readonly OwnerScopeCoveredStep[];
   readonly coveredBy?: string;
   readonly handOver?: OwnerScopeHandOver;
+  readonly intentParameters?: Readonly<Record<string, unknown>>;
 }
 
 export interface OwnerScopeHandOver {
@@ -361,6 +362,7 @@ export class OwnerScopeAuthorization {
         row,
         invocation,
         externalSources,
+        ...(extras.intentParameters ? { parameters: extras.intentParameters } : {}),
       }))
     )
       proposed = build([...factCodes, POLICY_FACT_CODES.ownerIntentConfirmed]);

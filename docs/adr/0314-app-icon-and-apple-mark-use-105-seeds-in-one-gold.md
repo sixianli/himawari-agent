@@ -2,7 +2,6 @@
 status: active
 document_type: adr
 decision_status: accepted
-implementation: in_progress
 supersedes: "https://github.com/sixianli/himawari-agent/blob/1bc2b8886e7af7292d87642d057a78c8788860d7/docs/adr/0308-sunflower-mark-seed-count-follows-its-size-except-the-chat-puck.md, https://github.com/sixianli/himawari-agent/blob/4a55db3d1515b6d98b4bc91eaf781027eb769ad8/docs/adr/0324-app-icon-and-in-app-mark-become-gold-beads-on-glass.md"
 superseded_by: ""
 amended_by: "docs/adr/0328-the-chat-top-shows-a-3d-himawari-that-moves-with-what-it-is-doing.md"
