@@ -74,6 +74,8 @@ extension M {
 
     static var doneActionUndo: String { text("撤回", ja: "取り消す", en: "Undo") }
     static var doneActionFileUndo: String { text("撤回这个文件（回到改之前）", ja: "このファイルを元に戻す（変更前に戻す）", en: "Undo This File (Back to Before)") }
+    static var noteUndoCreated: String { text("撤回会删掉这个新建的文件，保存的副本仍能在“照片和文件”里找到。", ja: "取り消すとこの新しいファイルは削除されます。保存したコピーは「写真とファイル」で開けます。", en: "Undoing deletes this new file. Its saved copy stays in Photos and Files.") }
+    static var noteUndoModified: String { text("撤回会把文件恢复成这一轮之前的样子。", ja: "取り消すとファイルはこの回の前の状態に戻ります。", en: "Undoing puts the file back the way it was before this round.") }
     static var doneActionTry: String { text("试着撤回", ja: "取り消しを試す", en: "Try to undo") }
     static var doneActionChangeFailed: String { text("没撤成，再试一次", ja: "できませんでした。もう一度", en: "That didn't go through. Try again") }
 

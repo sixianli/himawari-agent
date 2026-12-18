@@ -41,6 +41,7 @@ enum DemoScene: String, CaseIterable {
     case chatLongAnswer = "next-17-chat-long-answer"
     case chatFileChanges = "next-18-chat-file-changes"
     case chatHeldFile = "next-19-chat-held-file"
+    case chatFileNote = "next-20-chat-file-note"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -270,6 +271,8 @@ struct DemoSceneView: View {
             ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
         case .chatHeldFile:
             DemoHeldFileChat()
+        case .chatFileNote:
+            DemoFileNoteChat()
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -431,6 +434,21 @@ struct DemoSceneView: View {
     private func chat(_ state: DemoChatState) -> some View {
         ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatAttachLimits, AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048))
+    }
+}
+
+struct DemoFileNoteChat: View {
+    @State private var files = FileChangesDemo.store()
+    @State private var doneActions = FileChangesDemo.noteDoneActions()
+    @State private var opened = false
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.fileNote()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: files, doneActions: doneActions))
+            .environment(\.chatOpensDoneActions, { opened = true })
+            .sheet(isPresented: $opened) {
+                Text(verbatim: "done-actions")
+                    .accessibilityIdentifier("demo.doneActions.opened")
+            }
     }
 }
 
