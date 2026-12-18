@@ -416,8 +416,11 @@ public enum DesignTokens {
         public static let liveActivityIslandMark: CGFloat = 18
         public static let liveActivityIslandTrailing: CGFloat = 52
         public static let liveActivityMark: CGFloat = 40
+        public static let liveDoubleTapZoom: CGFloat = 2.5
         public static let liveFrameRadius: CGFloat = 18
+        public static let livePointsPerPagePixel: CGFloat = 2
         public static let liveQuality: CGFloat = 70
+        public static let liveSpotPadding: CGFloat = 12
         public static let liveThumbHeight: CGFloat = 44
         public static let liveThumbQuality: CGFloat = 40
         public static let liveThumbWidth: CGFloat = 64

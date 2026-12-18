@@ -867,7 +867,7 @@ export const TOOL_BROWSER_ACTION = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "要做什么：open 打开 url；read 重新读当前页面；click 点击 ref；type 在 ref 里填 text（下拉框填选项的文字）；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；hand_over 请用户接手这个浏览器，reason 写为什么。read 和 screenshot 只看当前页面，不会联网。",
+  text: "要做什么：open 打开 url；read 重新读当前页面；click 点击 ref；type 在 ref 里填 text（下拉框填选项的文字）；press 按一个键（key）；back 后退一页；screenshot 给当前页面截图；sign_in 用保险箱里的 item 填 fields 指定的输入框；ask_code 请用户在 iPhone 上输入验证码，填进 ref；hand_over 请用户接手这个浏览器，reason 写为什么，ref 可以指出要用户处理的那一块。read 和 screenshot 只看当前页面，不会联网。",
 });
 
 export const TOOL_BROWSER_URL = fixedPrompt({
@@ -885,7 +885,7 @@ export const TOOL_BROWSER_REF = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "click 和 type 的目标：照抄最近一次结果 text 里方括号中的编号，例如 e3 或 f1e2。",
+  text: "click 和 type 的目标：照抄最近一次结果 text 里方括号中的编号，例如 e3 或 f1e2。hand_over 也可以填：要用户处理的那一块（例如验证滑块、验证码输入框）的编号，用户手机上的画面会先放大到那里；页面上没有对应编号就不填。",
 });
 
 export const TOOL_BROWSER_TEXT = fixedPrompt({

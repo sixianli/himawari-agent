@@ -580,7 +580,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one denied approval for this step")
     }
 
-    func testTakingOverFromTheHandOverCardLetsTheOwnerTapIntoThePageAndHimawariGoesOnAfterGivingItBack() async throws {
+    func testTakingOverFromTheHandOverCardZoomsToTheSliderLetsTheOwnerDragItAndHimawariGoesOnAfterGivingItBack() async throws {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let text = "\(answers.handOverRequest) \(UUID().uuidString.prefix(6))"
@@ -600,11 +600,15 @@ final class EndToEndTests: XCTestCase {
         }
         let page = app.descendants(matching: .any).matching(identifier: "browser.live.page").firstMatch
         guard page.waitForExistence(timeout: 60) else { return XCTFail("the live browser shows no page") }
-        attachScreenshot("the owner in control of the live browser", app: app)
+        try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the live browser zoomed to the slider Himawari pointed at", app: app)
         let approvalsWhileDriving = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvalsWhileDriving.map(\.status), ["pending"], "taking over approved the card before the owner gave the browser back")
-        page.tap()
+        let knob = page.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5))
+        let end = page.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+        knob.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         try await Task.sleep(for: .seconds(2))
+        attachScreenshot("the slider dragged across", app: app)
         let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
         guard giveBack.waitForExistence(timeout: 10) else {
             return XCTFail("no give-back button while the owner is in control")
@@ -612,7 +616,7 @@ final class EndToEndTests: XCTestCase {
         giveBack.tap()
         app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
         XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after giving the browser back")
-        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.handedBack)verified"), "after giving it back the answer does not show the page the owner's tap changed")
+        XCTAssertTrue(shownAnswer(to: text).contains("\(answers.handedBack)verified"), "after giving it back the answer does not show the page the owner's drag changed")
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.map(\.status), ["approved"], "the server did not record exactly one approved hand-over for this step")
     }

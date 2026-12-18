@@ -42,6 +42,7 @@ const PUBLIC_IDLE_MS = 15 * 60 * 1000;
 const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
 const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
+const LIVE_SPOT_TIMEOUT_MS = 2000;
 const LIVE_FOCUS_SCRIPT = `(() => {
   const element = document.activeElement;
   const editable = !!element && (element.isContentEditable || (element.tagName === "INPUT" && !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(element.type)) || element.tagName === "TEXTAREA");
@@ -270,6 +271,11 @@ export function validateLiveInput(message) {
     case "control":
       if (message.mode !== "takeover" && message.mode !== "view")
         throw new BrowserError("BROWSER_INPUT_INVALID", "mode");
+      if (
+        message.spot !== undefined &&
+        (message.mode !== "takeover" || !REF_PATTERN.test(String(message.spot)))
+      )
+        throw new BrowserError("BROWSER_INPUT_INVALID", "spot");
       return message;
     case "frame":
       validateLiveFrame(message);
@@ -483,6 +489,15 @@ class BrowserSession {
     await this.#busy;
   }
 
+  async spotBox(ref) {
+    const page = this.#page;
+    if (!page || page.isClosed()) return null;
+    const target = await this.#locate(page, ref).catch(() => null);
+    if (!target) return null;
+    await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
+    return target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
+  }
+
   giveBack(watcher) {
     if (this.#controller === null || this.#controller !== watcher) return;
     this.#controlledMs += Date.now() - this.#controlStartedAt;
@@ -638,6 +653,7 @@ class BrowserSession {
     }
     if (request.action === "vault_fill") return this.#vaultFill(request);
     if (request.action === "read") return this.#result(request, true);
+
     if (request.action === "status") return this.#result(request, false);
     if (request.action === "screenshot") {
       const page = this.page();
@@ -1048,6 +1064,10 @@ class LiveView {
           ? { secondsLeft: Math.round(this.#control.limitMs / 1000) }
           : {}),
       });
+      if (message.mode === "takeover" && cdp) {
+        if (message.spot) await this.#reportSpot(message.spot);
+        await this.#reportFocus(cdp);
+      }
       return;
     }
     if (this.#mode !== "takeover") {
@@ -1148,6 +1168,22 @@ class LiveView {
       .catch(() => undefined);
   }
 
+  async #reportSpot(ref) {
+    const size = this.#size;
+    const box = await this.#session.spotBox(ref).catch(() => null);
+    if (!size || !box) return;
+    this.#send({ type: "spot", box: this.#share(box, size) });
+  }
+
+  #share(box, size) {
+    return {
+      x: box.x / size.width,
+      y: box.y / size.height,
+      width: box.width / size.width,
+      height: box.height / size.height,
+    };
+  }
+
   async #reportFocus(cdp) {
     const size = this.#size;
     const result = await cdp
@@ -1159,16 +1195,7 @@ class LiveView {
     this.#send({
       type: "focus",
       editable: value.editable,
-      ...(box
-        ? {
-            box: {
-              x: box.x / size.width,
-              y: box.y / size.height,
-              width: box.width / size.width,
-              height: box.height / size.height,
-            },
-          }
-        : {}),
+      ...(box ? { box: this.#share(box, size) } : {}),
     });
   }
 }

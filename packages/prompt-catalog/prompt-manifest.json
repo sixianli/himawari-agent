@@ -1475,9 +1475,9 @@
     "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
   },
   "tools.browser.action": {
-    "sha256": "b1c5f7aeb76a677aeef64e7bb4b8db4ee2a8e0a5a9f2e092315c7cf550b7499a",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 4 条：加 hand_over 动作"
+    "sha256": "9eb2b083d979063d7f796541dc086df62c387c8bc491333fe20ad311ce76cba6",
+    "changedIn": "手机接手浏览器",
+    "reason": "hand_over 可以用 ref 指出要主人处理的那一块，主人手机上的画面先放大到那里"
   },
   "tools.browser.fields": {
     "sha256": "c1566c8ca05a29f5cc337119e277c04dd0acefda2132cdc46543f7c010cacfd4",
@@ -1515,9 +1515,9 @@
     "reason": "ADR 0330 第 4 条：hand_over 的 reason 显示在用户手机的卡片和通知上"
   },
   "tools.browser.ref": {
-    "sha256": "46827838fef09744b75819b3a688d5f40a14c5d258f020ee269d15a525e7d0b3",
-    "changedIn": "浏览器工具",
-    "reason": "新增浏览器工具的定义和结果文字"
+    "sha256": "6640f330198657f51932841a98594e43b35971cb496af65bde8ed46901c890ba",
+    "changedIn": "手机接手浏览器",
+    "reason": "hand_over 可以用 ref 指出要主人处理的那一块，主人手机上的画面先放大到那里"
   },
   "tools.browser.submit": {
     "sha256": "4483fe952475bec8f97854e774f79f2afba4cd3bf54b5401527291a059f1040b",

@@ -229,7 +229,7 @@ public struct InlineApprovalCard: View {
         Group {
             if let approval = model.pending.first(where: { $0.intent.runId == runId }), let handOver = approval.display?.handOver, let openBrowserLive {
                 HandOverCard(approval: approval, busy: model.busy.contains(approval.id), signIn: signInAction(approval)) {
-                    openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: runId, browser: handOver.browser, takeOver: true))
+                    openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: runId, browser: handOver.browser, takeOver: true, spot: handOver.spot))
                 } decline: {
                     Task { await model.respond(approval, approved: false) }
                 }
@@ -352,7 +352,7 @@ public struct ApprovalDetailView: View {
     private func takeOver(_ handOver: PendingApproval.HandOver) {
         if let openBrowserLive {
             back()
-            openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: approval.intent.runId, browser: handOver.browser, takeOver: true))
+            openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: approval.intent.runId, browser: handOver.browser, takeOver: true, spot: handOver.spot))
         } else {
             openThread?(approval.intent.threadId)
         }

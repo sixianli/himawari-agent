@@ -38,7 +38,7 @@ body { margin: 0 }
 #knob { position: fixed; top: 100px; left: 0; width: 60px; height: 60px; background: #4e6ef2 }
 #name { position: fixed; top: 400px; left: 100px; width: 300px; height: 40px }
 </style></head><body>
-<div id="knob"></div>
+<div id="knob" role="slider" aria-label="knob"></div>
 <input id="name">
 <script>
 let start = null;
@@ -406,9 +406,10 @@ describe("watching and taking over the browser", () => {
   );
 
   it(
-    "passes the owner's held finger through as a mouse drag without changing the page's size, tells the phone when a text box has focus, and lets go of a drag left held when control ends",
+    "shows the owner the spot Himawari pointed at, passes their held finger through as a mouse drag without changing the page's size, tells the phone when a text box has focus, and lets go of a drag left held when control ends",
     async () => {
-      expect(await act({ action: "open", url: DRAG_URL })).toMatchObject({ ok: true });
+      const opened = (await act({ action: "open", url: DRAG_URL })) as { text?: string };
+      const ref = /\[(e\d+) slider/u.exec(opened.text ?? "")?.[1] ?? "";
       const live = new Live(WATCH);
       await live.next((message) => message.type === "ready");
       const frame = await live.frame();
@@ -422,8 +423,25 @@ describe("watching and taking over the browser", () => {
         reason: "BROWSER_NOT_IN_CONTROL",
       });
 
-      live.send({ type: "control", mode: "takeover" });
+      live.send({ type: "control", mode: "view", spot: ref });
+      expect(await live.next((message) => message.type === "refused")).toMatchObject({
+        reason: "BROWSER_INPUT_INVALID",
+      });
+      live.send({ type: "control", mode: "takeover", spot: "e999" });
       await live.next((message) => message.type === "control");
+      expect(await live.next((message) => message.type === "focus")).toMatchObject({
+        editable: false,
+      });
+      expect(live.messages.some((message) => message.type === "spot")).toBe(false);
+      live.send({ type: "control", mode: "takeover", spot: ref });
+      await live.next((message) => message.type === "control");
+      const spot = await live.next((message) => message.type === "spot");
+      expect((spot.box?.x ?? 1) * width).toBeCloseTo(0, 0);
+      expect((spot.box?.y ?? 0) * height).toBeCloseTo(100, 0);
+      expect((spot.box?.width ?? 0) * width).toBeCloseTo(60, 0);
+      expect(await live.next((message) => message.type === "focus")).toMatchObject({
+        editable: false,
+      });
       live.send({ type: "press", phase: "down", ...at(30, 130) });
       for (const x of [60, 120, 180, 230])
         live.send({ type: "press", phase: "move", ...at(x, 132) });

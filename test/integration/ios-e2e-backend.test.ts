@@ -831,7 +831,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     };
   }
 
-  it("[ADR-0330] a hand-over card waits for the owner, who takes over the live browser, taps into the page and gives it back so Himawari goes on", async () => {
+  it("[ADR-0330] a hand-over card waits for the owner, who takes over the live browser at the spot Himawari pointed at, drags the slider and gives it back so Himawari goes on", async () => {
     const text = `${HAND_OVER_REQUEST} 正向`;
     await device.send(threadId, text);
     const waiting = await runOf(text, (status) => status === "awaiting_approval");
@@ -839,8 +839,9 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(approval.display).toMatchObject({
       displayTitle: "需要你来一下",
       bodyPreview: HAND_OVER_REASON,
-      handOver: { browser: "public" },
+      handOver: { browser: "public", spot: expect.stringMatching(/^e\d+$/u) },
     });
+    const spotRef = (approval.display as { handOver: { spot: string } }).handOver.spot;
     const socket = device.browserLive(
       threadId,
       "browser=public&maxHeight=480&maxWidth=640&quality=50",
@@ -848,11 +849,21 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const next = liveInbox(socket);
     await next("ready");
     await next("frame");
-    socket.send(JSON.stringify({ type: "control", mode: "takeover" }));
+    socket.send(JSON.stringify({ type: "control", mode: "takeover", spot: spotRef }));
     await next("control", (message) => message["mode"] === "takeover");
-    socket.send(JSON.stringify({ type: "tap", x: 0.5, y: 0.5 }));
-    await next("frame");
-    await delay(500);
+    const spot = (await next("spot"))["box"] as {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+    const row = spot.y + spot.height / 2;
+    const press = (phase: string, x: number) =>
+      socket.send(JSON.stringify({ type: "press", phase, x, y: row }));
+    press("down", spot.x + spot.width * 0.05);
+    for (const share of [0.2, 0.4, 0.6, 0.8, 0.95]) press("move", spot.x + spot.width * share);
+    press("up", spot.x + spot.width * 0.95);
+    await next("focus");
     socket.send(JSON.stringify({ type: "control", mode: "view" }));
     await next("control", (message) => message["mode"] === "view");
     await device.approve(approval);
