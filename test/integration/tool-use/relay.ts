@@ -21,6 +21,20 @@ function sessionOf(request: IncomingMessage): string {
   return typeof affinity === "string" && affinity.length > 0 ? affinity : "himawari-tool-use-eval";
 }
 
+const FORWARDED_HEADERS = ["anthropic-version", "anthropic-beta"] as const;
+
+function upstreamAuthentication(request: IncomingMessage, apiKey: string): Record<string, string> {
+  const forwarded = Object.fromEntries(
+    FORWARDED_HEADERS.flatMap((name) => {
+      const value = request.headers[name];
+      return typeof value === "string" && value.length > 0 ? [[name, value]] : [];
+    }),
+  );
+  return request.headers["x-api-key"] === undefined
+    ? { ...forwarded, authorization: `Bearer ${apiKey}` }
+    : { ...forwarded, "x-api-key": apiKey };
+}
+
 export async function startModelRelay(input: {
   readonly upstream: string;
   readonly apiKey: string;
@@ -51,7 +65,7 @@ export async function startModelRelay(input: {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: `Bearer ${input.apiKey}`,
+          ...upstreamAuthentication(request, input.apiKey),
           "x-opencode-session": sessionOf(request),
         },
         body: new Uint8Array(observed(await body(request))),
