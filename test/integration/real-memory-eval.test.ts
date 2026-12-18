@@ -106,8 +106,10 @@ const MEMORIES = [
 describe.each(["worker", "direct"] as const)("[P4-5] real memory eval through %s", (execution) => {
   useSqliteContractExecution(execution);
   const directories: string[] = [];
+  const repositories: SqliteProductStateRepository[] = [];
 
   afterEach(async () => {
+    await Promise.all(repositories.splice(0).map((repository) => repository.close()));
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
@@ -167,6 +169,7 @@ describe.each(["worker", "direct"] as const)("[P4-5] real memory eval through %s
       minimumFreeBytes: 0,
       now: () => clock.value,
     });
+    repositories.push(repository);
     const content = new MapContent();
     for (const item of MEMORIES) {
       insertPayload(`payload-${item.id}`);
