@@ -117,6 +117,7 @@
 "background.readOnly" = "这里只能看。有话回主对话说，Himawari 会转过来。";
 "chat.bubble.her" = "Himawari 说";
 "chat.bubble.owner" = "你说";
+"chat.file.open" = "打开";
 "chat.file.openFailed" = "没能打开文件，再试一次";
 "chat.file.detail.play" = "%@ · 点开直接用";
 "place.title" = "我的位置";

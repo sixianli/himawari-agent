@@ -583,6 +583,18 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
                 fileName: content.fileName,
               };
             },
+            readSentFile: async ({ authentication, ref }) => {
+              const content = await (options.files as HttpGatewayFilesPort).sentOriginal({
+                authentication,
+                agentId: browserConfiguration.agentId,
+                ref,
+              });
+              return {
+                bytes: content.bytes,
+                mediaType: content.mediaType,
+                fileName: content.fileName,
+              };
+            },
           }
         : {}),
       authority: {

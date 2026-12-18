@@ -270,10 +270,13 @@ struct DemoSceneView: View {
             ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
         case .chatAttachmentsTwo:
             chat(DemoChatFixtures.attachments(photos: 0))
+                .environment(\.chatOpenSentFile, { attachment in try DemoChatFixtures.openSent(attachment) })
         case .chatAttachmentsFour:
             chat(DemoChatFixtures.attachments(photos: 2))
+                .environment(\.chatOpenSentFile, { attachment in try DemoChatFixtures.openSent(attachment) })
         case .chatAttachmentsTen:
             chat(DemoChatFixtures.attachments(photos: 8))
+                .environment(\.chatOpenSentFile, { attachment in try DemoChatFixtures.openSent(attachment) })
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:

@@ -985,6 +985,14 @@ public final class ChatStore {
         return try await localCopy(of: file)
     }
 
+    public func openSent(_ attachment: ShownAttachment) async throws -> URL {
+        guard let original = attachment.original else { throw ChatSentFileError.notKept }
+        let kept = LocalFileName.location(fileId: original, name: attachment.name, mediaType: "")
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        let data = try await api.http.send(DeviceRequest(method: "GET", path: "files/sent/\(original)"))
+        return try LocalFileName.write(data, fileId: original, name: attachment.name, mediaType: "")
+    }
+
     public func previewCopy(of file: MessageFile) async -> URL? {
         let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
         if FileManager.default.fileExists(atPath: kept.path) { return kept }

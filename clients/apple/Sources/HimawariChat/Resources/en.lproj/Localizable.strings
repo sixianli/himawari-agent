@@ -117,6 +117,7 @@
 "background.readOnly" = "Read only. Talk to Himawari in the main chat and Himawari will pass it on.";
 "chat.bubble.her" = "Himawari said";
 "chat.bubble.owner" = "You said";
+"chat.file.open" = "Open";
 "chat.file.openFailed" = "Couldn’t open the file. Try again";
 "chat.file.detail.play" = "%@ · Opens right here";
 "place.title" = "My Location";

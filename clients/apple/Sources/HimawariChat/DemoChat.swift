@@ -303,6 +303,12 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let sentFileText = "# 项目规则\n\n先读 AGENTS.md，再动手。"
+
+    public static func openSent(_ attachment: ShownAttachment) throws -> URL {
+        try LocalFileName.write(Data(sentFileText.utf8), fileId: attachment.original ?? attachment.ref, name: attachment.name, mediaType: "text/markdown")
+    }
+
     static let photoIcons: [IconName] = [.cloud, .camera, .car, .compass, .bolt, .calendar, .mapPin, .folder]
 
     public static func attachments(photos count: Int) -> DemoChatState {
@@ -310,7 +316,7 @@ public enum DemoChatFixtures {
         let photos = (0..<count).map { index in
             MessageAttachment(name: "IMG_\(4210 + index).jpg", ref: "demo-photo-\(index)", bytes: 2_400_000 + index * 1_000, kind: .image)
         }
-        let file = MessageAttachment(name: "AGENTS.md", ref: "demo-file-agents", bytes: 8_192, kind: .text)
+        let file = MessageAttachment(name: "AGENTS.md", ref: "demo-file-agents", bytes: 8_192, kind: .text, original: "payload:chat-file:" + String(repeating: "a", count: 64))
         let place = SharedPlace(latitude: 35.73157, longitude: 139.71088, accuracy: 30, address: "东京都丰岛区南池袋 1 丁目")
         let text = MessageAttachments.compose(text: "今天拍的这些，帮我整理一下", attachments: photos + [file], places: [place])
         var state = osaka(messages: [message("m1", 1, role: "owner", at: start)], runs: [], texts: ["text:m1": text])

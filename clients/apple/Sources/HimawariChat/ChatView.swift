@@ -105,6 +105,7 @@ public struct ChatView: View {
             transcript
                 .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
                 .environment(\.chatFileStatus, { [store] ref in store.fileStatus(ref) })
+                .environment(\.chatOpenSentFile, { [store] attachment in try await store.openSent(attachment) })
                 .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { Self.describe($0) } })
                 .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
                 #if os(iOS)

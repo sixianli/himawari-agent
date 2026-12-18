@@ -117,6 +117,7 @@
 "background.readOnly" = "ここは見るだけです。話があればメインの会話でどうぞ。Himawari が伝えます。";
 "chat.bubble.her" = "Himawari";
 "chat.bubble.owner" = "あなた";
+"chat.file.open" = "開く";
 "chat.file.openFailed" = "ファイルを開けませんでした。もう一度お試しください";
 "chat.file.detail.play" = "%@ · ここでそのまま開けます";
 "place.title" = "現在地";

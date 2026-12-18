@@ -16,6 +16,8 @@ private struct SentAttachmentViewerPresenter: ViewModifier {
     @Binding var opened: OpenedAttachment?
     @Environment(\.chatAttachmentImage) private var load
     @Environment(\.chatFileStatus) private var status
+    @Environment(\.chatOpenSentFile) private var openSent
+    @Environment(\.fileViewerMarkdown) private var markdown
 
     func body(content: Content) -> some View {
         #if os(iOS)
@@ -29,6 +31,8 @@ private struct SentAttachmentViewerPresenter: ViewModifier {
         SentAttachmentViewer(attachments: attachments, current: start.id)
             .environment(\.chatAttachmentImage, load)
             .environment(\.chatFileStatus, status)
+            .environment(\.chatOpenSentFile, openSent)
+            .environment(\.fileViewerMarkdown, markdown)
     }
 }
 

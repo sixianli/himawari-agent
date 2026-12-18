@@ -28,7 +28,7 @@ final class ChatAttachmentsTests: XCTestCase {
         assertInsideTheScreenAsEqualTiles(tiles, in: app)
     }
 
-    func testTappingTheSecondTileOpensEveryAttachmentFullScreenAndSwipingReachesTheLast() {
+    func testTappingTheSecondTileOpensEveryAttachmentFullScreenSwipingReachesTheLastAndTheFileOpens() {
         let app = DemoApp.launch("next-18-chat-attachments-4")
         let tiles = sentTiles(expected: 4, in: app)
         let counter = app.staticTexts["chat.attachment.counter"].firstMatch
@@ -38,6 +38,13 @@ final class ChatAttachmentsTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { counter.label == "3 / 4" }, "swiping left did not go to the next attachment, the title reads \(counter.label)")
         app.swipeLeft()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { counter.label == "4 / 4" }, "swiping left again did not reach the last attachment, the title reads \(counter.label)")
+        let open = app.buttons["chat.attachment.open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 5), "the sent file's page has no \(SourceText.zh(module, "chat.file.open")) button")
+        open.tap()
+        let content = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "先读 AGENTS.md", "先读 AGENTS.md")).firstMatch
+        XCTAssertTrue(content.waitForExistence(timeout: 10), "opening the sent file did not show what is in it")
+        app.buttons[SourceText.zh("HimawariDesign", "fileViewer.close")].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !content.exists }, "the file viewer did not close")
         let close = app.navigationBars.buttons[SourceText.zh(module, "common.ok")].firstMatch
         XCTAssertTrue(close.waitForExistence(timeout: 5), "the full-screen viewer has no close button")
         close.tap()
