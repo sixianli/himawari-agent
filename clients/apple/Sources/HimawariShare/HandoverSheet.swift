@@ -239,13 +239,13 @@ struct HandoverPicture: View {
     let height: CGFloat
 
     var body: some View {
-        if case let .image(data, _, name) = content, let image = Self.image(data) {
+        if case let .image(data, _, _) = content, let image = Self.image(data) {
             image
                 .resizable()
                 .scaledToFit()
                 .frame(maxHeight: height)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Handover.previewRadius, style: .continuous))
-                .accessibilityLabel(Text(name ?? L.text("sheet.image")))
+                .accessibilityLabel(Text(L.text("sheet.image")))
                 .accessibilityIdentifier("handover.picture")
         } else {
             HandoverCard(content: content)

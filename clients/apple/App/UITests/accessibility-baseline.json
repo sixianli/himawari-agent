@@ -230,11 +230,6 @@
     "why": "第一次真正在深色下量出来的（之前“深色”那一遍其实在浅色下跑，事故 I-121）：浅灰小字在深色底上对比度不够；协调者 2026-11-27 定按实测登记，PR 745 合并后在本线程把深色灰字调亮修掉"
   },
   {
-    "key": "19-senses-6d-share-entry-off|light|sufficientElementDescription",
-    "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
-  },
-  {
     "key": "19-senses-6d-share-entry-off|light|textClipped",
     "count": 1,
     "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）"
@@ -245,11 +240,6 @@
     "why": "第一次真正在深色下量出来的（之前“深色”那一遍其实在浅色下跑，事故 I-121）：浅灰小字在深色底上对比度不够；协调者 2026-11-27 定按实测登记，PR 745 合并后在本线程把深色灰字调亮修掉"
   },
   {
-    "key": "19-senses-6e-share-removed|light|sufficientElementDescription",
-    "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
-  },
-  {
     "key": "19-senses-6e-share-removed|light|textClipped",
     "count": 1,
     "why": "放大字号后文字可能被截断；交 iPhone 编码线程按第 73 条改（挤不下就换行或竖排）"
@@ -258,11 +248,6 @@
     "key": "19-senses-6f-share-unpaired|dark|contrast",
     "count": 1,
     "why": "第一次真正在深色下量出来的（之前“深色”那一遍其实在浅色下跑，事故 I-121）：浅灰小字在深色底上对比度不够；协调者 2026-11-27 定按实测登记，PR 745 合并后在本线程把深色灰字调亮修掉"
-  },
-  {
-    "key": "19-senses-6f-share-unpaired|light|sufficientElementDescription",
-    "count": 1,
-    "why": "有能点或能读的元素没有名字；交 iPhone 编码线程按第 76 条补 accessibilityLabel"
   },
   {
     "key": "19-senses-6f-share-unpaired|light|textClipped",
