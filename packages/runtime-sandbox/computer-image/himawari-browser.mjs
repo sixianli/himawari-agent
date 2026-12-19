@@ -562,6 +562,14 @@ class BrowserSession {
     if (this.#ephemeral) await rm(this.#directory, { recursive: true, force: true });
   }
 
+  openPage() {
+    try {
+      return this.page();
+    } catch {
+      return null;
+    }
+  }
+
   page() {
     let page = this.#page;
     if (!page || page.isClosed()) {
@@ -1043,11 +1051,8 @@ class LiveView {
     });
     page.once("close", () => {
       if (page !== this.#page) return;
-      try {
-        this.follow(this.#session.page());
-      } catch {
-        this.end("page_closed");
-      }
+      const next = this.#session.openPage();
+      if (next) this.follow(next);
     });
     await cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame });
   }
