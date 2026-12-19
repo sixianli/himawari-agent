@@ -106,7 +106,7 @@ public final class ChatStore {
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
     @ObservationIgnored private let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
-    @ObservationIgnored private var attachmentImages: [String: Data] = [:]
+    @ObservationIgnored var attachmentImages: [String: Data] = [:]
     @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]
     @ObservationIgnored private var preparingTasks: [String: Task<String, Error>] = [:]
     @ObservationIgnored private var preparingWithdrawn: Set<String> = []
@@ -986,6 +986,14 @@ public final class ChatStore {
         let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
         if FileManager.default.fileExists(atPath: kept.path) { return kept }
         return try await localCopy(of: file)
+    }
+
+    public func openSent(_ attachment: ShownAttachment) async throws -> URL {
+        guard let original = attachment.original else { throw ChatSentFileError.notKept }
+        let kept = LocalFileName.location(fileId: original, name: attachment.name, mediaType: "")
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        let data = try await api.http.send(DeviceRequest(method: "GET", path: "files/sent/\(original)"))
+        return try LocalFileName.write(data, fileId: original, name: attachment.name, mediaType: "")
     }
 
     public func previewCopy(of file: MessageFile) async -> URL? {

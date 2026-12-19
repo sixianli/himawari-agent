@@ -40,6 +40,9 @@ enum DemoScene: String, CaseIterable {
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
     case chatFileChanges = "next-18-chat-file-changes"
+    case chatAttachmentsTwo = "next-18-chat-attachments-2"
+    case chatAttachmentsFour = "next-18-chat-attachments-4"
+    case chatAttachmentsTen = "next-18-chat-attachments-10"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -265,6 +268,12 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.longTrip())
         case .chatFileChanges:
             ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
+        case .chatAttachmentsTwo:
+            chat(DemoChatFixtures.attachments(photos: 0))
+        case .chatAttachmentsFour:
+            chat(DemoChatFixtures.attachments(photos: 2))
+        case .chatAttachmentsTen:
+            chat(DemoChatFixtures.attachments(photos: 8))
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:

@@ -78,6 +78,22 @@
       ]
     },
     {
+      "feature": "你发的消息里的附件：照片、位置、文件排成同样大小的小方块，点开全屏左右滑看（ADR 0358）",
+      "scenes": [
+        "next-18-chat-attachments-2",
+        "next-18-chat-attachments-4",
+        "next-18-chat-attachments-10"
+      ],
+      "checks": "带 2、4、10 个附件（含一个位置、一个文件）的消息，每个方块左右都在屏幕里、整组不比气泡宽（屏宽 78%）、方块一样大且是正方形；点第 2 个全屏打开，标题“2 / 4”，左滑两次到“4 / 4”，文件页点“打开”看到文件内容，点“好”关掉；不带附件的聊天没有方块",
+      "tests": [
+        "HimawariUITests/ChatAttachmentsTests/testTwoAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+        "HimawariUITests/ChatAttachmentsTests/testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+        "HimawariUITests/ChatAttachmentsTests/testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+        "HimawariUITests/ChatAttachmentsTests/testTappingTheSecondTileOpensEveryAttachmentFullScreenSwipingReachesTheLastAndTheFileOpens",
+        "HimawariUITests/ChatAttachmentsTests/testAMessageWithoutAttachmentsShowsNoTiles"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
