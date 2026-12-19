@@ -34,7 +34,7 @@ public struct ListenLockBanner: View {
     public init<Pause: View, Stop: View>(state: ListenLiveState, now: Date? = nil, @ViewBuilder pause: (Text) -> Pause, @ViewBuilder stop: (Text) -> Stop) {
         self.state = state
         self.now = now
-        self.pause = AnyView(pause(Text(L.text("live.pause"))).listenSecondaryButton())
+        self.pause = AnyView(pause(Text(L.text("live.pause"))).listenSecondaryButton(fill: .hmSurface))
         self.stop = AnyView(stop(Text(L.text("live.stop"))).listenPrimaryButton())
     }
 
@@ -160,10 +160,11 @@ struct ListenPanelHeading: View {
 }
 
 extension View {
-    func listenSecondaryButton() -> some View {
-        buttonStyle(.bordered)
+    func listenSecondaryButton(fill: Color = .hmFill) -> some View {
+        buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .tint(Color.hmText)
+            .tint(fill)
+            .foregroundStyle(Color.hmText)
     }
 
     func listenPrimaryButton() -> some View {
