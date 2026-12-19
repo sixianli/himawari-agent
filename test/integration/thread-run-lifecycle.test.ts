@@ -3648,6 +3648,29 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       text: "PI_MODEL_RATE_LIMITED",
     });
     expect(JSON.stringify(failed)).not.toContain("PRIVATE_PROVIDER_DATA");
+    await setup.trace.record({
+      ...scope,
+      eventType: "runtime.model_substituted",
+      payload: {
+        chosenModelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+        modelRef: "magpie:group/himawari-main",
+        provider: "opencode-go",
+        httpStatus: 403,
+        thinkingLevel: "medium",
+      },
+    });
+    const substituted = (await projection.read(query)).records.at(-1);
+    expect(substituted).toMatchObject({
+      kind: "status",
+      phase: "updated",
+      name: "runtime.model_substituted",
+    });
+    expect(JSON.parse(substituted?.text ?? "")).toEqual({
+      chosenModelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+      modelRef: "magpie:group/himawari-main",
+      provider: "opencode-go",
+      httpStatus: 403,
+    });
     const callOnlyRef = await capture("call-only", {
       role: "assistant",
       timestamp: 3,

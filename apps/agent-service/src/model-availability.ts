@@ -69,6 +69,11 @@ export class ModelAvailability {
     return this.#serialize(() => this.#apply(answer, mayCheckProvider));
   }
 
+  async settled(modelRef: string): Promise<ModelUnavailability | undefined> {
+    await this.#chain;
+    return this.#known.get(modelRef);
+  }
+
   idle(): Promise<void> {
     return Promise.all([
       this.#chain,

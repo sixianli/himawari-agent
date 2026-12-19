@@ -198,6 +198,7 @@ export interface ProductionRunCompositionOptions {
     failure: { readonly code: string; readonly reason: string | null },
   ) => void;
   readonly onModelResponse?: PiAgentRuntimeAdapterDependencies["onModelResponse"];
+  readonly modelFallback?: PiAgentRuntimeAdapterDependencies["modelFallback"];
   readonly onCompactionSummaryRequest?: (
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
@@ -579,6 +580,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       ? { onModelAdmissionFailed: options.onModelAdmissionFailed }
       : {}),
     ...(options.onModelResponse ? { onModelResponse: options.onModelResponse } : {}),
+    ...(options.modelFallback ? { modelFallback: options.modelFallback } : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
   const titles = options.generateTitle

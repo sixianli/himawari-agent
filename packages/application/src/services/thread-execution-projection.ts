@@ -609,6 +609,18 @@ export class ThreadExecutionProjection {
                   thread.answerLocale,
                 )),
           });
+        } else if (event.eventType === "runtime.model_substituted") {
+          const httpStatus = envelope["httpStatus"];
+          records.push({
+            ...base,
+            phase: "updated",
+            text: JSON.stringify({
+              chosenModelRef: text(envelope["chosenModelRef"]),
+              modelRef: text(envelope["modelRef"]),
+              provider: text(envelope["provider"]),
+              httpStatus: typeof httpStatus === "number" ? httpStatus : 0,
+            }),
+          });
         } else if (
           [
             "runtime.model_started",

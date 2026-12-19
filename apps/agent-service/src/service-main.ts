@@ -3794,6 +3794,16 @@ export async function startTenantRuntime(
             code: failure.code,
             ...(failure.reason === null ? {} : { reason: failure.reason }),
           }),
+        modelFallback: {
+          fallbackRef: () =>
+            configuration.modelDescriptors.find(({ role }) => role === "primary")?.ref,
+          unavailable: async (modelRef) => {
+            const known = await availability.settled(modelRef);
+            return known === undefined
+              ? undefined
+              : { provider: known.provider, httpStatus: known.httpStatus };
+          },
+        },
         onModelResponse: (request, response) => {
           observeModelResponse(response);
           if (response.status >= 200 && response.status < 300) return;
