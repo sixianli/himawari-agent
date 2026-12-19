@@ -385,11 +385,13 @@ struct AnswerSelectionView: UIViewRepresentable {
 enum SelectableText {
     @MainActor
     static func owner(_ raw: String, color: Color, font choice: ChatFontChoice, textSize: DynamicTypeSize) -> NSAttributedString {
-        let size = DesignTokens.TypeScale.bubble.size * TextScale.ratio(for: textSize, style: .body)
+        let size = DesignTokens.TypeScale.bubble.size
         let script = ChatScript.of(raw)
-        let body = ChatFont.uiFont(size: size, semibold: false, choice: choice, script: script)
-        let bold = ChatFont.uiFont(size: size, semibold: true, choice: choice, script: script)
-        let mono = UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont.monospacedSystemFont(ofSize: DesignTokens.TypeScale.secondary.size, weight: .regular), compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize)))
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
+        let metrics = UIFontMetrics(forTextStyle: .body)
+        let body = metrics.scaledFont(for: ChatFont.uiFont(size: size, semibold: false, choice: choice, script: script), compatibleWith: traits)
+        let bold = metrics.scaledFont(for: ChatFont.uiFont(size: size, semibold: true, choice: choice, script: script), compatibleWith: traits)
+        let mono = metrics.scaledFont(for: UIFont.monospacedSystemFont(ofSize: DesignTokens.TypeScale.secondary.size, weight: .regular), compatibleWith: traits)
         let text = UIColor(color)
         let parsed = AnswerText.inline(MessageCopy.text(raw, fromAgent: false))
         let result = NSMutableAttributedString()
