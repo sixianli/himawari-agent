@@ -1406,8 +1406,6 @@ export async function startTenantRuntime(
     const ownerTimeZone = await OwnerTimeZoneBook.open({
       store: activeRepository.ownerTimeZones(),
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
-      configured: configuration.runPolicy?.timeZone,
-      now: clock.now(),
     });
     const agentServiceInstanceId = `agent-service:${configuration.deploymentId}`;
     const agentServiceBootId = `agent-service-boot:${randomUUID()}`;

@@ -2754,6 +2754,15 @@ describe("Pi Agent Runtime adapter compatibility", () => {
               { activity: "跑步", activityIcon: "walk" },
               { id: "own-activity-call" },
             ),
+            ai.fauxToolCall(
+              "tool_result_get",
+              {
+                toolCallId: "activity-call",
+                activity: "取回第一页的搜索结果",
+                activityIcon: "history",
+              },
+              { id: "recall-activity-call" },
+            ),
           ],
           { stopReason: "toolUse" },
         );
@@ -2790,6 +2799,12 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           required: ["activity"],
           additionalProperties: false,
         },
+      },
+      {
+        definition: "tool-result-recall",
+        name: "tool_result_get",
+        capabilityRef: "context.tool_result_get",
+        capabilityHandleRef: null,
       },
     ];
     const adapter = new PiAgentRuntimeAdapter({
@@ -2874,6 +2889,14 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       required: ["activity"],
       additionalProperties: false,
     });
+    expect(offered.get("tool_result_get")).toMatchObject({
+      properties: {
+        toolCallId: { type: "string" },
+        activity: { type: "string", description: TOOL_ACTIVITY_PARAMETER.text },
+        activityIcon: { type: "string", description: TOOL_ACTIVITY_ICON_PARAMETER.text },
+      },
+      required: ["toolCallId"],
+    });
     expect(head?.content.split(CHAT_PROCESS_ICONS_SECTION.text)).toHaveLength(2);
     const executed = new Map(
       tools.execute.mock.calls.map(([invocation]) => [invocation.toolCallId, invocation.arguments]),
@@ -2894,6 +2917,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const history = JSON.stringify(
       (followUpContext as { readonly messages: readonly unknown[] }).messages,
     );
+    expect(history).not.toContain('Validation failed for tool \\"tool_result_get\\"');
     expect(history).toContain("找附近的牛肉店");
     expect(history).toContain("map-pin");
   });
