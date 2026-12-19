@@ -60,7 +60,7 @@ export interface PendingApproval {
   readonly display?: {
     readonly displayTitle: string | null;
     readonly bodyPreview: string | null;
-    readonly handOver: { readonly browser: string } | null;
+    readonly handOver: { readonly browser: string; readonly spot?: string | null } | null;
   } | null;
   readonly intent: {
     readonly runId: string;
