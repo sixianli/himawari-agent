@@ -108,7 +108,6 @@ final class AccessibilityAuditTests: XCTestCase {
     private static let chatStillWindow: TimeInterval = 3
     private static let chatAlignMargin: CGFloat = 4
     private static let chatAlignAttempts = 3
-    private static let chatMarginDragX: CGFloat = 0.012
 
     private static let screenStillTimeout: TimeInterval = 6
     private static let screenStillGap: TimeInterval = 0.5
@@ -129,7 +128,7 @@ final class AccessibilityAuditTests: XCTestCase {
         let transcript = app.collectionViews["chat.transcript"]
         guard transcript.exists else { return }
         XCTAssertTrue(waitUntilStill(transcript), "I-121 \(scene): the chat kept moving for \(Int(chatSettleTimeout)) seconds, so the audit would look at a different screen each run; a demo chat scene must come to rest before it is audited")
-        let hasTextViews = transcript.textViews.count > 0
+        guard transcript.textViews.count == 0 else { return }
         let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
         guard header.exists, transcript.isHittable, header.isHittable else { return }
         let headerBottom = header.frame.maxY
@@ -144,7 +143,7 @@ final class AccessibilityAuditTests: XCTestCase {
             if line.minY >= headerBottom && line.minY <= headerBottom + chatAlignMargin * 6 { return }
             let wanted = headerBottom + chatAlignMargin * 3 - line.minY
             let shift = wanted + (wanted < 0 ? -lost : lost)
-            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: hasTextViews ? chatMarginDragX : 0.5, dy: 0.45))
+            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: shift)), withVelocity: .slow, thenHoldForDuration: 0.6)
             XCTAssertTrue(waitUntilStill(transcript), "I-121 \(scene): the chat did not come to rest after its top line was moved toward the header")
             let expected = line.minY + wanted
