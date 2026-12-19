@@ -186,12 +186,15 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
   };
   const server = createServer((socket) => {
     let buffer = "";
+    let watching = false;
     socket.on("data", (chunk) => {
+      if (watching) return;
       buffer += chunk.toString("utf8");
       if (!buffer.includes("\n")) return;
       const request = JSON.parse(buffer.split("\n")[0]);
       buffer = "";
       if (request.method === "live") {
+        watching = true;
         socket.write(
           `${JSON.stringify({ type: "ready", mode: "view", page: { url: "about:blank" } })}\n`,
         );
