@@ -238,20 +238,31 @@ describe("Gateway v2 approval display limits", () => {
   it("names which browser a hand-over card opens and refuses any other browser", () => {
     expect(() =>
       gatewayV2MessageSchema.parse(
-        withDisplay(display({ handOver: { browser: "owner", signIn: null } })),
+        withDisplay(display({ handOver: { browser: "owner", spot: null, signIn: null } })),
       ),
     ).not.toThrow();
     expect(() =>
       gatewayV2MessageSchema.parse(
-        withDisplay(display({ handOver: { browser: "desktop", signIn: null } })),
+        withDisplay(display({ handOver: { browser: "desktop", spot: null, signIn: null } })),
       ),
     ).toThrow(ContractValidationError);
+  });
+
+  it("lets a hand-over card name the spot on the page the owner is asked to handle, within a reference's length", () => {
+    const pointing = (spot: string) =>
+      withDisplay(display({ handOver: { browser: "public", spot, signIn: null } }));
+    expect(() => gatewayV2MessageSchema.parse(pointing("f2e12"))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(pointing("e".repeat(17)))).toThrow(
+      ContractValidationError,
+    );
   });
 
   it("[ADR-0330] lets a hand-over card ask for a typed login by site and box names, and refuses any other box", () => {
     const signIn = (fields: string[]) =>
       withDisplay(
-        display({ handOver: { browser: "owner", signIn: { host: "example.com", fields } } }),
+        display({
+          handOver: { browser: "owner", spot: null, signIn: { host: "example.com", fields } },
+        }),
       );
     expect(() => gatewayV2MessageSchema.parse(signIn(["username", "password"]))).not.toThrow();
     expect(() => gatewayV2MessageSchema.parse(signIn(["code"]))).toThrow(ContractValidationError);

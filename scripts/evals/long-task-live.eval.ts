@@ -135,6 +135,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
         model: PRODUCT_PATH_MODEL.model,
         fetch: (url, init) => fetch(url, init),
         usage: judgeUsage,
+        temperature: PRODUCT_PATH_MODEL.messagesEndpoint ? null : 0,
       });
       let spent = 0;
       let costliestTrial = 0;
