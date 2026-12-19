@@ -3030,6 +3030,31 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toContain("OPS_DONE");
   });
 
+  it("browser-restart stops only the running browser computers after printing their timeline", () => {
+    const directory = temporary();
+    const bin = path.join(directory, "computer-bin");
+    mkdirSync(bin, { recursive: true });
+    const calls = path.join(directory, "docker-calls");
+    writeFileSync(
+      path.join(bin, "docker"),
+      `#!/bin/bash\necho "$*" >> ${JSON.stringify(calls)}\ncase "$1" in\n  ps) if [[ "$*" == *Names* ]]; then echo himawari-computer-abc123; echo himawari-computer-abc123-browser; else echo running; fi ;;\nesac\n`,
+    );
+    chmodSync(path.join(bin, "docker"), 0o755);
+    const { child } = run("browser-restart", directory, {
+      HIMAWARI_OPS_NODE: path.join(directory, "no-node"),
+      HIMAWARI_OPS_COMPUTERS_SOCKET: path.join(directory, "no-socket"),
+      HIMAWARI_OPS_DOCKER: path.join(bin, "docker"),
+      HIMAWARI_OPS_RUNSC: path.join(bin, "no-runsc"),
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toContain("OPS_BROWSER_RESTART stopped=1 failed=0");
+    const stops = readFileSync(calls, "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("stop"));
+    expect(stops).toEqual(["stop --time 10 himawari-computer-abc123-browser"]);
+    expect(child.stdout).not.toContain("himawari-computer-abc123");
+  });
+
   function backupTool(directory, behaviour) {
     const settings = path.join(directory, "backup-settings.json");
     writeFileSync(
