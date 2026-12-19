@@ -7,7 +7,6 @@ struct AnswerText: View {
     var streaming = false
     var muted = false
     var copyCode: (String) -> Void = { _ in }
-    var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
 
     private static let voice = DesignTokens.TypeScale.answer
 
@@ -134,7 +133,6 @@ struct AnswerText: View {
             .fixedSize(horizontal: false, vertical: true)
         case let .code(language, source):
             AnswerCodeBlock(language: language, code: source, copy: copyCode)
-                .messageMenu(codeMenu(source), ownPreview: true)
         case let .table(header, rows):
             AnswerTable(header: header, rows: rows)
         case .rule:

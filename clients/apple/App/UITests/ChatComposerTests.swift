@@ -551,30 +551,42 @@ final class ChatComposerTests: XCTestCase {
         let window = app.windows.firstMatch
         let image = try XCTUnwrap(window.screenshot().image.cgImage, "could not take a screenshot of the chat")
         let scale = Double(image.width) / Double(window.frame.width)
-        let x = Int((text.frame.minX - 6 - window.frame.minX) * scale)
-        let y = Int((text.frame.midY - window.frame.minY) * scale)
-        return try XCTUnwrap(Self.color(of: image, x: x, y: y), "could not read the pixel beside your message")
+        let area = text.frame.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
+        return try XCTUnwrap(Self.mostCommonColor(of: image, in: area, scale: scale), "could not read the colors under your message")
     }
 
-    static let singlePixel = 1
-
-    static func color(of image: CGImage, x: Int, y: Int) -> (red: Double, green: Double, blue: Double)? {
-        guard x >= 0, y >= 0, x < image.width, y < image.height else { return nil }
-        var pixel = [UInt8](repeating: 0, count: 4)
-        let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
+    static func mostCommonColor(of image: CGImage, in area: CGRect, scale: Double) -> (red: Double, green: Double, blue: Double)? {
+        let width = image.width
+        let height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(
                 data: buffer.baseAddress,
-                width: Self.singlePixel,
-                height: Self.singlePixel,
+                width: width,
+                height: height,
                 bitsPerComponent: 8,
-                bytesPerRow: 4,
+                bytesPerRow: width * 4,
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             ) else { return false }
-            context.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
-        return drawn ? (Double(pixel[0]), Double(pixel[1]), Double(pixel[2])) : nil
+        let left = max(0, Int(area.minX * scale))
+        let right = min(width, Int(area.maxX * scale))
+        let top = max(0, Int(area.minY * scale))
+        let bottom = min(height, Int(area.maxY * scale))
+        guard drawn, left < right, top < bottom else { return nil }
+        var counts: [UInt32: Int] = [:]
+        for y in stride(from: top, to: bottom, by: 2) {
+            for x in stride(from: left, to: right, by: 2) {
+                let index = (y * width + x) * 4
+                let key = UInt32(pixels[index]) << 16 | UInt32(pixels[index + 1]) << 8 | UInt32(pixels[index + 2])
+                counts[key, default: 0] += 1
+            }
+        }
+        guard let common = counts.max(by: { $0.value < $1.value })?.key else { return nil }
+        return (Double(common >> 16 & 0xFF), Double(common >> 8 & 0xFF), Double(common & 0xFF))
     }
 }
 
