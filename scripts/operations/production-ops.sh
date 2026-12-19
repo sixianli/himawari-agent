@@ -59,7 +59,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -886,6 +886,35 @@ if (typeof computers.stateDirectory === "string") {
     };
     console.log(`OPS_COMPUTERS_DISK ${key} ${JSON.stringify({ image, used, homeMB: du(home), workspaceMB: du(path.join(home, "workspace")), uploadsMB: du(path.join(home, "workspace", "uploads")), browserMB: du(data) })}`);
     console.log(`OPS_COMPUTERS_WORKSPACE_RESERVED ${key} ${JSON.stringify(reserved(path.join(home, "workspace")))}`);
+    let log = null;
+    try {
+      const file = path.join(data, "daemon.log");
+      const size = statSync(file).size;
+      const handle = require("node:fs").openSync(file, "r");
+      const length = Math.min(size, 262144);
+      const buffer = Buffer.alloc(length);
+      require("node:fs").readSync(handle, buffer, 0, length, size - length);
+      require("node:fs").closeSync(handle);
+      log = buffer.toString("utf8").split("\n").slice(1);
+    } catch {}
+    if (log === null) continue;
+    const traceFields = ["at", "event", "action", "profile", "waitedMs", "ranMs", "code", "step", "ms"];
+    const traces = [];
+    const problems = {};
+    for (const line of log) {
+      let entry = null;
+      try {
+        entry = JSON.parse(line);
+      } catch {}
+      if (entry && typeof entry.event === "string") {
+        traces.push(Object.fromEntries(traceFields.filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]])));
+        continue;
+      }
+      for (const token of line.match(/net::ERR_[A-Z_]+|Timeout \d+ms exceeded|has been closed|crash(?:ed)?|SIG[A-Z]+|E[A-Z]{3,}(?=[:\s])/g) ?? [])
+        problems[token] = (problems[token] ?? 0) + 1;
+    }
+    for (const entry of traces.slice(-120)) console.log(`OPS_COMPUTERS_BROWSER_TRACE ${key} ${JSON.stringify(entry)}`);
+    console.log(`OPS_COMPUTERS_BROWSER_LOG_PROBLEMS ${key} ${JSON.stringify(problems)}`);
   }
 }
 JS
@@ -1012,6 +1041,45 @@ const main = async () => {
     });
   const anySite = await publicBrowser("https://www.iana.org/");
   verdict("public_browser_opens_any_public_site", anySite.response?.ok === true && new URL(anySite.response?.page?.url ?? "http://invalid/").hostname.endsWith("iana.org"), { url: anySite.response?.page?.url, error: anySite.error ?? anySite.response?.error, blockedHosts: anySite.response?.blockedHosts, seconds: anySite.seconds });
+  for (const url of ["https://google.com/", "https://www.google.com/", "https://www.bing.com/", "https://www.baidu.com/", "https://www.bilibili.com/"]) {
+    const host = new URL(url).hostname;
+    const opened = await publicBrowser(url);
+    verdict(`public_browser_opens ${host}`, opened.response?.ok === true, { url: opened.response?.page?.url, title: opened.response?.page?.title, error: opened.error ?? opened.response?.error, blockedHosts: opened.response?.blockedHosts, seconds: opened.seconds });
+  }
+  const watched = await (async () => {
+    const view = { frames: 0, lastUrl: null, ended: null, ready: false };
+    const socket = createConnection(socketPath);
+    socket.on("error", () => undefined);
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      for (;;) {
+        const end = buffer.indexOf("\n");
+        if (end < 0) break;
+        let message = null;
+        try {
+          message = JSON.parse(buffer.slice(0, end));
+        } catch {}
+        buffer = buffer.slice(end + 1);
+        if (message?.type === "ready") view.ready = true;
+        if (message?.type === "end") view.ended = message.reason ?? "";
+        if (message?.type === "frame") {
+          view.frames += 1;
+          view.lastUrl = message.url ?? null;
+          socket.write(`${JSON.stringify({ type: "ack" })}\n`);
+        }
+      }
+    });
+    await new Promise((resolve) => socket.once("connect", resolve));
+    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000 } })}\n`);
+    const deadline = Date.now() + 20000;
+    while (!view.ready && view.ended === null && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    const opened = await publicBrowser("https://www.google.com/");
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    socket.end();
+    return { ...view, opened };
+  })();
+  verdict("public_browser_opens_while_watched", watched.ready && watched.ended === null && watched.opened.response?.ok === true && watched.frames > 0 && /google\./.test(watched.lastUrl ?? ""), { ready: watched.ready, ended: watched.ended, frames: watched.frames, lastUrl: watched.lastUrl, error: watched.opened.error ?? watched.opened.response?.error, seconds: watched.opened.seconds });
   const privateSite = await publicBrowser("http://127.0.0.1/");
   verdict("public_browser_refuses_private_address", privateSite.response?.ok === false, { error: privateSite.error ?? privateSite.response?.error, url: privateSite.response?.page?.url });
   const anySiteForCommands = await exec(owners.a, ["true"], { allowedDomains: ["*"] });
@@ -1430,6 +1498,23 @@ if [[ "$action" == computers ]]; then
   computers_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
+fi
+
+if [[ "$action" == browser-restart ]]; then
+  computers_report
+  stopped=0
+  failed=0
+  for container in $("$docker_bin" ps --filter label=io.himawari.computer --filter status=running --format '{{.Names}}' 2>/dev/null | grep -E -- '-browser$'); do
+    if "$docker_bin" stop --time 10 "$container" >/dev/null 2>&1; then
+      stopped=$((stopped + 1))
+    else
+      failed=$((failed + 1))
+    fi
+  done
+  echo "OPS_BROWSER_RESTART stopped=$stopped failed=$failed"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  [[ "$failed" == 0 ]]
+  exit $?
 fi
 
 keepalive_report() {

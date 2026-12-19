@@ -138,6 +138,7 @@ final class AnswerView: UIView {
     var open: (URL) -> Void = { _ in }
     var copyCode: (String) -> Void = { _ in }
     var codeMenu: (String) -> MessageMenuActions? = { _ in nil }
+    var liftCode: @MainActor (LiftedMessage) -> Void = { _ in }
     var ready: () -> Void = {}
 
     private(set) var shown: AnswerLayout?
@@ -245,6 +246,7 @@ final class AnswerView: UIView {
                 let view = AnswerCodeView(box: box, palette: palette, scale: scale, key: key)
                 view.copy = { [weak self] in self?.copyCode($0) }
                 view.menu = { [weak self] in self?.codeMenu($0) }
+                view.lift = { [weak self] in self?.liftCode($0) }
                 addSubview(view)
                 blocks.append(view)
             case let .table(box):
@@ -350,9 +352,10 @@ final class AnswerView: UIView {
 }
 
 @MainActor
-final class AnswerCodeView: UIView, UIContextMenuInteractionDelegate {
+final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
     var copy: (String) -> Void = { _ in }
     var menu: (String) -> MessageMenuActions? = { _ in nil }
+    var lift: @MainActor (LiftedMessage) -> Void = { _ in }
 
     private let box: AnswerCodeBox
     private let button = UIButton(type: .system)
@@ -389,7 +392,10 @@ final class AnswerCodeView: UIView, UIContextMenuInteractionDelegate {
         button.accessibilityLabel = L.text("chat.copyCode")
         button.addTarget(self, action: #selector(copyTapped), for: .touchUpInside)
         addSubview(button)
-        addInteraction(UIContextMenuInteraction(delegate: self))
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed(_:)))
+        press.minimumPressDuration = DesignTokens.Chat.liftPressSeconds
+        press.delegate = self
+        addGestureRecognizer(press)
         isAccessibilityElement = false
     }
 
@@ -408,6 +414,12 @@ final class AnswerCodeView: UIView, UIContextMenuInteractionDelegate {
     override var accessibilityElements: [Any]? {
         get {
             spokenCode.accessibilityFrameInContainerSpace = CGRect(x: 0, y: box.header, width: bounds.width, height: bounds.height - box.header)
+            spokenCode.accessibilityCustomActions = menu(box.source)?.entries.map { entry in
+                UIAccessibilityCustomAction(name: entry.title) { _ in
+                    entry.run()
+                    return true
+                }
+            }
             return [spokenCode, button]
         }
         set {}
@@ -425,18 +437,23 @@ final class AnswerCodeView: UIView, UIContextMenuInteractionDelegate {
         }
     }
 
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard let actions = menu(box.source) else { return nil }
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
-            MessageMenuItems.menu(actions)
-        }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        Haptics.shared.prepare(.messageLifted)
+        return true
     }
 
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
-        let parameters = UIPreviewParameters()
-        parameters.visiblePath = UIBezierPath(roundedRect: bounds, cornerRadius: DesignTokens.Chat.codeRadius)
-        parameters.backgroundColor = UIColor(Color.hmBubble)
-        return UITargetedPreview(view: self, parameters: parameters)
+    @objc private func pressed(_ press: UILongPressGestureRecognizer) {
+        guard press.state == .began, let actions = menu(box.source) else { return }
+        let picture = UIGraphicsImageRenderer(bounds: bounds).image { _ in
+            drawHierarchy(in: bounds, afterScreenUpdates: false)
+        }
+        let shape = RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous)
+        let bubble = Image(uiImage: picture)
+            .resizable()
+            .clipShape(shape)
+            .accessibilityLabel(Text(box.source))
+        Haptics.shared.report(.messageLifted)
+        lift(LiftedMessage(bubble: AnyView(bubble), frame: convert(bounds, to: nil), pressedY: press.location(in: self).y, trailing: false, actions: actions))
     }
 }
 
@@ -528,6 +545,8 @@ struct AnswerCanvas: UIViewRepresentable {
         view.open = { openURL($0) }
         view.copyCode = copyCode
         view.codeMenu = codeMenu
+        let lift = context.environment.liftMessage
+        view.liftCode = { lift?($0) }
         view.ready = ready
     }
 
