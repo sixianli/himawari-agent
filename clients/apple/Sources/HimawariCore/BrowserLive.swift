@@ -14,15 +14,17 @@ public struct BrowserLiveOpening: Identifiable, Equatable, Sendable {
     public let browser: BrowserProfile
     public let takeOver: Bool
     public let spot: String?
+    public let waitsForBrowser: Bool
 
     public var id: String { "\(threadId)#\(browser.rawValue)" }
 
-    public init(threadId: String, runId: String?, browser: BrowserProfile, takeOver: Bool, spot: String? = nil) {
+    public init(threadId: String, runId: String?, browser: BrowserProfile, takeOver: Bool, spot: String? = nil, waitsForBrowser: Bool = false) {
         self.threadId = threadId
         self.runId = runId
         self.browser = browser
         self.takeOver = takeOver
         self.spot = spot
+        self.waitsForBrowser = waitsForBrowser
     }
 }
 
@@ -221,6 +223,9 @@ public final class WebSocketBrowserLiveChannel: BrowserLiveChannel, @unchecked S
                 message = try await task.receive()
             } catch {
                 if task.closeCode != .invalid { return nil }
+                if let response = task.response as? HTTPURLResponse, response.statusCode >= 400 {
+                    throw DeviceAPIError.server(status: response.statusCode, code: nil)
+                }
                 throw error
             }
             switch message {

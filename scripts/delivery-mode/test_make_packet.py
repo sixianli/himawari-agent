@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+import types
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -313,6 +314,86 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual(take(), {'bytes': 4096, 'path': '/r/product.sqlite', 'seconds': 0.4})
         self.assertEqual(calls, [(['/usr/bin/python3', '-I', Path('/usr/local/sbin/himawari-backup'), 'snapshot', '--wait-seconds', 42], 's7-handover-snapshot')])
         self.assertLess(source.index("orchestration['snapshot'] = fallback_snapshot()"), source.index("request('retire-current')\n    live = "))
+
+    def test_I120_the_handover_runs_maintenance_exactly_as_the_step_runner_does_including_umask_022(self):
+        rendered = self.render()
+        path = rendered / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        names = {'run', 'run_maintenance', 'retain'}
+        nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names]
+        seen = []
+
+        class Completed:
+            returncode = 0
+            stdout = b''
+            stderr = b''
+
+        def fake_run(argv, **options):
+            before = os.umask(0o077)
+            options['preexec_fn']()
+            seen.append({'argv': argv, 'cwd': options['cwd'], 'umask': os.umask(before)})
+            return Completed()
+
+        operations = Path('/opt/himawari/operations/stage')
+        namespace = {'os': os, 'Path': Path, 'subprocess': types.SimpleNamespace(run=fake_run), 'ENVIRONMENT': {}, 'operations': operations,
+                     'node': Path('/opt/himawari/node/bin/node'), 'orchestration': {'commands': []}, 'service_uid': 1, 'service_gid': 1,
+                     'fail': lambda code: (_ for _ in ()).throw(RuntimeError(code))}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        namespace['retain'] = lambda name, data, **_: name
+        namespace['run_maintenance']('S7_CONFIG_STAGE', 's7-config-stage')
+        step_source = (rendered / 'steps' / 'run-step.py').read_text()
+        step_nodes = [node for node in ast.parse(step_source).body if isinstance(node, ast.FunctionDef) and node.name == 'command_for' or isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'MAINTENANCE_ACTIONS' for target in node.targets)]
+        step_namespace = {'common': types.SimpleNamespace(STAGE=Path('/stage'), OPERATIONS=operations, require=lambda ok, code: None)}
+        exec(compile(ast.Module(body=step_nodes, type_ignores=[]), 'run-step.py', 'exec'), step_namespace)
+        expected = step_namespace['command_for']('S7_CONFIG_APPLY', Path('/stage'), operations)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]['argv'][:-1], expected[:-1])
+        self.assertEqual(seen[0]['argv'][-1], 'S7_CONFIG_STAGE')
+        self.assertEqual(seen[0]['cwd'], operations)
+        self.assertEqual(seen[0]['umask'], 0o022)
+        self.assertIn('os.umask(0o022)', step_source)
+        self.assertEqual(source.count('run-maintenance.mjs'), 1)
+
+    def staged_configuration(self, mutate=None):
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        node = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == 'verify_staged_configuration')
+        scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scratch)
+        evidence = scratch / 'evidence'
+        evidence.mkdir()
+        configuration = scratch / 'config.json'
+        configuration.write_bytes(b'{"new": true}\n')
+        digest = lambda data: hashlib.sha256(data).hexdigest()
+        binding_bytes = b'{"binding": 1}'
+        applied = {'path': str(configuration), 'beforeSha256': 'a' * 64, 'afterSha256': digest(configuration.read_bytes()), 'bytes': len(configuration.read_bytes())}
+        applied_bytes = (json.dumps(applied, indent=2) + '\n').encode()
+        (evidence / 's7-config-apply.json').write_bytes(applied_bytes)
+        staged = {'passed': True, 'action': 'S7_CONFIG_STAGE', 'bindingSha256': digest(binding_bytes),
+                  'configuration': {'path': str(evidence / 's7-config-apply.json'), 'sha256': digest(applied_bytes), 'bytes': len(applied_bytes)}}
+        if mutate:
+            mutate(staged, evidence, configuration)
+        (evidence / 's7_config_stage-result.json').write_text(json.dumps(staged))
+        namespace = {'json': json, 'evidence': evidence, 'configuration': configuration, 'service_uid': 0, 'binding_bytes': binding_bytes,
+                     'binding': {'service': {'oldConfigSha256': 'a' * 64}}, 'sha': digest, 'regular': lambda filename, *_: Path(filename).read_bytes(),
+                     'fail': lambda code: (_ for _ in ()).throw(RuntimeError(code))}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), namespace)
+        return namespace['verify_staged_configuration']
+
+    def test_I120_the_handover_reads_the_staged_configuration_through_the_evidence_file_the_maintenance_step_retains(self):
+        self.assertEqual(self.staged_configuration()()['beforeSha256'], 'a' * 64)
+
+    def test_I120_a_live_configuration_that_differs_from_what_was_staged_stops_the_handover(self):
+        verify = self.staged_configuration(lambda staged, evidence, configuration: configuration.write_bytes(b'{"other": true}\n'))
+        with self.assertRaises(RuntimeError) as raised:
+            verify()
+        self.assertEqual(str(raised.exception), 'CONFIGURATION_STAGE_NOT_VERIFIED')
+
+    def test_I120_a_changed_staged_evidence_file_stops_the_handover(self):
+        verify = self.staged_configuration(lambda staged, evidence, configuration: (evidence / 's7-config-apply.json').write_text('{}'))
+        with self.assertRaises(RuntimeError) as raised:
+            verify()
+        self.assertEqual(str(raised.exception), 'CONFIGURATION_STAGE_EVIDENCE_CHANGED')
 
     def test_a_host_without_the_backup_tool_hands_over_and_says_there_is_no_snapshot(self):
         take, calls, source = self.snapshot(False)
@@ -1414,6 +1495,19 @@ class ServiceAccountContractTest(unittest.TestCase):
 
     def test_first_install_gives_the_service_account_the_state_root_as_home(self):
         self.assertEqual(self.first_install_account(), ('/var/lib/himawari/state', '/usr/sbin/nologin'))
+
+
+class FirstInstallUnitTest(unittest.TestCase):
+    def test_I120_a_first_installed_service_can_hand_over_like_one_a_deploy_installed(self):
+        install = (HERE.parents[1] / 'scripts/install/first-install.sh').read_text()
+        first = next(line for line in install.splitlines() if line.startswith('ExecStart='))
+        first = first.replace('$config_dir', '/etc/himawari')
+        deployed = next(line for line in (HERE / 'packet-template/systemd/himawari-prod.service.draft').read_text().splitlines() if line.startswith('ExecStart='))
+        handover = re.search(r'--handover-file (\S+)', deployed).group(0)
+        self.assertIn(handover, first)
+        handover_source = (HERE / 'packet-template/systemd/S7-handover.py').read_text()
+        self.assertIn("handover_argument = '--handover-file ' + str(handover_file)", handover_source)
+        self.assertIn(handover.split(' ', 1)[1], handover_source)
 
 
 class WorkspaceGrantExpiryTest(unittest.TestCase):

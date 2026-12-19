@@ -168,7 +168,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
     this.#port = port;
   }
 
-  run(argv: readonly string[], stdin: Uint8Array, deadlineAt: string) {
+  run(argv: readonly string[], stdin: Uint8Array, deadlineAt: string, signal?: AbortSignal) {
     const proxy = this.pageProxy ?? `http://job:${this.#token}@127.0.0.1:${this.#port}`;
     return new Promise<BrowserComputerExecResult>((resolve, reject) => {
       const child = spawn(process.execPath, [PROGRAM, ...argv], {
@@ -187,9 +187,12 @@ export class ComputerOnThisMachine implements BrowserComputer {
       child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
       child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
       const timer = setTimeout(() => child.kill("SIGKILL"), Date.parse(deadlineAt) - Date.now());
+      const cancel = () => child.kill("SIGKILL");
+      signal?.addEventListener("abort", cancel, { once: true });
       child.once("error", reject);
       child.once("close", (code) => {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", cancel);
         resolve({
           exitCode: code ?? -1,
           stdout: Buffer.concat(stdout),
@@ -216,6 +219,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
         input.argv.slice(1),
         input.stdin ?? new Uint8Array(),
         input.deadlineAt,
+        input.signal,
       );
       if (result.stdout.byteLength > input.maxOutputBytes)
         return {
@@ -343,7 +347,11 @@ export class Stopped extends Error {
   }
 }
 
-export async function use(invocation: RuntimeToolInvocation, browserTools = tools) {
+export async function use(
+  invocation: RuntimeToolInvocation,
+  browserTools = tools,
+  signal?: AbortSignal,
+) {
   if (!row) throw new Error("browser row missing");
   return browserTools.run(invocation, {
     authorizeSites: async (sites, display, publicStep) => {
@@ -387,6 +395,7 @@ export async function use(invocation: RuntimeToolInvocation, browserTools = tool
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");
     },
+    ...(signal ? { signal } : {}),
   });
 }
 
