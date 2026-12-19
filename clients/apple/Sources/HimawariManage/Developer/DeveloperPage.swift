@@ -372,12 +372,18 @@ struct DeveloperTimelineView: View {
                 RuleMark(y: .value("target", target))
                     .foregroundStyle(targetColor)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .annotation(position: target > (timeline.minimum + timeline.maximum) / 2 ? .bottom : .top, alignment: .trailing) {
+                        Text(DeveloperFormat.text(target, timeline.format))
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(targetColor)
+                    }
             }
         }
         .chartXScale(domain: Date(millis: timeline.from)...Date(millis: max(timeline.to, timeline.from + 1)))
         .chartYScale(domain: timeline.minimum...max(timeline.maximum, timeline.minimum + 1))
         .chartYAxis {
-            AxisMarks(position: .leading, values: [timeline.minimum, timeline.target, timeline.maximum].compactMap { $0 }) { value in
+            AxisMarks(position: .leading, values: [timeline.minimum, timeline.maximum]) { value in
                 AxisGridLine()
                 AxisValueLabel(anchor: yLabelAnchor(value.as(Double.self))) {
                     if let number = value.as(Double.self) { Text(DeveloperFormat.text(number, timeline.format)) }
