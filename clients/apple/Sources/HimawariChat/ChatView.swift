@@ -66,8 +66,7 @@ public struct ChatView: View {
     @State private var transcriptJump: TranscriptJump?
     @State private var safari: SafariLink?
     @State private var viewing: FileViewerSession?
-    @State private var lifted: LiftedAnswer?
-    @State private var room: CGSize = .zero
+    @State private var lifted: LiftedMessage?
     #endif
 
     private let explainSpoken: ((ThreadMessage) -> AnyView)?
@@ -105,7 +104,7 @@ public struct ChatView: View {
                 .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { Self.describe($0) } })
                 .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
                 #if os(iOS)
-                .environment(\.liftAnswer, { lifted = $0 })
+                .environment(\.liftMessage, { lifted = $0 })
                 #endif
             if showsEmptyFlower {
                 EmptyChatFlower()
@@ -122,15 +121,12 @@ public struct ChatView: View {
             #endif
             #if os(iOS)
             if let lifted {
-                AnswerLiftLayer(lifted: lifted, room: room) { self.lifted = nil }
+                MessageLiftLayer(lifted: lifted) { self.lifted = nil }
                     .id(lifted.id)
                     .transition(.opacity)
             }
             #endif
         }
-        #if os(iOS)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
-        #endif
         #if os(iOS)
         .simultaneousGesture(TapGesture().onEnded { selecting = nil }, including: selecting == nil ? .subviews : .all)
         #endif
@@ -782,7 +778,7 @@ public struct ChatView: View {
             approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
             browserPreview: { [store, threadId] runId, browser in
                 AnyView(BrowserLivePreview(opening: BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false), connect: store.browserLiveConnect) {
-                    liveOpening = BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false)
+                    liveOpening = BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false, waitsForBrowser: true)
                 })
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
@@ -1293,7 +1289,7 @@ struct HerBubble: View {
         return AnswerBody(text: text, streaming: streaming, muted: failed, width: width, copyCode: copyCode, codeMenu: codeMenu)
             .bubble(.her, menu: menu, lifted: AnyView(AnswerBody(text: text, muted: failed, width: width)))
         #else
-        AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode, codeMenu: codeMenu)
+        AnswerText(text: text, streaming: streaming, muted: failed, copyCode: copyCode)
             .bubble(.her, menu: menu)
         #endif
     }
@@ -1327,25 +1323,9 @@ struct OwnerBubble: View {
                 SentFileCard(attachment: attachment)
             }
             if quote != nil || !shown.text.isEmpty {
-                VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
-                    if let quote {
-                        if let target = quote.targetId {
-                            Button { jump(target) } label: { ReplyQuoteView(quote: quote, lines: 2, onInk: true) }
-                                .buttonStyle(.pressable)
-                                .padding(.bottom, DesignTokens.Chat.listGap)
-                        } else {
-                            ReplyQuoteView(quote: quote, lines: 2, onInk: true)
-                                .padding(.bottom, DesignTokens.Chat.listGap)
-                        }
-                    }
-                    if !shown.text.isEmpty {
-                        ownerText(shown.text)
-                    }
-                }
-                .foregroundStyle(Color.hmOnBubbleOwner)
-                .tint(Color.hmOnBubbleOwner)
-                .bubble(.owner, menu: selecting ? nil : menu)
-                .frame(maxWidth: maxWidth, alignment: .trailing)
+                words(shown.text, lifted: false)
+                    .bubble(.owner, menu: selecting ? nil : menu, lifted: AnyView(words(shown.text, lifted: true)))
+                    .frame(maxWidth: maxWidth, alignment: .trailing)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -1356,6 +1336,30 @@ struct OwnerBubble: View {
 }
 
 extension OwnerBubble {
+    fileprivate func words(_ shown: String, lifted: Bool) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
+            if let quote {
+                if let target = quote.targetId, !lifted {
+                    Button { jump(target) } label: { ReplyQuoteView(quote: quote, lines: 2, onInk: true) }
+                        .buttonStyle(.pressable)
+                        .padding(.bottom, DesignTokens.Chat.listGap)
+                } else {
+                    ReplyQuoteView(quote: quote, lines: 2, onInk: true)
+                        .padding(.bottom, DesignTokens.Chat.listGap)
+                }
+            }
+            if !shown.isEmpty {
+                if lifted {
+                    Text(shown).hmType(DesignTokens.TypeScale.bubble)
+                } else {
+                    ownerText(shown)
+                }
+            }
+        }
+        .foregroundStyle(Color.hmOnBubbleOwner)
+        .tint(Color.hmOnBubbleOwner)
+    }
+
     @ViewBuilder
     fileprivate func ownerText(_ shown: String) -> some View {
         #if os(iOS)

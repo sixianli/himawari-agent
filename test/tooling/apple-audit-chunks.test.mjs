@@ -6,6 +6,7 @@ import {
   AUDIT_CHUNK_SCENES,
   chunkScenes,
   roomForNextChunk,
+  shardScenes,
 } from "../../scripts/ci/apple-audit-chunks.mjs";
 import { PR_AUDIT_BUDGET_MINUTES } from "../../scripts/ci/apple-audit-scenes.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
@@ -57,5 +58,23 @@ describe("PR 上的无障碍审计分批跑，一批超时或失败不丢别的�
     };
     expect(cli(["1682", "2400", "468", "547", "666"])).toBe(false);
     expect(cli(["0", "2400"])).toBe(true);
+  });
+
+  it("夜间审计的分份和 App 里测试按序号取模分份的算法一致，三份合起来正好是全部场景", () => {
+    const scenes = Array.from({ length: 11 }, (_, index) => `scene-${index}`);
+    const parts = [0, 1, 2].map((index) => shardScenes(scenes, `${index}/3`));
+    expect(parts[0]).toEqual(["scene-0", "scene-3", "scene-6", "scene-9"]);
+    expect(parts.flat().sort()).toEqual([...scenes].sort());
+    expect(() => shardScenes(scenes, "3/3")).toThrow();
+  });
+
+  it("夜间每份也分批跑：模拟器卡住或截图超时（没审出任何问题就中断）只重试那一批，不丢别的批", () => {
+    const from = workflow.indexOf("apple-audit-chunks.mjs --shard");
+    expect(from).toBeGreaterThan(-1);
+    const nightly = workflow.slice(from, workflow.indexOf("列出这次审计发现的问题", from));
+    expect(nightly).toContain("A11Y_AUDIT_INFRASTRUCTURE_FAILURE");
+    expect(nightly).toContain("for attempt in 1 2");
+    expect(nightly).toContain("accessibility-baseline.json allows");
+    expect(nightly).toContain("exit $failed");
   });
 });
