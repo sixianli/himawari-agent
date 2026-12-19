@@ -83,6 +83,27 @@ enum AvatarPlayback {
 final class AvatarSurface: SCNView {
     var onWindow: @MainActor (Bool) -> Void = { _ in }
 
+    override init(frame: CGRect, options: [String: Any]? = nil) {
+        super.init(frame: frame, options: options)
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+    }
+
+    override var accessibilityElements: [Any]? {
+        get { [] }
+        set {}
+    }
+
+    override func accessibilityElementCount() -> Int { 0 }
+
+    override func accessibilityElement(at index: Int) -> Any? { nil }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         onWindow(window != nil)
@@ -128,6 +149,10 @@ struct AvatarCanvas: UIViewRepresentable {
 #else
 final class AvatarSurface: SCNView {
     var onWindow: @MainActor (Bool) -> Void = { _ in }
+
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func accessibilityChildren() -> [Any]? { [] }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

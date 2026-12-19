@@ -1062,6 +1062,136 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       }
     });
 
+    it("[ADR-0351] resumes a Run paused for handover instead of reconciling it, until it moves on", async () => {
+      const paused = await fixture({ contextPhase: "context_formed" });
+      let database = openQualifiedDatabase(paused.databasePath);
+      try {
+        database
+          .prepare(
+            `INSERT INTO payloads
+              (ref, owner_id, agent_id, classification, storage_kind, ciphertext,
+               content_digest, lifecycle_state, created_at, content_type)
+             VALUES ('continuation-handover', ?, ?, 'private', 'sqlite_blob', X'00',
+               'sha256:continuation', 'active', ?, 'application/json')`,
+          )
+          .run(OWNER_ID, AGENT_ID, NOW);
+        database
+          .prepare(
+            `INSERT INTO run_payload_artifacts
+              (owner_id, agent_id, run_id, purpose, operation_key, payload_ref,
+               content_digest, content_type, classification, created_at)
+             VALUES (?, ?, ?, 'trace', 'runtime-continuation:continuation-handover',
+               'continuation-handover', 'sha256:continuation', 'application/json', 'private', ?)`,
+          )
+          .run(OWNER_ID, AGENT_ID, paused.runId, NOW);
+        const insertTrace = database.prepare(
+          `INSERT INTO trace_events
+            (id, owner_id, agent_id, session_id, thread_id, run_id, sequence, event_type,
+             classification, occurred_at, recorded_at)
+           VALUES (?, ?, ?, 'session-dispatch-main', ?, ?, ?, ?, 'private', ?, ?)`,
+        );
+        insertTrace.run(
+          "trace-handover-paused",
+          OWNER_ID,
+          AGENT_ID,
+          THREAD_ID,
+          paused.runId,
+          1,
+          "runtime.handover_paused",
+          NOW,
+          NOW,
+        );
+        insertTrace.run(
+          "trace-after-resume",
+          OWNER_ID,
+          AGENT_ID,
+          THREAD_ID,
+          paused.runId,
+          2,
+          "runtime.model_started",
+          NOW,
+          NOW,
+        );
+        database.close();
+        const repository = await SqliteProductStateRepository.open({
+          stateRoot: path.dirname(paused.databasePath),
+          databasePath: paused.databasePath,
+          minimumFreeBytes: 0,
+          now: () => NOW,
+        });
+        const handoverPause = {
+          version: "handover-pause.v1" as const,
+          continuationRef: "continuation-handover",
+          toolCallId: "call-next-step",
+          traceEventId: "trace-handover-paused",
+          pausedAt: NOW,
+          authority: { deploymentId: DEPLOYMENT_ID, authorityEpoch: 1, fencingToken: 1 },
+        };
+        try {
+          const owner = repository.runDispatch(
+            OWNER_ID,
+            AGENT_ID,
+            AUTHORITY.product,
+            AUTHORITY.lease,
+            "consumer-old-service",
+          );
+          const claim = await owner.claim({
+            runId: paused.runId,
+            expectedRunRevision: 1,
+            expectedLeaseRevision: 0,
+            executionLeaseId: leaseId("before-handover"),
+            claimedAt: NOW,
+            expiresAt: LATER,
+          });
+          const checkpoints = repository.runCheckpointStore(OWNER_ID, AGENT_ID, AUTHORITY.product);
+          const checkpoint = {
+            phase: "runtime_running" as const,
+            contextRef: "payload-run-dispatch",
+            workerResults: {},
+            runtimeEventCount: 1,
+            lastTraceEventId: "trace-handover-paused",
+            terminalStatus: null,
+            output: null,
+            diagnosticCode: null,
+            handoverPause,
+          };
+          await checkpoints.compareAndSet({
+            runId: paused.runId,
+            expectedRevision: 1,
+            executionLease: claimFromRunExecutionLease(claim),
+            checkpoint,
+          });
+          expect((await checkpoints.read(paused.runId))?.checkpoint).toEqual(checkpoint);
+          await owner.release({
+            runId: paused.runId,
+            expectedLeaseRevision: claim.revision,
+            executionLeaseId: claim.executionLeaseId,
+            releasedAt: NOW,
+          });
+        } finally {
+          await repository.close();
+        }
+        database = openQualifiedDatabase(paused.databasePath);
+        const runs = dispatch(database, scope("consumer-next-service"));
+        await expect(runs.listClaimable({ now: NOW, limit: 10 })).resolves.toEqual([
+          expect.objectContaining({ runId: paused.runId, checkpointPhase: "runtime_running" }),
+        ]);
+        await expect(runs.listReconciliationRequired({ now: NOW, limit: 10 })).resolves.toEqual([]);
+
+        database
+          .prepare(
+            "UPDATE run_coordination_checkpoints SET last_trace_event_id = 'trace-after-resume' WHERE run_id = ?",
+          )
+          .run(paused.runId);
+        await expect(runs.listClaimable({ now: NOW, limit: 10 })).resolves.toEqual([]);
+        await expect(runs.listReconciliationRequired({ now: NOW, limit: 10 })).resolves.toEqual([
+          expect.objectContaining({ runId: paused.runId, action: "reconcile" }),
+        ]);
+      } finally {
+        database.close();
+      }
+    });
+
     it("blocks a Run with a reconcile-required budget until its late result settles", async () => {
       const resource = await fixture();
       const repository = await SqliteProductStateRepository.open({

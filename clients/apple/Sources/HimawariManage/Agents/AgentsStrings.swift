@@ -2,13 +2,6 @@ import Foundation
 
 extension M {
     static var agentsTitle: String { text("接入的 agent", ja: "接続した agent", en: "Connected agents") }
-    static var agentsLead: String {
-        text(
-            "别的 agent（例如 Claude、Codex）在它的 MCP 设置里填 Himawari 的地址，你在这里用面容 ID 同意后才能接入。暂停、撤销立刻生效。",
-            ja: "ほかの agent（Claude や Codex など）の MCP 設定に Himawari のアドレスを入れ、ここで Face ID で承認すると接続できます。一時停止と取り消しはすぐに反映されます。",
-            en: "Another agent (for example Claude or Codex) adds Himawari's address in its MCP settings, and connects once you approve here with Face ID. Pausing or revoking takes effect at once."
-        )
-    }
     static var agentsEmpty: String { text("还没有接入的 agent", ja: "まだ接続した agent はありません", en: "No connected agents yet") }
     static var agentPushLabel: String { text("送来记忆时", ja: "記憶を送ってきたとき", en: "When it sends memories") }
     static func agentPush(_ policy: AgentPushPolicy) -> String {

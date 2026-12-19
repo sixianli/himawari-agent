@@ -8,8 +8,7 @@ import UIKit
 struct DeveloperPage: View {
     let store: DeveloperStore
     var route: DeveloperRoute = .home
-    let open: (DeveloperRoute) -> Void
-    var openStatus: (() -> Void)? = nil
+    var showsStatus = false
     var messageOpener: DeveloperMessageOpener? = nil
     @State private var choosingRange = false
     @State private var chosen: DeveloperRoute?
@@ -30,12 +29,12 @@ struct DeveloperPage: View {
                 }
                 .frame(minHeight: DesignTokens.Size.emptyMinHeight)
             case .loaded(let screen):
-                DeveloperBlocks(blocks: screen.blocks, open: open, select: { chosen = $0 }, messageOpener: messageOpener)
+                DeveloperBlocks(blocks: screen.blocks, select: { chosen = $0 }, messageOpener: messageOpener)
             }
-            if let openStatus {
+            if showsStatus {
                 Section {
-                    Button(action: openStatus) {
-                        SettingsRow(icon: nil, title: M.serverStatusTitle, chevron: true)
+                    NavigationLink(value: HerPage.Page.serverStatus) {
+                        SettingsRow(icon: nil, title: M.serverStatusTitle)
                     }
                 }
             }
@@ -45,8 +44,8 @@ struct DeveloperPage: View {
                 DeveloperRangeBar(store: store, chooseCustom: { choosingRange = true })
             }
         }
-        .sheet(isPresented: $choosingRange) {
-            DeveloperRangeSheet(store: store) { choosingRange = false }
+        .navigationDestination(isPresented: $choosingRange) {
+            DeveloperRangePage(store: store) { choosingRange = false }
         }
         .refreshable { await store.load(current) }
         .task(id: Reload(revision: store.revision, route: current)) { await store.load(current) }
@@ -72,7 +71,6 @@ public typealias DeveloperMessageOpener = (_ threadId: String, _ messageId: Stri
 
 struct DeveloperBlocks: View {
     let blocks: [DeveloperBlock]
-    let open: (DeveloperRoute) -> Void
     var select: (DeveloperRoute) -> Void = { _ in }
     var messageOpener: DeveloperMessageOpener? = nil
     @Environment(\.developerContextOpen) private var contextOpen
@@ -210,7 +208,7 @@ struct DeveloperBlocks: View {
         switch item {
         case .row(let row):
             if let route = row.open {
-                Button { open(route) } label: { DeveloperRowView(row: row, opens: true) }
+                NavigationLink(value: HerPage.Page.developerScreen(route)) { DeveloperRowView(row: row, opens: false) }
                     .developerRowAccessibility(row)
             } else if let reveal = row.reveal, let opens = messageOpener?(reveal.threadId, reveal.messageId) {
                 Button(action: opens) { DeveloperRowView(row: row, opens: true) }
@@ -228,7 +226,7 @@ struct DeveloperBlocks: View {
                 Text(pair.value).foregroundStyle(pair.valueTone.color)
             }
         case .scatter(let scatter):
-            DeveloperScatterView(scatter: scatter, open: open)
+            DeveloperScatterView(scatter: scatter)
         case .stack(let stack):
             DeveloperStackView(stack: stack)
         case .text(let text):
@@ -237,12 +235,12 @@ struct DeveloperBlocks: View {
             DeveloperTicksView(ticks: ticks)
         case .waterfall(let row):
             if let route = row.open {
-                Button { open(route) } label: { DeveloperWaterfallRowView(row: row, opens: true) }
+                NavigationLink(value: HerPage.Page.developerScreen(route)) { DeveloperWaterfallRowView(row: row) }
             } else {
-                DeveloperWaterfallRowView(row: row, opens: false)
+                DeveloperWaterfallRowView(row: row)
             }
         case .context(let context):
-            DeveloperContextRows(context: context, open: open, opened: contextOpen)
+            DeveloperContextRows(context: context, opened: contextOpen)
         case .budget(let budget):
             DeveloperBudgetView(budget: budget)
         case .timeline(let timeline):
@@ -756,7 +754,6 @@ struct DeveloperBarLayout: Layout {
 
 struct DeveloperScatterView: View {
     let scatter: DeveloperScatter
-    let open: (DeveloperRoute) -> Void
     @State private var picked: Int64?
 
     private static let ticks: [Double] = [1, 3, 10, 30, 100, 300]
@@ -894,9 +891,9 @@ struct DeveloperScatterView: View {
         let hits = hits
         ForEach(Array(hits.prefix(Self.shown).enumerated()), id: \.offset) { _, point in
             if let route = point.row.open {
-                Button { open(route) } label: { DeveloperPointRow(point: point, opens: true) }
+                NavigationLink(value: HerPage.Page.developerScreen(route)) { DeveloperPointRow(point: point) }
             } else {
-                DeveloperPointRow(point: point, opens: false)
+                DeveloperPointRow(point: point)
             }
         }
         if hits.count > Self.shown {
@@ -978,7 +975,6 @@ struct DeveloperSidewaysPan: UIGestureRecognizerRepresentable {
 
 struct DeveloperPointRow: View {
     let point: DeveloperScatterPoint
-    let opens: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: SL.rowGap) {
@@ -998,9 +994,6 @@ struct DeveloperPointRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if let value = point.row.value {
                 Text(value).monospacedDigit().foregroundStyle(point.row.valueTone.color)
-            }
-            if opens {
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
             }
         }
         .contentShape(Rectangle())
@@ -1121,34 +1114,30 @@ struct DeveloperRangeBar: View {
     }
 }
 
-struct DeveloperRangeSheet: View {
+struct DeveloperRangePage: View {
     let store: DeveloperStore
     let close: () -> Void
     @State private var start = Date()
     @State private var end = Date()
 
     var body: some View {
-        NavigationStack {
-            Form {
-                DeveloperInstantField(title: M.developerRangeStart, date: $start)
-                DeveloperInstantField(title: M.developerRangeEnd, date: $end)
-            }
-            .navigationTitle(M.developerRangeTitle)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(M.cancel, action: close) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(M.ok) {
-                        store.choose(from: start, to: end)
-                        close()
-                    }
-                    .disabled(start >= end)
+        Form {
+            DeveloperInstantField(title: M.developerRangeStart, date: $start)
+            DeveloperInstantField(title: M.developerRangeEnd, date: $end)
+        }
+        .navigationTitle(M.developerRangeTitle)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(M.ok) {
+                    store.choose(from: start, to: end)
+                    close()
                 }
+                .disabled(start >= end)
             }
         }
-        .presentationDetents([.medium])
         .onAppear {
             let interval = store.custom ?? DateInterval(start: Date().addingTimeInterval(-86_400), end: Date())
             start = interval.start
@@ -1230,7 +1219,6 @@ struct DeveloperHatch: View {
 
 struct DeveloperWaterfallRowView: View {
     let row: DeveloperWaterfallRow
-    let opens: Bool
 
     var body: some View {
         HStack(spacing: SL.rowGap) {
@@ -1276,15 +1264,11 @@ struct DeveloperWaterfallRowView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if opens {
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
-            }
         }
         .frame(minHeight: DesignTokens.Size.waterfallTrack)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text([row.name, row.sub, row.label].compactMap { $0 }.joined(separator: "，")))
-        .accessibilityAddTraits(opens ? .isButton : [])
     }
 }
 
@@ -1294,13 +1278,11 @@ extension EnvironmentValues {
 
 struct DeveloperContextRows: View {
     let context: DeveloperContext
-    let open: (DeveloperRoute) -> Void
     @State private var expanded: Set<Int>
     @State private var expandedItems: Set<String>
 
-    init(context: DeveloperContext, open: @escaping (DeveloperRoute) -> Void, opened: Set<String> = []) {
+    init(context: DeveloperContext, opened: Set<String> = []) {
         self.context = context
-        self.open = open
         let parts = Array(context.parts.enumerated())
         _expanded = State(initialValue: Set(parts.filter { opened.contains($0.element.name) }.map(\.offset)))
         _expandedItems = State(initialValue: Set(parts.flatMap { index, part in
@@ -1341,7 +1323,7 @@ struct DeveloperContextRows: View {
                 ForEach(Array(part.items.enumerated()), id: \.offset) { itemIndex, item in
                     let key = "\(index).\(itemIndex)"
                     if item.items.isEmpty {
-                        DeveloperContextItemRow(item: item, swatch: part.swatch, depth: 1, open: open)
+                        DeveloperContextItemRow(item: item, swatch: part.swatch, depth: 1)
                     } else {
                         Button {
                             if expandedItems.contains(key) { expandedItems.remove(key) } else { expandedItems.insert(key) }
@@ -1355,7 +1337,7 @@ struct DeveloperContextRows: View {
                         .accessibilityValue(expandedItems.contains(key) ? M.developerExpanded : M.developerCollapsed)
                         if expandedItems.contains(key) {
                             ForEach(Array(item.items.enumerated()), id: \.offset) { _, child in
-                                DeveloperContextItemRow(item: child, swatch: part.swatch, depth: 2, open: open)
+                                DeveloperContextItemRow(item: child, swatch: part.swatch, depth: 2)
                             }
                         }
                     }
@@ -1378,11 +1360,10 @@ struct DeveloperContextItemRow: View {
     let item: DeveloperContextItem
     let swatch: String
     let depth: Int
-    let open: (DeveloperRoute) -> Void
 
     var body: some View {
         if let route = item.open {
-            Button { open(route) } label: { row(chevron: .chevronRight) }
+            NavigationLink(value: HerPage.Page.developerScreen(route)) { row(chevron: nil) }
         } else {
             row(chevron: nil)
         }

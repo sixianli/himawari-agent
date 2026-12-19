@@ -270,6 +270,7 @@ describe("iPhone end-to-end backend", () => {
     const thread = await mainThread(device);
     const request = `${LONG_REQUEST} stop`;
     let arriving = "";
+    const shownByRun = new Map<string, Map<string, string>>();
     const stream = signed(
       device,
       "GET",
@@ -277,8 +278,17 @@ describe("iPhone end-to-end backend", () => {
     );
     const started = call(stream.url, stream.init, (chunk) => {
       for (const line of chunk.split("\n"))
-        if (line.startsWith("data:") && line.includes("thread.execution_text"))
-          arriving += (JSON.parse(line.slice(5)) as { payload: { text: string } }).payload.text;
+        if (line.startsWith("data:") && line.includes("thread.execution_text")) {
+          const { runId, itemId, offset, text } = (
+            JSON.parse(line.slice(5)) as {
+              payload: { runId: string; itemId: string; offset: number; text: string };
+            }
+          ).payload;
+          arriving += text;
+          const items = shownByRun.get(runId) ?? new Map<string, string>();
+          items.set(itemId, (items.get(itemId) ?? "").slice(0, offset) + text);
+          shownByRun.set(runId, items);
+        }
       return arriving.includes(request);
     });
     const message = signed(device, "POST", "/api/device/v1/messages", {
@@ -335,25 +345,43 @@ describe("iPhone end-to-end backend", () => {
     });
     expect(cancelled.status, cancelled.text).toBe(200);
     let status = "running";
+    let answersOfTheRun: { role: string; status: string }[] = [];
     for (let attempt = 0; attempt < 100 && status === "running"; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 100));
       const again = signed(device, "GET", `/api/device/v1/threads/${thread.threadId}`);
-      const runs = (
+      const payload = (
         JSON.parse((await call(again.url, again.init)).text) as {
-          payload: { runs: { runId: string; status: string }[] };
+          payload: {
+            runs: { runId: string; status: string }[];
+            messages: { role: string; status: string; runId: string | null }[];
+          };
         }
-      ).payload.runs;
-      status = runs.find((entry) => entry.runId === run?.runId)?.status ?? "missing";
+      ).payload;
+      status = payload.runs.find((entry) => entry.runId === run?.runId)?.status ?? "missing";
+      answersOfTheRun = payload.messages.filter(
+        (entry) => entry.runId === run?.runId && entry.role === "agent",
+      );
     }
     expect(status).toBe("cancelled");
+    expect(
+      answersOfTheRun,
+      "the first read that shows the round stopped must already hold the part of the answer the phone was shown",
+    ).toEqual([expect.objectContaining({ role: "agent", status: "partial" })]);
     const listed = JSON.parse((await call(`${backend.controlOrigin}/messages`)).text) as {
-      messages: { role: string; text: string }[];
+      messages: { role: string; status: string; text: string }[];
     };
     expect(
       listed.messages.some(
         (entry) => entry.text.includes(request) && entry.text.includes(ANSWER_ENDING),
       ),
     ).toBe(false);
+    const kept = listed.messages.filter(
+      (entry) => entry.role === "agent" && entry.text.includes(request),
+    );
+    expect(kept.map((entry) => entry.status)).toEqual(["partial"]);
+    const shownToThePhone = [...(shownByRun.get(run?.runId ?? "")?.values() ?? [])].join("\n\n");
+    expect(shownToThePhone).toContain(`${ANSWER_OPENING}“${request}”`);
+    expect(kept[0]?.text.startsWith(shownToThePhone)).toBe(true);
   }, 120_000);
 
   it("answers a tool request after one tool step whose activity the phone can show", async () => {
