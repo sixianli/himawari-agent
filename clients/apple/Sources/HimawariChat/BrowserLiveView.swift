@@ -89,7 +89,7 @@ struct BrowserLiveView: View {
         }
         if case let .ended(reason) = model.phase {
             switch reason {
-            case "BROWSER_NO_PAGE": return L.text("browser.live.noPage")
+            case BrowserLiveModel.noPageReason: return L.text("browser.live.noPage")
             case BrowserLiveModel.onMacReason: return L.text("browser.live.onMac")
             default: return L.text("browser.live.ended")
             }
@@ -247,7 +247,7 @@ struct BrowserLivePreview: View {
             }
         }
         .task(id: opening.id) {
-            let preview = BrowserLiveModel(opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, browser: opening.browser, takeOver: false), connect: connect, handBack: nil)
+            let preview = BrowserLiveModel(opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, browser: opening.browser, takeOver: false, waitsForBrowser: true), connect: connect, handBack: nil)
             model = preview
             await preview.run(size: BrowserLiveSize(width: DesignTokens.Chat.liveThumbWidth, height: DesignTokens.Chat.liveThumbHeight, scale: displayScale, quality: Int(DesignTokens.Chat.liveThumbQuality)))
         }

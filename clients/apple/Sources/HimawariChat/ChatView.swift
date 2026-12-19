@@ -778,7 +778,7 @@ public struct ChatView: View {
             approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
             browserPreview: { [store, threadId] runId, browser in
                 AnyView(BrowserLivePreview(opening: BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false), connect: store.browserLiveConnect) {
-                    liveOpening = BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false)
+                    liveOpening = BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false, waitsForBrowser: true)
                 })
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
