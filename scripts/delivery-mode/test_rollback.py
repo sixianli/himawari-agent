@@ -204,7 +204,9 @@ class HandedOverRouteTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         root = Path(self.directory.name)
         (root / 'config.json').write_bytes(b'new-config')
+        os.chmod(root / 'config.json', 0o600)
         (root / 'unit').write_bytes(b'new-unit')
+        os.chmod(root / 'unit', 0o644)
         evidence = root / 'evidence'
         evidence.mkdir()
         (evidence / 'original-config.json').write_bytes(b'old-config')
@@ -228,7 +230,7 @@ class HandedOverRouteTest(unittest.TestCase):
         self.assertEqual(result['route'], 'handed-over')
         self.assertEqual(((self.root / 'unit').read_bytes(), (self.root / 'config.json').read_bytes()), (b'old-unit', b'old-config'))
         self.assertEqual(self.calls, [['daemon-reload']])
-        self.assertEqual(stat.S_IMODE((self.root / 'config.json').stat().st_mode), 0o600)
+        self.assertEqual((stat.S_IMODE((self.root / 'config.json').stat().st_mode), stat.S_IMODE((self.root / 'unit').stat().st_mode)), (0o600, 0o644))
 
     def test_a_failed_handover_receipt_is_not_a_handed_over_release(self):
         (self.root / 'evidence' / orchestrator.HANDOVER_RECEIPT).write_text(json.dumps({'passed': False}))

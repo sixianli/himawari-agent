@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -178,8 +179,9 @@ def put_back_originals(plan):
     config = (evidence / 'original-config.json').read_bytes()
     if sha(unit) != plan['oldUnitSha256'] or sha(config) != plan['oldConfigSha256']:
         fail('ROLLBACK_HANDOVER_ORIGINALS_CHANGED')
-    replace_atomically(plan['config'], config, plan['uid'], plan['gid'], 0o600)
-    replace_atomically(plan['unitPath'], unit, 0, 0, 0o644)
+    for path, data in ((plan['config'], config), (plan['unitPath'], unit)):
+        current = os.stat(path)
+        replace_atomically(path, data, current.st_uid, current.st_gid, stat.S_IMODE(current.st_mode))
     subprocess.run(['/usr/bin/systemctl', 'daemon-reload'], check=True, timeout=60, env=SYSTEM_ENV)
     return {'config': plan['oldConfigSha256'], 'unit': plan['oldUnitSha256']}
 
