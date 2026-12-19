@@ -1,0 +1,18 @@
+{
+  "alters": ["model_usage_observations"],
+  "rebuilds": ["model_usage_observations"],
+  "removes": [
+    "chat",
+    "thread-title",
+    "memory-capture",
+    "memory-episode",
+    "memory-consolidation",
+    "mail-judgment",
+    "action-review",
+    "review-prereview",
+    "rule-review",
+    "home-urgency",
+    "cache-keepalive",
+    "other"
+  ]
+}

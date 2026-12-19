@@ -1469,6 +1469,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "model_usage_purposes",
+    "ModelUsageStorePort",
+    "reference list of what a model request was for (chat, compaction, keepalive and so on); a new purpose is one inserted row",
+    "metadata_only",
+    "kept for the life of the database",
+  ),
+  entry(
     "tool_call_observations",
     "RunObservationStorePort",
     "one row per finished tool call: the tool name, whether it succeeded, failed, was never sent or ended unresolved, and how long it ran; no arguments or results",

@@ -248,7 +248,7 @@ describe("iPhone 工作流", () => {
     expect(scope.run).toContain('apple-scope.mjs --since-green "$GITHUB_SHA"');
     expect(scope.env.BASE).not.toContain("github.event.before");
     expect(scope.env.GH_TOKEN).toContain("github.token");
-    expect(scope.env.PR_BASE).toBe(githubExpression("github.event.pull_request.base.sha || ''"));
+    expect(scope.env.PR_BASE).toBe(githubExpression("steps.pr-base.outputs.sha || ''"));
     expect(scope.run).toContain('apple-scope.mjs --pull-request "$PR_BASE" "$GITHUB_SHA"');
     expect(workflow.jobs.changes.permissions).toEqual({
       contents: "read",
@@ -666,12 +666,13 @@ describe("iPhone 工作流", () => {
     expect(job.name).toContain("apple/iphone-accessibility");
     expect(job.strategy.matrix.shard).toContain("needs.changes.outputs.audit_shards");
     const shard = job.steps.find((step) => step.run?.includes("xcodebuild test"));
-    expect(shard.env.TEST_RUNNER_HIMAWARI_AUDIT_SHARD).toContain("matrix.shard");
+    expect(shard.env.AUDIT_SHARD).toContain("matrix.shard");
     const audit = shard.run;
     expect(audit).toContain("xcodebuild test-without-building");
     expect(audit).toContain("-xctestrun");
     expect(audit).toContain("-only-testing:HimawariUITests");
-    expect(audit).toContain("set -o pipefail");
+    expect(audit).toContain("apple-audit-chunks.mjs");
+    expect(audit).toContain("PIPESTATUS[0]");
     const boot = job.steps.findIndex((step) => step.run?.includes("simctl bootstatus"));
     expect(boot).toBeGreaterThan(-1);
     expect(job.steps[boot].run).toContain("-b");

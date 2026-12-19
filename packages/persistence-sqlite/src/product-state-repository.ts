@@ -148,6 +148,7 @@ export interface SqliteProductStateRepositoryOptions {
   readonly stateRoot: string;
   readonly databasePath?: string;
   readonly migrationSnapshot?: VerifiedMigrationSnapshot;
+  readonly standby?: boolean;
   readonly busyTimeoutMs?: number;
   readonly minimumFreeBytes?: number;
   readonly warningFreeBytes?: number;
@@ -227,19 +228,27 @@ function validScopeTimeout(value: number): number {
   return value;
 }
 
+interface LiveConnections {
+  readonly lock: StateRootLock;
+  readonly context: SqliteExecutionContext;
+  readonly checkpointContext: SqliteExecutionContext;
+  readonly readContext: SqliteExecutionContext;
+  readonly startReadContext: () => Promise<SqliteExecutionContext>;
+}
+
 export class SqliteProductStateRepository implements ProductStateRepositoryPort {
   readonly stateRoot: string;
   readonly databasePath: string;
-  private readonly context: SqliteExecutionContext;
-  private readonly checkpointContext: SqliteExecutionContext;
-  private readonly checkpointTimer: NodeJS.Timeout;
+  private live: LiveConnections | undefined;
+  private readonly connect: () => Promise<LiveConnections>;
+  private promoting: Promise<void> | undefined;
+  private readonly checkpointIntervalMs: number;
+  private checkpointTimer: NodeJS.Timeout | undefined;
   private checkpointInFlight: Promise<void> | undefined;
   private readonly onCheckpoint: ((checkpoint: SqliteBackgroundCheckpoint) => void) | undefined;
   private readonly onCheckpointFailure: ((error: unknown) => void) | undefined;
-  private readonly readContexts: SqliteExecutionContext[];
-  private readonly startReadContext: () => Promise<SqliteExecutionContext>;
+  private readonly readContexts: SqliteExecutionContext[] = [];
   private readonly readStarts = new Set<Promise<void>>();
-  private readonly lock: StateRootLock;
   private readonly now: () => string;
   private readonly extraReadThreadBudget: SqliteExtraReadThreadBudget | undefined;
   private extraReadThreads = 0;
@@ -257,14 +266,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   private constructor(input: {
     stateRoot: string;
     databasePath: string;
-    context: SqliteExecutionContext;
-    checkpointContext: SqliteExecutionContext;
+    connect: () => Promise<LiveConnections>;
     checkpointIntervalMs: number;
     onCheckpoint: ((checkpoint: SqliteBackgroundCheckpoint) => void) | undefined;
     onCheckpointFailure: ((error: unknown) => void) | undefined;
-    readContext: SqliteExecutionContext;
-    startReadContext: () => Promise<SqliteExecutionContext>;
-    lock: StateRootLock;
     now: () => string;
     scopeTimeoutMs: number;
     onSlowScope: ((operation: SqliteSlowOperation) => void) | undefined;
@@ -274,18 +279,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     this.onSlowScope = input.onSlowScope;
     this.stateRoot = input.stateRoot;
     this.databasePath = input.databasePath;
-    this.context = input.context;
-    this.checkpointContext = input.checkpointContext;
+    this.connect = input.connect;
+    this.checkpointIntervalMs = input.checkpointIntervalMs;
     this.onCheckpoint = input.onCheckpoint;
     this.onCheckpointFailure = input.onCheckpointFailure;
-    this.checkpointTimer = setInterval(
-      () => this.checkpointInBackground(),
-      input.checkpointIntervalMs,
-    );
-    this.checkpointTimer.unref();
-    this.readContexts = [input.readContext];
-    this.startReadContext = input.startReadContext;
-    this.lock = input.lock;
     this.now = input.now;
     this.extraReadThreadBudget = input.extraReadThreadBudget;
     this.durable = new SqliteDurableAdapters({
@@ -322,88 +319,124 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     if (warningFreeBytes < minimumFreeBytes) {
       throw new RangeError("warningFreeBytes must be greater than or equal to minimumFreeBytes");
     }
-    const lock = await acquireStateRootLock(stateRoot);
-    try {
-      const migrations = await loadBundledMigrations();
-      const database = openQualifiedDatabase(databasePath);
+    const connect = async (): Promise<LiveConnections> => {
+      const lock = await acquireStateRootLock(stateRoot);
       try {
-        applyMigrations(database, migrations, {
-          ...(options.migrationSnapshot ? { snapshot: options.migrationSnapshot } : {}),
-        });
-      } finally {
-        database.close();
-      }
-      const context = await SqliteExecutionContext.start(
-        {
-          databasePath,
-          writerSequence: migrations.length,
-          busyTimeoutMs,
-          minimumFreeBytes,
-          warningFreeBytes,
-          ...(options.qualification ? { qualification: options.qualification } : {}),
-          ...(options.proactiveSources ? { proactiveSources: options.proactiveSources } : {}),
-        },
-        {
+        const migrations = await loadBundledMigrations();
+        const database = openQualifiedDatabase(databasePath);
+        try {
+          applyMigrations(database, migrations, {
+            ...(options.migrationSnapshot ? { snapshot: options.migrationSnapshot } : {}),
+          });
+        } finally {
+          database.close();
+        }
+        const handlers = {
           ...(options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {}),
           ...(options.onOperation ? { onOperation: options.onOperation } : {}),
-        },
-      );
-      const startReadContext = () =>
-        SqliteExecutionContext.start(
-          {
-            databasePath,
-            writerSequence: migrations.length,
-            busyTimeoutMs,
-            minimumFreeBytes,
-            warningFreeBytes,
-            readOnly: true,
-            ...(options.proactiveSources ? { proactiveSources: options.proactiveSources } : {}),
-          },
-          {
-            ...(options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {}),
-            ...(options.onOperation ? { onOperation: options.onOperation } : {}),
-          },
-        );
-      const checkpointContext = await SqliteExecutionContext.start(
-        {
+        };
+        const settings = {
           databasePath,
           writerSequence: migrations.length,
           busyTimeoutMs,
           minimumFreeBytes,
           warningFreeBytes,
-        },
-        options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {},
-      ).catch(async (error) => {
-        await context.close();
+        };
+        const context = await SqliteExecutionContext.start(
+          {
+            ...settings,
+            ...(options.qualification ? { qualification: options.qualification } : {}),
+            ...(options.proactiveSources ? { proactiveSources: options.proactiveSources } : {}),
+          },
+          handlers,
+        );
+        const startReadContext = () =>
+          SqliteExecutionContext.start(
+            {
+              ...settings,
+              readOnly: true,
+              ...(options.proactiveSources ? { proactiveSources: options.proactiveSources } : {}),
+            },
+            handlers,
+          );
+        const checkpointContext = await SqliteExecutionContext.start(
+          settings,
+          options.onSlowOperation ? { onSlowOperation: options.onSlowOperation } : {},
+        ).catch(async (error) => {
+          await context.close();
+          throw error;
+        });
+        const readContext = await startReadContext().catch(async (error) => {
+          await checkpointContext.close();
+          await context.close();
+          throw error;
+        });
+        return { lock, context, checkpointContext, readContext, startReadContext };
+      } catch (error) {
+        await lock.release();
         throw error;
-      });
-      const readContext = await startReadContext().catch(async (error) => {
-        await checkpointContext.close();
-        await context.close();
-        throw error;
-      });
-      return new SqliteProductStateRepository({
-        stateRoot,
-        databasePath,
-        context,
-        checkpointContext,
-        checkpointIntervalMs,
-        onCheckpoint: options.onCheckpoint,
-        onCheckpointFailure: options.onCheckpointFailure,
-        readContext,
-        startReadContext,
-        lock,
-        now: options.now ?? (() => new Date().toISOString()),
-        scopeTimeoutMs,
-        onSlowScope: options.onSlowOperation,
-        ...(options.extraReadThreadBudget
-          ? { extraReadThreadBudget: options.extraReadThreadBudget }
-          : {}),
-      });
-    } catch (error) {
-      await lock.release();
-      throw error;
-    }
+      }
+    };
+    const repository = new SqliteProductStateRepository({
+      stateRoot,
+      databasePath,
+      connect,
+      checkpointIntervalMs,
+      onCheckpoint: options.onCheckpoint,
+      onCheckpointFailure: options.onCheckpointFailure,
+      now: options.now ?? (() => new Date().toISOString()),
+      scopeTimeoutMs,
+      onSlowScope: options.onSlowOperation,
+      ...(options.extraReadThreadBudget
+        ? { extraReadThreadBudget: options.extraReadThreadBudget }
+        : {}),
+    });
+    if (!options.standby) await repository.promote();
+    return repository;
+  }
+
+  get standing(): boolean {
+    return this.live === undefined;
+  }
+
+  async promote(): Promise<void> {
+    this.assertOpen();
+    if (this.live) return;
+    this.promoting ??= (async () => {
+      const live = await this.connect();
+      if (this.closed) {
+        await live.readContext.close();
+        await live.checkpointContext.close();
+        await live.context.close();
+        await live.lock.release();
+        throw new SqlitePersistenceError(
+          SQLITE_PERSISTENCE_ERROR_CODES.REPOSITORY_CLOSED,
+          "The repository closed while it was taking over the state root",
+        );
+      }
+      this.readContexts.push(live.readContext);
+      this.live = live;
+      this.checkpointTimer = setInterval(
+        () => this.checkpointInBackground(),
+        this.checkpointIntervalMs,
+      );
+      this.checkpointTimer.unref();
+    })().finally(() => {
+      this.promoting = undefined;
+    });
+    await this.promoting;
+  }
+
+  private standingBy(): SqlitePersistenceError {
+    return new SqlitePersistenceError(
+      SQLITE_PERSISTENCE_ERROR_CODES.REPOSITORY_STANDING_BY,
+      "The repository is standing by and has not taken over the state root",
+    );
+  }
+
+  private get connections(): LiveConnections {
+    if (!this.live) throw this.standingBy();
+    return this.live;
   }
 
   read(key: string): Promise<StateRecord | undefined> {
@@ -886,7 +919,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   private checkpointInBackground(): void {
     if (this.closed || this.checkpointInFlight) return;
     const startedAt = performance.now();
-    this.checkpointInFlight = this.checkpointContext
+    this.checkpointInFlight = this.connections.checkpointContext
       .request<SqliteCheckpointResult>("checkpoint", { mode: "passive" })
       .then(
         (result) => {
@@ -906,7 +939,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   async operationalStatus(): Promise<SqliteOperationalStatus> {
     this.assertOpen();
-    const worker = await this.context.request<
+    const worker = await this.connections.context.request<
       Omit<SqliteOperationalStatus, "queuedWriters" | "maxObservedQueuedWriters">
     >("status", {});
     return Object.freeze({
@@ -921,13 +954,16 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     while (this.scopeGate) await this.scopeGate;
     if (this.closed) return;
     this.closed = true;
-    clearInterval(this.checkpointTimer);
+    if (this.checkpointTimer) clearInterval(this.checkpointTimer);
+    await this.promoting?.catch(() => undefined);
+    const live = this.live;
+    if (!live) return;
     try {
       await this.checkpointInFlight;
-      await this.checkpointContext.close();
+      await live.checkpointContext.close();
       await Promise.all(this.readStarts);
       await Promise.all(this.readContexts.map((read) => read.close()));
-      await this.context.close();
+      await live.context.close();
     } finally {
       try {
         while (this.extraReadThreads > 0) {
@@ -937,7 +973,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
           } catch {}
         }
       } finally {
-        await this.lock.release();
+        await live.lock.release();
       }
     }
   }
@@ -947,10 +983,12 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   }
 
   private readRequest<TResult>(operation: string, payload: unknown): Promise<TResult> {
+    const live = this.live;
+    if (!live) return Promise.reject(this.standingBy());
     const scope = this.scopes.getStore();
     if (scope) {
       this.assertScopeOpen(scope);
-      return this.context.request<TResult>(operation, payload);
+      return this.connections.context.request<TResult>(operation, payload);
     }
     let chosen = this.readContexts[0];
     for (const candidate of this.readContexts)
@@ -966,7 +1004,8 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
       const release = () => {
         if (budget) budget.release();
       };
-      const starting: Promise<void> = this.startReadContext()
+      const starting: Promise<void> = live
+        .startReadContext()
         .then(
           (started) => {
             if (this.closed) return started.close().finally(release);
@@ -989,14 +1028,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     const scope = this.scopes.getStore();
     if (scope) {
       this.assertScopeOpen(scope);
-      return this.context.request<TResult>(operation, payload);
+      return this.connections.context.request<TResult>(operation, payload);
     }
     while (this.scopeGate) await this.scopeGate;
     this.assertScopeUsable();
     this.queuedWriters += 1;
     this.maxObservedQueuedWriters = Math.max(this.maxObservedQueuedWriters, this.queuedWriters);
     try {
-      return await this.context.request<TResult>(operation, payload);
+      return await this.connections.context.request<TResult>(operation, payload);
     } finally {
       this.queuedWriters -= 1;
     }
@@ -1042,7 +1081,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     const startedAt = performance.now();
     let timer: NodeJS.Timeout | undefined;
     try {
-      await this.context.request("transaction.begin", {});
+      await this.connections.context.request("transaction.begin", {});
       const deadline = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           scope.ended = true;
@@ -1064,12 +1103,12 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
           reason: "TRANSACTION_SCOPE_ENDED",
         });
       scope.ended = true;
-      await this.context.request("transaction.commit", {});
+      await this.connections.context.request("transaction.commit", {});
       return result;
     } catch (error) {
       scope.ended = true;
       try {
-        await this.context.request("transaction.rollback", {});
+        await this.connections.context.request("transaction.rollback", {});
       } catch {
         this.scopeBroken = true;
       }

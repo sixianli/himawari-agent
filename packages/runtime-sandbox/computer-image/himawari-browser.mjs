@@ -45,10 +45,11 @@ const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
 const LIVE_SPOT_TIMEOUT_MS = 2000;
 const LIVE_FOCUS_SCRIPT = `(() => {
   const element = document.activeElement;
+  const view = { width: innerWidth, height: innerHeight };
   const editable = !!element && (element.isContentEditable || (element.tagName === "INPUT" && !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(element.type)) || element.tagName === "TEXTAREA");
-  if (!editable) return { editable: false };
+  if (!editable) return { editable: false, view };
   const box = element.getBoundingClientRect();
-  return { editable: true, box: { x: box.x, y: box.y, width: box.width, height: box.height } };
+  return { editable: true, view, box: { x: box.x, y: box.y, width: box.width, height: box.height } };
 })()`;
 const LIVE_KEYS = new Set([
   "Enter",
@@ -495,7 +496,17 @@ class BrowserSession {
     const target = await this.#locate(page, ref).catch(() => null);
     if (!target) return null;
     await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
-    return target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
+    const box = await target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
+    const view = await page
+      .evaluate(() => ({ width: innerWidth, height: innerHeight }))
+      .catch(() => null);
+    return box && view ? { box, view } : null;
+  }
+
+  async focusState() {
+    const page = this.#page;
+    if (!page || page.isClosed()) return null;
+    return page.evaluate(LIVE_FOCUS_SCRIPT).catch(() => null);
   }
 
   giveBack(watcher) {
@@ -1064,7 +1075,7 @@ class LiveView {
           ? { secondsLeft: Math.round(this.#control.limitMs / 1000) }
           : {}),
       });
-      if (message.mode === "takeover" && cdp) {
+      if (message.mode === "takeover") {
         if (message.spot) await this.#reportSpot(message.spot);
         await this.#reportFocus(cdp);
       }
@@ -1169,10 +1180,9 @@ class LiveView {
   }
 
   async #reportSpot(ref) {
-    const size = this.#size;
-    const box = await this.#session.spotBox(ref).catch(() => null);
-    if (!size || !box) return;
-    this.#send({ type: "spot", box: this.#share(box, size) });
+    const spot = await this.#session.spotBox(ref).catch(() => null);
+    if (!spot) return;
+    this.#send({ type: "spot", box: this.#share(spot.box, spot.view) });
   }
 
   #share(box, size) {
@@ -1185,17 +1195,19 @@ class LiveView {
   }
 
   async #reportFocus(cdp) {
-    const size = this.#size;
-    const result = await cdp
-      .send("Runtime.evaluate", { expression: LIVE_FOCUS_SCRIPT, returnByValue: true })
-      .catch(() => null);
-    const value = result?.result?.value;
-    if (!size || !value || typeof value.editable !== "boolean") return;
+    const value = cdp
+      ? (
+          await cdp
+            .send("Runtime.evaluate", { expression: LIVE_FOCUS_SCRIPT, returnByValue: true })
+            .catch(() => null)
+        )?.result?.value
+      : await this.#session.focusState().catch(() => null);
+    if (!value || typeof value.editable !== "boolean") return;
     const box = value.editable ? value.box : null;
     this.#send({
       type: "focus",
       editable: value.editable,
-      ...(box ? { box: this.#share(box, size) } : {}),
+      ...(box ? { box: this.#share(box, value.view) } : {}),
     });
   }
 }

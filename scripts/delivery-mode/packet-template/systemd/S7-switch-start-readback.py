@@ -215,6 +215,9 @@ def static_root_configuration(original):
         expected['http'].pop('listenHost', None)
         expected['http'].pop('listenPort', None)
         expected['http']['listenSocketPath'] = approved_socket
+    approved_runtime = json.loads('__PKT_TARGET_RUNTIME_DIRECTORY_JSON__')
+    if approved_runtime is not None:
+        expected['runtimeDirectory'] = approved_runtime
     return expected
 static_root_config = static_root_configuration(original_configuration)
 static_root_config_bytes = (json.dumps(static_root_config, indent=2, ensure_ascii=False) + '\n').encode()

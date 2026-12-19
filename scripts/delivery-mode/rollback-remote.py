@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -163,12 +164,38 @@ def untouched(plan):
     return config and unit and not changed_database
 
 
+def handed_over(plan):
+    evidence = Path(plan['evidenceRoot'])
+    receipt = evidence / plan['handoverReport']
+    if not receipt.is_file() or json.loads(receipt.read_text()).get('passed') is not True:
+        return False
+    names = os.listdir(evidence)
+    return not any(name.startswith(prefix) for name in names for prefix in plan['databaseChangingReports'])
+
+
+def put_back_originals(plan):
+    evidence = Path(plan['evidenceRoot'])
+    unit = (evidence / 'original-unit.service').read_bytes()
+    config = (evidence / 'original-config.json').read_bytes()
+    if sha(unit) != plan['oldUnitSha256'] or sha(config) != plan['oldConfigSha256']:
+        fail('ROLLBACK_HANDOVER_ORIGINALS_CHANGED')
+    for path, data in ((plan['config'], config), (plan['unitPath'], unit)):
+        current = os.stat(path)
+        replace_atomically(path, data, current.st_uid, current.st_gid, stat.S_IMODE(current.st_mode))
+    subprocess.run(['/usr/bin/systemctl', 'daemon-reload'], check=True, timeout=60, env=SYSTEM_ENV)
+    return {'config': plan['oldConfigSha256'], 'unit': plan['oldUnitSha256']}
+
+
 def prepare(plan):
     suffix = stamp()
     result = {'serviceBefore': service(plan['unit'])}
     result['serviceAfterStop'] = stop_service(plan['unit'])
     if untouched(plan):
         result['route'] = 'start-only'
+        return result
+    if handed_over(plan):
+        result['route'] = 'handed-over'
+        result['restored'] = put_back_originals(plan)
         return result
     s3 = json.loads((Path(plan['evidenceRoot']) / plan['recoveryReport']).read_text())
     if s3.get('passed') is not True or s3.get('recovery', {}).get('recoveryId') != plan['recoveryId']:

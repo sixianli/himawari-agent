@@ -11,8 +11,6 @@
 "intro.note" = "每次都由你点开始。Himawari 自己不会在后台打开麦克风。";
 "intro.start" = "开始听";
 "intro.later" = "先不用";
-"back" = "返回";
-"close" = "关闭";
 "enroll.title" = "认得你的声音";
 "enroll.progress" = "第 %d 句，共 %d 句";
 "enroll.hint" = "照着读出来，读完自动到下一句";

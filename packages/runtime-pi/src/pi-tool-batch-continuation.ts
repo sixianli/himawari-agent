@@ -1,8 +1,12 @@
-import { type AssistantMessage, createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import {
+  type AssistantMessage,
+  createAssistantMessageEventStream,
+  type SystemMessage,
+} from "@earendil-works/pi-ai";
 import {
   type AgentSession,
-  type NewSessionOptions,
   convertToLlm,
+  type NewSessionOptions,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import type { ConversationHead } from "@himawari-agent/application/runtime-port";
@@ -40,8 +44,11 @@ export function capturePiToolBatch(
   waitingToolCallId: string,
   completedStreamOrdinal: number,
   history: ConversationHead,
+  persisted: readonly BatchSession["messages"][number][] = session.messages.filter(
+    (message) => message.role !== "system",
+  ),
 ): PiToolBatchContinuation {
-  const messages = session.messages.filter((message) => message.role !== "system");
+  const messages = persisted;
   if (history.length !== messages.length) throw new Error("PI_CONTINUATION_HISTORY_BEHIND");
   const index = messages.findLastIndex((message) => message.role === "assistant");
   const assistant = messages[index];
@@ -84,6 +91,7 @@ export function piToolBatchSessionManager(
   history: readonly unknown[] | undefined,
   cwd: string,
   options?: NewSessionOptions,
+  head?: SystemMessage,
 ): {
   readonly sessionManager: SessionManager;
   readonly batch: RestoredPiToolBatch;
@@ -112,7 +120,7 @@ export function piToolBatchSessionManager(
     completedStreamOrdinal: checked.completedStreamOrdinal,
     parallel: checked.parallel === true,
   });
-  const sessionManager = restoredSession(prefix, cwd, options);
+  const sessionManager = restoredSession(prefix, cwd, options, head);
   const last = sessionManager.buildSessionContext().messages.at(-1);
   if (!last || last.role === "assistant") throw new Error("PI_CONTINUATION_PREFIX_INVALID");
   return { sessionManager, batch };
@@ -168,8 +176,10 @@ function restoredSession(
   prefix: readonly unknown[],
   cwd: string,
   options?: NewSessionOptions,
+  head?: SystemMessage,
 ): SessionManager {
   const manager = SessionManager.inMemory(cwd, options);
+  if (head) manager.appendMessage(head);
   for (const message of nativeHistoryMessages(prefix, {
     keepContextBlocks: true,
   }))

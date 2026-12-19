@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+import types
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -26,7 +27,7 @@ TWELFTH_FROZEN = json.loads((FIXTURES / 'twelfth-frozen-sha256.json').read_text(
 TWELFTH_COMMIT = TWELFTH['COMMIT']
 MEMORY_PAGE_COMMIT = '4ca2d24c4af3dba5868a1d18ea882b371462845b'
 REMOVED_FILES = {'acceptance/S6-limited-host-acceptance.sh', 'acceptance/cloud/adaptation-manifest.json', 'acceptance/cloud/adapters/digest-installed-runtime.mjs', 'acceptance/cloud/adapters/failure-scene.py', 'acceptance/cloud/adapters/inspect-bwrap.mjs', 'acceptance/cloud/adapters/probe-authorized-network.mjs', 'acceptance/cloud/adapters/probe-foreground.mjs', 'acceptance/cloud/adapters/probe-linux-worker-loss.mjs', 'acceptance/cloud/adapters/probe-network-boundary.mjs', 'acceptance/cloud/adapters/probe-public-search.mjs', 'acceptance/cloud/adapters/proc-sampler.py', 'acceptance/cloud/adapters/scratch-root-check.mjs', 'acceptance/cloud/adapters/scratch-root.mjs', 'acceptance/cloud/basis-04-inventory.json', 'acceptance/cloud/basis-04/adaptation-manifest.json', 'acceptance/cloud/basis-04/candidate-inputs.json', 'acceptance/cloud/basis-04/check-entry-paths-06.py', 'acceptance/cloud/basis-04/commands-03.json', 'acceptance/cloud/basis-04/digest-installed-runtime.mjs', 'acceptance/cloud/basis-04/probe-authorized-network.mjs', 'acceptance/cloud/basis-04/probe-foreground.mjs', 'acceptance/cloud/basis-04/probe-linux-worker-loss.mjs', 'acceptance/cloud/basis-04/probe-network-boundary.mjs', 'acceptance/cloud/basis-04/proc-sampler.py', 'acceptance/cloud/basis-04/question-12-inputs.json', 'acceptance/cloud/basis-04/run-network-preparation.py', 'acceptance/cloud/basis-04/run-stage-03.py', 'acceptance/cloud/basis-04/scratch-root-check.mjs', 'acceptance/cloud/basis-04/scratch-root.mjs', 'acceptance/cloud/candidate-inputs.json', 'acceptance/cloud/carry-forward-audit.json', 'acceptance/cloud/check-entry-paths-06.py', 'acceptance/cloud/cloud-inputs.draft.json', 'acceptance/cloud/commands-03.json', 'acceptance/cloud/composition-scratch.patch', 'acceptance/cloud/composition-source-contract.json', 'acceptance/cloud/download-question-12.py', 'acceptance/cloud/finalize-cloud-inputs.py', 'acceptance/cloud/prepare-composition-source.py', 'acceptance/cloud/prepare-runtime-tools.py', 'acceptance/cloud/probe-source/packages/runtime-pi/scripts/probe-foreground.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-authorized-network.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-linux-worker-loss.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-network-boundary.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/probe-public-search.mjs', 'acceptance/cloud/probe-source/packages/runtime-sandbox/scripts/qualify-production.mjs', 'acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-controller.py', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-http.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-model.mjs', 'acceptance/cloud/probe-source/test/qualification/sandbox-install-restart-probe.mjs', 'acceptance/cloud/question-12-inputs.json', 'acceptance/cloud/r2l6-source-manifest.json', 'acceptance/cloud/run-cloud-acceptance.sh', 'acceptance/cloud/run-network-preparation.py', 'acceptance/cloud/run-question12-downloads.sh', 'acceptance/cloud/run-stage-03.py', 'acceptance/cloud/verify-failure-scene-fixtures.py', 'acceptance/helpers/check-p5-scratch-cleanup.py', 'acceptance/helpers/run-hermes-rehearsal.py', 'acceptance/helpers/test-composition-source-copy.py', 'acceptance/helpers/test-resource-retention.py', 'acceptance/helpers/validate-r2l6-installed.mjs', 'install/S9-clean-transport.md', 'install/S9-clean-transport.py', 'install/verify-s9-clean-transport-fixtures.py', 'measurement/OWNED-SHA256SUMS', 'measurement/P11-single-read.md', 'measurement/S6-service-read.py', 'measurement/probe/bootstrap.mjs', 'measurement/probe/observe.mjs', 'measurement/probe/read-driver.mjs', 'measurement/probe/run-service-probe.py', 's0-db/verify-catalog-runtime-switch.mjs', 'signing/catalog-binding-report.md', 'signing/cloud-capability-manifest.mjs', 'signing/cloud-protected-prepare.mjs', 'signing/cloud-seal.mjs', 'signing/cloud-system-tool-bindings.mjs', 'signing/collect-system-tools.mjs', 'signing/finalize-binding-inputs.py', 'signing/prepare-twelfth-snapshot.sh', 'signing/publish-runtime-protection.mjs', 'signing/publish-signing-materials.py', 'signing/sign-twelfth.sh', 'signing/validate-r2l6-installed.mjs', 'signing/verify-capability-manifest.mjs', 'signing/verify-finalize-capability-check.py'}
-ADDED_FILES = {'acceptance/S6-computer-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/copy-check.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'systemd/verify-startup-readiness-fixtures.mjs'}
+ADDED_FILES = {'acceptance/S6-computer-check.mjs', 'install/source-cache.mjs', 'install/verify-source-cache-fixtures.mjs', 'maintenance/copy-check.mjs', 'maintenance/verify-migrate-fixtures.mjs', 'systemd/verify-startup-readiness-fixtures.mjs', 'systemd/S7-handover.py'}
 RENAMED_FILES = {'systemd/fixtures/verify-doctor-fixtures.mjs': 'systemd/fixtures/verify-doctor.test.mjs', 'inputs/workspace-grant-binding.py': 'signing/workspace-grant-binding.py'}
 INTENDED_CHANGES = {
     'acceptance/OWNED-SHA256SUMS',
@@ -71,6 +72,7 @@ INTENDED_CHANGES = {
     'systemd/S7-startup-readback.mjs',
     'systemd/S7-switch-start-readback.py',
     'systemd/himawari-prod.service.draft',
+    'systemd/pair-supervisor.mjs',
     'systemd/run-user-s7.sh',
     'systemd/verify-switch-config-fixtures.py',
 }
@@ -161,6 +163,250 @@ class RenderedPacket(unittest.TestCase):
         return packet
 
 
+class HandoverScriptTest(RenderedPacket):
+    TAG = '[ADR 0351]'
+
+    def handover(self):
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        compile(source, str(path), 'exec')
+        names = {'fail', 'generation_view', 'standing_by', 'serving'}
+        constants = {'STANDBY_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS'}
+        nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names or isinstance(node, ast.Assign) and {target.id for target in node.targets if isinstance(target, ast.Name)} & constants]
+        namespace = {'json': json}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        return namespace
+
+    def journal(self, *events):
+        entries = []
+        for at, pid, message in events:
+            entries.append(({'__REALTIME_TIMESTAMP': str(at * 1000000), '_PID': str(pid)}, message))
+        return entries
+
+    def supervisor(self, event, **fields):
+        return {'component': 'pair-supervisor', 'event': event, **fields}
+
+    def standby_journal(self, *extra):
+        return self.journal(
+            (1, 100, self.supervisor('pair.handover_received', requestId='r1', action='start-next')),
+            (1, 100, self.supervisor('pair.child_spawned', name='worker', generation='new', pid=201)),
+            (1, 100, self.supervisor('pair.child_spawned', name='agent', generation='new', pid=202)),
+            (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
+            (2, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
+            (2, 102, {'component': 'agent-service', 'event': 'sqlite.authority_renew'}),
+            (3, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'sandbox-host-prepared'}),
+            *extra,
+        )
+
+    def test_it_waits_until_both_new_processes_have_warmed_up_while_the_old_release_serves(self):
+        handover = self.handover()
+        view = handover['generation_view'](self.standby_journal(), 'r1')
+        self.assertEqual(view['pids'], {'worker': 201, 'agent': 202})
+        self.assertFalse(handover['standing_by'](view))
+        warmed = handover['generation_view'](self.standby_journal((4, 201, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'})), 'r1')
+        self.assertTrue(handover['standing_by'](warmed))
+        self.assertEqual(warmed['failures'], [])
+
+    def test_a_new_agent_that_opened_the_database_before_the_old_one_left_stops_the_handover(self):
+        handover = self.handover()
+        view = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'state-opened'})), 'r1')
+        with self.assertRaisesRegex(RuntimeError, 'NEW_RELEASE_TOOK_OVER_BEFORE_THE_OLD_ONE_LEFT'):
+            handover['standing_by'](view)
+
+    def test_the_old_pair_exiting_is_expected_and_a_failing_new_pair_is_not(self):
+        handover = self.handover()
+        retired = self.standby_journal(
+            (4, 201, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'}),
+            (5, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new')),
+            (5, 100, self.supervisor('pair.child_exit', name='agent', generation='old', pid=102, code=0)),
+            (5, 102, {'component': 'agent-service', 'event': 'service.stopped'}),
+            (6, 100, self.supervisor('pair.child_exit', name='worker', generation='old', pid=101, code=0)),
+            (6, 100, self.supervisor('pair.retired', generation='old', current='new')),
+            (7, 201, {'component': 'execution-worker', 'event': 'service.ready'}),
+            (8, 202, {'component': 'agent-service', 'event': 'service.ready'}),
+        )
+        view = handover['generation_view'](retired, 'r1')
+        self.assertEqual(view['failures'], [])
+        self.assertTrue(handover['serving'](view))
+        self.assertEqual(view['retiringAt'], 5)
+        broken = handover['generation_view'](self.standby_journal((4, 100, self.supervisor('pair.next_failed', generation='new', name='agent'))), 'r1')
+        self.assertEqual([failure['event'] for failure in broken['failures']], ['pair.next_failed'])
+        crashed = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.failed', 'code': 'X'})), 'r1')
+        self.assertEqual([failure['event'] for failure in crashed['failures']], ['startup.failed'])
+
+    def observation(self, fallback_events, answers=True):
+        handover = self.handover()
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        node = next(node for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef) and node.name == 'observe')
+        sent = []
+        serving_new = self.journal(
+            (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
+            (1, 100, self.supervisor('pair.child_spawned', name='worker', generation='new', pid=201)),
+            (1, 100, self.supervisor('pair.child_spawned', name='agent', generation='new', pid=202)),
+            (9, 100, self.supervisor('pair.next_started', requestId='r9', generation='back', current='new')),
+            (9, 100, self.supervisor('pair.child_spawned', name='worker', generation='back', pid=301)),
+            (9, 100, self.supervisor('pair.child_spawned', name='agent', generation='back', pid=302)),
+            *fallback_events,
+        )
+
+        class Clock:
+            now = 0.0
+
+            def time(self):
+                return self.now
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+
+        namespace = {**handover, 'time': Clock(), 'ready_budget_seconds': 30, 'old_prefix': '/opt/himawari/releases/old', 'evidence': Path('/evidence'),
+                     'request': lambda action, **fields: sent.append((action, fields)) or 'r9', 'journal_since': lambda started: serving_new,
+                     'show': lambda: {'ActiveState': 'active'}, 'answers_on': lambda socket_path: answers}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), namespace)
+        return namespace['observe']('r1', '/run/himawari/active.sock'), sent
+
+    def warm_fallback(self):
+        return (
+            (10, 302, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
+            (10, 302, {'component': 'agent-service', 'event': 'startup.step', 'step': 'sandbox-host-prepared'}),
+            (11, 301, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'}),
+        )
+
+    def test_after_taking_over_the_old_release_comes_back_warm_on_its_own_configuration_and_the_watch_ends_when_it_is_ready(self):
+        result, sent = self.observation(self.warm_fallback())
+        self.assertEqual(sent, [('start-next', {'prefix': '/opt/himawari/releases/old', 'config': '/evidence/original-config.json'})])
+        self.assertTrue(result['healthy'])
+        self.assertTrue(result['fallbackReady'])
+
+    def test_a_new_release_that_stops_answering_while_the_old_one_is_warm_is_handed_back(self):
+        result, sent = self.observation(self.warm_fallback(), answers=False)
+        self.assertFalse(result['healthy'])
+        self.assertTrue(result['fallbackReady'])
+        self.assertEqual(result['fallbackRequest'], 'r9')
+
+    def test_an_old_release_that_cannot_stand_by_again_does_not_fail_a_healthy_new_one(self):
+        result, sent = self.observation(((10, 302, {'component': 'agent-service', 'event': 'startup.failed', 'code': 'X'}),))
+        self.assertTrue(result['healthy'])
+        self.assertFalse(result['fallbackReady'])
+        self.assertEqual([failure['event'] for failure in result['fallbackFailures']], ['startup.failed'])
+
+
+    def snapshot(self, installed, output=b''):
+        handover = self.handover()
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        node = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == 'fallback_snapshot')
+        calls = []
+
+        class Settings:
+            def exists(self):
+                return installed
+
+        namespace = {**handover, 'backup_settings': Settings(), 'backup_tool': Path('/usr/local/sbin/himawari-backup'), 'ready_budget_seconds': 42.5,
+                     'run': lambda argv, name: calls.append((argv, name)) or output}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), namespace)
+        return namespace['fallback_snapshot'], calls, source
+
+    def test_the_database_is_synced_to_the_backup_replica_just_before_the_old_release_hands_over(self):
+        take, calls, source = self.snapshot(True, b'BACKUP_SNAPSHOT {"bytes": 4096, "path": "/r/product.sqlite", "seconds": 0.4}\n')
+        self.assertEqual(take(), {'bytes': 4096, 'path': '/r/product.sqlite', 'seconds': 0.4})
+        self.assertEqual(calls, [(['/usr/bin/python3', '-I', Path('/usr/local/sbin/himawari-backup'), 'snapshot', '--wait-seconds', 42], 's7-handover-snapshot')])
+        self.assertLess(source.index("orchestration['snapshot'] = fallback_snapshot()"), source.index("request('retire-current')\n    live = "))
+
+    def test_I120_the_handover_runs_maintenance_exactly_as_the_step_runner_does_including_umask_022(self):
+        rendered = self.render()
+        path = rendered / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        names = {'run', 'run_maintenance', 'retain'}
+        nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names]
+        seen = []
+
+        class Completed:
+            returncode = 0
+            stdout = b''
+            stderr = b''
+
+        def fake_run(argv, **options):
+            before = os.umask(0o077)
+            options['preexec_fn']()
+            seen.append({'argv': argv, 'cwd': options['cwd'], 'umask': os.umask(before)})
+            return Completed()
+
+        operations = Path('/opt/himawari/operations/stage')
+        namespace = {'os': os, 'Path': Path, 'subprocess': types.SimpleNamespace(run=fake_run), 'ENVIRONMENT': {}, 'operations': operations,
+                     'node': Path('/opt/himawari/node/bin/node'), 'orchestration': {'commands': []}, 'service_uid': 1, 'service_gid': 1,
+                     'fail': lambda code: (_ for _ in ()).throw(RuntimeError(code))}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        namespace['retain'] = lambda name, data, **_: name
+        namespace['run_maintenance']('S7_CONFIG_STAGE', 's7-config-stage')
+        step_source = (rendered / 'steps' / 'run-step.py').read_text()
+        step_nodes = [node for node in ast.parse(step_source).body if isinstance(node, ast.FunctionDef) and node.name == 'command_for' or isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'MAINTENANCE_ACTIONS' for target in node.targets)]
+        step_namespace = {'common': types.SimpleNamespace(STAGE=Path('/stage'), OPERATIONS=operations, require=lambda ok, code: None)}
+        exec(compile(ast.Module(body=step_nodes, type_ignores=[]), 'run-step.py', 'exec'), step_namespace)
+        expected = step_namespace['command_for']('S7_CONFIG_APPLY', Path('/stage'), operations)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]['argv'][:-1], expected[:-1])
+        self.assertEqual(seen[0]['argv'][-1], 'S7_CONFIG_STAGE')
+        self.assertEqual(seen[0]['cwd'], operations)
+        self.assertEqual(seen[0]['umask'], 0o022)
+        self.assertIn('os.umask(0o022)', step_source)
+        self.assertEqual(source.count('run-maintenance.mjs'), 1)
+
+    def staged_configuration(self, mutate=None):
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        node = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == 'verify_staged_configuration')
+        scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scratch)
+        evidence = scratch / 'evidence'
+        evidence.mkdir()
+        configuration = scratch / 'config.json'
+        configuration.write_bytes(b'{"new": true}\n')
+        digest = lambda data: hashlib.sha256(data).hexdigest()
+        binding_bytes = b'{"binding": 1}'
+        applied = {'path': str(configuration), 'beforeSha256': 'a' * 64, 'afterSha256': digest(configuration.read_bytes()), 'bytes': len(configuration.read_bytes())}
+        applied_bytes = (json.dumps(applied, indent=2) + '\n').encode()
+        (evidence / 's7-config-apply.json').write_bytes(applied_bytes)
+        staged = {'passed': True, 'action': 'S7_CONFIG_STAGE', 'bindingSha256': digest(binding_bytes),
+                  'configuration': {'path': str(evidence / 's7-config-apply.json'), 'sha256': digest(applied_bytes), 'bytes': len(applied_bytes)}}
+        if mutate:
+            mutate(staged, evidence, configuration)
+        (evidence / 's7_config_stage-result.json').write_text(json.dumps(staged))
+        namespace = {'json': json, 'evidence': evidence, 'configuration': configuration, 'service_uid': 0, 'binding_bytes': binding_bytes,
+                     'binding': {'service': {'oldConfigSha256': 'a' * 64}}, 'sha': digest, 'regular': lambda filename, *_: Path(filename).read_bytes(),
+                     'fail': lambda code: (_ for _ in ()).throw(RuntimeError(code))}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), namespace)
+        return namespace['verify_staged_configuration']
+
+    def test_I120_the_handover_reads_the_staged_configuration_through_the_evidence_file_the_maintenance_step_retains(self):
+        self.assertEqual(self.staged_configuration()()['beforeSha256'], 'a' * 64)
+
+    def test_I120_a_live_configuration_that_differs_from_what_was_staged_stops_the_handover(self):
+        verify = self.staged_configuration(lambda staged, evidence, configuration: configuration.write_bytes(b'{"other": true}\n'))
+        with self.assertRaises(RuntimeError) as raised:
+            verify()
+        self.assertEqual(str(raised.exception), 'CONFIGURATION_STAGE_NOT_VERIFIED')
+
+    def test_I120_a_changed_staged_evidence_file_stops_the_handover(self):
+        verify = self.staged_configuration(lambda staged, evidence, configuration: (evidence / 's7-config-apply.json').write_text('{}'))
+        with self.assertRaises(RuntimeError) as raised:
+            verify()
+        self.assertEqual(str(raised.exception), 'CONFIGURATION_STAGE_EVIDENCE_CHANGED')
+
+    def test_a_host_without_the_backup_tool_hands_over_and_says_there_is_no_snapshot(self):
+        take, calls, source = self.snapshot(False)
+        self.assertEqual(take(), {'skipped': 'backup-not-installed'})
+        self.assertEqual(calls, [])
+
+    def test_a_snapshot_that_does_not_report_itself_stops_the_handover_before_the_old_release_leaves(self):
+        take, calls, source = self.snapshot(True, b'something else\n')
+        with self.assertRaises(RuntimeError) as raised:
+            take()
+        self.assertIn('SNAPSHOT_NOT_REPORTED', str(raised.exception))
+
+
 class StartupPhaseTest(RenderedPacket):
     TAG = '[PG-5]'
 
@@ -217,7 +463,7 @@ class StartupPhaseTest(RenderedPacket):
     def test_an_unnamed_readback_error_keeps_its_original_message_and_location_in_the_failure_line(self):
         packet = self.render()
         source = (packet / 'systemd' / 'S7-startup-readback.mjs').read_text()
-        call = 'process.stdout.write(JSON.stringify(await inspect(process.argv[2], process.argv[3])) + "\\n");'
+        call = 'process.stdout.write(JSON.stringify(await inspect(process.argv[2], process.argv[3], process.argv[4])) + "\\n");'
         self.assertIn(call, source)
         flat = re.sub(r'^import \{[^}]*\} from "\./[^"]+";\n', '', source, flags=re.M)
         self.assertNotIn('from "./', flat)
@@ -744,7 +990,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(packet_maker.added_column_backfills(name, sql + '\nDELETE FROM threads;', ['threads']), [])
         self.assertEqual(packet_maker.added_column_backfills('other.sql', sql, ['threads']), [])
         self.assertEqual(packet_maker.added_column_backfills(name, sql, ['messages']), [])
-        self.assertEqual(packet_maker.history_ignored_columns(), {'thread_origin': {'threads': ('origin',)}, 'run_answer_visible': {'runs': ('answer_visible',)}})
+        self.assertEqual(packet_maker.history_ignored_columns(), {'thread_origin': {'threads': ('origin',)}, 'run_answer_visible': {'runs': ('answer_visible',)}, 'run_handover_pause': {'run_coordination_checkpoints': ('handover_pause_json',)}})
         with unittest.mock.patch.dict(packet_maker.ADDED_COLUMN_BACKFILLS, {'0099_old_style.sql': (hashlib.sha256(sql.strip().encode()).hexdigest(), {'threads': 'origin'})}):
             with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_ADDED_COLUMN_BACKFILL_NAME_INVALID'):
                 packet_maker.added_column_backfills('0099_old_style.sql', sql, ['threads'])
@@ -882,6 +1128,20 @@ class DerivedExpectationsTest(RenderedPacket):
         scratch.mkdir()
         result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+
+    def test_adr_0351_each_release_gets_its_own_runtime_directory_so_two_releases_can_run_side_by_side(self):
+        runtime = '/var/lib/himawari/state/runtime/twelfth-20261026'
+        packet = self.render(TARGET_HTTP_SOCKET_JSON=json.dumps(INSTANCE['door']['socket']), TARGET_RUNTIME_DIRECTORY_JSON=json.dumps(runtime))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'])
+        original['http'].update(listenHost='127.0.0.1', listenPort=8400)
+        self.assertEqual(runtime, static_root_configuration(packet)(original)['runtimeDirectory'])
+        fixtures = subprocess.run([sys.executable, '-I', str(packet / 'systemd' / 'verify-switch-config-fixtures.py'), shutil.which('node')], capture_output=True, text=True, check=False)
+        self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+        scratch = self.root / 'fixture-temp-runtime-directory'
+        scratch.mkdir()
+        result = subprocess.run([shutil.which('node'), str(packet / 'maintenance' / 'verify-fixtures.mjs')], capture_output=True, text=True, cwd=HERE.parents[1], env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(scratch)}, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assertIsNone(json.loads(TWELFTH['TARGET_RUNTIME_DIRECTORY_JSON']))
 
     def test_I120_the_switch_compares_with_the_authority_read_at_the_stop_as_the_maintenance_steps_do(self):
         for name, parameters in (('upgrade', {}),):
@@ -1235,6 +1495,19 @@ class ServiceAccountContractTest(unittest.TestCase):
 
     def test_first_install_gives_the_service_account_the_state_root_as_home(self):
         self.assertEqual(self.first_install_account(), ('/var/lib/himawari/state', '/usr/sbin/nologin'))
+
+
+class FirstInstallUnitTest(unittest.TestCase):
+    def test_I120_a_first_installed_service_can_hand_over_like_one_a_deploy_installed(self):
+        install = (HERE.parents[1] / 'scripts/install/first-install.sh').read_text()
+        first = next(line for line in install.splitlines() if line.startswith('ExecStart='))
+        first = first.replace('$config_dir', '/etc/himawari')
+        deployed = next(line for line in (HERE / 'packet-template/systemd/himawari-prod.service.draft').read_text().splitlines() if line.startswith('ExecStart='))
+        handover = re.search(r'--handover-file (\S+)', deployed).group(0)
+        self.assertIn(handover, first)
+        handover_source = (HERE / 'packet-template/systemd/S7-handover.py').read_text()
+        self.assertIn("handover_argument = '--handover-file ' + str(handover_file)", handover_source)
+        self.assertIn(handover.split(' ', 1)[1], handover_source)
 
 
 class WorkspaceGrantExpiryTest(unittest.TestCase):

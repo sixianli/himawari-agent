@@ -82,21 +82,27 @@ async function signIn(
 }
 
 describe("[ADR 0335] the owner's time zone follows the device used last", () => {
-  it("seeds once, switches only to the most recently used device and never rewrites history", async () => {
+  it("starts at the first report, switches only to the most recently used device and never rewrites history", async () => {
     const { repository, databasePath } = await store();
     const zones = repository.ownerTimeZones();
     try {
       await signIn(repository, PHONE, "iphone", true);
       await signIn(repository, MAC, "mac", false);
       expect(await zones.changes(scope)).toEqual([]);
-      const seeded = await zones.seed({ ...scope, timeZone: "Asia/Tokyo", recordedAt: NOW });
-      expect(seeded).toMatchObject({
+      const first = await zones.report({
+        ...scope,
+        deviceId: MAC,
+        timeZone: "Asia/Tokyo",
+        usedAt: "2026-12-15T00:30:00.000Z",
+        reportedAt: "2026-12-15T00:30:01.000Z",
+      });
+      expect(first.previous).toBeNull();
+      expect(first.change).toMatchObject({
         sequence: 1,
         timeZone: "Asia/Tokyo",
-        effectiveFrom: "1970-01-01T00:00:00.000Z",
-        deviceId: null,
+        effectiveFrom: "2026-12-15T00:30:00.000Z",
+        deviceId: MAC,
       });
-      expect(await zones.seed({ ...scope, timeZone: "UTC", recordedAt: NOW })).toBeNull();
 
       const same = await zones.report({
         ...scope,

@@ -9,11 +9,26 @@ import {
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { memoryRecallDescriptor } from "../../apps/agent-service/src/production-memory-recall.ts";
+import {
+  budgetedFetch,
+  createEvalBudget,
+  type EvalBudget,
+  perMillion,
+  unlessOverBudget,
+} from "./eval-budget.mjs";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODELS = (process.env["EVAL_MODELS"] ?? "deepseek-v4.1-flash").split(",");
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "2");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+let evalBudget: EvalBudget | undefined;
+function budget(): EvalBudget {
+  evalBudget ??= createEvalBudget({
+    capUsd: CAP_USD,
+    price: perMillion({ input: 1e-6, output: 4e-6, cacheRead: 1e-6 }),
+  });
+  return evalBudget;
+}
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/memory-time-scope";
 const FIXTURE = "test/fixtures/memory-evaluation/model-time-scopes.json";
@@ -97,29 +112,32 @@ function ownerTurn(query: string): string {
 
 // biome-ignore lint/suspicious/noExplicitAny: the model gateway response is parsed JSON of unchecked shape
 async function chat(model: string, query: string): Promise<any> {
-  if (spentUsd >= CAP_USD)
-    throw new Error(`EVAL_BUDGET_REACHED：已花 ${spentUsd.toFixed(4)} 美元，上限 ${CAP_USD}`);
   let lastError = "";
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
-    const response = await fetch(`${GATEWAY}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${API_KEY}`,
-        "x-opencode-session": `himawari-memory-time-scope-eval-${model}`,
+    const response = await budgetedFetch(
+      budget(),
+      `${GATEWAY}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${API_KEY}`,
+          "x-opencode-session": `himawari-memory-time-scope-eval-${model}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0,
+          max_tokens: 2048,
+          tools,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: ownerTurn(query) },
+          ],
+        }),
       },
-      body: JSON.stringify({
-        model,
-        temperature: 0,
-        max_tokens: 2048,
-        tools,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: ownerTurn(query) },
-        ],
-      }),
-    }).catch((error: Error) => error);
+      { price: perMillion(PRICES[model] ?? { input: 1e-6, output: 4e-6, cacheRead: 1e-6 }) },
+    ).catch((error: Error) => unlessOverBudget(error));
     if (response instanceof Error) {
       lastError = `EVAL_NETWORK: ${response.message}`;
       continue;
@@ -135,9 +153,7 @@ async function chat(model: string, query: string): Promise<any> {
       entry.cached += cached;
       entry.completion += completion;
       entry.calls += 1;
-      const price = PRICES[model] ?? { input: 1e-6, output: 4e-6, cacheRead: 1e-6 };
-      spentUsd +=
-        (prompt - cached) * price.input + cached * price.cacheRead + completion * price.output;
+      spentUsd = budget().spentUsd;
       return body;
     }
     lastError = `EVAL_GATEWAY_${response.status}: ${JSON.stringify(body).slice(0, 300)}`;

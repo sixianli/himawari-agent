@@ -15,8 +15,20 @@ interface FauxTool {
 
 export function observedRequest(context: unknown) {
   const { messages } = context as TranscriptContext;
-  if (messages.slice(1).some((message) => message.role === "system"))
-    throw new Error("A system message after the request head reached the provider");
+  if (
+    messages
+      .slice(1)
+      .some(
+        (message) =>
+          message.role === "system" &&
+          (message.content !== "" ||
+            message.sections !== undefined ||
+            (message.toolsAdded === undefined && message.toolsRemoved === undefined)),
+      )
+  )
+    throw new Error(
+      "A system message other than a tool change reached the provider after the head",
+    );
   return {
     systemPrompt: getCurrentSystemPrompt(messages),
     tools: getCurrentTools(messages),

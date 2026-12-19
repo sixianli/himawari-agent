@@ -281,6 +281,9 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         inputTokens: 2000,
         outputTokens: 50,
         cacheReadTokens: 1500,
+        cacheWriteTokens: 0,
+        cacheWrite5mTokens: null,
+        cacheWrite1hTokens: null,
         cacheReported: true,
         shapeRecorded: false,
         comparedInvocationId: null,
@@ -288,6 +291,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         missedTokens: null,
         inputPrice: 1,
         cacheReadPrice: 1,
+        cacheWritePrice: 1,
       });
       expect(facts.invocations).toEqual([
         {
@@ -1066,6 +1070,79 @@ describe("machine load and feature use read for the developer server and feature
       });
     } finally {
       if (database.open) database.close();
+      await repository.close();
+    }
+  });
+});
+
+describe("[ADR-0351] how long one step of a Run takes, for the handover wait", () => {
+  it("measures each step from the run's first model call or previous tool call to the next tool call or the answer", async () => {
+    const { repository, databasePath } = await openSeeded();
+    const database = openQualifiedDatabase(databasePath);
+    database.pragma("foreign_keys = OFF");
+    try {
+      const event = (runId: string, owner: string, sequence: number, type: string, at: string) =>
+        database
+          .prepare(
+            `INSERT INTO trace_events (id, owner_id, agent_id, session_id, thread_id, run_id,
+               sequence, event_type, classification, occurred_at, recorded_at)
+             VALUES (?, ?, ?, 'session', NULL, ?, ?, ?, 'private', ?, ?)`,
+          )
+          .run(
+            `${runId}-${sequence}`,
+            owner,
+            owner === "o" ? "a" : "a2",
+            runId,
+            sequence,
+            type,
+            at,
+            at,
+          );
+      event("r-first", "o", 1, "runtime.model_started", "2026-12-01T00:00:00.000Z");
+      event("r-first", "o", 2, "runtime.message", "2026-12-01T00:00:01.000Z");
+      event("r-first", "o", 3, "runtime.tool_intent", "2026-12-01T00:00:04.000Z");
+      event("r-first", "o", 4, "runtime.model_started", "2026-12-01T00:00:06.000Z");
+      event("r-first", "o", 5, "runtime.tool_intent", "2026-12-01T00:00:14.000Z");
+      event("r-first", "o", 6, "runtime.model_started", "2026-12-01T00:00:15.000Z");
+      event("r-first", "o", 7, "runtime.completed", "2026-12-01T00:00:17.000Z");
+      event("r-before", "o", 1, "runtime.model_started", "2026-11-30T23:59:59.999Z");
+      event("r-before", "o", 2, "runtime.completed", "2026-12-01T00:10:00.000Z");
+      event("r-other", "o2", 1, "runtime.model_started", "2026-12-02T00:00:00.000Z");
+      event("r-other", "o2", 2, "runtime.completed", "2026-12-02T00:10:00.000Z");
+    } finally {
+      database.close();
+    }
+    try {
+      const metrics = repository.developerMetrics();
+      const read = (quantile: number) =>
+        metrics.readStepDuration({
+          ownerId: "o",
+          agentId: "a",
+          since: SINCE,
+          until: UNTIL,
+          quantile,
+        });
+      await expect(read(0.99)).resolves.toEqual({ samples: 3, quantileMs: 10_000 });
+      await expect(read(0.5)).resolves.toEqual({ samples: 3, quantileMs: 4_000 });
+      await expect(
+        metrics.readStepDuration({
+          ownerId: "o",
+          agentId: "a",
+          since: "2026-12-05T00:00:00.000Z",
+          until: UNTIL,
+          quantile: 0.99,
+        }),
+      ).resolves.toEqual({ samples: 0, quantileMs: null });
+      await expect(
+        metrics.readStepDuration({
+          ownerId: "o",
+          agentId: "a",
+          since: UNTIL,
+          until: SINCE,
+          quantile: 0.99,
+        }),
+      ).rejects.toThrow();
+    } finally {
       await repository.close();
     }
   });

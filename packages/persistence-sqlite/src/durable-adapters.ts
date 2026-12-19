@@ -1332,6 +1332,7 @@ export class SqliteDurableAdapters {
   developerMetrics(): DeveloperMetricsPort {
     return Object.freeze<DeveloperMetricsPort>({
       readFacts: (input) => this.context.read("developerMetrics.readFacts", input),
+      readStepDuration: (input) => this.context.read("developerMetrics.readStepDuration", input),
       readRun: (input) => this.context.read("developerMetrics.readRun", input),
       readMachine: (input) => this.context.read("developerMetrics.readMachine", input),
       recordReleaseStart: (input) =>
@@ -1357,7 +1358,6 @@ export class SqliteDurableAdapters {
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return Object.freeze<OwnerTimeZoneStorePort>({
       changes: (input) => this.context.read("ownerTimeZones.changes", input),
-      seed: (input) => this.context.write("ownerTimeZones.seed", input),
       report: (input) => this.context.write("ownerTimeZones.report", input),
     });
   }
@@ -1418,6 +1418,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<ModelUsageStorePort>({
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
+      toolUsageStats: (input) => this.context.read("modelUsage.toolUsageStats", input),
     });
   }
 
