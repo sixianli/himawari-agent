@@ -67,6 +67,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.22.3
@@ -122,7 +127,7 @@ jobs:
     needs: changes
     if: ${{ inputs.only != 'scroll' && inputs.only != 'audit' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
     runs-on: macos-26
-    timeout-minutes: 359
+    timeout-minutes: 360
     env:
       CLIENT: ${{ needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
       MAC: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.mac == 'true' && inputs.only != 'iphone-e2e' }}
@@ -132,6 +137,11 @@ jobs:
         timeout-minutes: 3
         with:
           persist-credentials: false
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         timeout-minutes: 3
         if: ${{ needs.changes.outputs.e2e == 'true' }}
@@ -418,6 +428,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
       - name: 为模拟器编译一次 App 和无障碍审计测试，三份审计共用
         run: >-
           xcodebuild build-for-testing
@@ -451,6 +466,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: ${{ needs.iphone-accessibility-build.outputs.artifact }}
@@ -530,6 +550,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
       - name: 分支上手动跑时，同一台机器再编一份对照版（默认 main）
         if: ${{ github.ref != 'refs/heads/main' }}
         env:
@@ -596,6 +621,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
+        timeout-minutes: 1
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/pr-rerun-merge.mjs
       - name: main 上失败时找出改了苹果客户端的 PR，在 PR 上留言请它的线程认领
         env:
           GH_TOKEN: ${{ github.token }}
