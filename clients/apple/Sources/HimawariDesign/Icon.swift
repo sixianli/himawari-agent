@@ -381,6 +381,8 @@ public enum MenuGlyph: String, CaseIterable, Sendable {
     case select = "text.cursor"
     case why = "questionmark.circle"
     case steps = "list.bullet"
+
+    public var symbol: Image { Image(systemName: rawValue) }
 }
 
 #if canImport(UIKit)

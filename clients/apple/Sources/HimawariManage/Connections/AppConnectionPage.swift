@@ -96,7 +96,7 @@ struct AppConnectionPage: View {
             }
             .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.pill)
         }
-        .buttonStyle(.borderedProminent)
+        .prominentButton(.bordered)
         .disabled(store.connecting != nil)
         .outsideRowCard()
     }
