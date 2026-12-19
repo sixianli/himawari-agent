@@ -98,7 +98,7 @@ private struct RatingButton: View {
     var body: some View {
         if selected {
             Button(action: action) { label }
-                .buttonStyle(.borderedProminent)
+                .prominentButton(.bordered)
                 .accessibilityAddTraits(.isSelected)
         } else {
             Button(action: action) { label }

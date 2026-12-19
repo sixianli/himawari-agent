@@ -72,16 +72,30 @@ def with_earlier_deploy_targets(config, targets, make_packet):
     return sorted(additions)
 
 
+def with_door(config, instance):
+    socket_path = (instance.get('door') or {}).get('socket')
+    if not socket_path:
+        return None
+    http = {key: value for key, value in config['http'].items() if key not in ('listenHost', 'listenPort')}
+    config['http'] = {**http, 'listenSocketPath': socket_path}
+    config['runtimeDirectory'] = config['stateRoot'].rstrip('/') + '/runtime/seed'
+    return socket_path
+
+
 def main():
     if len(sys.argv) not in (4, 5):
         raise SystemExit('usage: make-seed.py <config template> <deploy instance> <seed directory> [make-packet.py of the installed commit]')
     template, instance, seed = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
     config = json.loads(template.read_text())
-    targets = json.loads(instance.read_text()).get('configTargets', {})
+    deploy_instance = json.loads(instance.read_text())
+    targets = deploy_instance.get('configTargets', {})
     with_public_fetch(config, targets)
     magpie = with_magpie_primary(config, targets)
     if magpie:
         print('REHEARSAL_SEED_MAGPIE ' + magpie)
+    door = with_door(config, deploy_instance)
+    if door:
+        print('REHEARSAL_SEED_DOOR ' + door)
     if len(sys.argv) == 5:
         print('REHEARSAL_SEED_RUN_POLICY ' + ','.join(with_earlier_deploy_targets(config, targets, Path(sys.argv[4]))))
     config_path = seed / 'etc/himawari/config.json'

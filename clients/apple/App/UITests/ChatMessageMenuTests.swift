@@ -142,7 +142,7 @@ final class ChatMessageMenuTests: XCTestCase {
         return seconds
     }
 
-    func testLongPressingAVeryLongAnswerLiftsItBarelySmallerAndItScrollsToTheEnd() {
+    func testLongPressingAVeryLongAnswerLiftsItAtFullSizeAndItScrollsToTheEnd() {
         let app = DemoApp.launch("next-17-chat-long-answer")
         let line = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第20站")).firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 10), "line 20 of the long answer is not on screen")
@@ -151,11 +151,11 @@ final class ChatMessageMenuTests: XCTestCase {
         let copy = app.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
         XCTAssertTrue(DemoApp.longPress(line, for: 1.5, until: copy), "long-pressing the long answer did not open its menu")
         let lift = app.descendants(matching: .any)["chat.lift.bubble"].firstMatch
-        XCTAssertTrue(lift.waitForExistence(timeout: 5), "a long answer was not lifted into its own scrollable layer")
+        XCTAssertTrue(lift.waitForExistence(timeout: 5), "a long answer was not lifted into the scrollable layer")
         attachScreenshot("long-answer-lifted", app: app)
         let lifted = lift.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第20站")).firstMatch
         XCTAssertTrue(lifted.waitForExistence(timeout: 5), "the lifted answer does not show line 20")
-        XCTAssertGreaterThanOrEqual(lifted.frame.height, before.height * 0.9, "the lifted answer was shrunk to fit: line 20 went from \(before.height) to \(lifted.frame.height) points tall")
+        XCTAssertGreaterThanOrEqual(lifted.frame.height, before.height * 0.98, "the lifted answer was shrunk: line 20 went from \(before.height) to \(lifted.frame.height) points tall")
         let last = lift.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "第40站")).firstMatch
         let scroll = app.descendants(matching: .any)["chat.lift.scroll"].firstMatch
         let reached = DemoApp.waitUntil(timeout: 1) { last.exists && last.frame.maxY <= copy.frame.minY && last.frame.minY >= 0 }
@@ -169,13 +169,47 @@ final class ChatMessageMenuTests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: beside.x, dy: beside.y)).tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !lift.exists && !copy.exists }, "tapping beside the lifted answer at \(beside) did not put it down")
         app.terminate()
+    }
 
-        let short = DemoApp.launch("04-chat")
-        let answer = short.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
+    func testAShortAnswerYourOwnMessageAndACodeBlockAllLiftIntoTheSameLayerAndMenu() {
+        let chat = DemoApp.launch("04-chat")
+        liftsIntoTheSameLayer(chat, NSPredicate(format: "label CONTAINS %@", "8:50 出门"), name: "short-answer", stays: true)
+        liftsIntoTheSameLayer(chat, NSPredicate(format: "label CONTAINS %@", "帮我看下几点出门"), name: "own-message", stays: true)
+        chat.terminate()
+        let rich = DemoApp.launch("next-5-chat-rich")
+        liftsIntoTheSameLayer(rich, NSPredicate(format: "label CONTAINS %@", "func ride"), name: "code-block", stays: false)
+        rich.terminate()
+    }
+
+    func testATapOnAMessageDoesNotLiftIt() {
+        let app = DemoApp.launch("04-chat")
+        let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 10), "the short answer is not on screen")
-        let shortCopy = short.buttons[SourceText.zh(module, "chat.menu.copy")].firstMatch
-        XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: shortCopy), "long-pressing a short answer did not open its menu")
-        XCTAssertFalse(short.descendants(matching: .any)["chat.lift.bubble"].firstMatch.exists, "a short answer that fits on screen was lifted into the scrolling layer instead of the system menu")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { answer.isHittable }, "the short answer cannot be touched")
+        answer.tap()
+        let menu = app.descendants(matching: .any)["chat.lift.menu"].firstMatch
+        XCTAssertFalse(menu.waitForExistence(timeout: 2), "a plain tap on an answer opened its long-press menu")
+        app.terminate()
+    }
+
+    private func liftsIntoTheSameLayer(_ app: XCUIApplication, _ label: NSPredicate, name: String, stays: Bool) {
+        let target = app.descendants(matching: .any).matching(label).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "\(name) is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { target.isHittable }, "\(name) cannot be touched")
+        let before = target.frame
+        let menu = app.descendants(matching: .any)["chat.lift.menu"].firstMatch
+        XCTAssertTrue(DemoApp.longPress(target, for: 1.5, until: menu), "long-pressing \(name) did not open the one long-press menu")
+        attachScreenshot("\(name)-lifted", app: app)
+        let lift = app.descendants(matching: .any)["chat.lift.bubble"].firstMatch
+        XCTAssertTrue(lift.exists, "\(name) was not lifted into the long-press layer")
+        XCTAssertTrue(menu.buttons[SourceText.zh(module, "chat.menu.copy")].exists, "the menu of \(name) has no copy row")
+        XCTAssertGreaterThanOrEqual(menu.frame.minY, lift.frame.maxY - 1, "the menu of \(name) covers the lifted message: menu \(menu.frame), message \(lift.frame)")
+        if stays {
+            XCTAssertTrue(lift.frame.insetBy(dx: -24, dy: -24).contains(CGPoint(x: before.midX, y: lift.frame.midY)), "\(name) jumped sideways when lifted: was \(before), lifted \(lift.frame)")
+        }
+        let beside = CGPoint(x: app.frame.minX + 6, y: app.frame.minY + 120)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: beside.x, dy: beside.y)).tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !menu.exists }, "tapping the edge of the screen did not put \(name) down")
     }
 
     func testALongAnswerIsOneBubbleWithNoSeamAndLongPressingItsTableOpensTheAnswersMenu() {

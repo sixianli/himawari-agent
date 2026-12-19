@@ -89,7 +89,7 @@ struct BrowserLiveView: View {
         }
         if case let .ended(reason) = model.phase {
             switch reason {
-            case "BROWSER_NO_PAGE": return L.text("browser.live.noPage")
+            case BrowserLiveModel.noPageReason: return L.text("browser.live.noPage")
             case BrowserLiveModel.onMacReason: return L.text("browser.live.onMac")
             default: return L.text("browser.live.ended")
             }
@@ -104,13 +104,13 @@ struct BrowserLiveView: View {
     private var trailing: some View {
         if model.mode == .takeover {
             Button(L.text("browser.live.giveBackShort")) { Task { await model.giveBack() } }
-                .buttonStyle(.glassProminent)
+                .prominentButton()
                 .fixedSize()
                 .accessibilityLabel(Text(L.text("browser.live.giveBack")))
                 .accessibilityIdentifier("browser.live.giveBack")
         } else if !model.ended {
             Button(L.text("browser.live.takeOver")) { Task { await model.takeOver() } }
-                .buttonStyle(.glassProminent)
+                .prominentButton()
                 .fixedSize()
                 .disabled(model.phase != .live)
                 .accessibilityIdentifier("browser.live.takeOver")
@@ -152,7 +152,7 @@ struct BrowserLiveView: View {
                     .foregroundStyle(Color.hmText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(L.text("browser.live.giveBack")) { Task { await model.giveBack() } }
-                    .buttonStyle(.glassProminent)
+                    .prominentButton()
                     .fixedSize()
                     .accessibilityIdentifier("browser.live.giveBackAfterMove")
             }
@@ -247,7 +247,7 @@ struct BrowserLivePreview: View {
             }
         }
         .task(id: opening.id) {
-            let preview = BrowserLiveModel(opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, browser: opening.browser, takeOver: false), connect: connect, handBack: nil)
+            let preview = BrowserLiveModel(opening: BrowserLiveOpening(threadId: opening.threadId, runId: nil, browser: opening.browser, takeOver: false, waitsForBrowser: true), connect: connect, handBack: nil)
             model = preview
             await preview.run(size: BrowserLiveSize(width: DesignTokens.Chat.liveThumbWidth, height: DesignTokens.Chat.liveThumbHeight, scale: displayScale, quality: Int(DesignTokens.Chat.liveThumbQuality)))
         }
