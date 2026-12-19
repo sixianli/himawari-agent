@@ -21,7 +21,6 @@ public struct HerPage: View {
 
     enum Page: Hashable {
         case memory
-        case rules
         case personalization
         case notifications
         case voice
@@ -64,7 +63,6 @@ public struct HerPage: View {
         var screen: String {
             switch self {
             case .memory: "memory"
-            case .rules: "rules"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -367,9 +365,12 @@ public struct HerPage: View {
         case .yourData:
             YourDataPage(openDeletion: perceptionDeletion == nil ? nil : { deletionOpen = true })
         case .memory:
-            MemoryRootView(store: memory, opening: memoryOpening, talk: talk)
-        case .rules:
-            RulesPage(store: memory, quietHours: quietHours.hours, talk: talk)
+            MemoryRootView(
+                store: memory,
+                opening: memoryOpening,
+                rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
+                talk: talk
+            )
         case .notifications:
             NotificationsPage(store: quietHours) { path.removeLast() }
         case .agent(let id):
@@ -391,7 +392,7 @@ public struct HerPage: View {
         case .allowances:
             HerAllowancesPage(memory: memory) { path.removeLast() }
         case .timers:
-            TimersPage(store: timers, open: { path.append(.timer($0)) }) { path.removeLast() }
+            TimersPage(store: timers) { path.removeLast() }
         case .timer(let id):
             TimerDetailPage(store: timers, timerId: id) { path.removeLast() }
         case .doneActions:
@@ -403,21 +404,20 @@ public struct HerPage: View {
         case .doneActionFile(let id):
             DoneActionFilePage(store: doneActions, files: files, entryId: id)
         case .about:
-            AboutPage(server: server, status: serverStatus, openChangelog: { path.append(.changelog) }) { path.removeLast() }
+            AboutPage(server: server, status: serverStatus, showsChangelog: true) { path.removeLast() }
         case .changelog:
             ChangelogPage()
         case .developer:
             DeveloperPage(
                 store: developer,
-                open: { path.append(.developerScreen($0)) },
-                openStatus: { path.append(.serverStatus) },
+                showsStatus: true,
                 messageOpener: messageOpener)
         case .developerScreen(let route):
-            DeveloperPage(store: developer, route: route, open: { path.append(.developerScreen($0)) }, messageOpener: messageOpener)
+            DeveloperPage(store: developer, route: route, messageOpener: messageOpener)
         case .serverStatus:
-            ServerStatusPage(store: serverStatus, openMemoryBackground: { path.append(.memoryBackground) }) { path.removeLast() }
+            ServerStatusPage(store: serverStatus, opensMemoryBackground: true) { path.removeLast() }
         case .memoryBackground:
-            MemoryBackgroundPage(store: serverStatus, openTidyUps: { path.append(.memory) }) { path.removeLast() }
+            MemoryBackgroundPage(store: serverStatus) { path.removeLast() }
         case .exportData:
             DataTransferPage(export: dataExport, importer: memoryImport, part: .export, openPaste: {}, openPreview: {}) { path.removeLast() }
         case .importData:

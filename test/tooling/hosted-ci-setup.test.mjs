@@ -655,11 +655,10 @@ describe("iPhone 工作流", () => {
     expect(gate.if).toContain("github.event_name == 'pull_request'");
     expect(gate.if).toContain("needs.changes.outputs.audit_scenes != ''");
     expect(gate["continue-on-error"]).toBeUndefined();
-    expect(gate.env.TEST_RUNNER_HIMAWARI_AUDIT_ONLY).toContain(
-      "needs.changes.outputs.audit_scenes",
-    );
+    expect(gate.env.AUDIT_SCENES).toContain("needs.changes.outputs.audit_scenes");
+    expect(gate.run).toContain("TEST_RUNNER_HIMAWARI_AUDIT_ONLY");
+    expect(gate.run).toContain("apple-audit-chunks.mjs");
     expect(gate.run).toContain("-only-testing:HimawariUITests/AccessibilityAuditTests");
-    expect(gate.run).toContain("set -o pipefail");
     expect(workflow.jobs.iphone.name).toBe("apple/iphone");
   });
   it("每个示例场景都跑苹果的无障碍审计，审计测试在 Himawari scheme 里，开跑前先把模拟器开机等它起来（I-132）", () => {

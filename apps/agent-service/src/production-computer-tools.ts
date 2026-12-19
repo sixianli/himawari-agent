@@ -35,6 +35,13 @@ import {
 export const COMPUTER_TOOLS = ["read", "write", "edit", "bash", "find", "grep", "ls"] as const;
 export type ComputerToolName = (typeof COMPUTER_TOOLS)[number];
 
+export function computerWorkspaceTarget(target: string): string {
+  if (target === COMPUTER_WORKSPACE || target === `${COMPUTER_WORKSPACE}/`) return ".";
+  return target.startsWith(`${COMPUTER_WORKSPACE}/`)
+    ? target.slice(COMPUTER_WORKSPACE.length + 1)
+    : target;
+}
+
 export function isComputerTool(tool: string): tool is ComputerToolName {
   return (COMPUTER_TOOLS as readonly string[]).includes(tool);
 }

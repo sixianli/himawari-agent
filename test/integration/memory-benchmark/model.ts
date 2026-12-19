@@ -1,3 +1,10 @@
+import {
+  createEvalBudget,
+  type EvalAdmission,
+  type EvalBudget,
+  EvalBudgetExceeded,
+} from "../../../scripts/evals/eval-budget.mjs";
+
 export interface ToolCall {
   readonly id: string;
   readonly type: "function";
@@ -67,12 +74,21 @@ export class BudgetReachedError extends Error {
   }
 }
 
+function perMillionPrices(prices: ModelPrices) {
+  return {
+    input: prices.input * 1_000_000,
+    output: prices.output * 1_000_000,
+    cacheRead: prices.cacheRead * 1_000_000,
+    cacheWrite: prices.input * 1_000_000,
+  };
+}
+
 export class ChatClient {
   readonly usage = new Map<string, PurposeUsage>();
   readonly #baseUrl: string;
   readonly #model: string;
-  readonly #prices: ModelPrices;
   readonly #capUsd: number;
+  readonly #budget: EvalBudget;
   readonly #fetch: typeof fetch;
   readonly #waiting: (() => void)[] = [];
   #active = 0;
@@ -98,8 +114,11 @@ export class ChatClient {
     this.#rateLimitGiveUpMs = options.rateLimitGiveUpMs ?? 90 * 60_000;
     this.#baseUrl = options.baseUrl;
     this.#model = options.model;
-    this.#prices = options.prices;
     this.#capUsd = options.capUsd;
+    this.#budget = createEvalBudget({
+      capUsd: options.capUsd,
+      price: perMillionPrices(options.prices),
+    });
     this.#concurrency = options.concurrency;
     this.#fetch = options.fetch ?? fetch;
   }
@@ -109,9 +128,7 @@ export class ChatClient {
   }
 
   get spentUsd(): number {
-    let total = 0;
-    for (const entry of this.usage.values()) total += entry.usd;
-    return total;
+    return this.#budget.spentUsd;
   }
 
   async chat(request: ChatRequest): Promise<ChatResult> {
@@ -159,12 +176,30 @@ export class ChatClient {
     let lastError = "";
     const limitedSince = { value: null as number | null };
     for (let attempt = 0; attempt < 5; ) {
-      if (this.spentUsd >= this.#capUsd) throw new BudgetReachedError(this.spentUsd, this.#capUsd);
       const pause = this.#pausedUntil - Date.now();
       if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
       else if (attempt > 0)
         await new Promise((resolve) => setTimeout(resolve, 1500 * 2 ** attempt));
       const started = performance.now();
+      const payload = JSON.stringify({
+        model: this.#model,
+        temperature: 0,
+        max_tokens: request.maxTokens,
+        thinking: { type: "disabled" },
+        messages: request.messages,
+        ...(request.tools ? { tools: request.tools } : {}),
+      });
+      let admission: EvalAdmission;
+      try {
+        admission = this.#budget.admit({
+          requestBytes: Buffer.byteLength(payload),
+          maxOutputTokens: request.maxTokens,
+        });
+      } catch (error) {
+        if (error instanceof EvalBudgetExceeded)
+          throw new BudgetReachedError(this.spentUsd, this.#capUsd);
+        throw error;
+      }
       const response = await this.#fetch(`${this.#baseUrl}/chat/completions`, {
         method: "POST",
         headers: {
@@ -172,17 +207,11 @@ export class ChatClient {
           authorization: `Bearer ${this.#bearer}`,
           "x-opencode-session": request.session,
         },
-        body: JSON.stringify({
-          model: this.#model,
-          temperature: 0,
-          max_tokens: request.maxTokens,
-          thinking: { type: "disabled" },
-          messages: request.messages,
-          ...(request.tools ? { tools: request.tools } : {}),
-        }),
+        body: payload,
         signal: AbortSignal.timeout(180_000),
       }).catch((error: Error) => error);
       if (response instanceof Error) {
+        entry.usd += admission.settle();
         lastError = `BENCH_MODEL_NETWORK ${response.message}`;
         attempt += 1;
         continue;
@@ -197,6 +226,7 @@ export class ChatClient {
         };
       };
       if (!response.ok) {
+        admission.settle({});
         lastError = `BENCH_MODEL_${response.status} ${JSON.stringify(body).slice(0, 300)}`;
         if (response.status === 429) {
           entry.rateLimited += 1;
@@ -219,10 +249,11 @@ export class ChatClient {
       entry.promptTokens += promptTokens;
       entry.cachedTokens += cachedTokens;
       entry.completionTokens += completionTokens;
-      entry.usd +=
-        (promptTokens - cachedTokens) * this.#prices.input +
-        cachedTokens * this.#prices.cacheRead +
-        completionTokens * this.#prices.output;
+      entry.usd += admission.settle({
+        input: promptTokens - cachedTokens,
+        cacheRead: cachedTokens,
+        output: completionTokens,
+      });
       return {
         text: body.choices?.[0]?.message?.content ?? "",
         toolCalls: body.choices?.[0]?.message?.tool_calls ?? [],

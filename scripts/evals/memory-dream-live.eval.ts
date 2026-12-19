@@ -10,6 +10,13 @@ import {
   dreamPrompt,
   parseDream,
 } from "../../apps/agent-service/src/production-memory-dream.ts";
+import {
+  budgetedFetch,
+  createEvalBudget,
+  type EvalBudget,
+  perMillion,
+  unlessOverBudget,
+} from "./eval-budget.mjs";
 import { scoreDreamTrials } from "./memory-dream-score.mjs";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
@@ -19,6 +26,14 @@ const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CONCURRENCY = Number(process.env["EVAL_CONCURRENCY"] ?? "2");
 const ATTEMPTS = 6;
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+let evalBudget: EvalBudget | undefined;
+function budget(): EvalBudget {
+  evalBudget ??= createEvalBudget({
+    capUsd: CAP_USD,
+    price: perMillion({ input: 1e-6, output: 4e-6, cacheRead: 1e-6 }),
+  });
+  return evalBudget;
+}
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/memory-dream";
 const NOW = "2026-12-03T01:00:00.000Z";
@@ -46,25 +61,28 @@ let spentUsd = 0;
 
 // biome-ignore lint/suspicious/noExplicitAny: the model gateway response is parsed JSON of unchecked shape
 async function chat(prompt: string): Promise<any> {
-  if (spentUsd >= CAP_USD)
-    throw new Error(`EVAL_BUDGET_REACHED：已花 ${spentUsd.toFixed(4)} 美元，上限 ${CAP_USD}`);
   let lastError = "";
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 5000 * attempt));
-    const response = await fetch(`${GATEWAY}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${API_KEY}`,
-        "x-opencode-session": `himawari-memory-dream-eval-${MODEL}`,
+    const response = await budgetedFetch(
+      budget(),
+      `${GATEWAY}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${API_KEY}`,
+          "x-opencode-session": `himawari-memory-dream-eval-${MODEL}`,
+        },
+        body: JSON.stringify({
+          model: MODEL,
+          temperature: 0,
+          max_tokens: 8192,
+          messages: [{ role: "user", content: prompt }],
+        }),
       },
-      body: JSON.stringify({
-        model: MODEL,
-        temperature: 0,
-        max_tokens: 8192,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    }).catch((error: Error) => error);
+      { price: perMillion(PRICES[MODEL] ?? { input: 1e-6, output: 4e-6, cacheRead: 1e-6 }) },
+    ).catch((error: Error) => unlessOverBudget(error));
     if (response instanceof Error) {
       lastError = `EVAL_NETWORK: ${response.message}`;
       continue;
@@ -78,9 +96,7 @@ async function chat(prompt: string): Promise<any> {
       usage.cached += cached;
       usage.completion += completion;
       usage.calls += 1;
-      const price = PRICES[MODEL] ?? { input: 1e-6, output: 4e-6, cacheRead: 1e-6 };
-      spentUsd +=
-        (input - cached) * price.input + cached * price.cacheRead + completion * price.output;
+      spentUsd = budget().spentUsd;
       return body;
     }
     lastError = `EVAL_GATEWAY_${response.status}: ${JSON.stringify(body).slice(0, 300)}`;

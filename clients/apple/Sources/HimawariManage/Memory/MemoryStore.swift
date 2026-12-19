@@ -56,8 +56,12 @@ public final class MemoryStore {
         return rules.first { $0.ruleId == id }
     }
 
-    public func groups(categoryLabel: (String) -> String) -> [MemoryGroup] {
-        MemoryOrganizer.groups(overview?.memories ?? [], categoryLabel: categoryLabel)
+    public func groups(categoryLabel: (String) -> String, rulesShownElsewhere: Set<String> = []) -> [MemoryGroup] {
+        MemoryOrganizer.groups(
+            overview?.memories ?? [],
+            rules: rules.filter { !rulesShownElsewhere.contains($0.ruleId) },
+            categoryLabel: categoryLabel
+        )
     }
 
     public func provenance(_ item: MemoryItem) -> MemoryProvenance {
@@ -197,7 +201,7 @@ public final class MemoryStore {
 
     public func summary(categoryLabel: (String) -> String) -> MemorySummary? {
         guard phase == .loaded else { return nil }
-        let shown = groups(categoryLabel: categoryLabel)
+        let shown = MemoryOrganizer.groups(overview?.memories ?? [], categoryLabel: categoryLabel)
         return MemorySummary(memories: shown.reduce(0) { $0 + $1.items.count })
     }
 

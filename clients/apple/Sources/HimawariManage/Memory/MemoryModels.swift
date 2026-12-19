@@ -144,6 +144,7 @@ public struct RuleSummary: Decodable, Sendable, Identifiable, Hashable {
     public let lastUsed: RuleUse?
     public let quoteSuperseded: Bool?
     public let quoteLatestMemoryId: String?
+    public let sourceMemoryId: String?
 
     public var id: String { ruleId }
 }
@@ -173,9 +174,28 @@ public struct OwnerAllowance: Decodable, Sendable, Hashable, Identifiable {
     public var id: String { allowanceId }
 }
 
+public enum MemoryEntry: Identifiable, Sendable, Equatable {
+    case memory(MemoryItem)
+    case rule(RuleSummary)
+
+    public var id: String {
+        switch self {
+        case .memory(let item): "memory:\(item.memoryId)"
+        case .rule(let rule): "rule:\(rule.ruleId)"
+        }
+    }
+
+    public var memoryId: String? {
+        switch self {
+        case .memory(let item): item.memoryId
+        case .rule(let rule): rule.sourceMemoryId
+        }
+    }
+}
+
 public struct MemoryGroup: Identifiable, Sendable, Equatable {
     public let label: String
-    public let items: [MemoryItem]
+    public let items: [MemoryEntry]
     public var id: String { label }
 }
 
@@ -186,16 +206,34 @@ public enum MemoryProvenance: Equatable, Sendable {
 }
 
 enum MemoryOrganizer {
-    static func groups(_ memories: [MemoryItem], categoryLabel: (String) -> String) -> [MemoryGroup] {
+    static func groups(_ memories: [MemoryItem], rules: [RuleSummary] = [], categoryLabel: (String) -> String) -> [MemoryGroup] {
+        let rulesByMemory = Dictionary(
+            rules.compactMap { rule in rule.sourceMemoryId.map { ($0, rule) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let rulesLabel = categoryLabel("rule")
         var order: [String] = []
-        var buckets: [String: [MemoryItem]] = [:]
+        var buckets: [String: [MemoryEntry]] = [:]
+        var placed = Set<String>()
+        func add(_ entry: MemoryEntry, to label: String) {
+            if buckets[label] == nil { order.append(label) }
+            buckets[label, default: []].append(entry)
+        }
         for item in memories where item.status == "active" {
             let label = item.subCategory?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
                 ?? categoryLabel(item.category)
-            if buckets[label] == nil { order.append(label) }
-            buckets[label, default: []].append(item)
+            if let rule = rulesByMemory[item.memoryId], !placed.contains(rule.ruleId) {
+                placed.insert(rule.ruleId)
+                add(.rule(rule), to: label)
+            } else {
+                add(.memory(item), to: label)
+            }
         }
-        return order.map { MemoryGroup(label: $0, items: buckets[$0] ?? []) }
+        for rule in rules where !placed.contains(rule.ruleId) {
+            add(.rule(rule), to: rulesLabel)
+        }
+        let ordered = order.filter { $0 == rulesLabel } + order.filter { $0 != rulesLabel }
+        return ordered.map { MemoryGroup(label: $0, items: buckets[$0] ?? []) }
     }
 
     static func provenance(_ item: MemoryItem, imports: [MemoryImport]) -> MemoryProvenance {

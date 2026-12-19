@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chown, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostDirectoryGrant } from "@himawari-agent/application";
@@ -583,6 +583,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
   const run = Math.random().toString(16).slice(2, 10);
   const owner = `tools-a-${run}`;
   const stranger = `tools-b-${run}`;
+  const hostControlOwner = `tools-host-control-${run}`;
   let root = "";
   let socketPath = "";
   let manager: UserComputerManager;
@@ -675,7 +676,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
   }, 120_000);
 
   afterAll(async () => {
-    for (const ownerId of [owner, stranger, "deploy-check-a", "deploy-check-b"])
+    for (const ownerId of [owner, stranger, hostControlOwner, "deploy-check-a", "deploy-check-b"])
       await manager.deleteComputer(ownerId).catch(() => undefined);
     await closeServer();
     await manager.close();
@@ -710,6 +711,36 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     await expect(
       readFile(path.join(grantA.displayPath, "notes", "today.md"), "utf8"),
     ).rejects.toThrow();
+  }, 300_000);
+
+  it("[I-HOST-CONTROL-SEED] 主机工作目录里有主机自己的恢复和回收目录（属主是主机服务账号）时，复制进电脑后先 bash 再 write 照样写得进", async () => {
+    const project = path.join(root, "seeds", "project-host-control");
+    await mkdir(path.join(project, "房源"), { recursive: true });
+    await writeFile(path.join(project, "房源", "A01.md"), "中目黑 142,000 円\n");
+    const hostServiceUid = 4242;
+    for (const name of [".himawari-recovery", ".himawari-trash"]) {
+      await mkdir(path.join(project, name), { mode: 0o700 });
+      await writeFile(path.join(project, name, "host-only"), "host\n");
+      await chown(path.join(project, name), hostServiceUid, hostServiceUid);
+    }
+    await chown(project, hostServiceUid, hostServiceUid);
+    const grant = grantFor("grant-host-control", project);
+    const ownerId = hostControlOwner;
+    const listed = await call(grant, "bash", { command: "ls -la 房源/" }, ownerId);
+    expect(listed.isError).toBe(false);
+    const written = await call(grant, "write", { path: "候选.md", content: "# 候选\n" }, ownerId);
+    expect(text(written)).not.toContain("HOST_RECOVERY_DIRECTORY_UNSAFE");
+    expect(written.isError).toBe(false);
+    const inside = await call(
+      grant,
+      "bash",
+      {
+        command:
+          'cat 候选.md; test -e .himawari-trash/host-only && echo copied || echo not-copied; [ "$(stat -c %u 房源/A01.md)" = "$(id -u)" ] && echo owned || echo foreign',
+      },
+      ownerId,
+    );
+    expect(text(inside)).toContain("# 候选\nnot-copied\nowned");
   }, 300_000);
 
   const placeUpload = async (name: string, content: Uint8Array | string) => {

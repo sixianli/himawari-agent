@@ -14,10 +14,13 @@ public struct MemoryRootView: View {
         case memory(String)
         case edit(String)
         case batch([String])
+        case rule(String)
     }
 
     @State private var store: MemoryStore
     @State private var selected: MemoryItem?
+    @State private var selectedRule: RuleSummary?
+    @State private var ruleMemory: MemoryItem?
     @State private var editing: MemoryItem?
     @State private var actionFailed = false
     @State private var trashOpen = false
@@ -27,17 +30,25 @@ public struct MemoryRootView: View {
     @State private var search = SearchState.idle
     private let talk: (String) -> Void
     private let opening: Opening?
+    private let rulesShownElsewhere: Set<String>
 
     public init(api: DeviceAPI, confirmKey: DeviceKeySigner, talk: @escaping (String) -> Void) {
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
         _store = State(initialValue: MemoryStore(gateway: gateway))
         self.talk = talk
         opening = nil
+        rulesShownElsewhere = []
     }
 
-    init(store: MemoryStore, opening: Opening? = nil, talk: @escaping (String) -> Void = { _ in }) {
+    init(
+        store: MemoryStore,
+        opening: Opening? = nil,
+        rulesShownElsewhere: Set<String> = [],
+        talk: @escaping (String) -> Void = { _ in }
+    ) {
         _store = State(initialValue: store)
         self.opening = opening
+        self.rulesShownElsewhere = rulesShownElsewhere
         self.talk = talk
     }
 
@@ -72,17 +83,21 @@ public struct MemoryRootView: View {
             }
         }
         .navigationDestination(item: $selected) { item in
-            MemoryDetailPage(
-                store: store,
-                shown: item,
-                useVersion: { item, historyId in
-                    Task {
-                        if await perform({ try await store.restoreVersion(item, historyId: historyId, reason: M.confirmRestoreVersion) }) { selected = nil }
-                    }
+            memoryDetail(item) { selected = nil }
+        }
+        .navigationDestination(item: $selectedRule) { rule in
+            RuleDetailPage(
+                rule: rule,
+                respond: { action in respond(rule, action) },
+                talk: {
+                    selectedRule = nil
+                    talk(M.ruleDraft(rule.summary))
                 },
-                delete: delete,
-                save: save
+                openMemory: { id in ruleMemory = store.memory(id) }
             )
+            .navigationDestination(item: $ruleMemory) { item in
+                memoryDetail(item) { ruleMemory = nil }
+            }
         }
         .navigationDestination(item: $editing) { item in
             MemoryEditPage(original: item.text) { text in await save(item, text) }
@@ -93,6 +108,31 @@ public struct MemoryRootView: View {
         }
         .navigationDestination(item: $openBatch) { batchIds in
             MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
+        }
+    }
+
+    private func memoryDetail(_ item: MemoryItem, close: @escaping () -> Void) -> some View {
+        MemoryDetailPage(
+            store: store,
+            shown: item,
+            useVersion: { item, historyId in
+                Task {
+                    if await perform({ try await store.restoreVersion(item, historyId: historyId, reason: M.confirmRestoreVersion) }) { close() }
+                }
+            },
+            delete: { item in
+                Task {
+                    if await perform({ try await store.delete(item, reason: M.confirmDelete) }) { close() }
+                }
+            },
+            save: save
+        )
+    }
+
+    private func respond(_ rule: RuleSummary, _ action: String) {
+        Task {
+            let reason = action == "undo" ? M.confirmUndoRule : M.confirmReconfirmRule
+            if await perform({ try await store.respond(rule, action: action, reason: reason) }) { selectedRule = nil }
         }
     }
 
@@ -124,6 +164,7 @@ public struct MemoryRootView: View {
         case .memory(let id): selected = memories.first { $0.memoryId == id }
         case .edit(let id): editing = memories.first { $0.memoryId == id }
         case .batch(let ids): openBatch = ids
+        case .rule(let id): selectedRule = store.rule(id)
         case nil: break
         }
     }
@@ -134,12 +175,6 @@ public struct MemoryRootView: View {
 
     private func save(_ item: MemoryItem, _ text: String) async -> Bool {
         await perform { try await store.correct(item, text: text, reason: M.confirmEdit) }
-    }
-
-    private func delete(_ item: MemoryItem) {
-        Task {
-            if await perform({ try await store.delete(item, reason: M.confirmDelete) }) { selected = nil }
-        }
     }
 
     private func perform(_ action: () async throws -> Void) async -> Bool {
@@ -166,7 +201,12 @@ public struct MemoryRootView: View {
                 .himawariCard()
             }
             RecentBatchesList(batches: store.recentBatches) { openBatch = [$0] }
-            RememberedList(store: store, openTrash: { trashOpen = true }) { selected = $0 }
+            RememberedList(
+                store: store,
+                rulesShownElsewhere: rulesShownElsewhere,
+                openTrash: { trashOpen = true },
+                openRule: { selectedRule = $0 }
+            ) { selected = $0 }
         }
     }
 
@@ -186,10 +226,7 @@ struct RecentBatchesList: View {
             GroupedSection(Text(M.recentTidyUps)) {
                 ForEach(Array(batches.enumerated()), id: \.element.id) { index, batch in
                     Button { open(batch.batchId) } label: {
-                        HStack {
-                            MemoryRow(text: M.batchRow(batch), detail: nil)
-                            Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
-                        }
+                        MemoryRow(text: M.batchRow(batch), detail: nil, opens: true)
                     }
                     .buttonStyle(.pressable)
                     if index < batches.count - 1 { RowSeparator() }
@@ -226,7 +263,7 @@ struct MemorySearchList: View {
     @ViewBuilder private func row(_ hit: MemorySearchHit) -> some View {
         let detail = M.category(hit.category)
         if let item = store.memory(hit.memoryId) {
-            Button { openMemory(item) } label: { MemoryRow(text: hit.text, detail: detail) }
+            Button { openMemory(item) } label: { MemoryRow(text: hit.text, detail: detail, opens: true) }
                 .buttonStyle(.pressable)
         } else {
             MemoryRow(text: hit.text, detail: detail)
@@ -236,11 +273,13 @@ struct MemorySearchList: View {
 
 struct RememberedList: View {
     let store: MemoryStore
+    let rulesShownElsewhere: Set<String>
     let openTrash: () -> Void
+    let openRule: (RuleSummary) -> Void
     let open: (MemoryItem) -> Void
 
     var body: some View {
-        let groups = store.groups(categoryLabel: M.category)
+        let groups = store.groups(categoryLabel: M.category, rulesShownElsewhere: rulesShownElsewhere)
         let trashed = store.trashed.count
         if groups.isEmpty && trashed == 0 {
             EmptyStateView(Text(M.nothingRemembered)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
@@ -248,9 +287,17 @@ struct RememberedList: View {
             VStack(alignment: .leading, spacing: 24) {
                 ForEach(groups) { group in
                     GroupedSection(Text(group.label)) {
-                        ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
-                            Button { open(item) } label: {
-                                MemoryRow(text: item.text, detail: detail(store.provenance(item)))
+                        ForEach(Array(group.items.enumerated()), id: \.element.id) { index, entry in
+                            Button {
+                                switch entry {
+                                case .memory(let item): open(item)
+                                case .rule(let rule): openRule(rule)
+                                }
+                            } label: {
+                                switch entry {
+                                case .memory(let item): MemoryRow(text: item.text, detail: detail(store.provenance(item)), opens: true)
+                                case .rule(let rule): MemoryRow(text: rule.summary, detail: M.ruleState(rule), opens: true)
+                                }
                             }
                             .buttonStyle(.pressable)
                             if index < group.items.count - 1 { RowSeparator() }
@@ -260,10 +307,7 @@ struct RememberedList: View {
                 if trashed > 0 {
                     GroupedSection {
                         Button(action: openTrash) {
-                            HStack {
-                                MemoryRow(text: M.trashRow(trashed), detail: nil)
-                                Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
-                            }
+                            MemoryRow(text: M.trashRow(trashed), detail: nil, opens: true)
                         }
                         .buttonStyle(.pressable)
                     }
@@ -284,16 +328,25 @@ struct RememberedList: View {
 struct MemoryRow: View {
     let text: String
     let detail: String?
+    var opens = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(text)
-                .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(Color.hmText)
-            if let detail {
-                Text(detail)
-                    .hmType(DesignTokens.TypeScale.secondary)
+        HStack(spacing: DesignTokens.Size.rowGap) {
+            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
+                Text(text)
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmText)
+                if let detail {
+                    Text(detail)
+                        .hmType(DesignTokens.TypeScale.secondary)
+                        .foregroundStyle(Color.hmMuted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if opens {
+                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                     .foregroundStyle(Color.hmMuted)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.vertical, DesignTokens.Size.rowGap)

@@ -4,11 +4,7 @@ import HimawariCore
 extension M {
     static var vaultTitle: String { text("密码", ja: "パスワード", en: "Passwords") }
     static var vaultIntro: String {
-        text(
-            "Himawari 只知道每一项的名字和能用在哪个网站，看不到值。每次用都要你批准。",
-            ja: "Himawari が知っているのは各項目の名前と使えるサイトだけで、値は見えません。使うたびにあなたの承認が必要です。",
-            en: "Himawari only knows each item's name and the site it works on, never the value. Every use needs your approval."
-        )
+        text("Himawari 看不到值，每次用都要你批准。", ja: "Himawari には値が見えず、使うたびにあなたの承認が要ります。", en: "Himawari never sees the values, and every use needs your approval.")
     }
     static var vaultEmpty: String { text("还没有存东西", ja: "まだ何も入っていません", en: "Nothing stored yet") }
     static var vaultAdd: String { text("加一项", ja: "追加", en: "Add an item") }

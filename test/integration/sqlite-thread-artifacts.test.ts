@@ -65,7 +65,9 @@ function artifact(
 describe("[FD-1] thread artifact storage", () => {
   useSqliteContractExecution("direct");
   const directories: string[] = [];
+  const repositories: SqliteProductStateRepository[] = [];
   afterEach(async () => {
+    await Promise.all(repositories.splice(0).map((repository) => repository.close()));
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
@@ -108,6 +110,7 @@ describe("[FD-1] thread artifact storage", () => {
       minimumFreeBytes: 0,
       now: () => T0,
     });
+    repositories.push(repository);
     return { stateRoot, repository, store: repository.threadArtifacts() };
   }
 

@@ -644,6 +644,48 @@ describe("工具在主人自己的电脑里跑", () => {
     expect(execute).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["/home/himawari/workspace/global-brief.html", "global-brief.html"],
+    ["/home/himawari/workspace/docs/plan.md", "docs/plan.md"],
+  ])(
+    "[I-WS-PATH] 电脑里看到的工作目录绝对路径 %s 和授权目录是同一处，按相对路径 %s 交给电脑",
+    async (path, relativePath) => {
+      const f = fixture();
+      const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
+        async () => ({ modelContent: "pi-result.v1", isError: false, errorCode: null }),
+      );
+      const services = { ...f.services, authorize: allowRead(), computer: { execute } };
+      const result = await executeProductionCodingRequest(
+        { ...f.call, arguments: { path, content: "hello" } },
+        "write",
+        services,
+        f.ctx,
+      );
+      expect(result).not.toMatchObject({ errorCode: "CODING_PATH_OUTSIDE_SCOPE" });
+      expect(execute.mock.calls[0]?.[0]).toMatchObject({ tool: "write", relativePath });
+    },
+  );
+
+  it.each(["/home/himawari/other.html", "/home/himawari/workspace/../escape.html"])(
+    "[I-WS-PATH][reverse] 电脑里工作目录之外的路径 %s 照旧拒绝",
+    async (path) => {
+      const f = fixture();
+      const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(
+        async () => ({ modelContent: "pi-result.v1", isError: false, errorCode: null }),
+      );
+      const services = { ...f.services, authorize: allowRead(), computer: { execute } };
+      expect(
+        await executeProductionCodingRequest(
+          { ...f.call, arguments: { path, content: "hello" } },
+          "write",
+          services,
+          f.ctx,
+        ),
+      ).toMatchObject({ errorCode: "CODING_PATH_OUTSIDE_SCOPE", dispatchState: "not_sent" });
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
   it("bash 不带路径，交给电脑时相对路径为空", async () => {
     const f = fixture();
     const execute = vi.fn<NonNullable<ProductionFileReadServices["computer"]>["execute"]>(

@@ -2539,11 +2539,11 @@ const EVERY_TOOL_NAMES = [
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "8db29e46c81b8831bb286cc7079065055171f34365dcdd4965fb2e8be2e9b79f";
+  "30fbd7a636ccaec56eb093094834b5f7ffdd6f02155058f5aba68c4a4f5acd60";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "43cbb654c52fbefcc89ecc26c7e224f09ad082f353c130708370f575c938a599";
+  "1687ff447c0f6a3f82a0fd950053547df4e01be69a413846c3b0afdbe946551c";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "8f149cc387555656feec683396dcd0720ee1d836359c4203b39b094b5b8f3ac3";
+  "4e0b3b6f6a1a71345032a0195bb0c3b1b57ac26c2747b6c9aa8dbedf0735d6db";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>
