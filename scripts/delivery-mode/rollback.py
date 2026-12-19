@@ -11,6 +11,7 @@ DATABASE_CHANGING_REPORTS = ['step-s4', 'step-s5', 'step-s7_config_apply', 'step
 RECOVERY_COPY_ACTION = 'S3_COPY51'
 RESTORE_ACTION = 'S9_RAW_RESTORE51'
 CONTROL_ACTION = 'S9_RAW_CONTROL51'
+HANDOVER_RECEIPT = 's7-handover-result.json'
 
 
 def fail(code):
@@ -49,6 +50,7 @@ def rollback_plan(packet):
         'controlAction': CONTROL_ACTION,
         'recoveryId': binding['maintenance']['recovery' + str(schema) + 'Id'],
         'recoveryReport': RECOVERY_COPY_ACTION.lower() + '-result.json',
+        'handoverReport': HANDOVER_RECEIPT,
         'databaseChangingReports': DATABASE_CHANGING_REPORTS,
         'door': door_settings(),
     }
