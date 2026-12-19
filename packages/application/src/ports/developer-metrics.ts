@@ -125,6 +125,9 @@ export interface DeveloperCallFact {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly cacheWrite5mTokens: number | null;
+  readonly cacheWrite1hTokens: number | null;
   readonly cacheReported: boolean;
   readonly shapeRecorded: boolean;
   readonly comparedInvocationId: string | null;
@@ -132,6 +135,7 @@ export interface DeveloperCallFact {
   readonly missedTokens: number | null;
   readonly inputPrice: number | null;
   readonly cacheReadPrice: number | null;
+  readonly cacheWritePrice: number | null;
 }
 
 export interface DeveloperInvocationFact {

@@ -112,18 +112,14 @@ struct SenseActions: View {
             Button(action: primaryAction) {
                 Text(primary)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color.hmText)
-            .foregroundStyle(Color.hmOnText)
+            .prominentButton(.bordered)
             .controlSize(.large)
             .buttonSizing(.flexible)
             .allowsHitTesting(!busy)
             Button(action: secondaryAction) {
                 Text(secondary)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color.hmFill)
-            .foregroundStyle(Color.hmText)
+            .prominentButton(.secondary)
             .controlSize(.large)
             .buttonSizing(.flexible)
         }

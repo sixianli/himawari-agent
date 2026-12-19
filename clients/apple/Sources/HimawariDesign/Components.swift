@@ -110,7 +110,7 @@ public struct DecisionRow: View {
                 .buttonStyle(.glass)
         }
         Button(confirm) { respond(true) }
-            .buttonStyle(.glassProminent)
+            .prominentButton()
     }
 
     public var body: some View {
