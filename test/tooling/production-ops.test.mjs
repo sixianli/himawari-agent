@@ -186,10 +186,24 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
   };
   const server = createServer((socket) => {
     let buffer = "";
+    let watching = false;
     socket.on("data", (chunk) => {
+      if (watching) return;
       buffer += chunk.toString("utf8");
       if (!buffer.includes("\n")) return;
       const request = JSON.parse(buffer.split("\n")[0]);
+      buffer = "";
+      if (request.method === "live") {
+        watching = true;
+        socket.write(
+          `${JSON.stringify({ type: "ready", mode: "view", page: { url: "about:blank" } })}\n`,
+        );
+        socket.write(
+          `${JSON.stringify({ type: "frame", mimeType: "image/jpeg", data: "", width: 390, height: 844, url: "https://www.google.com/" })}\n`,
+        );
+        socket.on("end", () => socket.end());
+        return;
+      }
       socket.end(`${JSON.stringify(handle(request.params))}\n`);
     });
   });
@@ -2969,6 +2983,15 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       "cookie-secret",
     );
     writeFileSync(
+      path.join(browserHome, ".himawari", "browser", "daemon.log"),
+      [
+        '{"at":"2026-12-19T14:59:22.000Z","event":"request.queued","action":"open","profile":"public"}',
+        "page.goto: net::ERR_TIMED_OUT at https://private-page.example/secret-path",
+        '{"at":"2026-12-19T14:59:23.000Z","event":"request.done","action":"open","profile":"public","waitedMs":0,"ranMs":900,"code":"","url":"https://private-page.example/secret-path"}',
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
       computersConfig,
       JSON.stringify({
         schemaVersion: "user-computers.v1",
@@ -3008,10 +3031,42 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toMatch(
       /OPS_COMPUTERS_DISK abc123-browser \{"image":null,"used":null,"homeMB":\d+,"workspaceMB":null,"uploadsMB":null,"browserMB":\d+\}/,
     );
+    expect(child.stdout).toContain(
+      'OPS_COMPUTERS_BROWSER_TRACE abc123-browser {"at":"2026-12-19T14:59:23.000Z","event":"request.done","action":"open","profile":"public","waitedMs":0,"ranMs":900,"code":""}',
+    );
+    expect(child.stdout).toContain(
+      'OPS_COMPUTERS_BROWSER_LOG_PROBLEMS abc123-browser {"net::ERR_TIMED_OUT":1}',
+    );
+    expect(child.stdout).not.toContain("private-page");
     expect(child.stdout).not.toContain("cookie-secret");
     expect(child.stdout).not.toContain("deployment-secret");
     expect(child.stdout).not.toContain("OPS_SEALED_BEGIN");
     expect(child.stdout).toContain("OPS_DONE");
+  });
+
+  it("browser-restart stops only the running browser computers after printing their timeline", () => {
+    const directory = temporary();
+    const bin = path.join(directory, "computer-bin");
+    mkdirSync(bin, { recursive: true });
+    const calls = path.join(directory, "docker-calls");
+    writeFileSync(
+      path.join(bin, "docker"),
+      `#!/bin/bash\necho "$*" >> ${JSON.stringify(calls)}\ncase "$1" in\n  ps) if [[ "$*" == *Names* ]]; then echo himawari-computer-abc123; echo himawari-computer-abc123-browser; else echo running; fi ;;\nesac\n`,
+    );
+    chmodSync(path.join(bin, "docker"), 0o755);
+    const { child } = run("browser-restart", directory, {
+      HIMAWARI_OPS_NODE: path.join(directory, "no-node"),
+      HIMAWARI_OPS_COMPUTERS_SOCKET: path.join(directory, "no-socket"),
+      HIMAWARI_OPS_DOCKER: path.join(bin, "docker"),
+      HIMAWARI_OPS_RUNSC: path.join(bin, "no-runsc"),
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout).toContain("OPS_BROWSER_RESTART stopped=1 failed=0");
+    const stops = readFileSync(calls, "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith("stop"));
+    expect(stops).toEqual(["stop --time 10 himawari-computer-abc123-browser"]);
+    expect(child.stdout).not.toContain("himawari-computer-abc123");
   });
 
   function backupTool(directory, behaviour) {
@@ -3559,16 +3614,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       );
       expect(
         seen.filter((call) => call.argv[0] === "himawari-browser").map((call) => call.computer),
-      ).toEqual(["browser", "browser", "browser", "browser"]);
+      ).toEqual(Array(10).fill("browser"));
+      expect(child.stdout).toContain("OPS_PROBE public_browser_opens_while_watched PASS");
+      for (const host of [
+        "google.com",
+        "www.google.com",
+        "www.bing.com",
+        "www.baidu.com",
+        "www.bilibili.com",
+      ])
+        expect(child.stdout).toContain(`OPS_PROBE public_browser_opens ${host} PASS`);
       expect(
         seen
           .filter((call) => call.allowedDomains?.includes("*"))
           .map((call) => [call.argv[0], call.computer]),
-      ).toEqual([
-        ["himawari-browser", "browser"],
-        ["himawari-browser", "browser"],
-        ["true", undefined],
-      ]);
+      ).toEqual([...Array(8).fill(["himawari-browser", "browser"]), ["true", undefined]]);
       expect(
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
