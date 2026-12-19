@@ -88,7 +88,6 @@ describe("Answer eval fixed today", () => {
         ...createAiGatewayLiveConfiguration(root),
         runPolicy: {
           version: "jarvis-test-policy-v1",
-          timeZone: dataset.timeZone,
           memoryLimit: MEMORY_LIMIT,
         },
       };
