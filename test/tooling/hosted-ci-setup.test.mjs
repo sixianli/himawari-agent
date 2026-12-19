@@ -765,7 +765,9 @@ describe("TestFlight 工作流", () => {
     expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
     expect(Object.keys(workflow.jobs)).toEqual([
       "changes",
+      "hold-mac",
       "upload",
+      "resume",
       "symbols",
       "installable",
       "claim",
@@ -775,6 +777,27 @@ describe("TestFlight 工作流", () => {
     expect(workflow.jobs.upload.needs).toBe("changes");
     expect(workflow.jobs.upload.if).toContain("!inputs.daily");
     expect(workflow.jobs.upload.if).toContain("needs.changes.outputs.client == 'true'");
+  });
+  it("出包先拿 Mac：让位作业和出包同时开始，出包开跑前一直让，开跑后重排；让位作业没跑完时补排，让位失败不拦出包", () => {
+    const hold = workflow.jobs["hold-mac"];
+    expect(hold["runs-on"]).toBe("ubuntu-24.04");
+    expect(hold.needs).toBe("changes");
+    expect(hold.if).toContain("!inputs.daily || needs.changes.outputs.client == 'true'");
+    expect(hold.permissions.actions).toBe("write");
+    expect(hold.steps.at(-1).run).toBe("node scripts/ci/testflight-priority.mjs hold");
+    expect(hold["timeout-minutes"]).toBeGreaterThan(300);
+    expect(workflow.jobs.upload.needs).toBe("changes");
+    expect(
+      workflow.jobs.upload.steps.some((step) =>
+        String(step.run ?? "").includes("testflight-priority"),
+      ),
+    ).toBe(false);
+    expect(workflow.jobs.resume.needs).toBe("hold-mac");
+    expect(workflow.jobs.resume.if).toContain("always()");
+    expect(workflow.jobs.resume.if).toContain("needs.hold-mac.result != 'success'");
+    expect(workflow.jobs.resume.steps.at(-1).run).toBe(
+      "node scripts/ci/testflight-priority.mjs recover",
+    );
   });
   it("读崩溃日志是单独的只读工作流，只能手动触发，不出包", () => {
     const crashes = parse(

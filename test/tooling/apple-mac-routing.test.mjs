@@ -102,8 +102,8 @@ describe("改了哪些文件决定 Apple 工作流占不占 Mac：照 apple.yml 
         base: "b".repeat(40),
         head: "h".repeat(40),
         covered: async () => ({ runId: "1", tested: "c".repeat(40) }),
-        diff: (from) =>
-          from === "b".repeat(40) ? files : ["scripts/operations/production-ops.sh", "docs/a.md"],
+        diff: () => files,
+        since: () => ["scripts/operations/production-ops.sh", "docs/a.md"],
       });
     expect(await macJob(own, "pull_request", decide)).toEqual({ runs: false, appTests: false });
     const again = async (files) =>
@@ -112,6 +112,7 @@ describe("改了哪些文件决定 Apple 工作流占不占 Mac：照 apple.yml 
         head: "h".repeat(40),
         covered: async () => ({ runId: "1", tested: "c".repeat(40) }),
         diff: () => files,
+        since: () => files,
       });
     expect(await macJob(own, "pull_request", again)).toEqual({ runs: true, appTests: true });
   });

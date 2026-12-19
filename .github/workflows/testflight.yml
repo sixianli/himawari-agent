@@ -41,6 +41,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node clients/apple/scripts/testflight-notes.mjs --changed-since-last-build "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+  hold-mac:
+    name: testflight/hold-mac
+    needs: changes
+    if: ${{ !inputs.daily || needs.changes.outputs.client == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 320
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 出包先拿 Mac：GitHub 不按先来后到分 Mac，出包的 Mac 作业开跑之前，每 3 分钟把排队中、还没开跑的苹果检查取消一次（含期间新推送和被自动重跑的），出包开跑后按原样重排
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/testflight-priority.mjs hold
   upload:
     name: testflight/upload
     needs: changes
@@ -119,6 +141,28 @@ jobs:
       - name: 写运行摘要
         if: ${{ steps.keys.outputs.ready == 'true' }}
         run: echo "已上传 TestFlight，build 号 ${HIMAWARI_BUILD_NUMBER}（提交 ${GITHUB_SHA::8}）" >> "$GITHUB_STEP_SUMMARY"
+  resume:
+    name: testflight/resume
+    needs: hold-mac
+    if: ${{ always() && needs.hold-mac.result != 'success' && needs.hold-mac.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 让位作业被取消或超时、没来得及重排时，按它日志里让过、还没重排的补排
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/testflight-priority.mjs recover
   symbols:
     name: testflight/symbols
     needs: upload

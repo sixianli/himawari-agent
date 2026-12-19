@@ -13,6 +13,7 @@ import {
   endToEndPlan,
   findPullRequestCovered,
   mainCheckPrefixes,
+  pullRequestChangesSince,
   pullRequestFiles,
   pullRequestRunCovered,
   pullRequestScope,
@@ -399,7 +400,8 @@ describe("同一个 PR 上次通过的运行测过的提交之后没再碰 App �
       base: sha("b"),
       head: sha("h"),
       covered: async () => ({ runId: "6", tested: sha("6") }),
-      diff: (from) => (from === sha("b") ? own : since),
+      diff: () => own,
+      since: () => since,
       scope: scopeOf(
         new Map([
           [own, { client: true, e2e: true }],
@@ -416,7 +418,8 @@ describe("同一个 PR 上次通过的运行测过的提交之后没再碰 App �
       base: sha("b"),
       head: sha("h"),
       covered: async () => ({ runId: "6", tested: sha("6") }),
-      diff: (from) => (from === sha("b") ? own : since),
+      diff: () => own,
+      since: () => since,
       scope: scopeOf(
         new Map([
           [own, { client: true, e2e: true }],
@@ -438,7 +441,8 @@ describe("同一个 PR 上次通过的运行测过的提交之后没再碰 App �
           base: sha("b"),
           head: sha("h"),
           covered,
-          diff: (from) => (from === sha("b") ? own : diffSince),
+          diff: () => own,
+          since: () => diffSince,
           scope,
         }),
       ).toMatchObject({ client: true, e2e: true, since: null });
@@ -457,6 +461,93 @@ describe("同一个 PR 上次通过的运行测过的提交之后没再碰 App �
       }),
     ).toMatchObject({ client: false, e2e: false });
     expect(looked).toBe(false);
+  });
+});
+
+describe("同一个 PR 上次通过之后，只把 main 合进来、PR 自己的改动没变时不重跑 iPhone 检查", () => {
+  const repo = () => {
+    const root = mkdtempSync(path.join(tmpdir(), "apple-since-"));
+    const run = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+    run("init", "-q", "-b", "main");
+    run("config", "user.email", "t@example.com");
+    run("config", "user.name", "t");
+    const write = (file, text) => {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    };
+    const commit = (message) => {
+      run("add", "-A");
+      run("commit", "-q", "-m", message);
+      return run("rev-parse", "HEAD");
+    };
+    const pullRef = (main, head) => {
+      run("checkout", "-q", "--detach", main);
+      run("merge", "-q", "--no-ff", "-m", "pull ref", head);
+      return run("rev-parse", "HEAD");
+    };
+    const git = (command, args, options) =>
+      args[0] === "fetch" ? "" : execFileSync(command, args, { ...options, cwd: root });
+    return { run, write, commit, pullRef, git };
+  };
+
+  it("PR 合了 main（main 期间改了 250 个苹果端文件），PR 自己的 3 个文件没变：没有要重测的文件", () => {
+    const { run, write, commit, pullRef, git } = repo();
+    write("clients/apple/Sources/Shared.swift", "1");
+    const base = commit("base");
+    run("checkout", "-q", "-b", "pr");
+    for (const name of ["A", "B", "C"]) write(`packages/application/src/${name}.ts`, "pr");
+    const prHead = commit("pr");
+    const tested = pullRef(base, prHead);
+    run("checkout", "-q", "main");
+    for (let index = 0; index < 250; index += 1)
+      write(`clients/apple/Sources/Main${index}.swift`, String(index));
+    const newMain = commit("main moves");
+    run("checkout", "-q", "pr");
+    run("merge", "-q", "--no-edit", "main");
+    const mergedHead = run("rev-parse", "HEAD");
+    const head = pullRef(newMain, mergedHead);
+    expect(
+      execFileSync("git", ["diff", "--name-only", tested, head], {
+        cwd: run("rev-parse", "--show-toplevel"),
+      })
+        .toString()
+        .split("\n")
+        .filter(Boolean),
+    ).toHaveLength(250);
+    expect(pullRequestChangesSince(tested, head, git)).toEqual([]);
+  });
+
+  it("PR 自己又改了文件，或改了 main 也改过的同一个文件：这些文件要重测", () => {
+    const { run, write, commit, pullRef, git } = repo();
+    write("clients/apple/Sources/Shared.swift", "1");
+    const base = commit("base");
+    run("checkout", "-q", "-b", "pr");
+    write("clients/apple/Sources/Own.swift", "pr");
+    const tested = pullRef(base, commit("pr"));
+    run("checkout", "-q", "main");
+    write("clients/apple/Sources/Shared.swift", "main");
+    write("clients/apple/Sources/Other.swift", "main");
+    const newMain = commit("main moves");
+    run("checkout", "-q", "pr");
+    run("merge", "-q", "--no-edit", "main");
+    write("clients/apple/Sources/Own.swift", "pr again");
+    write("clients/apple/Sources/Shared.swift", "pr");
+    const head = pullRef(newMain, commit("pr again"));
+    expect(pullRequestChangesSince(tested, head, git)?.sort()).toEqual([
+      "clients/apple/Sources/Own.swift",
+      "clients/apple/Sources/Shared.swift",
+    ]);
+  });
+
+  it("比的不是 PR 和 main 拼出来的合并提交、或拉不到提交时返回空，照原来的判断跑", () => {
+    const { write, commit, git } = repo();
+    write("a.txt", "1");
+    const one = commit("one");
+    write("a.txt", "2");
+    const two = commit("two");
+    expect(pullRequestChangesSince(one, two, git)).toBeNull();
+    expect(pullRequestChangesSince("f".repeat(40), two, git)).toBeNull();
+    expect(pullRequestChangesSince(null, two, git)).toBeNull();
   });
 });
 

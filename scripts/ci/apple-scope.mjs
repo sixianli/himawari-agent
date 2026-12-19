@@ -226,6 +226,28 @@ export function changedFiles(base, head, git = execFileSync) {
   }
 }
 
+export function pullRequestChangesSince(tested, head, git = execFileSync) {
+  if (!tested || !head) return null;
+  try {
+    for (const commit of new Set([tested, head]))
+      git("git", ["fetch", "--no-tags", "--depth=2", "origin", commit], { stdio: "ignore" });
+    const names = (from, to) =>
+      String(git("git", ["diff", "--name-only", from, to], { encoding: "utf8" }))
+        .split("\n")
+        .filter(Boolean);
+    const parents = (commit) =>
+      String(git("git", ["rev-list", "--parents", "-n", "1", commit], { encoding: "utf8" }))
+        .trim()
+        .split(" ")
+        .slice(1);
+    if (parents(tested).length !== 2 || parents(head).length !== 2) return null;
+    const ownThenOrNow = new Set([...names(`${tested}^1`, tested), ...names(`${head}^1`, head)]);
+    return names(tested, head).filter((file) => ownThenOrNow.has(file));
+  } catch {
+    return null;
+  }
+}
+
 export async function pullRequestFiles({
   repo = process.env.GITHUB_REPOSITORY,
   number = process.env.PR_NUMBER,
@@ -389,6 +411,7 @@ export async function pullRequestScope({
   head,
   covered = sincePullRequestCovered,
   diff = changedFiles,
+  since: changesSince = pullRequestChangesSince,
   scope = appleScope,
   ownFiles,
 }) {
@@ -397,7 +420,7 @@ export async function pullRequestScope({
   if (!own.client && !own.e2e) return { ...own, files, since: null };
   const earlier = await covered();
   if (!earlier) return { ...own, files, since: null };
-  const changed = diff(earlier.tested, head);
+  const changed = changesSince(earlier.tested, head);
   if (changed === null) return { ...own, files, since: null };
   const since = await scope(changed);
   return {
