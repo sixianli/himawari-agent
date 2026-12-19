@@ -758,10 +758,14 @@ public struct ChatView: View {
         var quote: BubbleQuote?
         var flashes = false
         var hasSteps = false
+        var substitution: ModelSubstitution?
         switch row {
         case let .message(message):
             text = store.texts[message.contentRef]
             hasSteps = finishedSteps(of: message) != nil
+            if message.role == .agent, let runId = message.runId {
+                substitution = ModelSubstitution.last(in: store.executions[runId] ?? [])
+            }
             if message.role == .owner, message.chosenFrom == nil { quote = self.quote(inside: text) }
             flashes = flashing == message.messageId
         case let .queued(item):
@@ -771,7 +775,7 @@ public struct ChatView: View {
         default:
             break
         }
-        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, hasSteps: hasSteps, optionsAnswered: row.messageId.map(answered.contains) ?? false, selecting: row.messageId != nil && row.messageId == selecting?.id)
+        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, hasSteps: hasSteps, optionsAnswered: row.messageId.map(answered.contains) ?? false, selecting: row.messageId != nil && row.messageId == selecting?.id, substitution: substitution)
     }
 
     private func rowActions(jump: @escaping (String) -> Void) -> ChatRowActions {
@@ -1004,6 +1008,7 @@ struct ChatRowModel: Equatable {
     let hasSteps: Bool
     var optionsAnswered = false
     var selecting = false
+    var substitution: ModelSubstitution? = nil
 }
 
 struct ChatRowActions {
@@ -1153,6 +1158,10 @@ struct ChatRowView: View, @MainActor Equatable {
                 }
                 ForEach(message.memoryNotices) { notice in
                     MemoryNoticeLine(notice: notice)
+                }
+                if let substitution = model.substitution {
+                    ModelSubstitutionLine(substitution: substitution)
+                        .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
                 if let options = message.options, !model.optionsAnswered {
                     MessageOptionsView(options: options, choose: actions.choose(message))

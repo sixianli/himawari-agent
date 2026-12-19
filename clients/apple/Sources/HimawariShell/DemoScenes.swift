@@ -41,6 +41,7 @@ enum DemoScene: String, CaseIterable {
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
     case chatFileChanges = "next-18-chat-file-changes"
+    case chatModelSubstituted = "next-19-chat-model-substituted"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -53,6 +54,7 @@ enum DemoScene: String, CaseIterable {
     case herNoTimers = "next-9-her-no-timers"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
+    case herModelRefused = "next-10-her-model-refused"
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
@@ -264,6 +266,9 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.fruitList())
         case .chatLongAnswer:
             chat(DemoChatFixtures.longTrip())
+        case .chatModelSubstituted:
+            chat(DemoChatFixtures.modelSubstituted())
+                .environment(\.chatOpensModels, {})
         case .chatFileChanges:
             ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
         case .chatSending:
@@ -408,7 +413,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .listenIntro, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
+        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herModelRefused, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
             EmptyView()
         }
     }

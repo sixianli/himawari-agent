@@ -303,7 +303,9 @@ describe("[ADR-0363-D6] a turn on a model the provider refuses is answered by th
       expect(substitutions(first)).toEqual([
         expect.objectContaining({
           chosenModelRef: `magpie:${CHOSEN}`,
+          chosenModelName: CHOSEN,
           modelRef: `magpie:${DEFAULT}`,
+          modelName: DEFAULT,
           provider: "opencode-go",
           httpStatus: 403,
           thinkingLevel: "medium",
@@ -318,6 +320,8 @@ describe("[ADR-0363-D6] a turn on a model the provider refuses is answered by th
       expect(substitutions(second)).toEqual([
         expect.objectContaining({
           chosenModelRef: `magpie:${CHOSEN}`,
+          chosenModelName: CHOSEN,
+          modelName: DEFAULT,
           modelRef: `magpie:${DEFAULT}`,
           provider: "opencode-go",
           httpStatus: 403,

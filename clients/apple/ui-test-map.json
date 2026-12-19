@@ -77,6 +77,14 @@
       ]
     },
     {
+      "feature": "选的模型被供应商拒绝时，这次自动改用默认模型回答，回答下写明原因和“换模型”（ADR 0363 第 6 条）",
+      "scenes": ["next-19-chat-model-substituted"],
+      "checks": "改用默认模型的回答下有“你选的 X 用不了（供应商：原因），这次改用 Y 回答”和“换模型”按钮；用选的模型正常回答的聊天没有这一行",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testARefusedChosenModelSaysThisAnswerUsedTheDefaultAndAWorkingOneSaysNothing"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
@@ -150,14 +158,16 @@
         "next-3-her-your-data",
         "next-6-her-about",
         "next-10-her-name",
-        "next-10-her-model"
+        "next-10-her-model",
+        "next-10-her-model-refused"
       ],
-      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
+      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页把供应商拒绝的模型放进底部“暂时用不了”分组，写原因和“去处理”，点开看到供应商原话和“现在再查一次”，全部正常时没有这一组；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
+        "HimawariUITests/SettingsPagesTests/testRefusedModelsSitInTheirOwnGroupWithTheReasonAndOpenTheProvidersWords",
         "HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]

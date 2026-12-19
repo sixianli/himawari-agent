@@ -218,6 +218,37 @@ public struct RunFailure: Sendable, Equatable {
     }
 }
 
+public struct ModelSubstitution: Sendable, Equatable, Decodable {
+    public let chosenModelRef: String
+    public let chosenModelName: String
+    public let modelRef: String
+    public let modelName: String
+    public let provider: String
+    public let httpStatus: Int
+
+    public init(chosenModelRef: String, chosenModelName: String, modelRef: String, modelName: String, provider: String, httpStatus: Int) {
+        self.chosenModelRef = chosenModelRef
+        self.chosenModelName = chosenModelName
+        self.modelRef = modelRef
+        self.modelName = modelName
+        self.provider = provider
+        self.httpStatus = httpStatus
+    }
+
+    public static let recordName = "runtime.model_substituted"
+
+    public var refusal: ModelRefusal { ModelRefusal(httpStatus: httpStatus) }
+
+    public static func last(in records: [ExecutionRecord]) -> ModelSubstitution? {
+        records
+            .filter { $0.kind == .status && $0.name == recordName }
+            .sorted { $0.sequence < $1.sequence }
+            .last
+            .flatMap { $0.text.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(ModelSubstitution.self, from: $0) }
+    }
+}
+
 public enum ProcessLine: Sendable, Equatable {
     case preparing
     case thinking

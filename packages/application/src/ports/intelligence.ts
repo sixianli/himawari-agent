@@ -217,7 +217,9 @@ export type RuntimeEvent =
       readonly type: "runtime.model_substituted";
       readonly runId: RunId;
       readonly chosenModelRef: string;
+      readonly chosenModelName: string;
       readonly modelRef: string;
+      readonly modelName: string;
       readonly provider: string;
       readonly httpStatus: number;
       readonly thinkingLevel: string;

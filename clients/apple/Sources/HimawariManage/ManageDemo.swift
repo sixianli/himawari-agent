@@ -37,6 +37,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herNoTimers = "next-9-her-no-timers"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
+    case herModelRefused = "next-10-her-model-refused"
     case herTransfer = "next-10-her-transfer"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
@@ -161,6 +162,8 @@ public struct ManageDemoView: View {
             her([.personalization, .name], personal: true)
         case .herModel:
             her([.personalization, .model], personal: true)
+        case .herModelRefused:
+            her([.personalization, .model], personal: true, modelsRefused: true)
         case .herTransfer:
             her([.yourData, .importData])
         case .herImportPreview:
@@ -253,14 +256,14 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, files: [OwnerFile] = [], fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
             doneActions: doneActions,
-            personal: personal ? ManageDemo.personalStore() : nil,
+            personal: personal ? ManageDemo.personalStore(refused: modelsRefused) : nil,
             files: fileStore ?? OwnerFilesStore(files: files),
             gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
             memoryImport: memoryImport,
@@ -427,16 +430,26 @@ enum ManageDemo {
         SettingsStore(directory: DemoDeviceDirectory())
     }
 
-    @MainActor static func personalStore() -> PersonalStore {
-        PersonalStore(
+    @MainActor static func personalStore(refused: Bool = false) -> PersonalStore {
+        let ended = ChatModel.Unavailable(
+            provider: "opencode-go", httpStatus: 403,
+            detail: "Your subscription has ended. Renew at https://opencode.ai/console to keep using these models.",
+            foundAt: "2026-11-26T07:27:00.000Z", checkedAt: "2026-11-26T07:58:00.000Z"
+        )
+        let listed = [
+            ChatModel(ref: "magpie-main", name: "himawari-main", provider: "magpie", thinkingLevels: ["off", "low", "medium", "high"], automatic: true),
+            ChatModel(ref: "deepseek-flash", name: "DeepSeek V4.1 Flash", provider: "magpie", thinkingLevels: ["off", "high"], price: .init(input: 0.1, output: 0.4), priceTier: .low),
+            ChatModel(ref: "glm-flash", name: "GLM 5.3 Flash", provider: "magpie", thinkingLevels: ["off", "high"], price: .init(input: 0.2, output: 0.8), priceTier: .mid),
+            ChatModel(ref: "minimax", name: "MiniMax M3", provider: "magpie", thinkingLevels: ["off"], price: .init(input: 0.4, output: 1.6), priceTier: .high),
+        ]
+        let refusedModels = [
+            ChatModel(ref: "opencode-go/deepseek-v4-pro", name: "DeepSeek V4 Pro", provider: "opencode-go", thinkingLevels: ["off", "high"], unavailable: ended),
+            ChatModel(ref: "opencode-go/kimi-k3", name: "Kimi K3", provider: "opencode-go", thinkingLevels: ["off"], unavailable: ended),
+        ]
+        return PersonalStore(
             gateway: gateway(),
             preferences: OwnerPreferences(name: "Andy", modelRef: "deepseek-flash", thinkingLevel: "high", revision: 3),
-            models: ChatModels(defaultRef: "magpie-main", options: [
-                ChatModel(ref: "magpie-main", name: "himawari-main", provider: "magpie", thinkingLevels: ["off", "low", "medium", "high"], automatic: true),
-                ChatModel(ref: "deepseek-flash", name: "DeepSeek V4.1 Flash", provider: "magpie", thinkingLevels: ["off", "high"], price: .init(input: 0.1, output: 0.4), priceTier: .low),
-                ChatModel(ref: "glm-flash", name: "GLM 5.3 Flash", provider: "magpie", thinkingLevels: ["off", "high"], price: .init(input: 0.2, output: 0.8), priceTier: .mid),
-                ChatModel(ref: "minimax", name: "MiniMax M3", provider: "magpie", thinkingLevels: ["off"], price: .init(input: 0.4, output: 1.6), priceTier: .high),
-            ])
+            models: ChatModels(defaultRef: "magpie-main", options: refused ? listed + refusedModels : listed)
         )
     }
 

@@ -158,10 +158,11 @@ public struct HerPage: View {
         opensDevices: Bool = false,
         highlightsDevice: String? = nil,
         opensMemoryBatch: [String]? = nil,
+        opensModels: Bool = false,
         tasks: (() -> AnyView)? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
-        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : [])
+        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : opensModels ? [.model] : [])
         self.highlightsDevice = highlightsDevice
         memoryOpening = opensMemoryBatch.map { .batch($0) }
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
@@ -171,7 +172,7 @@ public struct HerPage: View {
         _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
         _timers = State(initialValue: TimersStore(gateway: gateway))
         _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
-        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }))
+        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
         _agents = State(initialValue: AgentsStore(gateway: gateway))

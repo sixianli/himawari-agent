@@ -3653,7 +3653,9 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       eventType: "runtime.model_substituted",
       payload: {
         chosenModelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+        chosenModelName: "DeepSeek V4.1 Flash",
         modelRef: "magpie:group/himawari-main",
+        modelName: "自动",
         provider: "opencode-go",
         httpStatus: 403,
         thinkingLevel: "medium",
@@ -3667,7 +3669,9 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     });
     expect(JSON.parse(substituted?.text ?? "")).toEqual({
       chosenModelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+      chosenModelName: "DeepSeek V4.1 Flash",
       modelRef: "magpie:group/himawari-main",
+      modelName: "自动",
       provider: "opencode-go",
       httpStatus: 403,
     });

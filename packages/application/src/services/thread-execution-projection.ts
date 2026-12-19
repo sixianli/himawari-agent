@@ -616,7 +616,9 @@ export class ThreadExecutionProjection {
             phase: "updated",
             text: JSON.stringify({
               chosenModelRef: text(envelope["chosenModelRef"]),
+              chosenModelName: text(envelope["chosenModelName"]),
               modelRef: text(envelope["modelRef"]),
+              modelName: text(envelope["modelName"]),
               provider: text(envelope["provider"]),
               httpStatus: typeof httpStatus === "number" ? httpStatus : 0,
             }),

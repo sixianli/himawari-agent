@@ -24,6 +24,9 @@
 "process.failure.PI_MODEL_AUTH_FAILED" = "モデルに接続する鍵が無効になりました";
 "process.failure.PI_MODEL_UNAVAILABLE" = "モデル側で一時的な障害が起きています";
 "process.failure.PI_MODEL_QUOTA_EXCEEDED" = "モデルの利用枠を使い切りました";
+"process.failure.PI_MODEL_KEY_REJECTED" = "モデルの提供元がこのキーを受け付けません";
+"process.failure.PI_MODEL_REFUSED" = "モデルの提供元が利用を拒否しました（よくあるのはプランの期限切れ）";
+"process.failure.PI_MODEL_GONE" = "モデルの提供元がこのモデルの提供をやめました";
 "process.failure.PI_CONTEXT_WINDOW_EXHAUSTED" = "会話が長すぎて、モデルが一度に読める量を超えました";
 "process.failure.PI_MODEL_ERROR" = "モデルがこのリクエストを受け付けませんでした";
 "process.failure.PI_TOOL_LOOP_DETECTED" = "同じ手順を繰り返したので止めました";
@@ -157,6 +160,12 @@
 "chat.memory.separator" = "、";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "見る";
+"chat.model.substituted" = "選んだ %1$@ は使えません（%2$@：%3$@）。今回は %4$@ が答えました";
+"chat.model.change" = "モデルを変える";
+"chat.model.reason.keyRejected" = "キーが無効";
+"chat.model.reason.quotaExceeded" = "支払いか枠切れ";
+"chat.model.reason.refused" = "利用拒否、よくあるのはプランの期限切れ";
+"chat.model.reason.gone" = "提供終了";
 "process.file.writing" = "書いています";
 "process.file.open" = "書けた部分を開きます";
 "held.bar" = "%1$d 秒後に %2$d 件を送ります";

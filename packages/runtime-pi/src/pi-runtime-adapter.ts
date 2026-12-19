@@ -1700,13 +1700,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               modelRef: startOn.modelRef,
               thinkingLevel: fittedThinkingLevel(binding.model, request.thinkingLevel),
             };
+      const chosenModelName =
+        startOn === undefined
+          ? binding.model.name
+          : await this.#dependencies.models.resolve(chosenModelRef).then(
+              (chosen) => chosen.model.name,
+              () => chosenModelRef,
+            );
       if (startOn !== undefined)
         void enqueue(() =>
           emit({
             type: "runtime.model_substituted",
             runId: request.runId,
             chosenModelRef,
+            chosenModelName,
             modelRef: startOn.modelRef,
+            modelName: binding.model.name,
             provider: startOn.refused.provider,
             httpStatus: startOn.refused.httpStatus,
             thinkingLevel: request.thinkingLevel ?? "off",
@@ -2181,7 +2190,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 type: "runtime.model_substituted",
                 runId: request.runId,
                 chosenModelRef,
+                chosenModelName,
                 modelRef: fallbackRef,
+                modelName: target.model.name,
                 provider: refused.provider,
                 httpStatus: refused.httpStatus,
                 thinkingLevel: fittedThinkingLevel(target.model, request.thinkingLevel),

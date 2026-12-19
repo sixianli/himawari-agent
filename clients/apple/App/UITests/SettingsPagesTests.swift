@@ -267,6 +267,33 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(saved.isSelected, "the old model stayed marked after choosing another")
     }
 
+    func testRefusedModelsSitInTheirOwnGroupWithTheReasonAndOpenTheProvidersWords() throws {
+        let plain = DemoApp.launch("next-10-her-model")
+        XCTAssertTrue(plain.collectionViews.firstMatch.waitForExistence(timeout: 10), "the model page has no list")
+        XCTAssertFalse(plain.staticTexts["暂时用不了"].exists, "a page where every model works shows the unavailable group")
+
+        let app = DemoApp.launch("next-10-her-model-refused")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the model page has no list")
+        let header = page.staticTexts["暂时用不了"]
+        for _ in 0..<4 where !header.isHittable { page.swipeUp() }
+        XCTAssertTrue(header.waitForExistence(timeout: 5), "refused models have no unavailable group")
+        XCTAssertTrue(page.staticTexts["opencode-go"].exists, "the unavailable group does not name the provider")
+        XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "供应商拒绝使用")).firstMatch.exists, "the unavailable group does not say why")
+        XCTAssertTrue(page.links["去处理"].exists || page.buttons["去处理"].exists, "the provider's own link is not offered")
+        XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Kimi K3")).firstMatch.isSelected, "a refused model is offered as a choice")
+
+        let disclosure = page.buttons["2 个模型"]
+        for _ in 0..<3 where !disclosure.isHittable { page.swipeUp() }
+        disclosure.tap()
+        let refusedRow = page.buttons["model.refused.opencode-go/kimi-k3"]
+        for _ in 0..<3 where !refusedRow.isHittable { page.swipeUp() }
+        XCTAssertTrue(refusedRow.waitForExistence(timeout: 5), "opening the group does not list its models")
+        refusedRow.tap()
+        XCTAssertTrue(app.buttons["model.refused.recheck"].waitForExistence(timeout: 5), "tapping a refused model does not open its detail with a recheck button")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "subscription has ended")).firstMatch.exists, "the detail does not show the provider's own words")
+    }
+
     func testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt() throws {
         let app = DemoApp.launch("next-3-her-voice")
         let page = app.collectionViews.firstMatch
