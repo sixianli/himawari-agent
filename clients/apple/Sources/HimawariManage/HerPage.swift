@@ -44,6 +44,7 @@ public struct HerPage: View {
         case changelog
         case name
         case model
+        case refusedModel(String)
         case appearance
         case bubbleColor
         case serverStatus
@@ -86,6 +87,7 @@ public struct HerPage: View {
             case .changelog: "changelog"
             case .name: "name"
             case .model: "model"
+            case .refusedModel: "refused-model"
             case .appearance: "appearance"
             case .bubbleColor: "bubble-color"
             case .serverStatus: "server-status"
@@ -158,10 +160,11 @@ public struct HerPage: View {
         opensDevices: Bool = false,
         highlightsDevice: String? = nil,
         opensMemoryBatch: [String]? = nil,
+        opensModels: Bool = false,
         tasks: (() -> AnyView)? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
-        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : [])
+        _path = State(initialValue: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : opensModels ? [.model] : [])
         self.highlightsDevice = highlightsDevice
         memoryOpening = opensMemoryBatch.map { .batch($0) }
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
@@ -171,7 +174,7 @@ public struct HerPage: View {
         _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
         _timers = State(initialValue: TimersStore(gateway: gateway))
         _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
-        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }))
+        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
         _agents = State(initialValue: AgentsStore(gateway: gateway))
@@ -440,6 +443,8 @@ public struct HerPage: View {
             NamePage(store: personal) { path.removeLast() }
         case .model:
             ModelPage(store: personal) { path.removeLast() }
+        case .refusedModel(let ref):
+            RefusedModelPage(store: personal, modelRef: ref)
         case .appearance:
             AppearancePage()
         case .bubbleColor:

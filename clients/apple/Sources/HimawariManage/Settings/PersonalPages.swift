@@ -94,7 +94,7 @@ struct ModelPage: View {
         Form {
             if let models = store.models {
                 Section {
-                    ForEach(models.options) { model in
+                    ForEach(models.usable) { model in
                         CheckmarkRow(selected: model.ref == modelRef) {
                             modelRef = model.ref
                         } label: {
@@ -118,8 +118,23 @@ struct ModelPage: View {
                         Text(M.thinkingTitle).foregroundStyle(Color.hmText)
                     }
                 }
+                let refused = models.refusedByProvider
+                if !refused.isEmpty {
+                    Section {
+                        ForEach(refused, id: \.provider) { group in
+                            RefusedProviderRow(provider: group.provider, models: group.models)
+                            RefusedModelsDisclosure(models: group.models)
+                        }
+                    } header: {
+                        Text(M.refusedTitle).foregroundStyle(Color.hmText)
+                    } footer: {
+                        Text(M.refusedFooter).foregroundStyle(Color.hmText)
+                    }
+                    .accessibilityIdentifier("model.refused")
+                }
             }
         }
+        .task { await store.refreshModelList() }
         .scrollContentBackground(.hidden)
         .himawariScreenBackground()
         .navigationTitle(M.modelTitle)
@@ -210,5 +225,115 @@ struct ModelChoiceLabel: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct RefusedProviderRow: View {
+    let provider: String
+    let models: [ChatModel]
+
+    private var latest: ChatModel.Unavailable? {
+        models.compactMap(\.unavailable).max { ($0.checkedDate ?? .distantPast) < ($1.checkedDate ?? .distantPast) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(provider).font(.headline)
+            if let refused = latest {
+                Text([M.refusalReason(refused.refusal), refused.foundDate.map(M.refusedAt)].compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmText)
+                if let checked = refused.checkedDate {
+                    Text(M.lastChecked(checked))
+                        .font(.footnote)
+                        .foregroundStyle(Color.hmText)
+                }
+                if let link = refused.link {
+                    Link(M.fixAtProvider, destination: link)
+                    .padding(.top, 2)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct RefusedModelsDisclosure: View {
+    let models: [ChatModel]
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(M.refusedModels(models.count), isExpanded: $expanded) {
+            ForEach(models) { model in
+                NavigationLink(value: HerPage.Page.refusedModel(model.ref)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(M.modelName(model)).foregroundStyle(Color.hmText)
+                        Text(M.refusedTitle).font(.footnote).foregroundStyle(Color.hmText)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("model.refused.\(model.ref)")
+            }
+        }
+    }
+}
+
+struct RefusedModelPage: View {
+    let store: PersonalStore
+    let modelRef: String
+
+    var body: some View {
+        Form {
+            if let model = store.model(modelRef) {
+                if let refused = model.unavailable {
+                    Section {
+                        LabeledContent(M.refusedStatus, value: M.refusedStatusValue(refused))
+                        if let found = refused.foundDate {
+                            LabeledContent(M.refusedFound, value: M.clockTime(found))
+                        }
+                        LabeledContent(M.refusedChecked) {
+                            if store.rechecking.contains(modelRef) {
+                                Text(M.refusedChecking)
+                            } else if let checked = refused.checkedDate {
+                                Text(M.clockTime(checked))
+                            }
+                        }
+                    }
+                    if !refused.detail.isEmpty {
+                        Section(M.providerWords) {
+                            Text(refused.detail)
+                                .font(.footnote)
+                                .textSelection(.enabled)
+                        }
+                    }
+                } else {
+                    Section {
+                        Label(M.modelName(model), systemImage: "checkmark.circle")
+                    }
+                }
+                Section {
+                    Button {
+                        Task { await store.recheck(model) }
+                    } label: {
+                        HStack {
+                            Text(M.recheckNow)
+                            if store.rechecking.contains(modelRef) {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(store.rechecking.contains(modelRef) || model.unavailable == nil)
+                    .accessibilityIdentifier("model.refused.recheck")
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .himawariScreenBackground()
+        .navigationTitle(store.model(modelRef).map(M.modelName) ?? "")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 }

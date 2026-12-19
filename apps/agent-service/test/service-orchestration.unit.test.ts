@@ -344,6 +344,11 @@ beforeEach(() => {
     repointForkPin: vi.fn(async () => false),
   }));
   repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
+  repository["modelAvailability"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    record: vi.fn(async () => undefined),
+    clear: vi.fn(async () => false),
+  }));
   repository["ownerTimeZones"] = vi.fn(() => ({
     changes: vi.fn(async () => []),
     seed: vi.fn(async () => null),
@@ -923,6 +928,11 @@ function web() {
     alert: vi.fn(async () => null),
     recordAlert: vi.fn(),
   }));
+  repository["modelAvailability"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    record: vi.fn(async () => undefined),
+    clear: vi.fn(async () => false),
+  }));
   repository["pendingAuthorizations"] = vi.fn(() => ({
     ...port,
     removeExpired: vi.fn(async () => []),
@@ -1009,7 +1019,9 @@ describe("web service composition and readiness", () => {
         estimatedCostMicros: Math.ceil(65_536 * 0.042),
       }),
     );
-    expect(boundary.http.mock.calls[0]?.[0].modelCatalog).toMatchObject([{ ref: "primary" }]);
+    expect(boundary.http.mock.calls[0]?.[0].modelCatalog?.entries()).toMatchObject([
+      { ref: "primary" },
+    ]);
     expect(f.model.composition.piModels.resolve).toHaveBeenCalledWith("primary");
     expect(f.model.composition.piModels.resolve).not.toHaveBeenCalledWith("review-specialist");
     signal?.();
@@ -1169,7 +1181,7 @@ describe("web service composition and readiness", () => {
         "http.listen",
       ]);
       const options = boundary.http.mock.calls[0]?.[0];
-      expect(options.modelCatalog).toMatchObject([{ ref: "primary", name: "Fixture" }]);
+      expect(options.modelCatalog.entries()).toMatchObject([{ ref: "primary", name: "Fixture" }]);
       await options.cancelRun({ runId: "run-fixture", command: { commandId: "cancel-fixture" } });
       expect(f.runs.coordinator.cancel).toHaveBeenCalledWith(
         expect.objectContaining({ runId: "run-fixture", reasonCode: "OWNER_REQUESTED_STOP" }),

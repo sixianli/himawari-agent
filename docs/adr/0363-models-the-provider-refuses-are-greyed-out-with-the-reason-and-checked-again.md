@@ -6,13 +6,13 @@ approved_version: "52fc68f8231f"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr744NGwXM4B59kixb8Dpf34"
 approved_at: "2026-12-19T00:56:19Z"
 approved_choice: "同意,用不了时自动换默认模型答"
-implementation: not_started
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-19"
-covers: "apps/agent-service/src/production-magpie-models.ts, apps/agent-service/src/production-device-chat-models.ts, apps/agent-service/src/service-main.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/pi-model-transport.ts, packages/platform-node/src/device-api-routes.ts, clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift, clients/apple/Sources/HimawariChat/ProcessRowView.swift"
-verified_at: 7d5fecee1a6912d871017967a2254619de57d16f
+covers: "apps/agent-service/src/production-magpie-models.ts, apps/agent-service/src/production-device-chat-models.ts, apps/agent-service/src/service-main.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/pi-model-transport.ts, packages/platform-node/src/device-api-routes.ts, clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift, clients/apple/Sources/HimawariChat/ProcessRowView.swift, apps/agent-service/src/model-availability.ts, apps/agent-service/src/production-model-catalog.ts, clients/apple/Sources/HimawariChat/ModelSubstitutionLine.swift"
+verified_at: d4f5b706417e80ac9852b0f108992c44c231417c
 ---
 
 # ADR 0363：供应商拒绝的模型在选模型页灰掉、写明原因，并自动复查

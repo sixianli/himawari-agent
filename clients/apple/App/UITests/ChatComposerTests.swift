@@ -261,6 +261,19 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(app.waitFor(5) { !written.exists }, "the viewer did not close")
     }
 
+    func testARefusedChosenModelSaysThisAnswerUsedTheDefaultAndAWorkingOneSaysNothing() {
+        let app = DemoApp.launch("next-19-chat-model-substituted")
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "你选的 DeepSeek V4 Pro 用不了")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "an answer given by the default model does not say the chosen one was refused")
+        XCTAssertTrue(line.label.contains("这次改用 himawari-main 回答"), "the note does not name the model that answered: \(line.label)")
+        XCTAssertTrue(app.buttons["chat.model.change"].exists, "the note offers no way to change the model")
+        attachScreenshot("answer used the default model", app: app)
+
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "大阪")).firstMatch.waitForExistence(timeout: 10), "the plain chat did not open")
+        XCTAssertFalse(plain.descendants(matching: .any)["chat.model.substituted"].exists, "an answer from the chosen model shows a substitution note")
+    }
+
     func testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot() {
         let app = DemoApp.launch("next-18-chat-file-changes")
         let link = app.buttons["chat.file.changes.garden-3"]

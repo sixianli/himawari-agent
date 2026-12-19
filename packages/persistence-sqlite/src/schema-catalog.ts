@@ -377,6 +377,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its model invocation identity",
   ),
   entry(
+    "model_unavailability",
+    "ModelAvailabilityStorePort",
+    "one row per model a provider refused; deleted on the next accepted request",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "model_route_alerts",
     "ModelRouteAlertPort",
     "one row per agent: the last model-outage or recovery push sent, overwritten on the next",

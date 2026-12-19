@@ -61,7 +61,7 @@ public final class HerWorkspace {
         memory = MemoryStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
-        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) })
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
     }
@@ -189,6 +189,8 @@ public struct HerSectionView: View {
             NamePage(store: workspace.personal) { path.removeLast() }
         case .model:
             ModelPage(store: workspace.personal) { path.removeLast() }
+        case .refusedModel(let ref):
+            RefusedModelPage(store: workspace.personal, modelRef: ref)
         case .appearance:
             AppearancePage()
         case .bubbleColor:

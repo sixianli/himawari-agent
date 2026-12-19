@@ -143,10 +143,10 @@ import {
 import { promptCatalogVersion } from "./prompt-catalog-version.js";
 import {
   observeProviderAcceptance,
-  observeProviderRejections,
+  observeProviderResponses,
   type ProviderAcceptance,
-  type ProviderRejection,
-} from "./provider-rejection-observation.js";
+  type ProviderResponse,
+} from "./provider-response-observation.js";
 import { observeRequestShape } from "./request-shape-observation.js";
 import {
   contextBlockMarker,
@@ -227,6 +227,10 @@ export interface PiModelBinding {
   readonly resolveSecret?: () => Promise<string>;
 }
 
+export interface ModelResponse extends ProviderResponse {
+  readonly modelRef: string;
+}
+
 export interface PiModelBindingPort {
   resolve(modelRef: string): Promise<PiModelBinding>;
 }
@@ -242,6 +246,16 @@ export interface PiRuntimeResourcePort {
     runId: RuntimeRequest["runId"],
     capabilityHandleRefs: readonly string[],
   ): Promise<AuthorizedPiResources>;
+}
+
+export interface PiModelUnavailable {
+  readonly provider: string;
+  readonly httpStatus: number;
+}
+
+export interface PiModelFallback {
+  readonly fallbackRef: () => string | undefined;
+  readonly unavailable: (modelRef: string) => Promise<PiModelUnavailable | undefined>;
 }
 
 export interface PiAgentRuntimeAdapterDependencies {
@@ -292,7 +306,8 @@ export interface PiAgentRuntimeAdapterDependencies {
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
   ) => void;
-  readonly onModelRequestRejected?: (request: RuntimeRequest, rejection: ProviderRejection) => void;
+  readonly onModelResponse?: (request: RuntimeRequest, response: ModelResponse) => void;
+  readonly modelFallback?: PiModelFallback;
   readonly usage?: {
     readonly store: ModelUsageStorePort;
     readonly texts?: ModelRequestTextKeeperPort;
@@ -586,8 +601,10 @@ function modelFailureCode(errorMessage: string | undefined): string {
   if (errorMessage === PI_CONTEXT_WINDOW_EXHAUSTED) return PI_CONTEXT_WINDOW_EXHAUSTED;
   const status = providerStatusOf(errorMessage);
   if (status === "429") return "PI_MODEL_RATE_LIMITED";
+  if (status === "401") return "PI_MODEL_KEY_REJECTED";
   if (status === "402") return "PI_MODEL_QUOTA_EXCEEDED";
-  if (status === "401" || status === "403") return "PI_MODEL_AUTH_FAILED";
+  if (status === "403") return "PI_MODEL_REFUSED";
+  if (status === "404" || status === "410") return "PI_MODEL_GONE";
   if (status !== undefined && Number(status) >= 500 && Number(status) <= 599)
     return "PI_MODEL_UNAVAILABLE";
   return "PI_MODEL_ERROR";
@@ -1011,6 +1028,103 @@ function deferredPiStream(
   return output;
 }
 
+const FALLBACK_STATUSES: ReadonlySet<string> = new Set(["401", "402", "403", "404", "410"]);
+
+async function fallbackAtStart(
+  fallback: PiModelFallback | undefined,
+  chosenModelRef: string,
+): Promise<{ readonly modelRef: string; readonly refused: PiModelUnavailable } | undefined> {
+  if (fallback === undefined) return undefined;
+  const refused = await fallback.unavailable(chosenModelRef);
+  if (refused === undefined) return undefined;
+  const fallbackRef = fallback.fallbackRef();
+  if (fallbackRef === undefined || fallbackRef === chosenModelRef) return undefined;
+  if ((await fallback.unavailable(fallbackRef)) !== undefined) return undefined;
+  return { modelRef: fallbackRef, refused };
+}
+
+type RunThinking = NonNullable<RuntimeRequest["thinkingLevel"]>;
+
+const THINKING_ORDER: readonly RunThinking[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+function fittedThinkingLevel(model: Model<Api>, wanted: string | undefined): RunThinking {
+  const supported = getSupportedThinkingLevels(model) as readonly RunThinking[];
+  const ceiling = THINKING_ORDER.findIndex((level) => level === wanted);
+  const within = supported.filter((level) => THINKING_ORDER.indexOf(level) <= ceiling);
+  return within.at(-1) ?? supported[0] ?? "off";
+}
+
+function fittedStreamOptions(
+  model: Model<Api>,
+  options: SimpleStreamOptions | undefined,
+): SimpleStreamOptions | undefined {
+  if (options === undefined) return undefined;
+  const fitted: SimpleStreamOptions = { ...options };
+  if (fitted.maxTokens !== undefined)
+    fitted.maxTokens = Math.min(fitted.maxTokens, model.maxTokens);
+  if (fitted.reasoning !== undefined) {
+    const level = fittedThinkingLevel(model, fitted.reasoning);
+    if (level === "off") delete fitted.reasoning;
+    else fitted.reasoning = level as NonNullable<SimpleStreamOptions["reasoning"]>;
+  }
+  return fitted;
+}
+
+function forwardThrough(binding: PiModelBinding): PiStreamFunction {
+  return (model, context, options) => binding.modelRuntime.streamSimple(model, context, options);
+}
+
+function withFallbackOnRefusal(
+  first: AssistantMessageEventStream,
+  model: Model<Api>,
+  fallback: () => Promise<AssistantMessageEventStream | undefined>,
+): AssistantMessageEventStream {
+  const output = createAssistantMessageEventStream();
+  void (async () => {
+    const held: AssistantMessageEvent[] = [];
+    let deciding = true;
+    try {
+      for await (const event of first) {
+        if (!deciding) {
+          output.push(event);
+          continue;
+        }
+        if (event.type === "start") {
+          held.push(event);
+          continue;
+        }
+        deciding = false;
+        if (
+          event.type === "error" &&
+          FALLBACK_STATUSES.has(providerStatusOf(event.error.errorMessage) ?? "")
+        ) {
+          const replacement = await fallback().catch(() => undefined);
+          if (replacement !== undefined) {
+            for await (const next of replacement) output.push(next);
+            return;
+          }
+        }
+        for (const kept of held) output.push(kept);
+        output.push(event);
+      }
+      for (const kept of deciding ? held : []) output.push(kept);
+    } catch {
+      output.push(piErrorEvent(model, "Model request failed"));
+    } finally {
+      output.end();
+    }
+  })().catch(() => undefined);
+  return output;
+}
+
 function governedModelRuntime(
   target: ModelRuntime,
   govern: (
@@ -1196,7 +1310,7 @@ async function admitPiStream(
   usageRecording: PiAgentRuntimeAdapterDependencies["usage"],
   redactionRuleset: number | undefined,
   usagePurpose: "chat" | "compaction",
-  onRequestRejected: PiAgentRuntimeAdapterDependencies["onModelRequestRejected"],
+  onResponse: PiAgentRuntimeAdapterDependencies["onModelResponse"],
   runCancelled: () => boolean,
 ): Promise<AssistantMessageEventStream> {
   let permit: ModelInvocationPermit | undefined;
@@ -1282,6 +1396,7 @@ async function admitPiStream(
       );
     }
     permit = admission.permit;
+    const descriptor = binding.descriptor;
     await permit.assertActive();
     if (options?.signal?.aborted) {
       const released = await releaseBeforeStart();
@@ -1306,11 +1421,11 @@ async function admitPiStream(
       (error) => error instanceof ModelEgressRefusedError,
     );
     const cacheFields = observeCacheFields(
-      observeProviderRejections(
+      observeProviderResponses(
         acceptance.fetch,
-        onRequestRejected === undefined
+        onResponse === undefined
           ? undefined
-          : (rejection) => onRequestRejected(request, rejection),
+          : (response) => onResponse(request, { ...response, modelRef: descriptor.ref }),
       ),
     );
     withoutAmbientApiKey.fetch = cacheFields.fetch;
@@ -1609,8 +1724,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     };
 
     try {
+      const chosenModelRef = request.modelRef;
+      const fallback = this.#dependencies.modelFallback;
+      const startOn = await fallbackAtStart(fallback, chosenModelRef);
       const [binding, projection, authorized, resources] = await Promise.all([
-        this.#dependencies.models.resolve(request.modelRef),
+        this.#dependencies.models.resolve(startOn?.modelRef ?? chosenModelRef),
         this.#dependencies.projection.resolveProjection(request),
         this.#dependencies.tools.listAuthorized(request.runId, request.capabilityHandleRefs),
         this.#dependencies.resources?.resolveAuthorized(
@@ -1618,11 +1736,40 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           request.capabilityHandleRefs,
         ) ?? Promise.resolve(EMPTY_RESOURCES),
       ]);
-      request = {
-        ...request,
-        thinkingLevel:
-          request.thinkingLevel ?? getSupportedThinkingLevels(binding.model)[0] ?? "off",
-      };
+      request =
+        startOn === undefined
+          ? {
+              ...request,
+              thinkingLevel:
+                request.thinkingLevel ?? getSupportedThinkingLevels(binding.model)[0] ?? "off",
+            }
+          : {
+              ...request,
+              modelRef: startOn.modelRef,
+              thinkingLevel: fittedThinkingLevel(binding.model, request.thinkingLevel),
+            };
+      const chosenModelName =
+        startOn === undefined
+          ? binding.model.name
+          : await this.#dependencies.models.resolve(chosenModelRef).then(
+              (chosen) => chosen.model.name,
+              () => chosenModelRef,
+            );
+      if (startOn !== undefined)
+        void enqueue(() =>
+          emit({
+            type: "runtime.model_substituted",
+            runId: request.runId,
+            chosenModelRef,
+            chosenModelName,
+            modelRef: startOn.modelRef,
+            modelName: binding.model.name,
+            provider: startOn.refused.provider,
+            httpStatus: startOn.refused.httpStatus,
+            thinkingLevel: request.thinkingLevel ?? "off",
+            occurredAt: this.now(),
+          }),
+        );
       if (projection.prompt.content.trim().length === 0) {
         throw new TypeError("RUNTIME_PROJECTION_EMPTY_PROMPT");
       }
@@ -2057,6 +2204,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             readonly messageCount: number;
           }
         | undefined;
+      let substitute: PiModelBinding | undefined;
       const governedRuntime = governedModelRuntime(
         binding.modelRuntime,
         async (model, requested, options, forward) => {
@@ -2088,24 +2236,73 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             this.#dependencies.onCompactionSummaryRequest?.(request, {
               sharedHead: shared !== undefined,
             });
-          return admitPiStream(
-            { ...request, dataClassification: this.#visibleOf(request) },
-            binding,
-            this.#dependencies.admission,
-            model,
-            context,
-            options,
-            ++streamOrdinal,
-            this.#toolChangeSupport.forward(forward),
-            this.#dependencies.logicalSlot,
-            this.#dependencies.egress,
-            this.#dependencies.onModelAdmissionFailed,
-            this.#dependencies.usage,
-            bundle?.redactionRuleset,
-            summaryContext ? "compaction" : "chat",
-            this.#dependencies.onModelRequestRejected,
-            () => this.#runsCancelledForGood.has(request.runId),
-          );
+          const admit = (
+            target: PiModelBinding,
+            targetModel: Model<Api>,
+            targetOptions: SimpleStreamOptions | undefined,
+            targetForward: PiStreamFunction,
+          ) =>
+            admitPiStream(
+              { ...request, dataClassification: this.#visibleOf(request) },
+              target,
+              this.#dependencies.admission,
+              targetModel,
+              context,
+              targetOptions,
+              ++streamOrdinal,
+              this.#toolChangeSupport.forward(targetForward),
+              this.#dependencies.logicalSlot,
+              this.#dependencies.egress,
+              this.#dependencies.onModelAdmissionFailed,
+              this.#dependencies.usage,
+              bundle?.redactionRuleset,
+              summaryContext ? "compaction" : "chat",
+              this.#dependencies.onModelResponse,
+              () => this.#runsCancelledForGood.has(request.runId),
+            );
+          const replacement = substitute;
+          if (replacement !== undefined)
+            return admit(
+              replacement,
+              replacement.model,
+              fittedStreamOptions(replacement.model, options),
+              forwardThrough(replacement),
+            );
+          const first = await admit(binding, model, options, forward);
+          if (fallback === undefined || startOn !== undefined) return first;
+          return withFallbackOnRefusal(first, model, async () => {
+            const refused = await fallback.unavailable(request.modelRef);
+            const fallbackRef = fallback.fallbackRef();
+            if (
+              refused === undefined ||
+              fallbackRef === undefined ||
+              fallbackRef === request.modelRef ||
+              (await fallback.unavailable(fallbackRef)) !== undefined
+            )
+              return undefined;
+            const target = await this.#dependencies.models.resolve(fallbackRef);
+            substitute = target;
+            await enqueue(() =>
+              emit({
+                type: "runtime.model_substituted",
+                runId: request.runId,
+                chosenModelRef,
+                chosenModelName,
+                modelRef: fallbackRef,
+                modelName: target.model.name,
+                provider: refused.provider,
+                httpStatus: refused.httpStatus,
+                thinkingLevel: fittedThinkingLevel(target.model, request.thinkingLevel),
+                occurredAt: this.now(),
+              }),
+            );
+            return admit(
+              target,
+              target.model,
+              fittedStreamOptions(target.model, options),
+              forwardThrough(target),
+            );
+          });
         },
       );
       const created = await sessionFactory({

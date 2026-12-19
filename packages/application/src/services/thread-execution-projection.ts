@@ -609,6 +609,20 @@ export class ThreadExecutionProjection {
                   thread.answerLocale,
                 )),
           });
+        } else if (event.eventType === "runtime.model_substituted") {
+          const httpStatus = envelope["httpStatus"];
+          records.push({
+            ...base,
+            phase: "updated",
+            text: JSON.stringify({
+              chosenModelRef: text(envelope["chosenModelRef"]),
+              chosenModelName: text(envelope["chosenModelName"]),
+              modelRef: text(envelope["modelRef"]),
+              modelName: text(envelope["modelName"]),
+              provider: text(envelope["provider"]),
+              httpStatus: typeof httpStatus === "number" ? httpStatus : 0,
+            }),
+          });
         } else if (
           [
             "runtime.model_started",
@@ -642,6 +656,9 @@ export class ThreadExecutionProjection {
                     text: [
                       "PI_MODEL_RATE_LIMITED",
                       "PI_MODEL_AUTH_FAILED",
+                      "PI_MODEL_KEY_REJECTED",
+                      "PI_MODEL_REFUSED",
+                      "PI_MODEL_GONE",
                       "PI_MODEL_UNAVAILABLE",
                       "PI_MODEL_QUOTA_EXCEEDED",
                       "PI_CONTEXT_WINDOW_EXHAUSTED",

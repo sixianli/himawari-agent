@@ -221,6 +221,18 @@ export type RuntimeEvent =
       readonly occurredAt: string;
     }
   | {
+      readonly type: "runtime.model_substituted";
+      readonly runId: RunId;
+      readonly chosenModelRef: string;
+      readonly chosenModelName: string;
+      readonly modelRef: string;
+      readonly modelName: string;
+      readonly provider: string;
+      readonly httpStatus: number;
+      readonly thinkingLevel: string;
+      readonly occurredAt: string;
+    }
+  | {
       readonly type: "runtime.completed";
       readonly runId: RunId;
       readonly occurredAt: string;

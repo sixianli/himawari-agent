@@ -239,6 +239,16 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func modelSubstituted() -> DemoChatState {
+        var state = answered()
+        let start = todayAt(14, 48)
+        let note = #"{"chosenModelRef":"opencode-go/deepseek-v4-pro","chosenModelName":"DeepSeek V4 Pro","modelRef":"magpie-main","modelName":"himawari-main","provider":"opencode-go","httpStatus":403}"#
+        state.executions["run:0a", default: []].append(
+            ExecutionRecord(id: "run:0a-substituted", sequence: 0, itemId: "run:0a-substituted", kind: .status, phase: .updated, name: ModelSubstitution.recordName, text: note, occurredAt: start)
+        )
+        return state
+    }
+
     public static func resultUnconfirmed() -> DemoChatState {
         let start = todayAt(14, 48)
         var state = osaka(
