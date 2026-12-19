@@ -45,6 +45,7 @@ describe("read-only tool offer", () => {
       "skill",
       "subthread_view",
       "tool_result_get",
+      "tool_search",
       "vault_list",
       "web_fetch",
       "web_search",
