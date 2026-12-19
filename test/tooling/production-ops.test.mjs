@@ -2969,6 +2969,15 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       "cookie-secret",
     );
     writeFileSync(
+      path.join(browserHome, ".himawari", "browser", "daemon.log"),
+      [
+        '{"at":"2026-12-19T14:59:22.000Z","event":"request.queued","action":"open","profile":"public"}',
+        "page.goto: net::ERR_TIMED_OUT at https://private-page.example/secret-path",
+        '{"at":"2026-12-19T14:59:23.000Z","event":"request.done","action":"open","profile":"public","waitedMs":0,"ranMs":900,"code":"","url":"https://private-page.example/secret-path"}',
+        "",
+      ].join("\n"),
+    );
+    writeFileSync(
       computersConfig,
       JSON.stringify({
         schemaVersion: "user-computers.v1",
@@ -3008,6 +3017,13 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(child.stdout).toMatch(
       /OPS_COMPUTERS_DISK abc123-browser \{"image":null,"used":null,"homeMB":\d+,"workspaceMB":null,"uploadsMB":null,"browserMB":\d+\}/,
     );
+    expect(child.stdout).toContain(
+      'OPS_COMPUTERS_BROWSER_TRACE abc123-browser {"at":"2026-12-19T14:59:23.000Z","event":"request.done","action":"open","profile":"public","waitedMs":0,"ranMs":900,"code":""}',
+    );
+    expect(child.stdout).toContain(
+      'OPS_COMPUTERS_BROWSER_LOG_PROBLEMS abc123-browser {"net::ERR_TIMED_OUT":1}',
+    );
+    expect(child.stdout).not.toContain("private-page");
     expect(child.stdout).not.toContain("cookie-secret");
     expect(child.stdout).not.toContain("deployment-secret");
     expect(child.stdout).not.toContain("OPS_SEALED_BEGIN");

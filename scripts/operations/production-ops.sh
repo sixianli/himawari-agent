@@ -886,6 +886,35 @@ if (typeof computers.stateDirectory === "string") {
     };
     console.log(`OPS_COMPUTERS_DISK ${key} ${JSON.stringify({ image, used, homeMB: du(home), workspaceMB: du(path.join(home, "workspace")), uploadsMB: du(path.join(home, "workspace", "uploads")), browserMB: du(data) })}`);
     console.log(`OPS_COMPUTERS_WORKSPACE_RESERVED ${key} ${JSON.stringify(reserved(path.join(home, "workspace")))}`);
+    let log = null;
+    try {
+      const file = path.join(data, "daemon.log");
+      const size = statSync(file).size;
+      const handle = require("node:fs").openSync(file, "r");
+      const length = Math.min(size, 262144);
+      const buffer = Buffer.alloc(length);
+      require("node:fs").readSync(handle, buffer, 0, length, size - length);
+      require("node:fs").closeSync(handle);
+      log = buffer.toString("utf8").split("\n").slice(1);
+    } catch {}
+    if (log === null) continue;
+    const traceFields = ["at", "event", "action", "profile", "waitedMs", "ranMs", "code", "step", "ms"];
+    const traces = [];
+    const problems = {};
+    for (const line of log) {
+      let entry = null;
+      try {
+        entry = JSON.parse(line);
+      } catch {}
+      if (entry && typeof entry.event === "string") {
+        traces.push(Object.fromEntries(traceFields.filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]])));
+        continue;
+      }
+      for (const token of line.match(/net::ERR_[A-Z_]+|Timeout \d+ms exceeded|has been closed|crash(?:ed)?|SIG[A-Z]+|E[A-Z]{3,}(?=[:\s])/g) ?? [])
+        problems[token] = (problems[token] ?? 0) + 1;
+    }
+    for (const entry of traces.slice(-120)) console.log(`OPS_COMPUTERS_BROWSER_TRACE ${key} ${JSON.stringify(entry)}`);
+    console.log(`OPS_COMPUTERS_BROWSER_LOG_PROBLEMS ${key} ${JSON.stringify(problems)}`);
   }
 }
 JS
