@@ -68,14 +68,12 @@ struct ListenFacts<Content: View>: View {
 
 extension View {
     func listenMainAction() -> some View {
-        buttonStyle(.glassProminent)
-            .controlSize(.large)
+        listenPrimaryButton()
             .buttonSizing(.flexible)
     }
 
     func listenOtherAction() -> some View {
-        buttonStyle(.glass)
-            .controlSize(.large)
+        listenSecondaryButton()
             .buttonSizing(.flexible)
     }
 }
@@ -217,10 +215,10 @@ public struct VoiceprintEnrollStatusView: View {
                         Text(failure.message)
                     } actions: {
                         Button(L.text("enroll.retry"), action: onRetry)
-                            .buttonStyle(.glassProminent)
+                            .listenPrimaryButton()
                         if failure == .microphone {
                             Button(L.text("enroll.openSettings"), action: onOpenSettings)
-                                .buttonStyle(.glass)
+                                .listenSecondaryButton()
                         }
                     }
                 }
