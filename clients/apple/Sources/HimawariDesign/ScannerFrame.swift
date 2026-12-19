@@ -49,11 +49,12 @@ public struct ScannerCloseButton: View {
     public var body: some View {
         Button(action: action) {
             Icon(.x, size: DesignTokens.IconSize.glassButton)
-                .foregroundStyle(Color.white)
-                .frame(width: DesignTokens.Size.glassButton, height: DesignTokens.Size.glassButton)
-                .background(Color.white.opacity(DesignTokens.Scanner.closeButtonFillOpacity), in: Circle())
+                .frame(width: DesignTokens.IconSize.glassButton, height: DesignTokens.IconSize.glassButton)
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .foregroundStyle(Color.white)
         .accessibilityLabel(label)
     }
 }

@@ -222,7 +222,9 @@ describe("[P3-5] transaction scope when the database worker is lost", () => {
     const { repository, backlog, unitOfWork, enqueue } = await prepare();
     const lost = unitOfWork.run(async () => {
       await enqueue(backlog, "a");
-      await (repository as unknown as { context: { close(): Promise<void> } }).context.close();
+      await (
+        repository as unknown as { connections: { context: { close(): Promise<void> } } }
+      ).connections.context.close();
     });
     await expect(lost).rejects.toBeDefined();
     const outcome = await Promise.race([

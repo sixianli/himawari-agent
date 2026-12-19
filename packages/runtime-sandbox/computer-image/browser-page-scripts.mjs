@@ -40,6 +40,7 @@ export function snapshotScript({ attribute, prefix }) {
     "textbox",
     "combobox",
     "searchbox",
+    "slider",
   ]);
   const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "HEAD"]);
   for (const old of document.querySelectorAll(`[${attribute}]`)) old.removeAttribute(attribute);

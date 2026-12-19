@@ -245,6 +245,7 @@ struct StepTreeRowLink: View {
             } label: {
                 StepRow(step: step, picture: picture(runId))
             }
+            .accessibilityLabel(Text("\(step.title), \(StepLook.took(step))"))
             .accessibilityIdentifier("tasks.step")
         case let .subthread(subthread, last):
             NavigationLink {
@@ -335,8 +336,7 @@ struct RoundSheet: View {
             RoundPage(store: store, threadId: threadId, runId: runId)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(action: close) { Icon(.x, size: DesignTokens.IconSize.glassButton) }
-                            .accessibilityLabel(Text(L.text("process.sheet.close")))
+                        SystemCloseButton(action: close)
                     }
                 }
         }

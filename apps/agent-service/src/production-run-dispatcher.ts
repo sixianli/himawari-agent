@@ -18,6 +18,7 @@ import {
   createApplicationServiceIdentityFactory,
   PORT_ERROR_CODES,
   RunExecutionInterruptedError,
+  RunHandoverPausedError,
 } from "@himawari-agent/application";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { type FailureSource, failOnEveryError } from "./production-failure-isolation.js";
@@ -600,6 +601,10 @@ export class ProductionRunDispatcher {
         await renewal.stop();
         if (renewal.failure()) {
           await reconcileLeaseFailure();
+          return outcome;
+        }
+        if (error instanceof RunHandoverPausedError) {
+          await this.releaseBestEffort(renewal.currentLease());
           return outcome;
         }
         if (error instanceof RunExecutionInterruptedError) {

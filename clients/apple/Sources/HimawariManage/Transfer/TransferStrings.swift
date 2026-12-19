@@ -124,10 +124,7 @@ extension M {
     static var statusServicesHeader: String { text("服务", ja: "サービス", en: "Services") }
     static var statusHardwareHeader: String { text("硬件", ja: "ハードウェア", en: "Hardware") }
     static var statusHardwareFooter: String {
-        text(
-            "处理器用量到 90% 以上，或者内存、磁盘剩下不到 10%，会变黄；剩下不到 5% 会变红。",
-            ja: "プロセッサの使用率が 90% 以上、またはメモリやディスクの残りが 10% 未満で黄色、5% 未満で赤になります。",
-            en: "Turns yellow when the processor is 90% busy or more, or memory or disk has less than 10% left; red below 5%.")
+        text("处理器用量 ≥ 90% 或内存、磁盘剩不到 10% 变黄，剩不到 5% 变红。", ja: "使用率 90% 以上か、メモリ・ディスクの残りが 10% 未満で黄、5% 未満で赤。", en: "Yellow at 90% processor use or under 10% memory or disk left; red under 5%.")
     }
     static var statusDeploymentHeader: String { text("版本", ja: "バージョン", en: "Version") }
     static func statusPartName(_ name: String) -> String {

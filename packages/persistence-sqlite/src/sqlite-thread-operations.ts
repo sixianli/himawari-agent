@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   AdmitOwnerMessageInput,
   ClaimMainThreadInput,
@@ -1652,6 +1653,76 @@ export class SqliteThreadOperations {
     return transaction.immediate();
   }
 
+  keepStoppedAnswerInTransaction(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+    readonly contentRef: string;
+    readonly committedAt: string;
+  }): void {
+    const owned = this.database
+      .prepare(
+        `SELECT u.id AS turnId, u.thread_id AS threadId FROM turns u
+          JOIN runs r ON r.id = u.run_id AND r.thread_id = u.thread_id
+            AND r.owner_id = u.owner_id AND r.agent_id = u.agent_id
+          JOIN thread_messages m ON m.turn_id = u.id AND m.run_id = u.run_id
+            AND m.thread_id = u.thread_id AND m.role IN ('owner', 'system')
+            AND m.message_status = 'committed'
+          WHERE u.run_id = ? AND u.owner_id = ? AND u.agent_id = ? AND u.committed_at IS NULL
+          LIMIT 1`,
+      )
+      .get(input.runId, input.ownerId, input.agentId) as
+      | { turnId: string; threadId: string }
+      | undefined;
+    if (!owned) return;
+    const answered = this.database
+      .prepare("SELECT 1 FROM thread_messages WHERE run_id = ? AND role = 'agent' LIMIT 1")
+      .get(input.runId);
+    if (answered) return;
+    const payload = this.database
+      .prepare(
+        `SELECT classification, content_type FROM payloads
+          WHERE ref = ? AND owner_id = ? AND agent_id = ? AND lifecycle_state = 'active'`,
+      )
+      .get(input.contentRef, input.ownerId, input.agentId) as
+      | { classification: string; content_type: string }
+      | undefined;
+    if (!payload || payload.content_type !== "text/plain")
+      this.fail("PORT_INVALID_OPERATION", "Stopped answer Payload is outside the active scope");
+    const threadId = owned.threadId as ThreadId;
+    const current = this.read(input.ownerId, input.agentId, threadId);
+    if (!current || current.status !== "active" || !payload) return;
+    const sequence = current.messageWatermark + 1;
+    this.database
+      .prepare(
+        `INSERT INTO thread_messages (
+          id, owner_id, agent_id, thread_id, revision, sequence, role,
+          content_ref, classification, committed_at, turn_id, run_id, message_status, internal
+        ) VALUES (?, ?, ?, ?, 1, ?, 'agent', ?, ?, ?, ?, ?, 'partial', ?)`,
+      )
+      .run(
+        `stopped:${createHash("sha256")
+          .update(JSON.stringify([input.ownerId, input.agentId, input.runId]))
+          .digest("hex")}`,
+        input.ownerId,
+        input.agentId,
+        threadId,
+        sequence,
+        input.contentRef,
+        payload.classification,
+        input.committedAt,
+        owned.turnId,
+        input.runId,
+        this.runStartedInternally(input.ownerId, input.agentId, input.runId) ? 1 : 0,
+      );
+    const changed = this.database
+      .prepare(
+        "UPDATE threads SET revision = ?, message_watermark = ?, updated_at = ? WHERE id = ? AND revision = ?",
+      )
+      .run(current.revision + 1, sequence, input.committedAt, threadId, current.revision);
+    if (changed.changes !== 1) this.fail("PORT_CONFLICT", "Stopped answer Thread revision moved");
+  }
+
   commitAssistantMessage(
     input: CommitAssistantMessageInput,
     options: { readonly keepRunOpen?: boolean } = {},
@@ -1944,6 +2015,7 @@ export class SqliteThreadOperations {
             query.threadId,
             query.afterSequence,
             query.limit,
+            "transcript",
           ),
           runs: this.listRuns(query.ownerId, query.agentId, query.threadId),
         };
@@ -1957,6 +2029,7 @@ export class SqliteThreadOperations {
     threadId: ThreadId,
     afterSequence: number,
     limit: number,
+    shown: "committed" | "transcript" = "committed",
   ): readonly ProductThreadMessage[] {
     this.assertLimit(limit);
     if (!Number.isSafeInteger(afterSequence) || afterSequence < 0) {
@@ -1969,7 +2042,8 @@ export class SqliteThreadOperations {
       this.database
         .prepare(
           `${MESSAGE_SELECT} WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
-            AND sequence > ? AND message_status = 'committed' AND internal = 0
+            AND sequence > ? AND ${shown === "transcript" ? "message_status IN ('committed', 'partial')" : "message_status = 'committed'"}
+            AND internal = 0
             ORDER BY sequence LIMIT ?`,
         )
         .all(ownerId, agentId, threadId, afterSequence, limit) as MessageRow[]

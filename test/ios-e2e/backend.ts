@@ -391,9 +391,24 @@ function handOverCalls(
 ): { name: string; input: Record<string, unknown> }[] {
   if (owner.startsWith(HAND_OVER_REQUEST) || owner.startsWith(OWNER_HAND_OVER_REQUEST)) {
     const browser = owner.startsWith(OWNER_HAND_OVER_REQUEST) ? "owner" : "public";
+    const open = {
+      name: BROWSER_TOOL,
+      input: { action: "open", browser, url: HAND_OVER_PAGE_URL },
+    };
+    const opened = results[0]?.content;
+    if (opened === undefined) return [open];
+    const spot = refOf(contentText(opened), /^slider /u);
     return [
-      { name: BROWSER_TOOL, input: { action: "open", browser, url: HAND_OVER_PAGE_URL } },
-      { name: BROWSER_TOOL, input: { action: "hand_over", browser, reason: HAND_OVER_REASON } },
+      open,
+      {
+        name: BROWSER_TOOL,
+        input: {
+          action: "hand_over",
+          browser,
+          reason: HAND_OVER_REASON,
+          ...(spot ? { ref: spot } : {}),
+        },
+      },
     ];
   }
   if (owner.startsWith(SEARCH_REQUEST) || owner.startsWith(FILL_REQUEST))
@@ -662,10 +677,20 @@ async function ownerMessages(h: Harness) {
   const threads = h.repository.threadRepository();
   const main = await threads.readMain(ownerId, agentId);
   if (!main) return [];
-  const messages = await threads.listMessages(ownerId, agentId, main, 0, 1000);
+  const messages =
+    (
+      await threads.readDetailSnapshot({
+        ownerId,
+        agentId,
+        threadId: main,
+        afterSequence: 0,
+        limit: 1000,
+      })
+    )?.messages ?? [];
   return Promise.all(
     messages.map(async (message) => ({
       role: message.role,
+      status: message.status,
       text: message.contentRef ? ((await h.readText(message.contentRef)) ?? "") : "",
     })),
   );

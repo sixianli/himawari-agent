@@ -59,6 +59,7 @@ struct EndToEndBackend: Sendable {
 
     struct StoredMessage: Decodable, Sendable {
         let role: String
+        let status: String
         let text: String
     }
 

@@ -3,6 +3,8 @@ import type {
   DeveloperFactsInput,
   DeveloperMachine,
   DeveloperMachineInput,
+  RunStepDuration,
+  RunStepDurationInput,
   DeveloperRunCall,
   DeveloperRunDetail,
   DeveloperRunInput,
@@ -89,6 +91,22 @@ function factsInput(value: unknown, fail: SqliteApplicationFailure): DeveloperFa
   return input as DeveloperFactsInput;
 }
 
+function stepDurationInput(value: unknown, fail: SqliteApplicationFailure): RunStepDurationInput {
+  const input = value as Partial<RunStepDurationInput> | null;
+  if (
+    !scoped(input) ||
+    typeof input?.since !== "string" ||
+    typeof input.until !== "string" ||
+    !TIME.test(input.since) ||
+    !TIME.test(input.until) ||
+    input.since >= input.until ||
+    typeof input.quantile !== "number" ||
+    !(input.quantile > 0 && input.quantile <= 1)
+  )
+    fail("INVALID_INPUT", "A step duration read needs an owner, an agent, a window and a quantile");
+  return input as RunStepDurationInput;
+}
+
 const MACHINE_BUCKETS_MAXIMUM = 2000;
 
 function machineInput(value: unknown, fail: SqliteApplicationFailure): DeveloperMachineInput {
@@ -157,6 +175,8 @@ export class SqliteDeveloperMetricsOperations {
     if (operation === "developerMetrics.readFacts")
       return this.readFacts(factsInput(payload, this.fail));
     if (operation === "developerMetrics.readRun") return this.readRun(runInput(payload, this.fail));
+    if (operation === "developerMetrics.readStepDuration")
+      return this.readStepDuration(stepDurationInput(payload, this.fail));
     if (operation === "developerMetrics.readMachine")
       return this.readMachine(machineInput(payload, this.fail));
     if (operation === "developerMetrics.recordReleaseStart")
@@ -944,6 +964,36 @@ export class SqliteDeveloperMetricsOperations {
         ).changes;
       return added;
     })();
+  }
+
+  private readStepDuration(input: RunStepDurationInput): RunStepDuration {
+    const durations = (
+      this.database
+        .prepare(`WITH events AS (
+          SELECT t.run_id, t.sequence, t.occurred_at, t.event_type
+          FROM runs r JOIN trace_events t
+            ON t.run_id = r.id AND t.owner_id = r.owner_id AND t.agent_id = r.agent_id
+          WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
+            AND r.created_at >= @since AND r.created_at < @until
+            AND t.event_type IN ('runtime.model_started', 'runtime.tool_intent', 'runtime.completed')
+        ), starts AS (
+          SELECT run_id, MIN(sequence) AS sequence, occurred_at
+          FROM events WHERE event_type = 'runtime.model_started' GROUP BY run_id
+        ), steps AS (
+          SELECT run_id, occurred_at,
+            LAG(occurred_at) OVER (PARTITION BY run_id ORDER BY sequence) AS previous_at
+          FROM events WHERE event_type <> 'runtime.model_started'
+        )
+        SELECT CAST(ROUND((julianday(steps.occurred_at)
+          - julianday(COALESCE(steps.previous_at, starts.occurred_at))) * 86400000) AS INTEGER) AS ms
+        FROM steps LEFT JOIN starts ON starts.run_id = steps.run_id
+        WHERE COALESCE(steps.previous_at, starts.occurred_at) IS NOT NULL
+        ORDER BY ms`)
+        .all(input) as { ms: number }[]
+    ).map((row) => Math.max(0, row.ms));
+    if (durations.length === 0) return { samples: 0, quantileMs: null };
+    const index = Math.min(durations.length - 1, Math.ceil(input.quantile * durations.length) - 1);
+    return { samples: durations.length, quantileMs: durations[index] ?? null };
   }
 
   private recordOwnerStop(input: OwnerRunStop): void {
