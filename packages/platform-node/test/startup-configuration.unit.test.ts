@@ -320,6 +320,7 @@ describe("strict product configuration", () => {
       ["deliveryTiming", { model: "typesafe-ai/jev", busyAtLeastPermille: 850 }],
       ["maxSelectedMemories", 5],
       ["mcpRead", { audience: "mcp-access-audience" }],
+      ["timeZone", "Asia/Tokyo"],
     ] as const) {
       input["runPolicy"] = { ...policy, [key]: value };
       expect(() => parseProductConfiguration(input, "2026-11-30T00:00:00.000Z")).toThrow(

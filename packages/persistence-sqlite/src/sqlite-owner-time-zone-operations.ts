@@ -3,15 +3,10 @@ import type {
   OwnerTimeZoneChange,
   OwnerTimeZoneReportResult,
   OwnerTimeZoneScope,
-  OwnerTimeZoneStorePort,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import { supportedTimeZone } from "./sqlite-time-zone.ts";
-
-type SeedInput = Parameters<OwnerTimeZoneStorePort["seed"]>[0];
-
-const SINCE_ALWAYS = "1970-01-01T00:00:00.000Z";
 
 const changeColumns = `sequence, time_zone AS timeZone, effective_from AS effectiveFrom,
   device_id AS deviceId, recorded_at AS recordedAt`;
@@ -41,8 +36,6 @@ export class SqliteOwnerTimeZoneOperations {
     switch (operation) {
       case "ownerTimeZones.changes":
         return this.changes(payload as OwnerTimeZoneScope);
-      case "ownerTimeZones.seed":
-        return this.seed(payload as SeedInput);
       case "ownerTimeZones.report":
         return this.report(payload as DeviceTimeZoneReport);
       default:
@@ -92,23 +85,6 @@ export class SqliteOwnerTimeZoneOperations {
         change.recordedAt,
       );
     return Object.freeze({ sequence, ...change });
-  }
-
-  private seed(input: SeedInput): OwnerTimeZoneChange | null {
-    this.assertDiskHeadroom();
-    if (!supportedTimeZone(input.timeZone) || !validTime(input.recordedAt))
-      return this.fail("PORT_INVALID_OPERATION", "Time zone seed is invalid");
-    if (this.last(input)) return null;
-    return this.append(
-      input,
-      {
-        timeZone: input.timeZone,
-        effectiveFrom: SINCE_ALWAYS,
-        deviceId: null,
-        recordedAt: input.recordedAt,
-      },
-      null,
-    );
   }
 
   private report(input: DeviceTimeZoneReport): OwnerTimeZoneReportResult {
