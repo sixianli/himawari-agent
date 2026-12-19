@@ -177,10 +177,10 @@ final class AccessibilityAuditTests: XCTestCase {
                 now.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
                 return true
             }
-            let window = app.windows.firstMatch.frame
+            let bounds = clearBounds(of: app)
             var seen: Set<ElementIdentity> = []
             for finding in kept {
-                if let identity = finding.identity, isFullyOnScreen(identity, in: app, window: window) {
+                if let identity = finding.identity, isFullyOnScreen(identity, in: app, bounds: bounds) {
                     seen.insert(identity)
                 }
             }
@@ -245,11 +245,28 @@ final class AccessibilityAuditTests: XCTestCase {
         return element.exists ? element.frame.height : nil
     }
 
-    private static func isFullyOnScreen(_ identity: ElementIdentity, in app: XCUIApplication, window: CGRect) -> Bool {
+    private static func clearBounds(of app: XCUIApplication) -> (window: CGRect, clear: CGRect, bars: [CGRect]) {
+        let window = app.windows.firstMatch.frame
+        var top = window.minY
+        var bottom = window.maxY
+        var bars: [CGRect] = []
+        for bar in app.navigationBars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.minY < window.midY {
+            top = max(top, bar.frame.maxY)
+            bars.append(bar.frame)
+        }
+        for bar in app.tabBars.allElementsBoundByIndex + app.toolbars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.minY > window.midY {
+            bottom = min(bottom, bar.frame.minY)
+            bars.append(bar.frame)
+        }
+        return (window, CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top)), bars)
+    }
+
+    private static func isFullyOnScreen(_ identity: ElementIdentity, in app: XCUIApplication, bounds: (window: CGRect, clear: CGRect, bars: [CGRect])) -> Bool {
         let predicate = NSPredicate(format: "label == %@ OR identifier == %@", identity.name, identity.name)
         let element = app.descendants(matching: identity.type).matching(predicate).firstMatch
         guard element.exists else { return false }
-        return window.contains(element.frame)
+        let frame = element.frame
+        return bounds.clear.contains(frame) || bounds.bars.contains { $0.contains(frame) }
     }
     private static let midLuminance = 0.5
 
