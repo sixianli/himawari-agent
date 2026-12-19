@@ -1,0 +1,111 @@
+{
+  "run": "https://github.com/sixianli/himawari-agent/actions/runs/50294283639",
+  "question": "long/trip-replan",
+  "toolSteps": [
+    {
+      "name": "bash",
+      "phase": "updated",
+      "output": ""
+    },
+    {
+      "name": "bash",
+      "phase": "updated",
+      "output": ""
+    },
+    {
+      "name": "bash",
+      "phase": "started",
+      "output": ""
+    },
+    {
+      "name": "bash",
+      "phase": "failed",
+      "output": ""
+    },
+    {
+      "name": "bash",
+      "phase": "failed",
+      "output": "工具未执行：CODING_COMPUTER_UNAVAILABLE"
+    },
+    {
+      "name": "ls",
+      "phase": "updated",
+      "output": ""
+    },
+    {
+      "name": "ls",
+      "phase": "updated",
+      "output": ""
+    },
+    {
+      "name": "ls",
+      "phase": "started",
+      "output": ""
+    },
+    {
+      "name": "ls",
+      "phase": "failed",
+      "output": ""
+    },
+    {
+      "name": "ls",
+      "phase": "failed",
+      "output": "工具未执行：CODING_COMPUTER_UNAVAILABLE"
+    },
+    {
+      "name": "find",
+      "phase": "updated",
+      "output": ""
+    },
+    {
+      "name": "find",
+      "phase": "updated",
+      "output": ""
+    },
+    {
+      "name": "find",
+      "phase": "started",
+      "output": ""
+    },
+    {
+      "name": "find",
+      "phase": "failed",
+      "output": ""
+    },
+    {
+      "name": "find",
+      "phase": "failed",
+      "output": "工具未执行：CODING_COMPUTER_UNAVAILABLE"
+    },
+    {
+      "name": "find",
+      "phase": "updated",
+      "output": ""
+    },
+    {
+      "name": "find",
+      "phase": "updated",
+      "output": ""
+    },
+    {
+      "name": "find",
+      "phase": "updated",
+      "output": ""
+    },
+    {
+      "name": "find",
+      "phase": "started",
+      "output": ""
+    },
+    {
+      "name": "find",
+      "phase": "failed",
+      "output": ""
+    },
+    {
+      "name": "find",
+      "phase": "failed",
+      "output": "工具未执行：CODING_COMPUTER_UNAVAILABLE"
+    }
+  ]
+}
