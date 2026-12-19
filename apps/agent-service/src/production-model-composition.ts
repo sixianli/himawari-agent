@@ -141,6 +141,7 @@ export interface ProductionModelComposition {
     },
   ): ProactiveModelInvoker;
   checkModel(modelRef: string): Promise<void>;
+  replaceDescriptors(descriptors: readonly ProductionGenerationDescriptor[]): Promise<void>;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
@@ -333,14 +334,33 @@ export function createProductionModelCompositionFromConfiguration(
   });
 }
 
-function modelTransportFor(
-  options: ProductionModelCompositionOptions,
-  payloadBoundary: ProtectedPiModelPayloadBoundary,
-): { readonly trusted: TrustedModelTransport; readonly pi: PiModelTransport } {
-  const piOnly = options.descriptors.filter(
+interface LiveDescriptors {
+  descriptors: readonly ProductionGenerationDescriptor[];
+  byRef: ReadonlyMap<string, ProductionGenerationDescriptor>;
+}
+
+const piOnly = (
+  descriptors: readonly ProductionGenerationDescriptor[],
+): ConfiguredPiModelDescriptor[] =>
+  descriptors.filter(
     (descriptor): descriptor is ConfiguredPiModelDescriptor =>
       descriptor.api === "openai-completions",
   );
+
+function modelTransportFor(
+  options: ProductionModelCompositionOptions,
+  payloadBoundary: ProtectedPiModelPayloadBoundary,
+  live: LiveDescriptors,
+): {
+  readonly trusted: TrustedModelTransport;
+  readonly pi: PiModelTransport;
+  readonly models: ConfiguredPiModelBindingPort;
+} {
+  const models = new ConfiguredPiModelBindingPort({
+    descriptors: piOnly(live.descriptors),
+    secretSource: options.secretSource,
+    ...(options.runtimeFactory === undefined ? {} : { runtimeFactory: options.runtimeFactory }),
+  });
   const piTransport = new PiModelTransport({
     egress: options.egress,
     egressContext: {
@@ -351,11 +371,7 @@ function modelTransportFor(
       purpose: "action-review",
     },
     ...(options.egressThreadOf === undefined ? {} : { egressThreadOf: options.egressThreadOf }),
-    models: new ConfiguredPiModelBindingPort({
-      descriptors: piOnly,
-      secretSource: options.secretSource,
-      ...(options.runtimeFactory === undefined ? {} : { runtimeFactory: options.runtimeFactory }),
-    }),
+    models,
     payloads: payloadBoundary,
     clock: options.clock,
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
@@ -366,15 +382,12 @@ function modelTransportFor(
     ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
     ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
   });
-  const configuredByRef = new Map(
-    options.descriptors.map((descriptor) => [descriptor.ref, descriptor]),
-  );
   const typeSafeTransport = new TypeSafeJevTransport({
     secrets: options.secretSource,
     payloads: payloadBoundary,
     clock: options.clock,
     pricingFor: (descriptor) => {
-      const configured = configuredByRef.get(descriptor.ref);
+      const configured = live.byRef.get(descriptor.ref);
       if (
         configured?.api !== "typesafe-systemone" ||
         configured.provider !== descriptor.provider ||
@@ -391,9 +404,10 @@ function modelTransportFor(
   });
   return {
     pi: piTransport,
+    models,
     trusted: {
       invoke: (input) => {
-        const configured = configuredByRef.get(input.descriptor.ref);
+        const configured = live.byRef.get(input.descriptor.ref);
         if (!configured) throw new Error("MODEL_DESCRIPTOR_BINDING_MISMATCH");
         return configured.api === "typesafe-systemone"
           ? typeSafeTransport.invoke(input)
@@ -407,11 +421,12 @@ export function createProductionModelComposition(
   options: ProductionModelCompositionOptions,
 ): ProductionModelComposition {
   assertProductionSecretSource(options.secretSource);
+  const live: LiveDescriptors = {
+    descriptors: options.descriptors,
+    byRef: new Map(options.descriptors.map((descriptor) => [descriptor.ref, descriptor])),
+  };
   const piModels = new ConfiguredPiModelBindingPort({
-    descriptors: options.descriptors.filter(
-      (descriptor): descriptor is ConfiguredPiModelDescriptor =>
-        descriptor.api === "openai-completions",
-    ),
+    descriptors: piOnly(live.descriptors),
     secretSource: options.secretSource,
     ...(options.runtimeFactory === undefined ? {} : { runtimeFactory: options.runtimeFactory }),
   });
@@ -423,14 +438,11 @@ export function createProductionModelComposition(
     ids: options.ids,
     clock: options.clock,
   });
-  const transport = modelTransportFor(options, payloadBoundary);
-  const configuredByRef = new Map(
-    options.descriptors.map((descriptor) => [descriptor.ref, descriptor]),
-  );
+  const transport = modelTransportFor(options, payloadBoundary, live);
   const model = new TrustedModelProviderAdapter({
     ownerId: options.ownerId,
     agentId: options.agentId,
-    descriptors: options.descriptors,
+    descriptors: live.descriptors,
     handles: options.handles,
     secretSource: options.secretSource,
     transport: transport.trusted,
@@ -440,7 +452,7 @@ export function createProductionModelComposition(
       ? {}
       : { usage: { purpose: "action-review" as const, ...options.usage } }),
     admissionCost: (descriptor: ModelDescriptor) => {
-      const configured = configuredByRef.get(descriptor.ref);
+      const configured = live.byRef.get(descriptor.ref);
       if (
         configured === undefined ||
         configured.provider !== descriptor.provider ||
@@ -516,7 +528,7 @@ export function createProductionModelComposition(
       readonly purpose?: ModelUsagePurpose;
     },
   ): ProactiveModelInvoker => {
-    const descriptor = options.descriptors.find((item) => item.ref === modelRef);
+    const descriptor = live.byRef.get(modelRef);
     if (descriptor?.api !== "openai-completions")
       throw new Error("PROACTIVE_MODEL_DISCLOSURE_DENIED");
     const model = auxiliaryModelFor(
@@ -577,7 +589,7 @@ export function createProductionModelComposition(
     });
   };
   const checkModel = async (modelRef: string): Promise<void> => {
-    const descriptor = options.descriptors.find((item) => item.ref === modelRef);
+    const descriptor = live.byRef.get(modelRef);
     if (descriptor?.api !== "openai-completions") return;
     const invocationId = `model-check:${options.ids.next("model-check")}`;
     const runId = invocationId as RunId;
@@ -639,7 +651,7 @@ export function createProductionModelComposition(
     gate: TrustedModelAdmissionGate,
     text: AuxiliaryTextOptions,
   ): Promise<string> => {
-    const descriptor = options.descriptors.find((item) => item.ref === request.modelRef);
+    const descriptor = live.byRef.get(request.modelRef);
     if (descriptor?.api !== "openai-completions" || !isModelVisible(request.dataClassification))
       throw new Error(`${text.errorPrefix}_DISCLOSURE_DENIED`);
     const invocationId = text.invocationId;
@@ -742,6 +754,15 @@ export function createProductionModelComposition(
     generateText,
     proactiveModel,
     checkModel,
-    close: () => piModels.close(),
+    replaceDescriptors: async (descriptors: readonly ProductionGenerationDescriptor[]) => {
+      await Promise.all([
+        piModels.replaceDescriptors(piOnly(descriptors)),
+        transport.models.replaceDescriptors(piOnly(descriptors)),
+      ]);
+      live.descriptors = descriptors;
+      live.byRef = new Map(descriptors.map((descriptor) => [descriptor.ref, descriptor]));
+      model.replaceDescriptors(descriptors);
+    },
+    close: () => Promise.all([piModels.close(), transport.models.close()]).then(() => undefined),
   });
 }

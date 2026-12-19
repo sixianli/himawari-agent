@@ -799,7 +799,7 @@ export async function harness(
         const port = deviceChatModels({
           ...(modelAvailability ? { availability: modelAvailability } : {}),
           ...(models.recheckWaitMs === undefined ? {} : { recheckWaitMs: models.recheckWaitMs }),
-          catalog: models.catalog,
+          catalog: { entries: () => models.catalog },
           configuration: {
             ownerId,
             agentId,

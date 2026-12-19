@@ -308,9 +308,30 @@ function providerModel(descriptor: ConfiguredPiModelDescriptor, baseUrl: string)
   } as Model<Api>;
 }
 
+function bindableDescriptors(
+  candidates: readonly ConfiguredPiModelDescriptor[],
+): readonly ConfiguredPiModelDescriptor[] {
+  const [first] = candidates;
+  if (
+    first === undefined ||
+    candidates.some(
+      (descriptor) =>
+        descriptor.provider !== first.provider ||
+        descriptor.baseUrl !== first.baseUrl ||
+        (descriptor.provider !== "magpie" && descriptor !== first),
+    ) ||
+    new Set(candidates.map(({ ref }) => ref)).size !== candidates.length
+  ) {
+    throw new TypeError("PI_MODEL_BINDING_REQUIRES_ONE_PRIMARY");
+  }
+  const descriptors = candidates.map(freezeDescriptor);
+  descriptors.forEach(validateDescriptor);
+  return Object.freeze(descriptors);
+}
+
 export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
-  readonly #descriptors: readonly ConfiguredPiModelDescriptor[];
-  readonly #byRef: ReadonlyMap<string, ConfiguredPiModelDescriptor>;
+  #descriptors: readonly ConfiguredPiModelDescriptor[];
+  #byRef: ReadonlyMap<string, ConfiguredPiModelDescriptor>;
   readonly #secretSource: PiProviderSecretSource;
   readonly #runtimeFactory: PiModelRuntimeFactory;
   #runtime: ModelRuntime | undefined;
@@ -320,23 +341,8 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
     if (!options.secretSource.productionSuitable) {
       throw new TypeError("PI_UNSAFE_PROVIDER_SECRET_SOURCE");
     }
-    const [first] = options.descriptors;
-    if (
-      first === undefined ||
-      options.descriptors.some(
-        (descriptor) =>
-          descriptor.provider !== first.provider ||
-          descriptor.baseUrl !== first.baseUrl ||
-          (descriptor.provider !== "magpie" && descriptor !== first),
-      ) ||
-      new Set(options.descriptors.map(({ ref }) => ref)).size !== options.descriptors.length
-    ) {
-      throw new TypeError("PI_MODEL_BINDING_REQUIRES_ONE_PRIMARY");
-    }
-    const descriptors = options.descriptors.map(freezeDescriptor);
-    descriptors.forEach(validateDescriptor);
-    this.#descriptors = Object.freeze(descriptors);
-    this.#byRef = new Map(descriptors.map((descriptor) => [descriptor.ref, descriptor]));
+    this.#descriptors = bindableDescriptors(options.descriptors);
+    this.#byRef = new Map(this.#descriptors.map((descriptor) => [descriptor.ref, descriptor]));
     this.#secretSource = options.secretSource;
     this.#runtimeFactory = options.runtimeFactory ?? { create: defaultRuntimeFactory };
   }
@@ -370,6 +376,20 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
     };
   }
 
+  async replaceDescriptors(next: readonly ConfiguredPiModelDescriptor[]): Promise<void> {
+    const descriptors = bindableDescriptors(next);
+    const first = descriptors[0];
+    const current = this.#descriptors[0];
+    if (first?.provider !== current?.provider || first?.baseUrl !== current?.baseUrl)
+      throw new TypeError("PI_MODEL_BINDING_REQUIRES_ONE_PRIMARY");
+    this.#descriptors = descriptors;
+    this.#byRef = new Map(descriptors.map((descriptor) => [descriptor.ref, descriptor]));
+    const runtime =
+      this.#runtime ?? (await this.#initialization?.catch(() => undefined)) ?? undefined;
+    if (runtime !== undefined && this.#descriptors === descriptors)
+      await this.registerProvider(runtime);
+  }
+
   async close(): Promise<void> {
     await this.#initialization?.catch(() => undefined);
     this.#runtime = undefined;
@@ -390,15 +410,22 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
   }
 
   private async initializeRuntime(): Promise<ModelRuntime> {
-    const first = this.#descriptors[0];
-    if (first === undefined) throw new Error("PI_MODEL_BINDING_EMPTY");
-    const baseUrl = first.baseUrl ?? AI_GATEWAY_BASE_URL;
+    if (this.#descriptors[0] === undefined) throw new Error("PI_MODEL_BINDING_EMPTY");
     const runtime = await this.#runtimeFactory.create({
       credentials: new InMemoryCredentialStore(),
       modelsPath: null,
       allowModelNetwork: false,
       refreshOnCreate: false,
     });
+    await this.registerProvider(runtime);
+    return runtime;
+  }
+
+  private async registerProvider(runtime: ModelRuntime): Promise<void> {
+    const descriptors = this.#descriptors;
+    const first = descriptors[0];
+    if (first === undefined) throw new Error("PI_MODEL_BINDING_EMPTY");
+    const baseUrl = first.baseUrl ?? AI_GATEWAY_BASE_URL;
     try {
       const hostAuth = hostSecretAuth();
       runtime.registerNativeProvider(
@@ -407,7 +434,7 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
           name: first.provider === "magpie" ? "Himawari Magpie" : "Himawari AI Gateway",
           baseUrl,
           auth: { apiKey: hostAuth },
-          models: this.#descriptors.map((descriptor) => providerModel(descriptor, baseUrl)),
+          models: descriptors.map((descriptor) => providerModel(descriptor, baseUrl)),
           api: {
             "openai-completions": openAICompletionsApi(),
             "anthropic-messages": anthropicMessagesApi(),
@@ -415,7 +442,7 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
         }),
       );
       await runtime.refresh({ allowNetwork: false });
-      for (const descriptor of this.#descriptors) {
+      for (const descriptor of descriptors) {
         if (runtime.getModel(descriptor.provider, descriptor.model) === undefined) {
           throw new Error("PI_MODEL_NOT_REGISTERED");
         }
@@ -423,6 +450,5 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
     } catch {
       throw new Error("PI_MODEL_RUNTIME_CONFIGURATION_FAILED");
     }
-    return runtime;
   }
 }

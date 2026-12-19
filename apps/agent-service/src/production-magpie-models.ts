@@ -32,6 +32,8 @@ export interface MagpieModelExpansion {
   readonly prices: ReadonlyMap<string, ModelListPrice>;
   readonly automaticRefs: ReadonlySet<string>;
   readonly owners: ReadonlyMap<string, string>;
+  readonly listed: boolean;
+  readonly rediscover: () => Promise<MagpieModelExpansion>;
 }
 
 export interface MagpieModelDiscoveryOptions {
@@ -177,11 +179,14 @@ export async function expandConfigurationWithMagpieModels(
   configuration: ProductConfiguration,
   options: MagpieModelDiscoveryOptions,
 ): Promise<MagpieModelExpansion> {
+  const rediscover = () => expandConfigurationWithMagpieModels(configuration, options);
   const unchanged: MagpieModelExpansion = {
     configuration,
     prices: new Map(),
     automaticRefs: new Set(),
     owners: new Map(),
+    listed: false,
+    rediscover,
   };
   const primary = configuration.modelDescriptors.find(
     (descriptor): descriptor is ConfiguredCompletionsGenerationModelDescriptor =>
@@ -289,5 +294,7 @@ export async function expandConfigurationWithMagpieModels(
     owners: new Map(
       entries.flatMap((entry) => (entry.ownedBy ? [[`magpie:${entry.id}`, entry.ownedBy]] : [])),
     ),
+    listed: true,
+    rediscover,
   };
 }

@@ -6,7 +6,7 @@ approved_version: "52fc68f8231f"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr744NGwXM4B59kixb8Dpf34"
 approved_at: "2026-12-19T00:56:19Z"
 approved_choice: "同意,用不了时自动换默认模型答"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
