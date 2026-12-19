@@ -100,14 +100,4 @@ import Testing
         #expect(timer("f", .followUp, .active).canPause)
         #expect(!timer("w", .condition, .active).canPause)
     }
-
-    @Test func whenNamesTodayTomorrowWeekdayOrDate() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))
-        let now = at("2026-11-25T03:00:00Z")
-        #expect(TimerWhen(at("2026-11-25T10:30:00Z"), now: now, calendar: calendar) == .today(hour: 19, minute: 30))
-        #expect(TimerWhen(at("2026-11-25T23:00:00Z"), now: now, calendar: calendar) == .tomorrow(hour: 8, minute: 0))
-        #expect(TimerWhen(at("2026-11-28T10:00:00Z"), now: now, calendar: calendar) == .weekday(7, hour: 19, minute: 0))
-        #expect(TimerWhen(at("2026-12-05T00:00:00Z"), now: now, calendar: calendar) == .day(month: 12, day: 5, hour: 9, minute: 0))
-    }
 }

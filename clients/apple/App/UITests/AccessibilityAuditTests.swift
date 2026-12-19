@@ -13,6 +13,14 @@ final class AccessibilityAuditTests: XCTestCase {
         continueAfterFailure = true
     }
 
+    private var phaseSeconds: [String: Double] = [:]
+
+    private func timed<T>(_ phase: String, _ work: () throws -> T) rethrows -> T {
+        let start = Date()
+        defer { phaseSeconds[phase, default: 0] += Date().timeIntervalSince(start) }
+        return try work()
+    }
+
     func testEveryDemoScene() throws {
         var found: [AuditFinding] = []
         let modes: [(name: String, appearance: XCUIDevice.Appearance, types: XCUIAccessibilityAuditType)] = [
@@ -21,6 +29,8 @@ final class AccessibilityAuditTests: XCTestCase {
         ]
         for scene in try Self.scenes() {
             var brightness: [String: Double] = [:]
+            phaseSeconds = [:]
+            let sceneStart = Date()
             for mode in modes {
                 XCUIDevice.shared.appearance = mode.appearance
                 let measured = audit(scene, mode: mode)
@@ -30,6 +40,8 @@ final class AccessibilityAuditTests: XCTestCase {
             let light = brightness["light"] ?? .nan
             let dark = brightness["dark"] ?? .nan
             print("A11Y_AUDIT_SCENE \(scene) light=\(light) dark=\(dark)")
+            let phases = phaseSeconds.sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value))" }.joined(separator: " ")
+            print("A11Y_AUDIT_TIME \(scene) total=\(Int(Date().timeIntervalSince(sceneStart))) \(phases)")
             guard light >= Self.midLuminance else { continue }
             XCTAssertLessThan(
                 dark,
@@ -60,20 +72,25 @@ final class AccessibilityAuditTests: XCTestCase {
         var lastFailure: Error?
         var brightness = Double.nan
         for _ in 0..<Self.auditAttempts {
-            let app = launch(scene, appearance: mode.name)
+            let app = timed("launch") { launch(scene, appearance: mode.name) }
             defer { app.terminate() }
-            Self.settleTheChat(app, scene: scene)
+            timed("settle") {
+                Self.settleTheChat(app, scene: scene)
+                if !app.collectionViews["chat.transcript"].exists { Self.waitUntilScreenStill(app, scene: scene) }
+            }
             brightness = Self.brightness(of: app)
             var found: [AuditFinding] = []
             do {
-                try app.performAccessibilityAudit(for: mode.types) { issue in
-                    found.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
-                    return true
+                try timed("audit-\(mode.name)") {
+                    try app.performAccessibilityAudit(for: mode.types) { issue in
+                        found.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
+                        return true
+                    }
                 }
                 let standardHeights = mode.name == "light" && found.contains(where: { $0.key.type == "dynamicType" && $0.identity == nil }) ? Self.heights(in: app) : nil
                 let treeBeforeReverify = app.debugDescription.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("Other,") }.joined(separator: " ⏎ ")
-                found = try Self.reverifiedAfterScrolling(found, scene: scene, mode: mode, app: app)
-                if mode.name == "light" { found = Self.reverifiedAtLargestText(found, scene: scene) }
+                found = try timed("reverify-scroll") { try Self.reverifiedAfterScrolling(found, scene: scene, mode: mode, app: app) }
+                if mode.name == "light" { found = timed("reverify-largest") { Self.reverifiedAtLargestText(found, scene: scene) } }
                 if let standardHeights { Self.reportFixedSizes(standardHeights, scene: scene) }
                 if found.contains(where: { $0.element == "(no element)" }) {
                     print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(treeBeforeReverify.prefix(9000))")
@@ -91,6 +108,21 @@ final class AccessibilityAuditTests: XCTestCase {
     private static let chatStillWindow: TimeInterval = 3
     private static let chatAlignMargin: CGFloat = 4
     private static let chatAlignAttempts = 3
+
+    private static let screenStillTimeout: TimeInterval = 6
+    private static let screenStillGap: TimeInterval = 0.5
+
+    static func waitUntilScreenStill(_ app: XCUIApplication, scene: String) {
+        let deadline = Date().addingTimeInterval(screenStillTimeout)
+        var previous = app.screenshot().pngRepresentation
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: screenStillGap)
+            let current = app.screenshot().pngRepresentation
+            if current == previous { return }
+            previous = current
+        }
+        print("A11Y_AUDIT_NOT_STILL \(scene) the screen kept changing for \(Int(screenStillTimeout)) seconds before the audit")
+    }
 
     static func settleTheChat(_ app: XCUIApplication, scene: String) {
         let transcript = app.collectionViews["chat.transcript"]
@@ -177,10 +209,10 @@ final class AccessibilityAuditTests: XCTestCase {
                 now.append(AuditFinding(scene: scene, mode: mode.name, issue: issue))
                 return true
             }
-            let window = app.windows.firstMatch.frame
+            let bounds = clearBounds(of: app)
             var seen: Set<ElementIdentity> = []
             for finding in kept {
-                if let identity = finding.identity, isFullyOnScreen(identity, in: app, window: window) {
+                if let identity = finding.identity, isFullyOnScreen(identity, in: app, bounds: bounds) {
                     seen.insert(identity)
                 }
             }
@@ -245,11 +277,28 @@ final class AccessibilityAuditTests: XCTestCase {
         return element.exists ? element.frame.height : nil
     }
 
-    private static func isFullyOnScreen(_ identity: ElementIdentity, in app: XCUIApplication, window: CGRect) -> Bool {
+    private static func clearBounds(of app: XCUIApplication) -> (window: CGRect, clear: CGRect, bars: [CGRect]) {
+        let window = app.windows.firstMatch.frame
+        var top = window.minY
+        var bottom = window.maxY
+        var bars: [CGRect] = []
+        for bar in app.navigationBars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.minY < window.midY {
+            top = max(top, bar.frame.maxY)
+            bars.append(bar.frame)
+        }
+        for bar in app.tabBars.allElementsBoundByIndex + app.toolbars.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.minY > window.midY {
+            bottom = min(bottom, bar.frame.minY)
+            bars.append(bar.frame)
+        }
+        return (window, CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top)), bars)
+    }
+
+    private static func isFullyOnScreen(_ identity: ElementIdentity, in app: XCUIApplication, bounds: (window: CGRect, clear: CGRect, bars: [CGRect])) -> Bool {
         let predicate = NSPredicate(format: "label == %@ OR identifier == %@", identity.name, identity.name)
         let element = app.descendants(matching: identity.type).matching(predicate).firstMatch
         guard element.exists else { return false }
-        return window.contains(element.frame)
+        let frame = element.frame
+        return bounds.clear.contains(frame) || bounds.bars.contains { $0.contains(frame) }
     }
     private static let midLuminance = 0.5
 

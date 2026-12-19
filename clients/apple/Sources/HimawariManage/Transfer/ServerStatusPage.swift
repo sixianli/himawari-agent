@@ -174,7 +174,7 @@ struct ServerStatusReport: Equatable {
 
 struct ServerStatusPage: View {
     let store: ServerStatusStore
-    var openMemoryBackground: (() -> Void)? = nil
+    var opensMemoryBackground = false
     let back: () -> Void
 
     var body: some View {
@@ -211,15 +211,9 @@ struct ServerStatusPage: View {
         }
         Section {
             ForEach(report.services, id: \.title) { line in
-                if line.opensMemoryBackground, let openMemoryBackground {
-                    Button(action: openMemoryBackground) {
-                        HStack(spacing: 8) {
-                            ServerStatusLineRow(line: line, ownElement: false)
-                            Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                                .foregroundStyle(Color.hmMuted)
-                                .accessibilityHidden(true)
-                        }
-                        .contentShape(Rectangle())
+                if line.opensMemoryBackground, opensMemoryBackground {
+                    NavigationLink(value: HerPage.Page.memoryBackground) {
+                        ServerStatusLineRow(line: line, ownElement: false)
                     }
                     .accessibilityIdentifier("server-status-memory-background")
                 } else {

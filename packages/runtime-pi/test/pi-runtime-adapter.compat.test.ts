@@ -1795,6 +1795,10 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(observedOptions[0]?.sessionManager?.getEntries?.()).toEqual([
       expect.objectContaining({
         type: "message",
+        message: expect.objectContaining({ role: "system", content: expect.any(String) }),
+      }),
+      expect.objectContaining({
+        type: "message",
         message: expect.objectContaining({ role: "user" }),
       }),
       expect.objectContaining({
@@ -1917,7 +1921,10 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     await collect(adapter.run(request));
 
     const entries = observedOptions[0]?.sessionManager?.getEntries?.();
-    expect(entries).toHaveLength(3);
+    expect(entries).toHaveLength(4);
+    expect(entries?.[0]).toEqual(
+      expect.objectContaining({ message: expect.objectContaining({ role: "system" }) }),
+    );
     expect(entries?.at(-1)).toEqual(
       expect.objectContaining({
         type: "compaction",
@@ -2273,6 +2280,108 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       occurredAt: NOW,
     });
     expect(events.some(({ type }) => type === "runtime.completed")).toBe(false);
+  });
+
+  it("keeps every answer part the owner was shown when the round is stopped mid-sentence", async () => {
+    const stopped: Parameters<RuntimeProjectionPort["captureFinalAnswer"]>[0][] = [];
+    const projection = Object.assign(new RecordingProjection(), {
+      async captureStoppedAnswer(
+        input: Parameters<RuntimeProjectionPort["captureFinalAnswer"]>[0],
+      ) {
+        stopped.push(input);
+        return "stopped-answer-1";
+      },
+    });
+    const said = (timestamp: number, text: string) => ({
+      role: "assistant",
+      timestamp,
+      content: [{ type: "text", text }],
+    });
+    let releasePrompt: (() => void) | undefined;
+    let shown = false;
+    const promptBlocked = new Promise<void>((resolve) => {
+      releasePrompt = resolve;
+    });
+    const adapter = createAdapter(
+      projection,
+      new RecordingRuntimeTools(),
+      fakeSessionFactory(async (emit) => {
+        emit({ type: "agent_start" });
+        emit({ type: "message_start", message: said(1, "") });
+        emit({
+          type: "message_update",
+          message: said(1, "先查一下。"),
+          assistantMessageEvent: { type: "text_delta", contentIndex: 0 },
+        });
+        emit({ type: "message_end", message: { ...said(1, "先查一下。"), stopReason: "toolUse" } });
+        emit({ type: "message_start", message: said(2, "") });
+        emit({
+          type: "message_update",
+          message: said(2, "查到了，向日葵"),
+          assistantMessageEvent: { type: "text_delta", contentIndex: 0 },
+        });
+        shown = true;
+        await promptBlocked;
+      }),
+    );
+
+    const running = collect(adapter.run(request));
+    await vi.waitFor(() => expect(shown).toBe(true));
+    await expect(adapter.captureStoppedAnswer(request.runId)).resolves.toBe("stopped-answer-1");
+    await adapter.cancel(request.runId, "run_cancelled");
+    releasePrompt?.();
+    await running;
+
+    expect(stopped).toEqual([
+      {
+        runId: request.runId,
+        text: "先查一下。\n\n查到了，向日葵",
+        dataClassification: request.dataClassification,
+      },
+    ]);
+    expect(projection.finalAnswers).toEqual([]);
+    await expect(adapter.captureStoppedAnswer(request.runId)).resolves.toBeNull();
+  });
+
+  it("[reverse] keeps nothing when the round is stopped before any answer text was shown", async () => {
+    const stopped: unknown[] = [];
+    const projection = Object.assign(new RecordingProjection(), {
+      async captureStoppedAnswer(input: unknown) {
+        stopped.push(input);
+        return "stopped-answer-1";
+      },
+    });
+    let releasePrompt: (() => void) | undefined;
+    let thinking = false;
+    const promptBlocked = new Promise<void>((resolve) => {
+      releasePrompt = resolve;
+    });
+    const adapter = createAdapter(
+      projection,
+      new RecordingRuntimeTools(),
+      fakeSessionFactory(async (emit) => {
+        emit({ type: "agent_start" });
+        emit({
+          type: "message_update",
+          message: {
+            role: "assistant",
+            timestamp: 1,
+            content: [{ type: "thinking", thinking: "plan" }],
+          },
+          assistantMessageEvent: { type: "thinking_delta", contentIndex: 0 },
+        });
+        thinking = true;
+        await promptBlocked;
+      }),
+    );
+
+    const running = collect(adapter.run(request));
+    await vi.waitFor(() => expect(thinking).toBe(true));
+    await expect(adapter.captureStoppedAnswer(request.runId)).resolves.toBeNull();
+    await adapter.cancel(request.runId, "run_cancelled");
+    releasePrompt?.();
+    await running;
+    expect(stopped).toEqual([]);
   });
 
   it("streams mapped events before the Pi turn settles", async () => {
@@ -2644,6 +2753,15 @@ describe("Pi Agent Runtime adapter compatibility", () => {
               { activity: "跑步", activityIcon: "walk" },
               { id: "own-activity-call" },
             ),
+            ai.fauxToolCall(
+              "tool_result_get",
+              {
+                toolCallId: "activity-call",
+                activity: "取回第一页的搜索结果",
+                activityIcon: "history",
+              },
+              { id: "recall-activity-call" },
+            ),
           ],
           { stopReason: "toolUse" },
         );
@@ -2680,6 +2798,12 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           required: ["activity"],
           additionalProperties: false,
         },
+      },
+      {
+        definition: "tool-result-recall",
+        name: "tool_result_get",
+        capabilityRef: "context.tool_result_get",
+        capabilityHandleRef: null,
       },
     ];
     const adapter = new PiAgentRuntimeAdapter({
@@ -2730,7 +2854,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         }[];
       }
     ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
+          }[];
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("restaurant_search")).toMatchObject({
       properties: {
         query: { type: "string" },
@@ -2750,6 +2887,14 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       },
       required: ["activity"],
       additionalProperties: false,
+    });
+    expect(offered.get("tool_result_get")).toMatchObject({
+      properties: {
+        toolCallId: { type: "string" },
+        activity: { type: "string", description: TOOL_ACTIVITY_PARAMETER.text },
+        activityIcon: { type: "string", description: TOOL_ACTIVITY_ICON_PARAMETER.text },
+      },
+      required: ["toolCallId"],
     });
     expect(head?.content.split(CHAT_PROCESS_ICONS_SECTION.text)).toHaveLength(2);
     const executed = new Map(
@@ -2771,6 +2916,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const history = JSON.stringify(
       (followUpContext as { readonly messages: readonly unknown[] }).messages,
     );
+    expect(history).not.toContain('Validation failed for tool \\"tool_result_get\\"');
     expect(history).toContain("找附近的牛肉店");
     expect(history).toContain("map-pin");
   });
@@ -2965,7 +3111,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         }[];
       }
     ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
+          }[];
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("diary_note")).toEqual({
       type: "object",
       properties: { note: { type: "string" } },
@@ -3103,7 +3262,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         }[];
       }
     ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
+          }[];
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("diary_note")).toEqual({
       type: "object",
       properties: { note: { type: "string" } },
@@ -3231,18 +3403,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const events = await collect(adapter.run(request));
 
     expect(events.at(-1)?.type).toBe("runtime.completed");
-    const head = (
-      observedContext as {
-        readonly messages: readonly {
-          readonly content: string;
-          readonly toolsAdded: readonly {
-            readonly name: string;
-            readonly parameters: unknown;
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
           }[];
-        }[];
-      }
-    ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("diary_note")).toEqual(
       withToolActivityParameters({
         type: "object",
@@ -5681,4 +5855,69 @@ it("hands tool images to the model next to the tool text", async () => {
     { type: "text", text: expect.stringContaining("Screenshot taken.") },
     { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
   ]);
+});
+
+it("[ADR-0351] stops before the next tool when the service hands over, and the next service runs it once", async () => {
+  const model = await createFauxModelFixture("完成", {
+    name: "restaurant_search",
+    id: "handover-call",
+    arguments: { query: "test" },
+  });
+  const tools = new RecordingRuntimeTools();
+  const snapshots = new Map<string, string>();
+  const projection = new HistoryRecordingProjection({ ...DEFAULT_CONTEXT, history: [] });
+  const create = () =>
+    new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
+      egress: testModelEgress(),
+      projection,
+      tools,
+      models: model.models,
+      cwd: process.cwd(),
+      now: () => NOW,
+      admission: async (scope) => allowAdmission(scope),
+      logicalSlot: (_r, n) => `handover:${n}`,
+      continuations: {
+        save: async (_request, value) => {
+          const ref = `continuation:${snapshots.size}`;
+          snapshots.set(ref, JSON.stringify(value));
+          return ref;
+        },
+        load: async (_request, ref) => JSON.parse(snapshots.get(ref) ?? "null"),
+      },
+    });
+  const stopping = create();
+  stopping.pauseForHandover();
+  const input = { ...request, modelRef: model.descriptor.ref };
+  const first = await collect(stopping.run(input));
+  const paused = first.at(-1);
+  expect(paused).toMatchObject({ type: "runtime.handover_paused", toolCallId: "handover-call" });
+  if (paused?.type !== "runtime.handover_paused") throw new Error("Expected a handover pause");
+  expect(tools.execute).not.toHaveBeenCalled();
+  expect(first.some((event) => event.type === "runtime.cancelled")).toBe(false);
+
+  const resumed = await collect(
+    create().run({ ...input, continuationRef: paused.continuationRef }),
+  );
+  expect(tools.execute).toHaveBeenCalledTimes(1);
+  expect(resumed.at(-1)?.type).toBe("runtime.completed");
+});
+
+it("[ADR-0351] lets a run without a tool call finish its answer while the service hands over", async () => {
+  const model = await createFauxModelFixture("只回答，不用工具");
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new HistoryRecordingProjection({ ...DEFAULT_CONTEXT, history: [] }),
+    tools: new RecordingRuntimeTools(),
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_r, n) => `handover-answer:${n}`,
+    continuations: { save: async () => "continuation:unused", load: async () => null },
+  });
+  adapter.pauseForHandover();
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)?.type).toBe("runtime.completed");
 });

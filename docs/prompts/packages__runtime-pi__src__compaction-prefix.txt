@@ -1,6 +1,13 @@
 调用点：packages/runtime-pi/src/compaction-prefix.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
+== runtime.compaction.kept-note ==
+用途：压缩摘要请求的指令后面接这一段：说明最后几条消息压缩后原样保留，摘要不用复述它们，但它们之前的内容（包括这一轮做到哪一步）都要写进去
+位置：appended-message　输出：free-text
+运行时填入：count（下面用 ⟦名字⟧ 标出）
+----
+压缩以后，上面最后 ⟦count⟧ 条消息会原样留在对话里，摘要不用复述它们；它们之前的所有内容，包括这一轮已经做到哪一步、还差什么，都要写进摘要。
+
 == runtime.compaction.summary-instruction ==
 用途：压缩摘要请求末尾追加的一条用户消息：请求前面沿用原对话的工具、系统提示和历史，只靠这条消息说明要写交接摘要、不要调用工具
 位置：appended-message　输出：free-text
