@@ -293,7 +293,7 @@ case "$mode" in
     marks="$(mktemp -d)"
     began="$(date +%s)"
     : > "$marks/window"
-    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 | mark_window "$marks/window" '^DEPLOY_STEP_START S2_STOP ' '^DEPLOY_RESULT '
+    SSH_ORIGINAL_COMMAND="deploy $commit - 1" HIMAWARI_DEPLOY_REPO_URL="file://$origin" HIMAWARI_DEPLOY_LOCK_WAIT_SECONDS=0 "$entry_library/himawari-deploy-entry" 2>&1 | mark_window "$marks/window" '^DEPLOY_STEP_START (S2_STOP|S7_HANDOVER) ' '^DEPLOY_RESULT '
     code="${PIPESTATUS[0]}"
     backups_during DEPLOY - "$marks/window" "$began" || { [[ "$code" -ne 0 ]] || code=86; }
     rm -rf "$marks"

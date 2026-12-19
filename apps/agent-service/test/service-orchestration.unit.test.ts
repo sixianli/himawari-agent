@@ -1,4 +1,7 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: mock repository uses dynamic ports
+import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { PassThrough } from "node:stream";
 import { EXECUTION_UDS_ERROR_CODES, ExecutionUdsError } from "@himawari-agent/platform-node";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +36,7 @@ const boundary = vi.hoisted(() => ({
   recoverExecutions: vi.fn(),
   fileRead: vi.fn(),
   sandbox: vi.fn(),
+  sandboxHost: vi.fn(),
   key: vi.fn(),
   modelComposition: vi.fn(),
   memoryComposition: vi.fn(),
@@ -145,6 +149,7 @@ vi.mock("../src/production-file-read-services.js", () => ({
 }));
 vi.mock("../src/production-sandbox-services.js", () => ({
   createProductionSandboxServices: boundary.sandbox,
+  prepareSandboxHost: boundary.sandboxHost,
 }));
 
 const authority = {
@@ -160,6 +165,7 @@ let configuration: ReturnType<typeof config>;
 let mockListenPort = 43117;
 let repository: {
   close: ReturnType<typeof vi.fn>;
+  promote: ReturnType<typeof vi.fn>;
   startupRecovery: ReturnType<typeof vi.fn>;
   [key: string]: unknown;
 };
@@ -270,6 +276,9 @@ beforeEach(() => {
   boundary.database.mockReturnValue({ close: vi.fn() });
   boundary.status.mockReturnValue({ quickCheck: "ok", sqliteVersion: "fixture" });
   repository = {
+    promote: vi.fn(async () => {
+      boundary.events.push("repository.promote");
+    }),
     close: vi.fn(async () => {
       boundary.events.push("repository.close");
     }),
@@ -392,6 +401,10 @@ beforeEach(() => {
   boundary.key.mockResolvedValue(new Uint8Array(32).fill(3));
   boundary.fileRead.mockReturnValue({});
   boundary.sandbox.mockResolvedValue(undefined);
+  boundary.sandboxHost.mockImplementation(async () => {
+    boundary.events.push("sandbox-host.prepared");
+    return undefined;
+  });
 });
 afterEach(async () => {
   signal?.();
@@ -403,6 +416,7 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("agent service startup ownership", () => {
@@ -444,6 +458,7 @@ describe("agent service startup ownership", () => {
       .map((line) => JSON.parse(line) as Record<string, unknown>);
     const steps = lines.filter((line) => line["event"] === "startup.step");
     expect(steps.map((line) => line["step"])).toEqual([
+      "sandbox-host-prepared",
       "state-opened",
       "authority-claimed",
       "worker-binding-read",
@@ -461,6 +476,71 @@ describe("agent service startup ownership", () => {
       lines.indexOf(steps.at(-1) as Record<string, unknown>),
     );
   });
+  it("[ADR 0351] stands by while the running release holds the state root, then takes over and claims authority once it lets go", async () => {
+    vi.stubEnv("HIMAWARI_AGENT_STANDBY", "1");
+    const runtime = await mkdtemp(path.join(tmpdir(), "himawari-standby-"));
+    try {
+      boundary.initialize.mockResolvedValue({ data: "/fixture-state/data", runtime });
+      const marker = path.join(runtime, "agent-service.standby");
+      const markerSeen: boolean[] = [];
+      const locked = Object.assign(new Error("held"), { code: "SQLITE_STATE_ROOT_LOCKED" });
+      repository.promote
+        .mockImplementationOnce(async () => {
+          throw locked;
+        })
+        .mockImplementationOnce(async () => {
+          markerSeen.push((await lstat(marker).catch(() => undefined))?.isFile() === true);
+          throw locked;
+        });
+      const leaseHeld = Object.assign(new Error("live lease"), { code: "PORT_CONFLICT" });
+      lease.start.mockRejectedValueOnce(leaseHeld);
+      start();
+      for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
+        await vi.advanceTimersByTimeAsync(50);
+        await lstat(runtime);
+      }
+      expect(boundary.open.mock.calls[0]?.[0]).toMatchObject({ standby: true });
+      expect(repository.promote).toHaveBeenCalledTimes(3);
+      expect(markerSeen).toEqual([true]);
+      expect(await lstat(marker).catch(() => undefined)).toBeUndefined();
+      expect(lease.start).toHaveBeenCalledTimes(2);
+      const steps = stdout
+        .split("\n")
+        .filter((line) => line.includes('"startup.step"'))
+        .map((line) => (JSON.parse(line) as Record<string, unknown>)["step"]);
+      expect(steps.filter((step) => step !== "sandbox-host-prepared").slice(0, 3)).toEqual([
+        "standby",
+        "state-opened",
+        "authority-claimed",
+      ]);
+      expect(steps.indexOf("sandbox-host-prepared")).toBeLessThan(steps.indexOf("state-opened"));
+      expect(stdout).toContain('"service.ready"');
+    } finally {
+      await rm(runtime, { recursive: true, force: true });
+    }
+  });
+
+  it("[ADR 0351] does not wait on a state root it cannot open for another reason", async () => {
+    vi.stubEnv("HIMAWARI_AGENT_STANDBY", "1");
+    repository.promote.mockRejectedValueOnce(
+      Object.assign(new Error("corrupt"), { code: "SQLITE_STATE_ROOT_LOCK_CORRUPT" }),
+    );
+    start();
+    await settle();
+    expect(repository.promote).toHaveBeenCalledOnce();
+    expect(lease.start).not.toHaveBeenCalled();
+    expect(stdout).not.toContain('"standby"');
+  });
+
+  it("[ADR 0351] opens the state root directly and never stands by unless the supervisor started it as the next release", async () => {
+    start();
+    await settle();
+    expect(boundary.open.mock.calls[0]?.[0]).toMatchObject({ standby: false });
+    expect(repository.promote).not.toHaveBeenCalled();
+    expect(stdout).not.toContain('"standby"');
+    expect(stdout).toContain('"service.ready"');
+  });
+
   it("recovers before publishing boot, connects the worker, then drains in dependency order", async () => {
     start();
     await settle();
@@ -472,11 +552,16 @@ describe("agent service startup ownership", () => {
       expect.anything(),
       expect.objectContaining({ workerBootId: "worker-boot", authorityLeaseId: "lease-entry" }),
     );
-    expect(boundary.events.slice(0, 3)).toEqual([
+    expect(boundary.events.slice(0, 4)).toEqual([
+      "sandbox-host.prepared",
       "authority.start",
       "admission.start",
       "payload.start",
     ]);
+    expect(boundary.sandbox).toHaveBeenCalledWith(
+      expect.objectContaining({ host: expect.any(Promise) }),
+    );
+    expect(stdout).toContain('"step":"sandbox-host-prepared"');
     signal?.();
     await settle();
     expect(await exit).toBe(0);
@@ -874,7 +959,11 @@ function web() {
   const runs = {
     admission: vi.fn(),
     dispatcher: { stopAccepting: vi.fn() },
-    coordinator: { cancel: vi.fn(), interruptAllExecutions: vi.fn() },
+    coordinator: {
+      cancel: vi.fn(),
+      interruptAllExecutions: vi.fn(),
+      pauseAllForHandover: vi.fn(async () => ({ paused: 0, unsettled: 0 })),
+    },
     loop: {
       state: "running",
       start: vi.fn(async () => {
@@ -995,6 +1084,55 @@ describe("web service composition and readiness", () => {
     expect(repository.close).toHaveBeenCalledOnce();
     expect(f.model.composition.close).toHaveBeenCalledOnce();
   });
+
+  it.each([[false], [true]])(
+    "[ADR 0351] pauses Runs for the step-time P99 only when the supervisor marked a handover stop (handover %s)",
+    async (handingOver) => {
+      {
+        const runtime = await mkdtemp(path.join(tmpdir(), "himawari-handover-stop-"));
+        try {
+          boundary.initialize.mockResolvedValue({ data: "/fixture-state/data", runtime });
+          const readStepDuration = vi.fn(async () => ({ samples: 40, quantileMs: 4_000 }));
+          repository["developerMetrics"] = vi.fn(() => ({
+            readStepDuration,
+            recordReleaseStart: vi.fn(async () => {}),
+          }));
+          const f = web();
+          start();
+          for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
+            await vi.advanceTimersByTimeAsync(50);
+            await lstat(runtime);
+          }
+          expect(stdout).toContain('"service.ready"');
+          if (handingOver)
+            await writeFile(path.join(runtime, "agent-service.handover-stop"), "r2\n");
+          signal?.();
+          for (let step = 0; step < 20; step += 1) {
+            await vi.advanceTimersByTimeAsync(50);
+            await lstat(runtime);
+          }
+          const plan = await readFile(path.join(runtime, "agent-service.stop-plan.json"), "utf8")
+            .then((text) => JSON.parse(text) as Record<string, unknown>)
+            .catch(() => undefined);
+          if (handingOver) {
+            expect(f.runs.coordinator.pauseAllForHandover).toHaveBeenCalledWith(4_000);
+            expect(plan).toMatchObject({ waitMs: 4_000 });
+            expect(readStepDuration).toHaveBeenCalledWith(
+              expect.objectContaining({ quantile: 0.99 }),
+            );
+          } else {
+            expect(f.runs.coordinator.pauseAllForHandover).not.toHaveBeenCalled();
+            expect(readStepDuration).not.toHaveBeenCalled();
+            expect(plan).toBeUndefined();
+          }
+          expect(f.runs.coordinator.interruptAllExecutions).toHaveBeenCalled();
+          expect(await exit).toBe(0);
+        } finally {
+          await rm(runtime, { recursive: true, force: true });
+        }
+      }
+    },
+  );
 
   it("stops background scans while Run interruption is still draining", async () => {
     const f = web();

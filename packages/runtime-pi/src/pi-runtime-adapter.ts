@@ -1507,6 +1507,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   readonly #dependencies: PiAgentRuntimeAdapterDependencies;
   readonly #activeSessions = new Map<RuntimeRequest["runId"], AgentSession>();
   readonly #cancelledRuns = new Set<RuntimeRequest["runId"]>();
+  #handoverRequested = false;
   readonly #runsCancelledForGood = new Set<RuntimeRequest["runId"]>();
   readonly #toolChangeSupport = new ToolChangeSupport();
   readonly #shownAnswers = new Map<
@@ -1657,6 +1658,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     if (!isModelVisible(classification)) throw new TypeError("RUNTIME_CONTENT_NOT_MODEL_VISIBLE");
   }
 
+  pauseForHandover(): void {
+    this.#handoverRequested = true;
+  }
+
   async captureStoppedAnswer(runId: RuntimeRequest["runId"]): Promise<PayloadRef | null> {
     const shown = this.#shownAnswers.get(runId);
     const capture = this.#dependencies.projection.captureStoppedAnswer;
@@ -1716,7 +1721,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const answeredTexts: string[] = [];
     const shownAnswer = new Map<unknown, string>();
     this.#shownAnswers.set(request.runId, { request, texts: shownAnswer });
-    let suspended: Extract<RuntimeEvent, { type: "runtime.suspended" }> | undefined;
+    let suspended:
+      | Extract<RuntimeEvent, { type: "runtime.suspended" | "runtime.handover_paused" }>
+      | undefined;
     let unknownTool: Extract<RuntimeEvent, { type: "runtime.result_unknown" }> | undefined;
     const parallelToolsInFlight = new Set<string>();
     let abortWhenToolsSettle = false;
@@ -2255,6 +2262,20 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               if (parallelToolsInFlight.size === 0) active.agent.abort();
               else abortWhenToolsSettle = true;
             },
+            pauseForHandover: (invocation, continuationRef) => {
+              const active = this.#activeSessions.get(request.runId);
+              if (!this.#handoverRequested || suspended || unknownTool || !active) return false;
+              suspended = {
+                type: "runtime.handover_paused",
+                runId: request.runId,
+                continuationRef,
+                toolCallId: invocation.toolCallId,
+                occurredAt: this.now(),
+              };
+              if (parallelToolsInFlight.size === 0) active.agent.abort();
+              else abortWhenToolsSettle = true;
+              return true;
+            },
             unknown: (invocation, result) => {
               unknownTool ??= {
                 type: "runtime.result_unknown",
@@ -2687,6 +2708,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       assertKnown(toolCallId: string): void;
       checkpoint(invocation: RuntimeToolInvocation): Promise<string | undefined>;
       suspend(invocation: RuntimeToolInvocation, approval: RuntimeApprovalWait): Promise<void>;
+      pauseForHandover(invocation: RuntimeToolInvocation, continuationRef: string): boolean;
       unknown(
         invocation: RuntimeToolInvocation,
         result: Awaited<ReturnType<RuntimeToolPort["execute"]>>,
@@ -2795,8 +2817,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           };
         }
         reconciliation.assertKnown(toolCallId);
+        let continuationRef: string | undefined;
         try {
-          const continuationRef = await reconciliation.checkpoint(invocation);
+          continuationRef = await reconciliation.checkpoint(invocation);
           if (continuationRef && invocation.context)
             invocation = { ...invocation, context: { ...invocation.context, continuationRef } };
         } catch {
@@ -2810,6 +2833,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             isError: true,
           };
         }
+        if (continuationRef && reconciliation.pauseForHandover(invocation, continuationRef))
+          throw new Error("RUNTIME_TOOL_SUSPENDED");
         signal?.throwIfAborted();
         try {
           result = await this.#dependencies.tools.execute(
