@@ -3,11 +3,9 @@ import HimawariCore
 
 extension M {
     static var timersTitle: String { text("定时提醒", ja: "リマインダーとタイマー", en: "Reminders and Timers") }
-
-
-
-
-    static var timersLoadFailed: String { text("没读到定时，下拉再试一次", ja: "タイマーを読み込めませんでした。引っ張って再試行", en: "Couldn't load timers. Pull to try again") }
+    static var timersEmpty: String { text("没有定时提醒", ja: "リマインダーはありません", en: "No Reminders") }
+    static var timersEmptyDetail: String { text("在主对话里说“明早 8 点提醒我…”就能设", ja: "メインの会話で「明日の朝 8 時に知らせて…」と言えば設定できます", en: "Say “Remind me at 8 tomorrow…” in the main chat to set one") }
+    static var timersLoadFailed: String { text("读不到定时提醒", ja: "リマインダーを読み込めません", en: "Couldn't Load Reminders") }
 
     static func timerKind(_ kind: OwnerTimer.Kind) -> String {
         switch kind {
@@ -30,24 +28,6 @@ extension M {
         case .pause: text("暂停“\(name)”", ja: "「\(name)」を一時停止", en: "Pause “\(name)”")
         case .resume: text("继续“\(name)”", ja: "「\(name)」を再開", en: "Resume “\(name)”")
         case .cancel: text("撤销“\(name)”", ja: "「\(name)」を取り消す", en: "Cancel “\(name)”")
-        }
-    }
-
-    static func timerWhen(_ when: TimerWhen) -> String {
-        func clock(_ hour: Int, _ minute: Int) -> String { String(format: "%d:%02d", hour, minute) }
-        switch when {
-        case let .today(hour, minute):
-            return text("今天 \(clock(hour, minute))", ja: "今日 \(clock(hour, minute))", en: "Today \(clock(hour, minute))")
-        case let .tomorrow(hour, minute):
-            return text("明天 \(clock(hour, minute))", ja: "明日 \(clock(hour, minute))", en: "Tomorrow \(clock(hour, minute))")
-        case let .weekday(weekday, hour, minute):
-            let index = (weekday - 1 + 7) % 7
-            let zh = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][index]
-            let ja = ["日曜", "月曜", "火曜", "水曜", "木曜", "金曜", "土曜"][index]
-            let en = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][index]
-            return text("\(zh) \(clock(hour, minute))", ja: "\(ja) \(clock(hour, minute))", en: "\(en) \(clock(hour, minute))")
-        case let .day(month, day, hour, minute):
-            return text("\(month) 月 \(day) 日 \(clock(hour, minute))", ja: "\(month)月\(day)日 \(clock(hour, minute))", en: "\(month)/\(day) \(clock(hour, minute))")
         }
     }
 

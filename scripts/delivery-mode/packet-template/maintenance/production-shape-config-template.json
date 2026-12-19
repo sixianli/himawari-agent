@@ -11,7 +11,6 @@
   "runPolicy": {
     "version": "owner-policy-v1",
     "memoryLimit": 20,
-    "timeZone": "Asia/Shanghai",
     "coding": {
       "hostId": "himawari-prod-host",
       "workerInstanceId": "execution-worker:himawari-prod-deployment",

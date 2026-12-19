@@ -9,6 +9,7 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import {
   initializeStateRoot,
+  isRuntimePartition,
   JsonFileConfigurationPort,
   storedProductConfiguration,
   writeAuthorityFile,
@@ -28,7 +29,7 @@ export async function runInitializeCommand(arguments_: readonly string[]): Promi
   if (
     root !== path.join(parent, path.basename(root)) ||
     root === parent ||
-    configuration.runtimeDirectory !== path.join(root, "runtime") ||
+    !isRuntimePartition(root, configuration.runtimeDirectory) ||
     configuration.cacheDirectory !== path.join(root, "cache") ||
     !configuration.memory.storagePath.startsWith(`${path.join(root, "data")}${path.sep}`)
   )
@@ -40,7 +41,7 @@ export async function runInitializeCommand(arguments_: readonly string[]): Promi
       throw new Error("INITIALIZATION_TARGET_EXISTS");
     throw error;
   }
-  const layout = await initializeStateRoot(root);
+  const layout = await initializeStateRoot(root, configuration.runtimeDirectory);
   const lock = await acquireStateRootLock(root);
   try {
     await mkdir(configuration.memory.storagePath, { recursive: true, mode: 0o700 });

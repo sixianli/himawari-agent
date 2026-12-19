@@ -117,42 +117,24 @@ enum M {
     static var passkeyCreate: String { text("创建通行密钥", ja: "パスキーを作成", en: "Create Passkey") }
     static var passkeyCreated: String { text("已创建", ja: "作成済み", en: "Created") }
     static var passkeyExplain: String {
-        text(
-            "在这台设备上创建后，会随 iCloud 钥匙串同步。你的其他 iPhone 和 Mac 打开 Himawari 就能直接用它登录。",
-            ja: "このデバイスで作成すると iCloud キーチェーンで同期され、ほかの iPhone や Mac の Himawari にそのままサインインできます。",
-            en: "Once created on this device, it syncs with iCloud Keychain, so your other iPhone and Mac can sign in to Himawari with it."
-        )
+        text("随 iCloud 钥匙串同步，你的其他 iPhone 和 Mac 也能用它登录。", ja: "iCloud キーチェーンで同期され、ほかの iPhone や Mac でもサインインできます。", en: "Syncs with iCloud Keychain so your other iPhone and Mac can sign in with it.")
     }
     static var passkeyFailed: String { text("没能创建通行密钥，请稍后再试。", ja: "パスキーを作成できませんでした。しばらくしてからもう一度お試しください。", en: "Couldn’t create the passkey. Try again later.") }
     static var nameTitle: String { text("你的称呼", ja: "呼び名", en: "What Himawari calls you") }
     static var namePlaceholder: String { text("比如 Andy", ja: "例：Andy", en: "For example, Andy") }
     static var nameFooter: String {
-        text(
-            "Himawari 跟你说话时用这个称呼。留空就不用称呼。最多 40 个字。",
-            ja: "話しかけるときにこの名前で呼びます。空欄なら名前で呼びません。40 文字まで。",
-            en: "Himawari uses this name when talking to you. Leave it empty for no name. Up to 40 characters."
-        )
+        let limit = PersonalStore.nameLimit
+        return text("留空就不用称呼，最多 \(limit) 个字。", ja: "空欄なら呼び名なし。\(limit) 文字まで。", en: "Leave empty for no name. Up to \(limit) characters.")
     }
     static var nameUnset: String { text("未设置", ja: "未設定", en: "Not set") }
     static var modelTitle: String { text("Himawari 用的模型", ja: "Himawari が使うモデル", en: "Himawari's model") }
     static var modelFooter: String {
-        text(
-            "从下一条消息起，Himawari 用选中的模型回答你从 App 发的消息。选项由服务器提供。",
-            ja: "次のメッセージから、アプリから送ったメッセージに選んだモデルで答えます。選択肢はサーバーから届きます。",
-            en: "From your next message, Himawari answers what you send from the app with this model. The list comes from the server."
-        )
+        text("从下一条消息起生效。", ja: "次のメッセージから使います。", en: "Applies from your next message.")
     }
     static var priceNote: String {
-        text(
-            "价格是 Magpie 清单里的标价（美元 / 百万 token）。“便宜”“适中”“较贵”按清单里所有有标价的模型，用“输入价 + 输出价”从低到高平分三档。已付费套餐内使用不另外扣费，但越贵越快用完套餐额度。",
-            ja: "価格は Magpie の一覧にある定価です（米ドル / 100 万トークン）。「安い」「中程度」「高め」は、定価のあるモデルを「入力 + 出力」の安い順に三等分したものです。契約済みプランの範囲内なら追加料金はかかりませんが、高いほど早く枠を使い切ります。",
-            en: "Prices are list prices from Magpie (USD per million tokens). Cheap, Mid and Pricey split every priced model into thirds by input plus output price. Use inside a paid plan costs nothing extra, but pricier models use up the plan sooner."
-        )
+        text("价格是 Magpie 标价（美元 / 百万 token）；便宜、适中、较贵按“输入价 + 输出价”把有标价的模型平分三档。套餐内不另外扣费。", ja: "価格は Magpie の定価（米ドル / 100 万トークン）。安い・中程度・高めは「入力 + 出力」で定価のあるモデルを三等分。プラン内なら追加料金はかかりません。", en: "Magpie list prices (USD per million tokens). Cheap, Mid and Pricey split priced models into thirds by input plus output price. No extra cost inside a paid plan.")
     }
     static var thinkingTitle: String { text("思考深度", ja: "考える深さ", en: "Thinking depth") }
-    static var thinkingFooter: String {
-        text("想得越深，回答越慢。", ja: "深く考えるほど、答えは遅くなります。", en: "Deeper thinking answers more slowly.")
-    }
     static func thinkingLevel(_ level: String) -> String {
         switch level {
         case "off": text("关闭", ja: "オフ", en: "Off")
@@ -192,9 +174,6 @@ enum M {
     static var aboutTitle: String { text("关于", ja: "このアプリについて", en: "About") }
     static var changelogTitle: String { text("更新内容", ja: "アップデート内容", en: "What's new") }
     static var changelogEmpty: String { text("还没有更新记录", ja: "まだ記録がありません", en: "No updates yet") }
-    static func changelogDay(month: Int, day: Int) -> String {
-        text("\(month)月\(day)日", ja: "\(month)月\(day)日", en: "\(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][max(0, min(11, month - 1))]) \(day)")
-    }
     static var aboutVersion: String { text("版本", ja: "バージョン", en: "Version") }
     static var aboutServer: String { text("服务器", ja: "サーバー", en: "Server") }
     static var aboutService: String { text("服务", ja: "サービス", en: "Service") }
@@ -204,25 +183,17 @@ enum M {
     static var aboutNotConnected: String { text("没有连着", ja: "未接続", en: "Not connected") }
     static var tryAgain: String { text("再试一次", ja: "もう一度", en: "Try again") }
     static var allowancesTitle: String { text("不用再问", ja: "もう聞かないこと", en: "Don't Ask Again") }
+    static var allowancesEmptyTitle: String { text("还没有不用再问的事", ja: "まだありません", en: "Nothing Yet") }
     static var allowancesEmpty: String {
-        text(
-            "在同意卡片上选“几天内”或“以后都行”的，会列在这里。",
-            ja: "承認カードで「数日間」や「今後ずっと」を選んだものが、ここに並びます。",
-            en: "Anything you allow for a few days or always on an approval card shows up here."
-        )
+        text("同意时选“几天内”或“以后都行”，会列在这里", ja: "承認で「数日間」や「今後ずっと」を選ぶとここに並びます", en: "Choose “a few days” or “always” when you approve")
     }
     static var allowanceDaysTitle: String { text("“几天内都行”是几天", ja: "「数日間」は何日", en: "How many days \"a few days\" lasts") }
     static func allowanceDaysValue(_ days: Int) -> String { text("\(days) 天", ja: "\(days)日", en: days == 1 ? "1 day" : "\(days) days") }
-    static var allowanceDaysDone: String { text("好", ja: "OK", en: "OK") }
     static var allowanceDaysFailed: String { text("没改成，再试一次", ja: "変更できませんでした。もう一度試してください", en: "Couldn't change it. Try again") }
     static var revoke: String { text("撤销", ja: "取り消す", en: "Revoke") }
     static var revokeFailed: String { text("没撤掉，再试一次", ja: "取り消せませんでした。もう一度試してください", en: "Couldn't revoke. Try again") }
     static var allowancesFoot: String {
-        text(
-            "Himawari 读过网页、邮件之后，这些都不算数，照样先问你。花钱每次都问，不会出现在这里。",
-            ja: "ウェブページやメールを読んだあとは、これらは無効になり、いつも通りあなたに確認します。お金を使うことは毎回確認するので、ここには出てきません。",
-            en: "After Himawari reads a web page or email, none of these count and Himawari asks you first. Spending is asked every time and never shows up here."
-        )
+        text("读过网页或邮件后、要花钱时，照样先问你。", ja: "ウェブやメールを読んだ後とお金を使う時は、毎回確認します。", en: "Himawari still asks after reading a web page or email, and before spending.")
     }
     static func allowanceScope(_ allowance: OwnerAllowance) -> String {
         let created = Timestamp.parse(allowance.createdAt)
@@ -312,9 +283,9 @@ enum M {
             return text("按主对话里定的勿扰时段", ja: "会話で決めたおやすみ時間", en: "Quiet hours set in chat")
         }
         return text(
-            "勿扰 \(start.shortText)–\(end.shortText)",
-            ja: "おやすみ時間 \(start.shortText)–\(end.shortText)",
-            en: "Quiet \(start.shortText)–\(end.shortText)"
+            "勿扰 \(start.shortText())–\(end.shortText())",
+            ja: "おやすみ時間 \(start.shortText())–\(end.shortText())",
+            en: "Quiet \(start.shortText())–\(end.shortText())"
         )
     }
     static var pauseMemory: String { text("暂停记忆", ja: "記憶を一時停止", en: "Pause memory") }
@@ -355,9 +326,6 @@ enum M {
     static var delete: String { text("删除", ja: "削除", en: "Delete") }
     static var edit: String { text("改一改", ja: "直す", en: "Edit") }
     static var save: String { text("存", ja: "保存", en: "Save") }
-    static var editNote: String {
-        text("改完后，“怎么知道的”会记成你亲手改的", ja: "直したあと、「どうして知っているか」はあなたが直したと記録されます", en: "After you edit, \"How I know\" will say you changed it")
-    }
     static var actionFailed: String { text("没办成，再试一次", ja: "できませんでした。もう一度", en: "That didn't go through. Try again") }
     static var confirmDelete: String {
         let days = ClientCapabilities.memoryTrashDays
@@ -505,24 +473,18 @@ enum M {
     }
 
     static func shortDate(_ date: Date) -> String {
-        let style = Date.FormatStyle.dateTime.month(.defaultDigits).day()
-        return date.formatted(style.locale(Locale(identifier: ManageLanguage.current == .en ? "en_US" : ManageLanguage.current == .ja ? "ja_JP" : "zh_CN")))
+        SystemDate.day(date)
     }
 
     static func pairedDay(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.month, .day], from: date)
-        let month = parts.month ?? 1
-        let day = parts.day ?? 1
-        return text("\(month) 月 \(day) 日", ja: "\(month)月\(day)日", en: date.formatted(.dateTime.month(.abbreviated).day().locale(Locale(identifier: "en_US"))))
+        SystemDate.day(date)
     }
 
 
     static var thisIPhone: String { text("这台 iPhone", ja: "この iPhone", en: "This iPhone") }
 
     static func relative(_ date: Date) -> String {
-        let formatted = date.formatted(.relative(presentation: .named).locale(locale))
-        guard ManageLanguage.current == .zh else { return formatted }
-        return formatted.replacingOccurrences(of: #"(\d)(\p{Han})"#, with: "$1 $2", options: .regularExpression)
+        date.formatted(.relative(presentation: .named).locale(locale))
     }
 
     static func presence(_ presence: DevicePresence) -> String {
@@ -557,9 +519,7 @@ enum M {
     static var lastConnected: String { text("上次连上", ja: "最後の接続", en: "Last connected") }
     static var cancel: String { text("取消", ja: "キャンセル", en: "Cancel") }
 
-    private static var locale: Locale {
-        Locale(identifier: ManageLanguage.current == .en ? "en_US" : ManageLanguage.current == .ja ? "ja_JP" : "zh_CN")
-    }
+    private static var locale: Locale { .autoupdatingCurrent }
 
     static var yourWords: String { text("你的原话", ja: "あなたの言葉", en: "Your words") }
     static var notificationsTitle: String { text("通知", ja: "通知", en: "Notifications") }
@@ -576,12 +536,8 @@ enum M {
         text("改过 \(count) 次", ja: "\(count) 回変更", en: count == 1 ? "Changed once" : "Changed \(count) times")
     }
 
-    static func dayAndTime(_ date: Date, now: Date, calendar: Calendar) -> String {
-        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
-        if calendar.isDate(date, inSameDayAs: now) {
-            return text("今天 \(time)", ja: "今日 \(time)", en: "Today \(time)")
-        }
-        return "\(shortDate(date)) \(time)"
+    static func dayAndTime(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        SystemDate.dayAndTime(date, now: now, calendar: calendar)
     }
     static var gmailTitle: String { "Gmail" }
     static var gmailConnectTitle: String { text("连接 Gmail，让 Himawari 帮你盯收件箱", ja: "Gmail を接続して受信箱を見てもらう", en: "Connect Gmail so Himawari keeps an eye on your inbox") }

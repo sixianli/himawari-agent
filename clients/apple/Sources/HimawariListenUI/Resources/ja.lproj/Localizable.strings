@@ -11,8 +11,6 @@
 "intro.note" = "毎回あなたが開始します。バックグラウンドで勝手にマイクをオンにしません。";
 "intro.start" = "聞き始める";
 "intro.later" = "あとで";
-"back" = "戻る";
-"close" = "閉じる";
 "enroll.title" = "声を覚える";
 "enroll.progress" = "%d 文目 / 全 %d 文";
 "enroll.hint" = "読み上げると、次の文に進みます";

@@ -54,6 +54,10 @@ export class ProductionRecallCitations {
     return withoutPendingRecallCitation(text);
   }
 
+  stoppedAnswer(text: string): string {
+    return splitRecallCitations(withoutPendingRecallCitation(text)).answer;
+  }
+
   async recordUsed(
     request: Pick<
       RuntimeRequest,

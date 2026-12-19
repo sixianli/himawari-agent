@@ -174,6 +174,26 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     );
   }
 
+  async captureStoppedAnswer(input: {
+    readonly runId: RunId;
+    readonly text: string;
+    readonly dataClassification: DataClassification;
+  }): Promise<PayloadRef> {
+    if (input.text.trim().length === 0) {
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "A stopped answer Payload cannot be empty",
+      );
+    }
+    return this.commitTextArtifact(
+      input.runId,
+      "final_answer",
+      runArtifactKey("stopped-answer", input.runId),
+      input.text,
+      input.dataClassification,
+    );
+  }
+
   async proposeCompaction(input: {
     readonly runId: RunId;
     readonly sessionId: RuntimeProjectionRequest["sessionId"];

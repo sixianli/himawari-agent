@@ -8,7 +8,7 @@ import {
   openLenientReadonly, openImmutableReadonly, openReadWriteDatabase, collectTidyState, tidyDatabaseSidecars, settleDatabaseAfterStop, unreleasedLeaseExpiry,
   recoveryIdForSchema,
   readRollbackApproval, requireFreshInspection,
-  readPreUpgradeAuthorization, evidenceRoot, oldPrefix, newPrefix, operations, sha,
+  readPreUpgradeAuthorization, readLiveUpgradeAuthorization, evidenceRoot, oldPrefix, newPrefix, operations, sha,
   readOriginalConfiguration, staticRootConfiguration, staticRootConfigurationBytes, configurationStage, requireAppliedConfigurationStage, staticRootConfigurationSha256,
   approvedModelRef, approvedModelLimits, approvedPublicFetchBytes, approvedEmbeddingDescriptor, approvedSpeech, currentSchema, targetSchema,
   migrateDatabase, readMigrationContent, describeMigrationSnapshot,
@@ -16,7 +16,8 @@ import {
 import { fixed } from "../s0-db/read-s0-db.mjs";
 import { createRawRecoveryPoint, verifyRawRecoveryPoint, restoreRawRecoveryPoint, recoveryMethod } from "./raw-copy-recovery.mjs";
 
-const actions = new Set(["S3_COPY51", "S7_CONFIG_APPLY", "S9_SIDECAR_TIDY", "S9_RAW_RESTORE51"]);
+const actions = new Set(["S3_COPY51", "S7_CONFIG_APPLY", "S7_CONFIG_STAGE", "S9_SIDECAR_TIDY", "S9_RAW_RESTORE51"]);
+const withoutStateLock = new Set(["S7_CONFIG_STAGE", "S9_SIDECAR_TIDY"]);
 const afterStop = new Set(["S7_CONFIG_APPLY"]);
 
 function requireSchemaGate(state, schema) {
@@ -61,8 +62,8 @@ async function verifyRetainedRecovery(binding, expectedDigest, light = false) {
   return { proof, reference };
 }
 
-async function applyStaticRootConfiguration(binding) {
-  requireStopped();
+async function applyStaticRootConfiguration(binding, { live = false } = {}) {
+  if (!live) requireStopped();
   const configPath = binding.paths.config;
   const nextPath = `${configPath}.next`;
   assert.equal(sha(readFileSync(configPath)), binding.service.oldConfigSha256, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_CONFIG_REQUIRED");
@@ -91,7 +92,7 @@ async function applyStaticRootConfiguration(binding) {
     rmSync(nextPath, { force: true });
     throw error;
   }
-  requireStopped();
+  if (!live) requireStopped();
   renameSync(nextPath, configPath);
   const info = lstatSync(configPath);
   assert(info.isFile() && info.uid === process.getuid() && (info.mode & 0o777) === 0o600 && sha(readFileSync(configPath)) === sha(bytes), "__PKT_LABEL_UPPER___MAINTENANCE_CONFIG_READBACK_FAILED");
@@ -106,7 +107,7 @@ async function main(action) {
   const retain = (name, value) => retainedJson(name, value, { supersede: action.startsWith("S9_") });
   retain(`${action.toLowerCase()}-started.json`, report);
   try {
-    if (action !== "S9_SIDECAR_TIDY") await requireStateUnlocked(["S3_COPY51", "S9_RAW_RESTORE51"].includes(action) ? oldPrefix : newPrefix);
+    if (!withoutStateLock.has(action)) await requireStateUnlocked(["S3_COPY51", "S9_RAW_RESTORE51"].includes(action) ? oldPrefix : newPrefix);
     if (action === "S3_COPY51") {
       const settled = await settleDatabaseAfterStop({
         database: fixed.database,
@@ -163,6 +164,15 @@ async function main(action) {
       requireSchemaGate(applied, targetSchema);
       verifyHistoryUnchanged(preswitch, applied);
       report.after = retain("s7-config-apply-after__PKT_TARGET_SCHEMA__.json", applied);
+    } else if (action === "S7_CONFIG_STAGE") {
+      assert.equal(targetSchema, currentSchema, "__PKT_LABEL_UPPER___MAINTENANCE_HANDOVER_SCHEMA_CHANGES");
+      const preupgrade = readLiveUpgradeAuthorization(binding);
+      report.preupgradeAuthorization = retain("s7-preupgrade-authorization.json", preupgrade);
+      report.authorizationVerification = { passed: true, configurationSha256: preupgrade.configurationSha256, authorizationSha256: report.preupgradeAuthorization.sha256, checkedAt: preupgrade.checkedAt };
+      report.configuration = retain("s7-config-apply.json", await applyStaticRootConfiguration(binding, { live: true }));
+      const authorization = readLiveUpgradeAuthorization(binding);
+      assert.equal(authorization.configurationSha256, staticRootConfigurationSha256(binding), "__PKT_LABEL_UPPER___MAINTENANCE_STATIC_ROOT_CONFIG_BYTES_CHANGED");
+      report.authorization = retain("s7-static-root-authorization.json", authorization);
     } else if (action === "S9_SIDECAR_TIDY") {
       const approval = readRollbackApproval(binding, "S9_RAW_RESTORE51");
       report.approvalSha256 = approval.sha256;
@@ -223,7 +233,7 @@ async function main(action) {
         assert.equal(report.authorityMirrorCompatibility.compatible, true, "__PKT_LABEL_UPPER___MAINTENANCE_RESTORED_AUTHORITY_MIRROR_INCOMPATIBLE");
       } finally { authorityDatabase.close(); }
     }
-    requireStopped();
+    if (action !== "S7_CONFIG_STAGE") requireStopped();
     report.passed = true;
     report.finishedAt = new Date().toISOString();
     const retained = retain(`${action.toLowerCase()}-result.json`, report);

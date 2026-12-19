@@ -256,15 +256,15 @@ function parseArguments(arguments_: readonly string[]): ParsedAdminCommand {
   });
 }
 
-function stateLayout(stateRoot: string) {
+function stateLayout(stateRoot: string, runtimeDirectory: string) {
   return Object.freeze({
     root: stateRoot,
     data: path.join(stateRoot, "data"),
-    runtime: path.join(stateRoot, "runtime"),
+    runtime: runtimeDirectory,
     cache: path.join(stateRoot, "cache"),
     payloadCiphertext: path.join(stateRoot, "data", "payload-ciphertext"),
     authorityFile: path.join(stateRoot, "authority.json"),
-    agentServiceBootBindingFile: path.join(stateRoot, "runtime", "agent-service.boot.json"),
+    agentServiceBootBindingFile: path.join(runtimeDirectory, "agent-service.boot.json"),
   });
 }
 
@@ -280,7 +280,7 @@ async function resourceStatus(
 
 async function doctor(configurationPath: string) {
   const configuration = await new JsonFileConfigurationPort(configurationPath).load();
-  const layout = stateLayout(configuration.stateRoot);
+  const layout = stateLayout(configuration.stateRoot, configuration.runtimeDirectory);
   const authority = await readAuthorityFile(layout).catch(() => undefined);
   const sqlite = await Promise.resolve()
     .then(() => inspectSqliteDatabaseReadOnly(path.join(layout.data, "product.sqlite")))
@@ -420,7 +420,7 @@ function requiredSecret(
 
 async function recoveryAdapter(configurationPath: string, secretDirectory: string) {
   const configuration = await new JsonFileConfigurationPort(configurationPath).load();
-  const layout = stateLayout(configuration.stateRoot);
+  const layout = stateLayout(configuration.stateRoot, configuration.runtimeDirectory);
   const authority = await readAuthorityFile(layout);
   if (
     authority.id !== configuration.deploymentId ||
@@ -541,7 +541,7 @@ async function activationPreflight(pathInput: string | null) {
 async function transferAdapter(parsed: ParsedAdminCommand) {
   if (!parsed.secretDirectory) throw new Error(ADMIN_CLI_ERROR_CODES.ARGUMENT_INVALID);
   const configuration = await new JsonFileConfigurationPort(parsed.configurationPath).load();
-  const layout = stateLayout(configuration.stateRoot);
+  const layout = stateLayout(configuration.stateRoot, configuration.runtimeDirectory);
   const authority = await readAuthorityFile(layout).catch(() => undefined);
   const source = new RestrictedSecretFileSource(parsed.secretDirectory);
   const payloadKey = requiredSecret(configuration, "payload-encryption");

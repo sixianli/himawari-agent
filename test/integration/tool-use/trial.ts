@@ -74,12 +74,8 @@ export async function runToolUseTrial(input: {
       usage: input.usage,
       overLimit: input.overLimit,
       runId: TOOL_USE_RUN_ID,
-      configuration: (stateRoot, timeZone) =>
-        liveConfiguration(
-          stateRoot,
-          timeZone,
-          createMagpieLiveConfiguration(stateRoot, input.modelBaseUrl),
-        ),
+      configuration: (stateRoot) =>
+        liveConfiguration(stateRoot, createMagpieLiveConfiguration(stateRoot, input.modelBaseUrl)),
       tools: async ({ configuration, workspaceRoot, steps, fixture }) => {
         world = await openToolUseWorld({
           configuration,

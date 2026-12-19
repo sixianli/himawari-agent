@@ -126,6 +126,12 @@
       "reason": "只给 unit、配置、pair-supervisor 和资格证据这类小文件算摘要；数据库不经过这里"
     }
   ],
+  "scripts/delivery-mode/packet-template/systemd/S7-handover.py": [
+    {
+      "call": "return filename.read_bytes()",
+      "reason": "unit、配置、bindings、交接用的上线包脚本和固定版本的 node 可执行文件（最大，约 120 MB）；数据库不经过这里"
+    }
+  ],
   "scripts/delivery-mode/packet-template/systemd/S7-startup-readback.mjs": [
     {
       "call": "readFileSync(filename)",

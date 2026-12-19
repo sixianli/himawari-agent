@@ -7,6 +7,7 @@ import {
   checkDesign,
   contrastRatio,
   findContrastProblems,
+  findDrillInViolations,
   findFontViolations,
   findPronounViolations,
   findStructureViolations,
@@ -481,23 +482,23 @@ it("checks every code color against the code block background, not only the page
 
 it("lets the baseline hold known debt but never more, and flags entries that went stale", () => {
   const found = [
-    { file: "A.swift", line: 1, code: "fixed-font" },
-    { file: "A.swift", line: 2, code: "fixed-font" },
-    { file: "B.swift", line: 1, code: "fixed-font" },
+    { file: "A.swift", line: 1, code: "number-literal" },
+    { file: "A.swift", line: 2, code: "number-literal" },
+    { file: "B.swift", line: 1, code: "number-literal" },
   ];
   expect(
-    applyBaseline(found, [{ file: "A.swift", code: "fixed-font", count: 2, why: "x" }]),
+    applyBaseline(found, [{ file: "A.swift", code: "number-literal", count: 2, why: "x" }]),
   ).toEqual([found[2]]);
   expect(
-    applyBaseline(found, [{ file: "A.swift", code: "fixed-font", count: 1, why: "x" }]).length,
+    applyBaseline(found, [{ file: "A.swift", code: "number-literal", count: 1, why: "x" }]).length,
   ).toBe(3);
   expect(
     applyBaseline(found.slice(2), [
-      { file: "A.swift", code: "fixed-font", count: 2, why: "x" },
+      { file: "A.swift", code: "number-literal", count: 2, why: "x" },
     ]).map((p) => p.code),
-  ).toEqual(["fixed-font", "baseline-stale"]);
+  ).toEqual(["number-literal", "baseline-stale"]);
   expect(
-    applyBaseline(found.slice(0, 2), [{ file: "A.swift", code: "fixed-font", count: 2 }]).map(
+    applyBaseline(found.slice(0, 2), [{ file: "A.swift", code: "number-literal", count: 2 }]).map(
       (p) => p.code,
     ),
   ).toEqual(["baseline-without-reason"]);
@@ -683,4 +684,134 @@ it("generates the app accent color from the text token, so buttons and links are
   });
   expect(accent.colors[1].appearances).toEqual([{ appearance: "luminosity", value: "dark" }]);
   expect(accent.colors[1].color.components.red).toBe("0.894");
+});
+
+const shippedTimerRow = `    private func row(_ timer: OwnerTimer) -> some View {
+        HStack(spacing: SL.rowGap) {
+            Button { open(timer.timerId) } label: {
+                VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                    Text(timer.name)
+                        .hmType(SL.rowValue)
+                        .foregroundStyle(Color.hmText)
+                        .lineLimit(1)`;
+
+const shippedListenCapsule = `    static func capsule(_ title: String, primary: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 15, weight: primary ? .semibold : .regular))
+            .foregroundStyle(primary ? Color.hmOnText : Color.hmText)
+            .padding(.horizontal, primary ? 18 : 16)
+            .frame(height: 44)
+            .background(primary ? Color.hmText : Color.hmFill, in: Capsule())
+    }`;
+
+const shippedStepsClose = `                    Button(action: close) {
+                        Icon(.x, size: DesignTokens.IconSize.glassButton)
+                            .foregroundStyle(Color.hmText)
+                            .frame(width: DesignTokens.Size.glassButton, height: DesignTokens.Size.glassButton)
+                            .background(Color.hmFill, in: Circle())
+                    }
+                    .buttonStyle(.pressable)`;
+
+it("catches the timer row that opened its page from a plain button and showed no arrow", () => {
+  const codes = findDrillInViolations(
+    shippedTimerRow,
+    "Sources/HimawariManage/Timers/TimersPage.swift",
+  ).map((v) => v.code);
+  expect(codes).toEqual(["drill-in-button"]);
+  const fixed = `            NavigationLink(value: HerPage.Page.timer(timer.timerId)) {
+                VStack(alignment: .leading, spacing: SL.rowTextGap) {`;
+  expect(findDrillInViolations(fixed, "Sources/HimawariManage/Timers/TimersPage.swift")).toEqual(
+    [],
+  );
+  expect(
+    findDrillInViolations(
+      `Button(M.open) { openURL(url) }`,
+      "Sources/HimawariManage/AboutPage.swift",
+    ),
+  ).toEqual([]);
+});
+
+it("catches the listening page's capsule built in a static func with a fixed font size", () => {
+  const file = "Sources/HimawariListenUI/ListenLiveViews.swift";
+  expect(findViolations(shippedListenCapsule, file).map((v) => v.code)).toContain("fixed-font");
+  expect(findStructureViolations(shippedListenCapsule, file).map((v) => [v.code, v.line])).toEqual([
+    ["no-hand-drawn-button", 7],
+  ]);
+  const fixed = `    func listenPrimaryButton() -> some View {
+        buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(Color.hmText)
+    }`;
+  expect(findViolations(fixed, file)).toEqual([]);
+  expect(findStructureViolations(fixed, file)).toEqual([]);
+});
+
+it("catches a sheet close drawn as a circle and accepts the system close button", () => {
+  expect(
+    findStructureViolations(shippedStepsClose, "Sources/HimawariChat/ProcessRowView.swift").map(
+      (v) => [v.code, v.line],
+    ),
+  ).toEqual([["no-hand-drawn-button", 1]]);
+  expect(
+    findStructureViolations(
+      "SystemCloseButton(action: close)",
+      "Sources/HimawariChat/ProcessRowView.swift",
+    ),
+  ).toEqual([]);
+  const statusDot = `Circle()
+                .fill(Color.hmMuted)
+                .frame(width: DesignTokens.Size.statusDot, height: DesignTokens.Size.statusDot)`;
+  expect(
+    findStructureViolations(statusDot, "Sources/HimawariChat/BackgroundWorkView.swift"),
+  ).toEqual([]);
+});
+
+it("catches the gold wave and the fixed title font the listening page shipped", () => {
+  expect(
+    findViolations(
+      "    public static let waveColor = Color(.sRGB, red: 242 / 255, green: 193 / 255, blue: 78 / 255, opacity: 1)",
+      "Sources/HimawariListenUI/ListenLiveViews.swift",
+    ).map((v) => v.code),
+  ).toContain("color-literal");
+  expect(
+    findViolations(
+      "                .font(.system(size: 18, weight: .bold))",
+      "Sources/HimawariListenUI/ListenSheets.swift",
+    ).map((v) => v.code),
+  ).toContain("fixed-font");
+  expect(
+    findViolations(".font(.rounded(96, weight: .bold))", "X.swift").map((v) => v.code),
+  ).toContain("fixed-font");
+});
+
+it("keeps fixed fonts, color literals and drawn buttons out of the baseline unless the file is a demo or developer tool", () => {
+  const page = {
+    file: "Sources/HimawariListenUI/ListenSheets.swift",
+    code: "fixed-font",
+    count: 5,
+    why: "以后再改",
+  };
+  const problems = Array.from({ length: 5 }, (_, line) => ({
+    file: page.file,
+    line,
+    code: "fixed-font",
+    text: "",
+  }));
+  expect(applyBaseline(problems, [page]).map((p) => p.code)).toEqual(["baseline-not-allowed"]);
+  expect(applyBaseline(problems, [{ ...page, only: "demo" }])).toEqual([]);
+  const drill = {
+    file: "Sources/HimawariManage/MemoryRootView.swift",
+    code: "drill-in-button",
+    count: 1,
+    why: "等 PR 合入",
+  };
+  expect(
+    applyBaseline([{ file: drill.file, line: 1, code: "drill-in-button", text: "" }], [drill]),
+  ).toEqual([]);
+  expect(
+    applyBaseline(
+      [1, 2].map((line) => ({ file: drill.file, line, code: "drill-in-button", text: "" })),
+      [drill],
+    ).map((p) => p.code),
+  ).toEqual(["drill-in-button", "drill-in-button"]);
 });

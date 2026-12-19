@@ -111,7 +111,7 @@ const RULES = [
   },
   {
     code: "fixed-font",
-    pattern: /\.font\(\s*\.system\(\s*size:/u,
+    pattern: /\.font\(\s*(?:Font)?\.(?:system\(\s*size:|rounded\(\s*\d)/u,
   },
   {
     code: "screen-height-lock",
@@ -255,10 +255,20 @@ function block(lines, start) {
   return taken;
 }
 
+const CAPSULE_BACKGROUND = /\.background\([^\n]*\bCapsule\(\)/u;
+const SHAPE_BACKGROUND = /\.background\([^\n]*\b(?:Capsule|Circle)\(\)/u;
+const TAP_SIZED_FRAME =
+  /\.frame\([^\n]*\b(?:height|minHeight):\s*(?:(?:4[4-9]|[5-9]\d)\b|[\w.]*(?:minTapTarget|glassButton|[bB]uttonSize|composerButton|speakButton|pill\w*|liveActivityButton)\b)/u;
+
 function drawsCapsule(lines) {
   return lines.some((line, index) => {
-    if (/\.background\([^\n]*\bCapsule\(\)/u.test(line)) return true;
+    if (CAPSULE_BACKGROUND.test(line)) return true;
     if (/\bCapsule\(\)\s*\.(?:fill|stroke|strokeBorder)\b/u.test(line)) return true;
+    if (
+      SHAPE_BACKGROUND.test(line) &&
+      chainAround(lines, index).some((link) => TAP_SIZED_FRAME.test(link))
+    )
+      return true;
     return (
       /^\s*Capsule\(\)\s*$/u.test(line) &&
       /^\s*\.(?:fill|stroke|strokeBorder)\b/u.test(lines[index + 1] ?? "")
@@ -267,7 +277,39 @@ function drawsCapsule(lines) {
 }
 
 function backsWithCapsule(taken) {
-  return taken.some((line) => /\.background\([^\n]*\bCapsule\(\)/u.test(line));
+  return taken.some((line) => CAPSULE_BACKGROUND.test(line));
+}
+
+function chainAround(lines, index) {
+  let start = index;
+  while (start > 0 && lines[start].trim().startsWith(".")) start -= 1;
+  let end = index;
+  while (end + 1 < lines.length && lines[end + 1].trim().startsWith(".")) end += 1;
+  return lines.slice(start, end + 1);
+}
+
+function drawsButtonShape(lines, index) {
+  if (!SHAPE_BACKGROUND.test(lines[index])) return false;
+  const chain = chainAround(lines, index);
+  return (
+    /^\s*(?:Text|Icon|Label|HStack|Image)\b/u.test(chain[0]) &&
+    chain.some((line) => TAP_SIZED_FRAME.test(line))
+  );
+}
+
+export const DRILL_IN_DIRECTORIES = ["Sources/HimawariManage"];
+const DRILL_IN_BUTTON =
+  /\bButton\s*(?:\(\s*action:\s*(open(?:[A-Z]\w*)?)\s*\)|\{\s*(open(?:[A-Z]\w*)?)\()/u;
+const NOT_DRILL_IN = new Set(["openURL", "openSettings", "openSystemSettings"]);
+
+export function findDrillInViolations(source, file) {
+  const violations = [];
+  source.split("\n").forEach((line, index) => {
+    const match = DRILL_IN_BUTTON.exec(line);
+    if (match && !NOT_DRILL_IN.has(match[1] ?? match[2]))
+      violations.push({ file, line: index + 1, code: "drill-in-button", text: line.trim() });
+  });
+  return violations;
 }
 
 function helpers(lines, taken) {
@@ -293,13 +335,15 @@ export function findThemeViolations(source, file) {
 export function findStructureViolations(source, file) {
   const violations = [];
   const lines = source.split("\n");
+  let reportedUntil = -1;
   lines.forEach((line, index) => {
     if (MEASURED_SHEET.test(line))
       violations.push({ file, line: index + 1, code: "no-measured-sheet", text: line.trim() });
-    if (
+    const opensButton =
       (BUTTON_OPEN.test(line) || BUTTON_STYLE_OPEN.test(line)) &&
-      (drawsCapsule(block(lines, index)) || backsWithCapsule(helpers(lines, block(lines, index))))
-    )
+      (drawsCapsule(block(lines, index)) || backsWithCapsule(helpers(lines, block(lines, index))));
+    if (opensButton) reportedUntil = index + block(lines, index).length - 1;
+    if (opensButton || (index > reportedUntil && drawsButtonShape(lines, index)))
       violations.push({ file, line: index + 1, code: "no-hand-drawn-button", text: line.trim() });
   });
   return violations;
@@ -391,6 +435,14 @@ export function findContrastProblems(tokens, rule = TEXT_CONTRAST) {
   return problems;
 }
 
+export const NO_BASELINE_CODES = new Set([
+  "fixed-font",
+  "color-literal",
+  "no-hand-drawn-button",
+  "no-theme-color",
+]);
+export const BASELINE_ONLY_FOR = new Set(["demo", "developer-tool"]);
+
 export function applyBaseline(problems, baseline) {
   const counted = new Map();
   for (const problem of problems) {
@@ -402,6 +454,14 @@ export function applyBaseline(problems, baseline) {
     const entry = allowed.get(`${problem.file}|${problem.code}`);
     return !entry || counted.get(`${problem.file}|${problem.code}`) > entry.count;
   });
+  const forbidden = baseline
+    .filter((entry) => NO_BASELINE_CODES.has(entry.code) && !BASELINE_ONLY_FOR.has(entry.only))
+    .map((entry) => ({
+      file: BASELINE,
+      line: 0,
+      code: "baseline-not-allowed",
+      text: `${entry.file} ${entry.code}: only a demo scene or a developer tool may keep this; fix the page`,
+    }));
   const stale = baseline
     .filter(
       (entry) => !entry.why || (counted.get(`${entry.file}|${entry.code}`) ?? 0) < entry.count,
@@ -412,7 +472,7 @@ export function applyBaseline(problems, baseline) {
       code: entry.why ? "baseline-stale" : "baseline-without-reason",
       text: `${entry.file} ${entry.code} allows ${entry.count}, found ${counted.get(`${entry.file}|${entry.code}`) ?? 0}`,
     }));
-  return [...remaining, ...stale];
+  return [...remaining, ...forbidden, ...stale];
 }
 
 function swiftFiles(directory) {
@@ -442,6 +502,13 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
       const relative = path.relative(root, file);
       problems.push(...findThemeViolations(source, relative));
       problems.push(...findStructureViolations(source, relative));
+    }
+  }
+  for (const directory of DRILL_IN_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(
+        ...findDrillInViolations(readFileSync(file, "utf8"), path.relative(root, file)),
+      );
     }
   }
   for (const directory of PRONOUN_DIRECTORIES) {
@@ -501,7 +568,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      "APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .glassProminent, .bordered or a List row instead of drawing a Capsule behind a button\n",
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .glassProminent, .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }
