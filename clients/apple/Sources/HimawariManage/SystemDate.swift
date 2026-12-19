@@ -33,6 +33,8 @@ enum SystemDate {
         formatter.doesRelativeDateFormatting = true
         formatter.dateStyle = .medium
         formatter.timeStyle = withTime ? .short : .none
-        return formatter.string(from: date)
+        let today = Date()
+        let shifted = calendar.date(byAdding: .day, value: daysBetween(now, today, calendar), to: date) ?? date
+        return formatter.string(from: shifted)
     }
 }
