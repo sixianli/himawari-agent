@@ -176,13 +176,22 @@ export function withAuthorityAtStop(binding) {
   return { ...binding, authority: sameHolderSinceFreeze(observed, binding.authority, "__PKT_LABEL_UPPER___MAINTENANCE_STOPPED_AUTHORITY_CHANGED") };
 }
 
+function upgradeAuthorization(current) {
+  assert.deepEqual(current.authorization, current.frozen.authorization, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_AUTHORIZATION_CHANGED");
+  return { schemaVersion: "himawari.__PKT_LABEL__-change-preupgrade-authorization.v1", passed: true, checkedAt: new Date().toISOString(), configurationSha256: current.configurationSha256, s0ReadbackSha256: current.s0Sha256, authorization: current.authorization, workspace: current.workspace };
+}
+
 export function readPreUpgradeAuthorization(binding) {
   requireStopped();
   const current = readAuthorizationState(binding);
-  assert.deepEqual(current.authorization, current.frozen.authorization, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_AUTHORIZATION_CHANGED");
   assert.deepEqual(current.authority, binding.authority, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_AUTHORITY_CHANGED");
+  const authorization = upgradeAuthorization(current);
   requireStopped();
-  return { schemaVersion: "himawari.__PKT_LABEL__-change-preupgrade-authorization.v1", passed: true, checkedAt: new Date().toISOString(), configurationSha256: current.configurationSha256, s0ReadbackSha256: current.s0Sha256, authorization: current.authorization, workspace: current.workspace };
+  return authorization;
+}
+
+export function readLiveUpgradeAuthorization(binding) {
+  return upgradeAuthorization(readAuthorizationState(binding, { allowLiveWal: true }));
 }
 
 export function readPostSwitchAuthorization(binding) {
@@ -201,6 +210,7 @@ export const approvedSpeech = Object.freeze(__PKT_TARGET_SPEECH_JSON__);
 export const approvedRunPolicyAdditions = Object.freeze(__PKT_TARGET_RUN_POLICY_JSON__);
 export const approvedSecretReferences = Object.freeze(__PKT_TARGET_SECRET_REFERENCES_JSON__);
 export const approvedHttpSocket = __PKT_TARGET_HTTP_SOCKET_JSON__;
+export const approvedRuntimeDirectory = __PKT_TARGET_RUNTIME_DIRECTORY_JSON__;
 
 function applyApprovedEmbedding(configuration) {
   if (approvedEmbeddingDescriptor === null) return;
@@ -261,6 +271,7 @@ export function staticRootConfiguration(original) {
     delete configuration.http.listenPort;
     configuration.http.listenSocketPath = approvedHttpSocket;
   }
+  if (approvedRuntimeDirectory !== null) configuration.runtimeDirectory = approvedRuntimeDirectory;
   for (const secret of approvedSecretReferences) configuration.secretReferences = [...(configuration.secretReferences ?? []).filter((entry) => entry?.ref !== secret.ref), structuredClone(secret)];
   return configuration;
 }
@@ -579,7 +590,7 @@ export async function settleDatabaseAfterStop(options) {
 export const currentSchema = __PKT_CURRENT_SCHEMA__;
 export const targetSchema = __PKT_TARGET_SCHEMA__;
 export const migrationExpectedLedger = Object.freeze(__PKT_MIGRATION_LEDGER__.map((row) => Object.freeze(row)));
-export const addedColumnBackfills = Object.freeze({ thread_origin: Object.freeze({ threads: Object.freeze(["origin"]) }), run_answer_visible: Object.freeze({ runs: Object.freeze(["answer_visible"]) }) });
+export const addedColumnBackfills = Object.freeze({ thread_origin: Object.freeze({ threads: Object.freeze(["origin"]) }), run_answer_visible: Object.freeze({ runs: Object.freeze(["answer_visible"]) }), run_handover_pause: Object.freeze({ run_coordination_checkpoints: Object.freeze(["handover_pause_json"]) }) });
 export function historyIgnoredColumnsFor(ledger) {
   const merged = {};
   for (const row of ledger) for (const [table, columns] of Object.entries(addedColumnBackfills[row.name] ?? {})) merged[table] = [...new Set([...(merged[table] ?? []), ...columns])];

@@ -101,9 +101,9 @@ public struct ListenOverlay: View {
                     ListenCallPanel(state: live, levels: controller.levels)
                 } else {
                     ListenAskPanel(state: live) { label in
-                        Button { controller.notMe() } label: { label }.buttonStyle(.pressable)
+                        Button { controller.notMe() } label: { label }
                     } itsMe: { label in
-                        Button { Task { await controller.itsMe() } } label: { label }.buttonStyle(.pressable)
+                        Button { Task { await controller.itsMe() } } label: { label }
                     }
                 }
             }

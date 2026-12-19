@@ -154,6 +154,12 @@ def refresh_replica(settings):
     return replica
 
 
+def snapshot(settings):
+    started = time.monotonic()
+    replica = refresh_replica(settings)
+    return {"path": str(replica), "bytes": replica.stat().st_size, "seconds": round(time.monotonic() - started, 3)}
+
+
 def read_only(database):
     return sqlite3.connect("file:" + urllib.parse.quote(str(database)) + "?immutable=1", uri=True)
 
@@ -434,6 +440,8 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
     run_parser.add_argument("--reason", choices=("hourly", "pre-deploy", "manual"), default="hourly")
     run_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("drill")
+    snapshot_parser = commands.add_parser("snapshot")
+    snapshot_parser.add_argument("--wait-seconds", type=int, default=0)
     commands.add_parser("maintain")
     commands.add_parser("status")
     check_parser = commands.add_parser("check")
@@ -459,6 +467,13 @@ def main(argv, clock=lambda: datetime.datetime.now(datetime.timezone.utc), outpu
                 return 1
         if arguments.command == "check":
             return check(settings, arguments.max_age_hours, clock, output, errors)
+        if arguments.command == "snapshot":
+            try:
+                print("BACKUP_SNAPSHOT " + json.dumps(snapshot(settings), sort_keys=True), file=output)
+                return 0
+            except (BackupError, OSError) as error:
+                print("BACKUP_SNAPSHOT_FAILED " + str(error), file=errors)
+                return 1
         if arguments.command == "maintain":
             try:
                 return maintain(settings, output)

@@ -86,8 +86,6 @@ struct MemoryEditPage: View {
                     .foregroundStyle(Color.hmText)
                     .focused($focused)
                     .accessibilityLabel(Text(M.edit))
-            } footer: {
-                Text(M.editNote).foregroundStyle(Color.hmMuted)
             }
         }
         .herList(M.edit)

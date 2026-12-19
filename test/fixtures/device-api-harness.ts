@@ -293,6 +293,13 @@ export async function harness(
       authority.authorityEpoch,
       authorityLease.fencingToken,
     );
+  database
+    .prepare(
+      `INSERT INTO owner_time_zone_changes
+        (owner_id, agent_id, sequence, time_zone, effective_from, device_id, recorded_at)
+        VALUES (?, ?, 1, 'Asia/Tokyo', '1970-01-01T00:00:00.000Z', NULL, '2026-11-12T00:00:00.000Z')`,
+    )
+    .run(ownerId, agentId);
   database.close();
   const clock = options.clock ?? new ManualClock("2026-11-12T00:00:00.000Z");
   const now = () => new Date(clock.now());
@@ -504,8 +511,6 @@ export async function harness(
   const timeZone = await OwnerTimeZoneBook.open({
     store: repository.ownerTimeZones(),
     scope: { ownerId, agentId },
-    configured: "Asia/Tokyo",
-    now: clock.now(),
   });
   const voiceGates = { current: DEFAULT_VOICE_GATES };
   const limitWarnings: PerceptionLimitWarning[] = [];

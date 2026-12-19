@@ -54,11 +54,7 @@ export class OwnerTimeZoneBook implements OwnerTimeZoneReader {
   static async open(input: {
     readonly store: OwnerTimeZoneStorePort;
     readonly scope: OwnerTimeZoneScope;
-    readonly configured: string | undefined;
-    readonly now: string;
   }): Promise<OwnerTimeZoneBook> {
-    if (input.configured !== undefined)
-      await input.store.seed({ ...input.scope, timeZone: input.configured, recordedAt: input.now });
     return new OwnerTimeZoneBook(input.store, input.scope, await input.store.changes(input.scope));
   }
 
