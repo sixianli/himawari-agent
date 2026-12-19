@@ -288,7 +288,11 @@ function providerModel(descriptor: ConfiguredPiModelDescriptor, baseUrl: string)
       ...common,
       api: "anthropic-messages",
       baseUrl: messagesOrigin(baseUrl),
-      compat: { supportsLongCacheRetention: true },
+      compat: {
+        supportsLongCacheRetention: true,
+        supportsMidConvoSystemMessages: true,
+        supportsMidConvoToolChanges: true,
+      },
     } as Model<Api>;
   return {
     ...common,

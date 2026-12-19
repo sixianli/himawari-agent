@@ -9,21 +9,8 @@ struct DoneActionsPage: View {
 
     var body: some View {
         SettingsPage(title: M.doneActionsTitle, iconRows: false) {
-            if store.phase == .failed, store.entries.isEmpty {
-                Section {
-                    Text(M.doneActionsLoadFailed)
-                        .hmType(DesignTokens.TypeScale.body)
-                        .foregroundStyle(Color.hmMuted)
-                }
-            } else if store.phase == .loaded, store.entries.isEmpty {
-                Section {
-                    Text(M.doneActionsEmpty)
-                        .hmType(DesignTokens.TypeScale.body)
-                        .foregroundStyle(Color.hmMuted)
-                }
-            }
             ForEach(store.groups(now: now())) { group in
-                SettingsGroup(label: M.doneActionsDay(group.day)) {
+                SettingsGroup(label: group.entries.first.map { SystemDate.day($0.createdAt, now: now()) }) {
                     ForEach(group.rows) { item in
                         switch item {
                         case let .single(entry): row(entry)
@@ -36,6 +23,15 @@ struct DoneActionsPage: View {
                 Section {
                     Button(M.doneActionsLoadMore) { Task { await store.loadMore() } }
                         .frame(maxWidth: .infinity)
+                }
+            }
+            if store.entries.isEmpty, store.phase == .failed || store.phase == .loaded {
+                Section {
+                    if store.phase == .failed {
+                        LoadFailedState(title: M.doneActionsLoadFailed) { await store.load() }
+                    } else {
+                        EmptyState(title: M.doneActionsEmpty, systemImage: "clock.arrow.circlepath")
+                    }
                 }
             }
             if !store.holdChoices.isEmpty {

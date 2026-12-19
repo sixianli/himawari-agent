@@ -4,7 +4,6 @@ import SwiftUI
 
 struct TimersPage: View {
     let store: TimersStore
-    let open: (String) -> Void
     let back: () -> Void
     var now: () -> Date = Date.init
     @State private var cancelling: OwnerTimer?
@@ -13,13 +12,6 @@ struct TimersPage: View {
         VStack(spacing: 0) {
             SheetHeader(title: M.timersTitle, leading: .back, action: back)
             List {
-                if store.phase == .failed, store.timers.isEmpty {
-                    Section {
-                        Text(M.timersLoadFailed)
-                            .hmType(DesignTokens.TypeScale.body)
-                            .foregroundStyle(Color.hmMuted)
-                    }
-                }
                 ForEach(store.groups) { group in
                     Section {
                         ForEach(group.timers) { timer in
@@ -33,6 +25,7 @@ struct TimersPage: View {
             .scrollContentBackground(.hidden)
             .timersListStyle()
             .refreshable { await store.load() }
+            .overlay { emptyState }
         }
         .himawariScreenBackground()
         .task { await store.load() }
@@ -46,30 +39,33 @@ struct TimersPage: View {
         .alert(M.timerChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
     }
 
-    private func row(_ timer: OwnerTimer) -> some View {
-        HStack(spacing: SL.rowGap) {
-            Button { open(timer.timerId) } label: {
-                VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                    Text(timer.name)
-                        .hmType(SL.rowValue)
-                        .foregroundStyle(Color.hmText)
-                        .lineLimit(1)
-                    Text(TimerText.line(timer, now: now()))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+    @ViewBuilder
+    private var emptyState: some View {
+        if store.timers.isEmpty {
+            switch store.phase {
+            case .loading:
+                EmptyView()
+            case .failed, .unsupported:
+                LoadFailedState(title: M.timersLoadFailed) { await store.load() }
+            case .loaded:
+                EmptyState(title: M.timersEmpty, systemImage: "alarm", detail: M.timersEmptyDetail)
             }
-            .buttonStyle(.pressable)
-            if timer.status == .paused {
-                Button(M.timerResume) { change(timer, .resume) }
-                    .hmType(DesignTokens.TypeScale.rowAction)
-                    .foregroundStyle(Color.hmLink)
-                    .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
-                    .buttonStyle(.pressable)
-                    .disabled(store.working.contains(timer.timerId))
+        }
+    }
+
+    static let titleLines = 3
+
+    private func row(_ timer: OwnerTimer) -> some View {
+        NavigationLink(value: HerPage.Page.timer(timer.timerId)) {
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                Text(timer.name)
+                    .hmType(SL.rowValue)
+                    .foregroundStyle(Color.hmText)
+                    .lineLimit(Self.titleLines)
+                Text(TimerText.line(timer, now: now()))
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .listRowBackground(Color.hmSurface)
@@ -77,12 +73,23 @@ struct TimersPage: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) { cancelling = timer } label: { Text(M.timerCancel) }
             if timer.canPause {
-                Button(timer.status == .paused ? M.timerResume : M.timerPause) {
-                    change(timer, timer.status == .paused ? .resume : .pause)
-                }
-                .tint(Color.hmMuted)
+                pauseButton(timer)
+                    .tint(Color.hmMuted)
             }
         }
+        .contextMenu {
+            if timer.canPause {
+                pauseButton(timer)
+            }
+            Button(role: .destructive) { cancelling = timer } label: { Text(M.timerCancel) }
+        }
+    }
+
+    private func pauseButton(_ timer: OwnerTimer) -> some View {
+        Button(timer.status == .paused ? M.timerResume : M.timerPause) {
+            change(timer, timer.status == .paused ? .resume : .pause)
+        }
+        .disabled(store.working.contains(timer.timerId))
     }
 
     private func change(_ timer: OwnerTimer, _ action: OwnerTimer.Action) {
@@ -103,7 +110,7 @@ struct TimersNote: View {
 }
 
 enum TimerText {
-    static func when(_ date: Date, now: Date) -> String { M.timerWhen(TimerWhen(date, now: now)) }
+    static func when(_ date: Date, now: Date) -> String { M.dayAndTime(date, now: now) }
 
     static func line(_ timer: OwnerTimer, now: Date) -> String {
         if timer.kind == .condition {

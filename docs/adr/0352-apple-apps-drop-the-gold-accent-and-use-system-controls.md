@@ -55,7 +55,7 @@ verified_at: afe8ac679bf8862d8dc70fc8b2f432a4f91b2777
 | 最外层染色的位置 | `clients/apple/Sources/HimawariShell/RootView.swift:41` | `.tint(Color.hmSun)` |
 | 记忆详情是按内容量高度的弹层 | `clients/apple/Sources/HimawariManage/MemoryRootView.swift:95` | `.presentationDetents(detailHeight > 0 ? [.height(detailHeight)] : [.medium])` |
 | 同一种震动 3 秒内只震一次 | `clients/apple/Sources/HimawariCore/Haptics.swift:113`、`:150` | `repeatWindowSeconds: TimeInterval = 3`；`if let last = lastFired[event], now.timeIntervalSince(last) < settings.repeatWindowSeconds { return nil }` |
-| 长回答长按用的是“弹层停稳”那种震动 | `clients/apple/Sources/HimawariChat/AnswerLift.swift:51` | `Haptics.shared.report(.sheetSettled)` |
+| 长回答长按用的是“弹层停稳”那种震动 | [改之前的 AnswerLift.swift 第 51 行](https://github.com/sixianli/himawari-agent/blob/afe8ac679bf8862d8dc70fc8b2f432a4f91b2777/clients/apple/Sources/HimawariChat/AnswerLift.swift#L51)（已并进 `MessageLift.swift`） | `Haptics.shared.report(.sheetSettled)` |
 | 停止钮只在“准备中”或“已经有运行”时存在 | `clients/apple/Sources/HimawariChat/ChatView.swift:840-841` | `if store.isPreparing(in: threadId) { ... }`；`guard let stopRun, !stopping, let run = store.workingRun(in: threadId) else { return nil }` |
 | App 图标和标志的金色是品牌，另有线程在改 | ADR 0314（PR 1381 已合并）、PR 1382 | 本文不动图标、开屏标志和聊天顶部的 3D 向日葵形象 |
 
@@ -132,7 +132,7 @@ verified_at: afe8ac679bf8862d8dc70fc8b2f432a4f91b2777
 
 1. PR 1：规范、token、三条检查、去掉全部金色（本决定 1、2、8、9，清单 A 组）。
 2. PR 2：详情页全文、按钮、提示字、弹层叠弹层（3、4、5，清单 B、C、D 组和 E1），带界面测试。
-3. PR 3：长按震动和发送钮（6、7，清单 E2、E3），带两条单元测试。和长按慢的修复（PR 1370，已合并）改的是同一个文件 `AnswerLift.swift`，以 main 为准。
+3. PR 3：长按震动和发送钮（6、7，清单 E2、E3），带两条单元测试。和长按慢的修复（PR 1370，已合并）改的是同一个长按浮起文件（现在是 `clients/apple/Sources/HimawariChat/MessageLift.swift`），以 main 为准。
 4. 每个 PR 用 GitHub 上的 `apple-screens` 工作流截真实 App 的深浅两色截图做正向验收，反向验收是：没有一处金色（检查报错数为 0）、短记忆的详情页不多出空白。
 
 <a id="options"></a>

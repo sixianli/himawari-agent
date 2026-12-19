@@ -100,11 +100,7 @@ extension M {
         text("浏览器里登录着的网站", ja: "ブラウザでログイン中のサイト", en: "Signed in to in the browser")
     }
     static var browserSitesFooter: String {
-        text(
-            "这些是你在云端电脑的浏览器里接手登录过、或在 App 里填过账号密码的网站，浏览器里还留着它们的登录信息（cookie）。登录信息只在那台云端电脑里，不存密码，也不给模型看。退出登录会清掉这个网站在浏览器里的登录信息。",
-            ja: "クラウドのパソコンのブラウザで、あなたが代わりにログインしたか App でアカウントを入力したサイトのうち、ログイン情報（cookie）がまだ残っているものです。ログイン情報はそのパソコンの中だけにあり、パスワードは保存せず、モデルにも見せません。ログアウトするとこのサイトのログイン情報をブラウザから消します。",
-            en: "Sites you signed in to yourself in your cloud computer's browser, or typed an account for in the app, that the browser still keeps sign-in data (cookies) for. That data stays on that cloud computer; no password is stored and the model never sees it. Signing out clears this site's sign-in data from the browser."
-        )
+        text("云端浏览器里还留着登录信息的网站。不存密码，模型也看不到；退出登录就清掉。", ja: "クラウドのブラウザにログイン情報が残っているサイトです。パスワードは保存せず、モデルにも見せません。ログアウトで消えます。", en: "Sites the cloud browser is still signed in to. No password is stored and the model never sees it; signing out clears it.")
     }
     static var browserSitesFailed: String {
         text(

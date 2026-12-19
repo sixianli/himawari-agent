@@ -199,6 +199,13 @@ export type RuntimeEvent =
       readonly occurredAt: string;
     }
   | {
+      readonly type: "runtime.handover_paused";
+      readonly runId: RunId;
+      readonly continuationRef: PayloadRef;
+      readonly toolCallId: string;
+      readonly occurredAt: string;
+    }
+  | {
       readonly type: "runtime.result_unknown";
       readonly runId: RunId;
       readonly toolCallId: string;
@@ -293,6 +300,8 @@ export type RuntimeCancelReason = "run_cancelled" | "execution_interrupted";
 export interface AgentRuntimePort {
   run(request: RuntimeRequest): AsyncIterable<RuntimeEvent>;
   cancel(runId: RunId, reason: RuntimeCancelReason): Promise<void>;
+  pauseForHandover?(): void;
+  captureStoppedAnswer?(runId: RunId): Promise<PayloadRef | null>;
 }
 
 export interface RuntimeMessageProgress {
@@ -430,6 +439,11 @@ export interface RuntimeProjectionPort {
     readonly text: string;
     readonly dataClassification: DataClassification;
   }): Promise<PayloadRef>;
+  captureStoppedAnswer?(input: {
+    readonly runId: RunId;
+    readonly text: string;
+    readonly dataClassification: DataClassification;
+  }): Promise<PayloadRef>;
   proposeCompaction(input: RuntimeCompactionProposal): Promise<PayloadRef>;
 }
 
@@ -437,7 +451,15 @@ export type RuntimeToolDescriptor =
   | RuntimeCustomToolDescriptor
   | RuntimeBuiltinReadDescriptor
   | RuntimeBuiltinCodingDescriptor
-  | RuntimeToolResultRecallDescriptor;
+  | RuntimeToolResultRecallDescriptor
+  | RuntimeToolSearchDescriptor;
+
+export interface RuntimeToolSearchDescriptor {
+  readonly definition: "tool-search";
+  readonly name: "tool_search";
+  readonly capabilityRef: string;
+  readonly capabilityHandleRef: null;
+}
 
 export interface RuntimeToolResultRecallDescriptor {
   readonly definition: "tool-result-recall";

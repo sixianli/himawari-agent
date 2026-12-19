@@ -161,23 +161,3 @@ public enum TimerList {
         (timers.filter { $0.status == .active }.count, timers.filter { $0.status == .paused }.count)
     }
 }
-
-public enum TimerWhen: Equatable, Sendable {
-    case today(hour: Int, minute: Int)
-    case tomorrow(hour: Int, minute: Int)
-    case weekday(Int, hour: Int, minute: Int)
-    case day(month: Int, day: Int, hour: Int, minute: Int)
-
-    public init(_ date: Date, now: Date, calendar: Calendar = .current) {
-        let time = calendar.dateComponents([.hour, .minute, .month, .day, .weekday], from: date)
-        let hour = time.hour ?? 0
-        let minute = time.minute ?? 0
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
-        switch days {
-        case 0: self = .today(hour: hour, minute: minute)
-        case 1: self = .tomorrow(hour: hour, minute: minute)
-        case 2...6: self = .weekday(time.weekday ?? 1, hour: hour, minute: minute)
-        default: self = .day(month: time.month ?? 1, day: time.day ?? 1, hour: hour, minute: minute)
-        }
-    }
-}

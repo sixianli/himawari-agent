@@ -2,80 +2,81 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-struct ListenSheetHeader: View {
-    let title: String
-    let leading: IconName
-    let leadingLabel: String
-    let action: () -> Void
-
-    var body: some View {
-        HStack {
-            Button(action: action) {
-                Icon(leading, size: 18)
-                    .foregroundStyle(Color.hmText)
-                    .frame(width: 48, height: 48)
-                    .background(Color.hmFill, in: Circle())
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel(Text(leadingLabel))
-            Spacer()
-            Text(title)
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Color.hmText)
-            Spacer()
-            Color.clear.frame(width: 48, height: 48)
-        }
-    }
-}
-
 struct ListenFactRow: View {
     let icon: IconName
     let label: String
     let value: String
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Icon(icon, size: 26)
-                .foregroundStyle(Color.hmMuted)
-            VStack(alignment: .leading, spacing: 2) {
+        Label {
+            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
                 Text(label)
-                    .font(.system(size: 13))
+                    .font(.footnote)
                     .foregroundStyle(Color.hmMuted)
                 Text(value)
-                    .font(.system(size: 17))
-                    .lineSpacing(17 * 0.4 - 4)
+                    .font(.body)
                     .foregroundStyle(Color.hmText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        } icon: {
+            Icon(icon, size: DesignTokens.IconSize.listRow)
+                .foregroundStyle(Color.hmMuted)
         }
     }
 }
 
-struct ListenFactCard<Content: View>: View {
+struct ListenSheetPage<Content: View, Actions: View>: View {
+    let title: String
+    let close: () -> Void
+    @ViewBuilder let content: Content
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: DesignTokens.Size.rowGap) {
+                    content
+                }
+                .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: DesignTokens.Size.textGap) {
+                    actions
+                }
+                .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
+                .padding(.bottom, DesignTokens.Size.sheetPaddingTop)
+            }
+            .background(Color.hmBackground)
+            .systemSheetBar(Text(title), close: close)
+        }
+    }
+}
+
+struct ListenFacts<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .himawariCard(padding: EdgeInsets(top: 20, leading: 20, bottom: 20, trailing: 20))
+        .padding(DesignTokens.Size.cardPaddingX)
+        .background(Color.hmSurface, in: RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
     }
 }
 
-struct ListenLink: View {
-    let title: String
-    let action: () -> Void
+extension View {
+    func listenMainAction() -> some View {
+        prominentButton(.bordered)
+            .controlSize(.large)
+            .buttonSizing(.flexible)
+    }
 
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 17))
-                .foregroundStyle(Color.hmText)
-                .frame(minHeight: 44)
-                .padding(.horizontal, 12)
-        }
+    func listenOtherAction() -> some View {
+        prominentButton(.secondary)
+            .controlSize(.large)
+            .buttonSizing(.flexible)
     }
 }
 
@@ -89,46 +90,32 @@ public struct ListenIntroView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 22) {
-            ListenSheetHeader(title: L.text("intro.title"), leading: .chevronLeft, leadingLabel: L.text("back"), action: onLater)
-            ScrollView {
-                VStack(spacing: 22) {
-                    VStack(spacing: 18) {
-                        Icon(.earLarge, size: 72)
-                            .foregroundStyle(Color.hmText)
-                        Text(L.text("intro.hero"))
-                            .font(.system(.title, weight: .semibold))
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(Color.hmText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.top, 30)
-                    ListenFactCard {
-                        ListenFactRow(icon: .eye, label: L.text("intro.what.label"), value: L.text("intro.what.value"))
-                        ListenFactRow(icon: .users, label: L.text("intro.others.label"), value: L.text("intro.others.value"))
-                        ListenFactRow(icon: .clock, label: L.text("intro.keep.label"), value: L.text("intro.keep.value"))
-                        ListenFactRow(icon: .point, label: L.text("intro.know.label"), value: L.text("intro.know.value"))
-                    }
-                    Text(L.text("intro.note"))
-                        .font(.system(size: 13))
-                        .lineSpacing(13 * 0.5 - 4)
-                        .foregroundStyle(Color.hmMuted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 8)
-                }
+        ListenSheetPage(title: L.text("intro.title"), close: onLater) {
+            Icon(.earLarge, size: DesignTokens.Size.emptyMark)
+                .foregroundStyle(Color.hmText)
+                .accessibilityHidden(true)
+            Text(L.text("intro.hero"))
+                .font(.title2.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Color.hmText)
+                .fixedSize(horizontal: false, vertical: true)
+            ListenFacts {
+                ListenFactRow(icon: .eye, label: L.text("intro.what.label"), value: L.text("intro.what.value"))
+                ListenFactRow(icon: .users, label: L.text("intro.others.label"), value: L.text("intro.others.value"))
+                ListenFactRow(icon: .clock, label: L.text("intro.keep.label"), value: L.text("intro.keep.value"))
+                ListenFactRow(icon: .point, label: L.text("intro.know.label"), value: L.text("intro.know.value"))
             }
-            .scrollBounceBehavior(.basedOnSize)
-            VStack(spacing: 6) {
-                Button(L.text("intro.start"), action: onStart)
-                    .buttonStyle(.glassProminent)
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
-                ListenLink(title: L.text("intro.later"), action: onLater)
-            }
+            Text(L.text("intro.note"))
+                .font(.footnote)
+                .foregroundStyle(Color.hmMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        } actions: {
+            Button(L.text("intro.start"), action: onStart)
+                .listenMainAction()
+            Button(L.text("intro.later"), action: onLater)
+                .listenOtherAction()
         }
-        .padding(EdgeInsets(top: 16, leading: 16, bottom: 40, trailing: 16))
-        .background(Color.hmBackground)
     }
 }
 
@@ -170,42 +157,31 @@ public struct VoiceprintEnrollView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 22) {
-            ListenSheetHeader(title: L.text("enroll.title"), leading: .x, leadingLabel: L.text("close"), action: onClose)
-            ScrollView {
-                VStack(spacing: 22) {
-                    VStack(spacing: 8) {
-                        Text(L.format("enroll.progress", progress.index + 1, progress.total))
-                            .font(.rounded(15, weight: .semibold))
-                            .foregroundStyle(Color.hmMuted)
-                        Text(progress.prompt)
-                            .font(.system(.title, weight: .semibold))
-                            .lineSpacing(26 * 0.5 - 8)
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(Color.hmText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 12)
-                    }
-                    .padding(.top, 14)
-                    VoiceLevels(levels: progress.levels, color: .hmText)
-                        .frame(height: 56)
-                    Text(L.text(progress.tooShort ? "enroll.tooShort" : "enroll.hint"))
-                        .font(.subheadline)
-                        .foregroundStyle(progress.tooShort ? Color.hmText : Color.hmMuted)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ListenFactCard {
-                        ListenFactRow(icon: .shieldLock, label: L.text("enroll.purpose.label"), value: L.text("enroll.purpose.value"))
-                        ListenFactRow(icon: .deviceMobile, label: L.text("enroll.where.label"), value: L.text("enroll.where.value"))
-                        ListenFactRow(icon: .trash, label: L.text("enroll.delete.label"), value: L.text("enroll.delete.value"))
-                    }
-                }
+        ListenSheetPage(title: L.text("enroll.title"), close: onClose) {
+            Text(L.format("enroll.progress", progress.index + 1, progress.total))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.hmMuted)
+            Text(progress.prompt)
+                .font(.title2.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Color.hmText)
+                .fixedSize(horizontal: false, vertical: true)
+            VoiceLevels(levels: progress.levels, color: Color.hmText)
+                .frame(height: DesignTokens.Size.voiceLevels)
+            Text(L.text(progress.tooShort ? "enroll.tooShort" : "enroll.hint"))
+                .font(.subheadline)
+                .foregroundStyle(progress.tooShort ? Color.hmText : Color.hmMuted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            ListenFacts {
+                ListenFactRow(icon: .shieldLock, label: L.text("enroll.purpose.label"), value: L.text("enroll.purpose.value"))
+                ListenFactRow(icon: .deviceMobile, label: L.text("enroll.where.label"), value: L.text("enroll.where.value"))
+                ListenFactRow(icon: .trash, label: L.text("enroll.delete.label"), value: L.text("enroll.delete.value"))
             }
-            .scrollBounceBehavior(.basedOnSize)
-            ListenLink(title: L.text("enroll.later"), action: onLater)
+        } actions: {
+            Button(L.text("enroll.later"), action: onLater)
+                .listenOtherAction()
         }
-        .padding(EdgeInsets(top: 16, leading: 16, bottom: 40, trailing: 16))
-        .background(Color.hmBackground)
     }
 }
 
@@ -228,46 +204,31 @@ public struct VoiceprintEnrollStatusView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 22) {
-            ListenSheetHeader(title: L.text("enroll.title"), leading: .x, leadingLabel: L.text("close"), action: onClose)
-            Spacer(minLength: 0)
-            switch status {
-            case .preparing:
-                ProgressView()
-                    .controlSize(.large)
-                Text(L.text("enroll.preparing"))
-                    .font(.body)
-                    .foregroundStyle(Color.hmMuted)
-                    .multilineTextAlignment(.center)
-            case let .failed(failure):
-                Icon(.alertCircle, size: DesignTokens.Size.minTapTarget)
-                    .foregroundStyle(Color.hmDanger)
-                    .accessibilityHidden(true)
-                Text(L.text("enroll.failed.title"))
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(Color.hmText)
-                Text(failure.message)
-                    .font(.body)
-                    .foregroundStyle(Color.hmMuted)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-            }
-            Spacer(minLength: 0)
-            if case let .failed(failure) = status {
-                VStack(spacing: 6) {
-                    Button(L.text("enroll.retry"), action: onRetry)
-                        .buttonStyle(.glassProminent)
+        NavigationStack {
+            Group {
+                switch status {
+                case .preparing:
+                    ProgressView(L.text("enroll.preparing"))
                         .controlSize(.large)
-                        .buttonSizing(.flexible)
-                    if failure == .microphone {
-                        ListenLink(title: L.text("enroll.openSettings"), action: onOpenSettings)
+                case let .failed(failure):
+                    ContentUnavailableView {
+                        Label(L.text("enroll.failed.title"), systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(failure.message)
+                    } actions: {
+                        Button(L.text("enroll.retry"), action: onRetry)
+                            .prominentButton(.bordered).controlSize(.large)
+                        if failure == .microphone {
+                            Button(L.text("enroll.openSettings"), action: onOpenSettings)
+                                .prominentButton(.secondary).controlSize(.large)
+                        }
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.hmBackground)
+            .systemSheetBar(Text(L.text("enroll.title")), close: onClose)
         }
-        .padding(EdgeInsets(top: 16, leading: 16, bottom: 40, trailing: 16))
-        .background(Color.hmBackground)
     }
 }
 
@@ -283,34 +244,14 @@ public struct VoiceLevels: View {
     }
 
     public var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: DesignTokens.Size.voiceBar) {
             ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.voiceBar, style: .continuous)
                     .fill(color)
-                    .frame(width: 5, height: max(4, min(1, level) * 56))
+                    .frame(width: DesignTokens.Size.voiceBar, height: max(DesignTokens.Size.voiceBarMin, min(1, level) * DesignTokens.Size.voiceLevels))
             }
         }
         .frame(maxWidth: .infinity)
         .accessibilityHidden(true)
-    }
-}
-
-public struct ListenSheetChrome<Content: View>: View {
-    private let content: Content
-
-    public init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    public var body: some View {
-        ZStack(alignment: .top) {
-            Color.hmScrim.ignoresSafeArea()
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: DesignTokens.Radius.sheetTop, topTrailingRadius: DesignTokens.Radius.sheetTop, style: .continuous))
-                .padding(.top, 58)
-                .ignoresSafeArea(edges: .bottom)
-        }
-        .ignoresSafeArea(edges: .top)
     }
 }

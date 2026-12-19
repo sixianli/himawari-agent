@@ -18,30 +18,19 @@ struct BubbleBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        switch side {
-        case .her:
-            content
-                .padding(.horizontal, paddingX)
-                .padding(.vertical, paddingY)
-                .background(Color.hmBubble, in: shape)
-                .contentShape(shape)
-                .menuPreviewShape(shape)
-                .answerMenu(menu, lifted: lifted.map { lifted in
-                    AnyView(lifted
-                        .padding(.horizontal, paddingX)
-                        .padding(.vertical, paddingY)
-                        .background(Color.hmBubble, in: shape))
-                })
-                .recordsPressPoint()
-        case .owner:
-            content
-                .padding(.horizontal, paddingX)
-                .padding(.vertical, paddingY)
-                .background(Color.hmBubbleOwner, in: shape)
-                .menuPreviewShape(shape)
-                .messageMenu(menu)
-                .recordsPressPoint()
-        }
+        let fill = side == .her ? Color.hmBubble : Color.hmBubbleOwner
+        content
+            .padding(.horizontal, paddingX)
+            .padding(.vertical, paddingY)
+            .background(fill, in: shape)
+            .contentShape(shape)
+            .liftsOnLongPress(menu, trailing: side == .owner, bubble: lifted.map { lifted in
+                AnyView(lifted
+                    .padding(.horizontal, paddingX)
+                    .padding(.vertical, paddingY)
+                    .background(fill, in: shape))
+            })
+            .recordsPressPoint()
     }
 }
 
@@ -56,22 +45,13 @@ extension View {
     }
 
     @ViewBuilder
-    fileprivate func answerMenu(_ menu: MessageMenuActions?, lifted: AnyView?) -> some View {
+    fileprivate func liftsOnLongPress(_ menu: MessageMenuActions?, trailing: Bool, bubble: AnyView?) -> some View {
         #if os(iOS)
-        if let menu, let lifted {
-            modifier(AnswerMenu(actions: menu, bubble: lifted))
+        if let menu, let bubble {
+            modifier(LiftsOnLongPress(actions: menu, bubble: bubble, trailing: trailing))
         } else {
-            messageMenu(menu)
+            self
         }
-        #else
-        messageMenu(menu)
-        #endif
-    }
-
-    @ViewBuilder
-    fileprivate func menuPreviewShape(_ shape: some Shape) -> some View {
-        #if os(iOS)
-        contentShape(.contextMenuPreview, shape)
         #else
         self
         #endif

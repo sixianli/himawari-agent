@@ -132,6 +132,7 @@ import {
 import {
   RUNTIME_CONTEXT_EXECUTOR,
   toolResultRecallDescriptor,
+  toolSearchDescriptor,
 } from "./production-context-recall.js";
 import {
   ConversationToolInputError,
@@ -984,9 +985,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       withToolGuidelines(
         offered.length === 0 && conversations.length === 0
           ? offered
-          : this.#registry.offer([...offered, toolResultRecallDescriptor(), ...conversations], {
-              readOnly,
-            }),
+          : this.#registry.offer(
+              [...offered, toolResultRecallDescriptor(), toolSearchDescriptor(), ...conversations],
+              {
+                readOnly,
+              },
+            ),
       ),
     );
   }

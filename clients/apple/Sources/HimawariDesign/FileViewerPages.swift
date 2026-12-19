@@ -71,7 +71,7 @@ struct FileViewerPage: View {
                 Text(FileViewerText.text("failedDetail"))
             } actions: {
                 Button(FileViewerText.text("retry")) { attempt += 1 }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButton(.bordered)
             }
         case .deleted:
             ContentUnavailableView(
@@ -210,7 +210,7 @@ struct FileTextBody<Content: View>: View {
                     Text(FileViewerText.text("unreadableDetail"))
                 } actions: {
                     Button(FileViewerText.text("openElsewhere")) { opener.present(url) }
-                        .buttonStyle(.borderedProminent)
+                        .prominentButton(.bordered)
                 }
             case let .ready(result):
                 content(result)
@@ -608,7 +608,7 @@ struct FileSystemPage: View {
             Text(FileViewerText.text("systemTitle"))
         } actions: {
             Button(FileViewerText.text("systemOpen")) { previewing = url }
-                .buttonStyle(.borderedProminent)
+                .prominentButton(.bordered)
         }
         .quickLookPreview($previewing)
         .task {
