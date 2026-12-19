@@ -161,10 +161,9 @@ struct ListenPanelHeading: View {
 
 extension View {
     func listenSecondaryButton() -> some View {
-        buttonStyle(.borderedProminent)
+        buttonStyle(.bordered)
             .controlSize(.large)
-            .tint(Color.hmFill)
-            .foregroundStyle(Color.hmText)
+            .tint(Color.hmText)
     }
 
     func listenPrimaryButton() -> some View {
