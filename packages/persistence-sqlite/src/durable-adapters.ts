@@ -1334,6 +1334,7 @@ export class SqliteDurableAdapters {
   developerMetrics(): DeveloperMetricsPort {
     return Object.freeze<DeveloperMetricsPort>({
       readFacts: (input) => this.context.read("developerMetrics.readFacts", input),
+      readStepDuration: (input) => this.context.read("developerMetrics.readStepDuration", input),
       readRun: (input) => this.context.read("developerMetrics.readRun", input),
       readMachine: (input) => this.context.read("developerMetrics.readMachine", input),
       recordReleaseStart: (input) =>

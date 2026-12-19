@@ -155,50 +155,25 @@ struct ProcessStepsSheet: View {
     let close: () -> Void
 
     var body: some View {
-        VStack(spacing: 24) {
-            ZStack {
-                Text(L.text("process.sheet.title"))
-                    .hmType(DesignTokens.TypeScale.sheetTitle)
+        NavigationStack {
+            List(steps) { step in
+                Label {
+                    Text(step.title)
+                        .foregroundStyle(Color.hmText)
+                } icon: {
+                    Icon(
+                        step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
+                        size: DesignTokens.IconSize.listRow
+                    )
                     .foregroundStyle(Color.hmText)
-                HStack {
-                    Button(action: close) {
-                        Icon(.x, size: DesignTokens.IconSize.glassButton)
-                            .foregroundStyle(Color.hmText)
-                            .frame(width: DesignTokens.Size.glassButton, height: DesignTokens.Size.glassButton)
-                            .background(Color.hmFill, in: Circle())
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityLabel(Text(L.text("process.sheet.close")))
-                    Spacer()
                 }
+                .listRowBackground(Color.hmSurface)
             }
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                        HStack(spacing: DesignTokens.Size.rowGap) {
-                            Icon(
-                                step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
-                                size: DesignTokens.IconSize.listRow
-                            )
-                            .foregroundStyle(Color.hmText)
-                            Text(step.title)
-                                .hmType(DesignTokens.TypeScale.body)
-                                .foregroundStyle(Color.hmText)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(.vertical, 11)
-                        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-                        .overlay(alignment: .bottom) {
-                            if index < steps.count - 1 { RowSeparator() }
-                        }
-                    }
-                }
-                .padding(.horizontal, DesignTokens.Size.cardPaddingX)
-                .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
-            }
-            .scrollIndicators(.hidden)
+            .backgroundListStyle()
+            .scrollContentBackground(.hidden)
+            .background(Color.hmBackground)
+            .systemSheetBar(Text(L.text("process.sheet.title")), close: close)
         }
-        .padding(EdgeInsets(top: DesignTokens.Size.sheetPaddingTop, leading: DesignTokens.Size.sheetPaddingHorizontal, bottom: 0, trailing: DesignTokens.Size.sheetPaddingHorizontal))
     }
 }
 

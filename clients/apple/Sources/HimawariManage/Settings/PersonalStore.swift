@@ -31,7 +31,7 @@ public final class PersonalStore {
         case unavailable
     }
 
-    public static let nameLimit = 40
+    public nonisolated static let nameLimit = 40
 
     public private(set) var phase: Phase = .loading
     public private(set) var preferences: OwnerPreferences?

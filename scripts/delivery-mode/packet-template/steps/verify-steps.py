@@ -52,7 +52,7 @@ def rejects(code, function):
     raise AssertionError('accepted; expected ' + code)
 
 
-APPROVED = sorted(steps.MAINTENANCE_ACTIONS | {'S1_COPY_CHECK', 'S2_STOP', 'S2_INSPECT', 'S6_COMPUTER_CHECK', 'S7_SWITCH_START', 'S9_RAW_CONTROL51'})
+APPROVED = sorted(steps.MAINTENANCE_ACTIONS | {'S1_COPY_CHECK', 'S2_STOP', 'S2_INSPECT', 'S6_COMPUTER_CHECK', 'S7_HANDOVER', 'S7_SWITCH_START', 'S9_RAW_CONTROL51'})
 for action in APPROVED:
     def mapped(action=action):
         argv = steps.command_for(action)

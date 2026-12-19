@@ -238,7 +238,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(changed.buttons["done-action-undo"].exists, "a rule changed later offers an undo button")
 
         let empty = DemoApp.launch("next-16-done-actions-empty")
-        XCTAssertTrue(empty.staticTexts["Himawari 还没替你做过要记下来的事"].waitForExistence(timeout: 10), "an empty list does not say so")
+        XCTAssertTrue(empty.staticTexts["还没有做过的事"].waitForExistence(timeout: 10), "an empty list does not say so")
         XCTAssertFalse(empty.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "done-action-")).firstMatch.exists, "an empty list shows a row")
 
         let attempt = DemoApp.launch("next-16-done-action-try")
