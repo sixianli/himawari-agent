@@ -121,30 +121,18 @@ export function sandboxPrewarmEnvironmentDeadline(nowAt: string, grantExpiresAt:
   ).toISOString();
 }
 
-export async function createProductionSandboxServices(options: {
-  readonly configuration: Pick<
-    ProductConfiguration,
-    "ownerId" | "agentId" | "capabilityDeployment" | "modelDescriptors"
-  >;
-  readonly repository: SqliteProductStateRepository;
-  readonly protector: PayloadProtectorPort;
-  readonly authority: () => CapabilityInvocationAuthority;
-  readonly fileRead: ProductionFileReadServices;
-  readonly clock: ClockPort;
-  readonly ids: IdGeneratorPort;
-  readonly diagnosticOutput?: NodeJS.WritableStream;
-  readonly workerSupport?: () => SandboxExecutionSupport | undefined;
-  readonly taskEnvironments?: ProductionTaskEnvironments;
-  readonly srtTaskEnvironments?: ProductionTaskEnvironments;
-  readonly piFilePreparation?: typeof preparePiFileMutation;
-  readonly createPiFilePreparation?: () => typeof preparePiFileMutation;
-  readonly backgroundCommandMs?: number;
-  readonly isolateFailure?: (error: unknown) => Promise<void>;
-}) {
-  const { configuration, repository, protector, clock, ids, isolateFailure } = options;
-  const backgroundCommandMs = options.backgroundCommandMs ?? 0;
-  const environmentDeadline = (callDeadlineAt: string, grantExpiresAt: string) =>
-    sandboxEnvironmentDeadline(callDeadlineAt, grantExpiresAt, backgroundCommandMs);
+export interface PreparedSandboxHost {
+  readonly initial: Awaited<ReturnType<CapabilityDeploymentSnapshotLoader["load"]>>;
+  readonly sandboxEntries: Awaited<
+    ReturnType<CapabilityDeploymentSnapshotLoader["load"]>
+  >["snapshot"]["capabilities"];
+  readonly hostId: string;
+}
+
+export async function prepareSandboxHost(
+  configuration: Pick<ProductConfiguration, "capabilityDeployment">,
+  clock: ClockPort,
+): Promise<PreparedSandboxHost | undefined> {
   if (!configuration.capabilityDeployment) return undefined;
   const loader = new CapabilityDeploymentSnapshotLoader({
     ...configuration.capabilityDeployment,
@@ -155,25 +143,6 @@ export async function createProductionSandboxServices(options: {
     (entry) => entry.binding.kind === "sandbox",
   );
   if (sandboxEntries.length === 0) return undefined;
-  const hasPreparedFileContract = sandboxEntries.some(
-    (entry) =>
-      entry.binding.kind === "sandbox" &&
-      entry.binding.value.operationBindings?.some(
-        ({ contract }) =>
-          contract.ref === PI_PREPARED_FILE_CONTRACT.ref &&
-          contract.version === PI_PREPARED_FILE_CONTRACT.version,
-      ),
-  );
-  const piFilePreparation =
-    options.piFilePreparation ??
-    (hasPreparedFileContract ? options.createPiFilePreparation?.() : undefined);
-  const modelIdentity = (ref: string) => {
-    const model = configuration.modelDescriptors.find(
-      (model) => model.ref === ref && model.role !== "embedding",
-    );
-    if (!model) throw new Error("SANDBOX_MODEL_UNAVAILABLE");
-    return configuredModelDisclosureIdentity(model);
-  };
   const hostIds = new Set(
     sandboxEntries.map((entry) =>
       entry.binding.kind === "sandbox" ? entry.binding.value.hostId : "",
@@ -194,6 +163,56 @@ export async function createProductionSandboxServices(options: {
       { deferContentAudit: true },
     );
   }
+  return { initial, sandboxEntries, hostId };
+}
+
+export async function createProductionSandboxServices(options: {
+  readonly configuration: Pick<
+    ProductConfiguration,
+    "ownerId" | "agentId" | "capabilityDeployment" | "modelDescriptors"
+  >;
+  readonly repository: SqliteProductStateRepository;
+  readonly protector: PayloadProtectorPort;
+  readonly authority: () => CapabilityInvocationAuthority;
+  readonly fileRead: ProductionFileReadServices;
+  readonly clock: ClockPort;
+  readonly ids: IdGeneratorPort;
+  readonly diagnosticOutput?: NodeJS.WritableStream;
+  readonly workerSupport?: () => SandboxExecutionSupport | undefined;
+  readonly taskEnvironments?: ProductionTaskEnvironments;
+  readonly srtTaskEnvironments?: ProductionTaskEnvironments;
+  readonly piFilePreparation?: typeof preparePiFileMutation;
+  readonly createPiFilePreparation?: () => typeof preparePiFileMutation;
+  readonly backgroundCommandMs?: number;
+  readonly isolateFailure?: (error: unknown) => Promise<void>;
+  readonly host?: Promise<PreparedSandboxHost | undefined>;
+}) {
+  const { configuration, repository, protector, clock, ids, isolateFailure } = options;
+  const backgroundCommandMs = options.backgroundCommandMs ?? 0;
+  const environmentDeadline = (callDeadlineAt: string, grantExpiresAt: string) =>
+    sandboxEnvironmentDeadline(callDeadlineAt, grantExpiresAt, backgroundCommandMs);
+  const host = await (options.host ?? prepareSandboxHost(configuration, clock));
+  if (!host) return undefined;
+  const { initial, sandboxEntries, hostId } = host;
+  const hasPreparedFileContract = sandboxEntries.some(
+    (entry) =>
+      entry.binding.kind === "sandbox" &&
+      entry.binding.value.operationBindings?.some(
+        ({ contract }) =>
+          contract.ref === PI_PREPARED_FILE_CONTRACT.ref &&
+          contract.version === PI_PREPARED_FILE_CONTRACT.version,
+      ),
+  );
+  const piFilePreparation =
+    options.piFilePreparation ??
+    (hasPreparedFileContract ? options.createPiFilePreparation?.() : undefined);
+  const modelIdentity = (ref: string) => {
+    const model = configuration.modelDescriptors.find(
+      (model) => model.ref === ref && model.role !== "embedding",
+    );
+    if (!model) throw new Error("SANDBOX_MODEL_UNAVAILABLE");
+    return configuredModelDisclosureIdentity(model);
+  };
   const journal = repository.sandboxJobJournal(configuration.ownerId, configuration.agentId);
   const environments = options.taskEnvironments
     ? createProductionTaskEnvironments({

@@ -22,7 +22,10 @@ import {
 
 import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture";
 import type { ApprovalDisplayBuilder } from "./production-approval-display.js";
-import type { ProductionComputerTools } from "./production-computer-tools.js";
+import {
+  computerWorkspaceTarget,
+  type ProductionComputerTools,
+} from "./production-computer-tools.js";
 import type { ProductionFileChanges } from "./production-file-changes.js";
 import type { ProductionHostWeb } from "./production-host-web.js";
 import type { WebToolMemory } from "./web-tool-memory.js";
@@ -211,7 +214,10 @@ export class ProductionFileReadWorkflow {
       return failure("FILE_READ_SCOPE_INVALID");
     let relativePath: string;
     try {
-      relativePath = resolveHostFileReadPath(binding.grant, call.arguments["path"]);
+      relativePath = resolveHostFileReadPath(
+        binding.grant,
+        computerWorkspaceTarget(call.arguments["path"]),
+      );
     } catch {
       return failure("FILE_READ_PATH_OUTSIDE_SCOPE");
     }

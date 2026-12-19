@@ -12,6 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
 import { type DockerCommand, dockerCli } from "../execution-backend/docker-command.ts";
 import type { UserComputerConfig } from "./config.ts";
 import {
@@ -88,6 +89,12 @@ const CLIENT_GRACE_MS = 10_000;
 const BROWSER_STOP_SECONDS = 30;
 const LIVE_LINE_LIMIT = 64 * 1024;
 const LIVE_PROFILES = new Set(["owner", "public"]);
+
+async function dropHostReservedEntries(workspace: string): Promise<void> {
+  for (const name of await readdir(workspace))
+    if (name.startsWith(REJECTED_PATH_COMPONENT_PREFIX))
+      await rm(path.join(workspace, name), { recursive: true, force: true });
+}
 
 export function computerOwnerKey(ownerId: string): string {
   return createHash("sha256").update(`himawari-computer:${ownerId}`).digest("hex").slice(0, 24);
@@ -459,13 +466,15 @@ export class UserComputerManager
       }
       const partial = path.join(disk.home, `.${WORKSPACE_DIRECTORY}.seed-partial`);
       await rm(partial, { recursive: true, force: true });
-      await this.host("cp", ["-a", "--", `${source}/.`, partial]).catch(async (cause: unknown) => {
-        await rm(partial, { recursive: true, force: true }).catch(() => undefined);
-        throw new UserComputerError(
-          "COMPUTER_SEED_FAILED",
-          `把 ${source} 复制进电脑失败：${cause instanceof Error ? cause.message : String(cause)}`,
-        );
-      });
+      await this.host("cp", ["-a", "--no-preserve=ownership", "--", `${source}/.`, partial])
+        .then(() => dropHostReservedEntries(partial))
+        .catch(async (cause: unknown) => {
+          await rm(partial, { recursive: true, force: true }).catch(() => undefined);
+          throw new UserComputerError(
+            "COMPUTER_SEED_FAILED",
+            `把 ${source} 复制进电脑失败：${cause instanceof Error ? cause.message : String(cause)}`,
+          );
+        });
       await rename(partial, target);
       const seededAt = new Date(this.now());
       await this.writeState(ownerKey, { seededFrom: source, seededAt });
