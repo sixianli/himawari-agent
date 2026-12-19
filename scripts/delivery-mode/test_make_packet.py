@@ -354,6 +354,47 @@ class HandoverScriptTest(RenderedPacket):
         self.assertIn('os.umask(0o022)', step_source)
         self.assertEqual(source.count('run-maintenance.mjs'), 1)
 
+    def staged_configuration(self, mutate=None):
+        path = self.render() / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        node = next(node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name == 'verify_staged_configuration')
+        scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, scratch)
+        evidence = scratch / 'evidence'
+        evidence.mkdir()
+        configuration = scratch / 'config.json'
+        configuration.write_bytes(b'{"new": true}\n')
+        digest = lambda data: hashlib.sha256(data).hexdigest()
+        binding_bytes = b'{"binding": 1}'
+        applied = {'path': str(configuration), 'beforeSha256': 'a' * 64, 'afterSha256': digest(configuration.read_bytes()), 'bytes': len(configuration.read_bytes())}
+        applied_bytes = (json.dumps(applied, indent=2) + '\n').encode()
+        (evidence / 's7-config-apply.json').write_bytes(applied_bytes)
+        staged = {'passed': True, 'action': 'S7_CONFIG_STAGE', 'bindingSha256': digest(binding_bytes),
+                  'configuration': {'path': str(evidence / 's7-config-apply.json'), 'sha256': digest(applied_bytes), 'bytes': len(applied_bytes)}}
+        if mutate:
+            mutate(staged, evidence, configuration)
+        (evidence / 's7_config_stage-result.json').write_text(json.dumps(staged))
+        namespace = {'json': json, 'evidence': evidence, 'configuration': configuration, 'service_uid': 0, 'binding_bytes': binding_bytes,
+                     'binding': {'service': {'oldConfigSha256': 'a' * 64}}, 'sha': digest, 'regular': lambda filename, *_: Path(filename).read_bytes(),
+                     'fail': lambda code: (_ for _ in ()).throw(RuntimeError(code))}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), 'exec'), namespace)
+        return namespace['verify_staged_configuration']
+
+    def test_I120_the_handover_reads_the_staged_configuration_through_the_evidence_file_the_maintenance_step_retains(self):
+        self.assertEqual(self.staged_configuration()()['beforeSha256'], 'a' * 64)
+
+    def test_I120_a_live_configuration_that_differs_from_what_was_staged_stops_the_handover(self):
+        verify = self.staged_configuration(lambda staged, evidence, configuration: configuration.write_bytes(b'{"other": true}\n'))
+        with self.assertRaises(RuntimeError) as raised:
+            verify()
+        self.assertEqual(str(raised.exception), 'CONFIGURATION_STAGE_NOT_VERIFIED')
+
+    def test_I120_a_changed_staged_evidence_file_stops_the_handover(self):
+        verify = self.staged_configuration(lambda staged, evidence, configuration: (evidence / 's7-config-apply.json').write_text('{}'))
+        with self.assertRaises(RuntimeError) as raised:
+            verify()
+        self.assertEqual(str(raised.exception), 'CONFIGURATION_STAGE_EVIDENCE_CHANGED')
+
     def test_a_host_without_the_backup_tool_hands_over_and_says_there_is_no_snapshot(self):
         take, calls, source = self.snapshot(False)
         self.assertEqual(take(), {'skipped': 'backup-not-installed'})
