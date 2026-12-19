@@ -279,6 +279,8 @@
         "next-14-her-developer-step",
         "next-14-her-developer-step-materials",
         "next-14-her-developer-cache",
+        "next-14-her-developer-cache-clean",
+        "next-14-her-developer-miss",
         "next-14-her-developer-misscall",
         "next-14-her-developer-money",
         "next-14-her-developer-server",
@@ -295,6 +297,7 @@
         "HimawariUITests/SettingsPagesTests/testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions",
         "HimawariUITests/SettingsPagesTests/testAFeaturePageCountsRealUseAndOpensTheRunsBehindACount",
         "HimawariUITests/SettingsPagesTests/testTheCachePageSplitsMissedMoneyByCauseAndLeadsToEachMiss",
+        "HimawariUITests/SettingsPagesTests/testACleanCachePageHasNothingToAvoidAndOpensNoCause",
         "HimawariUITests/SettingsPagesTests/testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]

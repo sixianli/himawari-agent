@@ -433,6 +433,19 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(now, in: app), "VoiceOver does not read the changed text under its label")
     }
 
+    func testACleanCachePageHasNothingToAvoidAndOpensNoCause() {
+        let app = DemoApp.launch("next-14-her-developer-cache-clean")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        XCTAssertTrue(line("可以避免的重算").waitForExistence(timeout: 10), "the clean cache page does not lead with the avoidable money")
+        XCTAssertTrue(line("$0.00").exists, "nothing was missed but the avoidable money is not zero")
+        let expired = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "缓存过期")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(expired, in: app), "the clean cache page leaves out a cause row")
+        for cause in ["缓存过期", "发过的内容被改写", "换了模型", "压缩请求没读到缓存", "第一次发的新内容"] {
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", cause)).firstMatch.exists, "\(cause) opens a list with nothing in it")
+        }
+        XCTAssertFalse(line("两轮之间续缓存").exists, "a keepalive row shows when nothing kept the cache warm")
+    }
+
     func testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns() {
         let app = DemoApp.launch("next-14-her-developer-money")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }

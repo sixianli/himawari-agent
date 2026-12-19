@@ -53,6 +53,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperStep = "next-14-her-developer-step"
     case herDeveloperStepMaterials = "next-14-her-developer-step-materials"
     case herDeveloperCache = "next-14-her-developer-cache"
+    case herDeveloperCacheClean = "next-14-her-developer-cache-clean"
+    case herDeveloperMiss = "next-14-her-developer-miss"
     case herDeveloperMissCall = "next-14-her-developer-misscall"
     case herDeveloperMoney = "next-14-her-developer-money"
     case herDeveloperServer = "next-14-her-developer-server"
@@ -204,6 +206,10 @@ public struct ManageDemoView: View {
                 .environment(\.developerContextOpen, ["以前的对话", "以前各轮附的资料"])
         case .herDeveloperCache:
             her([.developer, .developerScreen(DeveloperRoute(screen: "cache"))])
+        case .herDeveloperCacheClean:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "cache", target: "clean"))])
+        case .herDeveloperMiss:
+            her([.developer, .developerScreen(DeveloperRoute(screen: "cache")), .developerScreen(DeveloperRoute(screen: "miss", target: "expired"))])
         case .herDeveloperMissCall:
             her([.developer, .developerScreen(DeveloperRoute(screen: "miss", target: "expired")), .developerScreen(DeveloperRoute(screen: "misscall", target: "run:second|b1|run:first|a1"))])
         case .herDeveloperMoney:
@@ -504,7 +510,7 @@ enum ManageDemo {
         case "hangs": developerHangs
         case "hang": developerHang
         case "run": developerRun
-        case "cache": developerCache
+        case "cache": target == "clean" ? developerCacheClean : developerCache
         case "miss": developerMiss
         case "misscall": developerMissCall
         case "context": developerContext
@@ -648,6 +654,10 @@ enum ManageDemo {
 
     static let developerCache = #"""
     {"payload":{"screen":"cache","target":null,"title":"缓存","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"56%","valueTone":"red","label":"命中率","sub":"目标 ≥ 85%","subTone":"sub"},{"value":"$0.67","valueTone":"red","label":"可以避免的重算","sub":"目标 $0","subTone":"sub"}]},{"kind":"timeline","title":null,"header":null,"from":1796612400000,"to":1797217200000,"points":[{"t":1796612400000,"v":null},{"t":1796698800000,"v":null},{"t":1796785200000,"v":null},{"t":1796871600000,"v":null},{"t":1796958000000,"v":null},{"t":1797044400000,"v":null},{"t":1797130800000,"v":0.5623821892393321},{"t":1797217200000,"v":null}],"dots":true,"minimum":0,"maximum":1,"target":0.85,"redBelow":0.85,"redAbove":null,"format":"percent","deploys":[]},{"kind":"card","rows":[{"title":"缓存能留多久","titleTone":"ink","detail":"claude-sonnet-5-5 · 服务方回报的档位","detailTone":"sub","value":"1 小时","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"没命中的钱花在哪"},{"kind":"card","rows":[{"title":"缓存过期","titleTone":"ink","detail":"1 次 · 内容没变，缓存没留住","detailTone":"sub","value":"$0.26","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"miss","target":"expired"},"reveal":null},{"title":"发过的内容被改写","titleTone":"ink","detail":"1 次 · 清理旧工具结果、压缩之后","detailTone":"sub","value":"$0.11","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"miss","target":"rewritten"},"reveal":null},{"title":"换了模型、工具、系统提示或设置","titleTone":"ink","detail":"0 次 · 缓存按模型和开头各算各的","detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"压缩请求没读到缓存","titleTone":"ink","detail":"1 次 · 压缩对话时的总结请求","detailTone":"sub","value":"$0.31","valueTone":"red","compare":null,"swatch":null,"spark":null,"open":{"screen":"miss","target":"compaction"},"reveal":null},{"title":"第一次发的新内容","titleTone":"ink","detail":"追加在末尾，本来就没法命中","detailTone":"sub","value":"$0.55","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"保活"},{"kind":"card","rows":[{"title":"两轮之间续缓存","titleTone":"ink","detail":"1 次 · 每次读一遍、只要 1 个 token 的回答","detailTone":"sub","value":"$0.01","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"card","rows":[{"title":"发给模型的内容装了什么","titleTone":"ink","detail":null,"detailTone":"sub","value":"6.8 万","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"context","target":null},"reveal":null}]}]}}
+    """#
+
+    static let developerCacheClean = #"""
+    {"payload":{"screen":"cache","target":null,"title":"缓存","range":{"from":1796612400000,"to":1797217200000},"blocks":[{"kind":"headline","items":[{"value":"88%","valueTone":"ink","label":"命中率","sub":"目标 ≥ 85%","subTone":"sub"},{"value":"$0.00","valueTone":"ink","label":"可以避免的重算","sub":"目标 $0","subTone":"sub"}]},{"kind":"timeline","title":null,"header":null,"from":1796612400000,"to":1797217200000,"points":[{"t":1796612400000,"v":null},{"t":1796698800000,"v":null},{"t":1796785200000,"v":null},{"t":1796871600000,"v":null},{"t":1796958000000,"v":null},{"t":1797044400000,"v":null},{"t":1797130800000,"v":0.8776881720430108},{"t":1797217200000,"v":null}],"dots":true,"minimum":0,"maximum":1,"target":0.85,"redBelow":0.85,"redAbove":null,"format":"percent","deploys":[]},{"kind":"card","rows":[{"title":"缓存能留多久","titleTone":"ink","detail":"claude-sonnet-5-5 · 服务方回报的档位","detailTone":"sub","value":"1 小时","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"section","title":"没命中的钱花在哪"},{"kind":"card","rows":[{"title":"缓存过期","titleTone":"ink","detail":"0 次 · 内容没变，缓存没留住","detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"发过的内容被改写","titleTone":"ink","detail":"0 次 · 清理旧工具结果、压缩之后","detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"换了模型、工具、系统提示或设置","titleTone":"ink","detail":"0 次 · 缓存按模型和开头各算各的","detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"压缩请求没读到缓存","titleTone":"ink","detail":"0 次 · 压缩对话时的总结请求","detailTone":"sub","value":"$0.00","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null},{"title":"第一次发的新内容","titleTone":"ink","detail":"追加在末尾，本来就没法命中","detailTone":"sub","value":"$0.09","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":null,"reveal":null}]},{"kind":"card","rows":[{"title":"发给模型的内容装了什么","titleTone":"ink","detail":null,"detailTone":"sub","value":"6.2 万","valueTone":"ink","compare":null,"swatch":null,"spark":null,"open":{"screen":"context","target":null},"reveal":null}]}]}}
     """#
 
     static let developerMiss = #"""
