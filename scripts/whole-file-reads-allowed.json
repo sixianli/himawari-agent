@@ -170,6 +170,14 @@
     {
       "call": "unit = sha(Path(plan['unitPath']).read_bytes()) == plan['oldUnitSha256']",
       "reason": "systemd unit，几 KB"
+    },
+    {
+      "call": "unit = (evidence / 'original-unit.service').read_bytes()",
+      "reason": "交接时留下的旧 systemd 单元文件，几 KB"
+    },
+    {
+      "call": "config = (evidence / 'original-config.json').read_bytes()",
+      "reason": "交接时留下的旧服务配置 config.json，几十 KB"
     }
   ],
   "scripts/disk-hygiene/prune-local.py": [
