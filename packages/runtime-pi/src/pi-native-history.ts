@@ -26,6 +26,27 @@ function content(value: unknown, allowed: readonly string[], text = false): bool
       ))
   );
 }
+function toolChange(item: Record<string, unknown>): boolean {
+  const added = item["toolsAdded"];
+  const removed = item["toolsRemoved"];
+  return (
+    item["content"] === "" &&
+    (added !== undefined || removed !== undefined) &&
+    (added === undefined ||
+      (Array.isArray(added) &&
+        added.every(
+          (tool) =>
+            record(tool) &&
+            typeof tool["name"] === "string" &&
+            typeof tool["description"] === "string" &&
+            record(tool["parameters"]),
+        ))) &&
+    (removed === undefined ||
+      (Array.isArray(removed) &&
+        removed.every((tool) => record(tool) && typeof tool["name"] === "string")))
+  );
+}
+
 export function nativeHistoryMessages(
   values: readonly unknown[],
   options: { readonly keepContextBlocks?: boolean } = {},
@@ -54,6 +75,7 @@ export function nativeHistoryMessages(
         typeof item["toolCallId"] === "string" &&
         typeof item["toolName"] === "string" &&
         typeof item["isError"] === "boolean") ||
+      (role === "system" && toolChange(item)) ||
       (role === "custom" &&
         typeof item["customType"] === "string" &&
         content(item["content"], ["text", "image"], true)) ||

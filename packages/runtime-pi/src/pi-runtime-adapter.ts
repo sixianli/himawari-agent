@@ -10,6 +10,7 @@ import type {
   Message,
   Model,
   SimpleStreamOptions,
+  SystemMessage,
   Tool,
   ToolResultMessage,
   TranscriptContext,
@@ -148,6 +149,13 @@ import {
   removeToolActivity,
   withToolActivityParameters,
 } from "./tool-activity.js";
+import { ToolChangeSupport } from "./tool-change-support.js";
+import {
+  isToolChange,
+  requestTranscript,
+  toolsDeclaredSinceCompaction,
+  withoutRequestHead,
+} from "./tool-loadout.js";
 import {
   clearToolResults,
   DEFAULT_KEEP_TOOL_USES,
@@ -775,40 +783,32 @@ function contextBlockContent(
   return `${contextBlockMarker(block)}\n${localizeUtcInstants(block.content, timeZone)}${dated}`;
 }
 
-function frozenRequestTools(
-  messages: ContextWithSystemEvent["messages"],
-  frozenTools: Tool[] | undefined,
-): Tool[] | undefined {
-  const piTools = getCurrentTools(messages);
-  const tools = frozenTools ?? piTools.map(providerTool);
-  const declared = new Set(tools.map(({ name }) => name));
-  if (piTools.length !== declared.size || piTools.some(({ name }) => !declared.has(name)))
-    return undefined;
-  return tools;
+function frozenHead(systemPrompt: string, tools: Tool[]): SystemMessage {
+  return (
+    createInitialSystemMessage(systemPrompt, tools) ?? {
+      role: "system",
+      content: "",
+      timestamp: 0,
+    }
+  );
 }
 
 function himawariRequestHead(
   messages: ContextWithSystemEvent["messages"],
-  systemPrompt: string,
-  frozenTools: Tool[] | undefined,
+  head: SystemMessage,
 ): ContextWithSystemEvent["messages"] | undefined {
-  const tools = frozenRequestTools(messages, frozenTools);
-  if (!tools) return undefined;
-  const head = createInitialSystemMessage(systemPrompt, tools);
-  return [...(head ? [head] : []), ...messages.filter((message) => message.role !== "system")];
+  return requestTranscript(messages, head);
 }
 
 function himawariRequestContext(
   requested: TranscriptContext,
-  systemPrompt: string,
-  frozenTools: Tool[] | undefined,
+  head: SystemMessage,
 ): Context | undefined {
-  const tools = frozenTools ?? getCurrentTools(requested.messages).map(providerTool);
-  const head = createInitialSystemMessage(systemPrompt, tools);
   const [first, ...rest] = requested.messages;
-  if (!head || !isDeepStrictEqual(first, head)) return undefined;
-  if (rest.some((message) => message.role === "system")) return undefined;
-  return { systemPrompt, tools, messages: rest };
+  if (!isDeepStrictEqual(first, head)) return undefined;
+  if (rest.some((message) => message.role === "system" && !isToolChange(message))) return undefined;
+  const systemPrompt = typeof head.content === "string" ? head.content : "";
+  return { systemPrompt, tools: head.toolsAdded ?? [], messages: rest };
 }
 
 function himawariSummaryContext(requested: TranscriptContext): Context | undefined {
@@ -835,8 +835,10 @@ function prehydrateSession(
   projection: RuntimeProjection,
   model: Model<Api>,
   cwd: string,
+  head: SystemMessage,
 ): SessionManager {
   const sessionManager = SessionManager.inMemory(cwd, { id: piSessionId(request) });
+  sessionManager.appendMessage(head);
   if (projection.nativeHistory) {
     for (const message of nativeHistoryMessages(projection.nativeHistory.messages))
       sessionManager.appendMessage(message);
@@ -1455,6 +1457,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   readonly #activeSessions = new Map<RuntimeRequest["runId"], AgentSession>();
   readonly #cancelledRuns = new Set<RuntimeRequest["runId"]>();
   readonly #runsCancelledForGood = new Set<RuntimeRequest["runId"]>();
+  readonly #toolChangeSupport = new ToolChangeSupport();
   readonly #shownAnswers = new Map<
     RuntimeRequest["runId"],
     { readonly request: RuntimeRequest; readonly texts: Map<unknown, string> }
@@ -1632,12 +1635,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const systemPrompt =
         bundle?.systemPrompt ??
         productSystemPrompt(projection.systemInstruction, descriptors.map(runToolDefinition));
-      const requestTools = bundle
-        ? [
-            ...(JSON.parse(bundle.tools) as Tool[]).map(providerTool),
-            ...handleDescriptors.map((descriptor) => providerTool(runToolDefinition(descriptor))),
-          ]
-        : undefined;
+      const head = frozenHead(
+        systemPrompt,
+        bundle
+          ? (JSON.parse(bundle.tools) as Tool[]).map(providerTool)
+          : frozenDescriptors.map((descriptor) => providerTool(runToolDefinition(descriptor))),
+      );
+      const persistedHistory = (messages: AgentSession["messages"]) => withoutRequestHead(messages);
       if (handleDescriptors.length > 0)
         this.#dependencies.onHandleTools?.(request, {
           generation: bundle?.generation ?? null,
@@ -1782,7 +1786,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                   context = fullSummaryContext({
                     lastRequest: lastRequest?.context,
                     since: convertToLlm(capToolResults(since, resultCapTokens) ?? since).filter(
-                      (message) => message.role !== "system",
+                      (message) => message.role !== "system" || isToolChange(message),
                     ),
                     keptMessages: keptMessageCount(
                       event.branchEntries,
@@ -1837,7 +1841,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             name: "himawari-tool-result-clearing",
             hidden: true,
             factory: (pi: ExtensionAPI) => {
-              pi.on("context", (event) => {
+              pi.on("context_with_system", (event) => {
                 const capped = capToolResults(event.messages, resultCapTokens);
                 const visible = capped ?? event.messages;
                 const messages = clearing ? clearToolResults(visible, clearing) : undefined;
@@ -1850,7 +1854,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             hidden: true,
             factory: (pi: ExtensionAPI) => {
               pi.on("context_with_system", (event) => {
-                const messages = himawariRequestHead(event.messages, systemPrompt, requestTools);
+                const messages = himawariRequestHead(event.messages, head);
                 return messages ? { messages } : undefined;
               });
             },
@@ -1928,6 +1932,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             await this.#continuationHistory(continuation.batch),
             this.#dependencies.cwd,
             { id: piSessionId(request) },
+            head,
           )
         : undefined;
       const historyBase =
@@ -1936,7 +1941,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           : projection.nativeHistory?.reference;
       const sessionManager =
         resumed?.sessionManager ??
-        prehydrateSession(request, projection, binding.model, this.#dependencies.cwd);
+        prehydrateSession(request, projection, binding.model, this.#dependencies.cwd, head);
       const sessionFactory = this.#dependencies.createSession ?? createAgentSession;
       let restored: ReturnType<typeof restorePiToolBatch> | undefined;
       if (!getSupportedThinkingLevels(binding.model).includes(request.thinkingLevel ?? "off"))
@@ -1955,7 +1960,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         });
         if (!history || !("segmentId" in history))
           throw new Error("RUNTIME_CONTINUATION_HISTORY_UNAVAILABLE");
-        const batch = capturePiToolBatch(active, invocation.toolCallId, streamOrdinal, history);
+        const batch = capturePiToolBatch(
+          active,
+          invocation.toolCallId,
+          streamOrdinal,
+          history,
+          persistedHistory(active.messages),
+        );
         const ref = await this.#measure(request.runId, "tool.checkpoint.save", () =>
           continuations.save(request, {
             identity,
@@ -1984,8 +1995,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const shared = ownSummaryRequests.has(requested) ? (requested as Context) : undefined;
           const summaryContext =
             shared ?? (compacting ? himawariSummaryContext(requested) : undefined);
-          const context =
-            summaryContext ?? himawariRequestContext(requested, systemPrompt, requestTools);
+          const context = summaryContext ?? himawariRequestContext(requested, head);
           if (!summaryContext) {
             const retention = await this.#dependencies.cacheRetention?.(request);
             if (retention !== undefined) options = { ...options, cacheRetention: retention };
@@ -2018,7 +2028,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             context,
             options,
             ++streamOrdinal,
-            forward,
+            this.#toolChangeSupport.forward(forward),
             this.#dependencies.logicalSlot,
             this.#dependencies.egress,
             this.#dependencies.onModelAdmissionFailed,
@@ -2098,6 +2108,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         settingsManager,
       });
       const session = created.session;
+      const activeNames = new Set([
+        ...(head.toolsAdded ?? []).map(({ name }) => name),
+        ...toolsDeclaredSinceCompaction(
+          sessionManager
+            .getBranch()
+            .flatMap((entry) => (entry.type === "message" ? [entry.message] : [])),
+        ),
+        ...handleDescriptors.map(({ name }) => name),
+      ]);
+      if (descriptors.some(({ name }) => !activeNames.has(name)))
+        session.setActiveToolsByName([...activeNames]);
       restored = resumed ? restorePiToolBatch(session, resumed.batch) : undefined;
       this.#activeSessions.set(request.runId, session);
       const unsubscribeBackground = this.#dependencies.tools.subscribeBackground?.(
@@ -2152,9 +2173,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           this.#dependencies.projection.captureHistory &&
           (event.type === "message_end" || event.type === "compaction_end")
         ) {
-          const messages = structuredClone(
-            session.messages.filter((message) => message.role !== "system"),
-          );
+          const messages = structuredClone(persistedHistory(session.messages));
           const pending = (this.#historyWrites.get(request.runId) ?? Promise.resolve()).then(() =>
             this.#dependencies.projection.captureHistory?.({
               runId: request.runId,
