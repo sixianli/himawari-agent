@@ -51,7 +51,7 @@ struct BrowserSignInSheet: View {
             }
             if let failure { VaultNote(failure, tone: .danger) }
             Button(action: fill) { Text(M.browserSignInFill) }
-                .buttonStyle(.glassProminent)
+                .prominentButton()
                 .controlSize(.large)
                 .buttonSizing(.flexible)
                 .disabled(!complete || sending)

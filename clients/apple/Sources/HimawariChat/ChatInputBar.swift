@@ -106,7 +106,7 @@ struct ChatInputBar: View {
         .accessibilityLabel(Text(L.text(stops ? "chat.stop" : "chat.send")))
         .accessibilityIdentifier(stops ? "chat.stop" : "chat.send")
         if enabled {
-            button.buttonStyle(.borderedProminent).foregroundStyle(Color.hmOnText)
+            button.prominentButton(.bordered)
         } else {
             button.buttonStyle(.bordered).foregroundStyle(Color.hmText)
         }
@@ -136,7 +136,7 @@ struct ChatInputBar: View {
         .tint(Color.hmText)
         .accessibilityLabel(Text(label))
         if prominent {
-            button.buttonStyle(.borderedProminent).foregroundStyle(Color.hmOnText)
+            button.prominentButton(.bordered)
         } else {
             button.buttonStyle(.bordered).foregroundStyle(Color.hmText)
         }
