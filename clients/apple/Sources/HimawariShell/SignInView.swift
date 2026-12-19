@@ -144,9 +144,8 @@ public struct SignInView: View {
                 Text(L.text("signIn.firstTime"))
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
+            .prominentButton(.surface)
             .controlSize(.large)
-            .foregroundStyle(Color.hmText)
             .disabled(model.phase == .signingIn || model.serverOrigin == nil)
             Button {
                 serverOpen = true
