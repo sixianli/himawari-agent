@@ -40,7 +40,7 @@ struct MemoryImportPastePage: View {
             } label: {
                 Text(M.importPasted).frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton(.bordered)
             .controlSize(.large)
             .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .outsideRowCard()

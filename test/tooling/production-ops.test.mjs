@@ -78,8 +78,13 @@ function fakes(directory) {
     path.join(bin, "journalctl"),
     `#!/bin/bash\necho 'owner said: my secret dinner plans {"event":"device.stream_opened","lastDrop":"silent"}'\necho '{"event":"device.stream_closed","code":"RUN_STUCK"}'\n`,
   );
+  writeFileSync(
+    path.join(bin, "curl"),
+    `#!/bin/bash\necho "curl $*" >> ${JSON.stringify(log)}\nprintf 'connect=0.01 tls=0.02 first=0.05 code=200'\n`,
+  );
   chmodSync(path.join(bin, "systemctl"), 0o755);
   chmodSync(path.join(bin, "journalctl"), 0o755);
+  chmodSync(path.join(bin, "curl"), 0o755);
   return { bin, log };
 }
 
@@ -222,6 +227,7 @@ function runAsync(action, directory, extra) {
         HIMAWARI_OPS_PUBLIC_KEY: publicKey,
         HIMAWARI_OPS_SYSTEMCTL: path.join(bin, "systemctl"),
         HIMAWARI_OPS_JOURNALCTL: path.join(bin, "journalctl"),
+        HIMAWARI_OPS_CURL: path.join(bin, "curl"),
         HIMAWARI_OPS_NODE: process.execPath,
         ...extra,
       },
@@ -3627,6 +3633,24 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         "www.bilibili.com",
       ])
         expect(child.stdout).toContain(`OPS_PROBE public_browser_opens ${host} PASS`);
+      for (const host of ["www.google.com", "www.gstatic.com", "www.bing.com"]) {
+        expect(child.stdout).toContain(`OPS_PROBE_PROXY_REACH ${host} http=200`);
+        expect(
+          seen.find(
+            (call) =>
+              call.argv.join(" ").includes(`time_connect`) && call.argv.join(" ").includes(host),
+          )?.allowedDomains,
+        ).toEqual([`${host}:443`]);
+      }
+      for (const host of ["google.com", "www.google.com", "www.gstatic.com", "www.bing.com"]) {
+        expect(child.stdout).toContain(
+          `OPS_PROBE_HOST_REACH ${host} v4 connect=0.01 tls=0.02 first=0.05 code=200`,
+        );
+        expect(child.stdout).toContain(`OPS_PROBE_HOST_REACH ${host} v6 connect=`);
+        expect(child.stdout).toMatch(
+          new RegExp(`OPS_PROBE_HOST_ORDER ${host.replace(/\./g, "\\.")} \\S`),
+        );
+      }
       expect(
         seen
           .filter((call) => call.allowedDomains?.includes("*"))
@@ -3636,6 +3660,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
           .filter((call) => !call.argv.join(" ").includes("http=%{http_code}"))
+          .filter((call) => !call.argv.join(" ").includes("connect=%{time_connect}"))
           .filter((call) => !call.allowedDomains.includes("*"))
           .every((call) => call.allowedDomains.length === 0),
       ).toBe(true);
