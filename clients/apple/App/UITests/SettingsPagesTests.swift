@@ -91,6 +91,81 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(single.label.contains("第"), "a one-version file shows a version number: \(single.label)")
     }
 
+    func testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList() throws {
+        let app = DemoApp.launch("next-15-her-files")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "notes.txt")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "notes.txt has no row")
+        let share = app.buttons["分享"]
+        XCTAssertTrue(DemoApp.longPress(row, for: 1.0, until: share), "the row menu has no share")
+        share.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "sharing a file did not open the system share sheet")
+        XCTAssertTrue(sheet.cells.firstMatch.waitForExistence(timeout: 5), "the share sheet opened empty")
+        app.swipeDown(velocity: .fast)
+        if sheet.exists { sheet.swipeDown(velocity: .fast) }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "the share sheet did not close")
+        XCTAssertTrue(row.isHittable, "after closing the share sheet the list is not usable")
+    }
+
+    func testSharingAMarkdownFileAsksPdfOrOriginalAndPdfReachesTheShareSheet() throws {
+        let app = DemoApp.launch("next-15-her-files")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "北海骑行攻略.md")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the markdown file has no row")
+        let body = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "银滩")).firstMatch
+        XCTAssertTrue(DemoApp.tap(row, until: body, patience: 10), "opening the markdown file did not show what it says")
+        let share = app.navigationBars.buttons["分享"]
+        let asPdf = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "PDF")).firstMatch
+        let asOriginal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "原文件（.md）")).firstMatch
+        XCTAssertTrue(DemoApp.tap(share, until: asPdf), "sharing a markdown file did not ask for PDF")
+        XCTAssertTrue(asOriginal.exists, "sharing a markdown file did not offer the original file")
+        attachScreenshot("markdown share asks PDF or original", app: app)
+        asPdf.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 30), "choosing PDF did not open the system share sheet")
+        let pdfCaption = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS[c] %@", "LP.CaptionBar", "pdf")).firstMatch
+        XCTAssertTrue(pdfCaption.waitForExistence(timeout: 10), "the share sheet is not sharing a PDF")
+        attachScreenshot("markdown shared as PDF", app: app)
+    }
+
+    func testSharingAnImageGoesStraightToTheShareSheetWithoutAskingForPdf() throws {
+        let app = DemoApp.launch("next-15-her-files")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "封面.png")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the image has no row")
+        let share = app.navigationBars.buttons["分享"]
+        XCTAssertTrue(DemoApp.tap(row, until: share, patience: 10), "opening the image did not show the viewer")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { share.isEnabled }, "the image viewer never let the image be shared")
+        share.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "sharing an image did not open the system share sheet")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "原文件")).firstMatch.exists, "sharing an image asked which format")
+        attachScreenshot("image shared directly", app: app)
+    }
+
+    func testLongPressingAMarkdownRowOffersPdfOrOriginalAndOriginalReachesTheShareSheet() throws {
+        let app = DemoApp.launch("next-15-her-files")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "北海骑行攻略.md")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the markdown file has no row")
+        let share = app.buttons["分享"]
+        XCTAssertTrue(DemoApp.longPress(row, for: 1.0, until: share), "the row menu has no share")
+        let asOriginal = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "原文件（.md）")).firstMatch
+        XCTAssertTrue(DemoApp.tap(share, until: asOriginal), "sharing a markdown row did not offer PDF or the original file")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "PDF")).firstMatch.exists, "sharing a markdown row did not offer PDF")
+        asOriginal.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "choosing the original file did not open the system share sheet")
+        let captions = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "LP.CaptionBar"))
+        XCTAssertTrue(captions.firstMatch.waitForExistence(timeout: 10), "the share sheet does not say what it shares")
+        XCTAssertFalse(captions.matching(NSPredicate(format: "label CONTAINS[c] %@", "pdf")).firstMatch.exists, "choosing the original file shared a PDF")
+    }
+
     func testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap() throws {
         let app = DemoApp.launch("next-18-her-file-changes")
         let any = app.descendants(matching: .any)

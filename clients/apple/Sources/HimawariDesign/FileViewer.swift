@@ -18,6 +18,8 @@ public struct FileViewer: View {
     @State private var chosen: [String: FileViewerItem] = [:]
     @State private var lineages: [String: [FileViewerVersion]] = [:]
     @State private var showingChanges = false
+    @State private var makingPDF = false
+    @State private var pdfFailedOriginal: URL?
 
     public init(session: FileViewerSession) {
         self.session = session
@@ -60,6 +62,7 @@ public struct FileViewer: View {
                 }
             }
         }
+        .documentPDFFailure($pdfFailedOriginal)
         .onChange(of: index) { _, _ in chromeHidden = false }
         .task(id: slot.id) { await loadLineage(slot) }
     }
@@ -121,7 +124,16 @@ public struct FileViewer: View {
             .accessibilityElement(children: .combine)
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            if let currentURL {
+            if makingPDF {
+                ProgressView()
+                    .accessibilityLabel(FileViewerText.text("sharePDFMaking"))
+            } else if let currentURL, current.kind.sharesAsPDF {
+                Menu {
+                    DocumentShareChoices(name: current.name) { share(currentURL, as: $0) }
+                } label: {
+                    Label(FileViewerText.text("share"), systemImage: "square.and.arrow.up")
+                }
+            } else if let currentURL {
                 ShareLink(item: currentURL) {
                     Label(FileViewerText.text("share"), systemImage: "square.and.arrow.up")
                 }
@@ -208,6 +220,19 @@ public struct FileViewer: View {
             }
         } else {
             find.present(id)
+        }
+    }
+
+    private func share(_ url: URL, as format: DocumentShareFormat) {
+        let item = current
+        Task {
+            makingPDF = format == .pdf
+            defer { makingPDF = false }
+            do {
+                SystemShare.present([try await DocumentPDF.shareable(url, name: item.name, kind: item.kind, as: format)])
+            } catch {
+                pdfFailedOriginal = url
+            }
         }
     }
 
