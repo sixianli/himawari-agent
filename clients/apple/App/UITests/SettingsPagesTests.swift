@@ -281,7 +281,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(page.staticTexts["opencode-go"].exists, "the unavailable group does not name the provider")
         XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "供应商拒绝使用")).firstMatch.exists, "the unavailable group does not say why")
         XCTAssertTrue(page.links["去处理"].exists || page.buttons["去处理"].exists, "the provider's own link is not offered")
-        XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Kimi K3")).firstMatch.isSelected, "a refused model is offered as a choice")
+        XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Kimi K3")).firstMatch.exists, "a refused model is offered as a choice before its group is opened")
 
         let disclosure = page.buttons["2 个模型"]
         for _ in 0..<3 where !disclosure.isHittable { page.swipeUp() }
