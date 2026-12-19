@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { existsSync, rmSync } from "node:fs";
+import { realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   CapabilityManifest,
@@ -59,6 +60,7 @@ import {
 import { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
 import {
   inspectDeploymentAuthorityReadOnly,
+  SQLITE_PERSISTENCE_ERROR_CODES,
   type SqliteExtraReadThreadBudget,
   SqliteProductStateRepository,
   sqliteLibraryVersion,
@@ -67,6 +69,9 @@ import {
   ActionHoldHub,
   APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
+  agentServiceHandoverStopMarker,
+  agentServiceStandbyMarker,
+  agentServiceStopPlan,
   assertProductionSecretSource,
   createApplePushSender,
   createGmailReader,
@@ -266,6 +271,7 @@ import { ProductionRuntimeTools, recordedToolOutput } from "./production-runtime
 import {
   createProductionSandboxServices,
   type ProductionTaskEnvironments,
+  prepareSandboxHost,
 } from "./production-sandbox-services.js";
 import { ProductionServiceLifecycle } from "./production-service-lifecycle.js";
 import {
@@ -329,6 +335,9 @@ const REQUEST_TEXT_SWEEP_INTERVAL_MS = 3_600_000;
 const RUN_LOG_SWEEP_INTERVAL_MS = 86_400_000;
 const FREE_PAGES_PER_RECLAIM = 2_048;
 const MACHINE_SAMPLE_INTERVAL_MS = 60_000;
+const AGENT_SERVICE_STANDBY_VARIABLE = "HIMAWARI_AGENT_STANDBY";
+const HANDOVER_STEP_WINDOW_MS = 7 * 86_400_000;
+const HANDOVER_STEP_QUANTILE = 0.99;
 const MACHINE_SAMPLE_SWEEP_INTERVAL_MS = 3_600_000;
 const AUTHORITY_RENEWAL_INTERVAL_MS = 10_000;
 const STARTUP_RETRY_DELAY_MS = 50;
@@ -587,6 +596,48 @@ async function waitForWorkerBootBinding(input: {
   }
 }
 
+async function takeOverStateRoot(input: {
+  readonly repository: SqliteProductStateRepository;
+  readonly marker: string;
+  readonly output: NodeJS.WritableStream;
+}): Promise<void> {
+  let standing = false;
+  try {
+    for (;;) {
+      try {
+        await input.repository.promote();
+        return;
+      } catch (error) {
+        if (stableErrorCode(error) !== SQLITE_PERSISTENCE_ERROR_CODES.STATE_ROOT_LOCKED)
+          throw error;
+      }
+      if (!standing) {
+        standing = true;
+        await writeFile(input.marker, `${process.pid}\n`, { mode: 0o600 });
+        writeStartupStep(input.output, "standby");
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
+    }
+  } finally {
+    if (standing) await rm(input.marker, { force: true });
+  }
+}
+
+async function claimAuthorityWhenFree(
+  lifecycle: ReturnType<typeof createProductionAuthorityLifecycle>,
+): Promise<void> {
+  const deadline = Date.now() + AUTHORITY_LEASE_DURATION_MS + AUTHORITY_RENEWAL_INTERVAL_MS;
+  for (;;) {
+    try {
+      await lifecycle.start();
+      return;
+    } catch (error) {
+      if (stableErrorCode(error) !== "PORT_CONFLICT" || Date.now() >= deadline) throw error;
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, STARTUP_RETRY_DELAY_MS));
+  }
+}
+
 function lossCode(error: unknown): string {
   const code = stableErrorCode(error);
   return code === SERVICE_RUNTIME_ERROR_CODES.STARTUP_FAILED ? "AUTHORITY_LOSS_CODE_UNKNOWN" : code;
@@ -692,6 +743,7 @@ export interface StartTenantRuntimeInput {
   readonly listen?: TenantListenTarget;
   readonly shared?: TenantRuntimeShared;
   readonly executionWorker?: TenantExecutionWorkerLauncher;
+  readonly standby?: boolean;
 }
 
 export interface TenantRuntimeHandle {
@@ -736,6 +788,7 @@ export async function runAgentService(
       output,
       errorOutput,
       dependencies,
+      standby: process.env[AGENT_SERVICE_STANDBY_VARIABLE] === "1",
     });
     handle = started;
     let lossError: unknown;
@@ -807,6 +860,8 @@ export async function startTenantRuntime(
   let modelRoute: ModelRouteMonitor | undefined;
   let modelOutage: ModelOutageBreaker | undefined;
   let runStopTimeoutMs = 30_000;
+  let readHandoverWaitMs: () => Promise<number> = async () => 0;
+  let announceHandoverWait: (waitMs: number) => Promise<void> = async () => {};
   let runInterruption: Promise<void> | undefined;
   let httpClosing: Promise<void> | undefined;
   let governedMemory: ReturnType<typeof createProductionRunMemory> | undefined;
@@ -936,9 +991,32 @@ export async function startTenantRuntime(
       runs?.memoryBackgroundStatus?.close();
       void runs?.memoryBackground?.stop().catch(() => undefined);
       void runs?.roundTitleBackground?.stop().catch(() => undefined);
-      runDrain = runs?.loop.stop(runStopTimeoutMs);
+      const waiting = readHandoverWaitMs().catch(() => 0);
+      void waiting.then((waitMs) =>
+        waitMs > 0 ? announceHandoverWait(waitMs).catch(() => undefined) : undefined,
+      );
+      const loop = runs?.loop;
+      runDrain = loop ? waiting.then((waitMs) => loop.stop(runStopTimeoutMs + waitMs)) : undefined;
       void runDrain?.catch(() => undefined);
-      runInterruption = runs?.coordinator.interruptAllExecutions("SERVICE_STOPPING");
+      const coordinator = runs?.coordinator;
+      runInterruption = coordinator
+        ? (async () => {
+            const waitMs = await waiting;
+            const handover =
+              waitMs > 0
+                ? await coordinator.pauseAllForHandover(waitMs)
+                : { paused: 0, unsettled: 0 };
+            if (handover.paused + handover.unsettled > 0)
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "runs.handover_pause",
+                waitMs,
+                paused: handover.paused,
+                unsettled: handover.unsettled,
+              });
+            await coordinator.interruptAllExecutions("SERVICE_STOPPING");
+          })()
+        : undefined;
       void runInterruption?.catch(() => undefined);
     },
     drain: async () => {
@@ -1004,7 +1082,10 @@ export async function startTenantRuntime(
       throw new Error(SERVICE_RUNTIME_ERROR_CODES.PUBLIC_MODE_INCOMPLETE);
     runStopTimeoutMs = configuration.deadlines.providerRequestMs + 30_000;
     protector = configuredPayloadProtector(configuration, sources);
-    const layout = await initializeStateRoot(configuration.stateRoot);
+    const layout = await initializeStateRoot(
+      configuration.stateRoot,
+      configuration.runtimeDirectory,
+    );
     const authorityFile = await readAuthorityFile(layout);
     if (authorityFile.status !== "active") {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_INACTIVE);
@@ -1028,7 +1109,13 @@ export async function startTenantRuntime(
     ) {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
+    const sandboxHost = prepareSandboxHost(configuration, productionClock());
+    void sandboxHost.then(
+      () => writeStartupStep(output, "sandbox-host-prepared"),
+      () => undefined,
+    );
     repository = await SqliteProductStateRepository.open({
+      standby: input.standby === true,
       stateRoot: configuration.stateRoot,
       databasePath: path.join(layout.data, "product.sqlite"),
       ...(input.shared?.extraReadThreadBudget
@@ -1066,6 +1153,12 @@ export async function startTenantRuntime(
           code: String((error as { code?: unknown })?.code ?? "UNKNOWN"),
         }),
     });
+    if (input.standby === true)
+      await takeOverStateRoot({
+        repository,
+        marker: agentServiceStandbyMarker(layout),
+        output,
+      });
     writeStartupStep(output, "state-opened");
     const activeRepository = repository;
     const clock = productionClock();
@@ -1102,8 +1195,28 @@ export async function startTenantRuntime(
         } catch {}
       },
     });
-    await authorityLifecycle.start();
+    await claimAuthorityWhenFree(authorityLifecycle);
     writeStartupStep(output, "authority-claimed");
+    const handoverStopMarker = agentServiceHandoverStopMarker(layout);
+    const stopPlan = agentServiceStopPlan(layout);
+    rmSync(stopPlan, { force: true });
+    rmSync(handoverStopMarker, { force: true });
+    announceHandoverWait = (waitMs) =>
+      writeFile(stopPlan, `${JSON.stringify({ waitMs, announcedAt: clock.now() })}\n`, {
+        mode: 0o600,
+      });
+    readHandoverWaitMs = async () => {
+      if (!existsSync(handoverStopMarker)) return 0;
+      const until = clock.now();
+      const step = await activeRepository.developerMetrics().readStepDuration({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        since: new Date(Date.parse(until) - HANDOVER_STEP_WINDOW_MS).toISOString(),
+        until,
+        quantile: HANDOVER_STEP_QUANTILE,
+      });
+      return Math.min(step.quantileMs ?? runStopTimeoutMs, runStopTimeoutMs);
+    };
     await recordReleaseStart({
       metrics: activeRepository.developerMetrics(),
       ownerId: configuration.ownerId,
@@ -1493,6 +1606,7 @@ export async function startTenantRuntime(
       fileRead: fileReadServices,
       clock,
       ids,
+      host: sandboxHost,
     });
     writeStartupStep(output, "sandbox-services-created");
     const admission = new WorkerDelegationAdmissionService({

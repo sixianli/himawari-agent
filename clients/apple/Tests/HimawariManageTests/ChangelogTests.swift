@@ -2,7 +2,7 @@ import XCTest
 @testable import HimawariManage
 
 final class ChangelogTests: XCTestCase {
-    func testDaysAreNewestFirstAndSkipNoChangeAndBadNames() {
+    func testDaysAreNewestFirstAndSkipNoChangeAndBadNames() throws {
         let days = Changelog.days(files: [
             (name: "2026-12-09-b.txt", text: "第二条\n"),
             (name: "2026-12-09-a.txt", text: "第一条"),
@@ -14,8 +14,8 @@ final class ChangelogTests: XCTestCase {
         XCTAssertEqual(days.map(\.date), ["2026-12-10", "2026-12-09"])
         XCTAssertEqual(days[0].items, ["新的一天"])
         XCTAssertEqual(days[1].items, ["第一条", "第二条"])
-        XCTAssertEqual(days[1].month, 12)
-        XCTAssertEqual(days[1].day, 9)
+        let when = try XCTUnwrap(days[1].when)
+        XCTAssertEqual(Calendar.current.dateComponents([.year, .month, .day], from: when), DateComponents(year: 2026, month: 12, day: 9))
     }
 
     func testBundledChangesAreReadableAndNeverEmptyText() {

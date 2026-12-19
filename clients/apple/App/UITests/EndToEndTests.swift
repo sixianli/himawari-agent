@@ -538,12 +538,29 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { opening.exists }, "the answer did not start")
         let stop = app.buttons.matching(NSPredicate(format: "label == %@", AppStrings.text("chat.stop"))).firstMatch
         XCTAssertTrue(app.waitFor(5) { stop.exists && stop.isEnabled }, "no stop button while Himawari is answering")
+        let shownBeforeStop = shownAnswer(to: text)
         stop.tap()
-        XCTAssertTrue(app.waitFor(15) { !stop.exists }, "the stop button stayed after tapping it")
-        try await Task.sleep(for: .seconds(8))
+        let watchUntil = Date().addingTimeInterval(8)
+        while Date() < watchUntil {
+            XCTAssertTrue(
+                shownAnswer(to: text).contains("\(answers.opening)“\(text)”"),
+                "the part of the answer written before stop disappeared from the chat after tapping stop"
+            )
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertFalse(stop.exists, "the stop button stayed after tapping it")
         XCTAssertFalse(answerFinished(to: text), "the answer kept arriving after tapping stop")
         let stored = try await backend.messages().filter { $0.role == "agent" && $0.text.contains(text) }
         XCTAssertFalse(stored.contains { $0.text.contains(answers.ending) }, "the server finished the answer after stop")
+        XCTAssertEqual(stored.map(\.status), ["partial"], "the server did not keep the part of the answer written before stop")
+        XCTAssertGreaterThanOrEqual(stored.first?.text.count ?? 0, shownBeforeStop.count / 2, "the server kept less than the phone showed before stop")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.composer.waitForExistence(timeout: 60), "the chat did not open again after relaunching")
+        XCTAssertTrue(
+            app.waitFor(30) { shownAnswer(to: text).contains("\(answers.opening)“\(text)”") },
+            "the part of the answer written before stop is gone after opening the app again"
+        )
     }
 
     func testAgreeingOnTheApprovalCardInTheChatLetsTheWaitingStepFinish() async throws {

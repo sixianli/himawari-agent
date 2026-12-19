@@ -29,6 +29,7 @@ def command_for(action, stage=common.STAGE, operations=common.OPERATIONS):
         'S2_STOP': ['/usr/bin/python3', '-I', str(operations / 'systemd/S2-stop-and-inspect.py')],
         'S2_INSPECT': ['/usr/bin/python3', '-I', str(operations / 'systemd/S2-stop-and-inspect.py'), '--inspect-only'],
         'S6_COMPUTER_CHECK': [node, '--no-global-search-paths', str(stage / 'acceptance/S6-computer-check.mjs')],
+        'S7_HANDOVER': ['/usr/bin/python3', '-I', str(stage / 'systemd/S7-handover.py'), '--approved-__PKT_LABEL__-handover'],
         'S7_SWITCH_START': ['/usr/bin/python3', '-I', str(stage / 'systemd/S7-switch-start-readback.py'), '--approved-r2l13-__PKT_LABEL__-deployment-switch-start'],
         'S9_RAW_CONTROL51': ['/usr/bin/python3', '-I', str(operations / 'maintenance/S9-control-files.py'), 'S9_RAW_RESTORE51'],
     }
@@ -115,7 +116,7 @@ def main():
     result_bytes = common.read(common.EVIDENCE / 's1-result.json', __PKT_SERVICE_UID__)
     result = json.loads(result_bytes)
     common.require(result.get('passed') is True, '__PKT_LABEL_UPPER___STEP_SUCCESSFUL_S1_REQUIRED')
-    if action not in {'S1_COPY_CHECK', 'S2_STOP', 'S6_COMPUTER_CHECK'}:
+    if action not in {'S1_COPY_CHECK', 'S2_STOP', 'S6_COMPUTER_CHECK', 'S7_HANDOVER'}:
         common.service_state()
     started_ns = time.time_ns()
     suffix = str(started_ns)

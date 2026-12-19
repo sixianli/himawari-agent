@@ -33,6 +33,12 @@ import {
   OPENCODE_GO_COST,
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
+import {
+  budgetedFetch,
+  createEvalBudget,
+  type EvalBudget,
+  unlessOverBudget,
+} from "./eval-budget.mjs";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODEL =
@@ -52,7 +58,7 @@ const RESULT_FILE = process.env["EVAL_RESULT"];
 const MAX_STEPS = 4;
 type Cost = Record<keyof typeof OPENCODE_GO_COST, number>;
 
-const PRICE = perToken(modelCost());
+const COST = modelCost();
 
 function modelCost(): Cost {
   const raw = process.env["EVAL_MODEL_COST"];
@@ -69,15 +75,6 @@ function modelCost(): Cost {
     output: field("output"),
     cacheRead: field("cacheRead"),
     cacheWrite: field("cacheWrite"),
-  };
-}
-
-function perToken(cost: Cost): Cost {
-  return {
-    input: cost.input / 1e6,
-    output: cost.output / 1e6,
-    cacheRead: cost.cacheRead / 1e6,
-    cacheWrite: cost.cacheWrite / 1e6,
   };
 }
 
@@ -138,7 +135,11 @@ const tools = [
   function: { name, description, parameters },
 }));
 const system = CHAT_IDENTITY.text;
-let spentUsd = 0;
+let evalBudget: EvalBudget | undefined;
+function budget(): EvalBudget {
+  evalBudget ??= createEvalBudget({ capUsd: CAP_USD, price: COST });
+  return evalBudget;
+}
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -238,16 +239,14 @@ interface Reply {
 
 // biome-ignore lint/suspicious/noExplicitAny: the model gateway response is parsed JSON of unchecked shape
 async function send(url: string, headers: Record<string, string>, body: unknown): Promise<any> {
-  if (spentUsd >= CAP_USD)
-    throw new Error(`EVAL_BUDGET_REACHED：已花 ${spentUsd.toFixed(4)} 美元，上限 ${CAP_USD}`);
   let lastError = "";
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
-    const response = await fetch(url, {
+    const response = await budgetedFetch(budget(), url, {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
-    }).catch((error: Error) => error);
+    }).catch((error: Error) => unlessOverBudget(error));
     if (response instanceof Error) {
       lastError = `EVAL_NETWORK: ${response.message}`;
       continue;
@@ -266,11 +265,6 @@ async function chatCompletions(messages: unknown[]): Promise<Reply> {
     { authorization: `Bearer ${API_KEY}`, "x-opencode-session": "himawari-proactive-eval" },
     { model: MODEL, temperature: 0, max_tokens: 4096, tools, messages },
   );
-  const prompt = body.usage?.prompt_tokens ?? 0;
-  const cached = body.usage?.prompt_tokens_details?.cached_tokens ?? 0;
-  const completion = body.usage?.completion_tokens ?? 0;
-  spentUsd +=
-    (prompt - cached) * PRICE.input + cached * PRICE.cacheRead + completion * PRICE.output;
   const message = body.choices?.[0]?.message ?? {};
   return { message, toolCalls: (message.tool_calls ?? []) as ToolCall[] };
 }
@@ -314,12 +308,6 @@ async function anthropicMessages(messages: unknown[]): Promise<Reply> {
     { "x-api-key": API_KEY, "anthropic-version": "2023-06-01" },
     messagesRequest(messages),
   );
-  const usage = body.usage ?? {};
-  spentUsd +=
-    (usage.input_tokens ?? 0) * PRICE.input +
-    (usage.cache_read_input_tokens ?? 0) * PRICE.cacheRead +
-    (usage.cache_creation_input_tokens ?? 0) * PRICE.cacheWrite +
-    (usage.output_tokens ?? 0) * PRICE.output;
   const blocks = (body.content ?? []) as Record<string, unknown>[];
   return {
     message: { role: "assistant", blocks },
@@ -526,7 +514,7 @@ describe("proactive live eval", () => {
           gateway: GATEWAY,
           model: MODEL,
           runs: RUNS,
-          spentUsd,
+          spentUsd: budget().spentUsd,
           passed,
           total: outcomes.length,
           counts: tally(cases, outcomes),
@@ -538,7 +526,12 @@ describe("proactive live eval", () => {
     );
     console.log(
       JSON.stringify(
-        { spentUsd, passed, total: outcomes.length, counts: tally(cases, outcomes) },
+        {
+          spentUsd: budget().spentUsd,
+          passed,
+          total: outcomes.length,
+          counts: tally(cases, outcomes),
+        },
         null,
         2,
       ),
