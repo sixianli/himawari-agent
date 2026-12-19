@@ -12,11 +12,26 @@ import {
   mustNotifyHitIds,
   wholeThreadHitIds,
 } from "../../packages/application/src/services/proactive-rules.ts";
+import {
+  budgetedFetch,
+  createEvalBudget,
+  type EvalBudget,
+  perMillion,
+  unlessOverBudget,
+} from "./eval-budget.mjs";
 
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
 const MODELS = (process.env["EVAL_MODELS"] ?? "deepseek-v4.1-flash,glm-5.3-flash").split(",");
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+let evalBudget: EvalBudget | undefined;
+function budget(): EvalBudget {
+  evalBudget ??= createEvalBudget({
+    capUsd: CAP_USD,
+    price: perMillion({ input: 1e-6, output: 4e-6, cacheRead: 1e-6 }),
+  });
+  return evalBudget;
+}
 const MINIMUM_PASS_SHARE = Number(process.env["EVAL_MINIMUM_PASS_SHARE"] ?? "1");
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/owner-rule";
@@ -62,29 +77,32 @@ const usage: Record<string, { prompt: number; cached: number; completion: number
 
 // biome-ignore lint/suspicious/noExplicitAny: the model gateway response is parsed JSON of unchecked shape
 async function chat(model: string, sentence: string): Promise<any> {
-  if (spentUsd >= CAP_USD)
-    throw new Error(`EVAL_BUDGET_REACHED：已花 ${spentUsd.toFixed(4)} 美元，上限 ${CAP_USD}`);
   let lastError = "";
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
-    const response = await fetch(`${GATEWAY}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${API_KEY}`,
-        "x-opencode-session": `himawari-owner-rule-eval-${model}`,
+    const response = await budgetedFetch(
+      budget(),
+      `${GATEWAY}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${API_KEY}`,
+          "x-opencode-session": `himawari-owner-rule-eval-${model}`,
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0,
+          max_tokens: 4096,
+          tools,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: sentence },
+          ],
+        }),
       },
-      body: JSON.stringify({
-        model,
-        temperature: 0,
-        max_tokens: 4096,
-        tools,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: sentence },
-        ],
-      }),
-    }).catch((error: Error) => error);
+      { price: perMillion(PRICES[model] ?? { input: 1e-6, output: 4e-6, cacheRead: 1e-6 }) },
+    ).catch((error: Error) => unlessOverBudget(error));
     if (response instanceof Error) {
       lastError = `EVAL_NETWORK: ${response.message}`;
       continue;
@@ -100,9 +118,7 @@ async function chat(model: string, sentence: string): Promise<any> {
       entry.cached += cached;
       entry.completion += completion;
       entry.calls += 1;
-      const price = PRICES[model] ?? { input: 1e-6, output: 4e-6, cacheRead: 1e-6 };
-      spentUsd +=
-        (prompt - cached) * price.input + cached * price.cacheRead + completion * price.output;
+      spentUsd = budget().spentUsd;
       return body;
     }
     lastError = `EVAL_GATEWAY_${response.status}: ${JSON.stringify(body).slice(0, 300)}`;
