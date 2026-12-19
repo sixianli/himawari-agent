@@ -113,24 +113,57 @@ async function ensureRestrictedDirectory(directory: string, resource: string): P
   }
 }
 
-export async function initializeStateRoot(stateRoot: string): Promise<StateRootLayout> {
+const RELEASE_RUNTIME_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+export function agentServiceStandbyMarker(layout: Pick<StateRootLayout, "runtime">): string {
+  return path.join(layout.runtime, "agent-service.standby");
+}
+
+export function agentServiceHandoverStopMarker(layout: Pick<StateRootLayout, "runtime">): string {
+  return path.join(layout.runtime, "agent-service.handover-stop");
+}
+
+export function agentServiceStopPlan(layout: Pick<StateRootLayout, "runtime">): string {
+  return path.join(layout.runtime, "agent-service.stop-plan.json");
+}
+
+export function isRuntimePartition(stateRoot: string, runtimeDirectory: string): boolean {
+  const partition = path.join(stateRoot, "runtime");
+  if (runtimeDirectory === partition) return true;
+  return (
+    path.dirname(runtimeDirectory) === partition &&
+    RELEASE_RUNTIME_NAME.test(path.basename(runtimeDirectory))
+  );
+}
+
+export async function initializeStateRoot(
+  stateRoot: string,
+  runtimeDirectory: string = path.join(stateRoot, "runtime"),
+): Promise<StateRootLayout> {
   if (!path.isAbsolute(stateRoot) || path.normalize(stateRoot) !== stateRoot) {
     throw new StateRootLifecycleError(
       STATE_ROOT_ERROR_CODES.PATH_UNSAFE,
       "State root must be a normalized absolute path",
     );
   }
+  if (!isRuntimePartition(stateRoot, runtimeDirectory)) {
+    throw new StateRootLifecycleError(
+      STATE_ROOT_ERROR_CODES.PATH_UNSAFE,
+      "Runtime directory must be the state-root runtime partition or one release directory inside it",
+    );
+  }
   const layout = Object.freeze({
     root: stateRoot,
     data: path.join(stateRoot, "data"),
-    runtime: path.join(stateRoot, "runtime"),
+    runtime: runtimeDirectory,
     cache: path.join(stateRoot, "cache"),
     payloadCiphertext: path.join(stateRoot, "data", "payload-ciphertext"),
     authorityFile: path.join(stateRoot, "authority.json"),
-    agentServiceBootBindingFile: path.join(stateRoot, "runtime", "agent-service.boot.json"),
+    agentServiceBootBindingFile: path.join(runtimeDirectory, "agent-service.boot.json"),
   });
   await ensureRestrictedDirectory(layout.root, "state-root");
   await ensureRestrictedDirectory(layout.data, "data-partition");
+  await ensureRestrictedDirectory(path.join(stateRoot, "runtime"), "runtime-partition");
   await ensureRestrictedDirectory(layout.runtime, "runtime-partition");
   await ensureRestrictedDirectory(layout.cache, "cache-partition");
   await ensureRestrictedDirectory(layout.payloadCiphertext, "payload-ciphertext");

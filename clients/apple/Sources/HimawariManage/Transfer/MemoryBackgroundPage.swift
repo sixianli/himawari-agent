@@ -60,7 +60,6 @@ struct MemoryBackgroundReport: Equatable {
 
 struct MemoryBackgroundPage: View {
     let store: ServerStatusStore
-    let openTidyUps: () -> Void
     let back: () -> Void
 
     var body: some View {
@@ -109,15 +108,8 @@ struct MemoryBackgroundPage: View {
         }
         Section {
             ForEach(report.lastDay, id: \.title) { ServerStatusLineRow(line: $0) }
-            Button(action: openTidyUps) {
-                HStack {
-                    Text(M.memoryOpenTidyUps).foregroundStyle(Color.hmText)
-                    Spacer()
-                    Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                        .foregroundStyle(Color.hmMuted)
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
+            NavigationLink(value: HerPage.Page.memory) {
+                Text(M.memoryOpenTidyUps).foregroundStyle(Color.hmText)
             }
             .accessibilityIdentifier("memory-background-tidy-ups")
         } header: {

@@ -8,8 +8,7 @@ struct ChangelogDay: Equatable, Identifiable {
 
     var id: String { date }
 
-    var month: Int { Int(date.dropFirst(5).prefix(2)) ?? 0 }
-    var day: Int { Int(date.suffix(2)) ?? 0 }
+    var when: Date? { try? Date(date, strategy: Date.ISO8601FormatStyle(timeZone: .current).year().month().day()) }
 }
 
 enum Changelog {
@@ -62,7 +61,7 @@ struct ChangelogPage: View {
                 }
             }
             ForEach(days) { day in
-                SettingsGroup(label: M.changelogDay(month: day.month, day: day.day)) {
+                SettingsGroup(label: day.when.map { SystemDate.day($0) } ?? day.date) {
                     ForEach(Array(day.items.enumerated()), id: \.offset) { _, item in
                         SettingsRow(icon: nil, title: item)
                     }
