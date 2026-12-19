@@ -44,6 +44,7 @@ public struct HerPage: View {
         case changelog
         case name
         case model
+        case refusedModel(String)
         case appearance
         case bubbleColor
         case serverStatus
@@ -86,6 +87,7 @@ public struct HerPage: View {
             case .changelog: "changelog"
             case .name: "name"
             case .model: "model"
+            case .refusedModel: "refused-model"
             case .appearance: "appearance"
             case .bubbleColor: "bubble-color"
             case .serverStatus: "server-status"
@@ -441,6 +443,8 @@ public struct HerPage: View {
             NamePage(store: personal) { path.removeLast() }
         case .model:
             ModelPage(store: personal) { path.removeLast() }
+        case .refusedModel(let ref):
+            RefusedModelPage(store: personal, modelRef: ref)
         case .appearance:
             AppearancePage()
         case .bubbleColor:

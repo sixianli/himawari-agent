@@ -81,7 +81,6 @@ struct ModelPage: View {
     @State private var thinkingLevel: String
     @State private var saving = false
     @State private var failed = false
-    @State private var shownRefusal: String?
 
     init(store: PersonalStore, back: @escaping () -> Void) {
         self.store = store
@@ -124,7 +123,7 @@ struct ModelPage: View {
                     Section {
                         ForEach(refused, id: \.provider) { group in
                             RefusedProviderRow(provider: group.provider, models: group.models)
-                            RefusedModelsDisclosure(models: group.models) { shownRefusal = $0.ref }
+                            RefusedModelsDisclosure(models: group.models)
                         }
                     } header: {
                         Text(M.refusedTitle).foregroundStyle(Color.hmText)
@@ -136,10 +135,6 @@ struct ModelPage: View {
             }
         }
         .task { await store.refreshModelList() }
-        .sheet(item: Binding(get: { shownRefusal.map(RefusalSheetItem.init) }, set: { shownRefusal = $0?.id })) { item in
-            RefusedModelSheet(store: store, modelRef: item.id) { shownRefusal = nil }
-                .presentationDetents([.medium, .large])
-        }
         .scrollContentBackground(.hidden)
         .himawariScreenBackground()
         .navigationTitle(M.modelTitle)
@@ -233,10 +228,6 @@ struct ModelChoiceLabel: View {
     }
 }
 
-private struct RefusalSheetItem: Identifiable {
-    let id: String
-}
-
 struct RefusedProviderRow: View {
     let provider: String
     let models: [ChatModel]
@@ -269,13 +260,12 @@ struct RefusedProviderRow: View {
 
 struct RefusedModelsDisclosure: View {
     let models: [ChatModel]
-    let open: (ChatModel) -> Void
     @State private var expanded = false
 
     var body: some View {
         DisclosureGroup(M.refusedModels(models.count), isExpanded: $expanded) {
             ForEach(models) { model in
-                Button { open(model) } label: {
+                NavigationLink(value: HerPage.Page.refusedModel(model.ref)) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(M.modelName(model)).foregroundStyle(Color.hmText)
                         Text(M.refusedTitle).font(.footnote).foregroundStyle(Color.hmText)
@@ -283,76 +273,67 @@ struct RefusedModelsDisclosure: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .foregroundStyle(.primary)
                 .accessibilityIdentifier("model.refused.\(model.ref)")
             }
         }
     }
 }
 
-struct RefusedModelSheet: View {
+struct RefusedModelPage: View {
     let store: PersonalStore
     let modelRef: String
-    let close: () -> Void
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if let model = store.model(modelRef) {
-                    if let refused = model.unavailable {
-                        Section {
-                            LabeledContent(M.refusedStatus, value: M.refusedStatusValue(refused))
-                            if let found = refused.foundDate {
-                                LabeledContent(M.refusedFound, value: M.clockTime(found))
-                            }
-                            LabeledContent(M.refusedChecked) {
-                                if store.rechecking.contains(modelRef) {
-                                    Text(M.refusedChecking)
-                                } else if let checked = refused.checkedDate {
-                                    Text(M.clockTime(checked))
-                                }
-                            }
+        Form {
+            if let model = store.model(modelRef) {
+                if let refused = model.unavailable {
+                    Section {
+                        LabeledContent(M.refusedStatus, value: M.refusedStatusValue(refused))
+                        if let found = refused.foundDate {
+                            LabeledContent(M.refusedFound, value: M.clockTime(found))
                         }
-                        if !refused.detail.isEmpty {
-                            Section(M.providerWords) {
-                                Text(refused.detail)
-                                    .font(.footnote)
-                                    .textSelection(.enabled)
+                        LabeledContent(M.refusedChecked) {
+                            if store.rechecking.contains(modelRef) {
+                                Text(M.refusedChecking)
+                            } else if let checked = refused.checkedDate {
+                                Text(M.clockTime(checked))
                             }
-                        }
-                    } else {
-                        Section {
-                            Label(M.modelName(model), systemImage: "checkmark.circle")
                         }
                     }
-                    Section {
-                        Button {
-                            Task { await store.recheck(model) }
-                        } label: {
-                            HStack {
-                                Text(M.recheckNow)
-                                if store.rechecking.contains(modelRef) {
-                                    Spacer()
-                                    ProgressView()
-                                }
-                            }
+                    if !refused.detail.isEmpty {
+                        Section(M.providerWords) {
+                            Text(refused.detail)
+                                .font(.footnote)
+                                .textSelection(.enabled)
                         }
-                        .disabled(store.rechecking.contains(modelRef) || model.unavailable == nil)
-                        .accessibilityIdentifier("model.refused.recheck")
+                    }
+                } else {
+                    Section {
+                        Label(M.modelName(model), systemImage: "checkmark.circle")
                     }
                 }
-            }
-            .scrollContentBackground(.hidden)
-            .himawariScreenBackground()
-            .navigationTitle(store.model(modelRef).map(M.modelName) ?? "")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(M.close, action: close)
+                Section {
+                    Button {
+                        Task { await store.recheck(model) }
+                    } label: {
+                        HStack {
+                            Text(M.recheckNow)
+                            if store.rechecking.contains(modelRef) {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(store.rechecking.contains(modelRef) || model.unavailable == nil)
+                    .accessibilityIdentifier("model.refused.recheck")
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .himawariScreenBackground()
+        .navigationTitle(store.model(modelRef).map(M.modelName) ?? "")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 }

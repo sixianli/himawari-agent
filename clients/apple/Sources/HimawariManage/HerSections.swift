@@ -189,6 +189,8 @@ public struct HerSectionView: View {
             NamePage(store: workspace.personal) { path.removeLast() }
         case .model:
             ModelPage(store: workspace.personal) { path.removeLast() }
+        case .refusedModel(let ref):
+            RefusedModelPage(store: workspace.personal, modelRef: ref)
         case .appearance:
             AppearancePage()
         case .bubbleColor:
