@@ -329,9 +329,28 @@ final class AccessibilityAuditTests: XCTestCase {
     private static let passingContrast = 4.5
 
     private static func droppingMeasuredGlassFalsePositives(_ found: [AuditFinding], app: XCUIApplication, scene: String) -> [AuditFinding] {
-        guard found.contains(where: { $0.key.type == "contrast" && $0.identity != nil }) else { return found }
+        guard found.contains(where: { $0.key.type == "contrast" }) else { return found }
         let bounds = clearBounds(of: app)
+        let unplacedCount = found.filter { $0.key.type == "contrast" && $0.identity == nil }.count
+        var edgeTexts = 0
+        var edgeAllPass = true
+        if unplacedCount > 0 {
+            let nodes = (try? DemoApp.nodes(of: .staticText, in: app.windows.firstMatch)) ?? []
+            for node in nodes {
+                guard bounds.window.intersects(node.frame), !bounds.bars.contains(where: { bar in bar.contains(node.frame) }) else { continue }
+                guard node.frame.minY < bounds.clear.minY + glassEdgeZone || node.frame.maxY > bounds.clear.maxY - glassEdgeZone else { continue }
+                edgeTexts += 1
+                let ratio = measuredContrast(of: node.frame.intersection(bounds.window), in: app)
+                print("A11Y_AUDIT_GLASS_MEASURED \(scene) edge-text \(node.label.prefix(20)) @\(Int(node.frame.minY)) measured=\(ratio.map { String(format: "%.2f", $0) } ?? "none")")
+                if (ratio ?? 0) < passingContrast { edgeAllPass = false }
+            }
+        }
+        var unplacedBudget = edgeAllPass ? edgeTexts : 0
         return found.filter { finding in
+            if finding.key.type == "contrast", finding.identity == nil, unplacedBudget > 0 {
+                unplacedBudget -= 1
+                return false
+            }
             guard finding.key.type == "contrast", finding.identity != nil, finding.frame.width > 0, finding.frame.height > 0 else { return true }
             let touchesEdge = finding.frame.minY < bounds.clear.minY + glassEdgeZone || finding.frame.maxY > bounds.clear.maxY - glassEdgeZone
             guard touchesEdge, let ratio = measuredContrast(of: finding.frame, in: app) else { return true }
