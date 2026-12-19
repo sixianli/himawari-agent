@@ -226,10 +226,7 @@ struct RecentBatchesList: View {
             GroupedSection(Text(M.recentTidyUps)) {
                 ForEach(Array(batches.enumerated()), id: \.element.id) { index, batch in
                     Button { open(batch.batchId) } label: {
-                        HStack {
-                            MemoryRow(text: M.batchRow(batch), detail: nil)
-                            Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
-                        }
+                        MemoryRow(text: M.batchRow(batch), detail: nil, opens: true)
                     }
                     .buttonStyle(.pressable)
                     if index < batches.count - 1 { RowSeparator() }
@@ -266,7 +263,7 @@ struct MemorySearchList: View {
     @ViewBuilder private func row(_ hit: MemorySearchHit) -> some View {
         let detail = M.category(hit.category)
         if let item = store.memory(hit.memoryId) {
-            Button { openMemory(item) } label: { MemoryRow(text: hit.text, detail: detail) }
+            Button { openMemory(item) } label: { MemoryRow(text: hit.text, detail: detail, opens: true) }
                 .buttonStyle(.pressable)
         } else {
             MemoryRow(text: hit.text, detail: detail)
@@ -298,8 +295,8 @@ struct RememberedList: View {
                                 }
                             } label: {
                                 switch entry {
-                                case .memory(let item): MemoryRow(text: item.text, detail: detail(store.provenance(item)))
-                                case .rule(let rule): MemoryRow(text: rule.summary, detail: M.ruleState(rule))
+                                case .memory(let item): MemoryRow(text: item.text, detail: detail(store.provenance(item)), opens: true)
+                                case .rule(let rule): MemoryRow(text: rule.summary, detail: M.ruleState(rule), opens: true)
                                 }
                             }
                             .buttonStyle(.pressable)
@@ -310,10 +307,7 @@ struct RememberedList: View {
                 if trashed > 0 {
                     GroupedSection {
                         Button(action: openTrash) {
-                            HStack {
-                                MemoryRow(text: M.trashRow(trashed), detail: nil)
-                                Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
-                            }
+                            MemoryRow(text: M.trashRow(trashed), detail: nil, opens: true)
                         }
                         .buttonStyle(.pressable)
                     }
@@ -334,16 +328,25 @@ struct RememberedList: View {
 struct MemoryRow: View {
     let text: String
     let detail: String?
+    var opens = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(text)
-                .hmType(DesignTokens.TypeScale.body)
-                .foregroundStyle(Color.hmText)
-            if let detail {
-                Text(detail)
-                    .hmType(DesignTokens.TypeScale.secondary)
+        HStack(spacing: DesignTokens.Size.rowGap) {
+            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
+                Text(text)
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmText)
+                if let detail {
+                    Text(detail)
+                        .hmType(DesignTokens.TypeScale.secondary)
+                        .foregroundStyle(Color.hmMuted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if opens {
+                Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                     .foregroundStyle(Color.hmMuted)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.vertical, DesignTokens.Size.rowGap)

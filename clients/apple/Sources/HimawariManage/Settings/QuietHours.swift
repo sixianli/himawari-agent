@@ -36,7 +36,10 @@ public struct ClockTime: Equatable, Sendable {
 
     public var text: String { String(format: "%02d:%02d", hour, minute) }
 
-    public var shortText: String { String(format: "%d:%02d", hour, minute) }
+    public func shortText(locale: Locale = .autoupdatingCurrent, calendar: Calendar = .current) -> String {
+        let date = calendar.date(from: DateComponents(hour: hour, minute: minute)) ?? Date()
+        return date.formatted(Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).hour().minute())
+    }
 }
 
 @MainActor

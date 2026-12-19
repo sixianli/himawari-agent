@@ -125,6 +125,9 @@ export interface DeveloperCallFact {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly cacheWrite5mTokens: number | null;
+  readonly cacheWrite1hTokens: number | null;
   readonly cacheReported: boolean;
   readonly shapeRecorded: boolean;
   readonly comparedInvocationId: string | null;
@@ -132,6 +135,7 @@ export interface DeveloperCallFact {
   readonly missedTokens: number | null;
   readonly inputPrice: number | null;
   readonly cacheReadPrice: number | null;
+  readonly cacheWritePrice: number | null;
 }
 
 export interface DeveloperInvocationFact {
@@ -344,8 +348,22 @@ export interface DeveloperRunDetail {
   readonly summariesFirstSeen: readonly { readonly digest: string; readonly at: string }[];
 }
 
+export interface RunStepDurationInput {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly since: string;
+  readonly until: string;
+  readonly quantile: number;
+}
+
+export interface RunStepDuration {
+  readonly samples: number;
+  readonly quantileMs: number | null;
+}
+
 export interface DeveloperMetricsPort {
   readFacts(input: DeveloperFactsInput): Promise<DeveloperFacts>;
+  readStepDuration(input: RunStepDurationInput): Promise<RunStepDuration>;
   readRun(input: DeveloperRunInput): Promise<DeveloperRunDetail | null>;
   readMachine(input: DeveloperMachineInput): Promise<DeveloperMachine>;
   recordReleaseStart(input: ServiceReleaseStart): Promise<void>;

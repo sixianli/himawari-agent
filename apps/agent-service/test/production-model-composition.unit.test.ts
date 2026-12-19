@@ -646,7 +646,6 @@ it("selects trusted Run policy and binds instruction content across configuratio
     ...selectedEmbeddingConfiguration(temporaryDirectory),
     runPolicy: {
       version: "policy-v1",
-      timeZone: "Asia/Tokyo",
       memoryLimit: 10,
     },
   };
@@ -732,7 +731,7 @@ it("keeps a conversation on the model the owner chose, and falls back to the def
   const adapters = createReferenceAdapterSet();
   const configuration = {
     ...selectedEmbeddingConfiguration(temporaryDirectory),
-    runPolicy: { version: "policy-v1", timeZone: "Asia/Tokyo", memoryLimit: 10 },
+    runPolicy: { version: "policy-v1", memoryLimit: 10 },
   };
   const source: RunExecutionSource = {
     ownerId: configuration.ownerId,
@@ -775,7 +774,7 @@ it("[S1] gives a subthread run its own system prompt, and REVERSE keeps the main
   const adapters = createReferenceAdapterSet();
   const configuration = {
     ...selectedEmbeddingConfiguration(temporaryDirectory),
-    runPolicy: { version: "policy-v1", timeZone: "Asia/Tokyo", memoryLimit: 10 },
+    runPolicy: { version: "policy-v1", memoryLimit: 10 },
   };
   const source = (runId: string): RunExecutionSource => ({
     ownerId: configuration.ownerId,
@@ -818,7 +817,6 @@ it("[ADR-0285] puts the subthread status board only in the main conversation's r
     ...selectedEmbeddingConfiguration(temporaryDirectory),
     runPolicy: {
       version: "policy-v1",
-      timeZone: "Asia/Tokyo",
       memoryLimit: 10,
     },
   };

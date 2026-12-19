@@ -19,7 +19,12 @@ import {
 import type Database from "better-sqlite3";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
-import { QUEUED_TOOL_BATCH_SQL, readQueuedToolBatch } from "./sqlite-queued-tool-batch.ts";
+import {
+  HANDOVER_PAUSE_SQL,
+  hasHandoverPause,
+  QUEUED_TOOL_BATCH_SQL,
+  readQueuedToolBatch,
+} from "./sqlite-queued-tool-batch.ts";
 import { writeRunReceiptInTransaction } from "./sqlite-run-lifecycle-operations.ts";
 import { RUN_COMPLETION_RECOVERY_SQL } from "./sqlite-run-resource-guard.ts";
 import { SANDBOX_RESERVATION_NEVER_STARTED_SQL } from "./sqlite-sandbox-reservation-never-started.ts";
@@ -256,6 +261,7 @@ export class SqliteRunDispatchOperations {
              (r.status = 'accepted' AND (c.phase IS NULL OR c.phase = 'accepted'))
              OR c.phase IN ('context_formed', 'runtime_settled')
              OR (${QUEUED_TOOL_BATCH_SQL})
+             OR (${HANDOVER_PAUSE_SQL})
              OR (c.phase = 'awaiting_approval' AND EXISTS (
                SELECT 1 FROM approval_requests approval
                WHERE approval.id = json_extract(c.suspension_json, '$.approval.approvalRequestId')
@@ -362,7 +368,8 @@ export class SqliteRunDispatchOperations {
            AND NOT (r.status = 'reconciling_external_result'
              AND COALESCE(c.phase, '') = 'reconciling_external_result')
            AND (
-             (c.phase IN ('workers_running', 'runtime_running', 'reconciling_external_result') AND NOT (${QUEUED_TOOL_BATCH_SQL}))
+             (c.phase IN ('workers_running', 'runtime_running', 'reconciling_external_result')
+               AND NOT (${QUEUED_TOOL_BATCH_SQL}) AND NOT (${HANDOVER_PAUSE_SQL}))
              OR (c.phase IS NULL AND r.status IN ('building_context', 'running'))
              OR EXISTS (
                SELECT 1 FROM model_budget_accounts budget
@@ -1343,12 +1350,9 @@ export class SqliteRunDispatchOperations {
   }
 
   private assertDispatchable(run: RunRow, now: string, toolResultRecovery = false): void {
-    const queuedRecovery = readQueuedToolBatch(
-      this.database,
-      this.scope.ownerId,
-      this.scope.agentId,
-      run.id,
-    );
+    const queuedRecovery =
+      readQueuedToolBatch(this.database, this.scope.ownerId, this.scope.agentId, run.id) ??
+      hasHandoverPause(this.database, this.scope.ownerId, this.scope.agentId, run.id);
     const completionRecovery =
       ["running", "reconciling_external_result"].includes(run.status) &&
       Boolean(

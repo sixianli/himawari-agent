@@ -5,7 +5,6 @@
 "eval.stop" = "录好了";
 "eval.previous" = "上一句";
 "eval.skip" = "跳过";
-"eval.close" = "关闭";
 "eval.allDone" = "全部录完了，谢谢。";
 "eval.export" = "录完后打开「文件」App，进「我的 iPhone」→ Himawari → listen-eval，把整个文件夹隔空投送到 Mac。";
 "eval.routeNow" = "现在的麦克风：%@";

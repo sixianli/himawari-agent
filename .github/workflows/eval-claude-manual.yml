@@ -67,6 +67,19 @@ jobs:
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
       - name: 安装编码工具要的 fd
         run: sudo apt-get install -y -q --no-install-recommends fd-find
+      - name: 照生产装 gVisor、建每人一台电脑的镜像（install-computers.sh prepare）
+        run: |
+          sudo groupadd -f himawari-prod
+          sudo install -d /opt/himawari/node/bin
+          sudo ln -sfn "$PWD/.ci-output/tools/bin/node" /opt/himawari/node/bin/node
+          prepared=$(sudo bash scripts/operations/computers/install-computers.sh prepare | tee /dev/stderr)
+          image=$(sed -n 's/^COMPUTERS_PREPARED image=//p' <<<"$prepared")
+          [ -n "$image" ] || { echo "::error::电脑镜像没建出来"; exit 1; }
+          echo "HIMAWARI_EVAL_COMPUTER_IMAGE=${image}" >> "$GITHUB_ENV"
+      - name: 起每人一台电脑的服务，评测里的文件工具都在电脑里跑
+        run: |
+          sudo bash scripts/evals/start-eval-computers.sh "$PWD/.ci-output/tools/bin/node" "$HIMAWARI_EVAL_COMPUTER_IMAGE" "$(id -g)" "$RUNNER_TEMP/computers"
+          echo "HIMAWARI_EVAL_COMPUTERS_SOCKET=${RUNNER_TEMP}/computers/socket/computers.sock" >> "$GITHUB_ENV"
       - name: 经真实产品路径跑题集，模型走 Anthropic 的 Messages 接口
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
@@ -79,6 +92,7 @@ jobs:
           EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
           EVAL_OUT: ${{ github.workspace }}/.ci-output/eval-claude/result
           EVAL_LOG_DIR: ${{ github.workspace }}/.ci-output/eval-claude/logs
+          EVAL_REQUEST_DIR: ${{ github.workspace }}/.ci-output/eval-claude/result/requests
           SUITE: ${{ inputs.suite }}
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
@@ -86,6 +100,9 @@ jobs:
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
           echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/evals/task-tree-live.sh "$SUITE"
+      - name: 电脑服务日志
+        if: ${{ always() }}
+        run: sudo tail -n 200 "$RUNNER_TEMP/computers/host.log" 2>/dev/null || true
       - name: 留下成绩（只有题集自己的题和回答，没有用户数据）
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

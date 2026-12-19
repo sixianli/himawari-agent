@@ -45,7 +45,7 @@ struct ApprovalCard: View {
                     .controlSize(.large)
                     .buttonSizing(.flexible)
                 Button(ApprovalWords.confirm(approval)) { respond(true, allowFor) }
-                    .buttonStyle(.glassProminent)
+                    .prominentButton()
                     .controlSize(.large)
                     .buttonSizing(.flexible)
             }
@@ -77,7 +77,7 @@ struct HandOverCard: View {
             VStack(spacing: 10) {
                 if let signIn {
                     Button(L.text("handOver.signIn"), action: signIn)
-                        .buttonStyle(.glassProminent)
+                        .prominentButton()
                         .controlSize(.large)
                         .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.signIn")
@@ -86,7 +86,7 @@ struct HandOverCard: View {
                     Group {
                         if signIn == nil {
                             Button(L.text("handOver.takeOver"), action: takeOver)
-                                .buttonStyle(.glassProminent)
+                                .prominentButton()
                         } else {
                             Button(L.text("handOver.takeOver"), action: takeOver)
                                 .buttonStyle(.glass)
@@ -117,6 +117,30 @@ enum ApprovalWords {
     static func decline(_ approval: PendingApproval) -> String {
         let label = approval.declineLabel?.localized() ?? ""
         return label.isEmpty ? L.text("approval.deny") : label
+    }
+}
+
+struct HandledApprovalRow: View {
+    let approval: PendingApproval
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Size.rowGap) {
+            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
+                Text(approval.title)
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(L.text("approval.status.\(approval.status)"))
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                .foregroundStyle(Color.hmMuted)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: DesignTokens.Size.rowMinHeight)
+        .contentShape(Rectangle())
     }
 }
 
@@ -205,16 +229,13 @@ public struct ApprovalsView: View {
         } else {
             VStack(spacing: 0) {
                 ForEach(Array(model.handled.enumerated()), id: \.element.id) { index, approval in
-                    Button { open(approval) } label: {
-                        GroupedRow(Text(approval.title), icon: { EmptyView() }) { EmptyView() }
-                            .overlay(alignment: .bottomLeading) {
-                                Text(L.text("approval.status.\(approval.status)"))
-                                    .hmType(DesignTokens.TypeScale.caption)
-                                    .foregroundStyle(Color.hmMuted)
-                                    .padding(.bottom, 4)
-                            }
+                    NavigationLink {
+                        ApprovalDetailView(model: model, approval: approval, openThread: openThread) { opened = nil }
+                            .himawariScreenBackground()
+                    } label: {
+                        HandledApprovalRow(approval: approval)
                     }
-                    .buttonStyle(.pressable)
+                    .buttonStyle(.automatic)
                     if index < model.handled.count - 1 { RowSeparator() }
                 }
             }
@@ -260,13 +281,8 @@ public struct InlineApprovalCard: View {
                     Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
                 }
             } else {
-                Button(action: openList) {
-                    Text(L.text("approval.openList"))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                Button(L.text("approval.openList"), action: openList)
+                    .buttonStyle(.bordered)
             }
         }
         .task { await model.refresh() }
@@ -352,12 +368,12 @@ public struct ApprovalDetailView: View {
                             .buttonSizing(.flexible)
                         if let handOver = approval.display?.handOver {
                             Button(L.text("handOver.takeOver")) { takeOver(handOver) }
-                                .buttonStyle(.glassProminent)
+                                .prominentButton()
                                 .controlSize(.large)
                                 .buttonSizing(.flexible)
                         } else {
                             Button(ApprovalWords.confirm(approval)) { decide(true) }
-                                .buttonStyle(.glassProminent)
+                                .prominentButton()
                                 .controlSize(.large)
                                 .buttonSizing(.flexible)
                         }
@@ -578,14 +594,21 @@ public struct PermissionPrimerView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            GlassCircleButton(Text(L.text("common.close")), action: close) {
-                Icon(.x, size: DesignTokens.IconSize.glassButton)
-            }
+        NavigationStack {
+            content
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        SystemCloseButton(action: close)
+                    }
+                }
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
             Text(L.format("permission.title", permission.name))
                 .hmType(DesignTokens.TypeScale.emptyTitle)
                 .foregroundStyle(Color.hmText)
-                .padding(.top, 6)
             Text(permission.purpose)
                 .hmType(DesignTokens.TypeScale.body)
                 .foregroundStyle(Color.hmText)
@@ -607,16 +630,14 @@ public struct PermissionPrimerView: View {
             switch permission.status {
             case .notDetermined:
                 Button(L.text("permission.continue"), action: ask)
-                    .buttonStyle(.glassProminent)
-                    .foregroundStyle(Color.hmOnText)
+                    .prominentButton()
                     .controlSize(.large)
                     .buttonSizing(.flexible)
             case .denied:
                 Button(L.text("permission.openSettings")) {
                     if let url = URL(string: SystemSettings.appURL) { openURL(url) }
                 }
-                .buttonStyle(.glassProminent)
-                .foregroundStyle(Color.hmOnText)
+                .prominentButton()
                 .controlSize(.large)
                 .buttonSizing(.flexible)
             default:
@@ -627,7 +648,6 @@ public struct PermissionPrimerView: View {
             }
         }
         .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
-        .padding(.top, DesignTokens.Size.sheetPaddingTop)
         .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
         .himawariScreenBackground()
     }

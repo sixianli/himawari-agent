@@ -70,6 +70,7 @@ public enum DesignTokens {
         public static let pillBig: CGFloat = 28
         public static let segment: CGFloat = 22
         public static let sheetTop: CGFloat = 38
+        public static let voiceBar: CGFloat = 3
     }
 
     public enum Size {
@@ -129,7 +130,11 @@ public enum DesignTokens {
         public static let switchWidth: CGFloat = 52
         public static let switchHeight: CGFloat = 32
         public static let switchKnob: CGFloat = 28
+        public static let textGap: CGFloat = 4
         public static let usageBar: CGFloat = 6
+        public static let voiceBar: CGFloat = 5
+        public static let voiceBarMin: CGFloat = 4
+        public static let voiceLevels: CGFloat = 56
         public static let waterfallBar: CGFloat = 14
         public static let waterfallMark: CGFloat = 2
         public static let waterfallName: CGFloat = 118
@@ -200,7 +205,6 @@ public enum DesignTokens {
     }
 
     public enum Scanner {
-        public static let closeButtonFillOpacity: CGFloat = 0.18
         public static let radius: CGFloat = 36
         public static let scrimOpacity: CGFloat = 0.45
         public static let stroke: CGFloat = 3
@@ -226,7 +230,6 @@ public enum DesignTokens {
         public static let buttonFontSize: CGFloat = 17
         public static let cardPaddingVertical: CGFloat = 14
         public static let cardPaddingHorizontal: CGFloat = 16
-        public static let closeIcon: CGFloat = 18
         public static let doneIcon: CGFloat = 22
         public static let fieldMinHeight: CGFloat = 96
         public static let fieldPaddingVertical: CGFloat = 14
@@ -399,12 +402,14 @@ public enum DesignTokens {
         public static let launchFadeSeconds: CGFloat = 0.25
         public static let launchSeconds: CGFloat = 0.6
         public static let launchSize: CGFloat = 160
-        public static let liftGap: CGFloat = 16
+        public static let liftGap: CGFloat = 12
+        public static let liftIconGap: CGFloat = 14
         public static let liftMargin: CGFloat = 16
+        public static let liftMenuHeader: CGFloat = 34
+        public static let liftMenuRadius: CGFloat = 22
         public static let liftMenuRow: CGFloat = 44
         public static let liftMenuWidth: CGFloat = 250
         public static let liftPressSeconds: CGFloat = 0.5
-        public static let liftScale: CGFloat = 0.94
         public static let listGap: CGFloat = 4
         public static let listIndent: CGFloat = 4
         public static let listMarkerGap: CGFloat = 6

@@ -107,22 +107,36 @@ if [[ -z "$from_step" ]]; then
 fi
 
 stopped=0
-actions=(S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START)
+legacy=(S1_COPY_CHECK S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START)
+actions=(S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S7_HANDOVER)
 if [[ "$acceptance_after_stop" == 1 ]]; then
   actions=(S1_TRANSPORT S1_INSTALL S1_COPY_CHECK S2_STOP S3_COPY51 S6_COMPUTER_CHECK S7_CONFIG_APPLY S7_SWITCH_START)
 fi
 if [[ -n "$from_step" ]]; then
   echo "DEPLOY_FROM_STEP $from_step"
-  for index in "${!actions[@]}"; do
-    [[ "${actions[$index]}" == S2_STOP ]] && break
-  done
-  actions=("${actions[@]:$index}")
+  actions=(S2_STOP S3_COPY51 S7_CONFIG_APPLY S7_SWITCH_START)
 fi
-for action in "${actions[@]}"; do
+index=0
+while [[ "$index" -lt "${#actions[@]}" ]]; do
+  action="${actions[$index]}"
+  index=$((index + 1))
   [[ "$action" == S2_STOP ]] && stopped=1
   echo "DEPLOY_STEP_START $action $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   /bin/bash "$packet/steps/run-user-step.sh" "$action"
   code=$?
+  if [[ "$action" == S7_HANDOVER && "$code" -eq 10 ]]; then
+    echo "DEPLOY_HANDOVER_NOT_ELIGIBLE: the running release cannot hand over or the database schema changes; stopping the old release for this deploy"
+    actions=("${actions[@]}" "${legacy[@]}")
+    continue
+  fi
+  if [[ "$action" == S7_HANDOVER && "$code" -eq 12 ]]; then
+    echo "DEPLOY_STOPPED_AT $action exit=$code" >&2
+    echo "DEPLOY_HANDED_BACK: the new release was not healthy while the old one stood by warm; the old release took over again with its own configuration" >&2
+    result recovered "$action" "$code"
+  fi
+  if [[ "$action" == S7_HANDOVER && "$code" -ne 0 && "$code" -ne 11 ]]; then
+    stopped=1
+  fi
   if [[ "$code" -ne 0 ]]; then
     echo "DEPLOY_STOPPED_AT $action exit=$code" >&2
     if [[ "$stopped" -eq 0 ]]; then
