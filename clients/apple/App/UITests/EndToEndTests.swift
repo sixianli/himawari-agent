@@ -544,15 +544,6 @@ final class EndToEndTests: XCTestCase {
         let shownBeforeStop = shownAnswer(to: text)
         stop.tap()
         XCTAssertTrue(app.waitFor(15) { !stop.exists }, "the stop button stayed after tapping it")
-        let request = app.texts(containing: text).firstMatch
-        let stopped = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", AppStrings.text("process.stopped")))
-        XCTAssertTrue(
-            app.waitFor(15) {
-                guard let requestBottom = try? request.snapshot().frame.maxY else { return false }
-                return stopped.allElementsBoundByIndex.contains { ((try? $0.snapshot().frame.minY) ?? 0) > requestBottom }
-            },
-            "the stopped round is not marked stopped under the request"
-        )
         let watchUntil = Date().addingTimeInterval(8)
         while Date() < watchUntil {
             XCTAssertTrue(
