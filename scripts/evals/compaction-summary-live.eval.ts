@@ -30,6 +30,7 @@ import {
   OPENCODE_GO_COST,
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
+import { createEvalBudget, type EvalAdmission, type EvalRequest } from "./eval-budget.mjs";
 
 const QUESTIONS_FILE = "test/fixtures/compaction-summary-eval/questions.json";
 const API: Api =
@@ -54,6 +55,7 @@ const HEADERS: Record<string, string> = BASE_URL.includes("opencode.ai")
   ? { "x-opencode-session": "himawari-compaction-summary-eval" }
   : {};
 const PAGE_TOKENS = 8_000;
+const PI_SUMMARY_PROMPT_BYTES = 16_384;
 const FOLLOW_UP_PAGES = 9;
 const PRICE = priceFromEnvironment();
 
@@ -125,16 +127,23 @@ const tools: Tool[] = [
   },
 ];
 
-const spent = { usd: 0 };
+const budget = CAP_USD > 0 ? createEvalBudget({ capUsd: CAP_USD, price: PRICE }) : undefined;
 
-function charge(usage: Usage | undefined): void {
-  if (!usage) return;
-  spent.usd +=
-    (usage.input * PRICE.input +
-      usage.output * PRICE.output +
-      usage.cacheRead * PRICE.cacheRead +
-      usage.cacheWrite * PRICE.cacheWrite) /
-    1_000_000;
+function admit(request: EvalRequest): EvalAdmission {
+  if (!budget)
+    throw new Error("EVAL_CONFIRM_COST_REQUIRED 设 EVAL_CONFIRM_COST 作为这次最多花的美元数");
+  return budget.admit(request);
+}
+
+function spentOf(usage: Usage | undefined) {
+  return (
+    usage && {
+      input: usage.input,
+      output: usage.output,
+      cacheRead: usage.cacheRead,
+      cacheWrite: usage.cacheWrite,
+    }
+  );
 }
 
 function seeded(seed: string): () => number {
@@ -296,14 +305,19 @@ function scoreAnswer(scenario: Scenario, answer: string): Score {
 }
 
 async function ask(context: Context): Promise<AssistantMessage> {
-  if (spent.usd >= CAP_USD)
-    throw new Error(`EVAL_BUDGET_REACHED 已花 ${spent.usd.toFixed(4)} 美元，上限 ${CAP_USD}`);
+  const admission = admit({
+    requestBytes: Buffer.byteLength(JSON.stringify(context)),
+    maxOutputTokens: MAX_TOKENS,
+  });
   const reply = await completeSimple(model, context, {
     apiKey: API_KEY,
     maxTokens: MAX_TOKENS,
     headers: HEADERS,
+  }).catch((error: unknown) => {
+    admission.settle();
+    throw error;
   });
-  charge(reply.usage);
+  admission.settle(spentOf(reply.usage));
   if (reply.stopReason === "error" || reply.stopReason === "aborted")
     throw new Error(`EVAL_MODEL_FAILED ${reply.errorMessage ?? reply.stopReason}`);
   return reply;
@@ -347,10 +361,18 @@ async function oldSummary(
     fileOps: { read: new Set(), written: new Set(), edited: new Set() },
     settings: { ...DEFAULT_COMPACTION_SETTINGS },
   };
-  if (spent.usd >= CAP_USD)
-    throw new Error(`EVAL_BUDGET_REACHED 已花 ${spent.usd.toFixed(4)} 美元，上限 ${CAP_USD}`);
-  const result = await compact(preparation, model, API_KEY, HEADERS);
-  charge(result.usage);
+  const admission = admit({
+    requestBytes:
+      Buffer.byteLength(JSON.stringify(preparation.messagesToSummarize)) +
+      Buffer.byteLength(JSON.stringify(preparation.turnPrefixMessages)) +
+      2 * PI_SUMMARY_PROMPT_BYTES,
+    maxOutputTokens: 2 * MAX_TOKENS,
+  });
+  const result = await compact(preparation, model, API_KEY, HEADERS).catch((error: unknown) => {
+    admission.settle();
+    throw error;
+  });
+  admission.settle(spentOf(result.usage));
   return { arm: "pi-text", summary: result.summary };
 }
 
@@ -437,10 +459,10 @@ describe("[ADR-0339-D5] the summary that repeats the whole last request loses no
     );
     writeFileSync(
       file,
-      `${JSON.stringify({ model: MODEL_ID, api: API, oldTotal, newTotal, max: rows.length * 5, spentUsd: spent.usd, rows }, null, 1)}\n`,
+      `${JSON.stringify({ model: MODEL_ID, api: API, oldTotal, newTotal, max: rows.length * 5, spentUsd: budget?.spentUsd ?? 0, rows }, null, 1)}\n`,
     );
     console.log(
-      `COMPACTION_EVAL_TOTAL model=${MODEL_ID} old=${oldTotal} new=${newTotal} of=${rows.length * 5} spentUsd=${spent.usd.toFixed(4)} file=${file}`,
+      `COMPACTION_EVAL_TOTAL model=${MODEL_ID} old=${oldTotal} new=${newTotal} of=${rows.length * 5} spentUsd=${(budget?.spentUsd ?? 0).toFixed(4)} file=${file}`,
     );
     expect(newTotal).toBeGreaterThanOrEqual(oldTotal);
   });
