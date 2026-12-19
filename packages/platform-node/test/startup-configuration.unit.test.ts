@@ -863,6 +863,42 @@ describe("strict product configuration", () => {
 });
 
 describe("state-root lifecycle", () => {
+  it("[ADR 0351] gives each release its own runtime directory so two releases can run side by side, and refuses one outside the runtime partition", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "himawari-state-root-release-"));
+    roots.push(root);
+    const stateRoot = path.join(root, "state");
+    const at = "2026-12-17T00:00:00.000Z";
+    const releases = ["2026-12-17-old", "2026-12-17-new"].map((name) =>
+      path.join(stateRoot, "runtime", name),
+    );
+    for (const runtimeDirectory of releases) {
+      expect(
+        parseProductConfiguration({ ...config(stateRoot), runtimeDirectory }, at).runtimeDirectory,
+      ).toBe(runtimeDirectory);
+    }
+    const [old, next] = await Promise.all(
+      releases.map((runtimeDirectory) => initializeStateRoot(stateRoot, runtimeDirectory)),
+    );
+    expect(old?.runtime).toBe(releases[0]);
+    expect(next?.agentServiceBootBindingFile).toBe(
+      path.join(releases[1] ?? "", "agent-service.boot.json"),
+    );
+    expect(old?.authorityFile).toBe(next?.authorityFile);
+    expect((await lstat(path.join(stateRoot, "runtime"))).mode & 0o077).toBe(0);
+    for (const outside of [
+      path.join(stateRoot, "runtime", "a", "b"),
+      path.join(stateRoot, "elsewhere"),
+      path.join(stateRoot, "runtime", ".hidden"),
+    ]) {
+      expect(() =>
+        parseProductConfiguration({ ...config(stateRoot), runtimeDirectory: outside }, at),
+      ).toThrow();
+      await expect(initializeStateRoot(stateRoot, outside)).rejects.toMatchObject({
+        code: STATE_ROOT_ERROR_CODES.PATH_UNSAFE,
+      });
+    }
+  });
+
   it("creates restricted data/runtime/cache partitions and atomically round-trips authority", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "himawari-state-root-parent-"));
     roots.push(root);

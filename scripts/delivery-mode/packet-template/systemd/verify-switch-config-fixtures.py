@@ -65,6 +65,9 @@ if approved_socket is not None:
     wanted['http'].pop('listenHost', None)
     wanted['http'].pop('listenPort', None)
     wanted['http']['listenSocketPath'] = approved_socket
+approved_runtime = json.loads('__PKT_TARGET_RUNTIME_DIRECTORY_JSON__')
+if approved_runtime is not None:
+    wanted['runtimeDirectory'] = approved_runtime
 if accepted != wanted:
     failures.append('SWITCH_EXPECTED_CONFIG_NOT_ONLY_APPROVED_FIELDS')
 already_removed = copy.deepcopy(original)

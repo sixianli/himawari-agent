@@ -49,6 +49,7 @@ const QUESTION = "明天适合去镰仓吗？\n顺便记到日历";
 const ANSWER = "明天晴，适合去。已经记到日历。";
 const TOOL_ARGUMENTS = '{"query":"鎌倉 天気 明日"}';
 const TOOL_RESULT = "鎌倉 明日 晴れ 最高 14℃";
+const ENVIRONMENT = "[Himawari 运行环境说明]\n工作目录：/workspace\n".repeat(4);
 
 interface Text {
   readonly section: ModelRequestPart["section"];
@@ -64,6 +65,18 @@ const PREFIX: readonly Text[] = [
     kind: "section",
     name: "你是谁",
     text: "# 你是谁\n你是 Himawari。".repeat(30),
+  },
+  {
+    section: "history",
+    kind: "material",
+    name: "time",
+    text: "上一轮请求时间：2026-12-14 09:58",
+  },
+  {
+    section: "history",
+    kind: "material",
+    name: "runtime-environment",
+    text: ENVIRONMENT,
   },
   { section: "history", kind: "owner", name: "owner-message", text: "周末想出去走走" },
   { section: "history", kind: "assistant", name: "assistant", text: "想去哪里？" },
@@ -476,6 +489,33 @@ describe("[ADR-0327] developer run, step and text screens", () => {
     }
   });
 
+  it("splits the material earlier turns carried by kind, largest first, and opens each kind's text", async () => {
+    const { read, close } = await developer();
+    try {
+      const model = await read("step", `${RUN}|3`);
+      const history = block(model, "context").parts.find((part) => part.name === "以前的对话");
+      expect(history?.items.map((item) => item.name)).toEqual([
+        "以前各轮附的资料",
+        "你说的话",
+        "Himawari 回的话",
+      ]);
+      const materials = history?.items[0];
+      expect(materials?.open).toBeNull();
+      expect(materials?.items.map((item) => item.name)).toEqual(["运行环境说明", "时间"]);
+      expect(materials?.items.reduce((sum, item) => sum + item.width, 0)).toBeCloseTo(1);
+      expect(history?.items.find((item) => item.name === "你说的话")?.items).toEqual([]);
+      const environment = materials?.items[0];
+      if (!environment?.open?.target) throw new Error("a material kind does not open");
+      const text = await read("text", environment.open.target);
+      expect(text.title).toBe("运行环境说明");
+      expect(text.blocks).toEqual([
+        { kind: "text", label: null, body: ENVIRONMENT, style: "mono", mark: null },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
   it("opens every row reachable from home, and every row leads to a page that is built", async () => {
     const { read, close } = await developer();
     try {
@@ -490,7 +530,9 @@ describe("[ADR-0327] developer run, step and text screens", () => {
             return entry.rows.flatMap((one) => (one.open ? [one.open] : []));
           if (entry.kind === "context")
             return entry.parts.flatMap((part) =>
-              part.items.flatMap((item) => (item.open ? [item.open] : [])),
+              part.items.flatMap((item) =>
+                [item, ...item.items].flatMap((one) => (one.open ? [one.open] : [])),
+              ),
             );
           return [];
         });

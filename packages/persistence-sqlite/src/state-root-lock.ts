@@ -1,7 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 
 export const SQLITE_PERSISTENCE_ERROR_CODES = Object.freeze({
   STATE_ROOT_LOCKED: "SQLITE_STATE_ROOT_LOCKED",
@@ -9,6 +9,7 @@ export const SQLITE_PERSISTENCE_ERROR_CODES = Object.freeze({
   WORKER_EXITED: "SQLITE_WORKER_EXITED",
   WORKER_OPERATION_FAILED: "SQLITE_WORKER_OPERATION_FAILED",
   REPOSITORY_CLOSED: "SQLITE_REPOSITORY_CLOSED",
+  REPOSITORY_STANDING_BY: "SQLITE_REPOSITORY_STANDING_BY",
 } as const);
 
 export type SqlitePersistenceErrorCode =
