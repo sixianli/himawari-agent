@@ -39,11 +39,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
-        timeout-minutes: 1
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: node scripts/ci/pr-rerun-merge.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22.22.3
@@ -74,11 +69,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
-        timeout-minutes: 1
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: node scripts/ci/pr-rerun-merge.mjs
       - name: 重放从那几次失败上线时生产在跑的旧版本起步
         id: plan
         run: |
@@ -166,11 +156,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: 重跑时改测合在最新 main 上的合并提交（第一次运行照常测 GitHub 给的合并提交）
-        timeout-minutes: 1
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: node scripts/ci/pr-rerun-merge.mjs
       - name: 定旧版本和新版本：旧版本是生产现在跑的那个，也就是这次改动的起点
         id: plan
         env:

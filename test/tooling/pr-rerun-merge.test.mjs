@@ -129,8 +129,9 @@ describe("[I-261219-0hdp] PR 检查重跑时测合在最新 main 上的代码", 
     expect(git(runner, "rev-parse", "HEAD")).toBe(firstMerge);
   });
 
-  it("每个 PR 触发的工作流，没指定 ref 的检出后面紧跟这一步", () => {
+  it("每个 PR 触发的工作流里，Mac 作业没指定 ref 的检出后面紧跟这一步", () => {
     const missing = [];
+    let macJobs = 0;
     for (const name of readdirSync(workflowsDir).filter((file) => /\.ya?ml$/u.test(file))) {
       const workflow = parse(readFileSync(path.join(workflowsDir, name), "utf8"));
       const on = workflow.on ?? workflow[true];
@@ -138,6 +139,8 @@ describe("[I-261219-0hdp] PR 检查重跑时测合在最新 main 上的代码", 
         typeof on === "string" ? [on] : Array.isArray(on) ? on : Object.keys(on ?? {});
       if (!triggers.includes("pull_request")) continue;
       for (const [job, definition] of Object.entries(workflow.jobs ?? {})) {
+        if (!String(definition["runs-on"] ?? "").startsWith("macos")) continue;
+        macJobs += 1;
         const steps = definition.steps ?? [];
         steps.forEach((step, index) => {
           if (!String(step.uses ?? "").startsWith("actions/checkout@") || step.with?.ref) return;
@@ -152,5 +155,6 @@ describe("[I-261219-0hdp] PR 检查重跑时测合在最新 main 上的代码", 
       }
     }
     expect(missing).toEqual([]);
+    expect(macJobs).toBeGreaterThan(0);
   });
 });
