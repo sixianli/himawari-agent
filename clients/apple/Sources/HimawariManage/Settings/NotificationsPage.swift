@@ -38,7 +38,7 @@ struct NotificationsPage: View {
                         }
                     }
                     if shown.enabled {
-                        note(M.quietNote(end: end.shortText))
+                        note(M.quietNote(end: end.shortText()))
                     }
                 } else {
                     SettingsGroup(label: M.quietWhen) {

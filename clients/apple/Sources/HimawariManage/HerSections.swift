@@ -165,7 +165,7 @@ public struct HerSectionView: View {
         case .notifications:
             NotificationsPage(store: workspace.quietHours, back: openChat)
         case .timers:
-            TimersPage(store: workspace.timers, open: { path.append(.timer($0)) }, back: openChat)
+            TimersPage(store: workspace.timers, back: openChat)
         case .passwords:
             #if canImport(CryptoKit) && canImport(Security) && canImport(LocalAuthentication)
             VaultRootView(api: workspace.api, confirmKey: workspace.confirmKey, close: openChat)
@@ -173,12 +173,11 @@ public struct HerSectionView: View {
         case .noMoreAsking:
             HerAllowancesPage(memory: workspace.memory, back: openChat)
         case .about:
-            AboutPage(server: workspace.server, status: workspace.serverStatus, openChangelog: { path.append(.changelog) }, back: openChat)
+            AboutPage(server: workspace.server, status: workspace.serverStatus, showsChangelog: true, back: openChat)
         case .developer:
             DeveloperPage(
                 store: workspace.developer,
-                open: { path.append(.developerScreen($0)) },
-                openStatus: { path.append(.serverStatus) },
+                showsStatus: true,
                 messageOpener: messageOpener)
         }
     }
@@ -201,7 +200,7 @@ public struct HerSectionView: View {
                 talk: talk
             )
         case .timers:
-            TimersPage(store: workspace.timers, open: { path.append(.timer($0)) }) { path.removeLast() }
+            TimersPage(store: workspace.timers) { path.removeLast() }
         case .notifications:
             NotificationsPage(store: workspace.quietHours) { path.removeLast() }
         case .timer(let id):
@@ -209,13 +208,13 @@ public struct HerSectionView: View {
         case .device(let id):
             DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.removeLast() }
         case .serverStatus:
-            ServerStatusPage(store: workspace.serverStatus, openMemoryBackground: { path.append(.memoryBackground) }) { path.removeLast() }
+            ServerStatusPage(store: workspace.serverStatus, opensMemoryBackground: true) { path.removeLast() }
         case .memoryBackground:
-            MemoryBackgroundPage(store: workspace.serverStatus, openTidyUps: { path.append(.memory) }) { path.removeLast() }
+            MemoryBackgroundPage(store: workspace.serverStatus) { path.removeLast() }
         case .changelog:
             ChangelogPage()
         case .developerScreen(let route):
-            DeveloperPage(store: workspace.developer, route: route, open: { path.append(.developerScreen($0)) }, messageOpener: messageOpener)
+            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener)
         default:
             EmptyView()
         }

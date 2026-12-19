@@ -179,7 +179,7 @@ class ReplayListTest(unittest.TestCase):
     def test_run_49727224318_the_new_commit_starts_from_the_release_production_runs_not_from_the_replayed_one(self):
         _, rehearse = workflow_jobs()
         self.assertNotIn('replay.json', rehearse)
-        self.assertIn('old="$(git merge-base "$BASE_SHA" "$new")"', rehearse)
+        self.assertIn('old="$(git rev-parse HEAD^1)"', rehearse)
         self.assertIn('rehearse.sh deploy "$NEW"', rehearse)
 
     def test_a_failed_or_cancelled_replay_fails_the_required_rehearsal_check(self):

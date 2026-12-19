@@ -25,9 +25,6 @@ export interface OwnerTimeZoneReportResult {
 
 export interface OwnerTimeZoneStorePort {
   changes(scope: OwnerTimeZoneScope): Promise<readonly OwnerTimeZoneChange[]>;
-  seed(
-    input: OwnerTimeZoneScope & { readonly timeZone: string; readonly recordedAt: string },
-  ): Promise<OwnerTimeZoneChange | null>;
   report(input: DeviceTimeZoneReport): Promise<OwnerTimeZoneReportResult>;
 }
 

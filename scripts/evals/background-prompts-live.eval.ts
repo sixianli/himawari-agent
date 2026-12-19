@@ -30,15 +30,21 @@ import {
 } from "../../apps/agent-service/src/production-thread-titles.ts";
 import { importDuplicateRequestBody } from "../../packages/platform-node/src/memory-import-duplicate-decision.ts";
 import {
-  OPENCODE_GO_COST,
-  OPENCODE_GO_MODEL,
-} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
-import {
   calibrateReasoningJudge,
   type ReasoningJudge,
 } from "../../test/integration/answer-eval/judge.ts";
+import {
+  OPENCODE_GO_COST,
+  OPENCODE_GO_MODEL,
+} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
 import { loadJudgeCalibration } from "../../test/integration/tool-use/questions.ts";
+import {
+  budgetedFetch,
+  createEvalBudget,
+  type EvalBudget,
+  unlessOverBudget,
+} from "./eval-budget.mjs";
 
 const QUESTIONS_FILE = "test/fixtures/background-prompts-eval/questions.json";
 const CHAT_BASE = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
@@ -70,19 +76,21 @@ interface Checked {
 }
 
 const usage = { inputTokens: 0, outputTokens: 0 };
-let jevCalls = 0;
-const spentUsd = () =>
-  (usage.inputTokens * OPENCODE_GO_COST.input + usage.outputTokens * OPENCODE_GO_COST.output) /
-    1_000_000 +
-  jevCalls * JEV_CALL_USD;
+let evalBudget: EvalBudget | undefined;
+function budget(): EvalBudget {
+  evalBudget ??= createEvalBudget({
+    capUsd: CAP_USD,
+    price: { ...OPENCODE_GO_COST, cacheWrite: OPENCODE_GO_COST.input },
+  });
+  return evalBudget;
+}
+const spentUsd = () => budget().spentUsd;
 
-async function post(url: string, body: string): Promise<unknown> {
-  if (spentUsd() >= CAP_USD)
-    throw new Error(`EVAL_BUDGET_REACHED：已花 ${spentUsd().toFixed(4)} 美元，上限 ${CAP_USD}`);
+async function post(url: string, body: string, budgeted: boolean): Promise<unknown> {
   let last = "";
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
-    const response = await fetch(url, {
+    const init = {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -90,7 +98,10 @@ async function post(url: string, body: string): Promise<unknown> {
         ...SESSION_HEADER,
       },
       body,
-    }).catch((error: Error) => error);
+    };
+    const response = await (budgeted ? budgetedFetch(budget(), url, init) : fetch(url, init)).catch(
+      (error: Error) => unlessOverBudget(error),
+    );
     if (response instanceof Error) {
       last = `EVAL_NETWORK: ${response.message}`;
       continue;
@@ -111,6 +122,7 @@ async function generate(prompt: string): Promise<string> {
       max_tokens: 8000,
       messages: [{ role: "user", content: prompt }],
     }),
+    true,
   )) as {
     choices?: { message?: { content?: unknown } }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number };
@@ -344,10 +356,11 @@ const adapters: Record<string, (question: Question) => Promise<Checked>> = {
   "memory.import-duplicate-question": async ({ input, expect: wanted }) => {
     const existing = input["existing"] as { key: string; text: string }[];
     const candidates = input["candidates"] as { text: string }[];
-    jevCalls += 1;
+    budget().spendFixed(JEV_CALL_USD);
     const body = await post(
       `${JEV_BASE}/decisions`,
       importDuplicateRequestBody(JEV_MODEL, { existing, candidates }),
+      false,
     );
     const answers = parseImportDuplicateAnswers(
       body,
@@ -413,8 +426,9 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
       baseUrl: CHAT_BASE,
       model: OPENCODE_GO_MODEL,
       fetch: (url, init) =>
-        fetch(url, {
+        budgetedFetch(budget(), url, {
           ...init,
+          body: String(init.body),
           headers: {
             ...(init?.headers as Record<string, string>),
             authorization: `Bearer ${API_KEY}`,
@@ -449,6 +463,7 @@ describe.skipIf(!(CAP_USD > 0))("后台提示词评测：真模型按生产的�
             question,
           );
         } catch (error) {
+          unlessOverBudget(error as Error);
           checked = { reasons: [`调用失败：${(error as Error).message}`], answer: "" };
         }
         const judged =

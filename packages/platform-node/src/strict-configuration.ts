@@ -66,6 +66,7 @@ import {
 } from "@himawari-agent/application";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import { assertMachineSecretFree } from "@himawari-agent/sensitive-capture";
+import { isRuntimePartition } from "./state-root-layout.js";
 
 export const CONFIGURATION_SCHEMA_VERSION = "himawari.configuration.v1" as const;
 
@@ -1559,7 +1560,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     input,
     [
       "version",
-      "timeZone",
       "approvalBodyPreviewCharacters",
       "toolRefusals",
       "ownerIntentCheck",
@@ -1593,19 +1593,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     "configuration.runPolicy",
   );
   const memoryLimit = integer(input["memoryLimit"], "configuration.runPolicy.memoryLimit", 1, 1000);
-  const timeZone =
-    input["timeZone"] === undefined
-      ? undefined
-      : string(input["timeZone"], "configuration.runPolicy.timeZone");
-  if (timeZone !== undefined) {
-    try {
-      new Intl.DateTimeFormat("en", { timeZone }).format(0);
-    } catch {
-      throw invalid("configuration.runPolicy.timeZone", "must be a supported IANA time zone");
-    }
-  }
   return Object.freeze({
-    ...(timeZone === undefined ? {} : { timeZone }),
     ...(input["approvalBodyPreviewCharacters"] === undefined
       ? {}
       : {
@@ -1760,8 +1748,11 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     "configuration.runtimeDirectory",
   );
   const cacheDirectory = absolutePath(input["cacheDirectory"], "configuration.cacheDirectory");
-  if (runtimeDirectory !== path.join(stateRoot, "runtime")) {
-    throw invalid("configuration.runtimeDirectory", "must be the state-root runtime partition");
+  if (!isRuntimePartition(stateRoot, runtimeDirectory)) {
+    throw invalid(
+      "configuration.runtimeDirectory",
+      "must be the state-root runtime partition or one release directory inside it",
+    );
   }
   if (cacheDirectory !== path.join(stateRoot, "cache")) {
     throw invalid("configuration.cacheDirectory", "must be the state-root cache partition");

@@ -46,6 +46,7 @@
   --radius-pill-big: 28px;
   --radius-segment: 22px;
   --radius-sheet-top: 38px;
+  --radius-voice-bar: 3px;
   --size-badge: 18px;
   --size-bar-chart-height: 104px;
   --size-bar-radius: 2px;
@@ -63,6 +64,7 @@
   --size-composer-padding: 8px;
   --size-composer-width: 366px;
   --size-context-bar: 10px;
+  --size-context-item-bar: 4px;
   --size-empty-mark: 92px;
   --size-empty-min-height: 300px;
   --size-fade-composer: 130px;
@@ -97,7 +99,11 @@
   --size-swatch-dot: 8px;
   --size-switch: 52px 32px;
   --size-switch-knob: 28px;
+  --size-text-gap: 4px;
   --size-usage-bar: 6px;
+  --size-voice-bar: 5px;
+  --size-voice-bar-min: 4px;
+  --size-voice-levels: 56px;
   --size-waterfall-bar: 14px;
   --size-waterfall-mark: 2px;
   --size-waterfall-name: 118px;
@@ -114,7 +120,6 @@
   --icon-today-row: 22px;
   --handover-button-font-size: 17px;
   --handover-card-padding: 14px 16px;
-  --handover-close-icon: 18px;
   --handover-done-icon: 22px;
   --handover-field-min-height: 96px;
   --handover-field-padding: 14px 16px;
