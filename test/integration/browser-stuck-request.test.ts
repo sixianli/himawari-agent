@@ -71,7 +71,7 @@ function watchThePublicBrowser() {
   });
   channel.onMessage((message) => {
     messages.push(message);
-    if (message.type === "frame") channel.send({ type: "ack" });
+    if (message["type"] === "frame") channel.send({ type: "ack" });
   });
   return { channel, messages };
 }
@@ -111,7 +111,10 @@ describe("a browser step that never finishes", () => {
     async () => {
       await use(call("call:first-page", { action: "open", url: FINE_URL }));
       const watching = watchThePublicBrowser();
-      await until(() => watching.messages.some((message) => message.type === "ready"), ANSWER_MS);
+      await until(
+        () => watching.messages.some((message) => message["type"] === "ready"),
+        ANSWER_MS,
+      );
       const stopping = new AbortController();
       const before = stuckRequests;
       const stuck = use(
@@ -132,11 +135,11 @@ describe("a browser step that never finishes", () => {
           watching.messages
             .slice(shown)
             .some(
-              (message) => message.type === "frame" && String(message["url"]).endsWith("/again"),
+              (message) => message["type"] === "frame" && String(message["url"]).endsWith("/again"),
             ),
         ANSWER_MS,
       );
-      expect(watching.messages.filter((message) => message.type === "end")).toEqual([]);
+      expect(watching.messages.filter((message) => message["type"] === "end")).toEqual([]);
       watching.channel.close();
     },
     CALL_MS,
