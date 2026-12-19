@@ -162,7 +162,7 @@ public struct HandoverSheet: View {
                     }
                     if let title = model.phase.followUpTitle {
                         Button(title, action: model.followUp)
-                            .buttonStyle(.borderedProminent)
+                            .prominentButton()
                     }
                     if !model.contents.isEmpty {
                         HandoverPreview(contents: model.contents)

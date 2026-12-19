@@ -104,13 +104,13 @@ struct BrowserLiveView: View {
     private var trailing: some View {
         if model.mode == .takeover {
             Button(L.text("browser.live.giveBackShort")) { Task { await model.giveBack() } }
-                .buttonStyle(.glassProminent)
+                .prominentButton()
                 .fixedSize()
                 .accessibilityLabel(Text(L.text("browser.live.giveBack")))
                 .accessibilityIdentifier("browser.live.giveBack")
         } else if !model.ended {
             Button(L.text("browser.live.takeOver")) { Task { await model.takeOver() } }
-                .buttonStyle(.glassProminent)
+                .prominentButton()
                 .fixedSize()
                 .disabled(model.phase != .live)
                 .accessibilityIdentifier("browser.live.takeOver")
@@ -152,7 +152,7 @@ struct BrowserLiveView: View {
                     .foregroundStyle(Color.hmText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(L.text("browser.live.giveBack")) { Task { await model.giveBack() } }
-                    .buttonStyle(.glassProminent)
+                    .prominentButton()
                     .fixedSize()
                     .accessibilityIdentifier("browser.live.giveBackAfterMove")
             }

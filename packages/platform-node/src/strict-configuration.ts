@@ -1560,7 +1560,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     input,
     [
       "version",
-      "timeZone",
       "approvalBodyPreviewCharacters",
       "toolRefusals",
       "ownerIntentCheck",
@@ -1594,19 +1593,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
     "configuration.runPolicy",
   );
   const memoryLimit = integer(input["memoryLimit"], "configuration.runPolicy.memoryLimit", 1, 1000);
-  const timeZone =
-    input["timeZone"] === undefined
-      ? undefined
-      : string(input["timeZone"], "configuration.runPolicy.timeZone");
-  if (timeZone !== undefined) {
-    try {
-      new Intl.DateTimeFormat("en", { timeZone }).format(0);
-    } catch {
-      throw invalid("configuration.runPolicy.timeZone", "must be a supported IANA time zone");
-    }
-  }
   return Object.freeze({
-    ...(timeZone === undefined ? {} : { timeZone }),
     ...(input["approvalBodyPreviewCharacters"] === undefined
       ? {}
       : {
