@@ -157,8 +157,8 @@ it("rejects the home-made pressable style on new buttons, so list rows and text 
   expect(findViolations(".buttonStyle(.glassProminent)", "X.swift")).toEqual([]);
 });
 
-it("lets only the answer body use the system serif, New York, and still rejects custom fonts there", () => {
-  const answer = "Sources/HimawariChat/AnswerFont.swift";
+it("lets only the chat font file use the system serif, New York, and still rejects custom fonts there", () => {
+  const answer = "Sources/HimawariDesign/ChatFont.swift";
   expect(findFontViolations(".hmType(Self.voice, design: .serif)", answer)).toEqual([]);
   expect(
     findFontViolations(

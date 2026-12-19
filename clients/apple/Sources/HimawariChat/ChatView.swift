@@ -100,6 +100,7 @@ public struct ChatView: View {
     private var layers: some View {
         ZStack {
             transcript
+                .chatTextSetting()
                 .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
                 .environment(\.chatFileStatus, { [store] ref in store.fileStatus(ref) })
                 .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { Self.describe($0) } })
@@ -197,6 +198,7 @@ public struct ChatView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveComposerHeight = $0 }
             composer
+                .chatTextSetting()
                 .padding(.horizontal, DesignTokens.Size.composerInsetX)
                 .padding(.bottom, DesignTokens.Size.composerBottom)
                 .background(alignment: .bottom) { EdgeFade(.bottom, height: DesignTokens.Size.fadeComposer, solid: 0.4).ignoresSafeArea() }
@@ -1299,6 +1301,8 @@ struct OwnerBubble: View {
     var selecting = false
     var endSelect: () -> Void = {}
     var sentAt: Date?
+    @Environment(\.chatFont) private var chatFont
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let shown = MessageAttachments.shown(text)
@@ -1351,13 +1355,13 @@ extension OwnerBubble {
     fileprivate func ownerText(_ shown: String) -> some View {
         #if os(iOS)
         if selecting {
-            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner), end: endSelect)
+            SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner, font: chatFont, textSize: dynamicTypeSize), end: endSelect)
         } else {
-            Text(shown).hmType(DesignTokens.TypeScale.bubble)
+            Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
         }
         #else
         Text(shown)
-            .hmType(DesignTokens.TypeScale.bubble)
+            .chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
             .textSelection(.enabled)
         #endif
     }

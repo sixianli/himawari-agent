@@ -80,6 +80,7 @@ public final class Haptics {
         }
         switch pattern {
         case .impactLight, .impactMedium, .impactSoft, .impactRigid: break
+        case .selection: UISelectionFeedbackGenerator().selectionChanged()
         case .success: UINotificationFeedbackGenerator().notificationOccurred(.success)
         case .error: UINotificationFeedbackGenerator().notificationOccurred(.error)
         case .warning: UINotificationFeedbackGenerator().notificationOccurred(.warning)

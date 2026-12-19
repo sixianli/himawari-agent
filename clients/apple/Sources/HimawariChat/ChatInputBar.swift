@@ -114,7 +114,7 @@ struct ChatInputBar: View {
 
     private var middle: some View {
         TextField(L.text(offline ? "chat.offline" : "chat.input.placeholder"), text: $text, axis: .vertical)
-            .hmType(DesignTokens.TypeScale.body)
+            .chatType(DesignTokens.TypeScale.body, script: ChatScript.of(text))
             .foregroundStyle(Color.hmText)
             .lineLimit(1...6)
             .accessibilityIdentifier("chat.input")
