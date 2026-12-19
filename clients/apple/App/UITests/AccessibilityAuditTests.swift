@@ -74,7 +74,10 @@ final class AccessibilityAuditTests: XCTestCase {
         for _ in 0..<Self.auditAttempts {
             let app = timed("launch") { launch(scene, appearance: mode.name) }
             defer { app.terminate() }
-            timed("settle") { Self.settleTheChat(app, scene: scene) }
+            timed("settle") {
+                Self.settleTheChat(app, scene: scene)
+                if !app.collectionViews["chat.transcript"].exists { Self.waitUntilScreenStill(app, scene: scene) }
+            }
             brightness = Self.brightness(of: app)
             var found: [AuditFinding] = []
             do {
@@ -105,6 +108,21 @@ final class AccessibilityAuditTests: XCTestCase {
     private static let chatStillWindow: TimeInterval = 3
     private static let chatAlignMargin: CGFloat = 4
     private static let chatAlignAttempts = 3
+
+    private static let screenStillTimeout: TimeInterval = 6
+    private static let screenStillGap: TimeInterval = 0.5
+
+    static func waitUntilScreenStill(_ app: XCUIApplication, scene: String) {
+        let deadline = Date().addingTimeInterval(screenStillTimeout)
+        var previous = app.screenshot().pngRepresentation
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: screenStillGap)
+            let current = app.screenshot().pngRepresentation
+            if current == previous { return }
+            previous = current
+        }
+        print("A11Y_AUDIT_NOT_STILL \(scene) the screen kept changing for \(Int(screenStillTimeout)) seconds before the audit")
+    }
 
     static func settleTheChat(_ app: XCUIApplication, scene: String) {
         let transcript = app.collectionViews["chat.transcript"]
