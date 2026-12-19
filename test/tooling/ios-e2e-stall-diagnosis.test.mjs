@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  cpuOverRun,
   diagnose,
   heldUpSeconds,
   readSample,
@@ -89,8 +90,15 @@ describe("端到端里主线程卡住时的现场判断", () => {
     });
     expect(run.status).toBe(0);
     const [snapshot] = readSnapshots(run.stdout);
-    expect(snapshot).toMatchObject({ label: "during", pid: String(process.pid) });
-    expect(snapshot.host).toMatchObject({ load1: null, ncpu: null, memoryFreePercent: null });
+    expect(snapshot).toMatchObject({
+      label: "during",
+      pid: String(process.pid),
+    });
+    expect(snapshot.host).toMatchObject({
+      load1: null,
+      ncpu: null,
+      memoryFreePercent: null,
+    });
     expect(run.stdout).toContain("END_SNAPSHOT label=during");
   });
 
@@ -190,6 +198,45 @@ describe("卡顿同一时段机器自己有没有被拖住", () => {
     expect(diagnose(directory)).toEqual([
       "IOS_E2E_STALL_HOST_HELD_UP pid=95367 at=2026-12-15 08:45:21.123 stalled_seconds=12.6 host_loop_held_up_seconds=5",
     ]);
+  });
+});
+
+describe("整次端到端里 App 和模拟器渲染进程各用了多少 CPU", () => {
+  const rows = [
+    "at=2026-12-19T10:00:00Z load=3,3,3 mem_free_percent=30 app_pid=100 app=S,0:01.00,170000 render_cpu=SimMetalHost:10.0,SimRenderServer:2.0",
+    "at=2026-12-19T10:00:05Z load=3,3,3 mem_free_percent=30 app_pid=100 app=S,0:04.00,170000 render_cpu=SimMetalHost:12.5,SimRenderServer:2.5",
+    "at=2026-12-19T10:00:10Z load=3,3,3 mem_free_percent=30 app_pid=none render_cpu=SimMetalHost:13.0,SimRenderServer:2.5",
+    "at=2026-12-19T10:00:15Z load=3,3,3 mem_free_percent=30 app_pid=200 app=S,0:00.50,90000 render_cpu=SimMetalHost:1.0,SimRenderServer:3.0",
+    "at=2026-12-19T10:00:20Z load=3,3,3 mem_free_percent=30 app_pid=200 app=R,0:02.50,95000 render_cpu=SimMetalHost:3.0,SimRenderServer:3.5",
+  ];
+
+  it("App 每个用例重开一次换进程号：按进程号分别累加；渲染进程重启后计数归零：从新值接着加", () => {
+    const usage = cpuOverRun(rows);
+    expect(usage.wallSeconds).toBe(20);
+    expect(usage.cores.app).toBeCloseTo((3 + 2) / 20, 6);
+    expect(usage.cores.SimMetalHost).toBeCloseTo((2.5 + 0.5 + 1 + 2) / 20, 6);
+    expect(usage.cores.SimRenderServer).toBeCloseTo((0.5 + 0.5 + 0.5) / 20, 6);
+  });
+
+  it("旧格式的记录（没有渲染进程那一栏）只算 App，不报渲染进程", () => {
+    const usage = cpuOverRun(rows.map((row) => row.replace(/ render_cpu=\S+/u, "")));
+    expect(usage.cores.app).toBeCloseTo(0.25, 6);
+    expect(Object.keys(usage.cores)).toEqual(["app"]);
+  });
+
+  it("收尾判断把整次的 CPU 打成一行，每次运行都能直接拿来比，不写阈值", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "stall-diagnosis-"));
+    writeFileSync(path.join(directory, "load-timeline.log"), rows.join("\n"));
+    expect(diagnose(directory)).toContain(
+      `IOS_E2E_CPU_OVER_RUN wall_seconds=20 app_cores=0.25 SimMetalHost_cores=0.30 SimRenderServer_cores=${(1.5 / 20).toFixed(2)}`,
+    );
+  });
+
+  it("机器负载记录每 5 秒带上 SimMetalHost 和 SimRenderServer 的累计 CPU 秒数：模拟器里 SceneKit 的画面是在这两个进程里画的，不算在 App 里", () => {
+    const timeline = readFileSync(script("stall-timeline.sh"), "utf8");
+    expect(timeline).toContain("render_cpu=");
+    expect(timeline).toContain("SimMetalHost");
+    expect(timeline).toContain("SimRenderServer");
   });
 });
 

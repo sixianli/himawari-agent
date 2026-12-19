@@ -239,6 +239,38 @@ const readings = {
     "no sample was taken because the previous one was still running or was stopped at its cap: sample itself costs hundreds of MB and minutes on a starved machine; read the host numbers and the canary lines instead",
 };
 
+export function cpuOverRun(rows) {
+  const times = [];
+  const totals = new Map();
+  const last = new Map();
+  const add = (series, key, value) => {
+    if (value === null) return;
+    const id = `${series}\u0000${key}`;
+    const previous = last.get(id);
+    const step = previous === undefined ? 0 : value >= previous ? value - previous : value;
+    last.set(id, value);
+    totals.set(series, (totals.get(series) ?? 0) + step);
+  };
+  for (const row of rows) {
+    const at = /^at=(\S+)/u.exec(row);
+    if (!at) continue;
+    times.push(Date.parse(at[1]));
+    const app = /app_pid=(\d+) app=[^,\s]*,([^,\s]+),/u.exec(row);
+    if (app) add("app", app[1], cpuSeconds(app[2]));
+    else if (!totals.has("app")) totals.set("app", 0);
+    const render = /render_cpu=(\S+)/u.exec(row);
+    for (const part of render ? render[1].split(",") : []) {
+      const [name, value] = part.split(":");
+      if (name && value !== undefined) add(name, name, Number(value));
+    }
+  }
+  const wallSeconds = times.length > 1 ? (times.at(-1) - times[0]) / 1000 : 0;
+  const cores = {};
+  for (const [series, seconds] of totals)
+    cores[series] = wallSeconds > 0 ? seconds / wallSeconds : null;
+  return { wallSeconds, cores };
+}
+
 function format(value, digits = 2) {
   return value === null || value === undefined || Number.isNaN(value)
     ? "unknown"
@@ -317,6 +349,13 @@ export function diagnose(directory) {
       output.push(
         `IOS_E2E_STALL_HOST_CANARY pid=${row.pid} at=${row.at} stalled_seconds=${row.seconds} canary_readings=${row.readings} canary_silent_seconds=${format(row.silent, 1)} cpu_ms_max=${format(row.cpu, 0)} cpu_ms_typical=${format(row.typical.cpu, 0)} touch_ms_max=${format(row.touch, 0)} touch_ms_typical=${format(row.typical.touch, 0)} fsync_ms_max=${format(row.fsync, 0)} fsync_ms_typical=${format(row.typical.fsync, 0)}`,
       );
+  }
+  if (timeline.length > 1) {
+    const usage = cpuOverRun(timeline);
+    const cores = Object.entries(usage.cores)
+      .map(([series, value]) => `${series}_cores=${value === null ? "unknown" : value.toFixed(2)}`)
+      .join(" ");
+    output.push(`IOS_E2E_CPU_OVER_RUN wall_seconds=${format(usage.wallSeconds, 0)} ${cores}`);
   }
   return output;
 }
