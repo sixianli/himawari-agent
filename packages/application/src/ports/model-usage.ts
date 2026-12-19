@@ -13,7 +13,6 @@ export const MODEL_USAGE_PURPOSES = [
   "home-urgency",
   "rule-review",
   "cache-keepalive",
-  "compaction",
   "other",
 ] as const;
 
