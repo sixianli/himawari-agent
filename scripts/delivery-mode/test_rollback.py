@@ -199,6 +199,57 @@ class RouteTest(unittest.TestCase):
         self.assertTrue(remote.untouched(self.plan))
 
 
+class HandedOverRouteTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        root = Path(self.directory.name)
+        (root / 'config.json').write_bytes(b'new-config')
+        (root / 'unit').write_bytes(b'new-unit')
+        evidence = root / 'evidence'
+        evidence.mkdir()
+        (evidence / 'original-config.json').write_bytes(b'old-config')
+        (evidence / 'original-unit.service').write_bytes(b'old-unit')
+        (evidence / 'step-s7_handover-1-result.json').write_text('{}')
+        (evidence / orchestrator.HANDOVER_RECEIPT).write_text(json.dumps({'passed': True}))
+        self.plan = {'unit': 'himawari.service', 'config': str(root / 'config.json'), 'unitPath': str(root / 'unit'), 'evidenceRoot': str(evidence), 'oldConfigSha256': hashlib.sha256(b'old-config').hexdigest(), 'oldUnitSha256': hashlib.sha256(b'old-unit').hexdigest(), 'databaseChangingReports': orchestrator.DATABASE_CHANGING_REPORTS, 'handoverReport': orchestrator.HANDOVER_RECEIPT, 'uid': os.getuid(), 'gid': os.getgid()}
+        self.root = root
+        self.calls = []
+        self.saved = remote.service, remote.stop_service, remote.subprocess.run
+        remote.service = lambda unit: {'ActiveState': 'active', 'SubState': 'running'}
+        remote.stop_service = lambda unit: {'ActiveState': 'inactive', 'SubState': 'dead'}
+        remote.subprocess.run = lambda command, **_: self.calls.append(command[1:])
+
+    def tearDown(self):
+        remote.service, remote.stop_service, remote.subprocess.run = self.saved
+        self.directory.cleanup()
+
+    def test_I120_a_release_that_took_over_by_handover_is_rolled_back_by_putting_back_the_old_unit_and_config_without_a_restore(self):
+        result = remote.prepare(self.plan)
+        self.assertEqual(result['route'], 'handed-over')
+        self.assertEqual(((self.root / 'unit').read_bytes(), (self.root / 'config.json').read_bytes()), (b'old-unit', b'old-config'))
+        self.assertEqual(self.calls, [['daemon-reload']])
+        self.assertEqual(stat.S_IMODE((self.root / 'config.json').stat().st_mode), 0o600)
+
+    def test_a_failed_handover_receipt_is_not_a_handed_over_release(self):
+        (self.root / 'evidence' / orchestrator.HANDOVER_RECEIPT).write_text(json.dumps({'passed': False}))
+        self.assertFalse(remote.handed_over(self.plan))
+
+    def test_a_handover_after_a_database_changing_step_still_needs_the_restore(self):
+        (self.root / 'evidence' / 'step-s7_switch_start-1-started.json').write_text('{}')
+        self.assertFalse(remote.handed_over(self.plan))
+
+    def test_changed_preserved_originals_are_refused_before_anything_is_written(self):
+        (self.root / 'evidence' / 'original-unit.service').write_bytes(b'other-unit')
+        with self.assertRaisesRegex(RuntimeError, 'ROLLBACK_HANDOVER_ORIGINALS_CHANGED'):
+            remote.prepare(self.plan)
+        self.assertEqual(((self.root / 'unit').read_bytes(), self.calls), (b'new-unit', []))
+
+    def test_the_handover_step_writes_the_receipt_and_originals_the_rollback_reads(self):
+        handover = (HERE / 'packet-template' / 'systemd' / 'S7-handover.py').read_text()
+        for name in (orchestrator.HANDOVER_RECEIPT, 'original-config.json', 'original-unit.service'):
+            self.assertIn("retain" + ("_json" if name.endswith('-result.json') else "") + "('" + name + "'", handover)
+
+
 class FallbackTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
