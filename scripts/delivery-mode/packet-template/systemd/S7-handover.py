@@ -89,10 +89,14 @@ def show():
     return {key: '' for key in keys} | dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
 
 
-def run(argv, name, service=False, stdin=None, timeout=600):
+def run_maintenance(action, name):
+    return run(['/usr/sbin/runuser', '-u', 'himawari-prod', '--', '/usr/bin/env', '-i', 'HOME=/var/lib/himawari/state', 'PATH=/opt/himawari/node/bin:/usr/bin:/bin', 'LANG=C.UTF-8', node, '--no-global-search-paths', operations / 'maintenance/run-maintenance.mjs', action], name, umask=0o022)
+
+
+def run(argv, name, service=False, stdin=None, timeout=600, umask=None):
     if service:
         argv = ['/usr/bin/setpriv', '--reuid=' + str(service_uid), '--regid=' + str(service_gid), '--init-groups', '--no-new-privs', '--bounding-set=-all', '--inh-caps=-all', '--ambient-caps=-all', '/usr/bin/env', '-i', 'HOME=/var/lib/himawari/state', 'PATH=/opt/himawari/node/bin:/usr/bin:/bin', 'LANG=C.UTF-8', *map(str, argv)]
-    result = subprocess.run(list(map(str, argv)), input=stdin, capture_output=True, env=ENVIRONMENT, cwd='/var/lib/himawari/state' if service else operations, timeout=timeout, preexec_fn=lambda: os.umask(0o022 if service else 0o077))
+    result = subprocess.run(list(map(str, argv)), input=stdin, capture_output=True, env=ENVIRONMENT, cwd='/var/lib/himawari/state' if service else operations, timeout=timeout, preexec_fn=lambda: os.umask(umask if umask is not None else 0o022 if service else 0o077))
     record = {'command': list(map(str, argv)), 'exitCode': result.returncode, 'stdout': retain(name + '.stdout', result.stdout), 'stderr': retain(name + '.stderr', result.stderr)}
     orchestration['commands'].append(record)
     if result.returncode != 0:
@@ -256,7 +260,7 @@ orchestration = {'schemaVersion': 'himawari.__PKT_LABEL__-change-handover.v1', '
 exit_code = 1
 try:
     orchestration['preserved'] = [retain('original-config.json', original_configuration, service_uid, service_gid), retain('original-unit.service', regular(fragment))]
-    run(['/usr/sbin/runuser', '-u', 'himawari-prod', '--', '/usr/bin/env', '-i', 'HOME=/var/lib/himawari/state', 'PATH=/opt/himawari/node/bin:/usr/bin:/bin', 'LANG=C.UTF-8', node, '--no-global-search-paths', operations / 'maintenance/run-maintenance.mjs', 'S7_CONFIG_STAGE'], 's7-config-stage')
+    run_maintenance('S7_CONFIG_STAGE', 's7-config-stage')
     staged = json.loads(regular(evidence / 's7_config_stage-result.json', service_uid, 0o600))
     if staged['passed'] is not True or staged['action'] != 'S7_CONFIG_STAGE' or staged['bindingSha256'] != sha(binding_bytes) or staged['configuration']['afterSha256'] != sha(regular(configuration, service_uid, 0o600)):
         fail('CONFIGURATION_STAGE_NOT_VERIFIED')

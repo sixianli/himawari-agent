@@ -1419,6 +1419,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<ModelUsageStorePort>({
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
+      toolUsageStats: (input) => this.context.read("modelUsage.toolUsageStats", input),
     });
   }
 
