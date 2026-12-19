@@ -1456,6 +1456,19 @@ class ServiceAccountContractTest(unittest.TestCase):
         self.assertEqual(self.first_install_account(), ('/var/lib/himawari/state', '/usr/sbin/nologin'))
 
 
+class FirstInstallUnitTest(unittest.TestCase):
+    def test_I120_a_first_installed_service_can_hand_over_like_one_a_deploy_installed(self):
+        install = (HERE.parents[1] / 'scripts/install/first-install.sh').read_text()
+        first = next(line for line in install.splitlines() if line.startswith('ExecStart='))
+        first = first.replace('$config_dir', '/etc/himawari')
+        deployed = next(line for line in (HERE / 'packet-template/systemd/himawari-prod.service.draft').read_text().splitlines() if line.startswith('ExecStart='))
+        handover = re.search(r'--handover-file (\S+)', deployed).group(0)
+        self.assertIn(handover, first)
+        handover_source = (HERE / 'packet-template/systemd/S7-handover.py').read_text()
+        self.assertIn("handover_argument = '--handover-file ' + str(handover_file)", handover_source)
+        self.assertIn(handover.split(' ', 1)[1], handover_source)
+
+
 class WorkspaceGrantExpiryTest(unittest.TestCase):
     def setUp(self):
         self.binding = load('workspace_grant_binding', 'packet-template/inputs/workspace-grant-binding.py')
