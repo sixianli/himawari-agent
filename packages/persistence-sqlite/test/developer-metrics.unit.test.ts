@@ -281,6 +281,9 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         inputTokens: 2000,
         outputTokens: 50,
         cacheReadTokens: 1500,
+        cacheWriteTokens: 0,
+        cacheWrite5mTokens: null,
+        cacheWrite1hTokens: null,
         cacheReported: true,
         shapeRecorded: false,
         comparedInvocationId: null,
@@ -288,6 +291,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         missedTokens: null,
         inputPrice: 1,
         cacheReadPrice: 1,
+        cacheWritePrice: 1,
       });
       expect(facts.invocations).toEqual([
         {
