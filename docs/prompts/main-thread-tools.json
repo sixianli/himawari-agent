@@ -1170,6 +1170,14 @@
           "segment": {
             "type": "integer",
             "minimum": 1
+          },
+          "activity": {
+            "type": "string",
+            "description": "可选。用回答的语言写一句话告诉用户这一步在做什么，说事情本身，不写工具名，例如“查东京明天的天气”。不超过 30 个字，不影响工具执行。"
+          },
+          "activityIcon": {
+            "type": "string",
+            "description": "可选。和 activity 一起给，从系统提示“过程图标”一节的名字里挑最贴近这一步的一个，原样照抄；都不贴近时用 puzzle。"
           }
         },
         "required": [

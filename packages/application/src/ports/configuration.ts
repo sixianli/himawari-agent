@@ -456,7 +456,6 @@ export interface BrowserHandOverConfiguration {
 }
 
 export interface RunPolicyConfiguration {
-  readonly timeZone?: string;
   readonly userComputers?: UserComputersConfiguration;
   readonly browser?: BrowserConfiguration;
   readonly inbox?: InboxConfiguration;

@@ -33,23 +33,18 @@ public struct ListenActivityWidget: Widget {
                     .environment(\.colorScheme, .dark)
                 }
             } compactLeading: {
-                HStack(spacing: 6) {
-                    SunflowerMark()
-                        .frame(width: 18, height: 18)
-                    Text(context.isStale ? L.text("live.stopped") : ListenActivityLockView.title(context.state))
-                        .font(.system(size: 13, weight: .semibold))
-                }
+                HimawariIslandLabel(context.isStale ? L.text("live.stopped") : ListenActivityLockView.title(context.state))
             } compactTrailing: {
                 if !context.isStale {
                     ListenElapsedText(startedAt: context.state.startedAt)
-                        .font(.rounded(13, weight: .regular))
-                        .foregroundStyle(.white.opacity(0.8))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         .monospacedDigit()
-                        .frame(maxWidth: 52)
+                        .frame(maxWidth: DesignTokens.Chat.liveActivityIslandTrailing)
                 }
             } minimal: {
                 SunflowerMark()
-                    .frame(width: 18, height: 18)
+                    .frame(width: DesignTokens.Chat.liveActivityIslandMark, height: DesignTokens.Chat.liveActivityIslandMark)
             }
         }
     }
@@ -57,15 +52,16 @@ public struct ListenActivityWidget: Widget {
 
 struct ListenStoppedView: View {
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: DesignTokens.Size.rowGap) {
             SunflowerMark()
                 .frame(width: DesignTokens.IconSize.listRow, height: DesignTokens.IconSize.listRow)
+                .accessibilityHidden(true)
             Text(L.text("live.stopped"))
                 .font(.headline)
                 .foregroundStyle(Color.hmText)
             Spacer(minLength: 0)
         }
-        .padding(16)
+        .padding(DesignTokens.Size.cardPaddingX)
     }
 }
 
@@ -85,28 +81,23 @@ struct ListenActivityLockView: View {
         switch state.phase {
         case .listening:
             ListenLockBanner(state: state) { label in
-                Button(intent: PauseListeningIntent()) { label }.buttonStyle(.pressable)
+                Button(intent: PauseListeningIntent()) { label }
             } stop: { label in
-                Button(intent: StopListeningIntent()) { label }.buttonStyle(.pressable)
+                Button(intent: StopListeningIntent()) { label }
             }
         case .paused:
             ListenLockBanner(state: state) { _ in
-                Button(intent: ResumeListeningIntent()) {
-                    Text(L.text("notice.continue"))
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
+                Button(intent: ResumeListeningIntent()) { Text(L.text("notice.continue")) }
             } stop: { label in
-                Button(intent: StopListeningIntent()) { label }.buttonStyle(.pressable)
+                Button(intent: StopListeningIntent()) { label }
             }
         case .calling:
             ListenCallPanel(state: state, levels: VoiceLevels.resting)
         case .asking:
             ListenAskPanel(state: state) { label in
-                Button(intent: NotMeIntent()) { label }.buttonStyle(.pressable)
+                Button(intent: NotMeIntent()) { label }
             } itsMe: { label in
-                Button(intent: ItsMeIntent()) { label }.buttonStyle(.pressable)
+                Button(intent: ItsMeIntent()) { label }
             }
         }
     }

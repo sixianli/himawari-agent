@@ -2753,6 +2753,15 @@ describe("Pi Agent Runtime adapter compatibility", () => {
               { activity: "跑步", activityIcon: "walk" },
               { id: "own-activity-call" },
             ),
+            ai.fauxToolCall(
+              "tool_result_get",
+              {
+                toolCallId: "activity-call",
+                activity: "取回第一页的搜索结果",
+                activityIcon: "history",
+              },
+              { id: "recall-activity-call" },
+            ),
           ],
           { stopReason: "toolUse" },
         );
@@ -2789,6 +2798,12 @@ describe("Pi Agent Runtime adapter compatibility", () => {
           required: ["activity"],
           additionalProperties: false,
         },
+      },
+      {
+        definition: "tool-result-recall",
+        name: "tool_result_get",
+        capabilityRef: "context.tool_result_get",
+        capabilityHandleRef: null,
       },
     ];
     const adapter = new PiAgentRuntimeAdapter({
@@ -2873,6 +2888,14 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       required: ["activity"],
       additionalProperties: false,
     });
+    expect(offered.get("tool_result_get")).toMatchObject({
+      properties: {
+        toolCallId: { type: "string" },
+        activity: { type: "string", description: TOOL_ACTIVITY_PARAMETER.text },
+        activityIcon: { type: "string", description: TOOL_ACTIVITY_ICON_PARAMETER.text },
+      },
+      required: ["toolCallId"],
+    });
     expect(head?.content.split(CHAT_PROCESS_ICONS_SECTION.text)).toHaveLength(2);
     const executed = new Map(
       tools.execute.mock.calls.map(([invocation]) => [invocation.toolCallId, invocation.arguments]),
@@ -2893,6 +2916,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const history = JSON.stringify(
       (followUpContext as { readonly messages: readonly unknown[] }).messages,
     );
+    expect(history).not.toContain('Validation failed for tool \\"tool_result_get\\"');
     expect(history).toContain("找附近的牛肉店");
     expect(history).toContain("map-pin");
   });
@@ -5832,4 +5856,69 @@ it("hands tool images to the model next to the tool text", async () => {
     { type: "text", text: expect.stringContaining("Screenshot taken.") },
     { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
   ]);
+});
+
+it("[ADR-0351] stops before the next tool when the service hands over, and the next service runs it once", async () => {
+  const model = await createFauxModelFixture("完成", {
+    name: "restaurant_search",
+    id: "handover-call",
+    arguments: { query: "test" },
+  });
+  const tools = new RecordingRuntimeTools();
+  const snapshots = new Map<string, string>();
+  const projection = new HistoryRecordingProjection({ ...DEFAULT_CONTEXT, history: [] });
+  const create = () =>
+    new PiAgentRuntimeAdapter({
+      timeZone: fixedTimeZone("UTC"),
+      egress: testModelEgress(),
+      projection,
+      tools,
+      models: model.models,
+      cwd: process.cwd(),
+      now: () => NOW,
+      admission: async (scope) => allowAdmission(scope),
+      logicalSlot: (_r, n) => `handover:${n}`,
+      continuations: {
+        save: async (_request, value) => {
+          const ref = `continuation:${snapshots.size}`;
+          snapshots.set(ref, JSON.stringify(value));
+          return ref;
+        },
+        load: async (_request, ref) => JSON.parse(snapshots.get(ref) ?? "null"),
+      },
+    });
+  const stopping = create();
+  stopping.pauseForHandover();
+  const input = { ...request, modelRef: model.descriptor.ref };
+  const first = await collect(stopping.run(input));
+  const paused = first.at(-1);
+  expect(paused).toMatchObject({ type: "runtime.handover_paused", toolCallId: "handover-call" });
+  if (paused?.type !== "runtime.handover_paused") throw new Error("Expected a handover pause");
+  expect(tools.execute).not.toHaveBeenCalled();
+  expect(first.some((event) => event.type === "runtime.cancelled")).toBe(false);
+
+  const resumed = await collect(
+    create().run({ ...input, continuationRef: paused.continuationRef }),
+  );
+  expect(tools.execute).toHaveBeenCalledTimes(1);
+  expect(resumed.at(-1)?.type).toBe("runtime.completed");
+});
+
+it("[ADR-0351] lets a run without a tool call finish its answer while the service hands over", async () => {
+  const model = await createFauxModelFixture("只回答，不用工具");
+  const adapter = new PiAgentRuntimeAdapter({
+    timeZone: fixedTimeZone("UTC"),
+    egress: testModelEgress(),
+    projection: new HistoryRecordingProjection({ ...DEFAULT_CONTEXT, history: [] }),
+    tools: new RecordingRuntimeTools(),
+    models: model.models,
+    cwd: process.cwd(),
+    now: () => NOW,
+    admission: async (scope) => allowAdmission(scope),
+    logicalSlot: (_r, n) => `handover-answer:${n}`,
+    continuations: { save: async () => "continuation:unused", load: async () => null },
+  });
+  adapter.pauseForHandover();
+  const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
+  expect(events.at(-1)?.type).toBe("runtime.completed");
 });

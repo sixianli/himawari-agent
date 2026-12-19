@@ -322,6 +322,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Undoing a standing rule",
     ja: "常設ルールを取消",
   }),
+  tool_search: entry(
+    "stack-2",
+    { "zh-CN": "找工具", en: "Finding a tool", ja: "ツールを探す" },
+    plain("query", { "zh-CN": "找工具：{}", en: "Finding a tool: {}", ja: "ツールを探す：{}" }),
+  ),
   tool_result_get: entry("history", {
     "zh-CN": "取回之前的结果",
     en: "Retrieving an earlier result",

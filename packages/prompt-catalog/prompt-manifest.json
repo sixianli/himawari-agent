@@ -159,6 +159,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "chat.deferred-tools-header": {
+    "sha256": "68d00238438cda443674285fe4582c5b629930d3e737deb6f12a0475d3dd57db",
+    "changedIn": "ADR 0360",
+    "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
+  },
   "chat.egress-legend": {
     "sha256": "0bca5caaface39b9faf55350674a53f5856fc18ed7415ccbc3cec92393c6965b",
     "changedIn": "提示词改版 PR②",
@@ -2219,6 +2224,16 @@
     "changedIn": "ADR 0339",
     "reason": "缓存还在时不改发过的历史：单个工具结果超上限只放第 1 段、按段取回；压缩请求重复整段上一次请求并说明最后几条原样保留"
   },
+  "tools.result.tool-search.loaded": {
+    "sha256": "5e6ce8b75f842a585ecc589c55c8d4ec99dcc53b1300648d9290e9883c6d474f",
+    "changedIn": "ADR 0360",
+    "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
+  },
+  "tools.result.tool-search.none": {
+    "sha256": "c679a24dc7e9b380aef038577d9fd821e951a23ab399c06bcee8bb708977b2f3",
+    "changedIn": "ADR 0360",
+    "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
+  },
   "tools.return-result": {
     "sha256": "66bfa73c6021ae54f67c397fa51ba841ca2b8e25f81bcb8f22ae066a3ae65451",
     "changedIn": "提示词改版 PR②",
@@ -2353,6 +2368,21 @@
     "sha256": "eb195884f4df19f5cce248ee39bf2a3e9751b256f0976eb899e1edb75208c0fd",
     "changedIn": "ADR 0339",
     "reason": "缓存还在时不改发过的历史：单个工具结果超上限只放第 1 段、按段取回；压缩请求重复整段上一次请求并说明最后几条原样保留"
+  },
+  "tools.tool-search": {
+    "sha256": "daa3da391e99151a0630a706da28a77d0805caae2a7afbf43d0717b91fe52ca6",
+    "changedIn": "ADR 0360",
+    "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
+  },
+  "tools.tool-search.limit": {
+    "sha256": "cc4423aee7b56eba7382941ea76f66cd23d879646d089db1263a128c934a4a6f",
+    "changedIn": "ADR 0360",
+    "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
+  },
+  "tools.tool-search.query": {
+    "sha256": "602a0450358081988a7893430ef07f08cc11d309bb2b1dda7805882f11848f88",
+    "changedIn": "ADR 0360",
+    "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
   },
   "tools.update-condition-task": {
     "sha256": "2acac64460d6a0226d941ba72a1e7706a931fb92b80b5115542129c709a7051e",
