@@ -512,11 +512,15 @@ export class SqliteDeveloperMetricsOperations {
           `SELECT u.run_id AS runId, u.invocation_id AS invocationId, u.occurred_at AS occurredAt,
                   u.purpose, u.provider, u.model, u.input_tokens AS inputTokens,
                   u.output_tokens AS outputTokens, u.cache_read_tokens AS cacheReadTokens,
+                  u.cache_write_tokens AS cacheWriteTokens,
+                  u.cache_write_5m_tokens AS cacheWrite5mTokens,
+                  u.cache_write_1h_tokens AS cacheWrite1hTokens,
                   u.cache_reported AS cacheReported,
                   s.invocation_id IS NOT NULL AS shapeRecorded,
                   s.compared_invocation_id AS comparedInvocationId, s.miss_cause AS missCause,
                   s.missed_tokens AS missedTokens, i.pricing_input AS inputPrice,
-                  i.pricing_cache_read AS cacheReadPrice
+                  i.pricing_cache_read AS cacheReadPrice,
+                  i.pricing_cache_write AS cacheWritePrice
              FROM model_usage_observations u
              LEFT JOIN model_request_shapes s
                ON s.owner_id = u.owner_id AND s.agent_id = u.agent_id AND s.run_id = u.run_id
