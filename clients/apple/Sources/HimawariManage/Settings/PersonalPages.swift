@@ -102,7 +102,7 @@ struct ModelPage: View {
                         }
                     }
                 } footer: {
-                    Text(models.options.contains { $0.priceTier != nil || $0.price != nil } ? M.modelFooter + "\n\n" + M.priceNote : M.modelFooter)
+                    Text(models.options.contains { $0.priceTier != nil || $0.price != nil } ? M.modelFooter + " " + M.priceNote : M.modelFooter)
                         .foregroundStyle(Color.hmText)
                 }
                 if let model = selected, model.thinkingLevels.count > 1 {
@@ -116,8 +116,6 @@ struct ModelPage: View {
                         }
                     } header: {
                         Text(M.thinkingTitle).foregroundStyle(Color.hmText)
-                    } footer: {
-                        Text(M.thinkingFooter).foregroundStyle(Color.hmText)
                     }
                 }
             }

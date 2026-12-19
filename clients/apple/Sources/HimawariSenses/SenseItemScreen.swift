@@ -112,17 +112,20 @@ struct SenseActions: View {
             Button(action: primaryAction) {
                 Text(primary)
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.borderedProminent)
+            .tint(Color.hmText)
+            .foregroundStyle(Color.hmOnText)
             .controlSize(.large)
             .buttonSizing(.flexible)
             .allowsHitTesting(!busy)
             Button(action: secondaryAction) {
                 Text(secondary)
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
-                    .contentShape(Rectangle())
             }
+            .buttonStyle(.borderedProminent)
+            .tint(Color.hmFill)
+            .foregroundStyle(Color.hmText)
+            .controlSize(.large)
+            .buttonSizing(.flexible)
         }
         .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
     }
