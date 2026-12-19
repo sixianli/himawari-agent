@@ -1093,6 +1093,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         invocation: RuntimeToolInvocation,
         gate: OwnerScopeGate,
         gateFor?: (row: ToolActionRow) => OwnerScopeGate,
+        signal?: AbortSignal,
       ) => Promise<RuntimeToolExecutionResult>)
     | undefined {
     if (row.executor !== "owner_scoped") return undefined;
@@ -1135,12 +1136,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-app" && this.#options.apps)
       return (invocation, gate) => this.#app(invocation, gate);
     if (row.targetType === "owner-browser" && this.#options.browser)
-      return (invocation, gate, gateFor) =>
+      return (invocation, gate, gateFor, signal) =>
         this.#browser(
           invocation,
           gate,
           gateFor?.(browserHandOverRow(row)),
           gateFor?.(publicBrowserRow(row)),
+          signal,
         );
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
@@ -1295,6 +1297,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     gate: OwnerScopeGate,
     handOverGate: OwnerScopeGate,
     publicGate: OwnerScopeGate,
+    signal?: AbortSignal,
   ): Promise<RuntimeToolExecutionResult> {
     const browser = this.#options.browser;
     return this.#ownerScoped(
@@ -1324,6 +1327,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               markExternalContent: async () => {
                 await this.#options.externalContent?.mark(call.runId, BROWSER_EXTERNAL_ORIGIN);
               },
+              ...(signal ? { signal } : {}),
             })
         : undefined,
       (error) =>
@@ -2363,8 +2367,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row) {
       const run = this.#builtinExecutor(row);
       if (!run) reject();
-      return run(invocation, this.#ownerScopeGate(invocation, row, signal), (tierRow) =>
-        this.#ownerScopeGate(invocation, tierRow, signal),
+      return run(
+        invocation,
+        this.#ownerScopeGate(invocation, row, signal),
+        (tierRow) => this.#ownerScopeGate(invocation, tierRow, signal),
+        signal,
       );
     }
     if (this.#background && this.#codingTool(invocation) === "bash") {

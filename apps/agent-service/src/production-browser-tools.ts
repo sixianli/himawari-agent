@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
@@ -143,6 +144,7 @@ export interface BrowserComputerExecInput {
   readonly deadlineAt: string;
   readonly maxOutputBytes: number;
   readonly computer: "browser";
+  readonly signal?: AbortSignal;
 }
 
 export interface BrowserComputerExecResult {
@@ -190,6 +192,7 @@ export interface BrowserToolHooks {
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<BrowserHandOverOutcome>;
   readonly markExternalContent: () => Promise<void>;
+  readonly signal?: AbortSignal;
 }
 
 export interface BrowserToolResult {
@@ -555,6 +558,7 @@ export class ProductionBrowserTools {
   readonly #heldCodes = new Map<string, HeldCodes>();
   readonly #signIns = new Map<string, PendingSignIn>();
   readonly #macRuns = new Set<string>();
+  readonly #stopping = new AsyncLocalStorage<AbortSignal | undefined>();
   #ownerRoute: "cloud" | "mac" = "cloud";
 
   constructor(options: ProductionBrowserToolsOptions) {
@@ -575,7 +579,11 @@ export class ProductionBrowserTools {
     this.#options = options;
   }
 
-  async run(
+  run(invocation: RuntimeToolInvocation, hooks: BrowserToolHooks): Promise<BrowserToolResult> {
+    return this.#stopping.run(hooks.signal, () => this.#run(invocation, hooks));
+  }
+
+  async #run(
     invocation: RuntimeToolInvocation,
     hooks: BrowserToolHooks,
   ): Promise<BrowserToolResult> {
@@ -1262,6 +1270,8 @@ export class ProductionBrowserTools {
   ): Promise<ProgramResponse> {
     if (onMac && MAC_CHROME_ACTIONS.has(String(request["action"])))
       return this.#execMac(request, deadlineAt);
+    const signal = this.#stopping.getStore();
+    signal?.throwIfAborted();
     let result: BrowserComputerExecResult;
     try {
       result = await this.#options.computer.exec({
@@ -1272,6 +1282,7 @@ export class ProductionBrowserTools {
         deadlineAt,
         maxOutputBytes: this.#options.maxOutputBytes,
         computer: "browser",
+        ...(signal ? { signal } : {}),
       });
     } catch (error) {
       const code =

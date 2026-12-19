@@ -60,6 +60,27 @@ class SeedTest(unittest.TestCase):
             self.assertEqual(sorted(path.name for path in (seed / 'var/lib/x/secrets').iterdir()), ['gateway.v1'])
 
 
+    def test_I120_a_seed_for_a_release_behind_the_door_listens_on_the_doors_socket_as_production_does(self):
+        with tempfile.TemporaryDirectory() as work:
+            seed = Path(work) / 'seed'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(INSTANCE), str(seed)], check=True, capture_output=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertEqual(config['http']['listenSocketPath'], json.loads(INSTANCE.read_text())['door']['socket'])
+            self.assertNotIn('listenPort', config['http'])
+            self.assertNotIn('listenHost', config['http'])
+            self.assertEqual(Path(config['runtimeDirectory']).parent, Path(config['stateRoot']) / 'runtime')
+
+    def test_a_seed_for_a_release_without_a_door_keeps_its_port(self):
+        with tempfile.TemporaryDirectory() as work:
+            instance = Path(work) / 'instance.json'
+            instance.write_text(json.dumps({key: value for key, value in json.loads(INSTANCE.read_text()).items() if key != 'door'}))
+            seed = Path(work) / 'seed'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(instance), str(seed)], check=True, capture_output=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertEqual(config['http']['listenPort'], json.loads(TEMPLATE.read_text())['http']['listenPort'])
+            self.assertEqual(config['runtimeDirectory'], json.loads(TEMPLATE.read_text())['runtimeDirectory'])
+
+
 class ExpectTest(unittest.TestCase):
     def test_the_seed_carries_the_public_fetch_route_every_deploy_packet_reads(self):
         with tempfile.TemporaryDirectory() as directory:
