@@ -45,7 +45,7 @@ struct ApprovalCard: View {
                     .controlSize(.large)
                     .buttonSizing(.flexible)
                 Button(ApprovalWords.confirm(approval)) { respond(true, allowFor) }
-                    .buttonStyle(.glassProminent)
+                    .prominentButton()
                     .controlSize(.large)
                     .buttonSizing(.flexible)
             }
@@ -77,7 +77,7 @@ struct HandOverCard: View {
             VStack(spacing: 10) {
                 if let signIn {
                     Button(L.text("handOver.signIn"), action: signIn)
-                        .buttonStyle(.glassProminent)
+                        .prominentButton()
                         .controlSize(.large)
                         .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.signIn")
@@ -86,7 +86,7 @@ struct HandOverCard: View {
                     Group {
                         if signIn == nil {
                             Button(L.text("handOver.takeOver"), action: takeOver)
-                                .buttonStyle(.glassProminent)
+                                .prominentButton()
                         } else {
                             Button(L.text("handOver.takeOver"), action: takeOver)
                                 .buttonStyle(.glass)
@@ -368,12 +368,12 @@ public struct ApprovalDetailView: View {
                             .buttonSizing(.flexible)
                         if let handOver = approval.display?.handOver {
                             Button(L.text("handOver.takeOver")) { takeOver(handOver) }
-                                .buttonStyle(.glassProminent)
+                                .prominentButton()
                                 .controlSize(.large)
                                 .buttonSizing(.flexible)
                         } else {
                             Button(ApprovalWords.confirm(approval)) { decide(true) }
-                                .buttonStyle(.glassProminent)
+                                .prominentButton()
                                 .controlSize(.large)
                                 .buttonSizing(.flexible)
                         }
@@ -630,16 +630,14 @@ public struct PermissionPrimerView: View {
             switch permission.status {
             case .notDetermined:
                 Button(L.text("permission.continue"), action: ask)
-                    .buttonStyle(.glassProminent)
-                    .foregroundStyle(Color.hmOnText)
+                    .prominentButton()
                     .controlSize(.large)
                     .buttonSizing(.flexible)
             case .denied:
                 Button(L.text("permission.openSettings")) {
                     if let url = URL(string: SystemSettings.appURL) { openURL(url) }
                 }
-                .buttonStyle(.glassProminent)
-                .foregroundStyle(Color.hmOnText)
+                .prominentButton()
                 .controlSize(.large)
                 .buttonSizing(.flexible)
             default:

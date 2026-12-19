@@ -185,11 +185,6 @@
     "why": "导航栏右上角“完成”按钮：系统把导航栏按钮的字号封顶，Apple 的审计会报“部分不支持”。Andy 2026-12-12 同意原型方案：按 Apple 的做法用长按放大镜（2026-12-17 起“完成”改回系统导航栏按钮，系统自带长按放大镜）；同 next-14-her-no-developer"
   },
   {
-    "key": "19-senses-2-intro|dark|contrast",
-    "count": 1,
-    "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
-  },
-  {
     "key": "19-senses-4-detail|dark|contrast",
     "count": 6,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
@@ -453,6 +448,11 @@
     "key": "next-10-her-transfer|dark|contrast",
     "count": 5,
     "why": "字和底色对比度不够 4.5:1（多是浅灰小字放在浅底或玻璃上）；交 iPhone 编码线程按第 74 条改"
+  },
+  {
+    "key": "next-13-memory-tidy-ups|dark|contrast",
+    "count": 1,
+    "why": "和浅色那条同一种审计误报：量的是一段很长的记忆原文，元素框 @(34,672,320,482) 下沿到 1154 点，远超 874 点高的屏幕，大半压在底部玻璃栏下面和屏幕外，滚动重审也露不全；PR 1467 的审计运行 50421393675 第 4 次报出，这个 PR 没有改记忆页"
   },
   {
     "key": "next-13-memory-tidy-ups|light|contrast",
