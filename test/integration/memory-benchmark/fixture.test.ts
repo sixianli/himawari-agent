@@ -256,16 +256,49 @@ describe("benchmark model client", () => {
       fetch: async () => new Response("{}", { status: 429 }),
     });
     await expect(limited.chat(request)).rejects.toThrow("BENCH_MODEL_429");
+    let sent = 0;
     const broke = new ChatClient({
       baseUrl: "http://model.invalid",
       model: "m",
       prices: DEEPSEEK_V4_1_FLASH_PRICES,
       capUsd: 0.0000001,
       concurrency: 1,
-      fetch: async () => ok("x"),
+      fetch: async () => {
+        sent += 1;
+        return ok("x");
+      },
     });
-    await broke.chat(request);
     await expect(broke.chat(request)).rejects.toBeInstanceOf(BudgetReachedError);
+    expect(sent).toBe(0);
+  });
+
+  it("[I-261218-fpc1] refuses the call that could pass the cap, even with calls in flight", async () => {
+    let sent = 0;
+    const client = new ChatClient({
+      baseUrl: "http://model.invalid",
+      model: "m",
+      prices: DEEPSEEK_V4_1_FLASH_PRICES,
+      capUsd: 0.00005,
+      concurrency: 4,
+      fetch: async () => {
+        sent += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "x" } }],
+            usage: { prompt_tokens: 20, completion_tokens: 10 },
+          }),
+          { status: 200 },
+        );
+      },
+    });
+    const results = await Promise.allSettled(Array.from({ length: 8 }, () => client.chat(request)));
+    const refused = results.filter((result) => result.status === "rejected");
+    expect(refused.length).toBeGreaterThan(0);
+    for (const result of refused)
+      expect((result as PromiseRejectedResult).reason).toBeInstanceOf(BudgetReachedError);
+    expect(sent).toBe(results.length - refused.length);
+    expect(client.spentUsd).toBeLessThanOrEqual(0.00005);
   });
 });
 

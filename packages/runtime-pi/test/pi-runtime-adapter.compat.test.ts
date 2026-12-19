@@ -2282,6 +2282,108 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(events.some(({ type }) => type === "runtime.completed")).toBe(false);
   });
 
+  it("keeps every answer part the owner was shown when the round is stopped mid-sentence", async () => {
+    const stopped: Parameters<RuntimeProjectionPort["captureFinalAnswer"]>[0][] = [];
+    const projection = Object.assign(new RecordingProjection(), {
+      async captureStoppedAnswer(
+        input: Parameters<RuntimeProjectionPort["captureFinalAnswer"]>[0],
+      ) {
+        stopped.push(input);
+        return "stopped-answer-1";
+      },
+    });
+    const said = (timestamp: number, text: string) => ({
+      role: "assistant",
+      timestamp,
+      content: [{ type: "text", text }],
+    });
+    let releasePrompt: (() => void) | undefined;
+    let shown = false;
+    const promptBlocked = new Promise<void>((resolve) => {
+      releasePrompt = resolve;
+    });
+    const adapter = createAdapter(
+      projection,
+      new RecordingRuntimeTools(),
+      fakeSessionFactory(async (emit) => {
+        emit({ type: "agent_start" });
+        emit({ type: "message_start", message: said(1, "") });
+        emit({
+          type: "message_update",
+          message: said(1, "先查一下。"),
+          assistantMessageEvent: { type: "text_delta", contentIndex: 0 },
+        });
+        emit({ type: "message_end", message: { ...said(1, "先查一下。"), stopReason: "toolUse" } });
+        emit({ type: "message_start", message: said(2, "") });
+        emit({
+          type: "message_update",
+          message: said(2, "查到了，向日葵"),
+          assistantMessageEvent: { type: "text_delta", contentIndex: 0 },
+        });
+        shown = true;
+        await promptBlocked;
+      }),
+    );
+
+    const running = collect(adapter.run(request));
+    await vi.waitFor(() => expect(shown).toBe(true));
+    await expect(adapter.captureStoppedAnswer(request.runId)).resolves.toBe("stopped-answer-1");
+    await adapter.cancel(request.runId, "run_cancelled");
+    releasePrompt?.();
+    await running;
+
+    expect(stopped).toEqual([
+      {
+        runId: request.runId,
+        text: "先查一下。\n\n查到了，向日葵",
+        dataClassification: request.dataClassification,
+      },
+    ]);
+    expect(projection.finalAnswers).toEqual([]);
+    await expect(adapter.captureStoppedAnswer(request.runId)).resolves.toBeNull();
+  });
+
+  it("[reverse] keeps nothing when the round is stopped before any answer text was shown", async () => {
+    const stopped: unknown[] = [];
+    const projection = Object.assign(new RecordingProjection(), {
+      async captureStoppedAnswer(input: unknown) {
+        stopped.push(input);
+        return "stopped-answer-1";
+      },
+    });
+    let releasePrompt: (() => void) | undefined;
+    let thinking = false;
+    const promptBlocked = new Promise<void>((resolve) => {
+      releasePrompt = resolve;
+    });
+    const adapter = createAdapter(
+      projection,
+      new RecordingRuntimeTools(),
+      fakeSessionFactory(async (emit) => {
+        emit({ type: "agent_start" });
+        emit({
+          type: "message_update",
+          message: {
+            role: "assistant",
+            timestamp: 1,
+            content: [{ type: "thinking", thinking: "plan" }],
+          },
+          assistantMessageEvent: { type: "thinking_delta", contentIndex: 0 },
+        });
+        thinking = true;
+        await promptBlocked;
+      }),
+    );
+
+    const running = collect(adapter.run(request));
+    await vi.waitFor(() => expect(thinking).toBe(true));
+    await expect(adapter.captureStoppedAnswer(request.runId)).resolves.toBeNull();
+    await adapter.cancel(request.runId, "run_cancelled");
+    releasePrompt?.();
+    await running;
+    expect(stopped).toEqual([]);
+  });
+
   it("streams mapped events before the Pi turn settles", async () => {
     const projection = new RecordingProjection();
     const tools = new RecordingRuntimeTools();

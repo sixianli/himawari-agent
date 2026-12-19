@@ -30,6 +30,7 @@ export interface TransitionRunStateInput extends RunCommandContext {
 export interface RunCancellationInput extends Omit<RunCommandContext, "executionLease"> {
   readonly runId: RunId;
   readonly expectedRevision: number;
+  readonly stoppedAnswerRef?: PayloadRef;
 }
 
 export interface StoredRun {

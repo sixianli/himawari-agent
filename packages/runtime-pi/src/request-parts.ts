@@ -104,7 +104,7 @@ function safeJson(text: string): unknown {
   }
 }
 
-function contextBlocks(context: string): ModelRequestPart[] {
+function contextBlocks(context: string, section: ModelRequestPartSection): ModelRequestPart[] {
   const starts = [0];
   for (const prefix of CONTEXT_MARKER_PREFIXES) {
     let at = context.indexOf(prefix);
@@ -119,7 +119,9 @@ function contextBlocks(context: string): ModelRequestPart[] {
     .filter((block) => block.trim().length > 0)
     .map((block, index) => {
       const kind = index === 0 && !block.startsWith("[") ? "time" : materialKind(block);
-      return part("material", kind, kind, block);
+      return section === "material"
+        ? part(section, kind, kind, block)
+        : part(section, "material", kind, block);
     });
 }
 
@@ -256,7 +258,7 @@ function conversationParts(messages: readonly unknown[]): ModelRequestPart[] {
     }
     const { context, said } = splitTurn(item.text);
     if (index === current) {
-      if (context !== undefined) out.push(...contextBlocks(context));
+      if (context !== undefined) out.push(...contextBlocks(context, "material"));
       if (said !== undefined) {
         const outside = said.startsWith(OUTSIDE_OPEN);
         out.push(
@@ -270,7 +272,7 @@ function conversationParts(messages: readonly unknown[]): ModelRequestPart[] {
       }
       return;
     }
-    if (context !== undefined) out.push(part(section, "material", "turn-context", context));
+    if (context !== undefined) out.push(...contextBlocks(context, section));
     if (said !== undefined) out.push(part(section, "owner", "owner-message", said));
   });
   return out;
