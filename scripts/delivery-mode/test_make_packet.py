@@ -17,6 +17,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+import types
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -313,6 +314,45 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual(take(), {'bytes': 4096, 'path': '/r/product.sqlite', 'seconds': 0.4})
         self.assertEqual(calls, [(['/usr/bin/python3', '-I', Path('/usr/local/sbin/himawari-backup'), 'snapshot', '--wait-seconds', 42], 's7-handover-snapshot')])
         self.assertLess(source.index("orchestration['snapshot'] = fallback_snapshot()"), source.index("request('retire-current')\n    live = "))
+
+    def test_I120_the_handover_runs_maintenance_exactly_as_the_step_runner_does_including_umask_022(self):
+        rendered = self.render()
+        path = rendered / 'systemd' / 'S7-handover.py'
+        source = path.read_text()
+        names = {'run', 'run_maintenance', 'retain'}
+        nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names]
+        seen = []
+
+        class Completed:
+            returncode = 0
+            stdout = b''
+            stderr = b''
+
+        def fake_run(argv, **options):
+            before = os.umask(0o077)
+            options['preexec_fn']()
+            seen.append({'argv': argv, 'cwd': options['cwd'], 'umask': os.umask(before)})
+            return Completed()
+
+        operations = Path('/opt/himawari/operations/stage')
+        namespace = {'os': os, 'Path': Path, 'subprocess': types.SimpleNamespace(run=fake_run), 'ENVIRONMENT': {}, 'operations': operations,
+                     'node': Path('/opt/himawari/node/bin/node'), 'orchestration': {'commands': []}, 'service_uid': 1, 'service_gid': 1,
+                     'fail': lambda code: (_ for _ in ()).throw(RuntimeError(code))}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
+        namespace['retain'] = lambda name, data, **_: name
+        namespace['run_maintenance']('S7_CONFIG_STAGE', 's7-config-stage')
+        step_source = (rendered / 'steps' / 'run-step.py').read_text()
+        step_nodes = [node for node in ast.parse(step_source).body if isinstance(node, ast.FunctionDef) and node.name == 'command_for' or isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'MAINTENANCE_ACTIONS' for target in node.targets)]
+        step_namespace = {'common': types.SimpleNamespace(STAGE=Path('/stage'), OPERATIONS=operations, require=lambda ok, code: None)}
+        exec(compile(ast.Module(body=step_nodes, type_ignores=[]), 'run-step.py', 'exec'), step_namespace)
+        expected = step_namespace['command_for']('S7_CONFIG_APPLY', Path('/stage'), operations)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]['argv'][:-1], expected[:-1])
+        self.assertEqual(seen[0]['argv'][-1], 'S7_CONFIG_STAGE')
+        self.assertEqual(seen[0]['cwd'], operations)
+        self.assertEqual(seen[0]['umask'], 0o022)
+        self.assertIn('os.umask(0o022)', step_source)
+        self.assertEqual(source.count('run-maintenance.mjs'), 1)
 
     def test_a_host_without_the_backup_tool_hands_over_and_says_there_is_no_snapshot(self):
         take, calls, source = self.snapshot(False)
