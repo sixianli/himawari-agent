@@ -233,6 +233,22 @@ def restore_configuration():
         orchestration['configurationRestored'] = True
 
 
+def verify_staged_configuration():
+    staged = json.loads(regular(evidence / 's7_config_stage-result.json', service_uid, 0o600))
+    if staged.get('passed') is not True or staged.get('action') != 'S7_CONFIG_STAGE' or staged.get('bindingSha256') != sha(binding_bytes):
+        fail('CONFIGURATION_STAGE_NOT_VERIFIED')
+    reference = staged.get('configuration') or {}
+    applied_path = evidence / 's7-config-apply.json'
+    applied_bytes = regular(applied_path, service_uid, 0o600)
+    if reference.get('path') != str(applied_path) or reference.get('sha256') != sha(applied_bytes):
+        fail('CONFIGURATION_STAGE_EVIDENCE_CHANGED')
+    applied = json.loads(applied_bytes)
+    live = regular(configuration, service_uid, 0o600)
+    if applied != {'path': str(configuration), 'beforeSha256': binding['service']['oldConfigSha256'], 'afterSha256': sha(live), 'bytes': len(live)}:
+        fail('CONFIGURATION_STAGE_NOT_VERIFIED')
+    return applied
+
+
 binding_bytes = regular(operations / 'inputs/bindings.json')
 binding = json.loads(binding_bytes)
 if binding['status'] != 'frozen-approved' or not binding['approvals']['packageRef'] or binding['paths']['newPrefix'] != new_prefix or binding['paths']['config'] != str(configuration):
@@ -261,9 +277,7 @@ exit_code = 1
 try:
     orchestration['preserved'] = [retain('original-config.json', original_configuration, service_uid, service_gid), retain('original-unit.service', regular(fragment))]
     run_maintenance('S7_CONFIG_STAGE', 's7-config-stage')
-    staged = json.loads(regular(evidence / 's7_config_stage-result.json', service_uid, 0o600))
-    if staged['passed'] is not True or staged['action'] != 'S7_CONFIG_STAGE' or staged['bindingSha256'] != sha(binding_bytes) or staged['configuration']['afterSha256'] != sha(regular(configuration, service_uid, 0o600)):
-        fail('CONFIGURATION_STAGE_NOT_VERIFIED')
+    verify_staged_configuration()
     published = []
     for filename in ['pair-supervisor.mjs', 'S7-startup-readback.mjs', 'verify-doctor.mjs']:
         destination = operations / filename
