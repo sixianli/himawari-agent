@@ -6,6 +6,7 @@ public enum PinnedBar {
 
 public extension View {
     func pinnedBar(_ name: String) -> some View {
-        accessibilityIdentifier(PinnedBar.identifierPrefix + name)
+        accessibilityElement(children: .contain)
+            .accessibilityIdentifier(PinnedBar.identifierPrefix + name)
     }
 }
