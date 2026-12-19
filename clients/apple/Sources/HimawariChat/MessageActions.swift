@@ -21,22 +21,22 @@ struct ShownSteps: Identifiable {
     let runId: String
 }
 
-extension View {
-    @ViewBuilder
-    func messageMenu(_ actions: MessageMenuActions?, ownPreview: Bool = false) -> some View {
-        #if os(iOS)
-        if let actions {
-            if ownPreview {
-                modifier(FramedMessageMenu(actions: actions))
-            } else {
-                contextMenu { MessageMenuItems(actions: actions) }
-            }
-        } else {
-            self
-        }
-        #else
-        self
-        #endif
+struct MessageMenuEntry: Identifiable {
+    let id: String
+    let title: String
+    let glyph: MenuGlyph
+    let run: () -> Void
+}
+
+extension MessageMenuActions {
+    var entries: [MessageMenuEntry] {
+        var entries: [MessageMenuEntry] = []
+        if let reply { entries.append(MessageMenuEntry(id: "reply", title: L.text("chat.menu.reply"), glyph: .reply, run: reply)) }
+        entries.append(MessageMenuEntry(id: "copy", title: L.text("chat.menu.copy"), glyph: .copy, run: copy))
+        entries.append(MessageMenuEntry(id: "select", title: L.text("chat.menu.select"), glyph: .select, run: select))
+        if let why { entries.append(MessageMenuEntry(id: "why", title: L.text("chat.menu.why"), glyph: .why, run: why)) }
+        if let steps { entries.append(MessageMenuEntry(id: "steps", title: L.text("chat.menu.steps"), glyph: .steps, run: steps)) }
+        return entries
     }
 }
 
@@ -45,64 +45,9 @@ struct MessageMenuItems: View {
     let actions: MessageMenuActions
 
     var body: some View {
-        if let sentAt = actions.sentAt {
-            Section(BubbleTime.label(sentAt, now: Date())) { items }
-        } else {
-            items
+        ForEach(actions.entries) { entry in
+            Button(entry.title, action: entry.run)
         }
-    }
-
-    @ViewBuilder
-    private var items: some View {
-        if let reply = actions.reply {
-            Button(action: reply) { Label(L.text("chat.menu.reply"), systemImage: MenuGlyph.reply.rawValue) }
-        }
-        Button(action: actions.copy) { Label(L.text("chat.menu.copy"), systemImage: MenuGlyph.copy.rawValue) }
-        Button(action: actions.select) { Label(L.text("chat.menu.select"), systemImage: MenuGlyph.select.rawValue) }
-        if let why = actions.why {
-            Button(action: why) { Label(L.text("chat.menu.why"), systemImage: MenuGlyph.why.rawValue) }
-        }
-        if let steps = actions.steps {
-            Button(action: steps) { Label(L.text("chat.menu.steps"), systemImage: MenuGlyph.steps.rawValue) }
-        }
-    }
-}
-
-extension MessageMenuItems {
-    static func menu(_ actions: MessageMenuActions) -> UIMenu {
-        var children: [UIMenuElement] = []
-        if let reply = actions.reply {
-            children.append(UIAction(title: L.text("chat.menu.reply"), image: MenuGlyph.reply.image) { _ in reply() })
-        }
-        children.append(UIAction(title: L.text("chat.menu.copy"), image: MenuGlyph.copy.image) { _ in actions.copy() })
-        children.append(UIAction(title: L.text("chat.menu.select"), image: MenuGlyph.select.image) { _ in actions.select() })
-        if let why = actions.why {
-            children.append(UIAction(title: L.text("chat.menu.why"), image: MenuGlyph.why.image) { _ in why() })
-        }
-        if let steps = actions.steps {
-            children.append(UIAction(title: L.text("chat.menu.steps"), image: MenuGlyph.steps.image) { _ in steps() })
-        }
-        return UIMenu(title: actions.sentAt.map { BubbleTime.label($0, now: Date()) } ?? "", children: children)
-    }
-}
-
-struct FramedMessageMenu: ViewModifier {
-    let actions: MessageMenuActions
-    @State private var width: CGFloat?
-
-    private static let shape = RoundedRectangle(cornerRadius: DesignTokens.Chat.codeRadius, style: .continuous)
-
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .contextMenu {
-                MessageMenuItems(actions: actions)
-            } preview: {
-                content
-                    .frame(width: width)
-                    .background(Color.hmBubble, in: Self.shape)
-                    .clipShape(Self.shape)
-            }
     }
 }
 #endif
@@ -181,8 +126,8 @@ enum PressedPoint {
         answer = (current as? AnswerView)?.pressed(at: touch)
     }
 
-    static func peekAnswer() -> PressedAnswer? {
-        answer
+    static func peek() -> CGPoint? {
+        last
     }
 
     static func take() -> CGPoint? {
