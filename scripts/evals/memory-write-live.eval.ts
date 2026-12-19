@@ -9,6 +9,13 @@ import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { memoryWriteToolDescriptors } from "../../apps/agent-service/src/production-memory-write.ts";
 import { ownerRuleToolDescriptors } from "../../apps/agent-service/src/production-owner-rules.ts";
+import {
+  budgetedFetch,
+  createEvalBudget,
+  type EvalBudget,
+  perMillion,
+  unlessOverBudget,
+} from "./eval-budget.mjs";
 import { scoreWriteTrials } from "./memory-write-score.mjs";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
@@ -19,6 +26,14 @@ const LIMIT = Number(process.env["EVAL_LIMIT"] ?? "0");
 const CONCURRENCY = Number(process.env["EVAL_CONCURRENCY"] ?? "2");
 const ATTEMPTS = 6;
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
+let evalBudget: EvalBudget | undefined;
+function budget(): EvalBudget {
+  evalBudget ??= createEvalBudget({
+    capUsd: CAP_USD,
+    price: perMillion({ input: 1e-6, output: 4e-6, cacheRead: 1e-6 }),
+  });
+  return evalBudget;
+}
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/memory-write";
 const TIME_ZONE = "Asia/Tokyo";
@@ -82,20 +97,23 @@ function context(item: Item): string {
 
 // biome-ignore lint/suspicious/noExplicitAny: the model gateway response is parsed JSON of unchecked shape
 async function chat(messages: unknown[]): Promise<any> {
-  if (spentUsd >= CAP_USD)
-    throw new Error(`EVAL_BUDGET_REACHED：已花 ${spentUsd.toFixed(4)} 美元，上限 ${CAP_USD}`);
   let lastError = "";
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 5000 * attempt));
-    const response = await fetch(`${GATEWAY}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${API_KEY}`,
-        "x-opencode-session": `himawari-memory-write-eval-${MODEL}`,
+    const response = await budgetedFetch(
+      budget(),
+      `${GATEWAY}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${API_KEY}`,
+          "x-opencode-session": `himawari-memory-write-eval-${MODEL}`,
+        },
+        body: JSON.stringify({ model: MODEL, temperature: 0, max_tokens: 4096, tools, messages }),
       },
-      body: JSON.stringify({ model: MODEL, temperature: 0, max_tokens: 4096, tools, messages }),
-    }).catch((error: Error) => error);
+      { price: perMillion(PRICES[MODEL] ?? { input: 1e-6, output: 4e-6, cacheRead: 1e-6 }) },
+    ).catch((error: Error) => unlessOverBudget(error));
     if (response instanceof Error) {
       lastError = `EVAL_NETWORK: ${response.message}`;
       continue;
@@ -109,9 +127,7 @@ async function chat(messages: unknown[]): Promise<any> {
       usage.cached += cached;
       usage.completion += completion;
       usage.calls += 1;
-      const price = PRICES[MODEL] ?? { input: 1e-6, output: 4e-6, cacheRead: 1e-6 };
-      spentUsd +=
-        (prompt - cached) * price.input + cached * price.cacheRead + completion * price.output;
+      spentUsd = budget().spentUsd;
       return body;
     }
     lastError = `EVAL_GATEWAY_${response.status}: ${JSON.stringify(body).slice(0, 300)}`;
