@@ -631,11 +631,13 @@
       ]
     },
     {
-      "feature": "长按很长的回答：气泡只缩一点，比屏幕高的部分在浮起层里上下滑着看，菜单在下方；放得下的短回答仍用系统长按菜单",
+      "feature": "长按任何消息都浮起到同一层、出同一个菜单：长回答原大浮起、能滑到底；短回答、你自己的话、代码框同样浮起；点一下不浮起",
       "scenes": ["next-17-chat-long-answer"],
-      "checks": "40 行的回答长按第 20 行，浮起后这一行的字高至少是原来的 0.9 倍，往上滑能看到第 40 行完整地在菜单上方，点空白处放下；短回答长按出系统菜单、不出浮起层",
+      "checks": "40 行的回答长按第 20 行，浮起后字高不小于原来的 0.98 倍，往上滑能看到第 40 行完整地在菜单上方，点空白处放下；短回答、你的问题、代码框长按都出 chat.lift.menu 和 chat.lift.bubble，菜单不盖住消息，短消息原地浮起；点一下回答不出菜单",
       "tests": [
-        "HimawariUITests/ChatMessageMenuTests/testLongPressingAVeryLongAnswerLiftsItBarelySmallerAndItScrollsToTheEnd"
+        "HimawariUITests/ChatMessageMenuTests/testLongPressingAVeryLongAnswerLiftsItAtFullSizeAndItScrollsToTheEnd",
+        "HimawariUITests/ChatMessageMenuTests/testAShortAnswerYourOwnMessageAndACodeBlockAllLiftIntoTheSameLayerAndMenu",
+        "HimawariUITests/ChatMessageMenuTests/testATapOnAMessageDoesNotLiftIt"
       ]
     }
   ]

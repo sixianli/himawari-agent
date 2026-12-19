@@ -14,6 +14,7 @@ import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import {
   RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
+  TOOL_SEARCH_CAPABILITY_REF,
 } from "./production-context-recall.js";
 import {
   CONVERSATION_OPEN_CAPABILITY_REF,
@@ -775,6 +776,19 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "toolCallId",
     ),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "tool_search",
+    family: "builtin",
+    capabilityRef: TOOL_SEARCH_CAPABILITY_REF,
+    operation: "read",
+    targetType: "conversation-context",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: RUNTIME_CONTEXT_EXECUTOR,
+    deduplication: "run_and_tool_call",
+    detail: detail({ zh: "找工具", en: "Find a tool", ja: "ツールを探す" }, "query"),
   },
   {
     ...READ_DEFAULTS,

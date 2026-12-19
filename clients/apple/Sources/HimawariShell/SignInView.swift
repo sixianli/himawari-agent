@@ -53,8 +53,7 @@ public struct SignInView: View {
                 Text(L.text("signIn.problem.\(Self.key(problem))"))
             } actions: {
                 Button(L.text("signIn.retry")) { model.retryReadingKeys() }
-                    .buttonStyle(.borderedProminent)
-                    .foregroundStyle(Color.hmOnText)
+                    .prominentButton(.bordered)
                 Button(L.text("signIn.startOver"), role: .destructive) { confirmingStartOver = true }
             }
             .himawariScreenBackground()
@@ -135,10 +134,9 @@ public struct SignInView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton(.bordered)
             .controlSize(.large)
             .tint(Color.hmText)
-            .foregroundStyle(Color.hmOnText)
             .disabled(model.phase == .signingIn || model.serverOrigin == nil)
             Button {
                 path.append(.setupCode)
@@ -146,10 +144,8 @@ public struct SignInView: View {
                 Text(L.text("signIn.firstTime"))
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .prominentButton(.secondaryOn(.hmSurface))
             .controlSize(.large)
-            .tint(Color.hmSurface)
-            .foregroundStyle(Color.hmText)
             .disabled(model.phase == .signingIn || model.serverOrigin == nil)
             Button {
                 serverOpen = true

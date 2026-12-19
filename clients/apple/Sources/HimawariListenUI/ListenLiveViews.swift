@@ -34,8 +34,8 @@ public struct ListenLockBanner: View {
     public init<Pause: View, Stop: View>(state: ListenLiveState, now: Date? = nil, @ViewBuilder pause: (Text) -> Pause, @ViewBuilder stop: (Text) -> Stop) {
         self.state = state
         self.now = now
-        self.pause = AnyView(pause(Text(L.text("live.pause"))).listenSecondaryButton(fill: .hmSurface))
-        self.stop = AnyView(stop(Text(L.text("live.stop"))).listenPrimaryButton())
+        self.pause = AnyView(pause(Text(L.text("live.pause"))).prominentButton(.secondaryOn(.hmSurface)).controlSize(.large))
+        self.stop = AnyView(stop(Text(L.text("live.stop"))).prominentButton(.bordered).controlSize(.large))
     }
 
     public var body: some View {
@@ -140,8 +140,8 @@ public struct ListenAskPanel<NotMe: View, ItsMe: View>: View {
 
     @ViewBuilder
     private var buttons: some View {
-        notMe.listenSecondaryButton()
-        itsMe.listenPrimaryButton()
+        notMe.prominentButton(.secondary).controlSize(.large)
+        itsMe.prominentButton(.bordered).controlSize(.large)
     }
 }
 
@@ -159,21 +159,6 @@ struct ListenPanelHeading: View {
     }
 }
 
-extension View {
-    func listenSecondaryButton(fill: Color = .hmFill) -> some View {
-        buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .tint(fill)
-            .foregroundStyle(Color.hmText)
-    }
-
-    func listenPrimaryButton() -> some View {
-        buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .tint(Color.hmText)
-            .foregroundStyle(Color.hmOnText)
-    }
-}
 
 struct LockPanelBackground: ViewModifier {
     func body(content: Content) -> some View {

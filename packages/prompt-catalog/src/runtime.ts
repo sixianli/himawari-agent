@@ -426,6 +426,61 @@ export const TOOL_RESULT_SEGMENT_MISSING = templatePrompt({
   ],
 });
 
+export const TOOL_SEARCH = fixedPrompt({
+  id: "tools.tool-search",
+  purpose:
+    "tool_search 工具的描述：按用途搜系统提示里“按需加载的工具”一节列出的工具，搜到的下一步起可用",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "找工具。系统提示的“按需加载的工具”一节列出了没有预先给你的工具；要用其中某个、或者现有工具都做不了这件事时，先用它按用途搜，搜到的工具从你的下一步起就能直接调用，本对话之后一直可用。query 写要做的事或工具名，中文英文都行，例如“查日历”“发邮件”“calendar”。",
+});
+
+export const TOOL_SEARCH_QUERY = fixedPrompt({
+  id: "tools.tool-search.query",
+  purpose: "tool_search 的 query 参数说明",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "要做的事或工具名，例如“查日历”“发邮件”。",
+});
+
+export const TOOL_SEARCH_LIMIT = fixedPrompt({
+  id: "tools.tool-search.limit",
+  purpose: "tool_search 的 limit 参数说明",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "最多加载几个，默认 8 个。",
+});
+
+export const TOOL_SEARCH_LOADED = fixedPrompt({
+  id: "tools.result.tool-search.loaded",
+  purpose: "tool_search 搜到并加载了工具时结果的开头一句，后面每行一个工具名和一句话用途",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "已加载下面这些工具，从你的下一步起可以直接调用：",
+});
+
+export const TOOL_SEARCH_NONE = fixedPrompt({
+  id: "tools.result.tool-search.none",
+  purpose: "tool_search 没搜到任何还没加载的工具时的结果",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "没有找到匹配的工具。换个说法再搜一次；已经加载过的工具不会再出现在结果里，可以直接调用。",
+});
+
+export const CHAT_DEFERRED_TOOLS_HEADER = fixedPrompt({
+  id: "chat.deferred-tools-header",
+  purpose: "系统提示里列出按需加载工具一节的标题，每行一个工具名和一句话用途",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "system",
+  output: "free-text",
+  text: "按需加载的工具（没有预先给你，要用时先用 tool_search 按用途搜，搜到后下一步起可以调用）：",
+});
+
 export const TOOL_RESULT_RECALL_NOT_FOUND = templatePrompt({
   id: "tools.result.tool-result-recall.not-found",
   purpose: "tool_result_get 在当前对话上下文里找不到这个编号时的结果",
