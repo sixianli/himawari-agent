@@ -1795,6 +1795,10 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(observedOptions[0]?.sessionManager?.getEntries?.()).toEqual([
       expect.objectContaining({
         type: "message",
+        message: expect.objectContaining({ role: "system", content: expect.any(String) }),
+      }),
+      expect.objectContaining({
+        type: "message",
         message: expect.objectContaining({ role: "user" }),
       }),
       expect.objectContaining({
@@ -1917,7 +1921,10 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     await collect(adapter.run(request));
 
     const entries = observedOptions[0]?.sessionManager?.getEntries?.();
-    expect(entries).toHaveLength(3);
+    expect(entries).toHaveLength(4);
+    expect(entries?.[0]).toEqual(
+      expect.objectContaining({ message: expect.objectContaining({ role: "system" }) }),
+    );
     expect(entries?.at(-1)).toEqual(
       expect.objectContaining({
         type: "compaction",
@@ -2273,6 +2280,108 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       occurredAt: NOW,
     });
     expect(events.some(({ type }) => type === "runtime.completed")).toBe(false);
+  });
+
+  it("keeps every answer part the owner was shown when the round is stopped mid-sentence", async () => {
+    const stopped: Parameters<RuntimeProjectionPort["captureFinalAnswer"]>[0][] = [];
+    const projection = Object.assign(new RecordingProjection(), {
+      async captureStoppedAnswer(
+        input: Parameters<RuntimeProjectionPort["captureFinalAnswer"]>[0],
+      ) {
+        stopped.push(input);
+        return "stopped-answer-1";
+      },
+    });
+    const said = (timestamp: number, text: string) => ({
+      role: "assistant",
+      timestamp,
+      content: [{ type: "text", text }],
+    });
+    let releasePrompt: (() => void) | undefined;
+    let shown = false;
+    const promptBlocked = new Promise<void>((resolve) => {
+      releasePrompt = resolve;
+    });
+    const adapter = createAdapter(
+      projection,
+      new RecordingRuntimeTools(),
+      fakeSessionFactory(async (emit) => {
+        emit({ type: "agent_start" });
+        emit({ type: "message_start", message: said(1, "") });
+        emit({
+          type: "message_update",
+          message: said(1, "先查一下。"),
+          assistantMessageEvent: { type: "text_delta", contentIndex: 0 },
+        });
+        emit({ type: "message_end", message: { ...said(1, "先查一下。"), stopReason: "toolUse" } });
+        emit({ type: "message_start", message: said(2, "") });
+        emit({
+          type: "message_update",
+          message: said(2, "查到了，向日葵"),
+          assistantMessageEvent: { type: "text_delta", contentIndex: 0 },
+        });
+        shown = true;
+        await promptBlocked;
+      }),
+    );
+
+    const running = collect(adapter.run(request));
+    await vi.waitFor(() => expect(shown).toBe(true));
+    await expect(adapter.captureStoppedAnswer(request.runId)).resolves.toBe("stopped-answer-1");
+    await adapter.cancel(request.runId, "run_cancelled");
+    releasePrompt?.();
+    await running;
+
+    expect(stopped).toEqual([
+      {
+        runId: request.runId,
+        text: "先查一下。\n\n查到了，向日葵",
+        dataClassification: request.dataClassification,
+      },
+    ]);
+    expect(projection.finalAnswers).toEqual([]);
+    await expect(adapter.captureStoppedAnswer(request.runId)).resolves.toBeNull();
+  });
+
+  it("[reverse] keeps nothing when the round is stopped before any answer text was shown", async () => {
+    const stopped: unknown[] = [];
+    const projection = Object.assign(new RecordingProjection(), {
+      async captureStoppedAnswer(input: unknown) {
+        stopped.push(input);
+        return "stopped-answer-1";
+      },
+    });
+    let releasePrompt: (() => void) | undefined;
+    let thinking = false;
+    const promptBlocked = new Promise<void>((resolve) => {
+      releasePrompt = resolve;
+    });
+    const adapter = createAdapter(
+      projection,
+      new RecordingRuntimeTools(),
+      fakeSessionFactory(async (emit) => {
+        emit({ type: "agent_start" });
+        emit({
+          type: "message_update",
+          message: {
+            role: "assistant",
+            timestamp: 1,
+            content: [{ type: "thinking", thinking: "plan" }],
+          },
+          assistantMessageEvent: { type: "thinking_delta", contentIndex: 0 },
+        });
+        thinking = true;
+        await promptBlocked;
+      }),
+    );
+
+    const running = collect(adapter.run(request));
+    await vi.waitFor(() => expect(thinking).toBe(true));
+    await expect(adapter.captureStoppedAnswer(request.runId)).resolves.toBeNull();
+    await adapter.cancel(request.runId, "run_cancelled");
+    releasePrompt?.();
+    await running;
+    expect(stopped).toEqual([]);
   });
 
   it("streams mapped events before the Pi turn settles", async () => {
@@ -2731,7 +2840,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         }[];
       }
     ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
+          }[];
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("restaurant_search")).toMatchObject({
       properties: {
         query: { type: "string" },
@@ -2966,7 +3088,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         }[];
       }
     ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
+          }[];
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("diary_note")).toEqual({
       type: "object",
       properties: { note: { type: "string" } },
@@ -3104,7 +3239,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         }[];
       }
     ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
+          }[];
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("diary_note")).toEqual({
       type: "object",
       properties: { note: { type: "string" } },
@@ -3232,18 +3380,20 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const events = await collect(adapter.run(request));
 
     expect(events.at(-1)?.type).toBe("runtime.completed");
-    const head = (
-      observedContext as {
-        readonly messages: readonly {
-          readonly content: string;
-          readonly toolsAdded: readonly {
-            readonly name: string;
-            readonly parameters: unknown;
+    const offered = new Map(
+      (
+        observedContext as {
+          readonly messages: readonly {
+            readonly toolsAdded?: readonly {
+              readonly name: string;
+              readonly parameters: unknown;
+            }[];
           }[];
-        }[];
-      }
-    ).messages[0];
-    const offered = new Map(head?.toolsAdded.map((tool) => [tool.name, tool.parameters]));
+        }
+      ).messages.flatMap((message) =>
+        (message.toolsAdded ?? []).map((tool) => [tool.name, tool.parameters] as const),
+      ),
+    );
     expect(offered.get("diary_note")).toEqual(
       withToolActivityParameters({
         type: "object",

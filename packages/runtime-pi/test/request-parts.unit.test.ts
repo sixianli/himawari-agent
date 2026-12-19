@@ -233,6 +233,54 @@ describe("request parts", () => {
     ]);
   });
 
+  it("lists a tool loaded mid-conversation as a tool definition where it was appended, not as tools at the head", () => {
+    const loaded = {
+      name: "calendar_read",
+      description: "读日历",
+      input_schema: { type: "object" },
+    };
+    const parts = requestPartsOf(
+      JSON.stringify({
+        model: "claude",
+        system: [{ type: "text", text: SYSTEM }],
+        tools: [
+          { name: "read", description: "读文件", input_schema: { type: "object" } },
+          { name: "__pi_deferred_placeholder__", defer_loading: true },
+        ],
+        messages: [
+          { role: "user", content: EARLIER_TURN },
+          {
+            role: "system",
+            content: [
+              { type: "tool_addition", tool: { type: "tool_definition", definition: loaded } },
+              { type: "tool_removal", tool: { type: "tool_reference", name: "old_tool" } },
+            ],
+          },
+          { role: "assistant", content: [{ type: "text", text: "好的" }] },
+          { role: "user", content: CURRENT_TURN },
+          {
+            role: "system",
+            content: [
+              {
+                type: "tool_addition",
+                tool: { type: "tool_definition", definition: { ...loaded, name: "mail_send" } },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(
+      parts?.filter(({ kind }) => kind === "tool").map(({ section, name }) => [section, name]),
+    ).toEqual([
+      ["tools", "read"],
+      ["tools", "__pi_deferred_placeholder__"],
+      ["history", "calendar_read"],
+      ["steps", "mail_send"],
+    ]);
+    expect(parts?.find(({ name }) => name === "calendar_read")?.weight).toBeGreaterThan(5);
+  });
+
   it("gives nothing for a body that is not a JSON request", () => {
     expect(requestPartsOf("not json")).toBeUndefined();
     expect(requestPartsOf("[1,2]")).toBeUndefined();
