@@ -12,6 +12,7 @@ struct ApprovalCard: View {
     let open: () -> Void
     let respond: (Bool, ApprovalAllowFor) -> Void
     @State private var allowFor: ApprovalAllowFor = .once
+    @Environment(\.heldFileStore) private var heldFiles
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -38,6 +39,9 @@ struct ApprovalCard: View {
             }
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text("approval.open")))
+            if approval.changesFile, let heldFiles {
+                HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
+            }
             AllowancePicker(approval: approval, days: allowanceDays, selection: $allowFor)
             HStack(spacing: 8) {
                 Button(ApprovalWords.decline(approval)) { respond(false, .once) }
@@ -271,14 +275,18 @@ public struct InlineApprovalCard: View {
                 } decline: {
                     Task { await model.respond(approval, approved: false) }
                 }
-            } else if let approval = model.pending.first(where: { $0.intent.runId == runId }) {
-                ApprovalCard(
-                    approval: approval,
-                    allowanceDays: model.allowanceDays,
-                    busy: model.busy.contains(approval.id),
-                    open: { detail = approval }
-                ) { approved, allowFor in
-                    Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
+            } else if model.pending.contains(where: { $0.intent.runId == runId }) {
+                VStack(spacing: 12) {
+                    ForEach(model.pending.filter { $0.intent.runId == runId }) { approval in
+                        ApprovalCard(
+                            approval: approval,
+                            allowanceDays: model.allowanceDays,
+                            busy: model.busy.contains(approval.id),
+                            open: { detail = approval }
+                        ) { approved, allowFor in
+                            Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
+                        }
+                    }
                 }
             } else {
                 Button(L.text("approval.openList"), action: openList)
@@ -326,6 +334,7 @@ public struct ApprovalDetailView: View {
     let back: () -> Void
     @State private var allowFor: ApprovalAllowFor = .once
     @Environment(\.openBrowserLive) private var openBrowserLive
+    @Environment(\.heldFileStore) private var heldFiles
 
     public init(model: DeviceActionsModel, approval: PendingApproval, openThread: ((String) -> Void)? = nil, back: @escaping () -> Void) {
         self.model = model
@@ -344,6 +353,9 @@ public struct ApprovalDetailView: View {
                         .foregroundStyle(Color.hmText)
                         .padding(.horizontal, 4)
                     content
+                    if approval.changesFile, let heldFiles {
+                        HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
+                    }
                     VStack(spacing: 0) {
                         reasonRow
                         if let origin = approval.display?.origin {

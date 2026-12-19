@@ -40,6 +40,7 @@ enum DemoScene: String, CaseIterable {
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
     case chatFileChanges = "next-18-chat-file-changes"
+    case chatHeldFile = "next-19-chat-held-file"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -265,6 +266,8 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.longTrip())
         case .chatFileChanges:
             ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
+        case .chatHeldFile:
+            DemoHeldFileChat()
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -426,6 +429,20 @@ struct DemoSceneView: View {
     private func chat(_ state: DemoChatState) -> some View {
         ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatAttachLimits, AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048))
+    }
+}
+
+struct DemoHeldFileChat: View {
+    @State private var actions = DeviceActionsModel.demoHeldFile()
+    @State private var files = FileChangesDemo.heldStore()
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.heldFile()), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
+            .environment(\.heldFileStore, files)
     }
 }
 

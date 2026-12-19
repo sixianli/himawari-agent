@@ -150,6 +150,29 @@ import Testing
         #expect(last == .line(.init(change: .context, oldNumber: 12, newNumber: 13, parts: [.init(text: "line 12", changed: false)])))
     }
 
+    private static func heldJSON(change: String, state: String, body: String) -> Data {
+        Data(#"{"payload":{"approvalRequestId":"approval-1","change":"\#(change)","state":"\#(state)","current":\#(fileJSON("f1", version: 1)),"proposedSizeBytes":null,"expiresAt":"2026-12-17T00:00:00.000Z","kind":"lines",\#(body),"generatedAt":"2026-12-16T00:00:00.000Z"}}"#.utf8)
+    }
+
+    @Test func aHeldChangeExpandsItsUnchangedLinesFromTheFileAsItIsNow() throws {
+        let held = try HeldFileChange.decode(Self.heldJSON(change: "modified", state: "pending", body: Self.insertedLineThree))
+        #expect(held.change == .modified)
+        #expect(held.waiting)
+        #expect(held.current?.fileId == "f1")
+        #expect(held.rows(expanded: [], beforeLines: nil).last == .folded(id: 1, count: 7))
+        let now = (1...12).map { "line \($0)" }
+        #expect(held.rows(expanded: [1], beforeLines: now).last == .line(.init(change: .context, oldNumber: 12, newNumber: 13, parts: [.init(text: "line 12", changed: false)])))
+        #expect(held.rows(expanded: [1], beforeLines: Array(now.prefix(5))).last == .folded(id: 1, count: 7))
+    }
+
+    @Test func aHeldDeletionIsReadAsNoLongerWaitingOnceAnswered() throws {
+        let gone = #""added":0,"removed":1,"beforeLineCount":1,"afterLineCount":0,"hunks":[{"oldStart":1,"oldLines":1,"newStart":0,"newLines":0,"lines":[{"change":"removed","oldNumber":1,"newNumber":null,"parts":[{"text":"<html>pvz</html>","changed":false}]}]}]"#
+        let held = try HeldFileChange.decode(Self.heldJSON(change: "deleted", state: "dropped", body: gone))
+        #expect(held.change == .deleted)
+        #expect(!held.waiting)
+        #expect(held.rows(expanded: [], beforeLines: nil).count == 1)
+    }
+
     @Test func aDiffThatIsNotByLineHasNoRowsAndUnknownKindsReadAsUnavailable() throws {
         let counts = #""added":0,"removed":0,"beforeLineCount":0,"afterLineCount":0,"hunks":[]"#
         for (kind, expected) in [("side_by_side", OwnerFileDiff.Kind.sideBySide), ("too_large", .tooLarge), ("unavailable", .unavailable), ("hologram", .unavailable)] {

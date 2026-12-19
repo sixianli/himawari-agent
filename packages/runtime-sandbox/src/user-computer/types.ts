@@ -86,11 +86,18 @@ export interface UserComputerDraftChange {
   readonly sha256After: string | null;
   readonly sizeBytes: number;
   readonly conflict: boolean;
+  readonly pending: boolean;
 }
 
 export interface UserComputerDraftSettleResult {
   readonly changes: readonly UserComputerDraftChange[];
   readonly truncated: boolean;
+  readonly pendingUntil: string | null;
+}
+
+export interface UserComputerDraftHold {
+  readonly modify: readonly string[];
+  readonly remove: readonly string[];
 }
 
 export interface UserComputerDraftInput {
@@ -98,11 +105,36 @@ export interface UserComputerDraftInput {
   readonly draft: string;
   readonly settleId: string;
   readonly report: UserComputerDraftReport;
+  readonly hold?: UserComputerDraftHold;
+}
+
+export interface UserComputerDraftPathInput {
+  readonly ownerId: string;
+  readonly draft: string;
+  readonly scope: string;
+  readonly path: string;
+}
+
+export interface UserComputerDraftApplyResult {
+  readonly outcome: "applied" | "changed" | "gone";
+  readonly sha256Current: string | null;
+}
+
+export interface UserComputerDraftFile {
+  readonly content: string | null;
+  readonly truncated: boolean;
 }
 
 export interface UserComputerDrafts {
   settleDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
   closeDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
+  applyDraftChange(
+    input: UserComputerDraftPathInput & { readonly hashLimitBytes: number },
+  ): Promise<UserComputerDraftApplyResult>;
+  dropDraftChange(input: UserComputerDraftPathInput): Promise<{ readonly dropped: boolean }>;
+  readDraftChange(
+    input: UserComputerDraftPathInput & { readonly maxBytes: number },
+  ): Promise<UserComputerDraftFile>;
 }
 
 export const USER_COMPUTER_ERROR_CODES = [
