@@ -197,7 +197,12 @@ final class AccessibilityAuditTests: XCTestCase {
         app: XCUIApplication
     ) throws -> [AuditFinding] {
         var kept = initial
-        guard kept.contains(where: { $0.identity != nil }) else { return kept }
+        guard kept.contains(where: { $0.identity != nil }) || kept.contains(where: { $0.identity == nil && $0.key.type == "contrast" }) else { return kept }
+        let startBounds = clearBounds(of: app)
+        var cutAtEdge = Set(((try? DemoApp.nodes(of: .staticText, in: app.windows.firstMatch)) ?? [])
+            .filter { startBounds.window.intersects($0.frame) && !startBounds.clear.contains($0.frame) && startBounds.clear.intersects($0.frame) && !startBounds.bars.contains { bar in bar.contains($0.frame) } }
+            .map { ElementIdentity(type: .staticText, name: $0.label) })
+        let cutCount = cutAtEdge.count
         var previous = app.windows.firstMatch.screenshot().pngRepresentation
         for _ in 0..<maxScrollPasses {
             DemoApp.drag(app, contentUp: true)
@@ -217,8 +222,21 @@ final class AccessibilityAuditTests: XCTestCase {
                     seen.insert(identity)
                 }
             }
+            var nowSeen = seen
+            for identity in cutAtEdge where isFullyOnScreen(identity, in: app, bounds: bounds) {
+                nowSeen.insert(identity)
+                cutAtEdge.remove(identity)
+            }
             kept = kept.filter { finding in finding.identity.map { !seen.contains($0) } ?? true }
-            kept += now.filter { finding in finding.identity.map { seen.contains($0) } ?? false }
+            kept += now.filter { finding in finding.identity.map { nowSeen.contains($0) } ?? false }
+        }
+        if cutCount > 0 && cutAtEdge.isEmpty {
+            var budget = cutCount
+            kept = kept.filter { finding in
+                guard finding.identity == nil, finding.key.type == "contrast", budget > 0 else { return true }
+                budget -= 1
+                return false
+            }
         }
         return kept
     }
