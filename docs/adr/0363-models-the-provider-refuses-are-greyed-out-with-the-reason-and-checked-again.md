@@ -47,7 +47,7 @@ verified_at: 7d5fecee1a6912d871017967a2254619de57d16f
 
 - LiteLLM（开源的模型网关）：`/health` 对每个模型发一次真实请求（“makes an API call to each model”），请求的 `max_tokens` 默认 16；可以开后台定时检查，默认每 300 秒一次；结果分成 healthy、unhealthy 两列，开了“按检查结果路由”后，检查失败的模型在用户请求到达前就被移出（<https://docs.litellm.ai/docs/proxy/health>，<https://docs.litellm.ai/docs/proxy/health_check_routing>）。
 - OpenRouter（多家模型合一的服务）：“tracks response times, error rates, and availability across all providers in real-time”，并据此路由；模型页显示每家的可用率（<https://openrouter.ai/docs/guides/best-practices/uptime-optimization>）。
-- Magpie 自己：供应商回答“模型已下线”（410）时，这个模型从 `/v1/models` 里拿掉，“comes back once a request for it … is answered, or after a week”；但密钥被拒（401、403）只是让这个密钥“休息”，模型照样留在目录里（Magpie `docs/reference.md` 第 405–409 行、第 2795 行附近，<https://github.com/yetone/magpie/blob/main/docs/reference.md>）。
+- Magpie 自己：供应商回答“模型已下线”（410）时，这个模型从 `/v1/models` 里拿掉，“comes back once a request for it … is answered, or after a week”；但密钥被拒（401、403）只是让这个密钥“休息”，模型照样留在目录里（Magpie 参考文档 第 405–409 行、第 2795 行附近，<https://github.com/yetone/magpie/blob/main/docs/reference.md>）。
 - Claude App：用量到上限时，错误信息告诉你什么时候能再用（<https://support.claude.com/en/articles/12466728-understand-claude-error-messages>）；选模型菜单是否灰掉，没找到一手来源，未核实。
 - Cursor：自带密钥失效时，官方人员在论坛答复的做法是到 Settings → Models 关掉或换掉那个密钥（论坛帖，不是正式文档：<https://forum.cursor.com/t/error-invalid-api-key-unauthorized-user-api-key-request-id-420729f6-705b-448a-a88d-9c183a8132ed/164716>）。
 - ChatGPT：没找到一手来源，未核实。
@@ -66,7 +66,7 @@ verified_at: 7d5fecee1a6912d871017967a2254619de57d16f
 4. 后台请求被拒时记 `model.request_rejected`，带最多 400 字的原话（`packages/runtime-pi/src/pi-model-transport.ts` 第 134、367–399 行），只进日志，不回写。
 5. App 的选模型页是“Himawari → 模型”，每行一个 `CheckmarkRow`，点一下就选中（`clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift` 的 `ModelPage`）。
 6. 回执头 `x-magpie-provider` 告诉我们这次是哪家答的（`pi-model-transport.ts` 第 401 行读它；生产探测里也拿到了，见下节）。目录每条有 `owned_by` 字段（同一次探测的 `catalog_fields`）。
-7. Magpie 另有 `/v1/magpie/accounts`、`/v1/magpie/quotas`，能列账号和额度（Magpie `docs/reference.md` 第 3292–3384 行）。生产 Magpie 版本 v0.1.4796 有没有这两个接口、我们的密钥能不能读：未核实。本方案不依赖它们。
+7. Magpie 另有 `/v1/magpie/accounts`、`/v1/magpie/quotas`，能列账号和额度（Magpie 参考文档 第 3292–3384 行）。生产 Magpie 版本 v0.1.4796 有没有这两个接口、我们的密钥能不能读：未核实。本方案不依赖它们。
 
 <a id="facts"></a>
 
