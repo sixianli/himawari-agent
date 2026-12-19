@@ -264,12 +264,15 @@ struct DeveloperHeadlineView: View {
         HStack(alignment: .firstTextBaseline, spacing: SL.rowGap) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                    HStack(alignment: .firstTextBaseline, spacing: SL.rowGap) {
-                        Text(item.value)
-                            .font(.largeTitle.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(item.valueTone.color)
-                        Text(item.label).font(.footnote).foregroundStyle(Color.hmMuted)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: SL.rowGap) {
+                            value(item)
+                            label(item)
+                        }
+                        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                            value(item)
+                            label(item)
+                        }
                     }
                     if let sub = item.sub {
                         Text(sub).font(.footnote).foregroundStyle(item.subTone.color)
@@ -281,6 +284,17 @@ struct DeveloperHeadlineView: View {
                 .accessibilityValue(Text(item.value))
             }
         }
+    }
+
+    private func value(_ item: DeveloperHeadline) -> some View {
+        Text(item.value)
+            .font(.largeTitle.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(item.valueTone.color)
+    }
+
+    private func label(_ item: DeveloperHeadline) -> some View {
+        Text(item.label).font(.footnote).foregroundStyle(Color.hmMuted)
     }
 }
 
