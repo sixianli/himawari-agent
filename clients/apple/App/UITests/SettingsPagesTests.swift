@@ -362,7 +362,7 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-14-her-developer-run")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("明天适合去镰仓吗").waitForExistence(timeout: 10), "the run page does not show its question")
-        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single run shows a time range it does not use")
+        XCTAssertFalse(app.descendants(matching: .any)["pinned.developer.range"].firstMatch.exists, "a single run shows a time range it does not use")
         XCTAssertTrue(line("明天晴，适合去").exists, "the run page does not show its answer")
         XCTAssertTrue(line("用时 9.0 秒").exists, "the run page does not say how long it took")
         XCTAssertTrue(line("另外等你批准 1.0 秒").exists, "the time waiting for approval is not set apart")
@@ -390,7 +390,7 @@ final class SettingsPagesTests: XCTestCase {
         tool.tap()
         XCTAssertTrue(app.staticTexts["输入"].firstMatch.waitForExistence(timeout: 10), "a tool row does not open its input")
         XCTAssertTrue(app.staticTexts["输出"].firstMatch.exists, "a tool step does not show its output")
-        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
+        XCTAssertFalse(app.descendants(matching: .any)["pinned.developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
     }
 
     func testEarlierMaterialListsEachKindAndOpensItsText() {
@@ -454,7 +454,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(release, in: app), "the live release is not listed")
         release.tap()
         XCTAssertTrue(line("这一版期间的轮次").waitForExistence(timeout: 10), "a release does not open its page")
-        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "one release shows a time range it does not use")
+        XCTAssertFalse(app.descendants(matching: .any)["pinned.developer.range"].firstMatch.exists, "one release shows a time range it does not use")
     }
 
     func testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions() {

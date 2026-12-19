@@ -46,6 +46,7 @@ struct ListenSheetPage<Content: View, Actions: View>: View {
                 }
                 .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
                 .padding(.bottom, DesignTokens.Size.sheetPaddingTop)
+                .pinnedBar("listen.actions")
             }
             .background(Color.hmBackground)
             .systemSheetBar(Text(title), close: close)

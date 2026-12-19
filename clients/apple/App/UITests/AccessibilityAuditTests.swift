@@ -277,8 +277,6 @@ final class AccessibilityAuditTests: XCTestCase {
         return element.exists ? element.frame.height : nil
     }
 
-    private static let pinnedBarIdentifiers = ["developer.range"]
-
     private static func clearBounds(of app: XCUIApplication) -> (window: CGRect, clear: CGRect, bars: [CGRect]) {
         let window = app.windows.firstMatch.frame
         var top = window.minY
@@ -292,9 +290,8 @@ final class AccessibilityAuditTests: XCTestCase {
             bottom = min(bottom, bar.frame.minY)
             bars.append(bar.frame)
         }
-        for identifier in pinnedBarIdentifiers {
-            let bar = app.descendants(matching: .any)[identifier].firstMatch
-            guard bar.exists, bar.frame.intersects(window), bar.frame.width >= window.width / 2 else { continue }
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "pinned."))
+        for bar in pinned.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.width >= window.width / 2 {
             if bar.frame.minY < window.midY {
                 top = max(top, bar.frame.maxY)
             } else {
