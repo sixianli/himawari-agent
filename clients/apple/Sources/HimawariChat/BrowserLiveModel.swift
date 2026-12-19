@@ -39,14 +39,23 @@ public final class BrowserLiveModel {
     @ObservationIgnored private let connect: BrowserLiveConnect
     @ObservationIgnored private let handBack: BrowserHandBack?
     @ObservationIgnored private var channel: BrowserLiveChannel?
+    @ObservationIgnored private let pause: @Sendable (TimeInterval) async -> Void
     @ObservationIgnored private var wantsTakeOver: Bool
+    @ObservationIgnored private var spot: String?
     @ObservationIgnored private var size: BrowserLiveSize?
 
-    public init(opening: BrowserLiveOpening, connect: @escaping BrowserLiveConnect, handBack: BrowserHandBack?) {
+    public init(
+        opening: BrowserLiveOpening,
+        connect: @escaping BrowserLiveConnect,
+        handBack: BrowserHandBack?,
+        pause: @escaping @Sendable (TimeInterval) async -> Void = { seconds in try? await Task.sleep(for: .seconds(seconds)) }
+    ) {
         self.opening = opening
         self.connect = connect
         self.handBack = handBack
+        self.pause = pause
         wantsTakeOver = opening.takeOver
+        spot = opening.spot
     }
 
     public static let onMacReason = "BROWSER_ON_MAC_CHROME"
@@ -67,31 +76,70 @@ public final class BrowserLiveModel {
 
     public func run(size: BrowserLiveSize) async {
         self.size = size
-        phase = .connecting
+        var failures = 0
+        while !Task.isCancelled {
+            phase = .connecting
+            switch await watch(size: self.size ?? size) {
+            case .over:
+                return
+            case let .lost(reason, wasLive):
+                guard Self.reconnects(after: reason) || (opening.waitsForBrowser && reason == Self.noPageReason) else {
+                    finish(reason)
+                    return
+                }
+                failures = wasLive ? 1 : failures + 1
+                if mode == .takeover { wantsTakeOver = true }
+                mode = .view
+                leaveDriving()
+                await pause(DeviceEventStream.backoff(failures: failures))
+            }
+        }
+    }
+
+    private enum Watch {
+        case over
+        case lost(String, wasLive: Bool)
+    }
+
+    private func watch(size: BrowserLiveSize) async -> Watch {
         let channel: BrowserLiveChannel
         do {
             channel = try await connect(opening.threadId, opening.browser, size)
         } catch {
-            phase = .ended(Self.reason(error))
-            return
+            return .lost(Self.reason(error), wasLive: false)
         }
         self.channel = channel
         defer {
             channel.close()
             if self.channel === channel { self.channel = nil }
         }
+        var wasLive = false
         do {
             while !Task.isCancelled {
                 guard let event = try await channel.receive() else {
-                    if !ended { finish("closed") }
-                    return
+                    return .lost(Self.closedReason, wasLive: wasLive)
+                }
+                if opening.waitsForBrowser, event == .ended(reason: Self.noPageReason) {
+                    return .lost(Self.noPageReason, wasLive: wasLive)
                 }
                 await apply(event, on: channel)
-                if ended { return }
+                if ended { return .over }
+                if phase == .live { wasLive = true }
             }
+            return .over
         } catch {
-            finish(Self.reason(error))
+            return .lost(Self.reason(error), wasLive: wasLive)
         }
+    }
+
+    public static let noPageReason = "BROWSER_NO_PAGE"
+    static let closedReason = "closed"
+    static let connectionFailedReason = "CONNECTION_FAILED"
+
+    static func reconnects(after reason: String) -> Bool {
+        if reason == closedReason || reason == connectionFailedReason { return true }
+        guard reason.hasPrefix("HTTP_"), let status = Int(reason.dropFirst(5)) else { return false }
+        return status >= 500
     }
 
     func apply(_ event: BrowserLiveEvent, on channel: BrowserLiveChannel) async {
@@ -102,7 +150,9 @@ public final class BrowserLiveModel {
             self.url = url ?? self.url
             if wantsTakeOver {
                 wantsTakeOver = false
-                try? await channel.send(opening.spot.map { .takeOver(spot: $0) } ?? .control(.takeover))
+                let spot = self.spot
+                self.spot = nil
+                try? await channel.send(spot.map { .takeOver(spot: $0) } ?? .control(.takeover))
             }
         case let .frame(frame):
             phase = .live
@@ -219,6 +269,6 @@ public final class BrowserLiveModel {
         if let device = error as? DeviceAPIError, case let .server(status, code, _, _) = device {
             return code ?? "HTTP_\(status)"
         }
-        return "CONNECTION_FAILED"
+        return connectionFailedReason
     }
 }
