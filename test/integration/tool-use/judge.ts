@@ -50,7 +50,10 @@ export function relayReasoningJudge(input: {
           await pause(attempt, response.headers.get("retry-after"));
           continue;
         }
-        if (!response.ok) throw new Error(`TOOL_USE_JUDGE_HTTP_${response.status}`);
+        if (!response.ok)
+          throw new Error(
+            `TOOL_USE_JUDGE_HTTP_${response.status} ${(await response.text().catch(() => "")).slice(0, 300)}`,
+          );
         const body = (await response.json()) as {
           choices?: { message?: { content?: unknown } }[];
           usage?: { prompt_tokens?: number; completion_tokens?: number };

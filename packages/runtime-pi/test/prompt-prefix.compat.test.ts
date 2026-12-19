@@ -76,14 +76,61 @@ async function readBody(incoming: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+function messagesStream(index: number, answer: Exclude<Reply, { status: number }>): string {
+  const event = (type: string, data: Record<string, unknown>) =>
+    `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+  const block =
+    "tool" in answer
+      ? [
+          event("content_block_start", {
+            index: 0,
+            content_block: { type: "tool_use", id: `toolu_${index}`, name: answer.tool, input: {} },
+          }),
+          event("content_block_delta", {
+            index: 0,
+            delta: { type: "input_json_delta", partial_json: answer.input },
+          }),
+        ]
+      : [
+          event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
+          event("content_block_delta", {
+            index: 0,
+            delta: { type: "text_delta", text: answer.text },
+          }),
+        ];
+  return [
+    event("message_start", {
+      message: {
+        id: `msg-${index}`,
+        type: "message",
+        role: "assistant",
+        model: "claude-loopback",
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: PROMPT_TOKENS, output_tokens: 0 },
+      },
+    }),
+    ...block,
+    event("content_block_stop", { index: 0 }),
+    event("message_delta", {
+      delta: { stop_reason: "tool" in answer ? "tool_use" : "end_turn" },
+      usage: { output_tokens: 5 },
+    }),
+    event("message_stop", {}),
+  ].join("");
+}
+
 async function loopback(reply: (index: number, body: string) => Reply) {
   const bodies: string[] = [];
   const affinities: (string | undefined)[] = [];
+  const betas: (string | undefined)[] = [];
   const server = createServer(async (incoming, response) => {
     const raw = await readBody(incoming);
     const index = bodies.push(raw) - 1;
     const affinity = incoming.headers["x-session-affinity"];
     affinities.push(typeof affinity === "string" ? affinity : undefined);
+    const beta = incoming.headers["anthropic-beta"];
+    betas.push(typeof beta === "string" ? beta : undefined);
     const answer = reply(index, raw);
     if ("status" in answer) {
       response.writeHead(answer.status, {
@@ -97,6 +144,10 @@ async function loopback(reply: (index: number, body: string) => Reply) {
       "content-type": "text/event-stream",
       "x-magpie-model": `opencode-go/model-${index % 2}`,
     });
+    if (new URL(incoming.url ?? "/", "http://127.0.0.1").pathname === "/v1/messages") {
+      response.end(messagesStream(index, answer));
+      return;
+    }
     const frame = (delta: Record<string, unknown>, finish?: string) =>
       `data: ${JSON.stringify({
         id: `chatcmpl-${index}`,
@@ -136,7 +187,7 @@ async function loopback(reply: (index: number, body: string) => Reply) {
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { baseUrl: `http://127.0.0.1:${port}/v1`, bodies, affinities };
+  return { baseUrl: `http://127.0.0.1:${port}/v1`, bodies, affinities, betas };
 }
 
 interface Turn {
@@ -425,6 +476,7 @@ async function conversation(
   configure: (projection: ConversationProjection) => void = () => undefined,
   dependencies: Partial<PiAgentRuntimeAdapterDependencies> = {},
   expectCompleted = true,
+  nativeApi?: "anthropic-messages",
 ) {
   const server = await loopback(reply);
   const models = new ConfiguredPiModelBindingPort({
@@ -438,6 +490,7 @@ async function conversation(
         version: "v1",
         name: "loopback",
         api: "openai-completions",
+        ...(nativeApi === undefined ? {} : { nativeApi }),
         baseUrl: server.baseUrl,
         reasoning: false,
         input: ["text"],
@@ -486,6 +539,7 @@ async function conversation(
   return {
     bodies: server.bodies,
     affinities: server.affinities,
+    betas: server.betas,
     requestsPerTurn,
     projection,
     turnEvents,
@@ -709,7 +763,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       const names = (JSON.parse(body).tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       );
-      expect(names).toEqual(["web_search", "reminder_create"]);
+      expect(names).toEqual(["reminder_create", "web_search"]);
     }
     expect(bodies[2]).toContain("2026-11-06 15:00（Asia/Tokyo）");
   });
@@ -725,7 +779,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       (JSON.parse(bodies[0] ?? "").tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       ),
-    ).toEqual(["web_search", "reminder_create", "device_action", "perception_read"]);
+    ).toEqual(["reminder_create", "device_action", "perception_read", "web_search"]);
     expect(bodies[0]).not.toContain(PERCEPTION_MARKER);
     expect(bodies[1]).not.toContain(PERCEPTION_MARKER);
     expect(bodies[2]).not.toContain(PERCEPTION_MARKER);
@@ -1511,6 +1565,143 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       ["run-prefix-1", { generation: 1, handleTools: 4 }],
       ["run-prefix-3", { generation: 1, handleTools: 4 }],
     ]);
+  });
+
+  class LateGrantTools extends SearchTools {
+    override async listAuthorized(runId?: string): Promise<readonly RuntimeToolDescriptor[]> {
+      const [search, reminder] = (await super.listAuthorized()) as [
+        RuntimeToolDescriptor,
+        RuntimeToolDescriptor,
+      ];
+      const status: RuntimeToolDescriptor = {
+        capabilityRef: "execution.task.status",
+        capabilityHandleRef: null,
+        handleBound: true,
+        name: "background_task_status",
+        description: "Task status",
+        parameters: {
+          type: "object",
+          properties: { resourceRef: { type: "string" } },
+          required: ["resourceRef"],
+          additionalProperties: false,
+        },
+      };
+      if (runId === "run-prefix-1") return [reminder];
+      if (runId === "run-prefix-2") return [search, reminder];
+      return [search, reminder, status];
+    }
+  }
+
+  const messagesConversation = (bundles = new FrozenPromptBundles()) =>
+    conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 1
+          ? { tool: "web_search", input: JSON.stringify({ query: "傍晚天气" }) }
+          : { text: `回答${index}` },
+      () => undefined,
+      { tools: new LateGrantTools(), promptBundles: bundles },
+      true,
+      "anthropic-messages",
+    );
+
+  const requestTools = (body: string) =>
+    (JSON.parse(body).tools as { name: string }[]).map(({ name }) => name);
+
+  const toolChanges = (body: string) =>
+    (JSON.parse(body).messages as { role: string; content: unknown }[]).flatMap((message) =>
+      message.role === "system" && Array.isArray(message.content)
+        ? (
+            message.content as {
+              type: string;
+              tool: { name?: string; definition?: { name: string } };
+            }[]
+          ).map(({ type, tool }) => `${type}:${tool.definition?.name ?? tool.name}`)
+        : [],
+    );
+
+  it("[ADR-0360] on an interface that takes tool changes mid-conversation, tools that come and go are appended at the end and every request starts with the one before it", async () => {
+    const bundles = new FrozenPromptBundles();
+    const { bodies, betas, requestsPerTurn } = await messagesConversation(bundles);
+    expect(bundles.frozen?.generation).toBe(1);
+    expect(requestsPerTurn).toEqual([1, 2, 1]);
+    expect(findConversationBreak(bodies)).toBeNull();
+    for (const body of bodies)
+      expect(requestTools(body)).toEqual(["reminder_create", "__pi_deferred_placeholder__"]);
+    expect(bodies.map(toolChanges)).toEqual([
+      [],
+      ["tool_addition:web_search"],
+      ["tool_addition:web_search"],
+      ["tool_addition:web_search", "tool_addition:background_task_status"],
+    ]);
+    expect(
+      new Set(betas.map((beta) => beta?.split(",").includes("inline-tools-2026-09-15"))),
+    ).toEqual(new Set([true]));
+  });
+
+  it("[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again", async () => {
+    const { bodies, requestsPerTurn, turnEvents } = await conversation(
+      THREE_TURNS,
+      (index, body) =>
+        body.includes('"tool_addition"')
+          ? { status: 400 }
+          : index === 1
+            ? { tool: "web_search", input: JSON.stringify({ query: "傍晚天气" }) }
+            : { text: `回答${index}` },
+      () => undefined,
+      { tools: new LateGrantTools() },
+      true,
+      "anthropic-messages",
+    );
+    expect(bodies.filter((body) => body.includes('"tool_addition"'))).toHaveLength(1);
+    expect(bodies.map(toolChanges).slice(2)).toEqual([[], []]);
+    expect(requestTools(bodies[2] ?? "{}")).toContain("web_search");
+    expect(requestTools(bodies.at(-1) ?? "{}")).toEqual(
+      expect.arrayContaining(["reminder_create", "web_search", "background_task_status"]),
+    );
+    expect(requestsPerTurn).toEqual([1, 2, 1]);
+    expect(turnEvents.flat().filter((event) => event.type === "runtime.failed")).toEqual([]);
+  });
+
+  it("[ADR-0360] REVERSE: the check fails when a tool loaded mid-conversation is written into the opening tool list", async () => {
+    const { bodies } = await messagesConversation();
+    const late = JSON.parse(bodies.at(-1) ?? "{}") as {
+      tools: { name: string }[];
+      messages: { role: string; content: unknown }[];
+    };
+    const definitions = late.messages.flatMap((message) =>
+      message.role === "system" && Array.isArray(message.content)
+        ? (message.content as { tool: { definition?: { name: string } } }[]).flatMap(({ tool }) =>
+            tool.definition ? [tool.definition] : [],
+          )
+        : [],
+    );
+    const rewritten = JSON.stringify({
+      ...late,
+      tools: [...late.tools.slice(0, 1), definitions[0], ...late.tools.slice(1)],
+    });
+    expect(findConversationBreak([...bodies.slice(0, -1), rewritten])).toMatchObject({
+      where: "field:tools",
+      request: bodies.length - 1,
+    });
+  });
+
+  it("[ADR-0360] REVERSE: the check fails when a tool change is sent as a system message with text", () => {
+    const body = (messages: unknown[]) => JSON.stringify({ model: "m", messages, stream: true });
+    const a = { role: "user", content: "a" };
+    const change = {
+      role: "system",
+      content: [
+        { type: "tool_addition", tool: { type: "tool_definition", definition: { name: "x" } } },
+      ],
+    };
+    expect(findPrefixBreak(body([a]), body([a, change]))).toBeNull();
+    expect(
+      findPrefixBreak(
+        body([a]),
+        body([a, { ...change, content: [...change.content, { type: "text", text: "later" }] }]),
+      ),
+    ).toMatchObject({ where: "mid-system-message", index: 1 });
   });
 
   const retryAdapter = (

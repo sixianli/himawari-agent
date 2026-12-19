@@ -288,6 +288,12 @@ export const RUN_ARTIFACT_KINDS = {
     retention: "permanent",
     reader: "手机上看到的最终回答",
   },
+  "stopped-answer": {
+    purpose: "final_answer",
+    prefix: "stopped-answer:",
+    retention: "permanent",
+    reader: "停下时已经写出、手机上保留的半截回答",
+  },
 } as const satisfies Record<string, RunArtifactKindEntry>;
 
 export type RunArtifactKind = keyof typeof RUN_ARTIFACT_KINDS;
