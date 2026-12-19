@@ -110,6 +110,7 @@ export interface ProductionModelCompositionOptions {
   readonly admission?: ModelInvocationAdmissionResolver;
   readonly usage?: ModelUsageRecording;
   readonly egressThreadOf?: PiModelTransportOptions["egressThreadOf"];
+  readonly onModelResponse?: PiModelTransportOptions["onResponse"];
 }
 
 export interface ModelUsageRecording {
@@ -139,11 +140,15 @@ export interface ProductionModelComposition {
       readonly purpose?: ModelUsagePurpose;
     },
   ): ProactiveModelInvoker;
+  checkModel(modelRef: string): Promise<void>;
   readonly piModels: PiModelBindingPort;
   readonly transport: PiModelTransport;
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
   close(): Promise<void>;
 }
+
+export const MODEL_CHECK_PROMPT = "ping";
+export const MODEL_CHECK_TIMEOUT_MS = 20_000;
 
 export interface AuxiliaryTextOptions {
   readonly purpose: ModelUsagePurpose;
@@ -359,6 +364,7 @@ function modelTransportFor(
       ? {}
       : { requestTimeoutMs: options.requestTimeoutMs }),
     ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
+    ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
   });
   const configuredByRef = new Map(
     options.descriptors.map((descriptor) => [descriptor.ref, descriptor]),
@@ -493,6 +499,7 @@ export function createProductionModelComposition(
           text.requestTimeoutMs,
         ),
         ...(options.fetch ? { fetch: options.fetch } : {}),
+        ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
       }),
       clock: options.clock,
       admission,
@@ -568,6 +575,63 @@ export function createProductionModelComposition(
       readOutput: (payloadRef) => payloadBoundary.readText(payloadRef),
       release: (payloadRefs) => payloadBoundary.release(payloadRefs),
     });
+  };
+  const checkModel = async (modelRef: string): Promise<void> => {
+    const descriptor = options.descriptors.find((item) => item.ref === modelRef);
+    if (descriptor?.api !== "openai-completions") return;
+    const invocationId = `model-check:${options.ids.next("model-check")}`;
+    const runId = invocationId as RunId;
+    const model = auxiliaryModelFor(
+      descriptor,
+      {
+        purpose: "other",
+        maxOutputTokens: 1,
+        reasoningOutputTokens: 1,
+        requestTimeoutMs: MODEL_CHECK_TIMEOUT_MS,
+        disableThinking: true,
+      },
+      () => ({
+        context: { ownerId: options.ownerId, agentId: options.agentId, runId },
+        begin: async () => ({ disposition: "fresh" as const, permit: UNMETERED_PERMIT }),
+      }),
+    );
+    const inputRef = await payloadBoundary.writeText({
+      invocationId,
+      sequence: 0,
+      dataClassification: "private",
+      content: MODEL_CHECK_PROMPT,
+      occurredAt: options.clock.now(),
+    });
+    const leftBehind = [inputRef];
+    let handle: Awaited<ReturnType<typeof options.handles.issueHandle>> | undefined;
+    try {
+      handle = descriptor.secretRequirement
+        ? await options.handles.issueHandle({
+            ownerId: options.ownerId,
+            agentId: options.agentId,
+            runId,
+            ...descriptor.secretRequirement,
+            scopeRef: invocationId,
+            expiresAt: new Date(
+              Date.parse(options.clock.now()) + MODEL_CHECK_TIMEOUT_MS + 10_000,
+            ).toISOString(),
+          })
+        : undefined;
+      for await (const event of model.invoke({
+        invocationId,
+        runId,
+        modelRef,
+        inputRef,
+        dataClassification: "private",
+        allowedDisclosureRef: inputRef,
+        secretHandleRefs: handle ? [handle.ref] : [],
+        correlationId: invocationId,
+      }))
+        if (event.type === "model.output") leftBehind.push(event.payloadRef);
+    } finally {
+      if (handle) await options.handles.revokeHandle(handle.ref, options.clock.now());
+      await payloadBoundary.release(leftBehind).catch(() => undefined);
+    }
   };
   const generateTextOnce = async (
     request: AuxiliaryTextRequest,
@@ -677,6 +741,7 @@ export function createProductionModelComposition(
       }),
     generateText,
     proactiveModel,
+    checkModel,
     close: () => piModels.close(),
   });
 }

@@ -112,7 +112,9 @@ import {
   admissionCostForConfiguredPiModel,
   createPiFilePreparationPool,
   getPiModelPresentation,
+  type ModelResponse,
 } from "@himawari-agent/runtime-pi";
+import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
@@ -123,6 +125,7 @@ import { ContextExternalContent } from "./context-external-content.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
+import { ModelAvailability } from "./model-availability.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
@@ -342,6 +345,7 @@ export interface AgentServiceModelCompositionContext {
   readonly repository: SqliteProductStateRepository;
   readonly sources?: ReturnType<typeof hostModelSources>;
   readonly admission?: ModelInvocationAdmissionResolver;
+  readonly onModelResponse?: (response: ModelResponse) => void;
 }
 
 export type AgentServiceModelCompositionFactory = (
@@ -485,6 +489,9 @@ async function createDefaultModelComposition(
       clock,
       requestTimeoutMs: configuration.deadlines.providerRequestMs,
       ...(context.admission === undefined ? {} : { admission: context.admission }),
+      ...(context.onModelResponse === undefined
+        ? {}
+        : { onModelResponse: context.onModelResponse }),
       usage: {
         store: repository.modelUsage(),
         onFailure: (error) =>
@@ -1263,6 +1270,31 @@ export async function startTenantRuntime(
       if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
       return claimFromRunExecutionLease(lease);
     };
+    const availability = new ModelAvailability({
+      scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+      store: activeRepository.modelAvailability(),
+      catalog: () =>
+        configuration.modelDescriptors.flatMap((descriptor) =>
+          descriptor.role === "embedding"
+            ? []
+            : [{ ref: descriptor.ref, provider: magpieModels.owners.get(descriptor.ref) ?? null }],
+        ),
+      probe: async (modelRef) => {
+        await modelComposition?.composition.checkModel(modelRef);
+      },
+      now: () => clock.now(),
+      redact: (text) => redactMachineSecrets(text),
+      onFailure: (error) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "model_availability.failed",
+          code: stableErrorCode(error),
+        }),
+    });
+    await availability.load();
+    const observeModelResponse = (response: ModelResponse) => {
+      void availability.observe(response);
+    };
     const modelAdmission: ModelInvocationAdmissionResolver = async (scope) => {
       if (scope.ownerId !== configuration.ownerId || scope.agentId !== configuration.agentId)
         return undefined;
@@ -1282,6 +1314,7 @@ export async function startTenantRuntime(
         repository,
         sources,
         admission: modelAdmission,
+        onModelResponse: observeModelResponse,
       });
       const memoryFactory = dependencies.memoryCompositionFactory ?? createDefaultMemoryComposition;
       memoryComposition = await memoryFactory({
@@ -3761,16 +3794,20 @@ export async function startTenantRuntime(
             code: failure.code,
             ...(failure.reason === null ? {} : { reason: failure.reason }),
           }),
-        onModelRequestRejected: (request, rejection) =>
+        onModelResponse: (request, response) => {
+          observeModelResponse(response);
+          if (response.status >= 200 && response.status < 300) return;
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
             event: "model.request_rejected",
             runId: request.runId,
-            status: rejection.status,
-            ...(rejection.retryAfter === null ? {} : { retryAfter: rejection.retryAfter }),
-            ...(rejection.shouldRetry === null ? {} : { shouldRetry: rejection.shouldRetry }),
-            ...(rejection.host === null ? {} : { host: rejection.host }),
-          }),
+            status: response.status,
+            ...(response.retryAfter === null ? {} : { retryAfter: response.retryAfter }),
+            ...(response.shouldRetry === null ? {} : { shouldRetry: response.shouldRetry }),
+            ...(response.host === null ? {} : { host: response.host }),
+            ...(response.provider === null ? {} : { provider: response.provider }),
+          });
+        },
         onCompactionSummaryRequest: (request, summary) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4313,6 +4350,7 @@ export async function startTenantRuntime(
             });
           },
         },
+        modelAvailability: availability,
         modelCatalog: await Promise.all(
           modelComposition.descriptors.generation
             .filter((descriptor) => descriptor.api === "openai-completions")

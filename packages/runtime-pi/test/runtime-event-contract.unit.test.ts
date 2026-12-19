@@ -231,8 +231,11 @@ describe("product runtime event and tool contracts", () => {
   });
   it.each([
     ["429 rate limited", "PI_MODEL_RATE_LIMITED"],
-    ["401: rejected", "PI_MODEL_AUTH_FAILED"],
-    ["403 forbidden", "PI_MODEL_AUTH_FAILED"],
+    ["401: rejected", "PI_MODEL_KEY_REJECTED"],
+    ["402 payment required", "PI_MODEL_QUOTA_EXCEEDED"],
+    ["403 forbidden", "PI_MODEL_REFUSED"],
+    ["404 model not found", "PI_MODEL_GONE"],
+    ["410 gone", "PI_MODEL_GONE"],
     ["500 server", "PI_MODEL_UNAVAILABLE"],
     ["599 server", "PI_MODEL_UNAVAILABLE"],
     ["400 request", "PI_MODEL_ERROR"],

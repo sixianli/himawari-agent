@@ -149,7 +149,10 @@ import {
   payloadTextReader,
   releaseHistoryReader,
 } from "./production-developer-control.js";
-import { deviceChatModels } from "./production-device-chat-models.js";
+import {
+  type DeviceChatModelAvailability,
+  deviceChatModels,
+} from "./production-device-chat-models.js";
 import {
   PRODUCTION_DEVICE_OPERATIONS,
   ProductionDeviceControl,
@@ -321,6 +324,7 @@ export interface ProductionHttpCompositionOptions {
     price?: { input: number; output: number };
     priceTier?: "low" | "mid" | "high";
   }[];
+  readonly modelAvailability?: DeviceChatModelAvailability;
   readonly live?: Pick<
     ExecutionLiveFeed,
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
@@ -874,6 +878,7 @@ export async function createProductionHttpComposition(
     catalog: options.modelCatalog,
     configuration,
     preferences: repository.ownerPreferences(),
+    ...(options.modelAvailability ? { availability: options.modelAvailability } : {}),
   });
   const speech = createProductionSpeech(configuration, (ref, version) =>
     secretSources.provider.resolve(ref, version),

@@ -335,6 +335,11 @@ beforeEach(() => {
     repointForkPin: vi.fn(async () => false),
   }));
   repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
+  repository["modelAvailability"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    record: vi.fn(async () => undefined),
+    clear: vi.fn(async () => false),
+  }));
   repository["ownerTimeZones"] = vi.fn(() => ({
     changes: vi.fn(async () => []),
     seed: vi.fn(async () => null),
@@ -837,6 +842,11 @@ function web() {
     read: vi.fn(async () => ({ lastSuccessAt: null, outage: null })),
     alert: vi.fn(async () => null),
     recordAlert: vi.fn(),
+  }));
+  repository["modelAvailability"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    record: vi.fn(async () => undefined),
+    clear: vi.fn(async () => false),
   }));
   repository["pendingAuthorizations"] = vi.fn(() => ({
     ...port,

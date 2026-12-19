@@ -96,6 +96,10 @@ import {
 import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import {
+  ModelAvailability,
+  type ModelProbe,
+} from "../../apps/agent-service/src/model-availability.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
 import {
   deviceBrowser,
@@ -193,6 +197,7 @@ export interface Harness {
   readonly vault: VaultService;
   readonly vaultNotified: string[];
   readonly holds: ActionHoldHub;
+  readonly modelAvailability: ModelAvailability | undefined;
 }
 
 export async function harness(
@@ -257,6 +262,9 @@ export async function harness(
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
+      readonly owners?: Readonly<Record<string, string>>;
+      readonly probe?: ModelProbe;
+      readonly recheckWaitMs?: number;
     };
   } = {},
 ): Promise<Harness> {
@@ -302,6 +310,25 @@ export async function harness(
     minimumFreeBytes: 0,
     now: () => clock.now(),
   });
+  const chatModelOptions = options.chatModels;
+  const modelAvailability = chatModelOptions
+    ? new ModelAvailability({
+        scope: { ownerId, agentId },
+        store: repository.modelAvailability(),
+        catalog: () =>
+          chatModelOptions.catalog.map((entry) => ({
+            ref: entry.ref,
+            provider: chatModelOptions.owners?.[entry.ref] ?? null,
+          })),
+        probe: chatModelOptions.probe ?? (async () => undefined),
+        now: () => clock.now(),
+        redact: (text) => text,
+        onFailure: (error) => {
+          throw error;
+        },
+      })
+    : undefined;
+  await modelAvailability?.load();
   const vaultNotified: string[] = [];
   const vault = new VaultService({
     store: repository.vault(),
@@ -770,6 +797,8 @@ export async function harness(
         if (!options.chatModels) return {};
         const models = options.chatModels;
         const port = deviceChatModels({
+          ...(modelAvailability ? { availability: modelAvailability } : {}),
+          ...(models.recheckWaitMs === undefined ? {} : { recheckWaitMs: models.recheckWaitMs }),
           catalog: models.catalog,
           configuration: {
             ownerId,
@@ -805,6 +834,7 @@ export async function harness(
   options.beforeReady?.(app);
   await app.ready();
   return {
+    modelAvailability,
     origin: publicOrigin,
     app,
     repository,

@@ -132,10 +132,10 @@ import {
 import { promptCatalogVersion } from "./prompt-catalog-version.js";
 import {
   observeProviderAcceptance,
-  observeProviderRejections,
+  observeProviderResponses,
   type ProviderAcceptance,
-  type ProviderRejection,
-} from "./provider-rejection-observation.js";
+  type ProviderResponse,
+} from "./provider-response-observation.js";
 import { observeRequestShape } from "./request-shape-observation.js";
 import {
   contextBlockMarker,
@@ -209,6 +209,10 @@ export interface PiModelBinding {
   readonly resolveSecret?: () => Promise<string>;
 }
 
+export interface ModelResponse extends ProviderResponse {
+  readonly modelRef: string;
+}
+
 export interface PiModelBindingPort {
   resolve(modelRef: string): Promise<PiModelBinding>;
 }
@@ -274,7 +278,7 @@ export interface PiAgentRuntimeAdapterDependencies {
     request: RuntimeRequest,
     failure: { readonly code: string; readonly message: string },
   ) => void;
-  readonly onModelRequestRejected?: (request: RuntimeRequest, rejection: ProviderRejection) => void;
+  readonly onModelResponse?: (request: RuntimeRequest, response: ModelResponse) => void;
   readonly usage?: {
     readonly store: ModelUsageStorePort;
     readonly texts?: ModelRequestTextKeeperPort;
@@ -568,8 +572,10 @@ function modelFailureCode(errorMessage: string | undefined): string {
   if (errorMessage === PI_CONTEXT_WINDOW_EXHAUSTED) return PI_CONTEXT_WINDOW_EXHAUSTED;
   const status = providerStatusOf(errorMessage);
   if (status === "429") return "PI_MODEL_RATE_LIMITED";
+  if (status === "401") return "PI_MODEL_KEY_REJECTED";
   if (status === "402") return "PI_MODEL_QUOTA_EXCEEDED";
-  if (status === "401" || status === "403") return "PI_MODEL_AUTH_FAILED";
+  if (status === "403") return "PI_MODEL_REFUSED";
+  if (status === "404" || status === "410") return "PI_MODEL_GONE";
   if (status !== undefined && Number(status) >= 500 && Number(status) <= 599)
     return "PI_MODEL_UNAVAILABLE";
   return "PI_MODEL_ERROR";
@@ -1175,7 +1181,7 @@ async function admitPiStream(
   usageRecording: PiAgentRuntimeAdapterDependencies["usage"],
   redactionRuleset: number | undefined,
   usagePurpose: "chat" | "other",
-  onRequestRejected: PiAgentRuntimeAdapterDependencies["onModelRequestRejected"],
+  onResponse: PiAgentRuntimeAdapterDependencies["onModelResponse"],
   runCancelled: () => boolean,
 ): Promise<AssistantMessageEventStream> {
   let permit: ModelInvocationPermit | undefined;
@@ -1261,6 +1267,7 @@ async function admitPiStream(
       );
     }
     permit = admission.permit;
+    const descriptor = binding.descriptor;
     await permit.assertActive();
     if (options?.signal?.aborted) {
       const released = await releaseBeforeStart();
@@ -1285,11 +1292,11 @@ async function admitPiStream(
       (error) => error instanceof ModelEgressRefusedError,
     );
     const cacheFields = observeCacheFields(
-      observeProviderRejections(
+      observeProviderResponses(
         acceptance.fetch,
-        onRequestRejected === undefined
+        onResponse === undefined
           ? undefined
-          : (rejection) => onRequestRejected(request, rejection),
+          : (response) => onResponse(request, { ...response, modelRef: descriptor.ref }),
       ),
     );
     withoutAmbientApiKey.fetch = cacheFields.fetch;
@@ -2006,7 +2013,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             this.#dependencies.usage,
             bundle?.redactionRuleset,
             summaryContext ? "other" : "chat",
-            this.#dependencies.onModelRequestRejected,
+            this.#dependencies.onModelResponse,
             () => this.#runsCancelledForGood.has(request.runId),
           );
         },

@@ -38,6 +38,7 @@ import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 import {
   historyKeptSince,
   PiAgentRuntimeAdapter,
+  type PiAgentRuntimeAdapterDependencies,
   type PiModelBindingPort,
   type RuntimeToolCallProgress,
 } from "@himawari-agent/runtime-pi";
@@ -196,15 +197,7 @@ export interface ProductionRunCompositionOptions {
     request: RuntimeRequest,
     failure: { readonly code: string; readonly reason: string | null },
   ) => void;
-  readonly onModelRequestRejected?: (
-    request: RuntimeRequest,
-    rejection: {
-      readonly status: number;
-      readonly retryAfter: string | null;
-      readonly shouldRetry: string | null;
-      readonly host: string | null;
-    },
-  ) => void;
+  readonly onModelResponse?: PiAgentRuntimeAdapterDependencies["onModelResponse"];
   readonly onCompactionSummaryRequest?: (
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
@@ -585,9 +578,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.onModelAdmissionFailed
       ? { onModelAdmissionFailed: options.onModelAdmissionFailed }
       : {}),
-    ...(options.onModelRequestRejected
-      ? { onModelRequestRejected: options.onModelRequestRejected }
-      : {}),
+    ...(options.onModelResponse ? { onModelResponse: options.onModelResponse } : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
   const titles = options.generateTitle
