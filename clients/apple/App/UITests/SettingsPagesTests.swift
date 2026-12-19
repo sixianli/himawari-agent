@@ -391,14 +391,36 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(history, in: app), "the context has no part for earlier messages")
         history.tap()
         let owner = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "你说的话")).firstMatch
-        XCTAssertTrue(owner.waitForExistence(timeout: 5), "a context part does not open to its items")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(owner, in: app), "a context part does not open to its items")
+        let materials = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "以前各轮附的资料")).firstMatch
+        let environment = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "运行环境说明")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(materials, in: app), "earlier messages do not list the material earlier turns carried")
+        XCTAssertFalse(environment.exists, "the kinds of earlier material show before their row is opened")
+        materials.tap()
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(environment, in: app), "earlier material does not open to its kinds")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "时间")).firstMatch, in: app), "earlier material does not list every kind")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(materials, in: app), "the earlier material row scrolls away")
+        materials.tap()
+        XCTAssertFalse(environment.waitForExistence(timeout: 2), "earlier material does not close again")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(history, in: app), "the earlier messages row is gone after closing its material")
         history.tap()
         XCTAssertFalse(owner.waitForExistence(timeout: 2), "a context part does not close again")
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(tool, in: app), "the tool row is gone after closing a context part")
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(tool, in: app), "the tool row is gone after closing a context part")
         tool.tap()
         XCTAssertTrue(app.staticTexts["输入"].firstMatch.waitForExistence(timeout: 10), "a tool row does not open its input")
         XCTAssertTrue(app.staticTexts["输出"].firstMatch.exists, "a tool step does not show its output")
         XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
+    }
+
+    func testEarlierMaterialListsEachKindAndOpensItsText() {
+        let app = DemoApp.launch("next-14-her-developer-step-materials")
+        let environment = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "运行环境说明")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(environment, in: app), "earlier material does not list its kinds")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "时间")).firstMatch, in: app), "earlier material leaves a kind out")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "web_search")).firstMatch.exists, "a part that was not opened shows its items")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(environment, in: app), "the environment row scrolls away")
+        environment.tap()
+        XCTAssertTrue(app.staticTexts["原文"].firstMatch.waitForExistence(timeout: 10), "a kind of earlier material does not open its text")
     }
 
     func testTheCachePageLeadsToEachAvoidableMissAndShowsWhatChanged() {
