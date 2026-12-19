@@ -676,10 +676,20 @@ async function ownerMessages(h: Harness) {
   const threads = h.repository.threadRepository();
   const main = await threads.readMain(ownerId, agentId);
   if (!main) return [];
-  const messages = await threads.listMessages(ownerId, agentId, main, 0, 1000);
+  const messages =
+    (
+      await threads.readDetailSnapshot({
+        ownerId,
+        agentId,
+        threadId: main,
+        afterSequence: 0,
+        limit: 1000,
+      })
+    )?.messages ?? [];
   return Promise.all(
     messages.map(async (message) => ({
       role: message.role,
+      status: message.status,
       text: message.contentRef ? ((await h.readText(message.contentRef)) ?? "") : "",
     })),
   );

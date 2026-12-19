@@ -8,10 +8,22 @@ interface ParsedBody {
   readonly parsed: Record<string, unknown> & { messages: unknown[] };
 }
 
+function withoutCacheMarks(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutCacheMarks);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => key !== "cache_control")
+      .map(([key, entry]) => [key, withoutCacheMarks(entry)]),
+  );
+}
+
 function parse(raw: string): ParsedBody {
   const parsed = JSON.parse(raw) as ParsedBody["parsed"];
   if (!Array.isArray(parsed.messages)) throw new TypeError("PROMPT_PREFIX_BODY_HAS_NO_MESSAGES");
-  return { raw, parsed };
+  if (!raw.includes('"cache_control"')) return { raw, parsed };
+  const unmarked = withoutCacheMarks(parsed) as ParsedBody["parsed"];
+  return { raw: JSON.stringify(unmarked), parsed: unmarked };
 }
 
 function messagesPrefixBytes(body: ParsedBody): string {
@@ -21,11 +33,23 @@ function messagesPrefixBytes(body: ParsedBody): string {
   return body.raw.slice(0, end - 1);
 }
 
+const TOOL_CHANGE_BLOCKS = new Set(["tool_addition", "tool_removal"]);
+
+function toolChangeOnly(message: unknown): boolean {
+  const content = (message as { content?: unknown } | null)?.content;
+  return (
+    Array.isArray(content) &&
+    content.length > 0 &&
+    content.every((block) => TOOL_CHANGE_BLOCKS.has(String((block as { type?: unknown }).type)))
+  );
+}
+
 function midSystemMessage(body: ParsedBody): PrefixBreak | null {
   const index = body.parsed.messages.findIndex(
     (message, position) =>
       position > 0 &&
-      ["system", "developer"].includes(String((message as { role?: unknown } | null)?.role)),
+      ["system", "developer"].includes(String((message as { role?: unknown } | null)?.role)) &&
+      !toolChangeOnly(message),
   );
   return index < 0 ? null : { where: "mid-system-message", index };
 }

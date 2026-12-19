@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
 import {
+  agentServiceStandbyMarker,
   initializeStateRoot,
   readWorkerQualifiedDeployment,
   readWorkerServiceBootBinding,
@@ -145,7 +146,12 @@ function capture() {
       callback();
     },
   });
-  return Object.freeze({ stream, text: () => contents });
+  const lines = () =>
+    contents
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  return Object.freeze({ stream, text: () => contents, lines, failure: () => lines().at(-1) });
 }
 
 async function fixture() {
@@ -191,9 +197,36 @@ describe("execution Worker service main", () => {
         FAST_STARTUP_TIMING,
       ),
     ).resolves.toBe(1);
-    expect(JSON.parse(diagnostics.text())).toMatchObject({
+    expect(diagnostics.failure()).toMatchObject({
       component: "execution-worker",
       event: "service.failed",
+      code: EXECUTION_WORKER_SERVICE_ERROR_CODES.STARTUP_TIMEOUT,
+    });
+  }, 5_000);
+
+  it("[ADR 0351] keeps waiting past its startup limit while its Agent stands by for the running release, and gives up once the Agent stops standing by", async () => {
+    const { configurationPath, layout } = await fixture();
+    const marker = agentServiceStandbyMarker(layout);
+    await writeFile(marker, "1\n", { mode: 0o600 });
+    const diagnostics = capture();
+    const started = Date.now();
+    const running = runExecutionWorkerService(
+      serviceArguments(configurationPath),
+      diagnostics.stream,
+      diagnostics.stream,
+      FAST_STARTUP_TIMING,
+    );
+    const outcome = await Promise.race([
+      running,
+      new Promise<"waiting">((resolve) =>
+        setTimeout(() => resolve("waiting"), FAST_STARTUP_TIMING.startupWaitTimeoutMs * 5),
+      ),
+    ]);
+    expect(outcome).toBe("waiting");
+    await rm(marker);
+    await expect(running).resolves.toBe(1);
+    expect(Date.now() - started).toBeGreaterThan(FAST_STARTUP_TIMING.startupWaitTimeoutMs * 5);
+    expect(diagnostics.failure()).toMatchObject({
       code: EXECUTION_WORKER_SERVICE_ERROR_CODES.STARTUP_TIMEOUT,
     });
   }, 5_000);
@@ -211,7 +244,14 @@ describe("execution Worker service main", () => {
       ),
     ).resolves.toBe(1);
     expect(qualification.started).toBe(1);
-    expect(JSON.parse(diagnostics.text())).toMatchObject({
+    expect(diagnostics.lines()).toContainEqual(
+      expect.objectContaining({
+        component: "execution-worker",
+        event: "startup.step",
+        step: "qualified",
+      }),
+    );
+    expect(diagnostics.failure()).toMatchObject({
       code: EXECUTION_WORKER_SERVICE_ERROR_CODES.STARTUP_TIMEOUT,
     });
   }, 5_000);
@@ -288,7 +328,7 @@ describe("execution Worker service main", () => {
         ),
       ).resolves.toBe(1);
       expect(qualification.started).toBe(0);
-      expect(JSON.parse(diagnostics.text())).toMatchObject({
+      expect(diagnostics.failure()).toMatchObject({
         event: "service.failed",
         code: EXECUTION_WORKER_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH,
       });
@@ -413,7 +453,7 @@ describe("execution Worker service main", () => {
           FAST_STARTUP_TIMING,
         ),
       ).resolves.toBe(1);
-      expect(JSON.parse(diagnostics.text())).toMatchObject({
+      expect(diagnostics.failure()).toMatchObject({
         component: "execution-worker",
         event: "service.failed",
         code: EXECUTION_WORKER_SERVICE_ERROR_CODES.STARTUP_TIMEOUT,
