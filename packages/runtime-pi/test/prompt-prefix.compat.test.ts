@@ -21,6 +21,11 @@ import {
   type ModelRequestTextKeeperPort,
   type ModelUsageObservation,
 } from "@himawari-agent/application/runtime-port";
+import {
+  CHAT_MATERIAL_NOW_EMPTY,
+  CHAT_TURN_CONTEXT_PREFACE,
+  CHAT_TURN_MATERIAL_RULES,
+} from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   approximateTokens,
@@ -979,6 +984,148 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     expect(head(0)).toBe(head(2));
     expect(head(0)).not.toContain("/home/andy/demo");
+  });
+
+  it("[I-261218-jwws] sends an unchanged runtime environment once even when it names a UTC instant the turn shows in the owner's time zone", async () => {
+    const environment: RuntimeProjectionContextBlock = {
+      authority: "non-authoritative",
+      kind: "runtime-environment",
+      ref: "runtime-environment",
+      content:
+        "运行环境说明：\n- 工作目录：/var/lib/himawari/workspace。\n【没处理成的事】\n- 来源 mail，原因 run_failed：70 件，最近一次 2026-12-11T12:38:12Z",
+      dataClassification: "private",
+    };
+    const { bodies } = await conversation(
+      ["看看目录", "再看一次", "现在呢"].map((prompt) => ({
+        prompt,
+        blocks: [ownerProfile, environment],
+      })),
+      (index) => ({ text: `回答${index}` }),
+    );
+    expect(findConversationBreak(bodies)).toBeNull();
+    const last = bodies.map((body) =>
+      JSON.stringify((JSON.parse(body) as { messages: unknown[] }).messages.at(-1)),
+    );
+    expect(last[0]).toContain("最近一次 2026-12-11T21:38:12+09:00");
+    expect(last[1]).not.toContain("工作目录：");
+    expect(last[2]).not.toContain("工作目录：");
+  });
+
+  describe("[ADR-0361] material that has not changed since it was last sent is not sent again", () => {
+    const material = (
+      kind: RuntimeProjectionContextBlock["kind"],
+      ref: string,
+      content: string,
+    ): RuntimeProjectionContextBlock => ({
+      authority: "non-authoritative",
+      kind,
+      ref,
+      content,
+      dataClassification: "private",
+    });
+    const rules = material("owner-rules", "owner-rules:agent", "用户的要求：\n- 早点睡");
+    const agenda = material("owner-agenda", "owner-agenda:agent", "安排：\n- 12/20 交报告");
+    const recall = material("conversation-recall", "conversation-recall", "以前聊过：海南行程");
+    const compactBeforeUserTurn = (userTurns: number) => (messages: readonly unknown[]) => {
+      const users = messages.filter((message) => (message as { role?: string }).role === "user");
+      if (
+        users.length !== userTurns ||
+        messages.some((message) => (message as { role?: string }).role === "compactionSummary")
+      )
+        return messages;
+      return [
+        {
+          role: "compactionSummary",
+          summary: "前面聊了作息和行程。",
+          tokensBefore: 5000,
+          timestamp: Date.parse(NOW),
+        },
+      ];
+    };
+    const turns: readonly Turn[] = [
+      { prompt: "第一轮", blocks: [rules, agenda, memoryBlock("M1 喝美式"), recall] },
+      { prompt: "第二轮", blocks: [rules, agenda, memoryBlock("M1 喝美式"), recall] },
+      {
+        prompt: "第三轮",
+        blocks: [
+          rules,
+          agenda,
+          memoryBlock("M1 改喝拿铁"),
+          memoryBlock("M2 养猫", "memory-2"),
+          recall,
+        ],
+      },
+      { prompt: "第四轮", blocks: [rules] },
+      { prompt: "第五轮", blocks: [rules] },
+      { prompt: "第六轮", blocks: [rules, agenda] },
+    ];
+
+    it("sends only the time when nothing changed, only the changed item, an emptied standing item once, and everything again after compaction", async () => {
+      const { bodies, requestsPerTurn } = await conversation(
+        turns,
+        (index) => ({ text: `回答${index}` }),
+        (projection) => {
+          projection.rewriteSaved = compactBeforeUserTurn(5);
+        },
+      );
+      expect(requestsPerTurn).toEqual([1, 1, 1, 1, 1, 1]);
+      expect(findConversationBreak(bodies.slice(0, 5))).toBeNull();
+      const parsed = bodies.map(
+        (body) => JSON.parse(body) as { messages: { role: string; content: unknown }[] },
+      );
+      const last = parsed.map((body) => JSON.stringify(body.messages.at(-1)));
+      const system = JSON.stringify(parsed[0]?.messages[0]);
+      expect(system).toContain(CHAT_TURN_MATERIAL_RULES.text);
+      for (const text of last) expect(text).toContain("本轮请求时间");
+      expect(last[0]).toContain("早点睡");
+      expect(last[0]).toContain("交报告");
+      expect(last[0]).toContain("M1 喝美式");
+      expect(last[0]).toContain("海南行程");
+      expect(last[0]).not.toContain("以下是系统为本轮附上的时间和资料");
+      expect(last[1]).not.toContain("[Himawari 资料");
+      expect(last[1]).not.toContain("[Himawari 用户的要求");
+      expect(last[2]).toContain("M1 改喝拿铁");
+      expect(last[2]).toContain("M2 养猫");
+      expect(last[2]).not.toContain("交报告");
+      expect(last[2]).not.toContain("海南行程");
+      expect(last[2]).not.toContain("早点睡");
+      expect(last[3]).toContain(CHAT_MATERIAL_NOW_EMPTY.text);
+      expect(last[3]).toContain('"kind\\":\\"owner-agenda\\"');
+      expect((last[3] ?? "").split(CHAT_MATERIAL_NOW_EMPTY.text)).toHaveLength(2);
+      expect(last[3]).not.toContain("早点睡");
+      expect(last[4]).not.toContain(CHAT_MATERIAL_NOW_EMPTY.text);
+      expect(last[5]).toContain("早点睡");
+      expect(last[5]).toContain("交报告");
+    });
+
+    it("REVERSE: a conversation frozen before the rule moved keeps the old preface and sends every item each turn", async () => {
+      const legacy = new FrozenPromptBundles();
+      const { bodies } = await conversation(
+        turns.slice(0, 2),
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+        {
+          promptBundles: {
+            resolve: async (input) => {
+              const bundle = await legacy.resolve(input);
+              return {
+                ...bundle,
+                systemPrompt: bundle.systemPrompt.replace(
+                  `\n\n${CHAT_TURN_MATERIAL_RULES.text}`,
+                  "",
+                ),
+              };
+            },
+          },
+        },
+      );
+      const last = bodies.map((body) =>
+        JSON.stringify((JSON.parse(body) as { messages: unknown[] }).messages.at(-1)),
+      );
+      expect(last[1]).toContain(CHAT_TURN_CONTEXT_PREFACE.text);
+      expect(last[1]).toContain("早点睡");
+      expect(last[1]).toContain("海南行程");
+    });
   });
 
   it("REVERSE: fails when the workspace is written back into the system prompt", async () => {
