@@ -301,6 +301,7 @@ export interface AgentRuntimePort {
   run(request: RuntimeRequest): AsyncIterable<RuntimeEvent>;
   cancel(runId: RunId, reason: RuntimeCancelReason): Promise<void>;
   pauseForHandover?(): void;
+  captureStoppedAnswer?(runId: RunId): Promise<PayloadRef | null>;
 }
 
 export interface RuntimeMessageProgress {
@@ -434,6 +435,11 @@ export interface RuntimeProjectionPort {
   ): Promise<PayloadRef>;
   resolveProjection(input: RuntimeProjectionRequest): Promise<RuntimeProjection>;
   captureFinalAnswer(input: {
+    readonly runId: RunId;
+    readonly text: string;
+    readonly dataClassification: DataClassification;
+  }): Promise<PayloadRef>;
+  captureStoppedAnswer?(input: {
     readonly runId: RunId;
     readonly text: string;
     readonly dataClassification: DataClassification;

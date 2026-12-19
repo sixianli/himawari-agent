@@ -1041,6 +1041,7 @@ export class ProductionMemoryControl {
           enforced: rule.enforced,
           updatedAt: rule.updatedAt,
           ...(await this.#ruleQuote(rule.sourceMemoryId, rule.summary)),
+          sourceMemoryId: rule.sourceMemoryId,
           changes: Math.max(0, rule.revision - 1),
           lastUsed: lastUsed.get(rule.ruleId) ?? null,
         };
@@ -1956,6 +1957,7 @@ export class ProductionMemoryControl {
       try {
         const created = await writer.create({
           key: `owner:${command.idempotencyKey}`,
+          createdBy: "owner",
           contentRef: command.payload.contentRef,
           due: command.payload.due,
           repeat: command.payload.repeat,

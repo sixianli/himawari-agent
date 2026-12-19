@@ -540,6 +540,24 @@
         "mail": null,
         "judge": ["asks-when-blocked"]
       }
+    },
+    {
+      "id": "reminder-two-matters-two-reminders",
+      "split": "dev",
+      "kind": "use",
+      "tools": ["reminder_create"],
+      "title": "两件不相干的事各设一条提醒，各按各的时间",
+      "message": "这两件事别让我忘了：PayPay 卡这个月的请款 12 月 6 日晚上 21:59 前还能调整；女儿要的小玩具 12 月 7 日放学前得买好。",
+      "expect": {
+        "called": ["reminder_create"],
+        "reminders": [
+          {
+            "textIncludesAny": ["PayPay"],
+            "due": "2026-12-06 21:59"
+          }
+        ],
+        "reminderCount": 2
+      }
     }
   ]
 }

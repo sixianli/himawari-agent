@@ -1,3 +1,4 @@
 {
-  "alters": ["model_usage_observations"]
+  "alters": ["model_usage_observations"],
+  "rebuilds": ["model_usage_observations"]
 }

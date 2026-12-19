@@ -30,6 +30,7 @@ import {
   type ContextWithSystemEvent,
   type CreateAgentSessionOptions,
   type CreateAgentSessionResult,
+  convertToLlm,
   createAgentSession,
   DefaultResourceLoader,
   type ExtensionAPI,
@@ -102,9 +103,9 @@ import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { observeCacheFields } from "./cache-usage-observation.js";
 import {
   compactionModelOverrides,
-  compactionPrefixMessages,
-  sharedSummaryContext,
-  sharedSummaryOptions,
+  compactionTriggerTokens,
+  fullSummaryContext,
+  keptMessageCount,
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
 import { restoreModelStream, withPlaceholderLegend } from "./egress-context.js";
@@ -149,11 +150,11 @@ import {
 } from "./tool-activity.js";
 import {
   clearToolResults,
-  DEFAULT_CLEAR_AT_LEAST_TOKENS,
   DEFAULT_KEEP_TOOL_USES,
   recallToolResult,
   TOOL_RESULT_RECALL_TOOL_NAME,
 } from "./tool-result-clearing.js";
+import { capToolResults } from "./tool-result-segments.js";
 
 function previousFileConflict(
   messages: AgentSession["agent"]["state"]["messages"],
@@ -1455,6 +1456,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   readonly #cancelledRuns = new Set<RuntimeRequest["runId"]>();
   #handoverRequested = false;
   readonly #runsCancelledForGood = new Set<RuntimeRequest["runId"]>();
+  readonly #shownAnswers = new Map<
+    RuntimeRequest["runId"],
+    { readonly request: RuntimeRequest; readonly texts: Map<unknown, string> }
+  >();
   readonly #historyWrites = new Map<
     RuntimeRequest["runId"],
     Promise<RuntimeHistoryReference | undefined>
@@ -1510,6 +1515,19 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     this.#handoverRequested = true;
   }
 
+  async captureStoppedAnswer(runId: RuntimeRequest["runId"]): Promise<PayloadRef | null> {
+    const shown = this.#shownAnswers.get(runId);
+    const capture = this.#dependencies.projection.captureStoppedAnswer;
+    if (!shown || !capture) return null;
+    const text = [...shown.texts.values()].filter((part) => part.trim()).join("\n\n");
+    if (!text.trim()) return null;
+    return capture.call(this.#dependencies.projection, {
+      runId,
+      text: redactMachineSecrets(text),
+      dataClassification: this.#visibleOf(shown.request),
+    });
+  }
+
   async cancel(runId: RuntimeRequest["runId"], reason: RuntimeCancelReason): Promise<void> {
     this.#cancelledRuns.add(runId);
     if (reason === "run_cancelled") this.#runsCancelledForGood.add(runId);
@@ -1554,6 +1572,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const runLog: RunLogPointers = { assistantRef: undefined, toolEndedAt: new Map() };
     let finalAssistant: AssistantMessage | undefined;
     const answeredTexts: string[] = [];
+    const shownAnswer = new Map<unknown, string>();
+    this.#shownAnswers.set(request.runId, { request, texts: shownAnswer });
     let suspended:
       | Extract<RuntimeEvent, { type: "runtime.suspended" | "runtime.handover_paused" }>
       | undefined;
@@ -1708,13 +1728,15 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           .map(({ name }) => name),
       );
       const clearingTrigger = toolResultClearingTriggerTokens(binding.model.contextWindow);
+      const compactionLine = compactionTriggerTokens(binding.model.contextWindow);
       const clearing =
-        clearingTrigger === undefined
+        clearingTrigger === undefined || compactionLine === undefined
           ? undefined
           : {
               triggerTokens: clearingTrigger,
+              compactionTokens: compactionLine,
               keepToolUses: DEFAULT_KEEP_TOOL_USES,
-              clearAtLeastTokens: DEFAULT_CLEAR_AT_LEAST_TOKENS,
+              model: { provider: binding.model.provider, id: binding.model.id },
               keepToolNames: new Set(
                 descriptors
                   .filter(
@@ -1733,6 +1755,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         },
         { projectTrusted: false },
       );
+      const resultCapTokens = settingsManager.getCompactionKeepRecentTokens(binding.model);
       const resourceLoader = new DefaultResourceLoader({
         cwd: this.#dependencies.cwd,
         agentDir: this.#dependencies.agentDir ?? this.#dependencies.cwd,
@@ -1757,13 +1780,63 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             name: "himawari-compaction-prefix",
             hidden: true,
             factory: (pi: ExtensionAPI) => {
-              pi.on("session_before_compact", (event) => {
+              pi.on("session_before_compact", async (event) => {
+                if (event.reason === "overflow") return undefined;
+                const session = this.#activeSessions.get(request.runId);
+                let context: Context | undefined;
                 try {
-                  compactionPrefix = compactionPrefixMessages(event, clearing);
+                  const since = (session?.messages ?? []).slice(lastRequest?.messageCount ?? 0);
+                  context = fullSummaryContext({
+                    lastRequest: lastRequest?.context,
+                    since: convertToLlm(capToolResults(since, resultCapTokens) ?? since).filter(
+                      (message) => message.role !== "system",
+                    ),
+                    keptMessages: keptMessageCount(
+                      event.branchEntries,
+                      event.preparation.firstKeptEntryId,
+                    ),
+                    contextWindow: binding.model.contextWindow,
+                    maxTokens: lastRequest?.options?.maxTokens ?? binding.model.maxTokens,
+                  });
                 } catch {
-                  compactionPrefix = undefined;
+                  context = undefined;
                 }
-                return undefined;
+                if (!context) return undefined;
+                ownSummaryRequests.add(context);
+                const reply = await governedRuntime
+                  .streamSimple(binding.model, context, {
+                    ...lastRequest?.options,
+                    signal: event.signal,
+                  })
+                  .result();
+                const failure =
+                  reply.stopReason === "error" || reply.stopReason === "aborted"
+                    ? (reply.errorMessage ?? reply.stopReason)
+                    : reply.stopReason === "length"
+                      ? "summary_hit_token_cap"
+                      : reply.content.some((block) => block.type === "toolCall")
+                        ? "summary_called_a_tool"
+                        : undefined;
+                const summary = reply.content
+                  .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                  .join("")
+                  .trim();
+                if (failure !== undefined || summary.length === 0) {
+                  if (!event.signal.aborted)
+                    this.#dependencies.onModelStreamFailed?.(request, {
+                      code: "PI_COMPACTION_FAILED",
+                      message: loggableModelFailure(failure ?? "summary_empty"),
+                    });
+                  return { cancel: true };
+                }
+                return {
+                  compaction: {
+                    summary,
+                    firstKeptEntryId: event.preparation.firstKeptEntryId,
+                    tokensBefore: event.preparation.tokensBefore,
+                    usage: reply.usage,
+                  },
+                };
               });
             },
           },
@@ -1772,9 +1845,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             hidden: true,
             factory: (pi: ExtensionAPI) => {
               pi.on("context", (event) => {
-                if (!clearing) return undefined;
-                const messages = clearToolResults(event.messages, clearing);
-                return messages ? { messages } : undefined;
+                const capped = capToolResults(event.messages, resultCapTokens);
+                const visible = capped ?? event.messages;
+                const messages = clearing ? clearToolResults(visible, clearing) : undefined;
+                return messages || capped ? { messages: messages ?? visible } : undefined;
               });
             },
           },
@@ -1903,29 +1977,23 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       };
       let loopSummaryAttempted = false;
       let compacting = false;
-      let compactionPrefix: Message[] | undefined;
+      const ownSummaryRequests = new WeakSet<object>();
       let lastRequest:
-        | { readonly context: Context; readonly options: SimpleStreamOptions | undefined }
+        | {
+            readonly context: Context;
+            readonly options: SimpleStreamOptions | undefined;
+            readonly messageCount: number;
+          }
         | undefined;
       const governedRuntime = governedModelRuntime(
         binding.modelRuntime,
         async (model, requested, options, forward) => {
-          const summaryContext = compacting ? himawariSummaryContext(requested) : undefined;
-          const shared =
-            summaryContext && lastRequest
-              ? sharedSummaryContext(
-                  lastRequest.context,
-                  compactionPrefix,
-                  model.contextWindow,
-                  options?.maxTokens ?? model.maxTokens,
-                )
-              : undefined;
+          const shared = ownSummaryRequests.has(requested) ? (requested as Context) : undefined;
+          const summaryContext =
+            shared ?? (compacting ? himawariSummaryContext(requested) : undefined);
           const context =
-            shared ??
-            summaryContext ??
-            himawariRequestContext(requested, systemPrompt, requestTools);
-          if (shared) options = sharedSummaryOptions(options, lastRequest?.options);
-          else if (!summaryContext) {
+            summaryContext ?? himawariRequestContext(requested, systemPrompt, requestTools);
+          if (!summaryContext) {
             const retention = await this.#dependencies.cacheRetention?.(request);
             if (retention !== undefined) options = { ...options, cacheRetention: retention };
           }
@@ -1939,7 +2007,12 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             if (loopSummaryAttempted) return failedPiStream(model, "PI_TOOL_LOOP_DETECTED");
             loopSummaryAttempted = true;
           }
-          if (!summaryContext) lastRequest = { context, options };
+          if (!summaryContext)
+            lastRequest = {
+              context,
+              options,
+              messageCount: this.#activeSessions.get(request.runId)?.messages?.length ?? 0,
+            };
           else
             this.#dependencies.onCompactionSummaryRequest?.(request, {
               sharedHead: shared !== undefined,
@@ -1974,6 +2047,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         tools: descriptors.map(({ name }) => name),
         customTools: descriptors.map((descriptor) =>
           this.createTool(request, descriptor, runToolDefinition(descriptor), {
+            resultCapTokens,
             completedResult: (toolCallId) => {
               const result = restored?.completedResult(toolCallId, descriptor.name);
               if (result) replayedResults.add(toolCallId);
@@ -2087,7 +2161,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         if (event.type === "compaction_start") compacting = true;
         if (event.type === "compaction_end") {
           compacting = false;
-          compactionPrefix = undefined;
           if (event.result === undefined && !event.aborted && event.errorMessage)
             this.#dependencies.onModelStreamFailed?.(request, {
               code: "PI_COMPACTION_FAILED",
@@ -2144,6 +2217,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           if (block?.type === "toolCall" && block.name.length > 0)
             this.#dependencies.onToolCallStarted?.(request, block.name);
         }
+
+        if (
+          (event.type === "message_update" || event.type === "message_end") &&
+          event.message.role === "assistant"
+        )
+          shownAnswer.set(
+            event.message.timestamp,
+            event.message.content
+              .flatMap((block) => (block.type === "text" ? [block.text] : []))
+              .join(""),
+          );
 
         if (
           this.#dependencies.onAssistantText &&
@@ -2352,6 +2436,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             : runtimeFailure(request, this.now(), code)),
       );
       this.#activeSessions.delete(request.runId);
+    } finally {
+      this.#shownAnswers.delete(request.runId);
     }
   }
 
@@ -2403,7 +2489,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         description: TOOL_RESULT_RECALL.text,
         parameters: {
           type: "object",
-          properties: { toolCallId: { type: "string", minLength: 1, maxLength: 256 } },
+          properties: {
+            toolCallId: { type: "string", minLength: 1, maxLength: 256 },
+            segment: { type: "integer", minimum: 1 },
+          },
           required: ["toolCallId"],
           additionalProperties: false,
         } as unknown as ToolDefinition["parameters"],
@@ -2424,6 +2513,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     descriptor: RuntimeToolDescriptor,
     definition: PiToolDefinitionText,
     reconciliation: {
+      readonly resultCapTokens: number;
       completedResult(
         toolCallId: string,
       ): RestoredPiToolBatch["completedResults"][number] | undefined;
@@ -2524,6 +2614,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const recalled = recallToolResult(
             this.#activeSessions.get(request.runId)?.messages ?? [],
             (parameters as Record<string, unknown>)["toolCallId"],
+            (parameters as Record<string, unknown>)["segment"],
+            reconciliation.resultCapTokens,
           );
           return {
             content: recalled.content,

@@ -906,6 +906,9 @@ export class RunCoordinator {
         );
       return existing;
     }
+    const stoppedAnswerRef = existing.run.threadId
+      ? await this.captureStoppedAnswer(input.runId)
+      : null;
     await this.dependencies.runs.cancelRun({
       ownerId: input.ownerId,
       agentId: input.agentId,
@@ -915,6 +918,7 @@ export class RunCoordinator {
       idempotencyKey: input.command.idempotencyKey,
       commandFingerprint: input.command.commandFingerprint,
       payloadRef: input.command.payloadRef,
+      ...(stoppedAnswerRef ? { stoppedAnswerRef } : {}),
     });
     const storedRun = await this.requireRun(input.runId);
     if (storedRun.run.status !== "cancelled") return storedRun;
@@ -922,6 +926,16 @@ export class RunCoordinator {
     this.executionAttempts.get(input.runId)?.cancellation.abort();
     await this.cancelExecutionTargets(input, "run_cancelled");
     return storedRun;
+  }
+
+  private async captureStoppedAnswer(runId: RunId): Promise<PayloadRef | null> {
+    const capture = this.dependencies.runtime.captureStoppedAnswer;
+    if (!capture || this.executionAttempts.get(runId)?.runtimeActive !== true) return null;
+    try {
+      return await this.requestCleanup(() => capture.call(this.dependencies.runtime, runId));
+    } catch {
+      return null;
+    }
   }
 
   private requestCleanup<T>(stop: () => Promise<T>): Promise<T> {

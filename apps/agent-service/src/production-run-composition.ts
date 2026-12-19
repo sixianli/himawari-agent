@@ -408,6 +408,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
           ...input,
           text: recallCitations.finalAnswer(input.runId, input.text),
         }),
+      captureStoppedAnswer: (input: Parameters<typeof resolvedProjection.captureFinalAnswer>[0]) =>
+        resolvedProjection.captureStoppedAnswer({
+          ...input,
+          text: recallCitations.stoppedAnswer(input.text),
+        }),
       ...(externalContent
         ? {
             resolveProjection: async (request: RuntimeProjectionRequest) => {
