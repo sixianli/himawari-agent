@@ -24,6 +24,7 @@ export interface RunCheckpoint {
     readonly resumedAt?: string;
     readonly pausedMs?: number;
   };
+  readonly handoverPause?: RunHandoverPause;
   readonly phase: RunCheckpointPhase;
   readonly contextRef: PayloadRef | null;
   readonly workerResults: Readonly<Record<string, PayloadRef>>;
@@ -32,6 +33,31 @@ export interface RunCheckpoint {
   readonly terminalStatus: "completed" | "failed" | "cancelled" | null;
   readonly output: RuntimeSuccessfulOutput | null;
   readonly diagnosticCode: string | null;
+}
+
+export interface RunHandoverPause {
+  readonly version: "handover-pause.v1";
+  readonly continuationRef: PayloadRef;
+  readonly toolCallId: string;
+  readonly traceEventId: TraceEventId;
+  readonly pausedAt: string;
+  readonly authority: {
+    readonly deploymentId: string;
+    readonly authorityEpoch: number;
+    readonly fencingToken: number;
+  };
+}
+
+export function activeHandoverPause(
+  checkpoint: RunCheckpoint | undefined,
+): RunHandoverPause | undefined {
+  const pause = checkpoint?.handoverPause;
+  return pause &&
+    checkpoint.phase === "runtime_running" &&
+    checkpoint.terminalStatus === null &&
+    checkpoint.lastTraceEventId === pause.traceEventId
+    ? pause
+    : undefined;
 }
 
 export interface StoredRunCheckpoint {

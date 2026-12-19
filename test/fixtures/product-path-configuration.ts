@@ -168,7 +168,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
             publicFetch: webRoute("himawari.public-fetch", 102400),
           }
         : {}),
-      timeZone: "Asia/Tokyo",
     },
   };
 }

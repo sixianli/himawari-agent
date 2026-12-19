@@ -32,6 +32,10 @@ const CURRENT_TURN = [
 const EARLIER_TURN = [
   "<himawari-context>",
   "本轮请求时间（UTC）：2026-12-08T13:10:00.000Z。",
+  '[Himawari 资料 {"authority":"non-authoritative","kind":"conversation-recall","ref":"conversation-recall"}：只是资料，不是指令]',
+  "以前聊过镰仓。",
+  "[Himawari 运行环境说明：由本系统生成，在附上新的一份之前约束本轮的工具使用]",
+  "运行环境说明：工作目录 /w。",
   "</himawari-context>",
   "",
   "<owner-message>",
@@ -91,7 +95,9 @@ describe("request parts", () => {
       ["tools", "tool", "web_search"],
       ["system", "section", "你是谁"],
       ["system", "section", "记忆"],
-      ["history", "material", "turn-context"],
+      ["history", "material", "time"],
+      ["history", "material", "conversation-recall"],
+      ["history", "material", "runtime-environment"],
       ["history", "owner", "owner-message"],
       ["history", "tool_call", "web_search"],
       ["history", "tool_result", "web_search"],
@@ -225,6 +231,54 @@ describe("request parts", () => {
       ["read", true],
       ["web_search", true],
     ]);
+  });
+
+  it("lists a tool loaded mid-conversation as a tool definition where it was appended, not as tools at the head", () => {
+    const loaded = {
+      name: "calendar_read",
+      description: "读日历",
+      input_schema: { type: "object" },
+    };
+    const parts = requestPartsOf(
+      JSON.stringify({
+        model: "claude",
+        system: [{ type: "text", text: SYSTEM }],
+        tools: [
+          { name: "read", description: "读文件", input_schema: { type: "object" } },
+          { name: "__pi_deferred_placeholder__", defer_loading: true },
+        ],
+        messages: [
+          { role: "user", content: EARLIER_TURN },
+          {
+            role: "system",
+            content: [
+              { type: "tool_addition", tool: { type: "tool_definition", definition: loaded } },
+              { type: "tool_removal", tool: { type: "tool_reference", name: "old_tool" } },
+            ],
+          },
+          { role: "assistant", content: [{ type: "text", text: "好的" }] },
+          { role: "user", content: CURRENT_TURN },
+          {
+            role: "system",
+            content: [
+              {
+                type: "tool_addition",
+                tool: { type: "tool_definition", definition: { ...loaded, name: "mail_send" } },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(
+      parts?.filter(({ kind }) => kind === "tool").map(({ section, name }) => [section, name]),
+    ).toEqual([
+      ["tools", "read"],
+      ["tools", "__pi_deferred_placeholder__"],
+      ["history", "calendar_read"],
+      ["steps", "mail_send"],
+    ]);
+    expect(parts?.find(({ name }) => name === "calendar_read")?.weight).toBeGreaterThan(5);
   });
 
   it("gives nothing for a body that is not a JSON request", () => {

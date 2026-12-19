@@ -768,7 +768,11 @@ describe("[R2-L4][prod-sandbox-D2-admin] offline reservation administration", ()
                     ([column]) => column !== "origin" && column !== "answer_visible",
                   ),
                 )
-              : row,
+              : table === "run_coordination_checkpoints"
+                ? Object.fromEntries(
+                    Object.entries(row).filter(([column]) => column !== "handover_pause_json"),
+                  )
+                : row,
           ),
         ).toEqual(rows);
     }

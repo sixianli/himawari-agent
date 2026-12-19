@@ -1,9 +1,11 @@
 import {
+  activeHandoverPause,
   type AgentRuntimePort,
   ContextFormationService,
   PORT_ERROR_CODES,
   RunCoordinator,
   type RunExecutionLeaseClaim,
+  RunHandoverPausedError,
   RunStateCommitCoordinator,
   type RuntimeCancelReason,
   type RuntimeEvent,
@@ -1560,5 +1562,166 @@ describe("a failed turn is retried once without the saved runtime history", () =
     const result = await setup.coordinator.execute(setup.input);
     expect(result.run.run.status).toBe("cancelled");
     expect(requests).toHaveLength(1);
+  });
+});
+
+describe("[ADR-0351] a stopping service hands its Runs over at a step boundary", () => {
+  function handoverRuntime(runId: ReturnType<typeof createRunId>, answersWithoutTool = false) {
+    const requests: RuntimeRequest[] = [];
+    let pauseRequested = false;
+    let reachBoundary: () => void = () => {};
+    const boundary = new Promise<void>((resolve) => {
+      reachBoundary = resolve;
+    });
+    const runtime: AgentRuntimePort = {
+      pauseForHandover() {
+        pauseRequested = true;
+      },
+      async *run(request) {
+        requests.push(request);
+        if (request.continuationRef === undefined) {
+          yield {
+            type: "runtime.model_started",
+            runId,
+            occurredAt: T1,
+            requestedModel: "model-primary",
+          } as RuntimeEvent;
+          await boundary;
+          if (pauseRequested && !answersWithoutTool) {
+            yield {
+              type: "runtime.handover_paused",
+              runId,
+              continuationRef: "continuation-before-tool",
+              toolCallId: "call-next-step",
+              occurredAt: T1,
+            };
+            return;
+          }
+        }
+        yield {
+          type: "runtime.completed",
+          runId,
+          occurredAt: T2,
+          output: { kind: "assistant-answer", contentRef: "final-after-handover" },
+        };
+      },
+      async cancel() {},
+    };
+    return { runtime, requests, reachBoundary };
+  }
+
+  it("pauses before the next tool and lets the next service continue from that point", async () => {
+    const suffix = "handover-pause";
+    const runId = createRunId(`run-${suffix}`);
+    const scripted = handoverRuntime(runId);
+    const setup = await fixture(suffix, scripted.runtime);
+    const running = setup.coordinator.execute(setup.input);
+    const outcome = running.then(
+      () => "settled",
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(scripted.requests).toHaveLength(1));
+    const handover = setup.coordinator.pauseAllForHandover(5_000);
+    scripted.reachBoundary();
+    await expect(handover).resolves.toEqual({ paused: 1, unsettled: 0 });
+    await setup.coordinator.interruptAllExecutions("SERVICE_STOPPING");
+    expect(await outcome).toBeInstanceOf(RunHandoverPausedError);
+
+    const paused = await setup.adapters.runCheckpoints.read(runId);
+    expect(paused?.checkpoint.phase).toBe("runtime_running");
+    expect(activeHandoverPause(paused?.checkpoint)?.continuationRef).toBe(
+      "continuation-before-tool",
+    );
+    expect((await setup.runs.readRun(runId))?.run.status).toBe("running");
+
+    const nextService = new RunCoordinator({
+      clock: setup.clock,
+      runs: setup.runs,
+      checkpoints: setup.adapters.runCheckpoints,
+      context: setup.context,
+      runtime: scripted.runtime,
+      workers: new ScriptedWorkerRunPort(),
+      trace: setup.trace,
+    });
+    const resumed = await nextService.execute(setup.input);
+    expect(resumed.run.run.status).toBe("completed");
+    expect(resumed.checkpoint.diagnosticCode).not.toBe("RUNTIME_ATTEMPT_INTERRUPTED");
+    expect(scripted.requests.map((request) => request.continuationRef)).toEqual([
+      undefined,
+      "continuation-before-tool",
+    ]);
+    expect(resumed.checkpoint.handoverPause).toBeUndefined();
+  });
+
+  it("does not resume from a pause once the Run has moved past it", async () => {
+    const suffix = "handover-stale";
+    const runId = createRunId(`run-${suffix}`);
+    const scripted = handoverRuntime(runId);
+    const setup = await fixture(suffix, scripted.runtime);
+    const running = setup.coordinator.execute(setup.input).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(scripted.requests).toHaveLength(1));
+    const handover = setup.coordinator.pauseAllForHandover(5_000);
+    scripted.reachBoundary();
+    await handover;
+    await setup.coordinator.interruptAllExecutions("SERVICE_STOPPING");
+    await running;
+    const paused = await setup.adapters.runCheckpoints.read(runId);
+    if (!paused) throw new Error("checkpoint missing");
+    await setup.adapters.runCheckpoints.compareAndSet({
+      runId,
+      expectedRevision: paused.revision,
+      checkpoint: { ...paused.checkpoint, lastTraceEventId: null },
+      executionLease: setup.input.executionLease,
+    });
+
+    const nextService = new RunCoordinator({
+      clock: setup.clock,
+      runs: setup.runs,
+      checkpoints: setup.adapters.runCheckpoints,
+      context: setup.context,
+      runtime: scripted.runtime,
+      workers: new ScriptedWorkerRunPort(),
+      trace: setup.trace,
+    });
+    const result = await nextService.execute(setup.input);
+    expect(result.run.run.status).toBe("reconciling_external_result");
+    expect(result.checkpoint.diagnosticCode).toBe("RUNTIME_ATTEMPT_INTERRUPTED");
+    expect(scripted.requests).toHaveLength(1);
+  });
+
+  it("waits no longer than the limit for a Run that never reaches a step boundary", async () => {
+    const suffix = "handover-limit";
+    const runId = createRunId(`run-${suffix}`);
+    const scripted = handoverRuntime(runId);
+    const setup = await fixture(suffix, scripted.runtime);
+    const running = setup.coordinator.execute(setup.input).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(scripted.requests).toHaveLength(1));
+    await expect(setup.coordinator.pauseAllForHandover(20)).resolves.toEqual({
+      paused: 0,
+      unsettled: 1,
+    });
+    await setup.coordinator.interruptAllExecutions("SERVICE_STOPPING");
+    scripted.reachBoundary();
+    expect(await running).toBeInstanceOf(Error);
+    expect(await running).not.toBeInstanceOf(RunHandoverPausedError);
+  });
+
+  it("returns as soon as a Run that is writing its answer finishes it", async () => {
+    const suffix = "handover-finish";
+    const runId = createRunId(`run-${suffix}`);
+    const scripted = handoverRuntime(runId, true);
+    const setup = await fixture(suffix, scripted.runtime);
+    const running = setup.coordinator.execute(setup.input);
+    await vi.waitFor(() => expect(scripted.requests).toHaveLength(1));
+    const handover = setup.coordinator.pauseAllForHandover(60_000);
+    scripted.reachBoundary();
+    await expect(handover).resolves.toEqual({ paused: 0, unsettled: 0 });
+    await expect(running).resolves.toEqual(
+      expect.objectContaining({
+        run: expect.objectContaining({
+          run: expect.objectContaining({ status: "completed" }),
+        }),
+      }),
+    );
   });
 });
