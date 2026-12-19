@@ -72,10 +72,14 @@ jobs:
           node-version: 22.22.3
       - name: 装依赖，用来算端到端测试的后端实际引用到哪些文件
         run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: PR 上比较起点用这次实际被测的合并提交的第一个父提交（合并那一刻的 main），不用事件里 PR 上次更新时记下、之后不再跟着 main 走的 base.sha
+        id: pr-base
+        if: ${{ github.event_name == 'pull_request' }}
+        run: echo "sha=$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -n 1)" >> "$GITHUB_OUTPUT"
       - name: PR 上算出改动碰到哪些页面场景，合并前只审这些；手动运行可以指定场景
         id: audit-scenes
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
+          PR_BASE: ${{ steps.pr-base.outputs.sha || '' }}
           SCENES: ${{ inputs.scenes || '' }}
         run: |
           shards='["0/3","1/3","2/3"]'
@@ -92,7 +96,7 @@ jobs:
       - name: PR 上算出改动牵动哪些示例场景，只跑打开这些场景的 UI 测试；改了工程文件、测试辅助代码或认不出的文件就全跑，main 和手动运行全跑
         id: ui-tests
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
+          PR_BASE: ${{ steps.pr-base.outputs.sha || '' }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             node scripts/ci/apple-ui-tests.mjs "$PR_BASE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
@@ -105,7 +109,7 @@ jobs:
         id: scope
         env:
           BASE: ${{ github.event_name == 'schedule' && '--since-audit' || '' }}
-          PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
+          PR_BASE: ${{ steps.pr-base.outputs.sha || '' }}
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -288,20 +292,21 @@ jobs:
           AUDIT_SCENES: ${{ needs.changes.outputs.audit_scenes }}
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
           AUDIT_STEP_SECONDS: 2400
-          AUDIT_CHUNK_RESERVE_SECONDS: 720
         run: |
           set +e
           echo "审的场景：$AUDIT_SCENES"
           failed=0
           index=0
+          durations=""
           : > pr-accessibility-audit.log
           while IFS= read -r chunk; do
             index=$((index + 1))
-            if [ "$SECONDS" -gt $((AUDIT_STEP_SECONDS - AUDIT_CHUNK_RESERVE_SECONDS)) ]; then
-              echo "A11Y_AUDIT_SKIPPED_FOR_TIME 第 $index 批起时间不够，留给每晚全量审计：$chunk"
+            if ! node scripts/ci/apple-audit-chunks.mjs --room "$SECONDS" "$AUDIT_STEP_SECONDS" $durations; then
+              echo "A11Y_AUDIT_SKIPPED_FOR_TIME 第 $index 批起时间不够（已用 $SECONDS 秒，前几批用时$durations 秒），留给每晚全量审计：$chunk"
               continue
             fi
             echo "第 $index 批：$chunk"
+            started=$SECONDS
             TEST_RUNNER_HIMAWARI_AUDIT_ONLY="$chunk" xcodebuild test-without-building \
               -project clients/apple/App/Himawari.xcodeproj \
               -scheme Himawari \
@@ -313,6 +318,7 @@ jobs:
               | tee -a pr-accessibility-audit.log \
               | grep -E 'A11Y_AUDIT_|error:|Test Case .* (passed|failed)|\*\* TEST'
             if [ "${PIPESTATUS[0]}" -ne 0 ]; then failed=1; fi
+            durations="$durations $((SECONDS - started))"
           done < <(node scripts/ci/apple-audit-chunks.mjs "$AUDIT_SCENES")
           exit $failed
       - name: 列出这次审计发现的问题
