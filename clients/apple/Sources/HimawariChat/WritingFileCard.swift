@@ -104,44 +104,35 @@ struct WrittenFileSheet: View {
 
     var body: some View {
         let shown = WrittenPreview.readable(text(), name: name)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                GlassCircleButton(Text(L.text("common.close")), size: DesignTokens.Size.glassButton, action: close) {
-                    Icon(.x, size: DesignTokens.IconSize.glassButton)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(.headline)
-                        .foregroundStyle(Color.hmText)
-                        .lineLimit(1)
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(WritingFileCard.meta(writtenBytes: step.writtenBytes, since: since, now: listClock ?? context.date))
-                            .font(.subheadline)
-                            .monospacedDigit()
-                            .foregroundStyle(Color.hmMuted)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
+        NavigationStack {
             ScrollViewReader { reader in
                 ScrollView {
-                    Text(shown)
-                        .hmText(DesignTokens.TypeScale.body)
-                        .foregroundStyle(Color.hmText)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("chat.file.writing.text")
-                        .id(WrittenFileSheet.end)
-                        .padding(DesignTokens.Size.cardPaddingX)
-                    .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
+                    VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text(WritingFileCard.meta(writtenBytes: step.writtenBytes, since: since, now: listClock ?? context.date))
+                                .font(.subheadline)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.hmMuted)
+                        }
+                        Text(shown)
+                            .hmText(DesignTokens.TypeScale.body)
+                            .foregroundStyle(Color.hmText)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("chat.file.writing.text")
+                            .id(WrittenFileSheet.end)
+                            .padding(DesignTokens.Size.cardPaddingX)
+                            .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
+                    }
+                    .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: shown) { reader.scrollTo(WrittenFileSheet.end, anchor: .bottom) }
                 .onAppear { reader.scrollTo(WrittenFileSheet.end, anchor: .bottom) }
             }
+            .background(Color.hmBackground)
+            .systemSheetBar(Text(name), close: close)
         }
-        .padding(EdgeInsets(top: DesignTokens.Size.sheetPaddingTop, leading: DesignTokens.Size.sheetPaddingHorizontal, bottom: 0, trailing: DesignTokens.Size.sheetPaddingHorizontal))
     }
 
     static let end = "written-end"

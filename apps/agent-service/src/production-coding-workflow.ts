@@ -19,7 +19,11 @@ import {
 } from "@himawari-agent/application";
 import { validatePublicFetchUrl } from "@himawari-agent/platform-node";
 import { redactForExternalText, redactForExternalUrl } from "@himawari-agent/sensitive-capture";
-import { isComputerTool, type ProductionDraftSettled } from "./production-computer-tools.js";
+import {
+  computerWorkspaceTarget,
+  isComputerTool,
+  type ProductionDraftSettled,
+} from "./production-computer-tools.js";
 import { conflictNote } from "./production-file-changes.js";
 import {
   approvalCardExpiry,
@@ -220,9 +224,10 @@ export async function executeProductionCodingRequest(
   }
   if (tool !== "bash" && !webTool(tool)) {
     if (!grant) return failed("CODING_DIRECTORY_UNAVAILABLE");
-    const target =
+    const requested =
       args["path"] ?? (tool === "ls" || tool === "find" || tool === "grep" ? "." : undefined);
-    if (typeof target !== "string") return failed("CODING_PATH_REQUIRED");
+    if (typeof requested !== "string") return failed("CODING_PATH_REQUIRED");
+    const target = computerWorkspaceTarget(requested);
     if (["read", "write", "edit"].includes(tool) && targetsGrantRoot(grant, target))
       return directoryTargetResult();
     try {
@@ -361,8 +366,8 @@ export async function executeProductionCodingRequest(
       hash(previous.binding) !== hash(binding) ||
       typeof previous.call.arguments["path"] !== "string" ||
       typeof args["path"] !== "string" ||
-      resolveHostFileReadPath(grant, previous.call.arguments["path"]) !==
-        resolveHostFileReadPath(grant, args["path"]) ||
+      resolveHostFileReadPath(grant, computerWorkspaceTarget(previous.call.arguments["path"])) !==
+        resolveHostFileReadPath(grant, computerWorkspaceTarget(args["path"])) ||
       !Number.isSafeInteger(previous.depth) ||
       previous.depth < 0 ||
       previous.depth >= 3
@@ -422,12 +427,12 @@ export async function executeProductionCodingRequest(
     }
     let relativePath: string | null = null;
     if (tool !== "bash") {
-      const target = args["path"] ?? ".";
+      const target = typeof args["path"] === "string" ? computerWorkspaceTarget(args["path"]) : ".";
       try {
         relativePath =
           target === "." || target === grant.displayPath
             ? ""
-            : resolveHostFileReadPath(grant, target as string);
+            : resolveHostFileReadPath(grant, target);
       } catch {
         return failed("CODING_PATH_OUTSIDE_SCOPE");
       }

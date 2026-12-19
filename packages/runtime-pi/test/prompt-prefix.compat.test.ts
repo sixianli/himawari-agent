@@ -489,7 +489,10 @@ async function conversation(
         baseUrl: server.baseUrl,
         reasoning: false,
         input: ["text"],
-        cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+        cost:
+          nativeApi === undefined
+            ? { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }
+            : { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 },
         contextWindow: 100_000,
         maxTokens: 4096,
         capabilities: ["text", "tool_calling"],
@@ -1252,7 +1255,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       },
     );
     expect(shared).toContain(false);
-    expect(purposes.filter((purpose) => purpose === "other").length).toBeGreaterThan(0);
+    expect(purposes.filter((purpose) => purpose === "compaction").length).toBeGreaterThan(0);
     expect(purposes.filter((purpose) => purpose === "chat").length).toBeGreaterThan(0);
     const summaries = bodies.filter((body) => body.includes("<conversation>"));
     expect(summaries.length).toBeGreaterThan(0);
@@ -1339,7 +1342,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(summary.messages.at(-1)).toMatchObject({ role: "user" });
     expect(JSON.stringify(summary.messages.at(-1))).toMatch(/最后 \d+ 条消息会原样留在对话里/);
     expect(JSON.stringify(summary)).not.toContain("<conversation>");
-    expect(purposes).toContain("other");
+    expect(purposes).toContain("compaction");
   });
 
   it("[COMPACT-3] never runs a tool when the shared summary request comes back as a tool call, and reports the failed compaction", async () => {
@@ -1537,6 +1540,142 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       where: "field:tools",
       request: bodies.length - 1,
     });
+  });
+
+  class SearchableTools extends SearchTools {
+    override async listAuthorized(): Promise<readonly RuntimeToolDescriptor[]> {
+      const [, reminder] = (await super.listAuthorized()) as [
+        RuntimeToolDescriptor,
+        RuntimeToolDescriptor,
+      ];
+      return [
+        reminder,
+        {
+          capabilityRef: "calendar.read",
+          capabilityHandleRef: null,
+          name: "calendar_read",
+          description: "读主人的日历。查某天有什么安排时用。",
+          parameters: {
+            type: "object",
+            properties: { day: { type: "string" } },
+            required: ["day"],
+            additionalProperties: false,
+          },
+        },
+        {
+          definition: "tool-search",
+          name: "tool_search",
+          capabilityRef: "context.tool_search",
+          capabilityHandleRef: null,
+        } as RuntimeToolDescriptor,
+      ];
+    }
+  }
+
+  const usageStore = (toolRuns: Record<string, number>) => ({
+    store: {
+      record: async () => undefined,
+      toolUsageStats: async () => ({
+        runs: 100,
+        modelCalls: 220,
+        inputTokens: 220 * 100_000,
+        compactions: 4,
+        compactionInputTokens: 600_000,
+        compactionOutputTokens: 12_000,
+        toolRuns,
+      }),
+    },
+    onFailure: () => undefined,
+  });
+
+  const searchConversation = (
+    toolRuns: Record<string, number>,
+    nativeApi: "anthropic-messages" | null = "anthropic-messages",
+  ) =>
+    conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 1
+          ? { tool: "tool_search", input: JSON.stringify({ query: "calendar" }) }
+          : index === 2
+            ? { tool: "calendar_read", input: JSON.stringify({ day: "2026-11-03" }) }
+            : { text: `回答${index}` },
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore(toolRuns),
+      },
+      true,
+      nativeApi ?? undefined,
+    );
+
+  it("[ADR-0360] a rarely used tool is left out of the opening list, found with tool_search and appended at the end, and every request starts with the one before it", async () => {
+    const { bodies, requestsPerTurn } = await searchConversation({ reminder_create: 60 });
+    expect(requestsPerTurn).toEqual([1, 3, 1]);
+    expect(findConversationBreak(bodies)).toBeNull();
+    for (const body of bodies)
+      expect(requestTools(body)).toEqual([
+        "reminder_create",
+        "tool_search",
+        "__pi_deferred_placeholder__",
+      ]);
+    const system = JSON.stringify(JSON.parse(bodies[0] ?? "{}").system);
+    expect(system).toContain("- calendar_read: 读主人的日历。");
+    expect(bodies.map(toolChanges)).toEqual([
+      [],
+      [],
+      ["tool_addition:calendar_read"],
+      ["tool_addition:calendar_read"],
+      ["tool_addition:calendar_read"],
+    ]);
+    const results = (JSON.parse(bodies[2] ?? "{}").messages as { content: unknown }[])
+      .map(({ content }) => JSON.stringify(content))
+      .join("");
+    expect(results).toContain("已加载下面这些工具");
+  });
+
+  it("[ADR-0360] on an interface that cannot take tool changes mid-conversation, a found tool joins the tool list from the next call and stays there", async () => {
+    const { bodies } = await searchConversation({ reminder_create: 60 }, null);
+    const names = bodies.map((body) =>
+      (JSON.parse(body).tools as { function: { name: string } }[]).map(
+        ({ function: { name } }) => name,
+      ),
+    );
+    expect(names).toEqual([
+      ["reminder_create", "tool_search"],
+      ["reminder_create", "tool_search"],
+      ["reminder_create", "tool_search", "calendar_read"],
+      ["reminder_create", "tool_search", "calendar_read"],
+      ["reminder_create", "tool_search", "calendar_read"],
+    ]);
+    expect(findConversationBreak(bodies.slice(2))).toBeNull();
+  });
+
+  it("[ADR-0360] REVERSE: when every tool is used in most turns all stay in the opening list and tool_search is not offered", async () => {
+    const { bodies, requestsPerTurn } = await conversation(
+      THREE_TURNS,
+      (index) => ({ text: `回答${index}` }),
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60, calendar_read: 60 }),
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([1, 1, 1]);
+    for (const body of bodies)
+      expect(requestTools(body)).toEqual([
+        "reminder_create",
+        "calendar_read",
+        "__pi_deferred_placeholder__",
+      ]);
+    const system = JSON.stringify(JSON.parse(bodies[0] ?? "{}").system);
+    expect(system).not.toContain("- calendar_read:");
+    expect(system).not.toContain("tool_search");
+    expect(bodies.flatMap(toolChanges)).toEqual([]);
   });
 
   it("[ADR-0360] REVERSE: the check fails when a tool change is sent as a system message with text", () => {
