@@ -39,9 +39,12 @@ struct LiftPlacementTests {
     @Test func theMenuLinesUpWithTheSideTheMessageIsOnAndStaysOnScreen() {
         let mine = CGRect(x: 236, y: 300, width: 150, height: 44)
         let hers = CGRect(x: 16, y: 300, width: 100, height: 44)
-        #expect(LiftPlacement.menuLeft(bubble: mine, trailing: true, menuWidth: 250, room: room, margin: 16) == 386 - 250)
-        #expect(LiftPlacement.menuLeft(bubble: hers, trailing: false, menuWidth: 250, room: room, margin: 16) == 16)
         let narrow = CGRect(x: 300, y: 300, width: 60, height: 44)
-        #expect(LiftPlacement.menuLeft(bubble: narrow, trailing: false, menuWidth: 250, room: room, margin: 16) == 402 - 16 - 250)
+        let mineLeft: CGFloat = 386 - 250
+        let hersLeft: CGFloat = 16
+        let pushedLeft: CGFloat = 402 - 16 - 250
+        #expect(LiftPlacement.menuLeft(bubble: mine, trailing: true, menuWidth: 250, room: room, margin: 16) == mineLeft)
+        #expect(LiftPlacement.menuLeft(bubble: hers, trailing: false, menuWidth: 250, room: room, margin: 16) == hersLeft)
+        #expect(LiftPlacement.menuLeft(bubble: narrow, trailing: false, menuWidth: 250, room: room, margin: 16) == pushedLeft)
     }
 }
