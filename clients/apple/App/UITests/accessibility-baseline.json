@@ -646,8 +646,8 @@
   },
   {
     "key": "next-5-chat-copied|light|dynamicType",
-    "count": 2,
-    "why": "两项都是元素为空的“动态字体不支持”：这个场景聊天里有代码块（UITextView），审计不拖动对齐（会改选区），最上一行被头像压半截时就多报一项，所以 1 和 2 跟启动时机走；main 每晚运行 49753163235（c1ce20d，3D 形象改动之前）已量到 2，PR 1441 运行 50392660793 也是 2；对齐办法另修（I-121）"
+    "count": 1,
+    "why": "文字不完全跟动态字体放大（多半是 RootView 把字号封顶在 accessibility2，以及固定行高）；交 iPhone 编码线程按第 73 条改"
   },
   {
     "key": "next-5-chat-copied|light|sufficientElementDescription",
