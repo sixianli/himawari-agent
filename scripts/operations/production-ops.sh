@@ -1041,6 +1041,45 @@ const main = async () => {
     });
   const anySite = await publicBrowser("https://www.iana.org/");
   verdict("public_browser_opens_any_public_site", anySite.response?.ok === true && new URL(anySite.response?.page?.url ?? "http://invalid/").hostname.endsWith("iana.org"), { url: anySite.response?.page?.url, error: anySite.error ?? anySite.response?.error, blockedHosts: anySite.response?.blockedHosts, seconds: anySite.seconds });
+  for (const url of ["https://google.com/", "https://www.google.com/", "https://www.bing.com/", "https://www.baidu.com/", "https://www.bilibili.com/"]) {
+    const host = new URL(url).hostname;
+    const opened = await publicBrowser(url);
+    verdict(`public_browser_opens ${host}`, opened.response?.ok === true, { url: opened.response?.page?.url, title: opened.response?.page?.title, error: opened.error ?? opened.response?.error, blockedHosts: opened.response?.blockedHosts, seconds: opened.seconds });
+  }
+  const watched = await (async () => {
+    const view = { frames: 0, lastUrl: null, ended: null, ready: false };
+    const socket = createConnection(socketPath);
+    socket.on("error", () => undefined);
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      for (;;) {
+        const end = buffer.indexOf("\n");
+        if (end < 0) break;
+        let message = null;
+        try {
+          message = JSON.parse(buffer.slice(0, end));
+        } catch {}
+        buffer = buffer.slice(end + 1);
+        if (message?.type === "ready") view.ready = true;
+        if (message?.type === "end") view.ended = message.reason ?? "";
+        if (message?.type === "frame") {
+          view.frames += 1;
+          view.lastUrl = message.url ?? null;
+          socket.write(`${JSON.stringify({ type: "ack" })}\n`);
+        }
+      }
+    });
+    await new Promise((resolve) => socket.once("connect", resolve));
+    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000 } })}\n`);
+    const deadline = Date.now() + 20000;
+    while (!view.ready && view.ended === null && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    const opened = await publicBrowser("https://www.google.com/");
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    socket.end();
+    return { ...view, opened };
+  })();
+  verdict("public_browser_opens_while_watched", watched.ready && watched.ended === null && watched.opened.response?.ok === true && watched.frames > 0 && /google\./.test(watched.lastUrl ?? ""), { ready: watched.ready, ended: watched.ended, frames: watched.frames, lastUrl: watched.lastUrl, error: watched.opened.error ?? watched.opened.response?.error, seconds: watched.opened.seconds });
   const privateSite = await publicBrowser("http://127.0.0.1/");
   verdict("public_browser_refuses_private_address", privateSite.response?.ok === false, { error: privateSite.error ?? privateSite.response?.error, url: privateSite.response?.page?.url });
   const anySiteForCommands = await exec(owners.a, ["true"], { allowedDomains: ["*"] });

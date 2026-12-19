@@ -190,6 +190,17 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
       buffer += chunk.toString("utf8");
       if (!buffer.includes("\n")) return;
       const request = JSON.parse(buffer.split("\n")[0]);
+      buffer = "";
+      if (request.method === "live") {
+        socket.write(
+          `${JSON.stringify({ type: "ready", mode: "view", page: { url: "about:blank" } })}\n`,
+        );
+        socket.write(
+          `${JSON.stringify({ type: "frame", mimeType: "image/jpeg", data: "", width: 390, height: 844, url: "https://www.google.com/" })}\n`,
+        );
+        socket.on("end", () => socket.end());
+        return;
+      }
       socket.end(`${JSON.stringify(handle(request.params))}\n`);
     });
   });
@@ -3600,16 +3611,21 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
       );
       expect(
         seen.filter((call) => call.argv[0] === "himawari-browser").map((call) => call.computer),
-      ).toEqual(["browser", "browser", "browser", "browser"]);
+      ).toEqual(Array(10).fill("browser"));
+      expect(child.stdout).toContain("OPS_PROBE public_browser_opens_while_watched PASS");
+      for (const host of [
+        "google.com",
+        "www.google.com",
+        "www.bing.com",
+        "www.baidu.com",
+        "www.bilibili.com",
+      ])
+        expect(child.stdout).toContain(`OPS_PROBE public_browser_opens ${host} PASS`);
       expect(
         seen
           .filter((call) => call.allowedDomains?.includes("*"))
           .map((call) => [call.argv[0], call.computer]),
-      ).toEqual([
-        ["himawari-browser", "browser"],
-        ["himawari-browser", "browser"],
-        ["true", undefined],
-      ]);
+      ).toEqual([...Array(8).fill(["himawari-browser", "browser"]), ["true", undefined]]);
       expect(
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
