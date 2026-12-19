@@ -200,8 +200,10 @@ final class AccessibilityAuditTests: XCTestCase {
         guard kept.contains(where: { $0.identity != nil }) || kept.contains(where: { $0.identity == nil && $0.key.type == "contrast" }) else { return kept }
         let startBounds = clearBounds(of: app)
         var cutAtEdge = Set(((try? DemoApp.nodes(of: .staticText, in: app.windows.firstMatch)) ?? [])
-            .filter { startBounds.window.intersects($0.frame) && !startBounds.clear.contains($0.frame) && startBounds.clear.intersects($0.frame) && !startBounds.bars.contains { bar in bar.contains($0.frame) } }
-            .map { ElementIdentity(type: .staticText, name: $0.label) })
+            .filter { node in
+                startBounds.window.intersects(node.frame) && !startBounds.clear.contains(node.frame) && startBounds.clear.intersects(node.frame) && !startBounds.bars.contains { bar in bar.contains(node.frame) }
+            }
+            .map { node in ElementIdentity(type: .staticText, name: node.label) })
         let cutCount = cutAtEdge.count
         var previous = app.windows.firstMatch.screenshot().pngRepresentation
         for _ in 0..<maxScrollPasses {
