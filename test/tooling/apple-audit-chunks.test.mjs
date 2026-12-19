@@ -1,9 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   AUDIT_CHUNK_SCENES,
   chunkScenes,
+  roomForNextChunk,
   shardScenes,
 } from "../../scripts/ci/apple-audit-chunks.mjs";
 import { PR_AUDIT_BUDGET_MINUTES } from "../../scripts/ci/apple-audit-scenes.mjs";
@@ -35,6 +37,27 @@ describe("PR 上的无障碍审计分批跑，一批超时或失败不丢别的�
     expect(minutes).toBe(PR_AUDIT_BUDGET_MINUTES);
     expect(step).toContain("AUDIT_STEP_SECONDS: " + minutes * 60);
     expect(step).toContain("A11Y_AUDIT_SKIPPED_FOR_TIME");
+    expect(step).toContain("apple-audit-chunks.mjs --room");
+    expect(step).not.toContain("AUDIT_CHUNK_RESERVE_SECONDS");
+  });
+
+  it("[I-261219-2rno] 按这次已跑批次里最慢的一批留余量：PR 1421 运行 50387265569 的第 4 批不该开", () => {
+    const durations = [468, 547, 666];
+    expect(roomForNextChunk({ elapsed: 1682, budget: 2400, durations })).toBe(false);
+    expect(roomForNextChunk({ elapsed: 1015, budget: 2400, durations: [468, 547] })).toBe(true);
+    expect(roomForNextChunk({ elapsed: 0, budget: 2400, durations: [] })).toBe(true);
+    const cli = (args) => {
+      try {
+        execFileSync("node", ["scripts/ci/apple-audit-chunks.mjs", "--room", ...args], {
+          cwd: repositoryRoot,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(cli(["1682", "2400", "468", "547", "666"])).toBe(false);
+    expect(cli(["0", "2400"])).toBe(true);
   });
 
   it("夜间审计的分份和 App 里测试按序号取模分份的算法一致，三份合起来正好是全部场景", () => {
