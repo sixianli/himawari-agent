@@ -177,8 +177,25 @@ public struct DeveloperContextItem: Decodable, Sendable, Equatable {
     public let name: String
     public let tokens: String
     public let share: String
+    public let width: Double?
     public let mark: String?
     public let open: DeveloperRoute?
+    public let items: [DeveloperContextItem]
+
+    private enum CodingKeys: String, CodingKey {
+        case name, tokens, share, width, mark, open, items
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        tokens = try container.decode(String.self, forKey: .tokens)
+        share = try container.decode(String.self, forKey: .share)
+        width = try container.decodeIfPresent(Double.self, forKey: .width)
+        mark = try container.decodeIfPresent(String.self, forKey: .mark)
+        open = try container.decodeIfPresent(DeveloperRoute.self, forKey: .open)
+        items = try container.decodeIfPresent([DeveloperContextItem].self, forKey: .items) ?? []
+    }
 }
 
 public struct DeveloperContextPart: Decodable, Sendable, Equatable {
