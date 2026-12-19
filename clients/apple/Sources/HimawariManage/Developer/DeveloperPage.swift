@@ -22,6 +22,7 @@ struct DeveloperPage: View {
         ScrollViewReader { proxy in
             page.task(id: openedContextAnchor) {
                 guard let openedContextAnchor else { return }
+                try? await Task.sleep(for: .milliseconds(500))
                 proxy.scrollTo(openedContextAnchor, anchor: .top)
             }
         }
