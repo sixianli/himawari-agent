@@ -188,6 +188,57 @@ describe("himawari-backup keeps a replica and uploads it", () => {
     fixture.database.close();
   });
 
+  it("[ADR-0351] brings the replica up to this moment without uploading, as the handover's fallback point", () => {
+    const fixture = host();
+    const first = backupCommand(fixture, "run", "--reason", "pre-deploy");
+    expect(first.status, first.stderr).toBe(0);
+    const before = statSync(replicaOf(fixture));
+    fixture.database.prepare("INSERT INTO runs (body) VALUES (randomblob(10))").run();
+    const child = backupCommand(fixture, "snapshot");
+    expect(child.status, child.stderr).toBe(0);
+    const line = child.stdout.split("\n").find((row) => row.startsWith("BACKUP_SNAPSHOT "));
+    expect(JSON.parse(line.slice("BACKUP_SNAPSHOT ".length))).toMatchObject({
+      path: replicaOf(fixture),
+      seconds: expect.any(Number),
+      bytes: expect.any(Number),
+    });
+    expect(statSync(replicaOf(fixture)).ino).toBe(before.ino);
+    const replica = new DatabaseSync(replicaOf(fixture), { readOnly: true });
+    expect(replica.prepare("SELECT count(*) AS n FROM runs").get().n).toBe(401);
+    replica.close();
+    const uploads = readFileSync(fixture.log, "utf8")
+      .trim()
+      .split("\n")
+      .filter((row) => JSON.parse(row)[0] === "backup");
+    expect(uploads).toHaveLength(1);
+    fixture.database.close();
+  });
+
+  it("[ADR-0351] refuses a handover snapshot while another backup holds the lock", () => {
+    const fixture = host();
+    mkdirSync(path.join(fixture.root, "work"), { recursive: true });
+    const holder = spawnSync(
+      "python3",
+      [
+        "-c",
+        "import fcntl,subprocess,sys; lock=open(sys.argv[1],'w'); fcntl.flock(lock, fcntl.LOCK_EX); r=subprocess.run(sys.argv[2:], capture_output=True, text=True); print(r.returncode); print(r.stderr)",
+        path.join(fixture.root, "work/backup.lock"),
+        "python3",
+        "-I",
+        backup,
+        "--settings",
+        fixture.settings,
+        "snapshot",
+      ],
+      { encoding: "utf8", env: { PATH: "/usr/bin:/bin" } },
+    );
+    const [code, ...rest] = holder.stdout.split("\n");
+    expect(code).toBe("75");
+    expect(rest.join("\n")).toContain("BACKUP_ALREADY_RUNNING");
+    expect(existsSync(replicaOf(fixture))).toBe(false);
+    fixture.database.close();
+  });
+
   it("restores the latest backup in a drill and checks it table by table", () => {
     const fixture = host();
     const child = backupCommand(fixture, "drill");

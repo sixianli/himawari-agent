@@ -6,6 +6,7 @@ import {
   type ModelRequestShape,
   type ModelUsageObservation,
   type ModelUsageStorePort,
+  type ToolUsageStats,
 } from "@himawari-agent/application/model-usage";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
@@ -103,11 +104,61 @@ export class SqliteModelUsageOperations {
     switch (operation) {
       case "modelUsage.record":
         return this.record(payload as RecordInput);
+      case "modelUsage.toolUsageStats":
+        return this.toolUsageStats(payload as { ownerId: string; agentId: string; since: string });
       case "modelUsage.isFollowUpTurn":
         return this.isFollowUpTurn(payload as { ownerId: string; agentId: string; runId: string });
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown model usage operation ${operation}`);
     }
+  }
+
+  private toolUsageStats(input: {
+    ownerId: string;
+    agentId: string;
+    since: string;
+  }): ToolUsageStats {
+    if (!validTime(input.since))
+      this.fail("PORT_INVALID_OPERATION", "Tool usage window is invalid");
+    const scope = [input.ownerId, input.agentId, input.since] as const;
+    const chat = this.database
+      .prepare(
+        `SELECT count(DISTINCT run_id) AS runs, count(*) AS modelCalls,
+                coalesce(sum(input_tokens), 0) AS inputTokens
+           FROM model_usage_observations
+          WHERE owner_id = ? AND agent_id = ? AND occurred_at >= ? AND purpose = 'chat'`,
+      )
+      .get(...scope) as { runs: number; modelCalls: number; inputTokens: number };
+    const compaction = this.database
+      .prepare(
+        `SELECT count(*) AS compactions, coalesce(sum(input_tokens), 0) AS compactionInputTokens,
+                coalesce(sum(output_tokens), 0) AS compactionOutputTokens
+           FROM model_usage_observations
+          WHERE owner_id = ? AND agent_id = ? AND occurred_at >= ? AND purpose = 'compaction'`,
+      )
+      .get(...scope) as {
+      compactions: number;
+      compactionInputTokens: number;
+      compactionOutputTokens: number;
+    };
+    const tools = this.database
+      .prepare(
+        `SELECT c.tool AS tool, count(DISTINCT c.run_id) AS runs
+           FROM tool_call_observations c
+          WHERE c.owner_id = ? AND c.agent_id = ? AND c.occurred_at >= ?
+            AND EXISTS (
+              SELECT 1 FROM model_usage_observations u
+               WHERE u.owner_id = c.owner_id AND u.agent_id = c.agent_id
+                 AND u.run_id = c.run_id AND u.purpose = 'chat'
+            )
+          GROUP BY c.tool ORDER BY c.tool`,
+      )
+      .all(...scope) as { tool: string; runs: number }[];
+    return {
+      ...chat,
+      ...compaction,
+      toolRuns: Object.fromEntries(tools.map(({ tool, runs }) => [tool, runs])),
+    };
   }
 
   private isFollowUpTurn(input: { ownerId: string; agentId: string; runId: string }): boolean {

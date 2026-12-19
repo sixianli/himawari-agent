@@ -136,7 +136,7 @@ describe("取消 Mac 运行的工作流不执行 PR 的代码", () => {
   it("只在 CI 跑完后触发，且只取默认分支上的那一个脚本", () => {
     expect(source).toMatch(/workflow_run:\s+workflows: \[CI\]\s+types: \[completed\]/u);
     expect(source).not.toMatch(/pull_request(_target)?:/u);
-    expect(source).toContain("sparse-checkout: scripts/ci/apple-red-cancel.mjs");
+    expect(source).not.toMatch(/^\s+ref:/mu);
     expect(source).not.toMatch(/npm (ci|install|run)|npx /u);
     expect(source).toContain("workflow_run.event == 'pull_request'");
   });

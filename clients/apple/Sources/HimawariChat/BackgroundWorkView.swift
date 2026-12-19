@@ -168,8 +168,7 @@ public struct BackgroundWorkSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(action: close) { Icon(.x, size: DesignTokens.IconSize.glassButton) }
-                        .accessibilityLabel(Text(L.text("process.sheet.close")))
+                    SystemCloseButton(action: close)
                 }
             }
             .navigationDestination(for: SubthreadRoute.self) { route in

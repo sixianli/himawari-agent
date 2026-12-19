@@ -1,6 +1,12 @@
 调用点：packages/runtime-pi/src/pi-runtime-adapter.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
+== chat.deferred-tools-header ==
+用途：系统提示里列出按需加载工具一节的标题，每行一个工具名和一句话用途
+位置：system　输出：free-text
+----
+按需加载的工具（没有预先给你，要用时先用 tool_search 按用途搜，搜到后下一步起可以调用）：
+
 == chat.tool-guidelines-header ==
 用途：系统提示里工具用法一节的标题
 位置：system　输出：free-text
@@ -86,8 +92,38 @@
 ----
 工具未执行：本轮不能管理后台任务，没有可用的任务授权。不要重试这个工具；告诉用户这一步现在做不了。
 
+== tools.result.tool-search.loaded ==
+用途：tool_search 搜到并加载了工具时结果的开头一句，后面每行一个工具名和一句话用途
+位置：tool-result　输出：free-text
+----
+已加载下面这些工具，从你的下一步起可以直接调用：
+
+== tools.result.tool-search.none ==
+用途：tool_search 没搜到任何还没加载的工具时的结果
+位置：tool-result　输出：free-text
+----
+没有找到匹配的工具。换个说法再搜一次；已经加载过的工具不会再出现在结果里，可以直接调用。
+
 == tools.tool-result-recall ==
 用途：tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文，太长的按段取
 位置：tools　输出：free-text
 ----
 取回本对话里一次工具结果的原文。上下文变长时，较早的工具结果会换成一行占位，占位里写着编号；一次结果太长时，上下文里只放第 1 段，末尾写着编号和共几段。需要细节（网页原文、搜索结果、文件内容）时，把编号填进 toolCallId；要看第几段就把段号填进 segment，不填是第 1 段。只读，不会重新执行那次工具。
+
+== tools.tool-search ==
+用途：tool_search 工具的描述：按用途搜系统提示里“按需加载的工具”一节列出的工具，搜到的下一步起可用
+位置：tools　输出：free-text
+----
+找工具。系统提示的“按需加载的工具”一节列出了没有预先给你的工具；要用其中某个、或者现有工具都做不了这件事时，先用它按用途搜，搜到的工具从你的下一步起就能直接调用，本对话之后一直可用。query 写要做的事或工具名，中文英文都行，例如“查日历”“发邮件”“calendar”。
+
+== tools.tool-search.limit ==
+用途：tool_search 的 limit 参数说明
+位置：tools　输出：free-text
+----
+最多加载几个，默认 8 个。
+
+== tools.tool-search.query ==
+用途：tool_search 的 query 参数说明
+位置：tools　输出：free-text
+----
+要做的事或工具名，例如“查日历”“发邮件”。

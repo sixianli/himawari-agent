@@ -348,8 +348,22 @@ export interface DeveloperRunDetail {
   readonly summariesFirstSeen: readonly { readonly digest: string; readonly at: string }[];
 }
 
+export interface RunStepDurationInput {
+  readonly ownerId: string;
+  readonly agentId: string;
+  readonly since: string;
+  readonly until: string;
+  readonly quantile: number;
+}
+
+export interface RunStepDuration {
+  readonly samples: number;
+  readonly quantileMs: number | null;
+}
+
 export interface DeveloperMetricsPort {
   readFacts(input: DeveloperFactsInput): Promise<DeveloperFacts>;
+  readStepDuration(input: RunStepDurationInput): Promise<RunStepDuration>;
   readRun(input: DeveloperRunInput): Promise<DeveloperRunDetail | null>;
   readMachine(input: DeveloperMachineInput): Promise<DeveloperMachine>;
   recordReleaseStart(input: ServiceReleaseStart): Promise<void>;

@@ -2,6 +2,7 @@ import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 
 export const MODEL_USAGE_PURPOSES = [
   "chat",
+  "compaction",
   "thread-title",
   "memory-capture",
   "memory-episode",
@@ -102,8 +103,25 @@ export interface CacheMiss {
   readonly missedTokens: number;
 }
 
+export interface ToolUsageStats {
+  readonly runs: number;
+  readonly modelCalls: number;
+  readonly inputTokens: number;
+  readonly compactions: number;
+  readonly compactionInputTokens: number;
+  readonly compactionOutputTokens: number;
+  readonly toolRuns: Readonly<Record<string, number>>;
+}
+
+export const TOOL_USAGE_WINDOW_DAYS = 30;
+
 export interface ModelUsageStorePort {
   record(observation: ModelUsageObservation): Promise<void>;
+  toolUsageStats?(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly since: string;
+  }): Promise<ToolUsageStats>;
   isFollowUpTurn?(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
