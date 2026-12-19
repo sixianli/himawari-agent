@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase, SqliteProductStateRepository } from "../src/index.ts";
+import { schemaCatalog } from "../src/schema-catalog.ts";
 
 const directories: string[] = [];
 
@@ -103,6 +104,13 @@ describe("[ADR-0360-D1] tool usage over the last 30 days, for choosing which too
       compactionInputTokens: 0,
       compactionOutputTokens: 0,
       toolRuns: {},
+    });
+  });
+
+  it("describes the reference list of request purposes in the schema catalog", () => {
+    expect(schemaCatalog.find(({ table }) => table === "model_usage_purposes")).toMatchObject({
+      productPort: "ModelUsageStorePort",
+      encryption: "metadata_only",
     });
   });
 });
