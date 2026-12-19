@@ -393,7 +393,6 @@ export async function harness(
     ...(() => {
       const adapter = new ProductThreadGatewayAdapter({
         repository: threads,
-        checkpoints: repository.threadDistillationState(),
         commands,
         queries: new ThreadQueryService(threads),
         forks: new ThreadForkService({ repository: threads, clock, authority: () => authority }),

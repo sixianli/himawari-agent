@@ -373,7 +373,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       clock,
       ids,
       threads: repository.threadRepository(),
-      threadSummaries: repository.threadDistillationState(),
       ledger: repository.decisionLedger(),
     }),
     { form: "context.form" },

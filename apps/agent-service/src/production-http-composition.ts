@@ -1032,7 +1032,6 @@ export async function createProductionHttpComposition(
         }
       : {}),
     repository: threads,
-    checkpoints: repository.threadDistillationState(),
     commands: threadCommands,
     queries: new ThreadQueryService(threads),
     forks: new ThreadForkService({
