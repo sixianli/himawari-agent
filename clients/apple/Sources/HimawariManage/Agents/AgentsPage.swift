@@ -1,55 +1,6 @@
 import HimawariDesign
 import SwiftUI
 
-struct AgentsPage: View {
-    let store: AgentsStore
-    let open: (String) -> Void
-    let back: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            SheetHeader(title: M.agentsTitle, leading: .back, action: back)
-            List {
-                Section {
-                    if store.phase == .unavailable, store.shown.isEmpty {
-                        Text(M.loadFailed).foregroundStyle(.secondary)
-                    } else if store.phase == .loaded, store.shown.isEmpty {
-                        Text(M.agentsEmpty).foregroundStyle(.secondary)
-                    }
-                    ForEach(store.shown) { agent in
-                        Button { open(agent.id) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(agent.name).foregroundStyle(.primary)
-                                    Text(AgentsPage.summary(agent)).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 0)
-                                Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                    }
-                } footer: {
-                    Text(M.agentsLead).foregroundStyle(Color.hmMuted)
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .timersListStyle()
-            .refreshable { await store.load() }
-        }
-        .himawariScreenBackground()
-        .task { await store.load() }
-    }
-
-    static func summary(_ agent: ConnectedAgent) -> String {
-        var parts: [String] = []
-        if agent.status != .active { parts.append(M.agentStatus(agent.status)) }
-        if let host = agent.clientHost { parts.append(host) }
-        parts.append(agent.lastSeenAt.flatMap(Timestamp.parse).map { M.agentLastSeen(M.relative($0)) } ?? M.agentNeverSeen)
-        return parts.joined(separator: " · ")
-    }
-}
-
 struct AgentPage: View {
     let store: AgentsStore
     let agentId: String
