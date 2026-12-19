@@ -184,7 +184,7 @@ private struct MessageLiftMenu: View {
                     entry.run()
                 } label: {
                     HStack(spacing: DesignTokens.Chat.liftIconGap) {
-                        Image(systemName: entry.glyph.rawValue)
+                        entry.glyph.symbol
                             .font(.body)
                             .frame(minWidth: DesignTokens.IconSize.listRow)
                             .accessibilityHidden(true)
