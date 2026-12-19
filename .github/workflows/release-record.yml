@@ -22,7 +22,6 @@ jobs:
           ref: main
           fetch-depth: 1
           persist-credentials: false
-          sparse-checkout: scripts/operations
       - name: 从这次上线运行和它的日志写出一条上线记录
         env:
           GH_TOKEN: ${{ github.token }}
