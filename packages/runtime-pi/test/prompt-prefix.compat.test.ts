@@ -1652,15 +1652,29 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(findConversationBreak(bodies.slice(2))).toBeNull();
   });
 
-  it("[ADR-0360] REVERSE: a tool used in most turns stays in the opening list and is never searched for", async () => {
-    const { bodies } = await searchConversation({ reminder_create: 60, calendar_read: 60 });
-    expect(requestTools(bodies[0] ?? "")).toEqual([
-      "reminder_create",
-      "calendar_read",
-      "tool_search",
-      "__pi_deferred_placeholder__",
-    ]);
-    expect(JSON.stringify(JSON.parse(bodies[0] ?? "{}").system)).not.toContain("- calendar_read:");
+  it("[ADR-0360] REVERSE: when every tool is used in most turns all stay in the opening list and tool_search is not offered", async () => {
+    const { bodies, requestsPerTurn } = await conversation(
+      THREE_TURNS,
+      (index) => ({ text: `回答${index}` }),
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60, calendar_read: 60 }),
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([1, 1, 1]);
+    for (const body of bodies)
+      expect(requestTools(body)).toEqual([
+        "reminder_create",
+        "calendar_read",
+        "__pi_deferred_placeholder__",
+      ]);
+    const system = JSON.stringify(JSON.parse(bodies[0] ?? "{}").system);
+    expect(system).not.toContain("- calendar_read:");
+    expect(system).not.toContain("tool_search");
     expect(bodies.flatMap(toolChanges)).toEqual([]);
   });
 

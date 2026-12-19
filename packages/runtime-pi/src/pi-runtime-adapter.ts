@@ -1609,7 +1609,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     };
 
     try {
-      const [binding, projection, descriptors, resources] = await Promise.all([
+      const [binding, projection, authorized, resources] = await Promise.all([
         this.#dependencies.models.resolve(request.modelRef),
         this.#dependencies.projection.resolveProjection(request),
         this.#dependencies.tools.listAuthorized(request.runId, request.capabilityHandleRefs),
@@ -1628,16 +1628,20 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       }
       this.#assertModelVisible(projection.contentClassification ?? request.dataClassification);
       const turn = turnPrompt(projection, this.#dependencies.timeZone.current());
+      const authorizedFrozen = authorized.filter((descriptor) => !isHandleTool(descriptor));
+      const residentNames = await this.#residentToolNames(
+        request,
+        binding.model,
+        authorizedFrozen,
+        authorizedFrozen.map((descriptor) => this.toolDefinition(descriptor)),
+      );
+      const descriptors = residentNames?.has(TOOL_SEARCH_TOOL_NAME)
+        ? authorized
+        : authorized.filter(({ definition }) => definition !== "tool-search");
       const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
       const handleDescriptors = descriptors.filter(isHandleTool);
       const frozenDefinitions = frozenDescriptors.map((descriptor) =>
         this.toolDefinition(descriptor),
-      );
-      const residentNames = await this.#residentToolNames(
-        request,
-        binding.model,
-        frozenDescriptors,
-        frozenDefinitions,
       );
       const residentDefinitions = frozenDefinitions.filter(
         ({ name }) => residentNames === undefined || residentNames.has(name),
@@ -2650,7 +2654,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       appendable: this.#toolChangeSupport.appendable(model),
       compactionTrigger: compactionTriggerTokens(model.contextWindow) ?? 0,
     });
-    resident.add(TOOL_SEARCH_TOOL_NAME);
+    if (definitions.some(({ name }) => name !== TOOL_SEARCH_TOOL_NAME && !resident.has(name)))
+      resident.add(TOOL_SEARCH_TOOL_NAME);
     return resident;
   }
 
