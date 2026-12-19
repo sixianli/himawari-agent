@@ -333,6 +333,19 @@ final class DataTransferTests: XCTestCase {
         XCTAssertEqual(normal.summary.title, M.statusAllNormal)
     }
 
+    func testTheDemoServerStatusUsesTheSameClockEveryLaunchSoTheAuditCanFindARowAgain() throws {
+        let wrapper = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(ManageDemo.serverStatus(.retry).utf8)) as? [String: Any])
+        let payload = try JSONSerialization.data(withJSONObject: try XCTUnwrap(wrapper["payload"]))
+        let status = try JSONDecoder().decode(ServerStatus.self, from: payload)
+        let retry = try XCTUnwrap(status.memoryBackground?.retries.first)
+        let failedAt = try XCTUnwrap(Timestamp.parse(retry.failedAt))
+        let retryAt = try XCTUnwrap(Timestamp.parse(retry.retryAt))
+        let calendar = Calendar.current
+        let noon = try XCTUnwrap(calendar.date(byAdding: .hour, value: 12, to: calendar.startOfDay(for: Date())))
+        XCTAssertEqual(failedAt, noon.addingTimeInterval(-4 * 60), "demo times follow the wall clock, so the same row reads differently each time the app is launched")
+        XCTAssertEqual(retryAt, noon.addingTimeInterval(2 * 60))
+    }
+
     func testTheUpkeepPageListsWhatWaitsAndEachRetryWithItsCauseAndCost() throws {
         let now = Date(timeIntervalSince1970: 1_795_237_200)
         let status = try decodeStatus(memoryBackgroundStatus(

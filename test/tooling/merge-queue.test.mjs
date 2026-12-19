@@ -790,6 +790,32 @@ describe("合并队列 [ADR-0268]", () => {
 });
 
 describe("合并队列的辅助逻辑 [ADR-0268]", () => {
+  it("[I-261219-jupm] 连不上 GitHub 的 git fetch 退避重试，重试用完仍失败才报 MQ_GIT_FAILED", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "mq-net-"));
+    try {
+      git(root, ["init", "--quiet"]);
+      git(root, ["remote", "add", "origin", "https://127.0.0.1:9/unreachable.git"]);
+      const waits = [];
+      const repo = createRepo({ cwd: root, sleep: (ms) => waits.push(ms) });
+      expect(() => repo.fetchMain()).toThrow(/MQ_GIT_FAILED git fetch/u);
+      expect(waits).toEqual([5000, 10000, 20000]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it("[I-261219-jupm] 不是网络的 git 失败不重试", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "mq-net-"));
+    try {
+      git(root, ["init", "--quiet"]);
+      git(root, ["remote", "add", "origin", root]);
+      const waits = [];
+      const repo = createRepo({ cwd: root, sleep: (ms) => waits.push(ms) });
+      expect(() => repo.fetchMain()).toThrow(/MQ_GIT_FAILED git fetch/u);
+      expect(waits).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
   it("只认队列脚本和工作流、策略和必需检查的定义这几处，交付模式、其余 CI 文件和同名前缀的文件不算", () => {
     expect(
       touchesGateFiles([

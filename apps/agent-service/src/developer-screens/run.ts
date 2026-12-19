@@ -31,6 +31,7 @@ const TARGET_LIMIT = 200;
 const WAIT_GAP_SHARE = 0.04;
 const MIN_BAR_SHARE = 0.008;
 const CONTEXT_ITEMS = 600;
+const CONTEXT_CHILDREN = 40;
 const TEXT_JOINER = "\n\n———\n\n";
 
 type Swatch = (typeof DEVELOPER_SWATCHES)[number];
@@ -208,6 +209,30 @@ interface ContextItem {
   readonly name: string;
   readonly key: string;
   readonly parts: readonly ModelRequestPart[];
+  readonly children: readonly ContextItem[];
+}
+
+const LEGACY_TURN_CONTEXT = "turn-context";
+
+function weightOf(parts: readonly ModelRequestPart[]): number {
+  return parts.reduce((sum, part) => sum + part.weight, 0);
+}
+
+function largestFirst(items: ContextItem[]): ContextItem[] {
+  return items.sort((left, right) => weightOf(right.parts) - weightOf(left.parts));
+}
+
+function historyMaterials(parts: readonly ModelRequestPart[]): ContextItem[] {
+  if (parts.every((part) => part.name === LEGACY_TURN_CONTEXT)) return [];
+  const names = [...new Set(parts.map((part) => part.name))];
+  return largestFirst(
+    names.map((name) => ({
+      name: MATERIALS[name] ?? name,
+      key: `h.material.${name}`,
+      parts: parts.filter((part) => part.name === name),
+      children: [],
+    })),
+  );
 }
 
 export function partName(part: ModelRequestPart): string {
@@ -236,15 +261,21 @@ function itemsOf(section: ModelRequestPart["section"], parts: readonly ModelRequ
   const indexed = parts.map((part, index) => ({ part, index }));
   if (section === "history") {
     const kinds = [...new Set(parts.map((part) => part.kind))];
-    return kinds.map((kind) => ({
-      name: HISTORY[kind] ?? kind,
-      key: `h.${kind}`,
-      parts: parts.filter((part) => part.kind === kind),
-    }));
+    return largestFirst(
+      kinds.map((kind) => {
+        const own = parts.filter((part) => part.kind === kind);
+        return {
+          name: HISTORY[kind] ?? kind,
+          key: `h.${kind}`,
+          parts: own,
+          children: kind === "material" ? historyMaterials(own) : [],
+        };
+      }),
+    );
   }
   return indexed.map(({ part }): ContextItem => {
     const name = partName(part);
-    return { name, key: `p.${part.digest}`, parts: [part] };
+    return { name, key: `p.${part.digest}`, parts: [part], children: [] };
   });
 }
 
@@ -266,6 +297,24 @@ export function contextBlock(
   const hit = call.cacheReadTokens;
   const mark = (from: number, to: number): Mark | null =>
     hit === null ? null : to <= hit ? "hit" : from >= hit ? "full" : "partial";
+  const contextRow = (
+    item: ContextItem,
+    itemTokens: number,
+    parentTokens: number,
+    itemMark: Mark | null,
+  ) => {
+    const target = item.children.length
+      ? null
+      : runTarget(input.view.detail.id, span.index, item.key);
+    return {
+      name: item.name,
+      tokens: tokens(itemTokens),
+      share: share(itemTokens, limit),
+      width: parentTokens > 0 ? Math.min(1, itemTokens / parentTokens) : 0,
+      mark: itemMark,
+      open: target === null ? null : { screen: "text" as const, target },
+    };
+  };
   const sections = [...new Set(parts.map((part) => part.section))];
   let before = 0;
   const groups = sections.map((section) => {
@@ -290,13 +339,21 @@ export function contextBlock(
         const itemTokens = size(item.parts);
         const itemFrom = inner;
         inner += itemTokens;
-        const target = runTarget(input.view.detail.id, span.index, item.key);
+        const itemMark = partMark === "partial" ? mark(itemFrom, inner) : null;
+        let childFrom = itemFrom;
         return {
-          name: item.name,
-          tokens: tokens(itemTokens),
-          share: share(itemTokens, limit),
-          mark: partMark === "partial" ? mark(itemFrom, inner) : null,
-          open: target === null ? null : { screen: "text" as const, target },
+          ...contextRow(item, itemTokens, tokensOf, itemMark),
+          items: item.children.slice(0, CONTEXT_CHILDREN).map((child) => {
+            const childTokens = size(child.parts);
+            const from = childFrom;
+            childFrom += childTokens;
+            return contextRow(
+              child,
+              childTokens,
+              itemTokens,
+              itemMark === "partial" ? mark(from, childFrom) : null,
+            );
+          }),
         };
       }),
     };
@@ -629,7 +686,9 @@ function itemOf(context: ScreenContext): ContextItem | null {
     const found = itemsOf(
       section,
       parts.filter((part) => part.section === section),
-    ).find((item) => item.key === key);
+    )
+      .flatMap((item) => [item, ...item.children])
+      .find((item) => item.key === key);
     if (found) return found;
   }
   return null;
@@ -670,9 +729,14 @@ export function digestsFor(
     const key = parts[2];
     const own = span.call?.parts ?? [];
     if (key?.startsWith("h.")) {
-      const kind = key.slice(2);
+      const [kind, name] = key.slice(2).split(".");
       return own
-        .filter((part) => part.section === "history" && part.kind === kind)
+        .filter(
+          (part) =>
+            part.section === "history" &&
+            part.kind === kind &&
+            (name === undefined || part.name === name),
+        )
         .map((part) => part.digest);
     }
     if (key?.startsWith("p.")) return [key.slice(2)];

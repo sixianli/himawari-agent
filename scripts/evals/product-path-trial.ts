@@ -19,6 +19,7 @@ import {
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
+import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
 import {
   assertToolsReachedComputer,
   readComputerWorkspace,
@@ -219,6 +220,7 @@ export function spentUsd(summary: unknown): number {
 export interface ProductPathBench {
   readonly offeredTools: ReadonlySet<string>;
   readonly relayBaseUrl: string;
+  readonly overBudget: EvalBudgetExceeded | undefined;
   run(input: TrialInput): Promise<TrialOutcome>;
   close(): Promise<void>;
 }
@@ -226,8 +228,10 @@ export interface ProductPathBench {
 export async function openProductPathBench(build: {
   readonly artifact: string;
   readonly context: string;
+  readonly capUsd: number;
 }): Promise<ProductPathBench> {
   const computers = new UserComputerClient(requireEvalComputers());
+  const budget = createEvalBudget({ capUsd: build.capUsd, price: PRODUCT_PATH_MODEL.cost });
   const dispatcher =
     process.env["HTTPS_PROXY"] || process.env["https_proxy"] ? new EnvHttpProxyAgent() : undefined;
   const offeredTools = new Set<string>();
@@ -237,6 +241,8 @@ export async function openProductPathBench(build: {
   const relay = await startModelRelay({
     upstream: UPSTREAM,
     apiKey: API_KEY,
+    budget,
+    defaultMaxOutputTokens: MAX_TOKENS,
     fetch: (url, init) =>
       proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
     observe: (bytes) => {
@@ -410,6 +416,9 @@ export async function openProductPathBench(build: {
   return {
     offeredTools,
     relayBaseUrl: relay.baseUrl,
+    get overBudget() {
+      return relay.refusedOverBudget;
+    },
     run,
     close: async () => {
       await relay.close();

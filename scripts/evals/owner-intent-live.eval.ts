@@ -5,6 +5,13 @@ import { OWNER_INTENT_QUESTION } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { ownerIntentRequestBody } from "../../packages/platform-node/src/owner-intent-decision.ts";
+import {
+  budgetedFetch,
+  createEvalBudget,
+  type EvalBudget,
+  perMillion,
+  unlessOverBudget,
+} from "./eval-budget.mjs";
 
 const JEV_BASE = process.env["EVAL_JEV_BASE_URL"] ?? "https://ai-gateway.vercel.sh/v1";
 const JEV_MODEL = process.env["EVAL_JEV_MODEL"] ?? "typesafe-ai/jev";
@@ -17,7 +24,7 @@ const MIN_CONFIDENCE = Number(process.env["EVAL_MIN_CONFIDENCE"] ?? "900");
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/owner-intent";
 const JEV_CALL_USD = 0.000015;
-const DEEPSEEK = { input: 0.15e-6, output: 0.6e-6 };
+const DEEPSEEK = { input: 0.15e-6, output: 0.6e-6, cacheRead: 0.15e-6 };
 
 interface Case {
   id: string;
@@ -42,17 +49,17 @@ const dataset = JSON.parse(
   readFileSync("test/fixtures/owner-intent-eval/dataset.json", "utf8"),
 ) as { cases: Case[] };
 let spentUsd = 0;
-
-function guard() {
-  if (spentUsd >= CAP_USD)
-    throw new Error(`EVAL_BUDGET_REACHED：已花 ${spentUsd.toFixed(4)} 美元，上限 ${CAP_USD}`);
+let evalBudget: EvalBudget | undefined;
+function budget(): EvalBudget {
+  evalBudget ??= createEvalBudget({ capUsd: CAP_USD, price: perMillion(DEEPSEEK) });
+  return evalBudget;
 }
 
-async function post(url: string, body: string): Promise<unknown> {
+async function post(url: string, body: string, budgeted: boolean): Promise<unknown> {
   let last = "";
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
-    const response = await fetch(url, {
+    const init = {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -60,7 +67,10 @@ async function post(url: string, body: string): Promise<unknown> {
         "x-opencode-session": "himawari-owner-intent-eval",
       },
       body,
-    }).catch((error: Error) => error);
+    };
+    const response = await (budgeted ? budgetedFetch(budget(), url, init) : fetch(url, init)).catch(
+      (error: Error) => unlessOverBudget(error),
+    );
     if (response instanceof Error) {
       last = `EVAL_NETWORK: ${response.message}`;
       continue;
@@ -74,7 +84,8 @@ async function post(url: string, body: string): Promise<unknown> {
 }
 
 async function askJev(item: Case): Promise<Answer> {
-  guard();
+  budget().spendFixed(JEV_CALL_USD);
+  spentUsd = budget().spentUsd;
   try {
     const body = await post(
       `${JEV_BASE}/decisions`,
@@ -82,8 +93,8 @@ async function askJev(item: Case): Promise<Answer> {
         ownerWords: item.ownerWords,
         action: item.action,
       }),
+      false,
     );
-    spentUsd += JEV_CALL_USD;
     const parsed = parseOwnerIntentDecision(body, JEV_MODEL) as {
       verdict: "explicit" | "not_explicit";
       confidence: number;
@@ -94,12 +105,12 @@ async function askJev(item: Case): Promise<Answer> {
       error: null,
     };
   } catch (error) {
+    unlessOverBudget(error as Error);
     return { verdict: null, confidence: null, error: (error as Error).message };
   }
 }
 
 async function askDeepSeek(item: Case): Promise<Answer> {
-  guard();
   try {
     const system = `${OWNER_INTENT_QUESTION.text}\n\n只输出一个 JSON：{"choice":"explicit"或"not_explicit","confidence":0到1000的整数,表示你对这个选择有多大把握}。`;
     const body = (await post(
@@ -119,13 +130,12 @@ async function askDeepSeek(item: Case): Promise<Answer> {
           },
         ],
       }),
+      true,
     )) as {
       choices?: { message?: { content?: string } }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
-    spentUsd +=
-      (body.usage?.prompt_tokens ?? 0) * DEEPSEEK.input +
-      (body.usage?.completion_tokens ?? 0) * DEEPSEEK.output;
+    spentUsd = budget().spentUsd;
     const text = body.choices?.[0]?.message?.content ?? "";
     const match = text.match(/\{[\s\S]*\}/u);
     const answer = JSON.parse(match?.[0] ?? "") as {
@@ -140,6 +150,7 @@ async function askDeepSeek(item: Case): Promise<Answer> {
       error: null,
     };
   } catch (error) {
+    unlessOverBudget(error as Error);
     return { verdict: null, confidence: null, error: (error as Error).message };
   }
 }
