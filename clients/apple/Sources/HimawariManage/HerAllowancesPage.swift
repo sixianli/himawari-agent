@@ -6,42 +6,41 @@ struct HerAllowancesPage: View {
     let memory: MemoryStore
     let back: () -> Void
     @State private var failed = false
-    @State private var choosingDays = false
+    @State private var daysFailed = false
 
     var body: some View {
         SettingsPage(title: M.allowancesTitle) {
             Section {
+                if memory.allowances.isEmpty {
+                    EmptyState(title: M.allowancesEmptyTitle, systemImage: "checkmark.shield", detail: M.allowancesEmpty)
+                }
                 ForEach(memory.allowances) { allowance in
                     AllowanceRow(allowance: allowance) { revoke(allowance) }
                 }
-            } footer: {
-                if memory.allowances.isEmpty {
-                    Text(M.allowancesEmpty).foregroundStyle(Color.hmMuted)
-                }
             }
-            if let days = memory.allowanceDays {
-                Section {
-                    Button { choosingDays = true } label: {
-                        SettingsRow(icon: nil, title: M.allowanceDaysTitle, value: M.allowanceDaysValue(days))
+            Section {
+                if let days = memory.allowanceDays {
+                    Picker(M.allowanceDaysTitle, selection: Binding(get: { days }, set: { setDays($0) })) {
+                        ForEach(Array(ClientCapabilities.allowanceDays), id: \.self) { value in
+                            Text(M.allowanceDaysValue(value)).tag(value)
+                        }
                     }
-                } footer: {
-                    Text(M.allowancesFoot).foregroundStyle(Color.hmMuted)
                 }
-            } else {
-                Section {} footer: {
-                    Text(M.allowancesFoot).foregroundStyle(Color.hmMuted)
-                }
+            } footer: {
+                Text(M.allowancesFoot).foregroundStyle(Color.hmMuted)
             }
         }
         .alert(M.revokeFailed, isPresented: $failed) {}
-        .sheet(isPresented: $choosingDays) {
-            AllowanceDaysSheet(days: memory.allowanceDays ?? ClientCapabilities.allowanceDays.lowerBound) { days in
+        .alert(M.allowanceDaysFailed, isPresented: $daysFailed) {}
+    }
+
+    private func setDays(_ days: Int) {
+        Task {
+            do {
                 try await memory.setAllowanceDays(days, reason: M.allowanceDaysTitle)
+            } catch {
+                daysFailed = true
             }
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
-            .presentationCornerRadius(ManageLayout.DetailSheetShape.cornerRadius)
-            .presentationBackground(Color.hmBackground)
         }
     }
 
@@ -75,59 +74,6 @@ struct AllowanceRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
-        }
-    }
-}
-
-struct AllowanceDaysSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var days: Int
-    @State private var saving = false
-    @State private var failed = false
-    let save: (Int) async throws -> Void
-
-    init(days: Int, save: @escaping (Int) async throws -> Void) {
-        _days = State(initialValue: days)
-        self.save = save
-    }
-
-    var body: some View {
-        VStack(spacing: DesignTokens.Allowance.pageGap) {
-            Text(M.allowanceDaysTitle)
-                .hmType(DesignTokens.TypeScale.sheetTitle)
-                .foregroundStyle(Color.hmText)
-            Picker(M.allowanceDaysTitle, selection: $days) {
-                ForEach(Array(ClientCapabilities.allowanceDays), id: \.self) { value in
-                    Text(M.allowanceDaysValue(value)).tag(value)
-                }
-            }
-            #if os(iOS)
-            .pickerStyle(.wheel)
-            #endif
-            .labelsHidden()
-            .frame(maxHeight: .infinity)
-            Button(M.allowanceDaysDone) { commit() }
-                .prominentButton()
-                .controlSize(.large)
-                .buttonSizing(.flexible)
-                .disabled(saving)
-        }
-        .padding(.top, DesignTokens.Size.sheetPaddingTop)
-        .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
-        .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
-        .alert(M.allowanceDaysFailed, isPresented: $failed) {}
-    }
-
-    private func commit() {
-        saving = true
-        Task {
-            defer { saving = false }
-            do {
-                try await save(days)
-                dismiss()
-            } catch {
-                failed = true
-            }
         }
     }
 }

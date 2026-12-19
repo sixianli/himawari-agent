@@ -120,6 +120,30 @@ enum ApprovalWords {
     }
 }
 
+struct HandledApprovalRow: View {
+    let approval: PendingApproval
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Size.rowGap) {
+            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
+                Text(approval.title)
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(Color.hmText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(L.text("approval.status.\(approval.status)"))
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                .foregroundStyle(Color.hmMuted)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: DesignTokens.Size.rowMinHeight)
+        .contentShape(Rectangle())
+    }
+}
+
 struct NavigationHeader: View {
     let title: Text
     let back: () -> Void
@@ -205,16 +229,13 @@ public struct ApprovalsView: View {
         } else {
             VStack(spacing: 0) {
                 ForEach(Array(model.handled.enumerated()), id: \.element.id) { index, approval in
-                    Button { open(approval) } label: {
-                        GroupedRow(Text(approval.title), icon: { EmptyView() }) { EmptyView() }
-                            .overlay(alignment: .bottomLeading) {
-                                Text(L.text("approval.status.\(approval.status)"))
-                                    .hmType(DesignTokens.TypeScale.caption)
-                                    .foregroundStyle(Color.hmMuted)
-                                    .padding(.bottom, 4)
-                            }
+                    NavigationLink {
+                        ApprovalDetailView(model: model, approval: approval, openThread: openThread) { opened = nil }
+                            .himawariScreenBackground()
+                    } label: {
+                        HandledApprovalRow(approval: approval)
                     }
-                    .buttonStyle(.pressable)
+                    .buttonStyle(.automatic)
                     if index < model.handled.count - 1 { RowSeparator() }
                 }
             }
@@ -260,13 +281,8 @@ public struct InlineApprovalCard: View {
                     Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
                 }
             } else {
-                Button(action: openList) {
-                    Text(L.text("approval.openList"))
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                Button(L.text("approval.openList"), action: openList)
+                    .buttonStyle(.bordered)
             }
         }
         .task { await model.refresh() }
@@ -578,14 +594,21 @@ public struct PermissionPrimerView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            GlassCircleButton(Text(L.text("common.close")), action: close) {
-                Icon(.x, size: DesignTokens.IconSize.glassButton)
-            }
+        NavigationStack {
+            content
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        SystemCloseButton(action: close)
+                    }
+                }
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Size.rowGap) {
             Text(L.format("permission.title", permission.name))
                 .hmType(DesignTokens.TypeScale.emptyTitle)
                 .foregroundStyle(Color.hmText)
-                .padding(.top, 6)
             Text(permission.purpose)
                 .hmType(DesignTokens.TypeScale.body)
                 .foregroundStyle(Color.hmText)
@@ -625,7 +648,6 @@ public struct PermissionPrimerView: View {
             }
         }
         .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
-        .padding(.top, DesignTokens.Size.sheetPaddingTop)
         .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
         .himawariScreenBackground()
     }

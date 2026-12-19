@@ -69,16 +69,6 @@ public struct HimawariActivityCard<Trailing: View>: View {
         }
         .padding(EdgeInsets(top: 14, leading: 18, bottom: 14, trailing: 14))
     }
-
-    public static func capsule(_ title: String, primary: Bool) -> some View {
-        Text(title)
-            .font(.subheadline.weight(primary ? .semibold : .regular))
-            .foregroundStyle(primary ? Color.hmOnText : Color.hmText)
-            .padding(.horizontal, primary ? 18 : 16)
-            .frame(minHeight: DesignTokens.Chat.liveActivityButton)
-            .background(primary ? Color.hmText : Color.hmFill, in: Capsule())
-            .contentShape(Capsule())
-    }
 }
 
 public struct HimawariIslandLabel: View {

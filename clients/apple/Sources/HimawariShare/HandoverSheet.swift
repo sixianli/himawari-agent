@@ -226,14 +226,8 @@ public struct HandoverSheet: View {
                 .hmType(DesignTokens.TypeScale.sheetTitle)
                 .foregroundStyle(Color.hmText)
             HStack {
-                Button(action: model.onClose) {
-                    Icon(.x, size: DesignTokens.Handover.closeIcon)
-                        .foregroundStyle(Color.hmText)
-                        .frame(width: DesignTokens.Size.glassButton, height: DesignTokens.Size.glassButton)
-                        .background(Color.hmFill, in: Circle())
-                }
-                .buttonStyle(.pressable)
-                .accessibilityLabel(Text(L.text("sheet.close")))
+                SystemCloseButton(action: model.onClose)
+                    .buttonStyle(.glass)
                 Spacer()
             }
         }

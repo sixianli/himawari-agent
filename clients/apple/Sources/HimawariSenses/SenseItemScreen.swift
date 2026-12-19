@@ -112,14 +112,16 @@ struct SenseActions: View {
             Button(action: primaryAction) {
                 Text(primary)
             }
-            .prominentButton()
+            .prominentButton(.bordered)
             .controlSize(.large)
             .buttonSizing(.flexible)
             .allowsHitTesting(!busy)
-            Button(secondary, action: secondaryAction)
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .buttonSizing(.flexible)
+            Button(action: secondaryAction) {
+                Text(secondary)
+            }
+            .prominentButton(.secondary)
+            .controlSize(.large)
+            .buttonSizing(.flexible)
         }
         .padding(.bottom, DesignTokens.Size.sheetPaddingBottom)
     }

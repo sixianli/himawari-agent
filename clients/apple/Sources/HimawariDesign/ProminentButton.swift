@@ -3,7 +3,8 @@ import SwiftUI
 public enum ProminentButtonKind {
     case glass
     case bordered
-    case surface
+    case secondary
+    case secondaryOn(Color)
 }
 
 public extension View {
@@ -13,9 +14,11 @@ public extension View {
         case .glass:
             buttonStyle(.glassProminent).foregroundStyle(Color.hmOnText)
         case .bordered:
-            buttonStyle(.borderedProminent).foregroundStyle(Color.hmOnText)
-        case .surface:
-            buttonStyle(.borderedProminent).tint(Color.hmSurface).foregroundStyle(Color.hmText)
+            buttonStyle(.borderedProminent).tint(Color.hmText).foregroundStyle(Color.hmOnText)
+        case .secondary:
+            buttonStyle(.borderedProminent).tint(Color.hmFill).foregroundStyle(Color.hmText)
+        case let .secondaryOn(fill):
+            buttonStyle(.borderedProminent).tint(fill).foregroundStyle(Color.hmText)
         }
     }
 }
