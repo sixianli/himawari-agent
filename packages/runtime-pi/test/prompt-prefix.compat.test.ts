@@ -924,6 +924,31 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(head(0)).not.toContain("/home/andy/demo");
   });
 
+  it("[I-261218-jwws] sends an unchanged runtime environment once even when it names a UTC instant the turn shows in the owner's time zone", async () => {
+    const environment: RuntimeProjectionContextBlock = {
+      authority: "non-authoritative",
+      kind: "runtime-environment",
+      ref: "runtime-environment",
+      content:
+        "运行环境说明：\n- 工作目录：/var/lib/himawari/workspace。\n【没处理成的事】\n- 来源 mail，原因 run_failed：70 件，最近一次 2026-12-11T12:38:12Z",
+      dataClassification: "private",
+    };
+    const { bodies } = await conversation(
+      ["看看目录", "再看一次", "现在呢"].map((prompt) => ({
+        prompt,
+        blocks: [ownerProfile, environment],
+      })),
+      (index) => ({ text: `回答${index}` }),
+    );
+    expect(findConversationBreak(bodies)).toBeNull();
+    const last = bodies.map((body) =>
+      JSON.stringify((JSON.parse(body) as { messages: unknown[] }).messages.at(-1)),
+    );
+    expect(last[0]).toContain("最近一次 2026-12-11T21:38:12+09:00");
+    expect(last[1]).not.toContain("工作目录：");
+    expect(last[2]).not.toContain("工作目录：");
+  });
+
   it("REVERSE: fails when the workspace is written back into the system prompt", async () => {
     const { bodies } = await conversation(
       ["/home/andy/demo", "/home/andy/demo", "没有工作目录"].map((workspace, index) => ({

@@ -738,7 +738,7 @@ function localWeekday(occurredAt: string, timeZone: string): string {
 }
 
 function turnPrompt(projection: RuntimeProjection, timeZone: string): string {
-  const { blocks: withoutEnvironment, environment } = splitRuntimeEnvironment(projection);
+  const { blocks: withoutEnvironment, environment } = splitRuntimeEnvironment(projection, timeZone);
   const { blocks, snapshot, changes } = splitMemorySnapshot({
     ...projection,
     contextBlocks: withoutEnvironment,
@@ -1598,7 +1598,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         throw new TypeError("RUNTIME_PROJECTION_EMPTY_PROMPT");
       }
       this.#assertModelVisible(projection.contentClassification ?? request.dataClassification);
-      const turn = turnPrompt(projection, this.#dependencies.timeZone.current());
+      const timeZone = this.#dependencies.timeZone.current();
+      const turn = turnPrompt(projection, timeZone);
       const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
       const handleDescriptors = descriptors.filter(isHandleTool);
       const frozenDefinitions = frozenDescriptors.map((descriptor) =>
@@ -2180,7 +2181,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             void session
               .sendCustomMessage(snapshot, { deliverAs: "steer" })
               .catch(() => session.abort());
-          const environment = runtimeEnvironmentAfterCompaction(session.messages, projection);
+          const environment = runtimeEnvironmentAfterCompaction(
+            session.messages,
+            projection,
+            timeZone,
+          );
           if (environment)
             void session
               .sendCustomMessage(environment, { deliverAs: "steer" })
