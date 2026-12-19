@@ -898,7 +898,7 @@ if (typeof computers.stateDirectory === "string") {
       log = buffer.toString("utf8").split("\n").slice(1);
     } catch {}
     if (log === null) continue;
-    const traceFields = ["at", "event", "action", "profile", "waitedMs", "ranMs", "code", "step", "ms"];
+    const traceFields = ["at", "event", "action", "profile", "while", "waitedMs", "ranMs", "code", "step", "ms"];
     const traces = [];
     const problems = {};
     for (const line of log) {
