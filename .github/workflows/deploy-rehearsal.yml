@@ -46,11 +46,10 @@ jobs:
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           INPUT_REPLAY: ${{ inputs.replay }}
         run: |
           if [ "$EVENT_NAME" = pull_request ]; then
-            node scripts/ci/deploy-rehearsal-scope.mjs "$BASE_SHA" HEAD
+            node scripts/ci/deploy-rehearsal-scope.mjs "$(git rev-parse HEAD^1)" HEAD
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "replay=${INPUT_REPLAY:-0}" >> "$GITHUB_OUTPUT"
@@ -160,12 +159,11 @@ jobs:
         id: plan
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           INPUT_OLD: ${{ inputs.old }}
         run: |
           new="$(git rev-parse HEAD)"
           if [ "$EVENT_NAME" = pull_request ]; then
-            old="$(git merge-base "$BASE_SHA" "$new")"
+            old="$(git rev-parse HEAD^1)"
           else
             old="${INPUT_OLD:-$(git rev-parse HEAD^1)}"
           fi
