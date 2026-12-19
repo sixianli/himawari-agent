@@ -144,6 +144,7 @@ export class ProductionRunTimings {
     const capture = runtime.captureStoppedAnswer;
     return {
       cancel: (runId, reason) => runtime.cancel(runId, reason),
+      pauseForHandover: () => runtime.pauseForHandover?.(),
       ...(capture ? { captureStoppedAnswer: (runId) => capture.call(runtime, runId) } : {}),
       async *run(request: RuntimeRequest): AsyncIterable<RuntimeEvent> {
         const iterator = runtime.run(request)[Symbol.asyncIterator]();

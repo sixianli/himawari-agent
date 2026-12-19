@@ -9,7 +9,6 @@ import AppKit
 
 public struct ChatView: View {
     private let store: ChatStore
-    private let close: (() -> Void)?
     private let openHerPage: (() -> Void)?
     private let threadId: String
     @State private var draft = ""
@@ -80,12 +79,10 @@ public struct ChatView: View {
         threadId: String,
         draft: String = "",
         openHerPage: (() -> Void)? = nil,
-        close: (() -> Void)? = nil,
         explainSpoken: ((ThreadMessage) -> AnyView)? = nil,
         fileChanges: ChatFileChanges? = nil
     ) {
         self.store = store
-        self.close = close
         self.explainSpoken = explainSpoken
         self.fileChanges = fileChanges
         self.openHerPage = openHerPage
@@ -153,8 +150,7 @@ public struct ChatView: View {
     #endif
 
     private var showsEmptyFlower: Bool {
-        close == nil
-            && store.transcript(in: threadId).isEmpty
+        store.transcript(in: threadId).isEmpty
             && store.queuedMessages(in: threadId).isEmpty
             && !store.showsStreaming(in: threadId)
     }
@@ -395,7 +391,7 @@ public struct ChatView: View {
         guard message.role != .system, let raw = store.texts[message.contentRef] else { return nil }
         let fromAgent = message.role == .agent
         return MessageMenuActions(
-            reply: close == nil ? { startReply(to: message) } : nil,
+            reply: { startReply(to: message) },
             copy: { copyToPasteboard(MessageCopy.text(raw, fromAgent: fromAgent)) },
             select: { selecting = SelectableMessage(id: message.messageId, text: raw, fromAgent: fromAgent) },
             why: explains(message) ? { shownWhy = ShownWhy(message: message, spoken: explainsSpoken(message)) } : nil,
@@ -477,16 +473,6 @@ public struct ChatView: View {
 
     private var header: some View {
         ZStack(alignment: .top) {
-            if let close {
-                HStack {
-                    GlassCircleButton(Text(L.text("chat.back")), action: close) {
-                        Icon(.chevronLeft, size: DesignTokens.IconSize.glassButton)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, DesignTokens.Size.pagePaddingX)
-                .frame(height: puckSide)
-            }
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                 ChatPuck(mood: avatarMood, open: openHerPage)
                     .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
@@ -517,7 +503,7 @@ public struct ChatView: View {
     }
 
     private var shownBackgroundWork: BackgroundWork? {
-        guard close == nil, let work = store.backgroundWork, work.showsEntry else { return nil }
+        guard let work = store.backgroundWork, work.showsEntry else { return nil }
         return work
     }
 
@@ -1130,7 +1116,6 @@ struct ChatRowView: View, @MainActor Equatable {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.bordered)
-            .controlSize(.small)
             .task(id: runId) { await actions.showExecution(runId) }
         } else {
             withPreview(runId: runId, line: line) {
