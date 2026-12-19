@@ -27,7 +27,7 @@ const FILTERS: readonly {
   { key: "failed", label: "失败", keep: (run) => run.status === "failed" },
   { key: "slow", label: "慢", keep: isSlow },
   { key: "halted", label: "叫停", keep: isHalted },
-  { key: "tool", label: "工具出错", keep: (run) => run.toolFailures > 0 },
+  { key: "tool", label: "工具执行出错", keep: (run) => run.toolFailures > 0 },
 ];
 
 const ONLY: readonly {

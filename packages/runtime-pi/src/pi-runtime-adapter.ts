@@ -443,9 +443,27 @@ function messageProgress(
   };
 }
 
+function rejectedBeforeRun(result: unknown): unknown {
+  const shown = result && typeof result === "object" ? (result as Record<string, unknown>) : {};
+  const details =
+    shown["details"] && typeof shown["details"] === "object"
+      ? (shown["details"] as Record<string, unknown>)
+      : {};
+  return {
+    ...shown,
+    details: {
+      ...details,
+      productOutcome: "failed",
+      dispatchState: "not_sent",
+      errorCode: "TOOL_REJECTED_BEFORE_RUN",
+    },
+  };
+}
+
 interface RunLogPointers {
   assistantRef: PayloadRef | undefined;
   readonly toolEndedAt: Map<string, string>;
+  readonly toolsStarted: Set<string>;
 }
 
 const EMPTY_RESOURCES: AuthorizedPiResources = Object.freeze({
@@ -1572,7 +1590,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     let turnIndex = 0;
     let messageSequence = 0;
     let servedModel: string | undefined;
-    const runLog: RunLogPointers = { assistantRef: undefined, toolEndedAt: new Map() };
+    const runLog: RunLogPointers = {
+      assistantRef: undefined,
+      toolEndedAt: new Map(),
+      toolsStarted: new Set(),
+    };
     let finalAssistant: AssistantMessage | undefined;
     const answeredTexts: string[] = [];
     const shownAnswer = new Map<unknown, string>();
@@ -2064,6 +2086,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               return result;
             },
             begin: (toolCallId, parallel) => {
+              runLog.toolsStarted.add(toolCallId);
               if (parallel && !suspended && !unknownTool) parallelToolsInFlight.add(toolCallId);
             },
             settle: (toolCallId) => {
@@ -2892,7 +2915,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           capabilityRef: descriptor.capabilityRef,
           toolCallId: event.toolCallId,
           toolName: event.toolName,
-          outcome: toolResultOutcome({ result: event.result, isError: event.isError }),
+          outcome: toolResultOutcome({
+            result:
+              runLog.toolsStarted.delete(event.toolCallId) || !event.isError
+                ? event.result
+                : rejectedBeforeRun(event.result),
+            isError: event.isError,
+          }),
           occurredAt: now,
         });
         break;

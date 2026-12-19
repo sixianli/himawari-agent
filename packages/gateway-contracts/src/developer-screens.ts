@@ -23,6 +23,7 @@ export const DEVELOPER_SCREENS = [
   "misscall",
   "context",
   "tools",
+  "toolerror",
   "app",
   "appbuild",
   "hangs",

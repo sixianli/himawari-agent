@@ -174,8 +174,10 @@ export interface DeveloperAppScrollFact {
 
 export interface DeveloperToolFact {
   readonly runId: string;
+  readonly toolCallId: string;
   readonly tool: string;
   readonly outcome: string;
+  readonly errorCode: string | null;
   readonly durationMs: number | null;
   readonly occurredAt: string;
 }
@@ -317,6 +319,7 @@ export interface DeveloperRunTool {
   readonly toolCallId: string;
   readonly tool: string;
   readonly outcome: string;
+  readonly errorCode: string | null;
   readonly durationMs: number | null;
   readonly occurredAt: string;
 }

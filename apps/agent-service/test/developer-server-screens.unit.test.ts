@@ -378,7 +378,7 @@ describe("I-261215-8jxi: server, model, evals, feature and version pages show re
           .map((entry) => [entry.title, entry.detail, entry.value]),
       ).toEqual([
         ["长期记忆", "评测漏掉", "2 / 3"],
-        ["接应用办事", "工具失败率", "—"],
+        ["接应用办事", "工具执行出错率", "—"],
         ["主动", "提案被拒或没理", "100%"],
         ["拆任务", "子任务失败", "1 次"],
       ]);
@@ -386,7 +386,7 @@ describe("I-261215-8jxi: server, model, evals, feature and version pages show re
       const apps = await read("feature", "apps");
       expect(apps.title).toBe("接应用办事");
       expect(rows(apps)).toEqual([
-        ["工具调用失败率", null, "—", "ink"],
+        ["工具执行出错率", null, "—", "ink"],
         ["你拒绝的批准", null, "1 / 1", "ink"],
         ["做完又撤回", null, "0 次", "ink"],
         ["要重新授权的连接", null, "1 个", "red"],

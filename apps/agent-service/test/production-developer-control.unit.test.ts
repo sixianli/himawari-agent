@@ -80,6 +80,7 @@ function busyWeek(database: ReturnType<typeof openQualifiedDatabase>): void {
       .run(id, outcome);
   toolCall("ok", "succeeded");
   toolCall("broken", "failed");
+  toolCall("refused", "not_dispatched");
   database
     .prepare(
       `INSERT INTO developer_recording_starts (metric, started_at)
@@ -356,7 +357,10 @@ describe("[ADR-0327] developer home screen", () => {
           kind: "card",
           rows: [
             row("评测退步", "没有成绩", { open: { screen: "evals", target: null } }),
-            row("工具出错", "1 / 2 次", { open: { screen: "tools", target: null } }),
+            row("工具执行出错", "1 / 3 次", {
+              detail: "另有 1 次没执行就被拦下",
+              open: { screen: "tools", target: null },
+            }),
             row("你叫停或拒绝", "1 / 2 轮", { open: { screen: "quality", target: null } }),
             row("本月花费", "$2.50 / $155", {
               open: { screen: "money", target: null },
@@ -375,8 +379,8 @@ describe("[ADR-0327] developer home screen", () => {
               detail: "评测漏掉",
               open: { screen: "feature", target: "memory" },
             }),
-            row("接应用办事", "50%", {
-              detail: "工具失败率",
+            row("接应用办事", "33%", {
+              detail: "工具执行出错率",
               open: { screen: "feature", target: "apps" },
             }),
             row("主动", "—", {
@@ -439,7 +443,7 @@ describe("[ADR-0327] developer home screen", () => {
               open: { screen: "cache", target: null },
               spark: { values: [null, null, null, null, null, null, null, null], ticks: [] },
             }),
-            row("工具出错", "0 / 0 次", { open: { screen: "tools", target: null } }),
+            row("工具执行出错", "0 / 0 次", { open: { screen: "tools", target: null } }),
             row("你叫停或拒绝", "0 / 0 轮", { open: { screen: "quality", target: null } }),
             row("本月花费", "$0.00 / $155", {
               open: { screen: "money", target: null },
@@ -456,7 +460,7 @@ describe("[ADR-0327] developer home screen", () => {
               open: { screen: "feature", target: "memory" },
             }),
             row("接应用办事", "—", {
-              detail: "工具失败率",
+              detail: "工具执行出错率",
               open: { screen: "feature", target: "apps" },
             }),
             row("主动", "—", {
@@ -752,7 +756,7 @@ describe("[ADR-0327] developer failure screens", () => {
           { label: "失败 3", selected: false, open: { screen: "runs", target: "failed" } },
           { label: "慢 0", selected: false, open: { screen: "runs", target: "slow" } },
           { label: "叫停 0", selected: false, open: { screen: "runs", target: "halted" } },
-          { label: "工具出错 0", selected: false, open: { screen: "runs", target: "tool" } },
+          { label: "工具执行出错 0", selected: false, open: { screen: "runs", target: "tool" } },
         ],
       });
       expect(all.blocks[1]).toMatchObject({
@@ -854,7 +858,7 @@ describe("[ADR-0327] developer first-text screen", () => {
                 { swatch: "tool", share: 6 / 15 },
                 { swatch: "model", share: 5 / 15 },
               ],
-              row: row("先调工具 6.0 秒 · web_search ×2", "15.0 秒", {
+              row: row("先调工具 6.0 秒 · web_search ×3", "15.0 秒", {
                 open: { screen: "run", target: "chat-slow" },
                 detail: "12-03 10:00 · 对话",
                 valueTone: "red",

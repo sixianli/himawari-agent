@@ -139,17 +139,25 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
   invocation(FIRST, "a1", 1_000, 30_000);
   invocation(SECOND, "b1", 121_000, 40_000);
   invocation(SECOND, "b2", 130_000, 20_000);
-  const tool = (runId: string, id: string, name: string, outcome: string, ms: number) =>
+  const tool = (
+    runId: string,
+    id: string,
+    name: string,
+    outcome: string,
+    ms: number | null,
+    errorCode: string | null = null,
+  ) =>
     database
       .prepare(
         `INSERT INTO tool_call_observations (owner_id, agent_id, run_id, tool_call_id, tool,
-           outcome, duration_ms, occurred_at)
-         VALUES ('o', 'a', ?, ?, ?, ?, ?, ?)`,
+           outcome, error_code, duration_ms, occurred_at)
+         VALUES ('o', 'a', ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(runId, id, name, outcome, ms, at(10_000));
+      .run(runId, id, name, outcome, errorCode, ms, at(10_000));
   tool(FIRST, "c1", "web_search", "succeeded", 400);
   tool(FIRST, "c2", "bash", "succeeded", 6_000);
-  tool(SECOND, "c3", "web_search", "failed", 800);
+  tool(SECOND, "c3", "web_search", "failed", 800, "BROWSER_NAVIGATION_FAILED");
+  tool(SECOND, "c4", "bash", "not_dispatched", null, "TOOL_REJECTED_BEFORE_RUN");
   database
     .prepare(
       "INSERT INTO owner_run_stops (owner_id, agent_id, run_id, stopped_at) VALUES ('o', 'a', ?, ?)",
@@ -163,7 +171,7 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
     .run(at(-86_400_000), at(-86_400_000));
 }
 
-async function developer() {
+async function developer(steps: readonly Text[] = []) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-cost-"));
   directories.push(stateRoot);
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
@@ -238,7 +246,7 @@ async function developer() {
   };
   await record(FIRST, "a1", prefix(BEFORE_TIME), 10_000, 0, 2_000, ["m1"]);
   await record(SECOND, "b1", prefix(AFTER_TIME), 12_000, 0, 122_000, ["m1-changed", "m2"]);
-  await record(SECOND, "b2", prefix(AFTER_TIME), 12_500, 12_000, 131_000, [
+  await record(SECOND, "b2", [...prefix(AFTER_TIME), ...steps], 12_500, 12_000, 131_000, [
     "m1-changed",
     "m2",
     "m3",
@@ -310,6 +318,49 @@ const rowsOf = (screen: DeveloperScreen, nth: number) =>
   ]);
 
 describe("[ADR-0327] developer cache, context, tools, quality and money screens", () => {
+  it("lists each call behind one tool error code with the first line the tool returned and opens that step", async () => {
+    const { read, close } = await developer([
+      { section: "steps", kind: "tool_call", name: "web_search", text: '{"query":"x.com"}' },
+      {
+        section: "steps",
+        kind: "tool_result",
+        name: "web_search",
+        text: "\nnet::ERR_HTTP_RESPONSE_CODE_FAILURE at https://x.com/\n第二行不显示",
+      },
+    ]);
+    try {
+      const reason = await read("toolerror", "failed|BROWSER_NAVIGATION_FAILED");
+      expect(reason.title).toBe("BROWSER_NAVIGATION_FAILED");
+      expect(blocks(reason, "headline")[0]?.items).toEqual([
+        {
+          value: "1 次",
+          valueTone: "ink",
+          label: "执行出错",
+          sub: "工具动手了，没成功",
+          subTone: "sub",
+        },
+      ]);
+      expect(rowsOf(reason, 0)).toEqual([
+        [
+          "12-14 10:00:10 · web_search",
+          "net::ERR_HTTP_RESPONSE_CODE_FAILURE at https://x.com/",
+          null,
+          "ink",
+          "step",
+        ],
+      ]);
+      expect(blocks(reason, "card")[0]?.rows[0]?.open?.target).toMatch(/^run:second\|\d+$/u);
+      const blocked = await read("toolerror", "not_dispatched|TOOL_REJECTED_BEFORE_RUN");
+      expect(rowsOf(blocked, 0)).toEqual([
+        ["12-14 10:00:10 · bash", "报错原文只留 30 天，已经删了或没记下", null, "ink", "step"],
+      ]);
+      const other = await read("toolerror", "failed|TOOL_REJECTED_BEFORE_RUN");
+      expect(rowsOf(other, 0)).toEqual([["这段时间没有", null, null, "ink", null]]);
+    } finally {
+      await close();
+    }
+  });
+
   it("splits uncached tokens by how long since the last call and prices them with each call's own prices", async () => {
     const { read, close } = await developer();
     try {
@@ -413,15 +464,30 @@ describe("[ADR-0327] developer cache, context, tools, quality and money screens"
     const { read, close } = await developer();
     try {
       const tools = await read("tools");
-      expect(blocks(tools, "headline")[0]?.items[0]).toMatchObject({
-        value: "1 次",
-        label: "工具调用出错 · 共 3 次",
-      });
-      expect(rowsOf(tools, 0).map((entry) => entry.slice(0, 3))).toEqual([
-        ["web_search", "2 次 · 一般 0.6 秒", "出错 1"],
-        ["bash", "1 次 · 一般 6.0 秒", null],
+      expect(
+        blocks(tools, "headline")[0]?.items.map((item) => [item.value, item.label, item.sub]),
+      ).toEqual([
+        ["1 次", "执行出错", "工具动手了，没成功"],
+        ["1 次", "被拦下", "没动手就被拒绝"],
       ]);
-      expect(rowsOf(tools, 1).map((entry) => entry[4])).toEqual(["run"]);
+      expect(blocks(tools, "section").map((section) => section.title)).toEqual([
+        "按工具 · 共 4 次",
+        "执行出错的原因",
+        "被拦下的原因",
+      ]);
+      expect(rowsOf(tools, 0).map((entry) => entry.slice(0, 3))).toEqual([
+        ["bash", "2 次 · 一般 6.0 秒", "被拦下 1"],
+        ["web_search", "2 次 · 一般 0.6 秒", "执行出错 1"],
+      ]);
+      expect(rowsOf(tools, 1)).toEqual([
+        ["BROWSER_NAVIGATION_FAILED", "web_search · 最近 12-14 10:00", "1 次", "ink", "toolerror"],
+      ]);
+      expect(rowsOf(tools, 2)).toEqual([
+        ["TOOL_REJECTED_BEFORE_RUN", "bash · 最近 12-14 10:00", "1 次", "ink", "toolerror"],
+      ]);
+      expect(blocks(tools, "card")[2]?.rows[0]?.open?.target).toBe(
+        "not_dispatched|TOOL_REJECTED_BEFORE_RUN",
+      );
       const quality = await read("quality");
       expect(blocks(quality, "headline")[0]?.items[0]?.value).toBe("1 / 2 轮");
       expect(rowsOf(quality, 0).map((entry) => entry[4])).toEqual(["run"]);
