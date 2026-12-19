@@ -5,7 +5,6 @@
 "eval.stop" = "Done";
 "eval.previous" = "Previous";
 "eval.skip" = "Skip";
-"eval.close" = "Close";
 "eval.allDone" = "All recorded. Thank you.";
 "eval.export" = "When you finish, open the Files app, go to On My iPhone → Himawari → listen-eval, and AirDrop the whole folder to your Mac.";
 "eval.routeNow" = "Microphone now: %@";

@@ -172,7 +172,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
       ...(input.userComputers
         ? { userComputers: { socketPath: input.userComputers.socketPath } }
         : {}),
-      timeZone: "Asia/Tokyo",
     },
   };
 }

@@ -80,10 +80,7 @@ export interface TrialOptions {
   readonly overLimit: () => boolean;
   readonly fetch?: typeof globalThis.fetch;
   readonly runId?: RuntimeRequest["runId"];
-  readonly configuration?: (
-    stateRoot: string,
-    timeZone: string,
-  ) => ReturnType<typeof liveConfiguration>;
+  readonly configuration?: (stateRoot: string) => ReturnType<typeof liveConfiguration>;
   readonly tools?: (input: {
     readonly configuration: ReturnType<typeof liveConfiguration>;
     readonly workspaceRoot: string;
@@ -538,7 +535,6 @@ function productionToolDescriptors(
 
 export function liveConfiguration(
   stateRoot: string,
-  timeZone: string,
   base: ReturnType<typeof createAiGatewayLiveConfiguration> = createAiGatewayLiveConfiguration(
     stateRoot,
   ),
@@ -553,7 +549,6 @@ export function liveConfiguration(
     ...base,
     runPolicy: {
       version: "jarvis-test-policy-v1",
-      timeZone,
       systemInstruction: LIVE_SYSTEM_INSTRUCTION,
       memoryLimit: MEMORY_LIMIT,
       coding: {
@@ -581,7 +576,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
   const runId = options.runId ?? createRunId(`run-answer-eval-${item.id}-${options.trial}`);
   const { formed, material, adapters, clock, sessionId, historyThreadId, historyMessages } =
     await assembleContext(dataset, item, stateRoot, runId);
-  const configuration = (options.configuration ?? liveConfiguration)(stateRoot, dataset.timeZone);
+  const configuration = (options.configuration ?? liveConfiguration)(stateRoot);
   const source: RunExecutionSource = {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,

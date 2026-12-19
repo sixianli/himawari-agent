@@ -336,8 +336,7 @@ struct RoundSheet: View {
             RoundPage(store: store, threadId: threadId, runId: runId)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button(action: close) { Icon(.x, size: DesignTokens.IconSize.glassButton) }
-                            .accessibilityLabel(Text(L.text("process.sheet.close")))
+                        SystemCloseButton(action: close)
                     }
                 }
         }

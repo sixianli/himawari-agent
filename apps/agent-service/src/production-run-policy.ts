@@ -19,6 +19,7 @@ import {
   webProviderChain,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import {
   CHAT_CAPABILITIES_HEADER,
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
@@ -338,5 +339,10 @@ export function configuredWorkspaceRoot(
   clock: ClockPort,
 ): () => Promise<string | null> {
   const grant = configuredWorkspaceGrant(configuration, repository, clock);
-  return async () => (await grant())?.displayPath ?? null;
+  const computer = Boolean(configuration.runPolicy?.userComputers);
+  return async () => {
+    const found = await grant();
+    if (!found) return null;
+    return computer ? COMPUTER_WORKSPACE : found.displayPath;
+  };
 }
