@@ -14,7 +14,7 @@ import type { ScreenContext } from "../src/developer-screens/context.js";
 
 const T0 = Date.parse("2026-12-19T00:00:00.000Z");
 const MINUTE = 60_000;
-const CLAUDE = "claude-sonnet-5-5";
+const HOUR_TIER_MODEL = "hour-tier-model";
 
 function call(
   id: string,
@@ -27,7 +27,7 @@ function call(
     occurredAt: new Date(T0 + minutes * MINUTE).toISOString(),
     purpose: "chat",
     provider: "magpie",
-    model: CLAUDE,
+    model: HOUR_TIER_MODEL,
     outputTokens: 100,
     cacheWriteTokens: 0,
     cacheWrite5mTokens: 0,
@@ -132,10 +132,10 @@ describe("[ADR-0339] cache page splits every missed token into exactly one cause
   it("reads retention from the tier the provider reported and lists real reads by gap", () => {
     const context = contextOf(week);
     expect(retentions(context)).toEqual([
-      { model: CLAUDE, retentionMs: 60 * MINUTE },
+      { model: HOUR_TIER_MODEL, retentionMs: 60 * MINUTE },
       { model: "deepseek-v4-flash", retentionMs: null },
     ]);
-    expect(readsByGap(context, CLAUDE)).toEqual([
+    expect(readsByGap(context, HOUR_TIER_MODEL)).toEqual([
       { label: "隔不到 5 分钟", read: 1, total: 1 },
       { label: "隔 5～30 分钟", read: 0, total: 0 },
       { label: "隔 30～60 分钟", read: 1, total: 1 },
@@ -152,6 +152,6 @@ describe("[ADR-0339] cache page splits every missed token into exactly one cause
     expect(missShares(context)).toEqual([]);
     expect(avoidableMicros(missShares(context))).toBe(0);
     expect(keepaliveCalls(context)).toEqual([]);
-    expect(retentions(context)).toEqual([{ model: CLAUDE, retentionMs: null }]);
+    expect(retentions(context)).toEqual([{ model: HOUR_TIER_MODEL, retentionMs: null }]);
   });
 });
