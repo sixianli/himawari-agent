@@ -1198,7 +1198,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       },
     );
     expect(shared).toContain(false);
-    expect(purposes.filter((purpose) => purpose === "other").length).toBeGreaterThan(0);
+    expect(purposes.filter((purpose) => purpose === "compaction").length).toBeGreaterThan(0);
     expect(purposes.filter((purpose) => purpose === "chat").length).toBeGreaterThan(0);
     const summaries = bodies.filter((body) => body.includes("<conversation>"));
     expect(summaries.length).toBeGreaterThan(0);
@@ -1285,7 +1285,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(summary.messages.at(-1)).toMatchObject({ role: "user" });
     expect(JSON.stringify(summary.messages.at(-1))).toMatch(/最后 \d+ 条消息会原样留在对话里/);
     expect(JSON.stringify(summary)).not.toContain("<conversation>");
-    expect(purposes).toContain("other");
+    expect(purposes).toContain("compaction");
   });
 
   it("[COMPACT-3] never runs a tool when the shared summary request comes back as a tool call, and reports the failed compaction", async () => {

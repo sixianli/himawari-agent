@@ -1174,7 +1174,7 @@ async function admitPiStream(
   onAdmissionFailed: PiAgentRuntimeAdapterDependencies["onModelAdmissionFailed"],
   usageRecording: PiAgentRuntimeAdapterDependencies["usage"],
   redactionRuleset: number | undefined,
-  usagePurpose: "chat" | "other",
+  usagePurpose: "chat" | "compaction",
   onRequestRejected: PiAgentRuntimeAdapterDependencies["onModelRequestRejected"],
   runCancelled: () => boolean,
 ): Promise<AssistantMessageEventStream> {
@@ -2005,7 +2005,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             this.#dependencies.onModelAdmissionFailed,
             this.#dependencies.usage,
             bundle?.redactionRuleset,
-            summaryContext ? "other" : "chat",
+            summaryContext ? "compaction" : "chat",
             this.#dependencies.onModelRequestRejected,
             () => this.#runsCancelledForGood.has(request.runId),
           );
