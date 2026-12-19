@@ -122,7 +122,7 @@ jobs:
     needs: changes
     if: ${{ inputs.only != 'scroll' && inputs.only != 'audit' && (needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' || needs.changes.outputs.e2e == 'true') }}
     runs-on: macos-26
-    timeout-minutes: 359
+    timeout-minutes: 360
     env:
       CLIENT: ${{ needs.changes.outputs.client == 'true' && inputs.only != 'iphone-e2e' }}
       MAC: ${{ needs.changes.outputs.client == 'true' && needs.changes.outputs.mac == 'true' && inputs.only != 'iphone-e2e' }}
@@ -168,7 +168,7 @@ jobs:
           clients/apple/scripts/block-trust-store-updates.sh
           xcrun simctl boot "$udid"
       - name: 跑 HimawariCore 单元测试
-        timeout-minutes: 20
+        timeout-minutes: 19
         if: ${{ env.CLIENT == 'true' }}
         working-directory: clients/apple
         run: swift test
@@ -364,7 +364,7 @@ jobs:
           -destination 'generic/platform=macOS'
           CODE_SIGNING_ALLOWED=NO
       - name: 起真后端，在同一台模拟器上跑端到端测试（真登录、真发消息、真审批）
-        timeout-minutes: 62
+        timeout-minutes: 64
         id: e2e
         if: ${{ (github.event_name == 'pull_request' && success() || github.event_name != 'pull_request' && !cancelled()) && steps.build.outcome == 'success' && needs.changes.outputs.e2e == 'true' }}
         env:

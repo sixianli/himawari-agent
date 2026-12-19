@@ -157,11 +157,12 @@ enum DemoScene: String, CaseIterable {
     case listenAsking = "23-listen-5"
     case listenStopped = "23-listen-6"
     case handoverTyping = "19-senses-6-share-sheet"
-    case handoverAnswered = "19-senses-6b-share-answered"
+    case handoverTooMany = "19-senses-6b-share-too-many"
     case handoverQueued = "19-senses-6c-share-queued"
     case handoverEntryOff = "19-senses-6d-share-entry-off"
     case handoverRemoved = "19-senses-6e-share-removed"
     case handoverUnpaired = "19-senses-6f-share-unpaired"
+    case handoverAppLanguage = "19-senses-6g-share-app-language"
     case safariGuide = "22-gaps-1-safari-guide"
     case safariOn = "22-gaps-1b-safari-on"
     case shareEntry = "19-senses-share-entry"
@@ -363,8 +364,8 @@ struct DemoSceneView: View {
             SignInView(model: .demo(.signedOut(.noPasskeyHere), host: DemoScene.demoHost), path: [], quietAttempt: false)
         case .handoverTyping:
             HandoverDemo.sheet(.typing)
-        case .handoverAnswered:
-            HandoverDemo.sheet(.answered)
+        case .handoverTooMany:
+            HandoverDemo.sheet(.tooMany)
         case .handoverQueued:
             HandoverDemo.sheet(.queued)
         case .handoverEntryOff:
@@ -373,6 +374,8 @@ struct DemoSceneView: View {
             HandoverDemo.sheet(.removed)
         case .handoverUnpaired:
             HandoverDemo.sheet(.unpaired)
+        case .handoverAppLanguage:
+            HandoverDemo.sheet(.appLanguage)
         case .safariGuide:
             HandoverDemo.entry(.safariGuide)
         case .safariOn:
