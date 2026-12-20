@@ -2574,6 +2574,32 @@ class ProductionStartupBudgetTest(unittest.TestCase):
         self.assertGreater(int(deadlines[0]) * 1000, budget_ms + INSTANCE['startupReadyMarginSeconds'] * 1000)
 
 
+class HandoverTimingTest(unittest.TestCase):
+    def timing(self, stdout):
+        source = (HERE / 'packet-template' / 'steps' / 'run-step.py').read_text()
+        nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in ('failure_tail', 'handover_timing')]
+        namespace = {'json': json}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), 'run-step.py', 'exec'), namespace)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'step.stdout'
+            path.write_text(stdout)
+            return namespace['handover_timing'](path)
+
+    def test_the_deploy_log_shows_where_a_handover_spent_its_time(self):
+        receipt = {'passed': True, 'receipt': '/x', 'standby': {'generation': 'g', 'pids': {'agent': 1}, 'steps': {'agent': ['standby']}, 'seconds': 2.1}, 'snapshot': {'seconds': 4.5, 'path': '/var/lib/x'}, 'takeover': {'seconds': 1.8, 'oldReleaseLeftToNewReadyMs': 1650}, 'observation': {'healthy': True, 'seconds': 30.2, 'checks': 50}, 'oldReleaseStillServing': False}
+        self.assertEqual(self.timing('noise\n' + json.dumps(receipt) + '\n'), {'standbySeconds': 2.1, 'snapshot': {'seconds': 4.5}, 'takeover': {'seconds': 1.8, 'oldReleaseLeftToNewReadyMs': 1650}, 'observationSeconds': 30.2, 'oldReleaseStillServing': False})
+
+    def test_a_handover_that_printed_no_receipt_prints_no_timing(self):
+        self.assertIsNone(self.timing('not json\n'))
+        self.assertIsNone(self.timing(''))
+
+    def test_the_timing_reads_the_keys_the_handover_prints(self):
+        handover = (HERE / 'packet-template' / 'systemd' / 'S7-handover.py').read_text()
+        for key in ('standby', 'snapshot', 'takeover', 'observation', 'oldReleaseStillServing'):
+            self.assertIn("'" + key + "': ", handover[handover.rindex('print(json.dumps({'):])
+        self.assertIn("'seconds': round(time.time() - started, 3)}", handover)
+
+
 if __name__ == '__main__':
     unittest.main()
 

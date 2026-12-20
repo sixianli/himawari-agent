@@ -1041,7 +1041,7 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
     expect(run).toMatchObject({ id: 7, attempt: 2, status: "in_progress" });
   });
 
-  it("GitHub 接口：三项必需检查按同名最新一次判断；apple/iphone 按改动跳过算过，ci/required 跳过不算；eval-integrity 看提交状态", async () => {
+  it("GitHub 接口：三项必需检查按同名最新一次判断（真跑过的优先于跳过的）；apple/iphone 按改动跳过算过，ci/required 跳过不算；eval-integrity 看提交状态", async () => {
     const sha = "a".repeat(40);
     const run = (id, name, status, conclusion) => ({
       id,
@@ -1114,6 +1114,16 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
       "eval-integrity": "failure",
       "deploy-rehearsal/old-to-new": "success",
     });
+    expect(
+      await states({
+        runs: [
+          run(1, "ci/required", "completed", "success"),
+          run(155947959373, "apple/iphone", "completed", "failure"),
+          run(155987238855, "apple/iphone", "completed", "skipped"),
+        ],
+        statuses: [{ context: "eval-integrity", state: "success" }],
+      }),
+    ).toMatchObject({ "apple/iphone": "failure" });
     expect(await states({ runs: [], statuses: [] })).toEqual({
       "ci/required": "missing",
       "apple/iphone": "missing",

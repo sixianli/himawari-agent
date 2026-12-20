@@ -51,6 +51,7 @@ Andy 在 2026-11-12 定的原则（[ADR 0249](adr/0249-the-model-judges-meaning-
 | `packages/application/src/services/thread-prompt-bundle-service.ts` | `SCHEMA_TEXT_KEYWORDS` | 格式解析 | JSON Schema 的关键字，不是自然语言 | |
 | `packages/application/src/services/thread-prompt-bundle-service.ts` | `SCHEMA_VALUE_KEYWORDS` | 格式解析 | 同上 | |
 | `packages/application/src/services/thread-prompt-bundle-service.ts` | `SCHEMA_MAP_KEYWORDS` | 格式解析 | 同上 | |
+| `packages/runtime-pi/src/turn-material.ts` | `METADATA_MARKERS` | 格式解析 | 认出我们自己写进资料块的标记行，取出里面的种类，判断这份资料以前附过没有（ADR 0361） | |
 
 [返回阅读导航](#contents)
 

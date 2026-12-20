@@ -1096,7 +1096,7 @@ struct DeveloperRangeBar: View {
         .padding(.vertical, SL.rowTextGap)
         .background(Color.hmBackground)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("developer.range")
+        .pinnedBar("developer.range")
     }
 }
 
