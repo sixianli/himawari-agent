@@ -326,7 +326,8 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         if (named.length === 0 && decidedBy && !runs.some((run) => run.name === decidedBy))
           return { name, state: "success", note: `no ${decidedBy} run on this commit` };
         if (named.length === 0) return { name, state: decidedBy ? "pending" : "missing" };
-        const latest = named.reduce((a, b) => (b.id > a.id ? b : a));
+        const ran = named.filter((run) => run.conclusion !== "skipped");
+        const latest = (ran.length > 0 ? ran : named).reduce((a, b) => (b.id > a.id ? b : a));
         if (latest.status !== "completed") return { name, state: "pending", url: latest.html_url };
         const passed =
           latest.conclusion === "success" || (passOnSkipped && latest.conclusion === "skipped");

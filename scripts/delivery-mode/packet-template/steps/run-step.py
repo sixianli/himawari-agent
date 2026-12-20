@@ -50,6 +50,26 @@ def failure_tail(path, lines=40, width=300):
     return [line[:width] for line in text.splitlines() if line.strip()][-lines:]
 
 
+def handover_timing(path):
+    last = failure_tail(path, lines=1, width=1 << 20)
+    try:
+        receipt = json.loads(last[0]) if last else None
+    except ValueError:
+        return None
+    if not isinstance(receipt, dict):
+        return None
+    standby = receipt.get('standby') or {}
+    observation = receipt.get('observation') or {}
+    snapshot = receipt.get('snapshot') or {}
+    return {
+        'standbySeconds': standby.get('seconds'),
+        'snapshot': {key: value for key, value in snapshot.items() if isinstance(value, (int, float, bool)) or key == 'skipped'},
+        'takeover': receipt.get('takeover'),
+        'observationSeconds': observation.get('seconds'),
+        'oldReleaseStillServing': receipt.get('oldReleaseStillServing'),
+    }
+
+
 FAILURE_FILE_SUFFIXES = ('.stderr', '.err', '.log')
 FAILURE_FILE_SKIPPED_DIRECTORIES = {'node_modules', '.git', 'source', 'scratch-failure-files'}
 FAILURE_REPORT_KEYS = ('failure', 'failureCode', 'failedCondition', 'failureDetail', 'error', 'errors', 'reason', 'runnerErrors', 'readbackErrors', 'runtimeIntegrityFailure', 'fault')
@@ -151,6 +171,10 @@ def main():
         for found, details in failed_reports(roots, started_ns):
             for start in range(0, len(details), 300):
                 print('STEP_FAILURE_REPORT ' + str(found) + ' ' + details[start:start + 300])
+    if action == 'S7_HANDOVER':
+        timing = handover_timing(common.EVIDENCE / (name + '.stdout'))
+        if timing is not None:
+            print('HANDOVER_TIMING ' + json.dumps(timing, sort_keys=True))
     print(json.dumps({'passed': report['passed'], 'action': action, 'exitCode': report['exitCode'], 'report': str(path), 'sha256': common.sha(common.read(path, 0))}))
     return report['exitCode'] if 0 <= report['exitCode'] <= 255 else 1
 

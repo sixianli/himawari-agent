@@ -69,6 +69,61 @@ const BLOCKED_ERRORS = [
   "net::ERR_PROXY_AUTH_UNSUPPORTED",
 ];
 
+const REQUEST_SUMMARY_LIMIT = 8;
+
+function watchRequests(context) {
+  const started = Date.now();
+  const requests = new Map();
+  const host = (request) => {
+    try {
+      return new URL(request.url()).host;
+    } catch {
+      return "?";
+    }
+  };
+  const onRequest = (request) =>
+    requests.set(request, {
+      host: host(request),
+      type: request.resourceType(),
+      at: Date.now() - started,
+      state: "no response",
+    });
+  const onResponse = (response) => {
+    const entry = requests.get(response.request());
+    if (entry) entry.state = `status ${response.status()}`;
+  };
+  const onFinished = (request) => {
+    const entry = requests.get(request);
+    if (entry) entry.done = true;
+  };
+  const onFailed = (request) => {
+    const entry = requests.get(request);
+    if (!entry) return;
+    entry.done = true;
+    entry.state = request.failure()?.errorText ?? "failed";
+  };
+  context?.on("request", onRequest);
+  context?.on("response", onResponse);
+  context?.on("requestfinished", onFinished);
+  context?.on("requestfailed", onFailed);
+  return {
+    stop() {
+      context?.off("request", onRequest);
+      context?.off("response", onResponse);
+      context?.off("requestfinished", onFinished);
+      context?.off("requestfailed", onFailed);
+    },
+    summary() {
+      const all = [...requests.values()];
+      const open = all.filter((entry) => !entry.done || entry.state.startsWith("net::"));
+      const shown = open
+        .slice(0, REQUEST_SUMMARY_LIMIT)
+        .map((entry) => `${entry.host} ${entry.type} ${entry.state} from ${entry.at}ms`);
+      return ` (requests ${all.length}, unfinished or failed ${open.length}${shown.length ? `: ${shown.join("; ")}` : ""})`;
+    },
+  };
+}
+
 function trace(event, fields = {}) {
   process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`);
 }
@@ -397,6 +452,8 @@ class BrowserSession {
   #released = [];
   #busy = Promise.resolve();
   #watchers = new Set();
+  #running = false;
+  #interrupted = [];
 
   #deny(request) {
     let host;
@@ -519,11 +576,22 @@ class BrowserSession {
     for (const resolve of released) resolve();
   }
 
+  interrupt() {
+    if (!this.#running) return;
+    const waiting = this.#interrupted;
+    this.#interrupted = [];
+    for (const resolve of waiting) resolve();
+    const page = this.#page;
+    if (page && !page.isClosed())
+      void page.close({ runBeforeUnload: false }).catch(() => undefined);
+  }
+
   async #handBack(request) {
     if (this.#controller !== null) {
       let timer;
       await Promise.race([
         new Promise((resolve) => this.#released.push(resolve)),
+        new Promise((resolve) => this.#interrupted.push(resolve)),
         new Promise((resolve) => {
           timer = setTimeout(resolve, request.timeoutMs);
         }),
@@ -549,6 +617,14 @@ class BrowserSession {
     if (this.#ephemeral) await rm(this.#directory, { recursive: true, force: true });
   }
 
+  openPage() {
+    try {
+      return this.page();
+    } catch {
+      return null;
+    }
+  }
+
   page() {
     let page = this.#page;
     if (!page || page.isClosed()) {
@@ -561,6 +637,16 @@ class BrowserSession {
   }
 
   async run(request, proxy) {
+    this.#running = true;
+    try {
+      return await this.#dispatch(request, proxy);
+    } finally {
+      this.#running = false;
+      this.#interrupted = [];
+    }
+  }
+
+  #dispatch(request, proxy) {
     if (request.action === "hand_back") return this.#handBack(validateRequest(request));
     if (SITE_ACTIONS.has(request.action)) return this.#siteAction(validateRequest(request), proxy);
     if (this.#controller !== null) throw new BrowserError("BROWSER_USER_IN_CONTROL");
@@ -808,11 +894,14 @@ class BrowserSession {
   }
 
   async #navigate(go) {
+    const watch = watchRequests(this.#context);
     try {
       await go();
     } catch (error) {
       this.#throwIfDenied();
-      throw new BrowserError("BROWSER_NAVIGATION_FAILED", firstLine(error));
+      throw new BrowserError("BROWSER_NAVIGATION_FAILED", `${firstLine(error)}${watch.summary()}`);
+    } finally {
+      watch.stop();
     }
     this.#throwIfDenied();
   }
@@ -938,7 +1027,19 @@ class LiveView {
 
   follow(page) {
     if (this.#ended || page === this.#page) return;
-    this.#attach(page).catch(() => this.end("page_lost"));
+    this.#attach(page).catch(() => this.#attachOnceSettled(page));
+  }
+
+  async #attachOnceSettled(page) {
+    if (this.#ended || page !== this.#page) return;
+    if (page.isClosed()) {
+      const next = this.#session.openPage();
+      if (next && next !== page) this.follow(next);
+      return;
+    }
+    await page.waitForLoadState("domcontentloaded").catch(() => undefined);
+    if (this.#ended || page !== this.#page || page.isClosed()) return;
+    await this.#attach(page).catch(() => this.end("page_lost"));
   }
 
   yieldControl(reason) {
@@ -1020,11 +1121,8 @@ class LiveView {
     });
     page.once("close", () => {
       if (page !== this.#page) return;
-      try {
-        this.follow(this.#session.page());
-      } catch {
-        this.end("page_closed");
-      }
+      const next = this.#session.openPage();
+      if (next) this.follow(next);
     });
     await cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame });
   }
@@ -1262,6 +1360,12 @@ class BrowserSessions {
     return entry.session.run(request, proxy);
   }
 
+  interrupt(request) {
+    if (!request || typeof request !== "object") return;
+    if ((request.profile ?? "owner") === "owner") this.#owner.interrupt();
+    else this.#public.get(request.session)?.session.interrupt();
+  }
+
   find(live, now = Date.now()) {
     validateLiveRequest(live);
     if ((live.profile ?? "owner") === "owner") return this.#owner;
@@ -1316,7 +1420,17 @@ async function serve() {
       const profile =
         typeof message?.request?.profile === "string" ? message.request.profile : "owner";
       trace("request.queued", { action, profile });
+      let state = "queued";
+      socket.once("close", () => {
+        if (state === "answered") return;
+        const was = state;
+        state = "abandoned";
+        trace("request.abandoned", { action, profile, while: was });
+        if (was === "running") session.interrupt(message?.request);
+      });
       queue = queue.then(async () => {
+        if (state === "abandoned") return;
+        state = "running";
         const started = Date.now();
         let response;
         try {
@@ -1332,6 +1446,8 @@ async function serve() {
           ranMs: Date.now() - started,
           code: response?.ok === false ? (response.error?.code ?? "") : "",
         });
+        if (state === "abandoned") return;
+        state = "answered";
         socket.end(`${JSON.stringify(response)}\n`);
       });
     };
