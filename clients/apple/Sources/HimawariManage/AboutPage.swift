@@ -5,9 +5,8 @@ import SwiftUI
 struct AboutPage: View {
     let server: String?
     var status: ServerStatusStore? = nil
-    var openChangelog: (() -> Void)? = nil
+    var showsChangelog = false
     let back: () -> Void
-    @Environment(\.openURL) private var openURL
 
     static var versionLine: String? {
         let info = Bundle.main.infoDictionary
@@ -33,19 +32,19 @@ struct AboutPage: View {
                     SettingsRow(icon: nil, title: M.aboutService, value: Self.serviceLine(status.phase))
                 }
             }
-            if let openChangelog, !Changelog.bundled().isEmpty {
+            if showsChangelog, !Changelog.bundled().isEmpty {
                 SettingsGroup(label: nil) {
-                    Button(action: openChangelog) {
-                        SettingsRow(icon: nil, title: M.changelogTitle, chevron: true)
+                    NavigationLink(value: HerPage.Page.changelog) {
+                        SettingsRow(icon: nil, title: M.changelogTitle)
                     }
                 }
             }
             SettingsGroup(label: M.aboutLicenses) {
                 ForEach(Array(ThirdPartyLicenses.all.enumerated()), id: \.element.id) { index, item in
-                    Button {
-                        if let url = URL(string: item.repository) { openURL(url) }
-                    } label: {
-                        SettingsRow(icon: nil, title: item.name, value: item.license, chevron: true)
+                    if let url = URL(string: item.repository) {
+                        Link(destination: url) {
+                            SettingsRow(icon: nil, title: item.name, value: item.license)
+                        }
                     }
                 }
             }

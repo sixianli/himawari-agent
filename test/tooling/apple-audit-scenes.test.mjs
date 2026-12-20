@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import {
   affectedScenes,
   auditSceneNames,
@@ -10,11 +11,15 @@ import {
   declarationBlocks,
   scenesOfChangedBaseline,
   MAX_PR_SCENES,
+  MAX_PR_SCENES_MUST,
   fixedSample,
   fixedSampleShortfall,
   FIXED_SAMPLE_WANTED,
   LEFT_OUT_OF_FIXED_SAMPLE,
   FIXED_FANOUT_SAMPLE,
+  NIGHTLY_SECONDS_PER_SCENE,
+  NIGHTLY_SHARD_AUDIT_MINUTES,
+  nightlyShards,
 } from "../../scripts/ci/apple-audit-scenes.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
@@ -88,6 +93,34 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
     expect(scenes).not.toContain("04-chat");
   });
 
+  it("直接改到的页面场景不会被 40 个上限挤掉（2026-12-17 事故：改了登录页、权限说明页、记忆编辑页、规则详情页，同一个 PR 里还改了共用文件，这几页的审计一个也没跑）", () => {
+    const screens = [
+      "clients/apple/Sources/HimawariShell/SignInView.swift",
+      "clients/apple/Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
+      "clients/apple/Sources/HimawariManage/Memory/MemoryDetailPage.swift",
+      "clients/apple/Sources/HimawariManage/Memory/RuleDetailPage.swift",
+    ];
+    const reported = [
+      "15-sign-in-1-code",
+      "15-sign-in-4-server",
+      "18-memory-more-1-edit",
+      "18-memory-more-3-rule-detail",
+      "19-settings-more-2-permission-primer",
+      "19-settings-more-3-permission-denied",
+    ];
+    const withShared = pick([...screens, "clients/apple/Sources/HimawariDesign/Palette.swift"]);
+    expect(withShared.reason).toBe("affected:fixed-sample");
+    for (const scene of reported) expect(withShared.scenes).toContain(scene);
+    expect(withShared.scenes.length).toBeLessThanOrEqual(MAX_PR_SCENES_MUST);
+    const withProject = pick([...screens, "clients/apple/App/Himawari.xcodeproj/project.pbxproj"]);
+    expect(withProject.reason).toMatch(/fixed-sample/u);
+    for (const scene of reported) expect(withProject.scenes).toContain(scene);
+    expect(withProject.scenes.length).toBeLessThanOrEqual(MAX_PR_SCENES_MUST);
+    const withAsset = pick([...screens, "clients/apple/App/Brand.xcassets/Contents.json"]);
+    expect(withAsset.reason).toMatch(/fixed-sample/u);
+    for (const scene of reported) expect(withAsset.scenes).toContain(scene);
+  });
+
   it("只改测试、文档、脚本不挑场景；改审计测试自己不挑场景（由每晚的全量审计验证），改工程文件、Package.swift 时全部场景都审", () => {
     expect(
       pick([
@@ -150,5 +183,31 @@ describe("PR 上的无障碍审计只跑改动碰到的页面场景", () => {
       for (const scene of left) expect(report).toContain(`${scene}(I-121)`);
     } else expect(report).toBe("");
     expect(fixedSampleShortfall(all.filter((scene) => scene !== "04-chat"))).toContain("have=");
+  });
+});
+
+describe("每晚全量审计按场景数分份，每份在作业时限内审得完", () => {
+  const workflow = parse(read(".github/workflows/apple.yml"));
+  const job = Object.values(workflow.jobs).find((entry) =>
+    String(entry.name ?? "").startsWith("apple/iphone-accessibility $"),
+  );
+  const scenes = auditSceneNames(read(DEMO_SCENES)).length;
+  const perShardMinutes = (shards) => (Math.ceil(scenes / shards) * NIGHTLY_SECONDS_PER_SCENE) / 60;
+
+  it("每份场景按慢机器的用时算也审得完，审计之外给开机、解包、上传留出至少 10 分钟", () => {
+    const shards = nightlyShards(scenes);
+    expect(perShardMinutes(shards.length)).toBeLessThanOrEqual(NIGHTLY_SHARD_AUDIT_MINUTES);
+    expect(job["timeout-minutes"] - NIGHTLY_SHARD_AUDIT_MINUTES).toBeGreaterThanOrEqual(10);
+    expect(shards[0]).toBe(`0/${shards.length}`);
+  });
+
+  it("写死三份时审不完：12-15 到 12-18 每晚 1/3、2/3 都跑满 60 分钟被取消", () => {
+    expect(perShardMinutes(3)).toBeGreaterThan(NIGHTLY_SHARD_AUDIT_MINUTES);
+  });
+
+  it("工作流的份数由脚本按场景数算，不在工作流里写死", () => {
+    const step = workflow.jobs.changes.steps.find((entry) => entry.id === "audit-scenes");
+    expect(step.run).toContain("node scripts/ci/apple-audit-scenes.mjs --nightly-shards");
+    expect(step.run).not.toMatch(/\["0\/3"/u);
   });
 });

@@ -29,6 +29,7 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
 
     public struct HandOver: Codable, Sendable, Equatable {
         public let browser: BrowserProfile
+        public var spot: String? = nil
         public var signIn: SignIn? = nil
     }
 

@@ -1,4 +1,3 @@
-"chat.back" = "戻る";
 "chat.input.placeholder" = "入力するか、マイクをタップして話す";
 "chat.send" = "送信";
 "chat.queued.sending" = "送信中";
@@ -186,7 +185,7 @@
 "browser.live.publicPlace" = "あなたのクラウドコンピューター · ログインなしのブラウザ";
 "browser.live.connecting" = "ブラウザに接続中";
 "browser.live.watching" = "Himawari が操作中";
-"browser.live.driving" = "あなたが操作中です。この間、Himawari は画面を見ず、押した内容も記録しません。";
+"browser.live.driving" = "あなたが操作中";
 "browser.live.ending" = "あと %@ 秒で Himawari に自動で戻ります";
 "browser.live.timeLimit" = "操作時間が終わり、Himawari に戻しました";
 "browser.live.takenElsewhere" = "別のデバイスで操作を始めたため、ここでは見るだけです";
@@ -196,6 +195,9 @@
 "browser.live.ended" = "画面の接続が切れました";
 "browser.live.takeOver" = "代わる";
 "browser.live.giveBack" = "Himawari に戻す";
+"browser.live.giveBackShort" = "返す";
+"browser.live.privacy" = "操作中、Himawari は画面を見ず、操作内容も記録しません。1 本指でタップとドラッグ、2 本指で拡大と移動、ダブルタップでページ全体。";
+"browser.live.pageMoved" = "ページが切り替わりました。終わったら返してください。";
 "browser.live.typeHint" = "ページに送る文字を入力";
 "browser.live.send" = "送る";
 "browser.live.keys" = "キー";

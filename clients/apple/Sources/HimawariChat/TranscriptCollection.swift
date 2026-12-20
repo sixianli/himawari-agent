@@ -159,7 +159,6 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private func configure(_ cell: UICollectionViewCell, id: String) {
         guard let model = models[id], let actions, let timeReveal else { return }
         let environment = environment
-        let liftRoom = liftRoom
         cell.backgroundConfiguration = .clear()
         cell.contentConfiguration = UIHostingConfiguration {
             ChatRowView(model: model, actions: actions)
@@ -178,16 +177,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 .environment(\.chatPreparingProblem, environment.chatPreparingProblem)
                 .environment(\.chatFilePreview, environment.chatFilePreview)
                 .environment(\.fileViewerMarkdown, environment.fileViewerMarkdown)
-                .environment(\.liftAnswer, environment.liftAnswer)
-                .environment(\.liftRoom, liftRoom)
+                .environment(\.liftMessage, environment.liftMessage)
         }
         .margins(.all, 0)
         .minSize(height: .zero)
-    }
-
-    private var liftRoom: CGFloat {
-        guard let view, let window = view.window else { return 0 }
-        return window.bounds.height - window.safeAreaInsets.top - window.safeAreaInsets.bottom
     }
 
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {

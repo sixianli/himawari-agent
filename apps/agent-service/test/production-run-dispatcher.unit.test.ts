@@ -13,6 +13,7 @@ import {
   claimFromRunExecutionLease,
   createApplicationServiceIdentityFactory,
   PORT_ERROR_CODES,
+  RunHandoverPausedError,
 } from "@himawari-agent/application";
 import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
 import { describe, expect, it } from "vitest";
@@ -382,6 +383,26 @@ describe("ProductionRunDispatcher", () => {
     await expect(service.pump()).resolves.toMatchObject({ claimed: 1, unknown: 1, settled: 0 });
     expect(executions).toBe(1);
     expect(reconciled).toEqual(["PROVIDER_RESPONSE_UNKNOWN"]);
+    expect(dispatch.releases).toHaveLength(1);
+  });
+
+  it("[ADR-0351] releases a Run paused for the next service without quarantining it", async () => {
+    const dispatch = new DispatchFixture([candidate()]);
+    const reconciled: string[] = [];
+    const service = dispatcher(
+      dispatch,
+      {
+        execute: async (input) => {
+          throw new RunHandoverPausedError(input.runId, "SERVICE_STOPPING");
+        },
+      },
+      async ({ reasonCode }) => {
+        reconciled.push(reasonCode);
+      },
+    );
+
+    await expect(service.pump()).resolves.toMatchObject({ claimed: 1, unknown: 0, settled: 0 });
+    expect(reconciled).toEqual([]);
     expect(dispatch.releases).toHaveLength(1);
   });
 

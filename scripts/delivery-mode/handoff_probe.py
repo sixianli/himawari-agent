@@ -154,6 +154,8 @@ def summarize(samples, grace):
         'requests': len(requests),
         'failedRequests': len(failed),
         'maxWaitSeconds': round(max(waits), 3) if waits else None,
+        'slowestWaitStartedAt': max(requests, key=lambda sample: sample['end'] - sample['start'])['start'] if requests else None,
+        'waitsOverGrace': sum(1 for wait in waits if wait >= grace),
         'firstFailure': min((sample['start'] for sample in failed), default=None),
         'lastFailure': max((sample['end'] for sample in failed), default=None),
         'streamMeasured': bool(opens),

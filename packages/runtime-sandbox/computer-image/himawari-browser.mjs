@@ -41,6 +41,16 @@ const PUBLIC_SESSION_PATTERN = /^[0-9a-f]{16,64}$/;
 const PUBLIC_IDLE_MS = 15 * 60 * 1000;
 const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
+const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
+const LIVE_SPOT_TIMEOUT_MS = 2000;
+const LIVE_FOCUS_SCRIPT = `(() => {
+  const element = document.activeElement;
+  const view = { width: innerWidth, height: innerHeight };
+  const editable = !!element && (element.isContentEditable || (element.tagName === "INPUT" && !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(element.type)) || element.tagName === "TEXTAREA");
+  if (!editable) return { editable: false, view };
+  const box = element.getBoundingClientRect();
+  return { editable: true, view, box: { x: box.x, y: box.y, width: box.width, height: box.height } };
+})()`;
 const LIVE_KEYS = new Set([
   "Enter",
   "Backspace",
@@ -58,6 +68,61 @@ const BLOCKED_ERRORS = [
   "net::ERR_PROXY_CONNECTION_FAILED",
   "net::ERR_PROXY_AUTH_UNSUPPORTED",
 ];
+
+const REQUEST_SUMMARY_LIMIT = 8;
+
+function watchRequests(context) {
+  const started = Date.now();
+  const requests = new Map();
+  const host = (request) => {
+    try {
+      return new URL(request.url()).host;
+    } catch {
+      return "?";
+    }
+  };
+  const onRequest = (request) =>
+    requests.set(request, {
+      host: host(request),
+      type: request.resourceType(),
+      at: Date.now() - started,
+      state: "no response",
+    });
+  const onResponse = (response) => {
+    const entry = requests.get(response.request());
+    if (entry) entry.state = `status ${response.status()}`;
+  };
+  const onFinished = (request) => {
+    const entry = requests.get(request);
+    if (entry) entry.done = true;
+  };
+  const onFailed = (request) => {
+    const entry = requests.get(request);
+    if (!entry) return;
+    entry.done = true;
+    entry.state = request.failure()?.errorText ?? "failed";
+  };
+  context?.on("request", onRequest);
+  context?.on("response", onResponse);
+  context?.on("requestfinished", onFinished);
+  context?.on("requestfailed", onFailed);
+  return {
+    stop() {
+      context?.off("request", onRequest);
+      context?.off("response", onResponse);
+      context?.off("requestfinished", onFinished);
+      context?.off("requestfailed", onFailed);
+    },
+    summary() {
+      const all = [...requests.values()];
+      const open = all.filter((entry) => !entry.done || entry.state.startsWith("net::"));
+      const shown = open
+        .slice(0, REQUEST_SUMMARY_LIMIT)
+        .map((entry) => `${entry.host} ${entry.type} ${entry.state} from ${entry.at}ms`);
+      return ` (requests ${all.length}, unfinished or failed ${open.length}${shown.length ? `: ${shown.join("; ")}` : ""})`;
+    },
+  };
+}
 
 function trace(event, fields = {}) {
   process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`);
@@ -262,11 +327,22 @@ export function validateLiveInput(message) {
     case "control":
       if (message.mode !== "takeover" && message.mode !== "view")
         throw new BrowserError("BROWSER_INPUT_INVALID", "mode");
+      if (
+        message.spot !== undefined &&
+        (message.mode !== "takeover" || !REF_PATTERN.test(String(message.spot)))
+      )
+        throw new BrowserError("BROWSER_INPUT_INVALID", "spot");
       return message;
     case "frame":
       validateLiveFrame(message);
       return message;
     case "tap":
+      if (!share(message.x) || !share(message.y))
+        throw new BrowserError("BROWSER_INPUT_INVALID", "point");
+      return message;
+    case "press":
+      if (!LIVE_PRESS_PHASES.has(message.phase))
+        throw new BrowserError("BROWSER_INPUT_INVALID", "phase");
       if (!share(message.x) || !share(message.y))
         throw new BrowserError("BROWSER_INPUT_INVALID", "point");
       return message;
@@ -376,6 +452,8 @@ class BrowserSession {
   #released = [];
   #busy = Promise.resolve();
   #watchers = new Set();
+  #running = false;
+  #interrupted = [];
 
   #deny(request) {
     let host;
@@ -469,6 +547,25 @@ class BrowserSession {
     await this.#busy;
   }
 
+  async spotBox(ref) {
+    const page = this.#page;
+    if (!page || page.isClosed()) return null;
+    const target = await this.#locate(page, ref).catch(() => null);
+    if (!target) return null;
+    await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
+    const box = await target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
+    const view = await page
+      .evaluate(() => ({ width: innerWidth, height: innerHeight }))
+      .catch(() => null);
+    return box && view ? { box, view } : null;
+  }
+
+  async focusState() {
+    const page = this.#page;
+    if (!page || page.isClosed()) return null;
+    return page.evaluate(LIVE_FOCUS_SCRIPT).catch(() => null);
+  }
+
   giveBack(watcher) {
     if (this.#controller === null || this.#controller !== watcher) return;
     this.#controlledMs += Date.now() - this.#controlStartedAt;
@@ -479,11 +576,22 @@ class BrowserSession {
     for (const resolve of released) resolve();
   }
 
+  interrupt() {
+    if (!this.#running) return;
+    const waiting = this.#interrupted;
+    this.#interrupted = [];
+    for (const resolve of waiting) resolve();
+    const page = this.#page;
+    if (page && !page.isClosed())
+      void page.close({ runBeforeUnload: false }).catch(() => undefined);
+  }
+
   async #handBack(request) {
     if (this.#controller !== null) {
       let timer;
       await Promise.race([
         new Promise((resolve) => this.#released.push(resolve)),
+        new Promise((resolve) => this.#interrupted.push(resolve)),
         new Promise((resolve) => {
           timer = setTimeout(resolve, request.timeoutMs);
         }),
@@ -509,6 +617,14 @@ class BrowserSession {
     if (this.#ephemeral) await rm(this.#directory, { recursive: true, force: true });
   }
 
+  openPage() {
+    try {
+      return this.page();
+    } catch {
+      return null;
+    }
+  }
+
   page() {
     let page = this.#page;
     if (!page || page.isClosed()) {
@@ -521,6 +637,16 @@ class BrowserSession {
   }
 
   async run(request, proxy) {
+    this.#running = true;
+    try {
+      return await this.#dispatch(request, proxy);
+    } finally {
+      this.#running = false;
+      this.#interrupted = [];
+    }
+  }
+
+  #dispatch(request, proxy) {
     if (request.action === "hand_back") return this.#handBack(validateRequest(request));
     if (SITE_ACTIONS.has(request.action)) return this.#siteAction(validateRequest(request), proxy);
     if (this.#controller !== null) throw new BrowserError("BROWSER_USER_IN_CONTROL");
@@ -624,6 +750,7 @@ class BrowserSession {
     }
     if (request.action === "vault_fill") return this.#vaultFill(request);
     if (request.action === "read") return this.#result(request, true);
+
     if (request.action === "status") return this.#result(request, false);
     if (request.action === "screenshot") {
       const page = this.page();
@@ -767,11 +894,14 @@ class BrowserSession {
   }
 
   async #navigate(go) {
+    const watch = watchRequests(this.#context);
     try {
       await go();
     } catch (error) {
       this.#throwIfDenied();
-      throw new BrowserError("BROWSER_NAVIGATION_FAILED", firstLine(error));
+      throw new BrowserError("BROWSER_NAVIGATION_FAILED", `${firstLine(error)}${watch.summary()}`);
+    } finally {
+      watch.stop();
     }
     this.#throwIfDenied();
   }
@@ -857,6 +987,7 @@ class LiveView {
   #unacked = null;
   #size = null;
   #mode = "view";
+  #pressed = null;
   #ended = false;
   #buffer = "";
   #inbox = Promise.resolve();
@@ -896,11 +1027,24 @@ class LiveView {
 
   follow(page) {
     if (this.#ended || page === this.#page) return;
-    this.#attach(page).catch(() => this.end("page_lost"));
+    this.#attach(page).catch(() => this.#attachOnceSettled(page));
+  }
+
+  async #attachOnceSettled(page) {
+    if (this.#ended || page !== this.#page) return;
+    if (page.isClosed()) {
+      const next = this.#session.openPage();
+      if (next && next !== page) this.follow(next);
+      return;
+    }
+    await page.waitForLoadState("domcontentloaded").catch(() => undefined);
+    if (this.#ended || page !== this.#page || page.isClosed()) return;
+    await this.#attach(page).catch(() => this.end("page_lost"));
   }
 
   yieldControl(reason) {
     this.#clearControlTimers();
+    this.#letGo();
     if (this.#mode === "view") return;
     this.#mode = "view";
     this.#send({ type: "control", mode: "view", reason });
@@ -938,6 +1082,7 @@ class LiveView {
     if (this.#ended) return;
     this.#ended = true;
     this.#clearControlTimers();
+    this.#letGo();
     this.#session.unwatch(this);
     const cdp = this.#cdp;
     this.#cdp = null;
@@ -976,11 +1121,8 @@ class LiveView {
     });
     page.once("close", () => {
       if (page !== this.#page) return;
-      try {
-        this.follow(this.#session.page());
-      } catch {
-        this.end("page_closed");
-      }
+      const next = this.#session.openPage();
+      if (next) this.follow(next);
     });
     await cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame });
   }
@@ -1020,6 +1162,7 @@ class LiveView {
         this.#startControlTimers();
       } else {
         this.#clearControlTimers();
+        this.#letGo();
         this.#session.giveBack(this);
       }
       this.#mode = message.mode;
@@ -1030,6 +1173,10 @@ class LiveView {
           ? { secondsLeft: Math.round(this.#control.limitMs / 1000) }
           : {}),
       });
+      if (message.mode === "takeover") {
+        if (message.spot) await this.#reportSpot(message.spot);
+        await this.#reportFocus(cdp);
+      }
       return;
     }
     if (this.#mode !== "takeover") {
@@ -1049,6 +1196,12 @@ class LiveView {
           button: "left",
           clickCount: 1,
         });
+      await this.#reportFocus(cdp);
+      return;
+    }
+    if (message.type === "press") {
+      await this.#press(cdp, message.phase, x, y);
+      if (message.phase === "up") await this.#reportFocus(cdp);
       return;
     }
     if (message.type === "scroll") {
@@ -1066,6 +1219,94 @@ class LiveView {
       return;
     }
     await this.#page.keyboard.press(message.key);
+    await this.#reportFocus(cdp);
+  }
+
+  async #press(cdp, phase, x, y) {
+    if (phase === "down") {
+      if (this.#pressed)
+        await this.#press(this.#pressed.cdp, "up", this.#pressed.x, this.#pressed.y);
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      this.#pressed = { cdp, x, y };
+      await cdp.send("Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        x,
+        y,
+        button: "left",
+        buttons: 1,
+        clickCount: 1,
+      });
+      return;
+    }
+    if (!this.#pressed) return;
+    if (phase === "move") {
+      this.#pressed = { cdp, x, y };
+      await cdp.send("Input.dispatchMouseEvent", {
+        type: "mouseMoved",
+        x,
+        y,
+        button: "left",
+        buttons: 1,
+      });
+      return;
+    }
+    this.#pressed = null;
+    await cdp.send("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      x,
+      y,
+      button: "left",
+      buttons: 0,
+      clickCount: 1,
+    });
+  }
+
+  #letGo() {
+    const pressed = this.#pressed;
+    if (!pressed) return;
+    this.#pressed = null;
+    pressed.cdp
+      .send("Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        x: pressed.x,
+        y: pressed.y,
+        button: "left",
+        buttons: 0,
+        clickCount: 1,
+      })
+      .catch(() => undefined);
+  }
+
+  async #reportSpot(ref) {
+    const spot = await this.#session.spotBox(ref).catch(() => null);
+    if (!spot) return;
+    this.#send({ type: "spot", box: this.#share(spot.box, spot.view) });
+  }
+
+  #share(box, size) {
+    return {
+      x: box.x / size.width,
+      y: box.y / size.height,
+      width: box.width / size.width,
+      height: box.height / size.height,
+    };
+  }
+
+  async #reportFocus(cdp) {
+    const value = cdp
+      ? (
+          await cdp
+            .send("Runtime.evaluate", { expression: LIVE_FOCUS_SCRIPT, returnByValue: true })
+            .catch(() => null)
+        )?.result?.value
+      : await this.#session.focusState().catch(() => null);
+    if (!value || typeof value.editable !== "boolean") return;
+    const box = value.editable ? value.box : null;
+    this.#send({
+      type: "focus",
+      editable: value.editable,
+      ...(box ? { box: this.#share(box, value.view) } : {}),
+    });
   }
 }
 
@@ -1117,6 +1358,12 @@ class BrowserSessions {
     }
     entry.usedAt = now;
     return entry.session.run(request, proxy);
+  }
+
+  interrupt(request) {
+    if (!request || typeof request !== "object") return;
+    if ((request.profile ?? "owner") === "owner") this.#owner.interrupt();
+    else this.#public.get(request.session)?.session.interrupt();
   }
 
   find(live, now = Date.now()) {
@@ -1173,7 +1420,17 @@ async function serve() {
       const profile =
         typeof message?.request?.profile === "string" ? message.request.profile : "owner";
       trace("request.queued", { action, profile });
+      let state = "queued";
+      socket.once("close", () => {
+        if (state === "answered") return;
+        const was = state;
+        state = "abandoned";
+        trace("request.abandoned", { action, profile, while: was });
+        if (was === "running") session.interrupt(message?.request);
+      });
       queue = queue.then(async () => {
+        if (state === "abandoned") return;
+        state = "running";
         const started = Date.now();
         let response;
         try {
@@ -1189,6 +1446,8 @@ async function serve() {
           ranMs: Date.now() - started,
           code: response?.ok === false ? (response.error?.code ?? "") : "",
         });
+        if (state === "abandoned") return;
+        state = "answered";
         socket.end(`${JSON.stringify(response)}\n`);
       });
     };

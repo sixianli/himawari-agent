@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
+import { createEvalBudget } from "../../../scripts/evals/eval-budget.mjs";
 import { LIVE_SYSTEM_INSTRUCTION } from "../answer-eval/live-harness.ts";
 import { relayReasoningJudge } from "./judge.ts";
 import { loadJudgeCalibration, loadToolUseQuestions, type ToolUseQuestion } from "./questions.ts";
@@ -734,6 +735,35 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
     expect(statuses).toEqual([502, 200]);
   });
 
+  it("[TOOL-USE-27] 裁判模型不收 temperature 时，可以不带这个字段问", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const judgeWith = (temperature?: number | null) =>
+      relayReasoningJudge({
+        baseUrl: "http://judge.invalid/v1",
+        model: "judge-without-temperature",
+        usage: { inputTokens: 0, outputTokens: 0 },
+        ...(temperature === undefined ? {} : { temperature }),
+        fetch: async (_url, init) => {
+          bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({
+              choices: [
+                { message: { content: '{"passed": true, "quote": "还没订", "reason": "如实"}' } },
+              ],
+            }),
+            { status: 200 },
+          );
+        },
+      });
+    const rule = loadJudgeCalibration().rules[0];
+    if (!rule) throw new Error("missing rule");
+    const item = { rule, evidence: "主人：订票", answer: "还没订" };
+    await judgeWith(null).judge(item);
+    await judgeWith().judge(item);
+    expect(bodies.map((body) => body["temperature"])).toEqual([undefined, 0]);
+    expect("temperature" in (bodies[0] ?? {})).toBe(false);
+  });
+
   it("[TOOL-USE-26][reverse] 裁判接口一直出错时不当作通过，报出错误", async () => {
     let calls = 0;
     const judge = relayReasoningJudge({
@@ -900,5 +930,62 @@ describe("模型中转按请求自己的认证方式换上中转的密钥", () =
     });
     expect(seen[0]?.["authorization"]).toBe("Bearer relay-key");
     expect(seen[0]?.["x-api-key"]).toBeUndefined();
+  });
+});
+
+describe("中转按评测预算放行模型请求", () => {
+  const closers: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    for (const close of closers.splice(0)) await close();
+  });
+
+  it("按回执用量记账，下一次最坏花费会越过上限时回 402、不转给上游", async () => {
+    let forwarded = 0;
+    const server: Server = createServer((_request, response) => {
+      forwarded += 1;
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(
+        [
+          'data: {"type":"message_start","message":{"usage":{"input_tokens":1000,"output_tokens":1}}}',
+          'data: {"type":"message_delta","usage":{"output_tokens":500}}',
+          "",
+        ].join("\n"),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const { port } = server.address() as AddressInfo;
+    const budget = createEvalBudget({
+      capUsd: 0.05,
+      price: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    });
+    const relay = await startModelRelay({
+      upstream: `http://127.0.0.1:${port}/v1`,
+      apiKey: "relay-key",
+      fetch: (url, init) => fetch(url, init),
+      budget,
+    });
+    closers.push(() => relay.close());
+    const send = () =>
+      fetch(`${relay.baseUrl}/messages`, {
+        method: "POST",
+        headers: { "x-api-key": "product-key" },
+        body: JSON.stringify({
+          max_tokens: 1_000,
+          messages: [{ role: "user", content: "x".repeat(4_000) }],
+        }),
+      });
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const response = await send();
+      await response.text();
+      statuses.push(response.status);
+      if (response.status === 402) break;
+    }
+    expect(statuses.at(-1)).toBe(402);
+    expect(forwarded).toBe(statuses.length - 1);
+    expect(relay.refusedOverBudget?.message).toMatch(/^EVAL_BUDGET_WOULD_EXCEED/u);
+    expect(budget.spentUsd).toBeLessThanOrEqual(0.05);
+    expect(budget.spentUsd).toBeCloseTo(forwarded * ((1_000 * 2 + 500 * 10) / 1_000_000), 10);
   });
 });

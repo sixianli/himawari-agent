@@ -1,10 +1,17 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
+import {
+  type EvalAdmission,
+  type EvalBudget,
+  EvalBudgetExceeded,
+  usageFromResponseText,
+} from "../../../scripts/evals/eval-budget.mjs";
 
 export interface ModelRelay {
   readonly baseUrl: string;
   readonly requests: number;
+  readonly refusedOverBudget: EvalBudgetExceeded | undefined;
   close(): Promise<void>;
 }
 
@@ -19,6 +26,17 @@ async function body(request: IncomingMessage): Promise<Buffer> {
 function sessionOf(request: IncomingMessage): string {
   const affinity = request.headers["x-session-affinity"];
   return typeof affinity === "string" && affinity.length > 0 ? affinity : "himawari-tool-use-eval";
+}
+
+function maxOutputTokensOf(requestBody: Buffer, fallback: number | undefined): number {
+  const parsed = JSON.parse(requestBody.toString("utf8")) as {
+    max_tokens?: unknown;
+    max_completion_tokens?: unknown;
+  };
+  const value = parsed.max_tokens ?? parsed.max_completion_tokens ?? fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0)
+    throw new Error("RELAY_MAX_OUTPUT_TOKENS_REQUIRED");
+  return value;
 }
 
 const FORWARDED_HEADERS = ["anthropic-version", "anthropic-beta"] as const;
@@ -41,8 +59,12 @@ export async function startModelRelay(input: {
   readonly fetch: RelayFetch;
   readonly catalog?: unknown;
   readonly observe?: (body: Buffer) => void;
+  readonly budget?: EvalBudget;
+  readonly defaultMaxOutputTokens?: number;
 }): Promise<ModelRelay> {
   let requests = 0;
+  let refusedOverBudget: EvalBudgetExceeded | undefined;
+  let settling: Promise<void> = Promise.resolve();
   const observed = (bytes: Buffer) => {
     input.observe?.(bytes);
     return bytes;
@@ -60,6 +82,25 @@ export async function startModelRelay(input: {
       return;
     }
     requests += 1;
+    const requestBody = observed(await body(request));
+    let admission: EvalAdmission | undefined;
+    if (input.budget) {
+      await settling;
+      try {
+        admission = input.budget.admit({
+          requestBytes: requestBody.length,
+          maxOutputTokens: maxOutputTokensOf(requestBody, input.defaultMaxOutputTokens),
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "relay";
+        if (error instanceof EvalBudgetExceeded) refusedOverBudget = error;
+        response.writeHead(error instanceof EvalBudgetExceeded ? 402 : 400, {
+          "content-type": "application/json",
+        });
+        response.end(JSON.stringify({ error: { type: "eval_budget", message } }));
+        return;
+      }
+    }
     try {
       const forwarded = await input.fetch(`${upstream}/${url.slice("/v1/".length)}`, {
         method: "POST",
@@ -68,17 +109,34 @@ export async function startModelRelay(input: {
           ...upstreamAuthentication(request, input.apiKey),
           "x-opencode-session": sessionOf(request),
         },
-        body: new Uint8Array(observed(await body(request))),
+        body: new Uint8Array(requestBody),
       });
       response.writeHead(forwarded.status, {
         "content-type": forwarded.headers.get("content-type") ?? "application/json",
       });
       if (!forwarded.body) {
+        admission?.settle({});
         response.end();
         return;
       }
-      Readable.fromWeb(forwarded.body as never).pipe(response);
+      if (!admission) {
+        Readable.fromWeb(forwarded.body as never).pipe(response);
+        return;
+      }
+      const [toClient, toBudget] = forwarded.body.tee();
+      const settled = admission;
+      const ok = forwarded.ok;
+      settling = new Response(toBudget).text().then(
+        (text) => {
+          settled.settle(ok ? usageFromResponseText(text) : {});
+        },
+        () => {
+          settled.settle(undefined);
+        },
+      );
+      Readable.fromWeb(toClient as never).pipe(response);
     } catch (error) {
+      admission?.settle(undefined);
       response.writeHead(502, { "content-type": "application/json" });
       response.end(
         JSON.stringify({ error: { message: error instanceof Error ? error.message : "relay" } }),
@@ -91,6 +149,9 @@ export async function startModelRelay(input: {
     baseUrl: `http://127.0.0.1:${port}/v1`,
     get requests() {
       return requests;
+    },
+    get refusedOverBudget() {
+      return refusedOverBudget;
     },
     close: () =>
       new Promise<void>((resolve, reject) => {

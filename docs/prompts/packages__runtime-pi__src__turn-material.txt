@@ -1,0 +1,8 @@
+调用点：packages/runtime-pi/src/turn-material.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== chat.turn.material-now-empty ==
+用途：一种常驻资料（用户的要求、近期安排等）这一轮已经没有了：说明之前附上的那份作废
+位置：last-user-message　输出：free-text
+----
+（这一项现在已经没有内容，之前附上的那份已作废）

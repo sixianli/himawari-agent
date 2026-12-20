@@ -126,8 +126,31 @@ function checkpoint(value: unknown): RunCheckpoint {
   }
   if (phase === "awaiting_approval" && (!suspension || terminalStatus !== null))
     throw new TypeError("Waiting checkpoint requires a nonterminal suspension");
+  let handoverPause: RunCheckpoint["handoverPause"];
+  if (input["handoverPause"] !== undefined) {
+    const raw = record(input["handoverPause"]);
+    const authority = record(raw["authority"]);
+    if (
+      raw["version"] !== "handover-pause.v1" ||
+      !Number.isFinite(Date.parse(text(raw["pausedAt"])))
+    )
+      throw new TypeError("Invalid handover pause");
+    handoverPause = {
+      version: "handover-pause.v1",
+      continuationRef: text(raw["continuationRef"]),
+      toolCallId: text(raw["toolCallId"]),
+      traceEventId: text(raw["traceEventId"]),
+      pausedAt: text(raw["pausedAt"]),
+      authority: {
+        deploymentId: text(authority["deploymentId"]),
+        authorityEpoch: integer(authority["authorityEpoch"]),
+        fencingToken: integer(authority["fencingToken"]),
+      },
+    };
+  }
   return {
     ...(suspension ? { suspension } : {}),
+    ...(handoverPause ? { handoverPause } : {}),
     phase,
     terminalStatus,
     output,
@@ -264,6 +287,7 @@ export class SqliteRunCheckpointOperations {
         });
         const refs = [
           next.suspension?.continuationRef ?? null,
+          next.handoverPause?.continuationRef ?? null,
           next.contextRef,
           ...Object.values(next.workerResults),
           next.output?.kind === "assistant-answer" ? next.output.contentRef : null,
@@ -314,12 +338,13 @@ export class SqliteRunCheckpointOperations {
         const revision = (current?.revision ?? 0) + 1;
         this.database
           .prepare(`INSERT INTO run_coordination_checkpoints (run_id, owner_id, agent_id, revision,
-        phase, context_ref, runtime_event_count, last_trace_event_id, terminal_status, output_kind, final_answer_ref, diagnostic_code, updated_at, suspension_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET
+        phase, context_ref, runtime_event_count, last_trace_event_id, terminal_status, output_kind, final_answer_ref, diagnostic_code, updated_at, suspension_json, handover_pause_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET
         revision = excluded.revision, phase = excluded.phase, context_ref = excluded.context_ref,
         runtime_event_count = excluded.runtime_event_count, last_trace_event_id = excluded.last_trace_event_id,
         terminal_status = excluded.terminal_status, output_kind = excluded.output_kind,
-        final_answer_ref = excluded.final_answer_ref, diagnostic_code = excluded.diagnostic_code, updated_at = excluded.updated_at, suspension_json = excluded.suspension_json`)
+        final_answer_ref = excluded.final_answer_ref, diagnostic_code = excluded.diagnostic_code, updated_at = excluded.updated_at, suspension_json = excluded.suspension_json,
+        handover_pause_json = excluded.handover_pause_json`)
           .run(
             runId,
             ownerId,
@@ -335,6 +360,7 @@ export class SqliteRunCheckpointOperations {
             next.diagnosticCode,
             updatedAt,
             next.suspension ? JSON.stringify(next.suspension) : null,
+            next.handoverPause ? JSON.stringify(next.handoverPause) : null,
           );
         this.database
           .prepare("DELETE FROM run_coordination_worker_results WHERE run_id = ?")
@@ -357,7 +383,8 @@ export class SqliteRunCheckpointOperations {
   ): StoredRunCheckpoint | undefined {
     const raw = this.database
       .prepare(`SELECT revision, phase, context_ref, runtime_event_count,
-      last_trace_event_id, terminal_status, output_kind, final_answer_ref, diagnostic_code, suspension_json
+      last_trace_event_id, terminal_status, output_kind, final_answer_ref, diagnostic_code, suspension_json,
+      handover_pause_json
       FROM run_coordination_checkpoints WHERE run_id = ? AND owner_id = ? AND agent_id = ?`)
       .get(runId, ownerId, agentId);
     if (!raw) return undefined;
@@ -381,6 +408,9 @@ export class SqliteRunCheckpointOperations {
       revision: integer(row["revision"]),
       checkpoint: checkpoint({
         ...(row["suspension_json"] ? { suspension: JSON.parse(text(row["suspension_json"])) } : {}),
+        ...(row["handover_pause_json"]
+          ? { handoverPause: JSON.parse(text(row["handover_pause_json"])) }
+          : {}),
         phase: row["phase"],
         contextRef: row["context_ref"],
         runtimeEventCount: row["runtime_event_count"],

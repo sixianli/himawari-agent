@@ -126,6 +126,12 @@
       "reason": "只给 unit、配置、pair-supervisor 和资格证据这类小文件算摘要；数据库不经过这里"
     }
   ],
+  "scripts/delivery-mode/packet-template/systemd/S7-handover.py": [
+    {
+      "call": "return filename.read_bytes()",
+      "reason": "unit、配置、bindings、交接用的上线包脚本和固定版本的 node 可执行文件（最大，约 120 MB）；数据库不经过这里"
+    }
+  ],
   "scripts/delivery-mode/packet-template/systemd/S7-startup-readback.mjs": [
     {
       "call": "readFileSync(filename)",
@@ -164,6 +170,14 @@
     {
       "call": "unit = sha(Path(plan['unitPath']).read_bytes()) == plan['oldUnitSha256']",
       "reason": "systemd unit，几 KB"
+    },
+    {
+      "call": "unit = (evidence / 'original-unit.service').read_bytes()",
+      "reason": "交接时留下的旧 systemd 单元文件，几 KB"
+    },
+    {
+      "call": "config = (evidence / 'original-config.json').read_bytes()",
+      "reason": "交接时留下的旧服务配置 config.json，几十 KB"
     }
   ],
   "scripts/disk-hygiene/prune-local.py": [

@@ -1,0 +1,213 @@
+import { spawn } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+const supervisor = path.resolve(
+  "scripts/delivery-mode/packet-template/systemd/pair-supervisor.mjs",
+);
+const asRoot = process.getuid?.() === 0;
+const serviceAccount = asRoot ? { uid: 65534, gid: 65534 } : {};
+const running = [];
+const directories = [];
+
+afterEach(() => {
+  for (const child of running.splice(0)) if (child.exitCode === null) child.kill("SIGKILL");
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
+
+function release(root, name, { agentExitsAfterMs, agentOnTerm } = {}) {
+  const prefix = path.join(root, name);
+  mkdirSync(path.join(prefix, "bin"), { recursive: true });
+  const body = (role, exitAfter, onTerm) =>
+    [
+      "#!/bin/sh",
+      `echo '{"component":"fake","event":"started","role":"${role}","release":"${name}","config":"'"$2"'","standby":"'"$HIMAWARI_AGENT_STANDBY"'"}'`,
+      onTerm ? `trap '${onTerm}' TERM` : "trap 'exit 0' TERM",
+      exitAfter ? `sleep ${exitAfter / 1000}; exit 3` : "while :; do sleep 0.05; done",
+    ].join("\n");
+  writeFileSync(path.join(prefix, "bin", "himawari-execution-worker"), body("worker"));
+  writeFileSync(
+    path.join(prefix, "bin", "himawari-agent-service"),
+    body("agent", agentExitsAfterMs, agentOnTerm),
+  );
+  chmodSync(path.join(prefix, "bin", "himawari-execution-worker"), 0o755);
+  chmodSync(path.join(prefix, "bin", "himawari-agent-service"), 0o755);
+  return prefix;
+}
+
+function setup({ oldRelease } = {}) {
+  const root = mkdtempSync(path.join(tmpdir(), "pair-handover-"));
+  directories.push(root);
+  chmodSync(root, 0o755);
+  const handoverFile = path.join(root, "handover.json");
+  const old = oldRelease ? oldRelease(root) : release(root, "old");
+  const oldConfig = oldRelease ? path.join(root, "old.json") : "/etc/himawari/old.json";
+  const child = spawn(
+    process.execPath,
+    [
+      supervisor,
+      "--prefix",
+      old,
+      "--config",
+      oldConfig,
+      "--worker-token-file",
+      "/var/lib/token.json",
+      "--handover-file",
+      handoverFile,
+    ],
+    { stdio: ["ignore", "pipe", "pipe"], ...serviceAccount },
+  );
+  running.push(child);
+  const lines = [];
+  let buffered = "";
+  child.stdout.on("data", (chunk) => {
+    buffered += chunk;
+    const parts = buffered.split("\n");
+    buffered = parts.pop() ?? "";
+    for (const part of parts) if (part.trim()) lines.push(JSON.parse(part));
+  });
+  const exited = new Promise((resolve) => child.once("exit", (code) => resolve(code)));
+  const waitFor = async (predicate, timeoutMs = 5000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const found = lines.find(predicate);
+      if (found) return found;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(`timed out waiting; saw ${JSON.stringify(lines.map((line) => line.event))}`);
+  };
+  const request = (body) => {
+    writeFileSync(handoverFile, JSON.stringify(body), { mode: 0o644 });
+    chmodSync(handoverFile, 0o644);
+    child.kill("SIGUSR2");
+  };
+  return { root, child, lines, exited, waitFor, request };
+}
+
+const started = (role, release) => (line) =>
+  line.event === "started" && line.role === role && line.release === release;
+const event =
+  (name, fields = {}) =>
+  (line) =>
+    line.event === name && Object.entries(fields).every(([key, value]) => line[key] === value);
+
+describe("pair supervisor hands the service over between releases", () => {
+  it("starts the new pair beside the running one, then retires the old pair and keeps serving", async () => {
+    const pair = setup();
+    await pair.waitFor(started("agent", "old"));
+    const next = release(pair.root, "new");
+    pair.request({
+      requestId: "r1",
+      action: "start-next",
+      prefix: next,
+      config: "/etc/himawari/new.json",
+    });
+    await pair.waitFor(event("pair.next_started", { requestId: "r1" }));
+    expect(pair.lines.find(started("agent", "new")).config).toBe("/etc/himawari/new.json");
+    expect(pair.lines.find(started("agent", "new")).standby).toBe("1");
+    expect(pair.lines.find(started("agent", "old")).standby).toBe("");
+    expect(pair.lines.some(event("pair.child_exit"))).toBe(false);
+    pair.request({ requestId: "r2", action: "retire-current" });
+    const retired = await pair.waitFor(event("pair.retired"));
+    const exits = pair.lines.filter(event("pair.child_exit"));
+    expect(exits.map((line) => [line.name, line.generation])).toEqual([
+      ["agent", retired.generation],
+      ["worker", retired.generation],
+    ]);
+    expect(pair.child.exitCode).toBeNull();
+    pair.child.kill("SIGTERM");
+    expect(await pair.exited).toBe(0);
+    const stops = pair.lines.filter(event("pair.child_stop_requested")).slice(-2);
+    expect(stops.every((line) => line.generation === retired.current)).toBe(true);
+  });
+
+  it("stops only the new pair when the deploy aborts it", async () => {
+    const pair = setup();
+    await pair.waitFor(started("agent", "old"));
+    pair.request({
+      requestId: "r1",
+      action: "start-next",
+      prefix: release(pair.root, "new"),
+      config: "/etc/himawari/new.json",
+    });
+    const next = await pair.waitFor(event("pair.next_started"));
+    pair.request({ requestId: "r2", action: "abort-next" });
+    await pair.waitFor(
+      event("pair.next_aborted", { requestId: "r2", generation: next.generation }),
+    );
+    const exits = pair.lines.filter(event("pair.child_exit"));
+    expect(exits.every((line) => line.generation === next.generation)).toBe(true);
+    expect(exits).toHaveLength(2);
+    expect(pair.child.exitCode).toBeNull();
+  });
+
+  it("keeps the running pair when the new agent dies while standing by", async () => {
+    const pair = setup();
+    await pair.waitFor(started("agent", "old"));
+    pair.request({
+      requestId: "r1",
+      action: "start-next",
+      prefix: release(pair.root, "broken", { agentExitsAfterMs: 200 }),
+      config: "/etc/himawari/new.json",
+    });
+    await pair.waitFor(event("pair.next_failed", { name: "agent" }));
+    pair.request({ requestId: "r2", action: "retire-current" });
+    await pair.waitFor(
+      event("pair.handover_rejected", { requestId: "r2", code: "PAIR_HANDOVER_NO_NEXT" }),
+    );
+    expect(pair.child.exitCode).toBeNull();
+    expect(pair.lines.filter(event("pair.child_exit", { name: "agent" }))).toHaveLength(1);
+  });
+
+  it("lets the retiring agent finish the step-time wait it announced before killing it", async () => {
+    let runtime;
+    const pair = setup({
+      oldRelease: (root) => {
+        runtime = path.join(root, "runtime-old");
+        mkdirSync(runtime, { mode: 0o777 });
+        chmodSync(runtime, 0o777);
+        writeFileSync(path.join(root, "old.json"), JSON.stringify({ runtimeDirectory: runtime }), {
+          mode: 0o644,
+        });
+        const marker = path.join(runtime, "agent-service.handover-stop");
+        const plan = path.join(runtime, "agent-service.stop-plan.json");
+        return release(root, "old", {
+          agentOnTerm: `[ -f ${marker} ] && echo "{\\"waitMs\\":8000}" > ${plan}; sleep 33; exit 0`,
+        });
+      },
+    });
+    await pair.waitFor(started("agent", "old"));
+    pair.request({
+      requestId: "r1",
+      action: "start-next",
+      prefix: release(pair.root, "new"),
+      config: "/etc/himawari/new.json",
+    });
+    await pair.waitFor(event("pair.next_started", { requestId: "r1" }));
+    pair.request({ requestId: "r2", action: "retire-current" });
+    const retiring = await pair.waitFor(event("pair.retiring", { requestId: "r2" }));
+    expect(retiring.handoverStop).toBe(true);
+    const extended = await pair.waitFor(event("pair.retire_extended"), 34000);
+    expect(extended.waitMs).toBe(8000);
+    await pair.waitFor(event("pair.retired"), 12000);
+    expect(pair.lines.some(event("pair.retire_timeout"))).toBe(false);
+    const agentExit = pair.lines.find(
+      event("pair.child_exit", { name: "agent", generation: retiring.generation }),
+    );
+    expect(agentExit.signal ?? null).toBeNull();
+    expect(pair.child.exitCode).toBeNull();
+  }, 60000);
+
+  it("refuses a request file that others can write", async () => {
+    const pair = setup();
+    await pair.waitFor(started("agent", "old"));
+    writeFileSync(path.join(pair.root, "handover.json"), "{}");
+    chmodSync(path.join(pair.root, "handover.json"), 0o666);
+    pair.child.kill("SIGUSR2");
+    await pair.waitFor(event("pair.handover_rejected", { code: "PAIR_HANDOVER_FILE_UNSAFE" }));
+    expect(pair.child.exitCode).toBeNull();
+  });
+});

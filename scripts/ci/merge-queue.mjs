@@ -112,15 +112,27 @@ export function splitGroups(numbers, rest) {
   return [numbers.slice(0, middle), numbers.slice(middle), ...rest];
 }
 
-export function createRepo({ cwd, remote = "origin", env = process.env }) {
+const GIT_NETWORK_COMMANDS = new Set(["fetch", "push", "ls-remote"]);
+const GIT_UNREACHABLE = /unable to access '/u;
+const GIT_RETRY_WAITS_MS = [5000, 10000, 20000];
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+export function createRepo({ cwd, remote = "origin", env = process.env, sleep = sleepSync }) {
   const run = (args, { allowFail = false, input, dir = cwd } = {}) => {
-    const result = spawnSync("git", args, {
-      cwd: dir,
-      encoding: "utf8",
-      input,
-      env: { ...env, ...botIdentity, GIT_TERMINAL_PROMPT: "0" },
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    const once = () =>
+      spawnSync("git", args, {
+        cwd: dir,
+        encoding: "utf8",
+        input,
+        env: { ...env, ...botIdentity, GIT_TERMINAL_PROMPT: "0" },
+        maxBuffer: 64 * 1024 * 1024,
+      });
+    let result = once();
+    for (const ms of GIT_NETWORK_COMMANDS.has(args[0]) ? GIT_RETRY_WAITS_MS : []) {
+      if (result.status === 0 || !GIT_UNREACHABLE.test(String(result.stderr))) break;
+      sleep(ms);
+      result = once();
+    }
     if (allowFail) return result;
     if (result.status !== 0)
       throw new Error(`MQ_GIT_FAILED git ${args[0]} ${String(result.stderr).trim().slice(0, 400)}`);
@@ -314,7 +326,8 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         if (named.length === 0 && decidedBy && !runs.some((run) => run.name === decidedBy))
           return { name, state: "success", note: `no ${decidedBy} run on this commit` };
         if (named.length === 0) return { name, state: decidedBy ? "pending" : "missing" };
-        const latest = named.reduce((a, b) => (b.id > a.id ? b : a));
+        const ran = named.filter((run) => run.conclusion !== "skipped");
+        const latest = (ran.length > 0 ? ran : named).reduce((a, b) => (b.id > a.id ? b : a));
         if (latest.status !== "completed") return { name, state: "pending", url: latest.html_url };
         const passed =
           latest.conclusion === "success" || (passOnSkipped && latest.conclusion === "skipped");

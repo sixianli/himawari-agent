@@ -54,7 +54,7 @@ struct AgentGrantSheet: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.pill)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .prominentButton(.bordered)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                     Button(role: .destructive, action: deny) {
