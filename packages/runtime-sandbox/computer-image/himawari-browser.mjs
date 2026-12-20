@@ -69,6 +69,61 @@ const BLOCKED_ERRORS = [
   "net::ERR_PROXY_AUTH_UNSUPPORTED",
 ];
 
+const REQUEST_SUMMARY_LIMIT = 8;
+
+function watchRequests(context) {
+  const started = Date.now();
+  const requests = new Map();
+  const host = (request) => {
+    try {
+      return new URL(request.url()).host;
+    } catch {
+      return "?";
+    }
+  };
+  const onRequest = (request) =>
+    requests.set(request, {
+      host: host(request),
+      type: request.resourceType(),
+      at: Date.now() - started,
+      state: "no response",
+    });
+  const onResponse = (response) => {
+    const entry = requests.get(response.request());
+    if (entry) entry.state = `status ${response.status()}`;
+  };
+  const onFinished = (request) => {
+    const entry = requests.get(request);
+    if (entry) entry.done = true;
+  };
+  const onFailed = (request) => {
+    const entry = requests.get(request);
+    if (!entry) return;
+    entry.done = true;
+    entry.state = request.failure()?.errorText ?? "failed";
+  };
+  context?.on("request", onRequest);
+  context?.on("response", onResponse);
+  context?.on("requestfinished", onFinished);
+  context?.on("requestfailed", onFailed);
+  return {
+    stop() {
+      context?.off("request", onRequest);
+      context?.off("response", onResponse);
+      context?.off("requestfinished", onFinished);
+      context?.off("requestfailed", onFailed);
+    },
+    summary() {
+      const all = [...requests.values()];
+      const open = all.filter((entry) => !entry.done || entry.state.startsWith("net::"));
+      const shown = open
+        .slice(0, REQUEST_SUMMARY_LIMIT)
+        .map((entry) => `${entry.host} ${entry.type} ${entry.state} from ${entry.at}ms`);
+      return ` (requests ${all.length}, unfinished or failed ${open.length}${shown.length ? `: ${shown.join("; ")}` : ""})`;
+    },
+  };
+}
+
 function trace(event, fields = {}) {
   process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`);
 }
@@ -839,11 +894,14 @@ class BrowserSession {
   }
 
   async #navigate(go) {
+    const watch = watchRequests(this.#context);
     try {
       await go();
     } catch (error) {
       this.#throwIfDenied();
-      throw new BrowserError("BROWSER_NAVIGATION_FAILED", firstLine(error));
+      throw new BrowserError("BROWSER_NAVIGATION_FAILED", `${firstLine(error)}${watch.summary()}`);
+    } finally {
+      watch.stop();
     }
     this.#throwIfDenied();
   }
@@ -969,7 +1027,19 @@ class LiveView {
 
   follow(page) {
     if (this.#ended || page === this.#page) return;
-    this.#attach(page).catch(() => this.end("page_lost"));
+    this.#attach(page).catch(() => this.#attachOnceSettled(page));
+  }
+
+  async #attachOnceSettled(page) {
+    if (this.#ended || page !== this.#page) return;
+    if (page.isClosed()) {
+      const next = this.#session.openPage();
+      if (next && next !== page) this.follow(next);
+      return;
+    }
+    await page.waitForLoadState("domcontentloaded").catch(() => undefined);
+    if (this.#ended || page !== this.#page || page.isClosed()) return;
+    await this.#attach(page).catch(() => this.end("page_lost"));
   }
 
   yieldControl(reason) {
