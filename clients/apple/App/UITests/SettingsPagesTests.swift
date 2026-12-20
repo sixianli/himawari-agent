@@ -91,6 +91,24 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(single.label.contains("第"), "a one-version file shows a version number: \(single.label)")
     }
 
+    func testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList() throws {
+        let app = DemoApp.launch("next-15-her-files")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "notes.txt")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "notes.txt has no row")
+        let share = app.buttons["分享"]
+        XCTAssertTrue(DemoApp.longPress(row, for: 1.0, until: share), "the row menu has no share")
+        share.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "sharing a file did not open the system share sheet")
+        XCTAssertTrue(sheet.cells.firstMatch.waitForExistence(timeout: 5), "the share sheet opened empty")
+        app.swipeDown(velocity: .fast)
+        if sheet.exists { sheet.swipeDown(velocity: .fast) }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "the share sheet did not close")
+        XCTAssertTrue(row.isHittable, "after closing the share sheet the list is not usable")
+    }
+
     func testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap() throws {
         let app = DemoApp.launch("next-18-her-file-changes")
         let any = app.descendants(matching: .any)
