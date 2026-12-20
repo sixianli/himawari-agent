@@ -1124,6 +1124,28 @@ describe("合并队列的辅助逻辑 [ADR-0268]", () => {
         statuses: [{ context: "eval-integrity", state: "success" }],
       }),
     ).toMatchObject({ "apple/iphone": "failure" });
+    expect(
+      await states({
+        runs: [
+          run(1, "ci/required", "completed", "success"),
+          run(156006925316, "deploy-rehearsal/old-to-new", "completed", "cancelled"),
+          run(156007131643, "deploy-rehearsal/old-to-new", "completed", "skipped"),
+          run(3, "apple/iphone", "completed", "success"),
+          run(4, "apple/iphone", "completed", "skipped"),
+        ],
+        statuses: [{ context: "eval-integrity", state: "success" }],
+      }),
+    ).toMatchObject({ "deploy-rehearsal/old-to-new": "success", "apple/iphone": "success" });
+    expect(
+      await states({
+        runs: [
+          run(1, "ci/required", "completed", "success"),
+          run(2, "apple/iphone", "completed", "skipped"),
+          run(5, "apple/iphone", "completed", "cancelled"),
+        ],
+        statuses: [{ context: "eval-integrity", state: "success" }],
+      }),
+    ).toMatchObject({ "apple/iphone": "failure" });
     expect(await states({ runs: [], statuses: [] })).toEqual({
       "ci/required": "missing",
       "apple/iphone": "missing",
