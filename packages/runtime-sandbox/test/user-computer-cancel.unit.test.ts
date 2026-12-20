@@ -200,7 +200,14 @@ describe("点停经过客户端和服务端传到电脑", () => {
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "method");
     };
     const server: Server = await serveUserComputers(
-      { ...computers, settleDraft: unused, closeDraft: unused },
+      {
+        ...computers,
+        settleDraft: unused,
+        closeDraft: unused,
+        applyDraftChange: unused,
+        dropDraftChange: unused,
+        readDraftChange: unused,
+      },
       socketPath,
     );
     cleanups.push(async () => {

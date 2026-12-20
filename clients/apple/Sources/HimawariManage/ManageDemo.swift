@@ -905,6 +905,18 @@ public enum FileChangesDemo {
         ])
     }
 
+    public static let heldApprovalId = "apr_demo_held"
+    static let heldLines = ["<!doctype html>", "<html lang=\"zh\">", "<head>", "<title>植物大战僵尸</title>", "</head>", "<body>", "<canvas id=\"yard\"></canvas>", "<script src=\"game.js\"></script>", "</body>", "</html>"]
+    static var pvz: OwnerFile { file("pvz-2", "plants-vs-zombies.html", .web, "text/html", version: 2, minutesAgo: 60 * 6, bytes: heldLines.joined(separator: "\n").utf8.count) }
+
+    public static func heldStore() -> OwnerFilesStore {
+        let lines = heldLines.enumerated().map { index, text in
+            OwnerFileDiff.Line(change: .removed, oldNumber: index + 1, newNumber: nil, parts: [.init(text: text, changed: false)])
+        }
+        let held = HeldFileChange(approvalRequestId: heldApprovalId, change: .deleted, state: "pending", current: pvz, proposedSizeBytes: nil, expiresAt: now.addingTimeInterval(86_400), kind: .lines, added: 0, removed: heldLines.count, beforeLineCount: heldLines.count, afterLineCount: 0, hunks: [OwnerFileDiff.Hunk(oldStart: 1, oldLines: heldLines.count, newStart: 0, newLines: 0, lines: lines)])
+        return OwnerFilesStore(files: [pvz], contents: [pvz.fileId: Data(heldLines.joined(separator: "\n").utf8)], held: [heldApprovalId: held])
+    }
+
     public static func store() -> OwnerFilesStore {
         let v3 = page(3)
         let v2 = page(2)
