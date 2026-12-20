@@ -550,6 +550,9 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           "developer_recording_starts",
         ]),
       );
+      expect(
+        schemaCatalog.find((entry) => entry.table === "tool_call_observations")?.lifecycle,
+      ).toContain("the error code the tool returned");
     } finally {
       await repository.close();
     }
