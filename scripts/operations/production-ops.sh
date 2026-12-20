@@ -12,6 +12,7 @@ public_key="${HIMAWARI_OPS_PUBLIC_KEY:-}"
 lock_file="${HIMAWARI_OPS_LOCK:-}"
 systemctl_bin="${HIMAWARI_OPS_SYSTEMCTL:-systemctl}"
 journalctl_bin="${HIMAWARI_OPS_JOURNALCTL:-journalctl}"
+curl_bin="${HIMAWARI_OPS_CURL:-curl}"
 window="${HIMAWARI_OPS_WINDOW:-3 hours ago}"
 start_wait="${HIMAWARI_OPS_START_WAIT:-120}"
 computers_unit="${HIMAWARI_OPS_COMPUTERS_UNIT:-himawari-computers.service}"
@@ -898,7 +899,7 @@ if (typeof computers.stateDirectory === "string") {
       log = buffer.toString("utf8").split("\n").slice(1);
     } catch {}
     if (log === null) continue;
-    const traceFields = ["at", "event", "action", "profile", "waitedMs", "ranMs", "code", "step", "ms"];
+    const traceFields = ["at", "event", "action", "profile", "while", "waitedMs", "ranMs", "code", "step", "ms"];
     const traces = [];
     const problems = {};
     for (const line of log) {
@@ -934,6 +935,14 @@ computers_probe() {
   echo "OPS_PROBE_HOST_LISTEN $(ss -ltnH 2>&1 | awk '{print $4}' | grep -E '^(172|10|192)\.' | sort | tr '\n' ' ' | cut -c1-500)"
   echo "OPS_PROBE_HOST_NETWORKS $("$docker_bin" network ls --format '{{.Name}}:{{.Driver}}:{{.Internal}}' 2>&1 | grep -v '^none\|^host' | head -8 | tr '\n' ' ' | cut -c1-400)"
   echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
+  echo "OPS_PROBE_HOST_MTU $(ip -o link show 2>/dev/null | awk '{print $2 $5}' | grep -vE '^(lo|veth)' | head -12 | tr '\n' ' ' | cut -c1-400)"
+  echo "OPS_PROBE_HOST_IPV6_ROUTE $(ip -6 route show default 2>/dev/null | head -2 | tr '\n' ';' | cut -c1-200)"
+  local reach_host
+  for reach_host in google.com www.google.com www.gstatic.com www.bing.com; do
+    echo "OPS_PROBE_HOST_ORDER $reach_host $("$node_bin" -e 'require("node:dns").lookup(process.argv[1],{all:true,verbatim:true},(e,a)=>console.log(e?e.code:a.slice(0,4).map((x)=>x.address).join(",")))' "$reach_host" 2>&1 | cut -c1-300)"
+    echo "OPS_PROBE_HOST_REACH $reach_host v4 $("$curl_bin" -4 -sS -m 20 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+    echo "OPS_PROBE_HOST_REACH $reach_host v6 $("$curl_bin" -6 -sS -m 20 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+  done
   local probe_runtime="" candidate serving releases_pattern
   releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
   serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
@@ -1021,6 +1030,10 @@ const main = async () => {
   verdict("network_closed_without_allowed_sites", direct.exitCode !== undefined && !/(^|\n)200/.test(direct.stdout), { output: String(direct.stdout).replace(/\s+/g, " ").slice(0, 200), error: direct.error });
   const viaProxy = await exec(owners.a, ["sh", "-c", "curl -sS -m 20 -o /dev/null -w 'http=%{http_code}' http://example.com/ 2>&1; echo; curl -sS -m 20 -o /dev/null -w 'https=%{http_code}' https://example.com/ 2>&1"], { allowedDomains: ["example.com:80", "example.com:443"] });
   verdict("proxy_allows_listed_site", /http=200/.test(viaProxy.stdout) && /https=200/.test(viaProxy.stdout), { output: String(viaProxy.stdout).replace(/\s+/g, " ").slice(0, 300), error: viaProxy.error, detail: viaProxy.detail });
+  for (const host of ["www.google.com", "www.gstatic.com", "www.bing.com"]) {
+    const reach = await exec(owners.a, ["sh", "-c", `curl -sS -m 30 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total} code=%{http_code}' https://${host}/ 2>&1`], { allowedDomains: [`${host}:443`] });
+    console.log(`OPS_PROBE_PROXY_REACH ${host} ${String(reach.stdout ?? reach.error ?? "").replace(/\s+/g, " ").slice(0, 200)}`);
+  }
   const allowed = await browser(["example.com"], "https://example.com/");
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
