@@ -1032,6 +1032,29 @@ db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:d
     );
     for (const leaked of ["Osaka", "owner:a", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
+    const since = `${new Date(Date.now() - 45000).toISOString().slice(0, 19)}Z`;
+    const later = run(
+      "tool-context",
+      directory,
+      { HIMAWARI_OPS_NODE: process.execPath, HIMAWARI_OPS_DATABASE: database },
+      `${since}\n`,
+    ).child;
+    expect(later.status).toBe(0);
+    expect(later.stdout).toContain(`OPS_TOOLCTX_SINCE ${since.slice(0, 19)}.000Z`);
+    expect(later.stdout).toContain(
+      'OPS_TOOLCTX_MATERIAL_KINDS {"time":{"runs":2,"weight":40,"repeatedWeight":0,"sameAsLastWeight":0,"distinct":2,',
+    );
+    expect(later.stdout).toContain(
+      '"memory":{"runs":2,"weight":700,"repeatedWeight":0,"sameAsLastWeight":0,"distinct":2,',
+    );
+    const refused = run(
+      "tool-context",
+      directory,
+      { HIMAWARI_OPS_NODE: process.execPath, HIMAWARI_OPS_DATABASE: database },
+      "yesterday\n",
+    ).child;
+    expect(refused.status).not.toBe(0);
+    expect(`${refused.stdout}${refused.stderr}`).toContain("TOOLCTX_SINCE_INVALID");
   });
 
   it("tool-context sizes each part of main-thread requests and counts tool use per round, without conversation text", () => {
