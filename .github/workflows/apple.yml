@@ -76,13 +76,13 @@ jobs:
         id: pr-base
         if: ${{ github.event_name == 'pull_request' }}
         run: echo "sha=$(git cat-file -p HEAD | sed -n 's/^parent //p' | head -n 1)" >> "$GITHUB_OUTPUT"
-      - name: PR 上算出改动碰到哪些页面场景，合并前只审这些；手动运行可以指定场景
+      - name: PR 上算出改动碰到哪些页面场景，合并前只审这些；手动运行可以指定场景；每晚全量按场景数分几份，每份 45 分钟内审得完
         id: audit-scenes
         env:
           PR_BASE: ${{ steps.pr-base.outputs.sha || '' }}
           SCENES: ${{ inputs.scenes || '' }}
         run: |
-          shards='["0/3","1/3","2/3"]'
+          shards="$(node scripts/ci/apple-audit-scenes.mjs --nightly-shards)"
           scenes=""
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             git fetch --no-tags --depth=1 origin "$PR_BASE"
@@ -434,7 +434,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/ci/pr-rerun-merge.mjs
-      - name: 为模拟器编译一次 App 和无障碍审计测试，三份审计共用
+      - name: 为模拟器编译一次 App 和无障碍审计测试，每份审计共用
         run: >-
           xcodebuild build-for-testing
           -project clients/apple/App/Himawari.xcodeproj

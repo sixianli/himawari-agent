@@ -144,4 +144,19 @@ describe("a browser step that never finishes", () => {
     },
     CALL_MS,
   );
+
+  it(
+    "[I-261220-qou7] says which site never answered when a page does not open in time",
+    async () => {
+      const failed = await use({
+        ...call("call:stuck-until-deadline", { action: "open", url: `${STUCK_URL}slow` }),
+        executionDeadlineAt: new Date(Date.now() + 12_000).toISOString(),
+      }).catch((error: unknown) => error);
+      expect(failed).toMatchObject({ code: "BROWSER_NAVIGATION_FAILED" });
+      expect(String((failed as { detail?: unknown }).detail)).toMatch(
+        /stuck-site\.invalid document no response from \d+ms/,
+      );
+    },
+    CALL_MS,
+  );
 });
