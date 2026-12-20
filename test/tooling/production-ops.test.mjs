@@ -84,7 +84,12 @@ function fakes(directory) {
   );
   chmodSync(path.join(bin, "systemctl"), 0o755);
   chmodSync(path.join(bin, "journalctl"), 0o755);
+  writeFileSync(
+    path.join(bin, "ping"),
+    '#!/bin/bash\n[[ " $* " == *" -s 1472 "* ]] && exit 1\nexit 0\n',
+  );
   chmodSync(path.join(bin, "curl"), 0o755);
+  chmodSync(path.join(bin, "ping"), 0o755);
   return { bin, log };
 }
 
@@ -228,6 +233,7 @@ function runAsync(action, directory, extra) {
         HIMAWARI_OPS_SYSTEMCTL: path.join(bin, "systemctl"),
         HIMAWARI_OPS_JOURNALCTL: path.join(bin, "journalctl"),
         HIMAWARI_OPS_CURL: path.join(bin, "curl"),
+        HIMAWARI_OPS_PING: path.join(bin, "ping"),
         HIMAWARI_OPS_NODE: process.execPath,
         ...extra,
       },
@@ -3632,6 +3638,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         expect(child.stdout).toContain(`OPS_PROBE public_browser_opens ${host} PASS`);
       for (const host of ["www.google.com", "www.gstatic.com", "www.bing.com"]) {
         expect(child.stdout).toContain(`OPS_PROBE_PROXY_REACH ${host} http=200`);
+        expect(child.stdout).toContain(`OPS_PROBE_PROXY_BIG_UPLOAD ${host} http=200`);
         expect(
           seen.find(
             (call) =>
@@ -3644,6 +3651,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           `OPS_PROBE_HOST_REACH ${host} v4 connect=0.01 tls=0.02 first=0.05 code=200`,
         );
         expect(child.stdout).toContain(`OPS_PROBE_HOST_REACH ${host} v6 connect=`);
+        expect(child.stdout).toContain(`OPS_PROBE_HOST_BIG_UPLOAD ${host} connect=0.01`);
+        expect(child.stdout).toContain(`OPS_PROBE_HOST_PQ_HELLO ${host} connect=0.01`);
         expect(child.stdout).toMatch(
           new RegExp(`OPS_PROBE_HOST_ORDER ${host.replace(/\./g, "\\.")} \\S`),
         );
