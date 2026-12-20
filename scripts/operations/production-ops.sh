@@ -2239,7 +2239,7 @@ tool_context_report() {
     echo "OPS_TOOLCTX unavailable node=$node_bin database=$database"
     return
   fi
-  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "${tool_context_since:-}" <<'JS'
 const { DatabaseSync } = require("node:sqlite");
 const database = new DatabaseSync(process.argv[2], { readOnly: true });
 const all = (sql, ...values) => {
@@ -2250,7 +2250,8 @@ const all = (sql, ...values) => {
     return [];
   }
 };
-const since = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+const since = process.argv[3] ? new Date(process.argv[3]).toISOString() : new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+console.log(`OPS_TOOLCTX_SINCE ${since}`);
 const quantiles = (values) => {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -2794,6 +2795,10 @@ if [[ "$action" == rule-book ]]; then
 fi
 
 if [[ "$action" == tool-context ]]; then
+  tool_context_since=""
+  IFS= read -r -t 2 tool_context_since || true
+  tool_context_since="${tool_context_since//[[:space:]]/}"
+  [[ -z "$tool_context_since" || "$tool_context_since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse TOOLCTX_SINCE_INVALID "the time to start from must look like 2026-12-20T01:15Z"
   tool_context_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
