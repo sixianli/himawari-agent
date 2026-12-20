@@ -12,6 +12,7 @@ public_key="${HIMAWARI_OPS_PUBLIC_KEY:-}"
 lock_file="${HIMAWARI_OPS_LOCK:-}"
 systemctl_bin="${HIMAWARI_OPS_SYSTEMCTL:-systemctl}"
 journalctl_bin="${HIMAWARI_OPS_JOURNALCTL:-journalctl}"
+curl_bin="${HIMAWARI_OPS_CURL:-curl}"
 window="${HIMAWARI_OPS_WINDOW:-3 hours ago}"
 start_wait="${HIMAWARI_OPS_START_WAIT:-120}"
 computers_unit="${HIMAWARI_OPS_COMPUTERS_UNIT:-himawari-computers.service}"
@@ -59,7 +60,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -886,6 +887,35 @@ if (typeof computers.stateDirectory === "string") {
     };
     console.log(`OPS_COMPUTERS_DISK ${key} ${JSON.stringify({ image, used, homeMB: du(home), workspaceMB: du(path.join(home, "workspace")), uploadsMB: du(path.join(home, "workspace", "uploads")), browserMB: du(data) })}`);
     console.log(`OPS_COMPUTERS_WORKSPACE_RESERVED ${key} ${JSON.stringify(reserved(path.join(home, "workspace")))}`);
+    let log = null;
+    try {
+      const file = path.join(data, "daemon.log");
+      const size = statSync(file).size;
+      const handle = require("node:fs").openSync(file, "r");
+      const length = Math.min(size, 262144);
+      const buffer = Buffer.alloc(length);
+      require("node:fs").readSync(handle, buffer, 0, length, size - length);
+      require("node:fs").closeSync(handle);
+      log = buffer.toString("utf8").split("\n").slice(1);
+    } catch {}
+    if (log === null) continue;
+    const traceFields = ["at", "event", "action", "profile", "while", "waitedMs", "ranMs", "code", "step", "ms"];
+    const traces = [];
+    const problems = {};
+    for (const line of log) {
+      let entry = null;
+      try {
+        entry = JSON.parse(line);
+      } catch {}
+      if (entry && typeof entry.event === "string") {
+        traces.push(Object.fromEntries(traceFields.filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]])));
+        continue;
+      }
+      for (const token of line.match(/net::ERR_[A-Z_]+|Timeout \d+ms exceeded|has been closed|crash(?:ed)?|SIG[A-Z]+|E[A-Z]{3,}(?=[:\s])/g) ?? [])
+        problems[token] = (problems[token] ?? 0) + 1;
+    }
+    for (const entry of traces.slice(-120)) console.log(`OPS_COMPUTERS_BROWSER_TRACE ${key} ${JSON.stringify(entry)}`);
+    console.log(`OPS_COMPUTERS_BROWSER_LOG_PROBLEMS ${key} ${JSON.stringify(problems)}`);
   }
 }
 JS
@@ -905,6 +935,14 @@ computers_probe() {
   echo "OPS_PROBE_HOST_LISTEN $(ss -ltnH 2>&1 | awk '{print $4}' | grep -E '^(172|10|192)\.' | sort | tr '\n' ' ' | cut -c1-500)"
   echo "OPS_PROBE_HOST_NETWORKS $("$docker_bin" network ls --format '{{.Name}}:{{.Driver}}:{{.Internal}}' 2>&1 | grep -v '^none\|^host' | head -8 | tr '\n' ' ' | cut -c1-400)"
   echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
+  echo "OPS_PROBE_HOST_MTU $(ip -o link show 2>/dev/null | awk '{print $2 $5}' | grep -vE '^(lo|veth)' | head -12 | tr '\n' ' ' | cut -c1-400)"
+  echo "OPS_PROBE_HOST_IPV6_ROUTE $(ip -6 route show default 2>/dev/null | head -2 | tr '\n' ';' | cut -c1-200)"
+  local reach_host
+  for reach_host in google.com www.google.com www.gstatic.com www.bing.com; do
+    echo "OPS_PROBE_HOST_ORDER $reach_host $("$node_bin" -e 'require("node:dns").lookup(process.argv[1],{all:true,verbatim:true},(e,a)=>console.log(e?e.code:a.slice(0,4).map((x)=>x.address).join(",")))' "$reach_host" 2>&1 | cut -c1-300)"
+    echo "OPS_PROBE_HOST_REACH $reach_host v4 $("$curl_bin" -4 -sS -m 20 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+    echo "OPS_PROBE_HOST_REACH $reach_host v6 $("$curl_bin" -6 -sS -m 20 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+  done
   local probe_runtime="" candidate serving releases_pattern
   releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
   serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
@@ -992,6 +1030,10 @@ const main = async () => {
   verdict("network_closed_without_allowed_sites", direct.exitCode !== undefined && !/(^|\n)200/.test(direct.stdout), { output: String(direct.stdout).replace(/\s+/g, " ").slice(0, 200), error: direct.error });
   const viaProxy = await exec(owners.a, ["sh", "-c", "curl -sS -m 20 -o /dev/null -w 'http=%{http_code}' http://example.com/ 2>&1; echo; curl -sS -m 20 -o /dev/null -w 'https=%{http_code}' https://example.com/ 2>&1"], { allowedDomains: ["example.com:80", "example.com:443"] });
   verdict("proxy_allows_listed_site", /http=200/.test(viaProxy.stdout) && /https=200/.test(viaProxy.stdout), { output: String(viaProxy.stdout).replace(/\s+/g, " ").slice(0, 300), error: viaProxy.error, detail: viaProxy.detail });
+  for (const host of ["www.google.com", "www.gstatic.com", "www.bing.com"]) {
+    const reach = await exec(owners.a, ["sh", "-c", `curl -sS -m 30 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total} code=%{http_code}' https://${host}/ 2>&1`], { allowedDomains: [`${host}:443`] });
+    console.log(`OPS_PROBE_PROXY_REACH ${host} ${String(reach.stdout ?? reach.error ?? "").replace(/\s+/g, " ").slice(0, 200)}`);
+  }
   const allowed = await browser(["example.com"], "https://example.com/");
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
@@ -1012,6 +1054,45 @@ const main = async () => {
     });
   const anySite = await publicBrowser("https://www.iana.org/");
   verdict("public_browser_opens_any_public_site", anySite.response?.ok === true && new URL(anySite.response?.page?.url ?? "http://invalid/").hostname.endsWith("iana.org"), { url: anySite.response?.page?.url, error: anySite.error ?? anySite.response?.error, blockedHosts: anySite.response?.blockedHosts, seconds: anySite.seconds });
+  for (const url of ["https://google.com/", "https://www.google.com/", "https://www.bing.com/", "https://www.baidu.com/", "https://www.bilibili.com/"]) {
+    const host = new URL(url).hostname;
+    const opened = await publicBrowser(url);
+    verdict(`public_browser_opens ${host}`, opened.response?.ok === true, { url: opened.response?.page?.url, title: opened.response?.page?.title, error: opened.error ?? opened.response?.error, blockedHosts: opened.response?.blockedHosts, seconds: opened.seconds });
+  }
+  const watched = await (async () => {
+    const view = { frames: 0, lastUrl: null, ended: null, ready: false };
+    const socket = createConnection(socketPath);
+    socket.on("error", () => undefined);
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      for (;;) {
+        const end = buffer.indexOf("\n");
+        if (end < 0) break;
+        let message = null;
+        try {
+          message = JSON.parse(buffer.slice(0, end));
+        } catch {}
+        buffer = buffer.slice(end + 1);
+        if (message?.type === "ready") view.ready = true;
+        if (message?.type === "end") view.ended = message.reason ?? "";
+        if (message?.type === "frame") {
+          view.frames += 1;
+          view.lastUrl = message.url ?? null;
+          socket.write(`${JSON.stringify({ type: "ack" })}\n`);
+        }
+      }
+    });
+    await new Promise((resolve) => socket.once("connect", resolve));
+    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000 } })}\n`);
+    const deadline = Date.now() + 20000;
+    while (!view.ready && view.ended === null && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    const opened = await publicBrowser("https://www.google.com/");
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    socket.end();
+    return { ...view, opened };
+  })();
+  verdict("public_browser_opens_while_watched", watched.ready && watched.ended === null && watched.opened.response?.ok === true && watched.frames > 0 && /google\./.test(watched.lastUrl ?? ""), { ready: watched.ready, ended: watched.ended, frames: watched.frames, lastUrl: watched.lastUrl, error: watched.opened.error ?? watched.opened.response?.error, seconds: watched.opened.seconds });
   const privateSite = await publicBrowser("http://127.0.0.1/");
   verdict("public_browser_refuses_private_address", privateSite.response?.ok === false, { error: privateSite.error ?? privateSite.response?.error, url: privateSite.response?.page?.url });
   const anySiteForCommands = await exec(owners.a, ["true"], { allowedDomains: ["*"] });
@@ -1430,6 +1511,23 @@ if [[ "$action" == computers ]]; then
   computers_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
+fi
+
+if [[ "$action" == browser-restart ]]; then
+  computers_report
+  stopped=0
+  failed=0
+  for container in $("$docker_bin" ps --filter label=io.himawari.computer --filter status=running --format '{{.Names}}' 2>/dev/null | grep -E -- '-browser$'); do
+    if "$docker_bin" stop --time 10 "$container" >/dev/null 2>&1; then
+      stopped=$((stopped + 1))
+    else
+      failed=$((failed + 1))
+    fi
+  done
+  echo "OPS_BROWSER_RESTART stopped=$stopped failed=$failed"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  [[ "$failed" == 0 ]]
+  exit $?
 fi
 
 keepalive_report() {
