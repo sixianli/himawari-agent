@@ -254,6 +254,11 @@
     "changedIn": "ADR 0164",
     "reason": "第二步 PR-A：工作目录、沙箱命令清单、文档技能目录、联网搜索开关、搜索和抓取服务商名、抓取上限从系统提示和工具定义挪到最后一条消息的运行环境说明；系统提示只留不随这些值变化的规则，并写明运行环境说明的约束力和发送时机"
   },
+  "chat.system.turn-material-rules": {
+    "sha256": "86aec8d1e5a900e9bfc87bbe38be41f32c01dcfbe1505274565c8796651110b4",
+    "changedIn": "ADR 0361",
+    "reason": "每轮只附新的和变了的资料：资料怎么读的说明移进系统提示；常驻资料变空时附一次作废提示"
+  },
   "chat.task-boundary": {
     "sha256": "43b8610436d5ab02baffea9b202a2fc65cb19dc5bc2ee331ed787d9bf1d9dc01",
     "changedIn": "提示词改版 PR②",
@@ -298,6 +303,11 @@
     "sha256": "592a5bb0451e6669b8921c6b18ae93cf1cf5ad279e95910e26f75baa57d67ffc",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "chat.turn.material-now-empty": {
+    "sha256": "06316df67b6d60d31332d10cffa4fd369ad19080f03942d30a7f139fe7e095fa",
+    "changedIn": "ADR 0361",
+    "reason": "每轮只附新的和变了的资料：资料怎么读的说明移进系统提示；常驻资料变空时附一次作废提示"
   },
   "chat.turn.memory-change-added": {
     "sha256": "55e5c8ca00bc758f4eff8639a11e1eeffeba8ad4cfcac857c77f713c367357c8",
