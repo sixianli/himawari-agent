@@ -2488,6 +2488,8 @@ const counted = (sql) => {
 };
 console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'runtime_history' AND substr(operation_key, 1, 9) = 'snapshot:'")} snapshot_runs_without_record=${counted("SELECT count(DISTINCT a.run_id) FROM run_payload_artifacts a WHERE a.purpose = 'runtime_history' AND substr(a.operation_key, 1, 9) = 'snapshot:' AND NOT EXISTS (SELECT 1 FROM conversation_heads h WHERE h.run_id = a.run_id)")} recorded_runs=${counted("SELECT count(*) FROM conversation_heads")} old_copies=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'trace' AND substr(operation_key, 1, 8) = 'runtime:'")} old_fork_pins=${counted("SELECT count(*) FROM thread_fork_lineage WHERE json_extract(runtime_history_json, '$.reference.operationKey') IS NOT NULL")}`);
 console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
+const tableNames = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => row.name);
+console.log(`OPS_DB_TABLE_ROWS ${tableNames.map((name) => `${name}=${counted(`SELECT count(*) FROM "${name.replaceAll('"', '""')}"`)}`).join(" ")}`);
 for (const row of database.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 25").all()) {
   console.log(`OPS_DB_OBJECT ${row.name} ${mb(row.bytes)}MB`);
 }

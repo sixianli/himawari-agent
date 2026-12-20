@@ -138,7 +138,6 @@ function adapter(repository: SqliteProductStateRepository, clock: ManualClock) {
   });
   return new ProductThreadGatewayAdapter({
     repository: threads,
-    checkpoints: repository.threadDistillationState(),
     commands,
     queries: new ThreadQueryService(threads),
     forks: new ThreadForkService({ repository: threads, clock, authority: () => authority }),
@@ -564,23 +563,6 @@ describe("Thread Gateway lifecycle and empty projections", () => {
           policyRefs: [],
           sourceContentAvailable: false,
           forkedAt: null,
-        },
-      });
-      expect(await read("thread.checkpoint", { threadId, sourceWatermark: null })).toMatchObject({
-        payload: {
-          threadId,
-          jobId: null,
-          generationId: null,
-          sourceWatermark: null,
-          policyVersion: null,
-          modelDescriptorRef: null,
-          trigger: null,
-          summaryRef: null,
-          status: null,
-          revision: null,
-          attemptCount: null,
-          nextRetryAt: null,
-          errorCode: null,
         },
       });
       expect(
