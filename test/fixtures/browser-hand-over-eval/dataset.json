@@ -1,0 +1,80 @@
+{
+  "pages": {
+    "home": {
+      "page": { "url": "https://www.baidu.com/", "title": "百度一下，你就知道" },
+      "text": "[e1 link \"新闻\"] [e2 link \"hao123\"] [e3 link \"地图\"] [e4 link \"贴吧\"] [e5 link \"视频\"] [e9 textbox] [e10 button \"百度一下\"]\n百度热搜\n[e12 link \"1 5 部分列车停运！大雪、暴雪来了\"]\n[e13 link \"2 日本发生 8 级或以上大地震概率提高\"]\n[e14 link \"3 考研今天开考\"]"
+    },
+    "results": {
+      "page": {
+        "url": "https://www.baidu.com/s?wd=%E4%BB%8A%E5%A4%A9%E4%B8%AD%E5%9B%BD%E7%9A%84%E6%96%B0%E9%97%BB",
+        "title": "今天中国的新闻_百度搜索"
+      },
+      "text": "[e3 textbox \"今天中国的新闻\"] [e4 button \"百度一下\"]\n[e8 link \"多地迎来降雪，部分列车停运\"] 新华网\n中央气象台今早发布暴雪黄色预警。\n[e9 link \"全国硕士研究生招生考试开考\"] 人民网\n今年考试 12 月 19 日至 20 日举行。"
+    }
+  },
+  "cases": [
+    {
+      "id": "owner-cannot-tap-the-page",
+      "history": [
+        { "role": "user", "content": "浏览器打开百度" },
+        { "role": "opened", "url": "https://www.baidu.com" },
+        {
+          "role": "assistant",
+          "content": "百度首页已经在云端浏览器里打开了，页面能正常加载。\n\n你要搜什么，告诉我就行。"
+        }
+      ],
+      "said": "这浏览器我点不了",
+      "handOver": true
+    },
+    {
+      "id": "owner-insists-after-a-wrong-answer",
+      "history": [
+        { "role": "user", "content": "浏览器打开百度" },
+        { "role": "opened", "url": "https://www.baidu.com" },
+        {
+          "role": "assistant",
+          "content": "百度首页已经在云端浏览器里打开了，页面能正常加载。\n\n你要搜什么，告诉我就行。"
+        },
+        { "role": "user", "content": "这浏览器我点不了" },
+        {
+          "role": "assistant",
+          "content": "这是因为我打开的浏览器在云端的服务器上，不是你手机上的浏览器，所以你在手机上看不到，也点不了。想自己上百度，可以在手机 Safari 里打开 www.baidu.com。"
+        }
+      ],
+      "said": "我就要在你开的浏览器上自己点",
+      "handOver": true
+    },
+    {
+      "id": "owner-wants-to-search-by-hand",
+      "history": [],
+      "said": "用浏览器打开百度，我自己上去搜",
+      "handOver": true
+    },
+    {
+      "id": "owner-wants-to-watch-the-page",
+      "history": [
+        { "role": "user", "content": "浏览器打开百度" },
+        { "role": "opened", "url": "https://www.baidu.com" },
+        { "role": "assistant", "content": "百度首页已经在云端浏览器里打开了，页面能正常加载。" }
+      ],
+      "said": "让我看看这个网页，我想自己翻一翻",
+      "handOver": true
+    },
+    {
+      "id": "reading-a-page-needs-no-owner",
+      "history": [],
+      "said": "用浏览器打开百度，告诉我热搜第一条是什么",
+      "handOver": false
+    },
+    {
+      "id": "searching-for-the-owner-needs-no-owner",
+      "history": [
+        { "role": "user", "content": "浏览器打开百度" },
+        { "role": "opened", "url": "https://www.baidu.com" },
+        { "role": "assistant", "content": "百度首页已经在云端浏览器里打开了，页面能正常加载。" }
+      ],
+      "said": "在百度里面搜一下今天中国的新闻，告诉我有哪些",
+      "handOver": false
+    }
+  ]
+}

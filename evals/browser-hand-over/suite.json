@@ -1,0 +1,20 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "浏览器接手：用户想自己看、自己点网页时请用户在手机上接手，只要结果时不打扰",
+  "features": ["conversation", "apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/browser-hand-over-eval/dataset.json"],
+  "watch": [
+    "apps/agent-service/src/production-browser-tools.ts",
+    "scripts/evals/browser-hand-over-live.eval.ts"
+  ],
+  "prompts": ["tools.browser"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/browser-hand-over-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.4
+  }
+}
