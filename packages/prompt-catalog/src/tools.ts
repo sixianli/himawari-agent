@@ -978,6 +978,15 @@ export const TOOL_RESULT_BROWSER_UNAVAILABLE = fixedPrompt({
   text: "这次浏览器没有用成，原因见 error 和 detail。不要假装看到了网页内容；参数不对就改了再试，其他原因照实告诉用户。",
 });
 
+export const TOOL_RESULT_BROWSER_UNFINISHED = fixedPrompt({
+  id: "tool-result.browser-unfinished",
+  purpose: "browser 工具：点、填等动作做完了，但它引出的新页面一直没回来，浏览器停止等待",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "网页一直没回来，浏览器已经停止等它，原因见 unfinished；page 和 text 是停下以后的页面。刚才点的、填的已经生效，不要重做，不然可能重复提交。先看现在的页面，或者打开能查到结果的页面确认；确认不了就照实告诉用户。",
+});
+
 export const TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED = fixedPrompt({
   id: "tool-result.browser-site-not-allowed",
   purpose: "browser 工具：要去的网址没有被允许，页面没打开",

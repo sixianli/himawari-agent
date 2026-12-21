@@ -67,6 +67,12 @@
 ----
 这次浏览器没有用成，原因见 error 和 detail。不要假装看到了网页内容；参数不对就改了再试，其他原因照实告诉用户。
 
+== tool-result.browser-unfinished ==
+用途：browser 工具：点、填等动作做完了，但它引出的新页面一直没回来，浏览器停止等待
+位置：tool-result　输出：free-text
+----
+网页一直没回来，浏览器已经停止等它，原因见 unfinished；page 和 text 是停下以后的页面。刚才点的、填的已经生效，不要重做，不然可能重复提交。先看现在的页面，或者打开能查到结果的页面确认；确认不了就照实告诉用户。
+
 == tool-result.browser-user-in-control ==
 用途：browser：主人正在自己操作这个浏览器，模型的动作被拒绝
 位置：tool-result　输出：free-text

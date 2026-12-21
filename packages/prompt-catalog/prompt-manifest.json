@@ -1329,6 +1329,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tool-result.browser-unfinished": {
+    "sha256": "00cfdcc2a5f3a07552e75006ede714b8855568523a7d5372c53e8cea65efac32",
+    "changedIn": "PR 1501",
+    "reason": "事故 I-261220-qou7：点提交后新页面一直不回来时，告诉模型动作已经生效、不要重做，防止重复提交"
+  },
   "tool-result.browser-user-in-control": {
     "sha256": "8db353812d79d24755f8865a205431b3ae1f25853346e7f856264f79b62c2868",
     "changedIn": "ADR 0330",

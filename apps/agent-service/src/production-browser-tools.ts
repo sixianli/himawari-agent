@@ -39,6 +39,7 @@ import {
   TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
+  TOOL_RESULT_BROWSER_UNFINISHED,
   TOOL_RESULT_BROWSER_USER_IN_CONTROL,
   TOOL_RESULT_BROWSER_VAULT_DECLINED,
   TOOL_RESULT_BROWSER_VAULT_REFUSED,
@@ -355,6 +356,7 @@ interface ProgramResponse {
   readonly page?: { readonly url: string; readonly title: string };
   readonly text?: string;
   readonly truncated?: boolean;
+  readonly unfinished?: string;
   readonly blockedHosts?: readonly string[];
   readonly screenshot?: { readonly mimeType: string; readonly data: string };
   readonly stepImage?: { readonly mimeType: string; readonly data: string };
@@ -553,6 +555,12 @@ function targetFields(target: BrowserTarget): Record<string, unknown> {
   return target.profile === "owner" ? {} : { profile: target.profile, session: target.session };
 }
 
+function unfinishedNote(response: ProgramResponse): Record<string, unknown> {
+  return response.unfinished
+    ? { unfinished: response.unfinished, note: TOOL_RESULT_BROWSER_UNFINISHED.text }
+    : {};
+}
+
 export class ProductionBrowserTools {
   readonly #options: ProductionBrowserToolsOptions;
   readonly #sites = new Map<string, string | null>();
@@ -651,6 +659,7 @@ export class ProductionBrowserTools {
       throw new BrowserToolError("BROWSER_DEADLINE_PASSED", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
     const limits = {
       ...this.#stepLimits(remaining),
+      ...(onMac ? { timeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs) } : {}),
       maxTextChars: this.#options.maxTextChars,
       stepImageQuality: this.#options.stepImageQuality,
     };
@@ -694,6 +703,7 @@ export class ProductionBrowserTools {
         ? {}
         : { text: response.text, truncated: response.truncated }),
       blockedHosts: response.blockedHosts ?? [],
+      ...unfinishedNote(response),
       ...(onMac ? { where: MAC_CHROME } : {}),
     };
     const shown = response.stepImage
@@ -704,7 +714,12 @@ export class ProductionBrowserTools {
     if (action !== "screenshot" || !response.screenshot) return { value, ...shown };
     if (!(await this.#options.acceptsImages(invocation.context?.modelRef ?? "")))
       return {
-        value: { ...value, note: TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY.text },
+        value: {
+          ...value,
+          note: [value["note"], TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY.text]
+            .filter(Boolean)
+            .join("\n"),
+        },
         ...shown,
       };
     return {
@@ -1166,6 +1181,7 @@ export class ProductionBrowserTools {
           ? {}
           : { text: maskValues(response.text, secrets), truncated: response.truncated }),
         blockedHosts: response.blockedHosts ?? [],
+        ...unfinishedNote(response),
       },
     };
   }
