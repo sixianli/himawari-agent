@@ -11,7 +11,7 @@ covers: "apps/agent-service/src/production-skills.ts, apps/agent-service/src/ski
 verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 ---
 
-# ADR 0364：Himawari 自己写技能，只留下试过确实更好的；你也能自己定制
+# ADR 0368：Himawari 自己写技能，只留下试过确实更好的；你也能自己定制
 
 <a id="contents"></a>
 
