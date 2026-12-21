@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type ActionLedgerEntry,
   type ActionLedgerStorePort,
+  type ActionUndoPlan,
   type ActionUndoResult,
   type DataClassification,
   type HeldFileChange,
@@ -596,7 +597,7 @@ export class ProductionFileChangeUndo {
     this.#deadlineMs = options.deadlineMs;
   }
 
-  async undo(entry: ActionLedgerEntry, undoId: string): Promise<ActionUndoResult> {
+  async planUndo(entry: ActionLedgerEntry): Promise<ActionUndoPlan> {
     const path = entry.preview;
     if (path === null) return "gone";
     const states = effectiveChanges(
@@ -604,21 +605,33 @@ export class ProductionFileChangeUndo {
     );
     const latest = states.at(-1);
     if (latest?.runId !== entry.runId || latest.toolCallId !== entry.toolCallId) return "changed";
-    const writer = this.#writer(new Date(Date.parse(this.#now()) + this.#deadlineMs).toISOString());
-    if ((await writer.sha256(path)) !== (latest.version?.sha256 ?? null)) return "changed";
     const prior = states.at(-2)?.version ?? null;
-    if (prior) return this.#restore(entry, undoId, prior, writer);
-    if (!latest.version) return "gone";
-    await writer.remove(path);
-    await this.#store.markDeleted({
-      ...this.#scope,
-      threadId: entry.threadId,
-      paths: [path],
-      deletedAt: this.#now(),
-      runId: entry.runId,
-      toolCallId: undoId,
-    });
-    return "undone";
+    if (prior ? prior.copyRef === null : !latest.version) return "gone";
+    const expected = latest.version?.sha256 ?? null;
+    const writer = this.#writer(new Date(Date.parse(this.#now()) + this.#deadlineMs).toISOString());
+    const target = prior?.sha256 ?? null;
+    const verify = async () => {
+      const actual = await writer.sha256(path);
+      return actual === expected || actual === target ? null : "changed";
+    };
+    return {
+      verify,
+      apply: async (undoId) => {
+        const blocked = await verify();
+        if (blocked) return blocked;
+        if (prior) return this.#restore(entry, undoId, prior, writer);
+        await writer.remove(path);
+        await this.#store.markDeleted({
+          ...this.#scope,
+          threadId: entry.threadId,
+          paths: [path],
+          deletedAt: this.#now(),
+          runId: entry.runId,
+          toolCallId: undoId,
+        });
+        return "undone";
+      },
+    };
   }
 
   async #restore(

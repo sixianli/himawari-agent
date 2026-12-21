@@ -61,6 +61,12 @@ struct DoneActionUndoBar: View {
     var body: some View {
         if entry.canUndo {
             VStack(spacing: 4) {
+                if entry.undo == .failed {
+                    Text(M.doneActionState(entry))
+                        .font(.footnote)
+                        .foregroundStyle(DoneActionTone.color(entry))
+                        .accessibilityIdentifier("done-action-state")
+                }
                 Button {
                     Task { await store.change(entry, .undo) }
                 } label: {

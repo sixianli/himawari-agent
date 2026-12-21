@@ -13,6 +13,7 @@ import {
 } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
 import { actionUndoHandlers, ONE_TAP_UNDO_CAPABILITY_REFS } from "../src/action-undo.js";
+import { undoEntryId } from "../src/action-undo-id.js";
 import { executeProductionCodingRequest } from "../src/production-coding-workflow.js";
 import {
   FILE_CHANGE_CAPABILITY_REF,
@@ -927,9 +928,24 @@ describe("工具在主人自己的电脑里跑", () => {
     const handler = actionUndoHandlers({ files: undo }).get(FILE_CHANGE_CAPABILITY_REF);
     const oneTap = async (entry: ActionLedgerEntry) => {
       if (!handler) throw new Error("FILE_CHANGE_UNDO_NOT_REGISTERED");
-      return handler({ entry, output: async () => undefined, sessionId: undefined });
+      const plan = await handler({ entry, output: async () => undefined, sessionId: undefined });
+      return typeof plan === "string" ? plan : plan.apply(undoEntryId(entry.id));
     };
-    return { f, rows, copies, services, settle, ledger, oneTap, files, change, sha, step };
+    return {
+      f,
+      rows,
+      copies,
+      services,
+      settle,
+      ledger,
+      oneTap,
+      undo,
+      writer,
+      files,
+      change,
+      sha,
+      step,
+    };
   }
 
   it("[产物] 电脑里 bash 做出来的文件登记成这一轮的产物，保存副本，并记进做过的事", async () => {
@@ -1082,6 +1098,9 @@ describe("工具在主人自己的电脑里跑", () => {
       kind: "deleted",
       sha256Before: t.sha("v3"),
     });
+    expect(await t.undo.planUndo(third)).toBe("changed");
+    expect(await t.undo.planUndo(removed)).toMatchObject({ apply: expect.any(Function) });
+    expect(t.writer.sha256).not.toHaveBeenCalled();
     expect(await t.oneTap(third)).toBe("changed");
     expect(await t.oneTap(removed)).toBe("undone");
     expect(t.files[path]).toBe("v3");
@@ -1119,6 +1138,20 @@ describe("工具在主人自己的电脑里跑", () => {
     expect(t.files[path]).toBe("a");
     expect(await t.oneTap(t.ledger[0] as ActionLedgerEntry)).toBe("changed");
     expect(t.files[path]).toBe("a");
+  });
+
+  it("[撤回] 放回旧版时写完就断了，没登记上：再撤一次能补完，不会说文件被改过", async () => {
+    const t = computerArtifactFixture({ "cut.md": "v1" });
+    t.change([{ path: "cut.md", kind: "created" }]);
+    const make = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "a" } };
+    await t.step(make, "bash");
+    t.files["cut.md"] = "v2";
+    t.change([{ path: "cut.md", kind: "modified", sha256Before: t.sha("v1") }]);
+    await t.step({ ...make, toolCallId: "call:cut", arguments: { command: "b" } }, "bash");
+    const edited = t.ledger.find((entry) => entry.toolCallId === "call:cut") as ActionLedgerEntry;
+    t.files["cut.md"] = "v1";
+    expect(await t.oneTap(edited)).toBe("undone");
+    expect(t.rows.at(-1)).toMatchObject({ source: "undo", sha256: t.sha("v1") });
   });
 
   it("[产物] 改了一个从没登记过的文件：记进做过的事但不能撤回（没有旧副本）", async () => {

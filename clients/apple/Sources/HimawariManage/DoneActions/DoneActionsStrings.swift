@@ -35,8 +35,8 @@ extension M {
         case .attempt: return text("可以试着撤回", ja: "取り消しを試せます", en: "Can try to undo")
         case .undoing: return text("正在撤回", ja: "取り消し中", en: "Undoing")
         case .undone: return text("已撤回", ja: "取り消しました", en: "Undone")
-        case .changed: return text("没撤回：你之后改过它", ja: "取り消していません：あとで変更されています", en: "Not undone: you changed it later")
-        case .gone: return text("没撤回：它已经不在了", ja: "取り消していません：もうありません", en: "Not undone: it's already gone")
+        case .changed: return text("撤不回：它后来又改过", ja: "取り消せません：あとで変更されています", en: "Can't undo: it was changed later")
+        case .gone: return text("撤不回：它已经不在了", ja: "取り消せません：もうありません", en: "Can't undo: it's already gone")
         case .failed: return text("没撤回成功", ja: "取り消せませんでした", en: "Undo didn't go through")
         case .none: break
         }
@@ -52,7 +52,9 @@ extension M {
     static func doneActionNote(_ entry: DoneAction) -> String? {
         switch entry.undo {
         case .changed:
-            return text("你在它之后又改过，为了不盖掉你的改动，没有撤回。要撤就去原来的地方直接改。", ja: "そのあとで変更されているので、変更を上書きしないよう取り消していません。元の場所で直接変えてください。", en: "You changed it afterwards, so Himawari left it alone rather than overwrite your change. Change it where it lives instead.")
+            return entry.file != nil || entry.memoryChange != nil
+                ? text("它在这之后又有改动，现在撤会把后来的改动一起盖掉。后来的改动要是也在“做过的事”里，先撤那些，再撤这次。", ja: "このあとにも変更があり、いま取り消すとその変更まで上書きします。あとの変更も「やったこと」にあれば、そちらを先に取り消してから、これを取り消してください。", en: "It was changed again after this, and undoing now would overwrite that. If the later changes are in this list too, undo those first, then this one.")
+                : text("它在这之后又有改动，现在撤会把后来的改动一起盖掉。要改就去原来的地方直接改。", ja: "このあとにも変更があり、いま取り消すとその変更まで上書きします。元の場所で直接変えてください。", en: "It was changed again after this, and undoing now would overwrite that. Change it where it lives instead.")
         case .gone:
             return text("它已经被删掉或不在了，没什么可撤的。", ja: "すでに削除されたかなくなっているので、取り消すものがありません。", en: "It was already removed, so there's nothing to undo.")
         case .failed:
