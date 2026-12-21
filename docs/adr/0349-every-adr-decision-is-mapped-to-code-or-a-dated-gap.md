@@ -25,6 +25,7 @@ verified_at: 2e9a8efe5
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -82,6 +83,20 @@ verified_at: 2e9a8efe5
 5. **交付时更新表。** 实现某条决定的 PR 在同一个提交里把那一行改成已做，写上证明它的测试。只做了一部分的 PR，必须把剩下的部分写进那一行（没做，加到期日），不能只写在提交说明里。
 6. **一次补齐，先急后缓。** 第一步补 19 份标着实施中或没开工的 ADR（189 条），逐条对照 main 的代码；第二步补其余 51 份（271 条）。补的时候查出没做、做偏的，各写去向，交协调者派线程。第二步做完以前，检查只对已补的 ADR 生效。
 7. **0285 第 3 条按原方案补完。** 方案 Andy 早已同意，不再发卡：协调者开编码线程，把 Andy 的消息改为写进收件箱，并做到第 2 步承诺的“你说话时，她同时看得到刚到的邮件等新事情”。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] counts only the top-level numbered decisions and reads each table row」 | |
+| 2 | 已做 | `npm run check:adr-implementation`；`test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] reports a done row whose test file or test name is gone, and one with no proof at all」；`test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] reports a removed name that came back in apps or packages source」 | |
+| 3 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] reports a not-done row with no owner or no due date」；`test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] leaves an old ADR without a table alone, but wants one on a newly added ADR and refuses to drop one」 | |
+| 4 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] blocks an overdue row only for a change inside the ADR's covers, the daily main check, and nothing else」；每天的检查是 `.github/workflows/adr-implementation.yml` | |
+| 5 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] wants the field to say what the table says」 | |
+| 6 | 没做 | 第一步已补 0285、0348、0349、0364；其余实施中、没开工的 ADR（0258、0286、0288、0309、0311、0312、0313、0315、0322、0326、0327、0329、0332、0335、0337、0338、0339、0351、0353、0356、0358、0360、0361、0362、0363）和第二步的其余已同意 ADR 由协调者 12-22 另开的补表线程分批补，补出的缺口交协调者派线程 | 2027-01-04 |
+| 7 | 已做 | 2026-12-17 PR 1379 合入：`test/integration/owner-messages-inbox.test.ts`「[ADR-0285] answers three messages sent in a row in one run and completes the others」 | |
 
 <a id="delivery-order"></a>
 

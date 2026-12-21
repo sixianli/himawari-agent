@@ -6,7 +6,7 @@ approved_version: "fc17eab09cca"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr5Hx9o9vxEb9rNdHGE13uS5"
 approved_at: "2026-12-17T11:40:37Z"
 approved_choice: "同意第二版"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0327-a-developer-entry-in-the-apps-for-the-operator.md, docs/adr/0335-time-follows-the-zone-of-the-device-in-your-hand.md"
@@ -25,6 +25,7 @@ verified_at: 021afd1ee
 - [前提和来源](#premises)
 - [背景](#context)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -84,6 +85,29 @@ Andy 2026-12-17 说以后会有很多用户，存储不必焊死在 SQLite 上�
 14. **开工顺序。** 第一步把 `OPS_SERVICE_MEMORY` 合进 main 跑一次，拆清一份服务真正独占多少内存，写进前提 3，再定一台机器放几个人。多人需求 Andy 2026-11-14 说过暂停、等他口令（前提 9），所以写代码从他说开始；开始前先做不碰生产机的部分，搬 Andy 的数据和给别人开通放最后。
 
 [返回目录](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+决定 14 写明写代码等 Andy 的口令（他 2026-11-14 说“把多人需求的这些任务先暂停掉，什么时候开等我口令”）。所以除了不用等口令的量内存这一步，到期日写成 2027-03-31，不用同意那天加 14 天：到那天问 Andy 一次开不开，不开就再改日期并写明。
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 等 Andy 的口令；他说开始后协调者开编码线程 | 2027-03-31 |
+| 2 | 没做 | 同第 1 条 | 2027-03-31 |
+| 3 | 没做 | 同第 1 条 | 2027-03-31 |
+| 4 | 没做 | 同第 1 条 | 2027-03-31 |
+| 5 | 没做 | 同第 1 条 | 2027-03-31 |
+| 6 | 已做 | `packages/runtime-sandbox/test/user-computer.unit.test.ts`「同一个人永远同一台，不同的人不同」 | |
+| 7 | 没做 | 同第 1 条 | 2027-03-31 |
+| 8 | 没做 | 同第 1 条 | 2027-03-31 |
+| 9 | 没做 | 同第 1 条 | 2027-03-31 |
+| 10 | 没做 | 同第 1 条 | 2027-03-31 |
+| 11 | 没做 | 同第 1 条 | 2027-03-31 |
+| 12 | 没做 | 同第 1 条 | 2027-03-31 |
+| 13 | 没做 | 两份 ADR 的原文写的是现在的代码，等多人代码合入时在同一个改动里改 | 2027-03-31 |
+| 14 | 没做 | 第一步的读数：`OPS_SERVICE_MEMORY` 随线程“画出 Himawari 最新架构全貌”的下一个 PR 合进 main，上线后跑 diagnose 把数字写进前提 3 | 2027-01-04 |
 
 <a id="rejected"></a>
 
