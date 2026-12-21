@@ -286,12 +286,15 @@ struct DeveloperHeadlineView: View {
         HStack(alignment: .firstTextBaseline, spacing: SL.rowGap) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                    HStack(alignment: .firstTextBaseline, spacing: SL.rowGap) {
-                        Text(item.value)
-                            .font(.largeTitle.weight(.semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(item.valueTone.color)
-                        Text(item.label).font(.footnote).foregroundStyle(Color.hmMuted)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: SL.rowGap) {
+                            value(item)
+                            label(item)
+                        }
+                        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                            value(item)
+                            label(item)
+                        }
                     }
                     if let sub = item.sub {
                         Text(sub).font(.footnote).foregroundStyle(item.subTone.color)
@@ -303,6 +306,17 @@ struct DeveloperHeadlineView: View {
                 .accessibilityValue(Text(item.value))
             }
         }
+    }
+
+    private func value(_ item: DeveloperHeadline) -> some View {
+        Text(item.value)
+            .font(.largeTitle.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(item.valueTone.color)
+    }
+
+    private func label(_ item: DeveloperHeadline) -> some View {
+        Text(item.label).font(.footnote).foregroundStyle(Color.hmMuted)
     }
 }
 
@@ -392,12 +406,18 @@ struct DeveloperTimelineView: View {
                 RuleMark(y: .value("target", target))
                     .foregroundStyle(targetColor)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .annotation(position: target > (timeline.minimum + timeline.maximum) / 2 ? .bottom : .top, alignment: .trailing) {
+                        Text(DeveloperFormat.text(target, timeline.format))
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(targetColor)
+                    }
             }
         }
         .chartXScale(domain: Date(millis: timeline.from)...Date(millis: max(timeline.to, timeline.from + 1)))
         .chartYScale(domain: timeline.minimum...max(timeline.maximum, timeline.minimum + 1))
         .chartYAxis {
-            AxisMarks(position: .leading, values: [timeline.minimum, timeline.target, timeline.maximum].compactMap { $0 }) { value in
+            AxisMarks(position: .leading, values: [timeline.minimum, timeline.maximum]) { value in
                 AxisGridLine()
                 AxisValueLabel(anchor: yLabelAnchor(value.as(Double.self))) {
                     if let number = value.as(Double.self) { Text(DeveloperFormat.text(number, timeline.format)) }
@@ -1118,7 +1138,7 @@ struct DeveloperRangeBar: View {
         .padding(.vertical, SL.rowTextGap)
         .background(Color.hmBackground)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("developer.range")
+        .pinnedBar("developer.range")
     }
 }
 

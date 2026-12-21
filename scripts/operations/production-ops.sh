@@ -13,6 +13,7 @@ lock_file="${HIMAWARI_OPS_LOCK:-}"
 systemctl_bin="${HIMAWARI_OPS_SYSTEMCTL:-systemctl}"
 journalctl_bin="${HIMAWARI_OPS_JOURNALCTL:-journalctl}"
 curl_bin="${HIMAWARI_OPS_CURL:-curl}"
+ping_bin="${HIMAWARI_OPS_PING:-ping}"
 window="${HIMAWARI_OPS_WINDOW:-3 hours ago}"
 start_wait="${HIMAWARI_OPS_START_WAIT:-120}"
 computers_unit="${HIMAWARI_OPS_COMPUTERS_UNIT:-himawari-computers.service}"
@@ -937,12 +938,25 @@ computers_probe() {
   echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
   echo "OPS_PROBE_HOST_MTU $(ip -o link show 2>/dev/null | awk '{print $2 $5}' | grep -vE '^(lo|veth)' | head -12 | tr '\n' ' ' | cut -c1-400)"
   echo "OPS_PROBE_HOST_IPV6_ROUTE $(ip -6 route show default 2>/dev/null | head -2 | tr '\n' ';' | cut -c1-200)"
-  local reach_host
+  local reach_host reach_big reach_ip
+  reach_big="$(mktemp)"
+  head -c 16384 /dev/zero > "$reach_big"
+  echo "OPS_PROBE_HOST_MTU_PROBING $(sysctl -n net.ipv4.tcp_mtu_probing 2>&1 | head -1)"
   for reach_host in google.com www.google.com www.gstatic.com www.bing.com; do
     echo "OPS_PROBE_HOST_ORDER $reach_host $("$node_bin" -e 'require("node:dns").lookup(process.argv[1],{all:true,verbatim:true},(e,a)=>console.log(e?e.code:a.slice(0,4).map((x)=>x.address).join(",")))' "$reach_host" 2>&1 | cut -c1-300)"
     echo "OPS_PROBE_HOST_REACH $reach_host v4 $("$curl_bin" -4 -sS -m 20 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
     echo "OPS_PROBE_HOST_REACH $reach_host v6 $("$curl_bin" -6 -sS -m 20 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+    echo "OPS_PROBE_HOST_BIG_UPLOAD $reach_host $("$curl_bin" -4 -sS -m 20 -o /dev/null --data-binary @"$reach_big" -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+    echo "OPS_PROBE_HOST_PQ_HELLO $reach_host $("$curl_bin" -4 -sS -m 20 -o /dev/null --curves X25519MLKEM768:X25519 -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+    reach_ip="$(getent ahostsv4 "$reach_host" 2>/dev/null | awk 'NR==1 {print $1}')"
+    if [[ -n "$reach_ip" ]]; then
+      echo "OPS_PROBE_HOST_ROUTE $reach_host $(ip route get "$reach_ip" 2>&1 | head -1 | sed -E 's/ +/ /g' | cut -c1-200)"
+      if command -v "$ping_bin" > /dev/null 2>&1; then
+        echo "OPS_PROBE_HOST_PING_DF $reach_host 1472=$("$ping_bin" -4 -c 1 -W 2 -M do -s 1472 "$reach_ip" > /dev/null 2>&1 && echo ok || echo fail) 1400=$("$ping_bin" -4 -c 1 -W 2 -M do -s 1400 "$reach_ip" > /dev/null 2>&1 && echo ok || echo fail) 1200=$("$ping_bin" -4 -c 1 -W 2 -M do -s 1200 "$reach_ip" > /dev/null 2>&1 && echo ok || echo fail) 500=$("$ping_bin" -4 -c 1 -W 2 -M do -s 500 "$reach_ip" > /dev/null 2>&1 && echo ok || echo fail)"
+      fi
+    fi
   done
+  rm -f "$reach_big"
   local probe_runtime="" candidate serving releases_pattern
   releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
   serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
@@ -1033,6 +1047,8 @@ const main = async () => {
   for (const host of ["www.google.com", "www.gstatic.com", "www.bing.com"]) {
     const reach = await exec(owners.a, ["sh", "-c", `curl -sS -m 30 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total} code=%{http_code}' https://${host}/ 2>&1`], { allowedDomains: [`${host}:443`] });
     console.log(`OPS_PROBE_PROXY_REACH ${host} ${String(reach.stdout ?? reach.error ?? "").replace(/\s+/g, " ").slice(0, 200)}`);
+    const big = await exec(owners.a, ["sh", "-c", `head -c 16384 /dev/zero > /tmp/ops-big && curl -sS -m 30 -o /dev/null --data-binary @/tmp/ops-big -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total} code=%{http_code}' https://${host}/ 2>&1`], { allowedDomains: [`${host}:443`] });
+    console.log(`OPS_PROBE_PROXY_BIG_UPLOAD ${host} ${String(big.stdout ?? big.error ?? "").replace(/\s+/g, " ").slice(0, 200)}`);
   }
   const allowed = await browser(["example.com"], "https://example.com/");
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
@@ -2239,7 +2255,7 @@ tool_context_report() {
     echo "OPS_TOOLCTX unavailable node=$node_bin database=$database"
     return
   fi
-  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "${tool_context_since:-}" <<'JS'
 const { DatabaseSync } = require("node:sqlite");
 const database = new DatabaseSync(process.argv[2], { readOnly: true });
 const all = (sql, ...values) => {
@@ -2250,7 +2266,8 @@ const all = (sql, ...values) => {
     return [];
   }
 };
-const since = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+const since = process.argv[3] ? new Date(process.argv[3]).toISOString() : new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+console.log(`OPS_TOOLCTX_SINCE ${since}`);
 const quantiles = (values) => {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -2488,6 +2505,8 @@ const counted = (sql) => {
 };
 console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'runtime_history' AND substr(operation_key, 1, 9) = 'snapshot:'")} snapshot_runs_without_record=${counted("SELECT count(DISTINCT a.run_id) FROM run_payload_artifacts a WHERE a.purpose = 'runtime_history' AND substr(a.operation_key, 1, 9) = 'snapshot:' AND NOT EXISTS (SELECT 1 FROM conversation_heads h WHERE h.run_id = a.run_id)")} recorded_runs=${counted("SELECT count(*) FROM conversation_heads")} old_copies=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'trace' AND substr(operation_key, 1, 8) = 'runtime:'")} old_fork_pins=${counted("SELECT count(*) FROM thread_fork_lineage WHERE json_extract(runtime_history_json, '$.reference.operationKey') IS NOT NULL")}`);
 console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
+const tableNames = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => row.name);
+console.log(`OPS_DB_TABLE_ROWS ${tableNames.map((name) => `${name}=${counted(`SELECT count(*) FROM "${name.replaceAll('"', '""')}"`)}`).join(" ")}`);
 for (const row of database.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 25").all()) {
   console.log(`OPS_DB_OBJECT ${row.name} ${mb(row.bytes)}MB`);
 }
@@ -2794,6 +2813,10 @@ if [[ "$action" == rule-book ]]; then
 fi
 
 if [[ "$action" == tool-context ]]; then
+  tool_context_since=""
+  IFS= read -r -t 2 tool_context_since || true
+  tool_context_since="${tool_context_since//[[:space:]]/}"
+  [[ -z "$tool_context_since" || "$tool_context_since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse TOOLCTX_SINCE_INVALID "the time to start from must look like 2026-12-20T01:15Z"
   tool_context_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0

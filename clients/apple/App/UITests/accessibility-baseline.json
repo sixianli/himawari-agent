@@ -647,7 +647,7 @@
   {
     "key": "next-5-chat-copied|light|dynamicType",
     "count": 2,
-    "why": "两项都是元素为空的“动态字体不支持”：这个场景聊天里有代码块（UITextView），审计不拖动对齐（会改选区），最上一行被头像压半截时就多报一项，所以 1 和 2 跟启动时机走；main 每晚运行 49753163235（c1ce20d，3D 形象改动之前）已量到 2，PR 1441 运行 50392660793 也是 2；对齐办法另修（I-121）"
+    "why": "审计误报，数是稳的 2，不是随启动时机浮动：运行 50539210305 打印审计前后聊天最上几行的位置（日期行 y=157 在头像下沿 155 之下，对齐好了，前后一致），且这个场景里没有 UITextView（textViews=0），所以此前“代码块没对齐才多报一项”的解释不成立；两项都是元素为空的“动态字体不支持”，同 PR 1231 查清的原因：Apple 的动态字体审计每调一档字号就自己对聊天列表 reloadData，格子里 UIHostingConfiguration 的读屏元素随之失效（真实字号放大由 ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize 每次 CI 实测）；main 每晚运行 49753163235、PR 运行 50392660793、50528234221、50539210305 都是 2"
   },
   {
     "key": "next-5-chat-copied|light|sufficientElementDescription",
@@ -858,11 +858,6 @@
     "key": "next-9-timers|light|hitRegion",
     "count": 1,
     "why": "点击区域小于 44×44 点；交 iPhone 编码线程按第 75 条改"
-  },
-  {
-    "key": "next-9-timers|light|contrast",
-    "count": 1,
-    "why": "去掉页首说明和页尾说明（ADR 0352 清单 C5）后，PR 1396 的审计运行 50097691413 报 1 项无元素（no element）的此项问题，元素未定位；同类无元素项此前查过的都是被屏幕边缘或玻璃栏切掉半截的行（PR 1268，实验运行 49183652802）"
   },
   {
     "key": "next-9-timers|light|textClipped",

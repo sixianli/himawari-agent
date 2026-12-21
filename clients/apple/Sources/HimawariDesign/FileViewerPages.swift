@@ -215,7 +215,7 @@ struct FileTextBody<Content: View>: View {
             case let .ready(result):
                 content(result)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if result.truncated { truncatedNote(result) }
+                        if result.truncated { truncatedNote(result).pinnedBar("file.truncated") }
                     }
             }
         }

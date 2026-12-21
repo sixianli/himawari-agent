@@ -52,7 +52,6 @@ struct LiftsOnLongPress: ViewModifier {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
             .gesture(MessageLiftPress(lift: start))
-            .accessibilityActions { MessageMenuItems(actions: actions) }
     }
 
     private func start() {
