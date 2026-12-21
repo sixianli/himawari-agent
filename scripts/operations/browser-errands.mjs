@@ -63,6 +63,7 @@ function exec(request, { stopAfterMs } = {}) {
                 actionTimeoutMs: browser.actionTimeoutMs,
                 settleMs: browser.settleMs,
                 maxTextChars: browser.maxTextChars,
+                maxDownloadBytes: browser.maxOutputBytes,
                 stepImageQuality: browser.stepImageQuality,
                 ...request,
               }),
@@ -219,6 +220,21 @@ const errands = {
     const page = await step({ action: "open", url: sites.tab.url });
     const opened = await step({ action: "click", ref: refOf(page, sites.tab.link) });
     return expectPage(opened, sites.tab.opened);
+  },
+  async answer_a_question_the_page_pops_up() {
+    const page = await step({ action: "open", url: sites.popUp.url });
+    const asked = await step({ action: "click", ref: refOf(page, sites.popUp.button) });
+    if (!asked.popUp) throw new Error("the page asked nothing, or the browser answered by itself");
+    return expectPage(await step({ action: "click", ref: "d1" }), sites.popUp.answered);
+  },
+  async bring_back_a_pdf() {
+    const opened = await step({ action: "open", url: sites.file.url });
+    const [file] = opened.downloads ?? [];
+    if (!file?.id) throw new Error(`no file came: ${JSON.stringify(opened.downloads ?? null)}`);
+    const { data } = await step({ action: "download", id: file.id, offset: 0, length: file.bytes });
+    if (!Buffer.from(data, "base64").subarray(0, 5).equals(Buffer.from("%PDF-")))
+      throw new Error(`${file.name} is not a PDF`);
+    return opened;
   },
   async sign_in_by_taking_over() {
     const page = await step({ action: "open", url: sites.signIn.url });

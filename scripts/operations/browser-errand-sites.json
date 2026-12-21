@@ -20,6 +20,14 @@
     "link": "^link Click Here",
     "opened": { "url": "/windows/new$", "text": "New Window" }
   },
+  "popUp": {
+    "url": "https://the-internet.herokuapp.com/javascript_alerts",
+    "button": "^button Click for JS Confirm$",
+    "answered": { "text": "You clicked: Ok" }
+  },
+  "file": {
+    "url": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"
+  },
   "signIn": {
     "url": "https://the-internet.herokuapp.com/login",
     "account": "Username",

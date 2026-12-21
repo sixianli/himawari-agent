@@ -1274,6 +1274,11 @@
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
+  "tool-result.browser-files": {
+    "sha256": "c0a7d40797d0574271e87fe66f5f5253b8d1edddd0f11665e4114e842a4ac172",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7：点下载和打开 PDF 以前没有任何反应；现在文件存进电脑，告诉模型在哪、没存成是什么原因"
+  },
   "tool-result.browser-hand-over-declined": {
     "sha256": "8a2c0d08e2ad2efdf7b295f1031c3e7c90c8a71c423297575e05f881271211ab",
     "changedIn": "ADR 0330",
@@ -1530,9 +1535,9 @@
     "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
   },
   "tools.browser.action": {
-    "sha256": "9eb2b083d979063d7f796541dc086df62c387c8bc491333fe20ad311ce76cba6",
-    "changedIn": "手机接手浏览器",
-    "reason": "hand_over 可以用 ref 指出要主人处理的那一块，主人手机上的画面先放大到那里"
+    "sha256": "3ca21d9b8d60cc641207fc316f8792b0572f225ba6ad1391de2faf8e9d02e69d",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7：告诉模型长网页能接着读，点下载链接或打开 PDF 时文件会存进电脑"
   },
   "tools.browser.fields": {
     "sha256": "c1566c8ca05a29f5cc337119e277c04dd0acefda2132cdc46543f7c010cacfd4",

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { openSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +27,7 @@ const ACTIONS = new Set([
   "vault_fill",
   "sites",
   "sign_out",
+  "download",
 ]);
 const SITE_ACTIONS = new Set(["sites", "sign_out"]);
 const SITE_STORAGE_TYPES =
@@ -42,6 +43,9 @@ const REF_PATTERN = /^(?:f([1-9][0-9]{0,2}))?e([1-9][0-9]{0,5})$/;
 const POP_UP_REFS = { yes: "d1", no: "d2", words: "d3" };
 const POP_UP_LABEL_LIMIT = 120;
 const POP_UP_NOTICE_LIMIT = 8;
+const DOWNLOADS_FOLDER = "himawari-downloads";
+const DOWNLOAD_LOOK_MS = 100;
+const DOWNLOAD_ID_PATTERN = /^w[1-9][0-9]{0,5}$/;
 const PAGE_CONTENT_TYPES = new Set(["document", "script", "stylesheet", "xhr", "fetch"]);
 const SHOWN_SCRIPT = `!!document.body && (document.body.innerText.trim() !== "" || !!document.body.querySelector("a, button, canvas, embed, iframe, img, input, object, svg, video"))`;
 const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
@@ -80,6 +84,8 @@ const BLOCKED_ERRORS = [
 ];
 
 const INTERRUPTED_ERRORS = ["net::ERR_ABORTED", "is interrupted by another navigation"];
+
+const DOWNLOAD_ERRORS = ["Download is starting", "net::ERR_ABORTED"];
 
 const REQUEST_SUMMARY_LIMIT = 8;
 
@@ -355,6 +361,134 @@ class PopUps {
   }
 }
 
+async function folderBytes(folder) {
+  const names = await readdir(folder).catch(() => []);
+  const sizes = await Promise.all(
+    names.map((name) =>
+      stat(path.join(folder, name)).then(
+        ({ size }) => size,
+        () => 0,
+      ),
+    ),
+  );
+  return sizes.reduce((total, size) => total + size, 0);
+}
+
+class Downloads {
+  #files = new Map();
+  #folder;
+  #changed;
+  #count = 0;
+
+  constructor(folder, changed) {
+    this.#folder = folder;
+    this.#changed = changed;
+  }
+
+  follow(page) {
+    page.on("download", (download) => {
+      this.#count += 1;
+      const file = {
+        id: `w${this.#count}`,
+        name: download.suggestedFilename(),
+        at: Date.now(),
+        download,
+        path: null,
+        bytes: 0,
+        problem: null,
+        told: false,
+      };
+      this.#files.set(file.id, file);
+      file.arriving = download
+        .path()
+        .then(async (saved) => {
+          file.bytes = (await stat(saved)).size;
+          file.path = saved;
+        })
+        .catch(() => {
+          file.problem ??= "failed";
+        })
+        .finally(this.#changed);
+      this.#changed();
+    });
+  }
+
+  since(at) {
+    return [...this.#files.values()].some((file) => file.at >= at);
+  }
+
+  async settle(limitBytes, ms) {
+    const giveUpAt = Date.now() + ms;
+    for (;;) {
+      const going = [...this.#files.values()].filter((file) => !file.path && !file.problem);
+      if (going.length === 0) return;
+      const late = Date.now() >= giveUpAt;
+      const problem =
+        (await folderBytes(this.#folder)) > limitBytes ? "too large" : late ? "not finished" : null;
+      if (!problem) {
+        await within(Promise.all(going.map(({ arriving }) => arriving)), DOWNLOAD_LOOK_MS);
+        continue;
+      }
+      for (const file of going) {
+        file.problem = problem;
+        await file.download.cancel().catch(() => undefined);
+      }
+    }
+  }
+
+  async forgetTold() {
+    for (const file of [...this.#files.values()]) if (file.told) await this.#drop(file);
+  }
+
+  async tell(limitBytes) {
+    const news = [...this.#files.values()].filter(
+      (file) => !file.told && (file.path || file.problem),
+    );
+    for (const file of news) {
+      file.told = true;
+      if (!file.problem && file.bytes > limitBytes) file.problem = "too large";
+      if (file.problem) await this.#drop(file);
+    }
+    return news.map(({ id, name, bytes, problem }) =>
+      problem ? { name, problem } : { id, name, bytes },
+    );
+  }
+
+  async read(id, offset, length) {
+    const file = this.#files.get(id);
+    if (!file?.path) throw new BrowserError("BROWSER_DOWNLOAD_UNKNOWN", id);
+    const handle = await open(file.path, "r");
+    let data;
+    try {
+      const buffer = Buffer.alloc(Math.min(length, Math.max(0, file.bytes - offset)));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+      data = buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+    if (offset + data.length >= file.bytes) await this.#drop(file);
+    return { ok: true, data: data.toString("base64"), bytes: file.bytes };
+  }
+
+  async #drop(file) {
+    this.#files.delete(file.id);
+    await file.download.delete().catch(() => undefined);
+  }
+}
+
+async function openPdfsAsFiles(directory) {
+  const file = path.join(directory, "Default", "Preferences");
+  let preferences = {};
+  try {
+    preferences = JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  }
+  if (preferences.plugins?.always_open_pdf_externally === true) return;
+  preferences.plugins = { ...preferences.plugins, always_open_pdf_externally: true };
+  await writeFile(file, JSON.stringify(preferences), { mode: 0o600 });
+}
+
 function watchRequests(context) {
   const started = Date.now();
   const requests = new Map();
@@ -472,6 +606,20 @@ export function validateRequest(request) {
       throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (!Number.isSafeInteger(request.maxTextChars) || request.maxTextChars < 1)
     throw new BrowserError("BROWSER_INPUT_INVALID", "maxTextChars");
+  if (
+    request.maxDownloadBytes !== undefined &&
+    (!Number.isSafeInteger(request.maxDownloadBytes) || request.maxDownloadBytes < 0)
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "maxDownloadBytes");
+  if (
+    action === "download" &&
+    !(
+      DOWNLOAD_ID_PATTERN.test(String(request.id)) &&
+      wholeIn(request.offset, [0, Number.MAX_SAFE_INTEGER]) &&
+      wholeIn(request.length, [1, Number.MAX_SAFE_INTEGER])
+    )
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "download");
   if (action === "open") {
     let url;
     try {
@@ -507,6 +655,7 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");
   if (
     request.offset !== undefined &&
+    action !== "download" &&
     (action !== "read" || !Number.isSafeInteger(request.offset) || request.offset < 0)
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "offset");
@@ -740,6 +889,7 @@ class BrowserSession {
   #loading = null;
   #unfinished = null;
   #popUps = null;
+  #downloads = null;
   #current = null;
   #seen = { url: "", title: "" };
   #page = null;
@@ -786,10 +936,14 @@ class BrowserSession {
     await mkdir(this.#directory, { recursive: true, mode: 0o700 });
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"])
       await rm(path.join(this.#directory, name), { force: true });
+    const downloadsPath = path.join(this.#directory, DOWNLOADS_FOLDER);
+    await rm(downloadsPath, { recursive: true, force: true });
+    await openPdfsAsFiles(this.#directory);
     const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
     this.#context = await chromium.launchPersistentContext(this.#directory, {
       headless: true,
-      ...(this.#ephemeral ? { acceptDownloads: false } : {}),
+      acceptDownloads: true,
+      downloadsPath,
       handleSIGINT: false,
       handleSIGTERM: false,
       handleSIGHUP: false,
@@ -809,9 +963,14 @@ class BrowserSession {
     this.#navigations = new Navigations(this.#context);
     this.#loading = new Loading(this.#context, () => this.#navigations.look());
     this.#popUps = new PopUps(this.#context, () => this.#controller !== null);
-    for (const page of this.#context.pages()) this.#navigations.follow(page);
-    this.#context.on("page", (page) => {
+    this.#downloads = new Downloads(downloadsPath, () => this.#navigations.look());
+    const follow = (page) => {
       this.#navigations.follow(page);
+      this.#downloads.follow(page);
+    };
+    for (const page of this.#context.pages()) follow(page);
+    this.#context.on("page", (page) => {
+      follow(page);
       this.#page = page;
       for (const watcher of this.#watchers) watcher.follow(page);
     });
@@ -956,11 +1115,18 @@ class BrowserSession {
   #dispatch(request, proxy) {
     if (request.action === "hand_back") return this.#handBack(validateRequest(request));
     if (SITE_ACTIONS.has(request.action)) return this.#siteAction(validateRequest(request), proxy);
+    if (request.action === "download") return this.#handOverFile(validateRequest(request));
     if (this.#controller !== null) throw new BrowserError("BROWSER_USER_IN_CONTROL");
     this.#controlledMs = 0;
     const acting = this.#run(request, proxy);
     this.#busy = acting.catch(() => undefined);
     return acting;
+  }
+
+  #handOverFile(request) {
+    if (!this.#downloads)
+      return Promise.reject(new BrowserError("BROWSER_DOWNLOAD_UNKNOWN", request.id));
+    return this.#downloads.read(request.id, request.offset, request.length);
   }
 
   async #siteAction(request, proxy) {
@@ -1048,6 +1214,7 @@ class BrowserSession {
     this.#deniedNavigation = null;
     this.#unfinished = null;
     if (request.action === "status") return this.#result(request, false);
+    await this.#downloads.forgetTold();
     const popUps = this.#popUps;
     const leaving = request.action === "open" || request.action === "back";
     if (leaving) await this.#leavePopUps(request);
@@ -1391,11 +1558,15 @@ class BrowserSession {
     const overtaken = () => navigations.begun(main).length > 1;
     for (;;) {
       navigations.startOver();
+      const since = Date.now();
+      const brought = () => this.#downloads.since(since);
       try {
         await go(left());
         return;
       } catch (error) {
         this.#hold(request);
+        if (DOWNLOAD_ERRORS.some((words) => error?.message?.includes(words)))
+          if (await navigations.until(brought, request.actionTimeoutMs)) return;
         if (!INTERRUPTED_ERRORS.some((words) => error?.message?.includes(words))) throw error;
         await navigations.until(() => !onItsWay(), left());
         if (Number.isInteger(asked()?.status)) return;
@@ -1418,7 +1589,11 @@ class BrowserSession {
     const popUps = this.#popUps;
     const asking = popUps.open !== null;
     let text = "";
+    let downloads = [];
     if (withText) {
+      const limitBytes = request.maxDownloadBytes ?? 0;
+      if (!asking) await this.#downloads.settle(limitBytes, request.navigationTimeoutMs);
+      downloads = await this.#downloads.tell(limitBytes);
       const parts = popUps.takeNotices();
       if (asking) parts.push(popUps.describe());
       else
@@ -1435,6 +1610,7 @@ class BrowserSession {
       page: await this.#facts(page, request),
       ...(withText ? textWindow(text, request.offset ?? 0, request.maxTextChars) : {}),
       ...(asking ? { popUp: true } : {}),
+      ...(downloads.length > 0 ? { downloads } : {}),
       ...(this.#unfinished ? { unfinished: this.#unfinished } : {}),
       blockedHosts: [...this.#blocked].sort(),
     };

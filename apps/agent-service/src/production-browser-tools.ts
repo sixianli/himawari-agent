@@ -29,6 +29,7 @@ import {
   TOOL_BROWSER_SUBMIT,
   TOOL_BROWSER_TEXT,
   TOOL_BROWSER_URL,
+  TOOL_RESULT_BROWSER_FILES,
   TOOL_RESULT_BROWSER_HAND_OVER_DECLINED,
   TOOL_RESULT_BROWSER_HAND_OVER_NOT_TAKEN,
   TOOL_RESULT_BROWSER_HANDED_BACK,
@@ -57,6 +58,7 @@ import {
   MacChromeError,
   type MacChromeStatus,
 } from "./production-mac-chrome.js";
+import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.js";
 
 export const BROWSER_CAPABILITY_REF = "browser.use";
 export const BROWSER_SITE_TARGET = "browser-site";
@@ -118,6 +120,7 @@ const DEFAULT_PORTS = ["443", "80"] as const;
 const CLICK_NEEDS_APPROVAL = "BROWSER_CLICK_NEEDS_APPROVAL";
 const ELEMENT_CHARACTERS = 200;
 const LAST_PAGES_LIMIT = 64;
+const DOWNLOAD_ENVELOPE_BYTES = 1024;
 
 interface LastPage {
   readonly page: { readonly url: string; readonly title: string };
@@ -196,6 +199,10 @@ export interface BrowserToolHooks {
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<BrowserHandOverOutcome>;
   readonly markExternalContent: () => Promise<void>;
+  readonly saveDownload: (download: {
+    readonly name: string;
+    readonly bytes: Uint8Array;
+  }) => Promise<string>;
   readonly signal?: AbortSignal;
 }
 
@@ -220,6 +227,7 @@ export interface ProductionBrowserToolsOptions {
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
   readonly settleMs: number;
+  readonly maxDownloadBytes: number;
   readonly handOverWaitMs: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
@@ -356,6 +364,13 @@ const HAND_OVER_TITLES: Readonly<Record<BrowserLocale, string>> = Object.freeze(
   ja: "少し代わってほしい",
 });
 
+interface ProgramDownload {
+  readonly id?: string;
+  readonly name: string;
+  readonly bytes?: number;
+  readonly problem?: string;
+}
+
 interface ProgramResponse {
   readonly ok: boolean;
   readonly page?: { readonly url: string; readonly title: string };
@@ -363,6 +378,8 @@ interface ProgramResponse {
   readonly truncated?: boolean;
   readonly nextOffset?: number;
   readonly popUp?: boolean;
+  readonly downloads?: readonly ProgramDownload[];
+  readonly data?: string;
   readonly unfinished?: string;
   readonly blockedHosts?: readonly string[];
   readonly screenshot?: { readonly mimeType: string; readonly data: string };
@@ -566,6 +583,7 @@ function noteOf(response: ProgramResponse): Record<string, unknown> {
   const notes = [
     ...(response.popUp ? [TOOL_RESULT_BROWSER_POP_UP.text] : []),
     ...(response.unfinished ? [TOOL_RESULT_BROWSER_UNFINISHED.text] : []),
+    ...(response.downloads?.length ? [TOOL_RESULT_BROWSER_FILES.text] : []),
   ];
   return {
     ...(response.unfinished ? { unfinished: response.unfinished } : {}),
@@ -609,6 +627,8 @@ export class ProductionBrowserTools {
       options.actionTimeoutMs < 1 ||
       !Number.isSafeInteger(options.settleMs) ||
       options.settleMs < 1 ||
+      !Number.isSafeInteger(options.maxDownloadBytes) ||
+      options.maxDownloadBytes < 1 ||
       !Number.isSafeInteger(options.handOverWaitMs) ||
       options.handOverWaitMs < 1
     )
@@ -684,6 +704,7 @@ export class ProductionBrowserTools {
       ...this.#stepLimits(remaining),
       ...(onMac ? { timeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs) } : {}),
       maxTextChars: this.#options.maxTextChars,
+      maxDownloadBytes: this.#options.maxDownloadBytes,
       stepImageQuality: this.#options.stepImageQuality,
     };
     const domains =
@@ -711,6 +732,7 @@ export class ProductionBrowserTools {
         {
           ...request,
           ...this.#limits(deadline),
+          maxDownloadBytes: this.#options.maxDownloadBytes,
           stepImageQuality: this.#options.stepImageQuality,
         },
         domains,
@@ -721,9 +743,11 @@ export class ProductionBrowserTools {
     if (response.page)
       this.#rememberPage(siteKey, response.page, response.text, args["offset"] !== undefined);
     if (response.text !== undefined) await hooks.markExternalContent();
+    const files = await this.#bringFiles(response.downloads ?? [], target, deadline, hooks);
     const value: Record<string, unknown> = {
       page: response.page,
       ...textOf(response),
+      ...(files.length > 0 ? { files } : {}),
       blockedHosts: response.blockedHosts ?? [],
       ...noteOf(response),
       ...(onMac ? { where: MAC_CHROME } : {}),
@@ -749,6 +773,67 @@ export class ProductionBrowserTools {
       images: [{ mimeType: response.screenshot.mimeType, data: response.screenshot.data }],
       ...shown,
     };
+  }
+
+  async #bringFiles(
+    downloads: readonly ProgramDownload[],
+    target: BrowserTarget,
+    deadline: string,
+    hooks: BrowserToolHooks,
+  ): Promise<readonly Record<string, string>[]> {
+    const files: Record<string, string>[] = [];
+    for (const { id, name, bytes, problem } of downloads) {
+      if (problem || id === undefined || bytes === undefined) {
+        files.push({ name, problem: problem ?? "failed" });
+        continue;
+      }
+      try {
+        const content = await this.#bringFile(id, bytes, target, deadline);
+        files.push({ name, saved: await hooks.saveDownload({ name, bytes: content }) });
+      } catch (error) {
+        this.#stopping.getStore()?.throwIfAborted();
+        const code =
+          error instanceof Error && "code" in error && typeof error.code === "string"
+            ? error.code
+            : "BROWSER_DOWNLOAD_FAILED";
+        files.push({ name, problem: `not saved: ${code}` });
+      }
+    }
+    return files;
+  }
+
+  async #bringFile(
+    id: string,
+    size: number,
+    target: BrowserTarget,
+    deadline: string,
+  ): Promise<Uint8Array> {
+    const content = Buffer.alloc(size);
+    const length = Math.floor((this.#options.maxOutputBytes * 3) / 4) - DOWNLOAD_ENVELOPE_BYTES;
+    let offset = 0;
+    do {
+      const part = await this.#exec(
+        {
+          action: "download",
+          id,
+          offset,
+          length,
+          ...targetFields(target),
+          ...this.#limits(deadline),
+        },
+        [],
+        deadline,
+      );
+      const data = Buffer.from(part.data ?? "", "base64");
+      if (data.length === 0 && offset < size)
+        throw new BrowserToolError(
+          "BROWSER_DOWNLOAD_INCOMPLETE",
+          TOOL_RESULT_BROWSER_UNAVAILABLE.text,
+        );
+      data.copy(content, offset);
+      offset += data.length;
+    } while (offset < size);
+    return content;
   }
 
   async #handOver(
@@ -1432,6 +1517,7 @@ export function createConfiguredBrowserTools(
     navigationTimeoutMs: browser.navigationTimeoutMs,
     actionTimeoutMs: browser.actionTimeoutMs,
     settleMs: browser.settleMs,
+    maxDownloadBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES,
     handOverWaitMs: browser.handOver.waitSeconds * 1000,
     ...options,
   });

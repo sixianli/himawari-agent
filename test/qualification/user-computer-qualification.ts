@@ -939,6 +939,9 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         },
         handOver: async () => "taken",
         markExternalContent: async () => {},
+        saveDownload: async (): Promise<never> => {
+          throw new Error("UNEXPECTED_DOWNLOAD");
+        },
       },
     );
 
@@ -980,6 +983,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
       settleMs: 500,
+      maxDownloadBytes: 1024 * 1024,
       handOverWaitMs: 60_000,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),

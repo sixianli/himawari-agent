@@ -29,6 +29,7 @@ import {
   type BrowserComputer,
   type BrowserComputerExecInput,
   type BrowserComputerExecResult,
+  type BrowserToolHooks,
   browserHandOverOutcome,
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
@@ -235,6 +236,9 @@ export class ComputerOnThisMachine implements BrowserComputer {
   }
 }
 
+export type SavedDownload = Parameters<BrowserToolHooks["saveDownload"]>[0];
+export const savedDownloads: SavedDownload[] = [];
+
 export let resource: Awaited<ReturnType<typeof openRepository>>;
 export let computer: ComputerOnThisMachine;
 export let ownerScope: OwnerScopeAuthorization;
@@ -320,6 +324,7 @@ export function browserTools(
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
     settleMs: 200,
+    maxDownloadBytes: 8 * 1024 * 1024,
     handOverWaitMs: 60_000,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
     now: () => Date.now(),
@@ -402,6 +407,10 @@ export async function use(
     },
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");
+    },
+    saveDownload: async (download) => {
+      savedDownloads.push(download);
+      return `saved ${download.name}`;
     },
     ...(signal ? { signal } : {}),
   });

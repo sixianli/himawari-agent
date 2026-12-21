@@ -145,7 +145,9 @@ import { ProductionApprovalBoard } from "./production-approval-board.js";
 import { createProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
+import { ProductionBrowserDownloads } from "./production-browser-downloads.js";
 import { createConfiguredBrowserTools } from "./production-browser-tools.js";
+import { chatFileInlineTokens } from "./production-chat-files.js";
 import { createProductionCapabilityReactivationVerifier } from "./production-capability-reactivation.js";
 import { createConfiguredComputerTools } from "./production-computer-tools.js";
 import { ProductionConversationRecall } from "./production-conversation-recall.js";
@@ -271,7 +273,11 @@ import {
   createProductionRunMemory,
   embeddingAdmissionDescriptor,
 } from "./production-run-memory.js";
-import { configuredWorkspaceRoot, createProductionRunPolicy } from "./production-run-policy.js";
+import {
+  configuredWorkspaceGrant,
+  configuredWorkspaceRoot,
+  createProductionRunPolicy,
+} from "./production-run-policy.js";
 import { recordInCurrentRun } from "./production-run-timing.js";
 import { ProductionRuntimeTools, recordedToolOutput } from "./production-runtime-tools.js";
 import {
@@ -2476,9 +2482,28 @@ export async function startTenantRuntime(
               .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
           ).locale,
       });
+      const browserDownloads =
+        browser && computer?.placeFile && fileReadServices.fileChanges
+          ? new ProductionBrowserDownloads({
+              ownerId: configuration.ownerId,
+              computer,
+              fileChanges: fileReadServices.fileChanges,
+              grant: configuredWorkspaceGrant(configuration, requireValue(repository), clock),
+              inlineTokens: async (modelRef) => {
+                const models = modelComposition?.composition.piModels;
+                return chatFileInlineTokens(
+                  models && modelRef.length > 0
+                    ? (await models.resolve(modelRef)).model.contextWindow
+                    : undefined,
+                );
+              },
+              now: () => Date.parse(clock.now()),
+            })
+          : undefined;
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(browser ? { browser } : {}),
+        ...(browserDownloads ? { browserDownloads } : {}),
         steering,
         memoryRecall,
         tellOwner,

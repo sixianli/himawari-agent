@@ -99,6 +99,7 @@ beforeAll(async () => {
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
     settleMs: 200,
+    maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: 60_000,
     acceptsImages: () => false,
     now: () => Date.now(),
@@ -147,6 +148,9 @@ const hooks = {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },
   markExternalContent: async () => undefined,
+  saveDownload: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_DOWNLOAD");
+  },
 };
 
 async function use(args: Record<string, unknown>) {

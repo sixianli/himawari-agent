@@ -184,6 +184,7 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
     settleMs: 200,
+    maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
     acceptsImages: () => false,
     now: () => Date.parse(clock.now()),
@@ -427,6 +428,9 @@ export function e2eTools(input: {
         },
         markExternalContent: async () => {
           await externalContent.mark(invocation.runId, "browser_page");
+        },
+        saveDownload: async (): Promise<never> => {
+          throw new Error("UNEXPECTED_DOWNLOAD");
         },
       });
       const shown = outcome.displayImages?.[0];

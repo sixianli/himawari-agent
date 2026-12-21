@@ -25,6 +25,7 @@ let computer: ComputerOnThisMachine;
 let pages: Server;
 let computers: SocketServer;
 let formIsBroken = false;
+let fileIsBroken = false;
 const stopped: string[] = [];
 
 const FORM = `<title>form</title><form action="/sent" method="post"><input name="who" aria-label="Your name">
@@ -37,6 +38,7 @@ const PAGES: Readonly<Record<string, string>> = {
   "/tab": `<title>tab</title><a href="/opened" target="_blank">Open it</a>`,
   "/opened": "<title>opened</title><p>a new tab</p>",
   "/login": `<title>login</title><p>Enter someone for the username and opensesame! for the password.</p><form action="/session" method="post"><input name="name" aria-label="Username"><input name="word" type="password" aria-label="Password"><button>Login</button></form>`,
+  "/ask": `<title>ask</title><p id="out">asked nothing</p><button onclick="document.querySelector('#out').textContent = confirm('Sure?') ? 'said yes' : 'said no'">Ask me</button>`,
   "/plain": "<title>plain</title><p>plain words</p>",
 };
 
@@ -66,6 +68,11 @@ beforeAll(async () => {
     }
     const { pathname } = new URL(request.url ?? "/", SITE);
     if (pathname === "/stuck") return;
+    if (pathname === "/paper.pdf") {
+      response.writeHead(200, { "content-type": "application/pdf" });
+      response.end(fileIsBroken ? "<p>not here</p>" : "%PDF-1.4\n%%EOF\n");
+      return;
+    }
     let body = "";
     request.on("data", (chunk) => {
       body += String(chunk);
@@ -143,6 +150,8 @@ const SITES = {
     sent: { url: "/sent$", text: "thanks Himawari, Noodles" },
   },
   tab: { url: `${SITE}/tab`, link: "link Open it", opened: { url: "/opened$" } },
+  popUp: { url: `${SITE}/ask`, button: "button Ask me", answered: { text: "said yes" } },
+  file: { url: `${SITE}/paper.pdf` },
   signIn: {
     url: `${SITE}/login`,
     account: "Username",
@@ -229,6 +238,8 @@ describe("the browser errands an operator walks in production", () => {
         "search_and_open_a_result",
         "fill_in_and_send_a_form",
         "open_a_link_in_a_new_tab",
+        "answer_a_question_the_page_pops_up",
+        "bring_back_a_pdf",
         "sign_in_by_taking_over",
         "stop_a_stuck_page_then_open_another",
         "picture_comes_back_after_the_app_was_away",
@@ -249,13 +260,16 @@ describe("the browser errands an operator walks in production", () => {
   );
 
   it(
-    "[I-261220-qou7] fails the errand whose site did not take the form",
+    "[I-261220-qou7] fails the errands whose site did not take the form or gave the wrong file",
     async () => {
       formIsBroken = true;
+      fileIsBroken = true;
       const { status, output } = await walk();
       formIsBroken = false;
+      fileIsBroken = false;
+      expect(output).toMatch(/OPS_ERRAND bring_back_a_pdf FAIL .*paper\.pdf is not a PDF/u);
       expect(output).toMatch(/OPS_ERRAND fill_in_and_send_a_form FAIL .*expected|does not say/u);
-      expect(output).toContain("OPS_ERRANDS_RESULT failed=1");
+      expect(output).toContain("OPS_ERRANDS_RESULT failed=2");
       expect(status).toBe(1);
     },
     WALK_MS,
