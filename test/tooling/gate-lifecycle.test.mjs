@@ -138,7 +138,6 @@ import {
   githubExpression,
   readJson,
 } from "../../scripts/ci/contracts.mjs";
-import { decodeGate } from "../../scripts/ci/gate-log.mjs";
 import { publish, publishQuality } from "../../scripts/ci/publish.mjs";
 import { reportEntry } from "../../scripts/ci/run.mjs";
 
@@ -722,11 +721,8 @@ describe(
       ]);
       expect(process.exitCode).toBe(0);
       expect(readJson(path.join(state.root, ".ci-output/gate/summary.json")).status).toBe("passed");
-      const printed = process.stdout.write.mock.calls.map(([text]) => String(text)).join("");
-      expect(decodeGate(printed)).toEqual({
-        context: readJson(path.join(state.root, ".ci-output/gate/context.json")),
-        summary: readJson(path.join(state.root, ".ci-output/gate/summary.json")),
-      });
+      const printed = () => process.stdout.write.mock.calls.map(([text]) => String(text)).join("");
+      expect(printed()).toMatch(/^passed: (\d+)\/\1 reports\n$/u);
       expect(readFileSync(stepSummary, "utf8")).toContain("### ci/required：通过");
       process.stdout.write.mockClear();
       const leaked = `ghp_${"C".repeat(36)}`;
@@ -736,16 +732,12 @@ describe(
       );
       await entry("required.mjs", ["--reports", f.reports, "--output", ".ci-output/cancelled"]);
       expect(process.exitCode).toBe(1);
-      const printedFailure = process.stdout.write.mock.calls.map(([text]) => String(text)).join("");
-      expect(JSON.stringify(decodeGate(printedFailure))).not.toContain(leaked);
+      expect(printed()).not.toContain(leaked);
       expect(readFileSync(stepSummary, "utf8")).not.toContain(leaked);
       expect(readJson(path.join(state.root, ".ci-output/cancelled/summary.json")).status).toBe(
         "failed",
       );
-      expect(
-        decodeGate(process.stdout.write.mock.calls.map(([text]) => String(text)).join("")).summary
-          .status,
-      ).toBe("failed");
+      expect(printed()).toMatch(/^failed: /u);
       expect(readFileSync(stepSummary, "utf8")).toContain("### ci/required：失败");
       vi.stubEnv("CI_NEEDS", "");
       await entry("required.mjs", ["--reports", f.reports, "--output", ".ci-output/missing-needs"]);

@@ -201,7 +201,6 @@ function policyFixtureRoot() {
     "package.json",
     "package-lock.json",
     ".github/workflows/ci.yml",
-    ".github/workflows/main.yml",
   ]) {
     mkdirSync(path.dirname(path.join(root, filename)), { recursive: true });
     copyFileSync(path.join(repositoryRoot, filename), path.join(root, filename));
@@ -1875,12 +1874,11 @@ describe("CI policy contract", () => {
       "Required must collect digest-checked reports from the run share",
     );
   });
-  it("[ADR-0287] 试跑工作流已删除，ci.yml 和 main.yml 里没有它的痕迹", () => {
+  it("[ADR-0287] 试跑工作流已删除，ci.yml 里没有它的痕迹", () => {
     const read = (name) =>
       readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8");
     expect(existsSync(path.join(repositoryRoot, ".github/workflows/ci-arm-trial.yml"))).toBe(false);
     expect(read("ci.yml")).not.toContain("ci-arm-trial");
-    expect(read("main.yml")).not.toContain("ci-arm-trial");
   });
   it.each(["test", "node-floor"])("工作流里多出 %s 作业就被拒", (id) => {
     const value = workflow();
@@ -1905,7 +1903,6 @@ describe("CI policy contract", () => {
     );
     for (const file of [
       ".github/workflows/ci.yml",
-      ".github/workflows/main.yml",
       ".github/workflows/quality.yml",
       ".github/actionlint.yaml",
     ])

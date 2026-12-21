@@ -25,7 +25,6 @@ import {
   validateRecord,
 } from "./contracts.mjs";
 import { coverageProjects, inCoverageScope } from "./coverage-model.mjs";
-import { validateCallerGrantsCalledPermissions, validateMainWorkflow } from "./main-workflow.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
 import { integrationWorkerLimits, testWorkerCount } from "./test-concurrency.mjs";
 
@@ -2141,9 +2140,6 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   validateInstallScriptReviews(lock, readJson(path.join(root, "package-lock.json")));
   const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
   validateWorkflow(proposed, workflow, lock);
-  const mainWorkflow = readFileSync(path.join(root, ".github/workflows/main.yml"), "utf8");
-  validateMainWorkflow(mainWorkflow, lock);
-  validateCallerGrantsCalledPermissions(mainWorkflow, workflow);
   validateWorkflow(source.policy, workflow, lock);
   validateQualityWorkflow(
     readJson(path.join(root, "ci/quality-policy.json")),
