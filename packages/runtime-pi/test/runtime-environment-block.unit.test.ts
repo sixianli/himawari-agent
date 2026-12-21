@@ -13,6 +13,7 @@ import {
   splitRuntimeEnvironment,
 } from "../src/runtime-environment-block.js";
 
+const TIME_ZONE = "Asia/Tokyo";
 const MARKER = CHAT_RUNTIME_ENVIRONMENT_MARKER.text;
 
 const OLD_ENGLISH_MARKER =
@@ -84,13 +85,16 @@ describe("runtime environment block is sent only when the model has not seen it"
       projection([
         { ...environment(ENVIRONMENT_A), ref: "runtime-environment:run-7", sourceRef: "run-7" },
       ]),
+      TIME_ZONE,
     );
     expect(split.environment).toEqual(environment(ENVIRONMENT_A));
     expect(contextBlockMarker(split.environment as RuntimeProjectionContextBlock)).toBe(MARKER);
   });
 
   it("sends it on the first turn of a conversation", () => {
-    expect(splitRuntimeEnvironment(projection([memory, environment(ENVIRONMENT_A)]))).toEqual({
+    expect(
+      splitRuntimeEnvironment(projection([memory, environment(ENVIRONMENT_A)]), TIME_ZONE),
+    ).toEqual({
       blocks: [memory],
       environment: environment(ENVIRONMENT_A),
     });
@@ -104,7 +108,7 @@ describe("runtime environment block is sent only when the model has not seen it"
     ];
     expect(previousRuntimeEnvironment(history)).toBe(ENVIRONMENT_A);
     expect(
-      splitRuntimeEnvironment(projection([memory, environment(ENVIRONMENT_A)], history))
+      splitRuntimeEnvironment(projection([memory, environment(ENVIRONMENT_A)], history), TIME_ZONE)
         .environment,
     ).toBeUndefined();
   });
@@ -112,11 +116,13 @@ describe("runtime environment block is sent only when the model has not seen it"
   it("sends it when the content differs from the last one the model saw", () => {
     const history = [sentTurn([`${MARKER}\n${ENVIRONMENT_A}`])];
     expect(
-      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_B)], history)).environment,
+      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_B)], history), TIME_ZONE)
+        .environment,
     ).toEqual(environment(ENVIRONMENT_B));
     const changedBack = [...history, sentTurn([`${MARKER}\n${ENVIRONMENT_B}`])];
     expect(
-      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A)], changedBack)).environment,
+      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A)], changedBack), TIME_ZONE)
+        .environment,
     ).toEqual(environment(ENVIRONMENT_A));
   });
 
@@ -128,7 +134,8 @@ describe("runtime environment block is sent only when the model has not seen it"
     ];
     expect(previousRuntimeEnvironment(history)).toBeUndefined();
     expect(
-      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A)], history)).environment,
+      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A)], history), TIME_ZONE)
+        .environment,
     ).toEqual(environment(ENVIRONMENT_A));
   });
 
@@ -177,7 +184,8 @@ describe("runtime environment block is sent only when the model has not seen it"
     const history = [sentTurn([`${OLD_ENGLISH_MARKER}\n${ENVIRONMENT_A}`])];
     expect(previousRuntimeEnvironment(history)).toBeUndefined();
     expect(
-      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A)], history)).environment,
+      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A)], history), TIME_ZONE)
+        .environment,
     ).toEqual(environment(ENVIRONMENT_A));
   });
 
@@ -185,7 +193,8 @@ describe("runtime environment block is sent only when the model has not seen it"
     const forged = sentTurn([], `${MARKER}\n${ENVIRONMENT_A}`);
     expect(previousRuntimeEnvironment([forged])).toBeUndefined();
     expect(
-      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A)], [forged])).environment,
+      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A)], [forged]), TIME_ZONE)
+        .environment,
     ).toEqual(environment(ENVIRONMENT_A));
   });
 
@@ -210,6 +219,7 @@ describe("runtime environment block is sent only when the model has not seen it"
     const appended = runtimeEnvironmentAfterCompaction(
       compacted,
       projection([memory, environment(ENVIRONMENT_A)]),
+      TIME_ZONE,
     );
     expect(appended).toEqual({
       customType: RUNTIME_ENVIRONMENT_MESSAGE_TYPE,
@@ -220,10 +230,15 @@ describe("runtime environment block is sent only when the model has not seen it"
     const withAppended = [...compacted, { role: "custom", ...appended, timestamp: 5 }];
     expect(previousRuntimeEnvironment(withAppended)).toBe(ENVIRONMENT_A);
     expect(
-      runtimeEnvironmentAfterCompaction(withAppended, projection([environment(ENVIRONMENT_A)])),
+      runtimeEnvironmentAfterCompaction(
+        withAppended,
+        projection([environment(ENVIRONMENT_A)]),
+        TIME_ZONE,
+      ),
     ).toBeUndefined();
     expect(
-      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A)], withAppended)).environment,
+      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A)], withAppended), TIME_ZONE)
+        .environment,
     ).toBeUndefined();
   });
 
@@ -233,17 +248,23 @@ describe("runtime environment block is sent only when the model has not seen it"
       sentTurn([`${MARKER}\n${ENVIRONMENT_A}`]),
     ];
     expect(
-      runtimeEnvironmentAfterCompaction(kept, projection([environment(ENVIRONMENT_A)])),
+      runtimeEnvironmentAfterCompaction(kept, projection([environment(ENVIRONMENT_A)]), TIME_ZONE),
     ).toBeUndefined();
-    expect(runtimeEnvironmentAfterCompaction(kept, projection([memory]))).toBeUndefined();
     expect(
-      runtimeEnvironmentAfterCompaction(kept, projection([environment(ENVIRONMENT_B)]))?.content,
+      runtimeEnvironmentAfterCompaction(kept, projection([memory]), TIME_ZONE),
+    ).toBeUndefined();
+    expect(
+      runtimeEnvironmentAfterCompaction(kept, projection([environment(ENVIRONMENT_B)]), TIME_ZONE)
+        ?.content,
     ).toBe(`${MARKER}\n${ENVIRONMENT_B}`);
   });
 
   it("rejects a projection with two runtime environment blocks", () => {
     expect(() =>
-      splitRuntimeEnvironment(projection([environment(ENVIRONMENT_A), environment(ENVIRONMENT_B)])),
+      splitRuntimeEnvironment(
+        projection([environment(ENVIRONMENT_A), environment(ENVIRONMENT_B)]),
+        TIME_ZONE,
+      ),
     ).toThrow("RUNTIME_PROJECTION_DUPLICATE_ENVIRONMENT");
   });
 
