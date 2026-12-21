@@ -12,7 +12,7 @@ amends: "docs/adr/0330-watch-himawaris-browser-live-and-take-over-when-it-is-stu
 date: "2026-12-22"
 covers: "packages/runtime-sandbox/computer-image/himawari-browser.mjs, apps/agent-service/src/production-browser-tools.ts, packages/platform-node/src/device-browser-live.ts, clients/apple/Sources/HimawariChat/BrowserLiveView.swift, clients/apple/Sources/HimawariChat/BrowserLiveModel.swift, scripts/operations/browser-errand-sites.json, scripts/operations/computers/settings.json"
 verified_at: "fafe056a4602b5050a4172e997847eea2b2cabee"
-implementation: in_progress
+implementation: not_started
 ---
 
 # ADR 0392：浏览器是你和 Himawari 共用的一个，打开就在你手机上，碰到就归你
@@ -26,6 +26,7 @@ implementation: in_progress
 - [出过的问题和根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [哪些留、哪些换、哪些删](#keep-replace-delete)
 - [四个线程正在做的事](#other-threads)
 - [上线顺序和验收](#delivery-order)
@@ -125,6 +126,23 @@ flowchart TD
 8. **一直热着。** 你常用时浏览器不因闲置 15 分钟关掉；卡死了自己重启，把标签页恢复回来。
 9. **问你的规矩。** 花钱、提交、发给别人、删改，每次都先给你一张写清楚的卡，照 ADR 0383。打开没登录的网站不问。你登录着的网站：你这句话点名了就直接用；是 Himawari 自己想用时，按网站问一次。这一句取代 ADR 0383 第 5 条里的“主人浏览器每到一个新网站仍先问”。密码、密钥、验证码不经模型。
 10. **每天替你先用一遍。** 生产机上用测试账号，从发一句话开始走到手机收到画面，看四样：画面不是空白、网站对、点一下有反应、它的回答和画面不矛盾。考题从你真正用过的网站和公开的热门网站榜现取，不写死。每次上线后和每天各走一遍，上线后没过就自动退回。你自己用的时候只要出现空白超过 8 秒、打不开或程序重启，就自动记成事故，不等你来说。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 第 3 步，本地写好了，等 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 上线走通后开 PR | 2027-01-05 |
+| 2 | 没做 | 第 2 到 4 步，本地写好了，等 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 上线走通后逐个开 PR | 2027-01-05 |
+| 3 | 没做 | 第 2 到 4 步，本地写好了，等 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 上线走通后逐个开 PR | 2027-01-05 |
+| 4 | 没做 | 第 2 到 4 步，本地写好了，等 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 上线走通后逐个开 PR | 2027-01-05 |
+| 5 | 没做 | 第 2 到 4 步，本地写好了，等 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 上线走通后逐个开 PR | 2027-01-05 |
+| 6 | 没做 | 浏览器在干什么的那份状态、8 秒没画面就说话，是第 1 步，在 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624)（跟着 [PR 1627](https://github.com/sixianli/himawari-agent/pull/1627) 一起合） | 2027-01-05 |
+| 7 | 没做 | 第 2 到 4 步，本地写好了，等 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 上线走通后逐个开 PR | 2027-01-05 |
+| 8 | 没做 | 第 2 到 5 步，本地写好了，等 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624) 上线走通后开 PR | 2027-01-05 |
+| 9 | 没做 | 花钱、提交先给一张卡照 ADR 0383 做，本地写好了；登录着的网站点名了就直接用，在第 3 步 | 2027-01-05 |
+| 10 | 没做 | 每天替你先走一遍，是第 1 步，在 [PR 1624](https://github.com/sixianli/himawari-agent/pull/1624)（跟着 [PR 1627](https://github.com/sixianli/himawari-agent/pull/1627) 一起合） | 2027-01-05 |
 
 <a id="keep-replace-delete"></a>
 

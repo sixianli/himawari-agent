@@ -27,6 +27,7 @@ verified_at: 7d5fecee1a6912d871017967a2254619de57d16f
 - [生产上的事实](#facts)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [花多少钱](#cost)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -103,6 +104,21 @@ verified_at: 7d5fecee1a6912d871017967a2254619de57d16f
 6. **你选的模型用不了时，这一轮自动改用默认模型回答，并照实说。** 默认模型就是配置里的主模型（现在是 `group/himawari-main`），不写死。回答下方一行：“你选的 X 用不了（{供应商}：{原因类别}），这次改用 Y 回答”，带“换模型”。你保存的选择不改，恢复后自动用回。默认模型也用不了才算失败。
 7. **失败提示按真实原因写。** 401 写“{供应商}说密钥不对”，402 写“{供应商}说要付费或额度用完”，403 写“{供应商}拒绝使用（常见是套餐到期或没开通）”，404、410 写“{供应商}说这个模型没了”；点开看原话。不再把 401、403 统一说成“密钥失效了”。
 8. **选模型页的样子。** 能用的照旧排在上面；用不了的收进最下面“暂时用不了”一组，按供应商分小组，组头写原因类别和最近一次发现时间，原话里有网址就给一个“去处理”链接（链接取自原话，不写死某家的网址）。点灰掉的行不切换，弹出详情：原话、状态码、发现时间、上次复查时间、“现在再查一次”。全部能用时，页面和现在一模一样。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | [PR 1470](https://github.com/sixianli/himawari-agent/pull/1470) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 2 | 没做 | [PR 1470](https://github.com/sixianli/himawari-agent/pull/1470) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 3 | 没做 | [PR 1470](https://github.com/sixianli/himawari-agent/pull/1470) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 4 | 没做 | [PR 1470](https://github.com/sixianli/himawari-agent/pull/1470) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 5 | 没做 | [PR 1470](https://github.com/sixianli/himawari-agent/pull/1470) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 6 | 没做 | [PR 1470](https://github.com/sixianli/himawari-agent/pull/1470) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 7 | 没做 | [PR 1470](https://github.com/sixianli/himawari-agent/pull/1470) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 8 | 没做 | [PR 1470](https://github.com/sixianli/himawari-agent/pull/1470) 已写好，被合并队列移出，还没合 | 2027-01-05 |
 
 <a id="prototype"></a>
 

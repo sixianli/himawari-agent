@@ -2,7 +2,6 @@
 status: active
 document_type: adr
 decision_status: accepted
-implementation: implemented
 approved_version: "b3f9424d19e2"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrPiiT7Q5etmMEE5mBkBbkLi"
 approved_at: "2026-12-18T01:40:59Z"
@@ -13,6 +12,7 @@ amends: ""
 date: "2026-12-18"
 covers: "clients/apple/Sources/HimawariManage/Memory/**, clients/apple/Sources/HimawariManage/MemoryRootView.swift, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariManage/HerPage.swift, clients/apple/Sources/HimawariManage/HerSections.swift, clients/apple/Sources/HimawariManage/ManageStrings.swift, apps/agent-service/src/production-memory-control.ts"
 verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
+implementation: in_progress
 ---
 
 # ADR 0357：你立的规矩放进记忆页，去掉单独的“规则”页
@@ -25,6 +25,7 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -65,6 +66,19 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 4. 服务端 `memory.rules.snapshot` 每条规则多给一个 `sourceMemoryId`（规则写下的那条记忆的编号），App 靠它把规则和记忆合成一行，不在 App 里比对文字。
 5. 别处打开某条规则的入口（例如“做过的事”里“照你立的规则”点进去）改成打开记忆页并推入那条规则的详情页。
 6. 用不到的代码一起删：`HerPage.Page.rules`、演示场景里的规则页、`RulesPageTests`、`noRules`、`rulesFooter`、`rules` 这三条文字。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testARuleAndTheMemoryItWroteShowAsOneRowInTheFirstGroup」；页面登记里已没有规则页，`npm run check:information-architecture` 会拦没登记的页面 | |
+| 2 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testARuleAndTheMemoryItWroteShowAsOneRowInTheFirstGroup」；`clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testARuleShownOnItsOwnSettingsPageIsLeftOutOfTheMemoryPage」；`clients/apple/Tests/HimawariManageTests/RuleFactsTests.swift`「testPausedOrUnreviewedRulesSayWhereTheyStand」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testWithoutAnyRuleOrRuleMemoryThereIsNoRulesGroup」 | |
+| 4 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[P2-3] turns the owner's standing sentence into an enforced rule, asks the owner about inferred ones, enforces one the owner chose, and undoes one from the page」；`clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testARuleAndTheMemoryItWroteShowAsOneRowInTheFirstGroup」 | |
+| 5 | 没做 | 记忆页已能直接打开某条规则（`MemoryRootView.Opening.rule`），“做过的事”详情页也写明是哪条规则。差：那一行只是文字，点不进去。还没派线程；等 [ADR 0374](0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md) 把一句话立的规则删掉以后，先看还有没有能点的规则再定做不做 | 2027-01-05 |
+| 6 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryRuleGroupTests.swift`「testARuleWhoseMemoryIsNotListedStillShowsUnderTheRulesGroup」；`RulesPage`、`RulesPageTests`、`noRules`、`rulesFooter` 在 `clients/apple` 里已搜不到（PR 1410） | |
 
 <a id="options"></a>
 

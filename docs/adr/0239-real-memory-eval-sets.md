@@ -18,6 +18,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 - [背景](#context)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [业界怎么做](#industry)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -64,6 +65,23 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 10. **报告。**`node scripts/operations/real-eval-report.mjs <product.sqlite>` 只读打开数据库，按时间倒序列出每次运行的分数和费用。
 
 [返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/persistence-sqlite/test/real-eval.contract.test.ts`「adds each memory revision and kind once, lists in order and retires once」；`test/integration/real-memory-eval.test.ts`「banks questions from confirmed memories only, scores through real search and stores numbers only」 | |
+| 2 | 已做 | `packages/application/test/real-memory-eval.unit.test.ts`「retires a banked question when its memory changes revision or disappears」；`packages/application/test/real-memory-eval-service.unit.test.ts`「drops leaking questions and does not ask again about a rejected memory version」；`packages/application/test/real-memory-eval.unit.test.ts`「rejects a question carrying a sensitive value」；`packages/application/test/real-memory-eval-service.unit.test.ts`「deletes the stored question text when the bank does not keep the question」 | |
+| 3 | 已做 | `test/integration/real-memory-eval.test.ts`「banks questions from confirmed memories only, scores through real search and stores numbers only」；`packages/application/test/real-memory-eval-service.unit.test.ts`「searches with the classification of the memory behind the question」 | |
+| 4 | 已做 | `packages/application/test/real-memory-eval.unit.test.ts`「takes the fast path only when the answer contains the whole quote」；`packages/application/test/real-memory-eval.unit.test.ts`「reports fixed panel, fresh items, abstain and retrieval separately」 | |
+| 5 | 已做 | `packages/application/test/real-memory-eval-service.unit.test.ts`「adds the rated decision groups to the run without any model call」 | |
+| 6 | 已做 | `packages/application/test/real-memory-eval.unit.test.ts`「refuses a call that would pass the cap and keeps counting actual spend」；`packages/application/test/real-memory-eval-service.unit.test.ts`「stops at once when a call costs more than its estimate」；`apps/agent-service/test/production-real-eval.unit.test.ts`「counts a run that never got recorded as having spent its whole allowance」 | |
+| 7 | 已做 | `apps/agent-service/test/production-real-eval.unit.test.ts`「never runs while off」；`apps/agent-service/test/production-real-eval.unit.test.ts`「runs weekly when no run finished in the last week, retrying a failed one after a day」；`apps/agent-service/test/production-real-eval.unit.test.ts`「masks sensitive values and keeps the file private to the service user」 | |
+| 8 | 已做 | `npm run eval:memory-gate`；`npm run check:memory-relevance` | |
+| 9 | 已做 | `packages/persistence-sqlite/src/data-export/export.ts`「记忆评测的题库和每次评测的分数」；`npm run check:data-export` | |
+| 10 | 已做 | 这个测试跑完后用报告脚本的 `readRuns` 读回：`test/integration/real-memory-eval.test.ts`「banks questions from confirmed memories only, scores through real search and stores numbers only」 | |
 
 <a id="industry"></a>
 

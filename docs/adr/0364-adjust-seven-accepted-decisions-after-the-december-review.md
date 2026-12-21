@@ -64,13 +64,13 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 线程“花钱发信删数据一律先问” | 2027-01-04 |
-| 2 | 没做 | 线程“删掉旧进程沙箱整套代码” | 2027-01-04 |
-| 3 | 没做 | 线程“删掉旧进程沙箱整套代码”，删命令时同一个改动删 0254 原文 | 2027-01-04 |
+| 1 | 已做 | 决定写进 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 第 7 条并做完（PR 1510）：`packages/application/test/policy-fact-registry.unit.test.ts`「[ADR-0285] never lets a step that may spend, send or change something outside go ahead on its own, whether or not outside content was read and even when the owner asked for it」 | |
+| 2 | 没做 | [PR 1520](https://github.com/sixianli/himawari-agent/pull/1520) 已写好，被合并队列移出，还没合 | 2027-01-05 |
+| 3 | 没做 | [PR 1520](https://github.com/sixianli/himawari-agent/pull/1520) 已写好，被合并队列移出，还没合；同一个改动删 0254 原文 | 2027-01-05 |
 | 4 | 没做 | 线程“删掉校准周报和只记不用的反馈”；`web_push_feedback` 表苹果推送仍在写，不能当成网页遗留删掉 | 2027-01-04 |
 | 5 | 已做 | 本 ADR 同一个提交改了 0319 原文；0341 的回顾工具：`test/integration/inbox-main-thread.test.ts`「[ADR-0341] wakes her in the main conversation when a review she set comes due, with what to look at, why and the owner's rules, as a run the owner did not start」 | |
-| 6 | 没做 | 线程“查规则手册在生产上的用量” | 2027-01-04 |
-| 7 | 没做 | 线程“查清模型为什么不用子任务和撤回” | 2027-01-04 |
+| 6 | 已做 | 生产读数和简化方案写成 [ADR 0374](0374-standing-requests-are-memories-and-only-permissions-and-quiet-hours-stay-program-rules.md)，Andy 2026-12-22 同意；方案的同意记录由 `npm run check:adr-approval` 核对 | |
+| 7 | 已做 | 原因查清：生产上没有出现需要拆开做的活。改法写进 [ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md)，撤回按钮的缺陷写在 [ADR 0322](0322-one-list-of-what-himawari-did-and-how-to-undo.md)；同意记录由 `npm run check:adr-approval` 核对 | |
 
 <a id="consequences"></a>
 

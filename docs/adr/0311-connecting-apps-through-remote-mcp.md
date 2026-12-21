@@ -5,7 +5,6 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-11-26"
-implementation: in_progress
 covers: "packages/platform-node/src/app-connections.ts, packages/persistence-sqlite/src/sqlite-app-connection-operations.ts, apps/agent-service/src/production-app-tools.ts, apps/agent-service/src/production-runtime-tools.ts, apps/agent-service/src/production-tool-actions.ts, packages/prompt-catalog/src/apps.ts"
 verified_at: "8a676abcace6a7343efd3c7cb0df75a0f652a4bc"
 ---
@@ -22,6 +21,7 @@ verified_at: "8a676abcace6a7343efd3c7cb0df75a0f652a4bc"
   - [怎样连接](#connect)
   - [Himawari 怎样用](#use)
   - [什么时候先问 Andy](#ask)
+- [实现对照](#implementation-map)
 - [比较过的方案](#options)
 - [后果](#consequences)
 
@@ -69,6 +69,20 @@ verified_at: "8a676abcace6a7343efd3c7cb0df75a0f652a4bc"
 
 6. 配置里标了 `trustsReadOnlyLabels` 的官方服务器（GitHub、谷歌）上、工具自己标了只读的，直接用。
 7. 其余一律先问：建 issue、推代码、删东西等不是只读的工具，以及没标信任的应用（Andy 自己填网址加的）里的所有工具，包括它自称只读的。确认卡写“应用 · 工具名”和参数摘要。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_an_app_connections_target_adds_the_connection_and_its_secret_reference_only」 | |
+| 2 | 已做 | `test/integration/app-connections.test.ts`「signs in with PKCE and the resource parameter, keeps the tokens sealed, and calls the app's tools」；`test/integration/app-connections.test.ts`「still connects when the server restarted during sign-in, whether GitHub had answered yet or not」；`test/integration/app-connections.test.ts`「[reverse] another device, a refusal, a replayed or forged state, an unknown app or an expired sign-in never connects」 | |
+| 3 | 已做 | `test/integration/app-connections.test.ts`「signs in with PKCE and the resource parameter, keeps the tokens sealed, and calls the app's tools」；`clients/apple/Tests/HimawariManageTests/ConnectionsStoreTests.swift`「testDisconnectingAnAppAsksTheServerAndReloads」 | |
+| 4 | 已做 | `test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」 | |
+| 5 | 已做 | `test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」 | |
+| 6 | 已做 | `test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」 | |
+| 7 | 已做 | `test/integration/app-action-tool.test.ts`「[APP-1] offers one fixed app_action tool, lists connected apps and their tools, and uses an officially read-only tool without asking」；`test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a call to an app that asks never goes out without a yes」 | |
 
 <a id="options"></a>
 

@@ -27,6 +27,7 @@ verified_at: "b7dffbeefac7eef8dad1bf19f7e62009c82077e6"
 - [根因：为什么修过几次还会再出现](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [两件同时动手，会不会互相弄坏](#side-by-side)
 - [会删掉的旧代码](#removed)
 - [和别的线程怎么分工](#other-threads)
@@ -149,6 +150,23 @@ flowchart LR
 9. **没做成的随时能在原处再试。** 不用你重打，也不多发一条一样的话。
 10. **等了多久、在等哪一件，当场记下。** 每一轮几点收到、几点真正开始、中间在等哪一件，服务器当场记，不事后推算。聊天里的“在排队”和开发者页都读这一份；开发者页把“排队”和“准备”分成两行，“准备”只算真正开始以后。因为别的活多等了 8 秒以上（读配置），自动记成事故，不等你来发现。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+| 2 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+| 3 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+| 4 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+| 5 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+| 6 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+| 7 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+| 8 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+| 9 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+| 10 | 没做 | main 上还没有代码。第 1 步（旧的让路、新旧互相知道、两件同时做）在 [PR 1665](https://github.com/sixianli/himawari-agent/pull/1665)（草稿），App 的六种样子在它后面 | 2027-01-06 |
+
 <a id="side-by-side"></a>
 
 ## 两件同时动手，会不会互相弄坏
@@ -241,6 +259,6 @@ flowchart LR
 
 - 两件事可能同时答，最下面会先后出现两条回答；晚到的那条带引用，看得出在答哪句。
 - 两轮同时做时，新的一轮只看得到旧那件让路之前的过程和之后的结果，看不到中间每一步；要细节时用现有的查看工具取。
-- [ADR 0285 的规格](../execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md#steps)里你的话怎么进正在答的那一轮，编码时一起改。
+- [ADR 0285 的规格](https://github.com/sixianli/himawari-agent/blob/b6fa2255f19243ffdc9ba2c762a9131756a57654/docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md#steps)里你的话怎么进正在答的那一轮，编码时一起改。
 
 [↑ 回到阅读导航](#contents)

@@ -26,6 +26,7 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [原型和入口](#prototype)
 - [花多少钱](#cost)
 - [上线顺序](#delivery-order)
@@ -120,6 +121,25 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
     5. 包有新版本不自动换，换之前再给你看改了什么。
     6. 每个技能能导出成单个技能的 zip，也能导出成 Agent Plugins 格式的包。
 12. **门槛。** 测试覆盖：更差的技能进不来；不需要的技能不存；读过网页的一轮沉淀时一定出卡片；技能里写“直接发邮件”时照样先问；试跑时对外动作一次都没真做；改坏已有检查项的新版本被拦；装插件包时自动运行的命令一次都没跑、外部应用没有被自动连上；撤回后读到的是上一版；加一个技能后，请求开头和前一次一样（`check:prompt-prefix`）。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 2 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 3 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 4 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 5 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 6 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 7 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 8 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 9 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 10 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 11 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 12 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
 
 <a id="prototype"></a>
 

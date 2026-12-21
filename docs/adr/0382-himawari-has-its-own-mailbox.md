@@ -2,7 +2,7 @@
 status: active
 document_type: adr
 decision_status: accepted
-implementation: in_progress
+implementation: not_started
 approved_version: "2bc7d11e6e45"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrGwrsm3Kd4NGju6Vur8Wd72"
 approved_at: "2026-12-22T04:55:16Z"
@@ -26,6 +26,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [每月费用](#cost)
 - [上线顺序和验收](#delivery-order)
 - [放弃的做法](#options)
@@ -129,6 +130,28 @@ flowchart LR
 13. **在 App 里，Himawari 页第一组加一行“Himawari 的邮箱”。** 里面有：地址（复制、存进通讯录）；收到和发出的信；它在哪些网站有账号（能关掉那个地址，也能重新打开）；你验证过的邮箱；信末那一行；域名哪天到期；停用邮箱（停了不收也不发，以前的信还在，能再启用）。不放进“数据和应用”，因为那里是你自己的账号，这里是它的。
 14. **任何一步都不产生费用。** 看来信只用平时聊天那份套餐里的模型，套餐用完就先存着，等恢复了再看。备份快到免费额度时，信照样备份，附件只留在服务器上，并告诉你。哪一步以后要收费了，就停下那一步来问你，不先花。
 15. **有了邮箱，回头问欠着的事。** 上线后，因为“差自己的邮箱”而欠着的事，照 ADR 0377 回来问你一次。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609)，被合并队列移出，还没合 | 2027-01-05 |
+| 2 | 没做 | 在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609)，被合并队列移出，还没合 | 2027-01-05 |
+| 3 | 没做 | 转送程序和核对免费的工作流已经在 main（`test/tooling/cloudflare-mail.test.mjs`「[ADR-0382] opens by sending every address of the domain to the forwarder」）。差：服务器收信、加密存下，在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609)，被合并队列移出，还没合 | 2027-01-05 |
+| 4 | 没做 | 写信的代码在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609)，发信先关着；等 Andy 在 Oracle 开发信授权后再打开 | 2027-01-05 |
+| 5 | 没做 | 在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609)，被合并队列移出，还没合 | 2027-01-05 |
+| 6 | 没做 | 在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609)，被合并队列移出，还没合 | 2027-01-05 |
+| 7 | 没做 | 在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609)，被合并队列移出，还没合 | 2027-01-05 |
+| 8 | 没做 | 写信的代码在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609)，发信先关着；等 Andy 在 Oracle 开发信授权后再打开 | 2027-01-05 |
+| 9 | 没做 | 写信的代码在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609)，发信先关着；等 Andy 在 Oracle 开发信授权后再打开 | 2027-01-05 |
+| 10 | 没做 | 自己注册网站、代填验证码是 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609) 后面的一步，还没有 PR | 2027-01-05 |
+| 11 | 没做 | 自己注册网站、代填验证码是 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609) 后面的一步，还没有 PR | 2027-01-05 |
+| 12 | 没做 | 自己注册网站、代填验证码是 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609) 后面的一步，还没有 PR | 2027-01-05 |
+| 13 | 没做 | 在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609)，被合并队列移出，还没合 | 2027-01-05 |
+| 14 | 没做 | Cloudflare 那边核对免费已经做了（`test/tooling/cloudflare-mail.test.mjs`「[ADR-0382] REVERSE: stops when any subscription has a price」）。差：发信额度和备份额度快满时的处理，在 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609) 和后面的 PR | 2027-01-05 |
+| 15 | 没做 | 自己注册网站、代填验证码是 [PR 1609](https://github.com/sixianli/himawari-agent/pull/1609) 后面的一步，还没有 PR | 2027-01-05 |
 
 <a id="cost"></a>
 

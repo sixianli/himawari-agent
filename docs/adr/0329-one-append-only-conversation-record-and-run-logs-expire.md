@@ -23,6 +23,7 @@ verified_at: "9d3219b54cbfaaee3aaa4af3c884241d3f98a0cc"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -64,6 +65,22 @@ verified_at: "9d3219b54cbfaaee3aaa4af3c884241d3f98a0cc"
 7. **运行日志按价值保留。** 过程记录及其载荷、组上下文记录、记忆检索记录：正常轮次留 14 天，失败、超时、Andy 标过的轮次留 90 天，每天定时删。对话记录、最终回答、记忆不在其中，永久保留。保留期从这份 ADR 的登记表读，不写死在删除代码里。
 8. **一次清掉旧数据。** 上线停服的几分钟里：把每个线程最新的历史快照转成对话记录条目，删掉旧快照、逐条副本、检查点全文、整份请求副本和已过期的过程记录（约 1.1 GB），重写一次库文件并打开增量整理（`auto_vacuum=INCREMENTAL`）。删掉的数据在异地备份里按备份保留规则还留约 4 周。
 9. **两道门槛。** 写入量：除对话记录和最终回答外，多写的字节不能随内容变大，谁把全文副本加回来 CI 就红；每轮不随内容变的固定记账设上限，只许降不许涨（怎么量、实测多少见“实现说明”）。登记：每种写进 `run_payload_artifacts` 和过程记录载荷的数据都要在登记表里写明谁读它、留多久；代码里出现登记表没有的写入，CI 报错。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/runtime-history.test.ts`「appends each new message once instead of rewriting the whole history」；`test/integration/runtime-history.test.ts`「continues an earlier turn without copying its messages and keeps every covered run」；`test/integration/runtime-history.test.ts`「starts a new segment after compaction and leaves the earlier history readable」 | |
+| 2 | 已做 | `test/integration/runtime-history.test.ts`「resumes its own run from a tool checkpoint position after a restart without copying any message」；`packages/runtime-pi/test/tool-batch-state.unit.test.ts`「refuses to save a checkpoint while the conversation record lags behind the session」 | |
+| 3 | 已做 | `packages/runtime-pi/test/runtime-event-contract.unit.test.ts`「keeps no run-log copy of the owner's words or tool results, which the conversation record already holds」；`packages/runtime-pi/test/runtime-event-contract.unit.test.ts`「keeps only the shape of an answer in progress, never its words, links or credentials」 | |
+| 4 | 已做 | `test/integration/context-formation.test.ts`「selects relevant permitted memories with provenance and traces each formation phase」；`test/integration/run-write-volume.test.ts`「[ADR-0329] a turn with five tool calls writes its content once」 | |
+| 5 | 已做 | `packages/platform-node/test/payload-protector.unit.test.ts`「compresses before encrypting, so repeated text is stored small and still opens」；`packages/platform-node/test/payload-protector.unit.test.ts`「[ADR 0331] still opens a payload stored in the frozen uncompressed v1 envelope under the old sensitive label」 | |
+| 6 | 已做 | `test/integration/session-trace.test.ts`「keeps concurrent runtime and authorization records without sequence collisions」 | |
+| 7 | 没做 | 14 天、90 天到期删已做：`test/integration/run-log-retention.test.ts`「removes a finished turn's run logs after 14 days and keeps the conversation, answer and thread」；`test/integration/run-log-retention.test.ts`「keeps a failed turn's run logs for 90 days」。差：“Andy 标过的轮次留 90 天”没有标记入口（App 和后台都没有）。协调者在问 Andy 还要不要做 | 2027-01-05 |
+| 8 | 已做 | `test/integration/legacy-run-storage-conversion.test.ts`「turns an old whole snapshot into the conversation record and then removes the snapshot」；库文件已在 2026-12-14 上线时重写过一次，2.19 GB 变成 627 MB，用完的整理命令随 PR 1530 删掉 | |
+| 9 | 已做 | `test/integration/run-write-volume.test.ts`「writes no more beside the conversation when the tool results grow, and keeps per-turn bookkeeping under its ceiling」；`packages/application/test/run-artifact-registry.unit.test.ts`「[ADR-0329] every run artifact kind is registered with a reader and a retention」 | |
 
 <a id="delivery-order"></a>
 

@@ -6,12 +6,12 @@ approved_version: "4b9cf9622bb2"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrCbuSWZvqxPiRYbWd31M3PD"
 approved_at: "2026-12-13T22:49:49Z"
 approved_choice: "同意(版本 4b9cf9622bb2)"
-implementation: in_progress
 supersedes: ""
 superseded_by: ""
 date: "2026-12-13"
 covers: "packages/application/src/services/attachment-tags.ts, packages/application/src/services/context-projection-service.ts, apps/agent-service/src/production-owner-steering.ts, apps/agent-service/src/production-uploaded-files.ts, packages/platform-node/src/device-api-routes.ts, packages/gateway-contracts/src/chat-attachments.ts, clients/apple/Sources/HimawariCore/ChatAttachments.swift, clients/apple/Sources/HimawariCore/MessageAttachments.swift, clients/apple/Sources/HimawariChat/Attach/AttachSources.swift"
 verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
+implementation: implemented
 ---
 
 # ADR 0332：发给 Himawari 的文件原样完整放进你的电脑，它按需去读，不再把全文塞进消息
@@ -23,6 +23,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -63,6 +64,19 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 4. **说实话。** 文件读不了、转不出、电脑还没准备好，文件卡上照实写，App 上照实显示；不再有任何“悄悄只收一部分”的路径。
 5. **删掉过时的部分。** `MessageAttachments.clip`、标签里的 `truncated`、`CHAT_ATTACHMENT_TEXT_CHARACTERS`、配置里的 `textCharacters`、iPhone 上的 PDF 转文字，以及网页端留下的 `/api/payload/v1/attachment`、`/api/payload/v1/image` 两个没人调用的接口。
 6. **门槛。** 端到端测试：发一个 2.5 MB 的文件，模型能用 read 读到最后一行，这轮第一次调用的输入 token 不超过上面算出的量加系统提示；反向：一个几 KB 的文件仍然全文直接进消息、不调工具。另加检查：源码里不许再出现按字符数截断附件的写法。事故 I-261213-bbux 以这道门槛关闭。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/Tests/HimawariCoreTests/ChatAttachmentTests.swift`「aLongFileGoesUpWholeInServerSizedPiecesAndTheTagIsTheServersAnswer」；`clients/apple/Tests/HimawariCoreTests/ChatAttachmentTests.swift`「anUploadThatWasCutOffPicksUpFromWhereTheServerSaysItGot」；`clients/apple/Tests/HimawariCoreTests/ChatAttachmentTests.swift`「aFileOverTheServerLimitIsRefusedWithBothSizesBeforeAnythingIsUploaded」；`clients/apple/Tests/HimawariCoreTests/ChatAttachmentTests.swift`「aPhotoKeepsItsOriginalAlongsideTheShrunkCopyTheModelSees」 | |
+| 2 | 已做 | `test/qualification/user-computer-qualification.ts`「Word、Excel、PowerPoint、PDF 在电脑里转出文字版；旧版 .doc 照实说读不了」；`apps/agent-service/test/production-chat-files.unit.test.ts`「同名文件不覆盖前一个，后一个加编号」；`apps/agent-service/test/production-chat-files.unit.test.ts`「新的文件标签带着原件，登记成原来的类型、能下载原样文件」 | |
+| 3 | 已做 | `apps/agent-service/test/production-chat-files.unit.test.ts`「2.5 MB 的长文件不整份给模型：给行数、开头和带行号的标题目录，文件卡远小于直接放全文的上限」；`apps/agent-service/test/production-chat-files.unit.test.ts`「反向：几 KB 的小文件全文直接进消息，不用再去读」；`apps/agent-service/test/production-chat-files.unit.test.ts`「够小就直接放全文的上限按模型现算：百万上下文的模型是 7,500 token，没有上下文窗口时一律给文件卡」 | |
+| 4 | 已做 | `apps/agent-service/test/production-chat-files.unit.test.ts`「不是文字的文件照实说读不了，不编内容」；`apps/agent-service/test/production-chat-files.unit.test.ts`「超过保存上限没留原件的，照实登记成没有副本」 | |
+| 5 | 已做 | `npm run check:attachment-clipping`；不再出现「CHAT_ATTACHMENT_TEXT_CHARACTERS、textCharacters」 | |
+| 6 | 已做 | `test/qualification/user-computer-qualification.ts`「用户发来的 2.5 MB 文件完整放进电脑，模型看文件卡，用 read 按行号读到最后一行」；`apps/agent-service/test/production-chat-files.unit.test.ts`「反向：几 KB 的小文件全文直接进消息，不用再去读」；`npm run check:attachment-clipping` | |
 
 <a id="delivery-order"></a>
 

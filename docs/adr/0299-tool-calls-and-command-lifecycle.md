@@ -27,6 +27,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
   - [结果未知时的收尾](#unknown)
   - [流式工具调用和日志](#progress)
   - [不让 Himawari 自己拖慢每一轮](#no-self-wait)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -39,6 +40,19 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 <a id="decision"></a>
 
 ## 决定
+
+每条的细节在下面各小节。
+
+1. **需要主人批准的动作让运行停下来等，等的时间不算进执行期限。** 批准或拒绝都写成持久记录，由持有租约的进程接着跑；同意卡片默认 7 天有效，过期后那一步按拒绝处理，运行照常继续。
+2. **授权目录里的读写和不联网命令直接放行，其余先问。** 写目录以外、联网命令、推送、对外发送、碰密钥都先问。
+3. **一次运行只完整核对一次授权，之后只比授权版本号。** 版本号变了或超过复用时间就重新完整核对；授权被撤销时正在跑的命令停止。
+4. **只读工具可以同时跑。** 会改文件、跑命令的工具标成并行就拒绝这一轮。
+5. **搜索和读网页在服务进程里做，只连公网地址，服务方按配置依次换。**
+6. **命令超过前台等待时间就转后台，结束后告诉模型。** 服务重启时没跑完的如实记成被中断。
+7. **模型一开始写命令或改文件的调用就预热运行环境。** 预热失败不影响真正的调用。
+8. **结果没确认的外部动作只对账，不自动重发；轮询时的临时连接错误容忍 10 秒。**
+9. **命令长时间没动静只写诊断，不停命令。**
+10. **后台的模型调用不拖慢回答。** 找记忆和读档案同时进行，每轮写一行分段计时。
 
 <a id="approval"></a>
 
@@ -79,7 +93,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 ### 命令可以改工作区，留改动记录
 
 - bash 在工作区里可以读、建、改文件；受保护的文件名仍然挡住。
-- 命令前后对工作区拍快照并比出差异（`snapshotWorkspace`），形成改动记录；记录做不出来时报 `WORKSPACE_LEDGER_UNAVAILABLE`，不假装成功。
+- 这一轮改了哪些文件怎么记、怎么撤回，按 [ADR 0338](0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md) 做；原来命令前后各拍一次快照比差异的做法不再用。
 
 <a id="long-commands"></a>
 
@@ -126,6 +140,23 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 - 每轮结束写一行分段计时 `run.timing`，查慢在哪一段。
 
 [返回目录](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/production-file-read-workflow.unit.test.ts`「keeps a read approval card for the approval wait instead of the run deadline」；`apps/agent-service/test/production-file-read-workflow.unit.test.ts`「runs an approved read after the original run deadline once the paused run resumes」；`test/integration/permission-grants.test.ts`「persists no-UI approval waiting and resumes after service reconstruction」 | |
+| 2 | 已做 | `apps/agent-service/test/workspace-auto-authorization.unit.test.ts`「[R2-T2] enables the policy by default and records the enabled audit」；`apps/agent-service/test/workspace-auto-authorization.unit.test.ts`「[R2-T2] asks for a network-capable bash and approves only an offline one」 | |
+| 3 | 已做 | `apps/agent-service/test/production-payload-broker-handler.unit.test.ts`「[NL-4] runs the full check once and then reuses it while the authority version is unchanged」；`apps/agent-service/test/production-payload-broker-handler.unit.test.ts`「[NL-4] runs the full check again when the authority version changes」；`apps/agent-service/test/production-payload-broker-handler.unit.test.ts`「does not disclose bytes when a Grant is revoked during input decryption」 | |
+| 4 | 已做 | `apps/agent-service/test/production-runtime-tools.unit.test.ts`「[NL-1] marks only service-process read-only tools for parallel execution」；`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「refuses a run that marks a file-changing tool as parallel before creating a session」 | |
+| 5 | 已做 | `packages/platform-node/test/public-web-egress.unit.test.ts`「refuses an allowed host whose address is not public before connecting」；`packages/platform-node/test/web-provider-chain.unit.test.ts`「moves to the next provider only after a retryable failure and reports the attempt」 | |
+| 6 | 已做 | `apps/agent-service/test/production-background-commands.unit.test.ts`「moves a slow command to the background and notifies once with its result」；`apps/agent-service/test/production-background-runs.unit.test.ts`「[BG-4] marks commands interrupted after a restart and finishes without a lease」 | |
+| 7 | 已做 | `apps/agent-service/test/production-tool-call-prewarm.unit.test.ts`「prewarms once per Run, only for enabled sandboxed tools, and reports the result」；`apps/agent-service/test/production-tool-call-prewarm.unit.test.ts`「reports a failed prewarm without throwing into the model stream」 | |
+| 8 | 已做 | `apps/execution-worker/test/production-execution-worker.unit.test.ts`「preserves unknown external results and reconciles them without replaying execution」；`apps/execution-worker/test/broker-poll-tolerance.unit.test.ts`「retries within the grace window and cancels once it has lasted too long」 | |
+| 9 | 已做 | `apps/agent-service/test/command-silence-watch.unit.test.ts`「reports a command that stops polling, and only once」 | |
+| 10 | 已做 | `test/integration/context-formation.test.ts`「searches memory while the owner profile is still being composed」；`apps/agent-service/test/production-stage-timing.unit.test.ts`「writes one line with the time spent in each stage since the previous mark」 | |
 
 <a id="rejected"></a>
 

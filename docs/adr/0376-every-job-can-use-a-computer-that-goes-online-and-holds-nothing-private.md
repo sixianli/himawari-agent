@@ -12,6 +12,7 @@ amends: "docs/adr/0298-where-tools-run.md, docs/adr/0350-the-signed-out-browser-
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-computer-tools.ts, apps/agent-service/src/web-tool-run.ts, apps/agent-service/src/production-browser-tools.ts, apps/agent-service/src/workspace-auto-authorization.ts, packages/runtime-sandbox/src/network-egress.ts, packages/runtime-sandbox/src/user-computer/egress.ts, packages/runtime-sandbox/src/user-computer/manager.ts, packages/prompt-catalog/src/chat.ts"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
+implementation: not_started
 ---
 
 # ADR 0376：所有活都能用一台能上网的电脑，里面没有你的东西
@@ -25,6 +26,7 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 - [根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [每月成本](#cost)
 - [上线顺序和验收](#delivery-order)
 - [放弃的做法](#options)
@@ -111,6 +113,23 @@ flowchart LR
 8. **不写死数字和名单。** 不维护“可以上的网站”名单；同时能开几台按机器当时的内存算，开不下就排队；用哪个模型跟着你选的走；花费上限用现有任务的那一套，到上限停下问你。
 9. **你看得到。** 步骤页写明送进去了什么、连过哪些网站、拦下了什么、拿回来什么。
 10. **提示词改成实话。** 去掉“联网会失败，不用尝试”，换成两台电脑各能做什么。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 第 2 步起，本地写着，等 [PR 1550](https://github.com/sixianli/himawari-agent/pull/1550) 合并后开 PR。上网电脑用的那台机器已随 ADR 0366 第 1 步上线 | 2027-01-05 |
+| 2 | 没做 | 第 2 步起，本地写着，等 [PR 1550](https://github.com/sixianli/himawari-agent/pull/1550) 合并后开 PR。上网电脑用的那台机器已随 ADR 0366 第 1 步上线 | 2027-01-05 |
+| 3 | 没做 | 第 1 步（打开自己拼的网址、往公开网页填字之前先检查）在 [PR 1550](https://github.com/sixianli/himawari-agent/pull/1550)，被合并队列移出，还没合 | 2027-01-05 |
+| 4 | 没做 | 第 2 步起，本地写着，等 [PR 1550](https://github.com/sixianli/himawari-agent/pull/1550) 合并后开 PR。上网电脑用的那台机器已随 ADR 0366 第 1 步上线 | 2027-01-05 |
+| 5 | 没做 | 第 2 步起，本地写着，等 [PR 1550](https://github.com/sixianli/himawari-agent/pull/1550) 合并后开 PR。上网电脑用的那台机器已随 ADR 0366 第 1 步上线 | 2027-01-05 |
+| 6 | 没做 | 第 2 步起，本地写着，等 [PR 1550](https://github.com/sixianli/himawari-agent/pull/1550) 合并后开 PR。上网电脑用的那台机器已随 ADR 0366 第 1 步上线 | 2027-01-05 |
+| 7 | 没做 | 第 1 步（打开自己拼的网址、往公开网页填字之前先检查）在 [PR 1550](https://github.com/sixianli/himawari-agent/pull/1550)，被合并队列移出，还没合 | 2027-01-05 |
+| 8 | 没做 | 第 2 步起，本地写着，等 [PR 1550](https://github.com/sixianli/himawari-agent/pull/1550) 合并后开 PR。上网电脑用的那台机器已随 ADR 0366 第 1 步上线 | 2027-01-05 |
+| 9 | 没做 | 第 2 步起，本地写着，等 [PR 1550](https://github.com/sixianli/himawari-agent/pull/1550) 合并后开 PR。上网电脑用的那台机器已随 ADR 0366 第 1 步上线 | 2027-01-05 |
+| 10 | 没做 | 第 2 步起，本地写着，等 [PR 1550](https://github.com/sixianli/himawari-agent/pull/1550) 合并后开 PR。上网电脑用的那台机器已随 ADR 0366 第 1 步上线 | 2027-01-05 |
 
 <a id="cost"></a>
 

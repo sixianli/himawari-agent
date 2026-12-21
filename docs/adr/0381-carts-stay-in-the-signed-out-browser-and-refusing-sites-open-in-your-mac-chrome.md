@@ -6,7 +6,7 @@ approved_version: "4d82a0b7bf1f"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJMiBXoVVteUdVaL8kobJg4"
 approved_at: "2026-12-22T04:44:48Z"
 approved_choice: "同意，两样都做"
-implementation: in_progress
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md, docs/adr/0330-watch-himawaris-browser-live-and-take-over-when-it-is-stuck.md"
@@ -25,6 +25,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果和验收](#consequences)
 
@@ -83,6 +84,22 @@ flowchart LR
 7. **Mac 没连着就照实说。** 你可以选“连上后接着办”，用 [ADR 0377](https://github.com/sixianli/himawari-agent/pull/1536) 的欠着办法，连上后不再问第二次；也可以自己打开网站，或者不办。
 8. **不绕。** 不伪装云端浏览器。网站写明不许 AI 代办的，不换到 Mac，交给你自己办。Mac 上也被拒绝或要人机验证的，停下告诉你。
 9. **第 6、7 条先试再做。** 用已经做好的扩展，在你的 Mac 上只读打开前提 6 的五个网站各一次。至少三个能正常看到内容才写代码；不到三个就不做，把结果告诉你。第 1 到 5 条不等这个试验。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 本地写好了，等 [PR 1627](https://github.com/sixianli/himawari-agent/pull/1627) 和 “浏览器少打断”（ADR 0383）前三样合并后开 PR | 2027-01-05 |
+| 2 | 没做 | 本地写好了，等 [PR 1627](https://github.com/sixianli/himawari-agent/pull/1627) 和 “浏览器少打断”（ADR 0383）前三样合并后开 PR | 2027-01-05 |
+| 3 | 没做 | 本地写好了，等 [PR 1627](https://github.com/sixianli/himawari-agent/pull/1627) 和 “浏览器少打断”（ADR 0383）前三样合并后开 PR | 2027-01-05 |
+| 4 | 没做 | 本地写好了，等 [PR 1627](https://github.com/sixianli/himawari-agent/pull/1627) 和 “浏览器少打断”（ADR 0383）前三样合并后开 PR | 2027-01-05 |
+| 5 | 没做 | 本地写好了，等 [PR 1627](https://github.com/sixianli/himawari-agent/pull/1627) 和 “浏览器少打断”（ADR 0383）前三样合并后开 PR | 2027-01-05 |
+| 6 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+| 7 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+| 8 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+| 9 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
 
 <a id="options"></a>
 

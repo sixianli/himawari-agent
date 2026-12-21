@@ -12,6 +12,7 @@ amends: "docs/adr/0341-himawari-reviews-your-whole-situation-on-times-she-sets-h
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-reviews.ts, apps/agent-service/src/production-run-policy.ts, apps/agent-service/src/production-condition-tasks.ts, packages/prompt-catalog/src/chat.ts, packages/prompt-catalog/src/proactive.ts, clients/apple/Sources/HimawariManage/HerEntry.swift, clients/apple/information-architecture.json"
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
+implementation: not_started
 ---
 
 # ADR 0377：办不到的事先欠着，差的本事有了，自己回来问一次
@@ -25,6 +26,7 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果和验收](#consequences)
 
@@ -98,6 +100,25 @@ flowchart TD
 10. **在哪看、怎么划掉。** Himawari 页“做过的事”下面加一行“欠着的事”，从来没欠过就不显示。里面按“差什么”分组，你要过次数多的排前面。点进去有“不要了”；左滑、长按、在聊天里说一声都行。划掉以后，程序不再把它交给模型，所以不会再问；划错了能放回去。
 11. **告诉我们下一样先做什么。** “要过几次”数的是你发过几条要它的消息，能逐条点开核对。同一个排法出一份运维只读查询，加密导出，不进公开日志；排下一版 PRD 时先看它。
 12. **单独一张表，零件用现成的。** 加密存放、核对原话、撤回、分组列表照条件任务；叫醒走收件箱，提问走现有的选项。清单只给主对话看，内容没变就不重发；子线程办不成，交回主对话来记。你导出或删除数据时，它跟着一起。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | main 上还没有代码，在 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) | 2027-01-05 |
+| 2 | 没做 | main 上还没有代码，在 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) | 2027-01-05 |
+| 3 | 没做 | main 上还没有代码，在 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) | 2027-01-05 |
+| 4 | 没做 | main 上还没有代码，在 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) | 2027-01-05 |
+| 5 | 没做 | main 上还没有代码，在 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) | 2027-01-05 |
+| 6 | 没做 | main 上还没有代码，是 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) 之后的一步，还没有 PR | 2027-01-05 |
+| 7 | 没做 | main 上还没有代码，是 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) 之后的一步，还没有 PR | 2027-01-05 |
+| 8 | 没做 | main 上还没有代码，是 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) 之后的一步，还没有 PR | 2027-01-05 |
+| 9 | 没做 | main 上还没有代码，在 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) | 2027-01-05 |
+| 10 | 没做 | main 上还没有代码，在 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) | 2027-01-05 |
+| 11 | 没做 | main 上还没有代码，在 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) | 2027-01-05 |
+| 12 | 没做 | main 上还没有代码，在 [PR 1551](https://github.com/sixianli/himawari-agent/pull/1551) | 2027-01-05 |
 
 <a id="options"></a>
 

@@ -25,6 +25,7 @@ verified_at: "976a7e92171ddb458b0d5752bbe6c0bf721a4432"
 - [前提](#premises)
 - [生产上的事实](#facts)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [预计效果](#expected)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
@@ -82,6 +83,19 @@ verified_at: "976a7e92171ddb458b0d5752bbe6c0bf721a4432"
 4. **旧轮找回的对话在成批清理时换成短条。** 找回的以前对话和工具结果一样算“可清理”：只在 ADR 0339 决定 4 的两个时机、随同一次清理一起做，换成一行短条，写明当时找回了哪些对话（conversationId 和 sequence）、可以用 `conversation_open` 再打开；这一轮自己的找回排在最后清。清了哪些照 0339 记在历史里、之后照记录重放。不为它单独改写历史，所以不多丢一次缓存。
 5. **开发者页“以前的对话”可以点开看分项。** 点开分成“以前各轮附的资料（按种类）”“你说的话”“回答”“工具调用和结果”，数字来自 `request-parts.ts` 记的同一份请求；为此历史里的资料不再记成一整块 `turn-context`，按种类拆开记。界面改动先出可点原型给你看，同意后再写。
 6. **门槛。** `check:prompt-prefix`（`packages/runtime-pi/test/prompt-prefix.compat.test.ts`）加用例：同一代连续几轮资料不变时，第二轮起资料段里只有时间；某条记忆变了只附那一条；压缩后第一轮全部重附；每次请求仍以前一次请求开头。清理用例：找回的对话只在清理时机被换成短条，短条里的编号能被 `conversation_open` 打开。运维 `tool-context` 的“和上一轮相同”份量上线后读回，除压缩后的第一轮外应接近 0。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「sends only the time when nothing changed, only the changed item, an emptied standing item once, and everything again after compaction」；`packages/runtime-pi/test/turn-material.unit.test.ts`「only looks at the generation after the last compaction summary」 | |
+| 2 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[I-261218-jwws] sends an unchanged runtime environment once even when it names a UTC instant the turn shows in the owner's time zone」 | |
+| 3 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「sends only the time when nothing changed, only the changed item, an emptied standing item once, and everything again after compaction」 | |
+| 4 | 已做 | `packages/runtime-pi/test/tool-result-clearing.unit.test.ts`「[ADR-0361-D4] old recalled conversations shrink together with old tool results」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-8] [ADR-0361-D4] a recall from an earlier turn shrinks to a note in the same clearing, and requests only append before and after it」] | |
+| 5 | 已做 | `apps/agent-service/test/developer-run-screens.unit.test.ts`「splits the material earlier turns carried by kind, largest first, and opens each kind's text」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testEarlierMaterialListsEachKindAndOpensItsText」 | |
+| 6 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「sends only the time when nothing changed, only the changed item, an emptied standing item once, and everything again after compaction」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-8] [ADR-0361-D4] a recall from an earlier turn shrinks to a note in the same clearing, and requests only append before and after it」]；`npm run check:prompt-prefix` | |
 
 <a id="expected"></a>
 

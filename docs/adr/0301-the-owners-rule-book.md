@@ -23,6 +23,7 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
   - [推送的统一闸门](#push-gate)
   - [规则和记忆的对应](#memory-link)
   - [决策记录指向那一版规则](#versions)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -37,6 +38,15 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 <a id="decision"></a>
 
 ## 决定
+
+每条的细节在下面各小节。
+
+1. **偏好是数据，规则类型才是代码。** 主人的每条偏好是一行数据，由登记过、有测试的规则类型执行；没有测试的类型写入时拒绝。
+2. **规则条件用 CEL 写，只允许白名单里的写法。** 每个闸门有固定字段，字段缺失或类型不对直接报错；每条规则有出处、有命中和不命中的例子，例子不对就拦下。
+3. **一句话立规则。** 主人明说的直接生效并给回执；模型推断的只作为提议，主人点头才生效；参数拒绝正则。
+4. **所有推送发送前过同一个闸门。** 静默时段只推迟、最多 24 小时；审批、服务告警和认不出来源的推送直接放行；闸门出错时推送照发并告警。
+5. **规则记着它来自哪条记忆。** 那条记忆变了，规则标成待重审，重审前照常执行。
+6. **决策记录指向当时那一版规则。** 按规则编号和修订号查得到那一版的内容和例子。
 
 2026-12-21 起：先读生产上规则的用量，用得少再出简化方案（[ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 6）。
 
@@ -87,6 +97,19 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 - 决策记录的 `ruleIds` 写“规则编号@修订号”，读取时按版本去历史表查那一版的内容。依据抽屉显示规则种类、原文、出处、修订号，并用那一版的例子当场计算“例子是否全部通过”。
 
 [返回目录](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/tooling/rule-type-tests.test.ts`「gives every registered rule type a test file that check:rule-registry runs, with no skipped cases」；`test/integration/rule-book-store.test.ts`「[HR-1] raises a rule's revision and records its history only when its value changes」 | |
+| 2 | 已做 | `npm run check:rule-registry`；`packages/application/test/rule-expression.unit.test.ts`「[HR-1] refuses anything outside the whitelist even though CEL itself would run it」；`packages/application/test/rule-registry.unit.test.ts`「[HR-1] refuses a rule whose example is wrong, so a broken rule cannot become active」 | |
+| 3 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[P2-3] turns the owner's standing sentence into an enforced rule, asks the owner about inferred ones, enforces one the owner chose, and undoes one from the page」 | |
+| 4 | 已做 | `packages/application/test/web-push-gate.unit.test.ts`「defers across a second consecutive period but caps at 24 hours」；`packages/application/test/rule-type-push-quiet-hours.unit.test.ts`「REVERSE: approvals and proposals are never handed to rules, even by a rule that names them」；`packages/application/test/web-push-gate.unit.test.ts`「REVERSE: a broken rule delivers the push and reports the failure」 | |
+| 5 | 已做 | `packages/application/test/rule-registry.unit.test.ts`「[P2-2] keeps running a rule that is waiting for review and never runs a retired one」；`test/integration/home-feed.test.ts`「asks for a rule to be confirmed again when its source memory changed, and not while it is active」 | |
+| 6 | 已做 | `packages/application/test/rule-version.unit.test.ts`「[P2-7] names floor hits and quiet hours by id and revision」；`test/integration/decision-chain.test.ts`「[P2-7] shows the default quiet hours and an empty important list for revision 0, and nothing for a bare id with no row」 | |
 
 <a id="rejected"></a>
 

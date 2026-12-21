@@ -6,7 +6,7 @@ approved_version: "0af9c7eba4fd"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2xVLaf8vSTjDxFcfDQo5ns"
 approved_at: "2026-12-22T06:12:58Z"
 approved_choice: "同意，微信和 LINE 都做一对一"
-implementation: in_progress
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0229-native-apple-clients-and-device-api.md"
@@ -26,6 +26,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [各家聊天软件让不让](#platforms)
 - [费用](#cost)
 - [上线顺序和验收](#delivery-order)
@@ -129,6 +130,30 @@ flowchart LR
 15. **凭证只进密钥库。** LINE 的两个凭证由你贴进 App，微信的凭证扫码后由服务器收下。都不进聊天，模型看不到。
 16. **不花钱。** 只用免费版，不升级套餐。哪一家以后要收费，就停掉那一家来问你。
 17. **LINE 群默认不做。只有你在卡上选了“再加 LINE 群”才做这一条：** 只在你 @ 它时回答；群里其他消息收到就丢，不存、不给模型；别人 @ 它没反应；在群里不用你的记忆、邮件、日程和位置；回答先在一对一里给你看，你点了才发进群。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 2 | 没做 | 已经看过，Andy 的微信里没有 ClawBot，照本条只做 LINE；等腾讯开放再看 | 2027-01-05 |
+| 3 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 4 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 5 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 6 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 7 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 8 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 9 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 10 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 11 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 12 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 13 | 没做 | 等 LINE 上线满两周才能报，还没上线 | 2027-01-05 |
+| 14 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 15 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 16 | 没做 | main 上还没有代码，LINE 部分在 [PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)（草稿），微信先停 | 2027-01-05 |
+| 17 | 没做 | Andy 没有选“再加 LINE 群”，所以不做；LINE 部分（[PR 1589](https://github.com/sixianli/himawari-agent/pull/1589)）里要有被拉进群就退出的测试，合并时把这一行改成已做 | 2027-01-05 |
 
 <a id="platforms"></a>
 

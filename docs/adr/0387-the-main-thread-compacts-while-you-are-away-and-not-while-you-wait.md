@@ -26,6 +26,7 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 - [前提](#premises)
 - [生产上的事实](#facts)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [几种做法比一比](#options)
 - [上线顺序和验收](#delivery-order)
 - [后果](#consequences)
@@ -116,6 +117,19 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 5. **运行环境说明按小节附。** 每个【小节】各自和这一代最近附上的那份比，只附变了的小节；小节没了就附一句“没有了”。系统提示里的说明同步写明“每个小节以最近附上的为准”。压缩后的第一轮整份附一次。
 6. **上线后读回，不达标就退。** 看连续 3 天：你等着的那些轮里压缩次数、压缩后读到缓存的比例、第一个字的中位时间、摘要里漏掉的你的原话。第一个字的中位比上线前慢 0.5 秒以上，就把中途的线降回 20 万再看；漏掉你的要求，按事故处理。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/production-cache-keepalive.unit.test.ts`「compacts instead of the first warm-up, saves the shorter history and keeps that one warm」；`apps/agent-service/test/production-cache-keepalive.unit.test.ts`「REVERSE: a conversation that does not need it is only warmed, and is not asked again」；`test/integration/sqlite-context-snapshot.test.ts`「[ADR-0387-D1] a history shortened after its run finished is what the next run reads, also after a restart」 | |
+| 2 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[COMPACT-4] caps the compaction trigger at 300K for a large window and leaves a small window on Pi's default」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-1] [ADR-0339-D4] at the compaction line replaces the oldest results with a placeholder down to the clearing line, and only appends afterwards」 | |
+| 3 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-9] REVERSE: a search result that crosses the compaction line reaches the model before anything clears it」 | |
+| 4 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-10] REVERSE: a tool result cut to its cap does not trigger a summary by its full length」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[CLEAR-11] REVERSE: after a summary, the sizes kept messages recorded before it neither clear their results nor move the point the conversation is kept since」 | |
+| 5 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0387] a change in one section of the runtime environment does not send the rest again」；`packages/runtime-pi/test/runtime-environment-block.unit.test.ts`「[ADR-0387] after the whole note, only the sections that changed are sent」 | |
+| 6 | 没做 | 2026-12-23 06:40 JST 上线，正在连看 3 天。差：把读到的数写回这份文档，不达标就退 | 2026-12-28 |
+
 <a id="options"></a>
 
 ## 几种做法比一比
@@ -149,17 +163,6 @@ Claude App 付费版在接近上限时总结较早的消息，完整记录仍留
 4. 上线后按决定 6 读回，结果写回这份文档。第一个字的时间看每次模型调用“请求发出到收到第一个字”这一段，按输入大小分档和上线前比：ADR 0389、0390 同时上线会把整轮的第一个字提前，看总数会盖住中途线调高的影响。
 
 编码时查清的一件：7 次压缩里有 3 次，压缩后的下一轮又只读到固定的 4.4 万缓存。根因是存盘的摘要读回来变成一条普通用户消息，清理旧工具结果时认不出它，又清了一遍刚发过的内容（事故 I-261222-cso8，已修）。
-
-### 实现对照
-
-| 决定 | 在哪里 | 状态 |
-| --- | --- | --- |
-| 1 歇下来时整理 | `packages/runtime-pi/src/idle-compaction.ts`、`apps/agent-service/src/production-cache-keepalive.ts` | 代码已写，待上线读回 |
-| 2 两条线按窗口算 | `packages/runtime-pi/src/compaction-prefix.ts` | 代码已写，待上线读回 |
-| 3 没读过的结果不清 | `packages/runtime-pi/src/tool-result-clearing.ts` | 代码已写（事故 I-261222-gcnr） |
-| 4 按实际收到的大小判断 | `packages/runtime-pi/src/pi-runtime-adapter.ts` | 代码已写（事故 I-261222-lid5） |
-| 5 环境说明按小节附 | `packages/runtime-pi/src/runtime-environment-block.ts` | 代码已写 |
-| 6 上线后读回 | 运维 `run-timeline`、`developer-numbers`，日志事件 `compaction.idle` | 没开始，上线后连看 3 天 |
 
 <a id="consequences"></a>
 

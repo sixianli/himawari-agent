@@ -25,6 +25,7 @@ verified_at: "aa96d6e6"
 - [前提](#premises)
 - [根因：上一轮为什么还是难用](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [每一页](#pages)
 - [那三页原来的每个数去哪了](#old-numbers)
 - [2026-12-09 定的，哪些照旧](#kept)
@@ -118,6 +119,30 @@ verified_at: "aa96d6e6"
 
 16. 每一页的服务器测试都检查第一块是不是结论，并各有三个输入：该标坏的标坏，不该标坏的不标，数据不够的写“还看不出来”。主动、接应用办事、后台的活三页再各加一对 0：正常的 0 不标坏，断了的 0 标坏并上首页。另有一条检查拦下显示内部代号的标题，和点得动却只会打开空列表的行。
 17. 主动和接应用办事两页编码后，先拿生产上 12 月 15 日到 21 日核对：看了 75 件、开口 13 次、当面问过的次数和 `action_ledger` 一致。对不上先查原因，不上线。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 2 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 3 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 4 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 5 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 6 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 7 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 8 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 9 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 10 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 11 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 12 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 13 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 14 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 15 | 没做 | 门槛放进服务器配置，在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 16 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
+| 17 | 没做 | main 上只有核对用的只读查询，页面在 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)，被合并队列移出，还没合 | 2027-01-05 |
 
 <a id="pages"></a>
 

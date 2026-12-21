@@ -25,6 +25,7 @@ verified_at: f84bec09d
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [夜里几件事的钟点](#night)
 - [会漏什么](#cost)
 - [每道检查怎么处理](#checks)
@@ -86,6 +87,20 @@ Andy 2026-12-21 同意过[上一版](https://github.com/sixianli/himawari-agent/
 5. **去掉重复和白等。** 候选测过的代码和合并后的 main 一模一样就直接上线，不再跑 `Main confirmation`；去掉上线前固定的 10 分钟等待；无障碍审计只在每晚跑一次、只报告，排在整套测试后面，对比度这类能算出来的留在静态检查里；自动生成的文件由合并队列重新生成，不再因为没更新而变红；`apple-red-cancel` 工作流失去用处，删掉。
 6. **门槛要有时间预算，防止再长回来。** 合并前任何作业超过 12 分钟（Mac 作业 30 分钟）就直接失败，逼着拆开或挪走。`.claude/rules/incident-gates.md` 加一条：新门槛先放在 Linux 检查或合并后的测试里，要放进合并前的 Mac 作业，得证明只有那里拦得住。每周自动重算下面“验收”里的数字，超标就自动开事故。
 7. **普通作业少占名额，GitHub 才肯给 Mac。** 草稿不跑整套检查，被新推送取代的一轮马上停，上线演练只在候选跑一次，单元测试拆到 6 分钟以内。目标是有作业在等 Mac 时，九成的时间里普通作业不超过 15 台，也就是 20 个名额减去 Mac 的 5 个；每周和验收数字一起重算，超标就自动开事故。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | App 的整套界面测试已经不在合并前跑（`test/tooling/apple-ui-tests.test.mjs`「合并前只跑这个 PR 新增或改动的界面测试（ADR 0373）」）。差：单元测试还要约 15 分钟，[PR 1553](https://github.com/sixianli/himawari-agent/pull/1553) 压到 7 分钟；改到的页面顺手截图在 [PR 1655](https://github.com/sixianli/himawari-agent/pull/1655) | 2027-01-05 |
+| 2 | 没做 | 合并后的循环和每晚一轮已经在跑（`test/tooling/main-iphone-turns.test.mjs`「合并后整套 iPhone 测试一次只有一轮，开了头就跑完」）。差：白天只用没人等的 Mac，在 [PR 1655](https://github.com/sixianli/himawari-agent/pull/1655) | 2027-01-05 |
+| 3 | 已做 | `test/tooling/main-iphone.test.mjs`「只改了 App 的自动撤回并留言；连着服务器改的不撤，只留言让它马上修」；`test/tooling/main-iphone.test.mjs`「重跑就过的算时好时坏，整轮仍算绿」；`test/tooling/main-iphone.test.mjs`「同一条一周内第二次时好时坏才开事故，开过的不重复开」；`test/tooling/main-iphone.test.mjs`「两条测试被两次不同的合并弄坏，各找各的」 | |
+| 4 | 已做 | `test/tooling/hosted-ci-setup.test.mjs`「出包只归档和上传：不跑测试、不装依赖，只占一台 Mac，30 分钟内必须结束（ADR 0373）」；`test/tooling/package-commit.test.mjs`「每天的包：最新的 main 没全绿时，取 24 小时内最近一次全绿的，不带上弄坏的那次」；`test/tooling/package-commit.test.mjs`「Andy 随时要的包总是最新的 main」；`test/tooling/package-commit.test.mjs`「正在跑改成已通过或哪几条没过，下面的改动原样留着」 | |
+| 5 | 已做 | `test/tooling/deploy-production-workflow.test.mjs`「main 一有推送就触发，不等合并后的重复确认，也没有固定等待」；`test/tooling/merge-queue.test.mjs`「[ADR-0373] 自动生成的文件由队列重新生成」；`test/tooling/main-claim.test.mjs`「每晚审计多出来的问题找改了那一页的 PR 认领（ADR 0373）」 | |
+| 6 | 没做 | Mac 作业已经限 30 分钟（`test/tooling/apple-step-budget.test.mjs`「合并前那台 Mac 最多占 30 分钟（ADR 0373）」）。差：其余作业 12 分钟上限、每周重算验收数字，在 [PR 1594](https://github.com/sixianli/himawari-agent/pull/1594)（草稿） | 2027-01-05 |
+| 7 | 没做 | 草稿不跑整套检查、演练只在候选跑已经做了（`test/tooling/draft-rounds.test.mjs`「合并队列靠第一个作业认出草稿那一轮：它在草稿上跳过，必需的检查都排在它后面」）。差：单元测试 6 分钟以内（[PR 1553](https://github.com/sixianli/himawari-agent/pull/1553)）、每周重算“普通作业不超过 15 台”（[PR 1594](https://github.com/sixianli/himawari-agent/pull/1594)） | 2027-01-05 |
 
 <a id="night"></a>
 

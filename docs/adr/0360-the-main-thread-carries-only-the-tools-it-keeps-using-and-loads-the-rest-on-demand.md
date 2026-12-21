@@ -6,13 +6,13 @@ approved_version: "7cb986434743"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrTuznFbuyYASh8fFjCHM6ao"
 approved_at: "2026-12-18T06:59:56Z"
 approved_choice: "同意，DeepSeek 继续走 OpenCode Go"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0303-what-the-model-is-sent.md"
 date: "2026-12-18"
 covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/request-parts.ts, packages/prompt-catalog/src/tools.ts, apps/agent-service/src/production-magpie-models.ts, apps/agent-service/src/developer-screens/run.ts, scripts/operations/production-ops.sh"
 verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
+implementation: in_progress
 ---
 
 # ADR 0360：主对话只常驻常用的几个工具，其余等要用时再在对话末尾补上
@@ -25,6 +25,7 @@ verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 - [前提](#premises)
 - [生产上的事实](#facts)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [预计效果](#expected)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
@@ -76,6 +77,20 @@ verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 5. **开发者页照实显示。** 工具定义一行分成“常驻 N 个”和“可按需加载 M 个（不占上下文）”；本轮或以前各轮加载进来的定义算在它所在的那一部分（以前的对话、这一轮里前几步），点开能看到是哪几个。各部分大小改用每部分自己的估算比例换算到回执，不再整体等比放大（工具定义是英文 JSON，和中文的估算误差不同）。
 6. **压缩线不改，仍是 15 万。** 15 万是 Anthropic 阈值压缩的默认值，离 100 万的窗口很远，不是“快撑爆”；它是为了让上下文保持小、回答质量不掉。工具定义省下来的约 3.6 万 token 留给对话，同样的聊天要更晚才压缩。
 7. **加门槛。** `check:prompt-prefix`（`packages/runtime-pi/test/prompt-prefix.compat.test.ts`）加用例：一代里中途加载工具、出现授权句柄工具时，每次请求仍以前一次请求开头；反向用例是把加载写进开头列表，检查必须失败。开发者页那一行加接口测试：常驻数、按需数和加载进来的工具要和请求里实际发出的一致。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/runtime-pi/test/tool-residency.unit.test.ts`「keeps the tools used in most turns and loads the rarely used ones on demand where tools can be appended」；`apps/agent-service/test/cache-hit-monitor.unit.test.ts`「[ADR-0360] the monitored store still offers every method of the store it wraps, so tool usage for choosing resident tools is not lost」；2026-12-23 生产读回：主对话每次请求带 10 个工具，改之前是 56 个 | |
+| 2 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] on an interface that takes tool changes mid-conversation, tools that come and go are appended at the end and every request starts with the one before it」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a rarely used tool is left out of the opening list, found with tool_search and appended at the end, and every request starts with the one before it」 | |
+| 3 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] on an interface that cannot take tool changes mid-conversation, a found tool joins the tool list from the next call and stays there」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again」；`packages/runtime-pi/test/tool-residency.unit.test.ts`「keeps more tools resident where loading one rewrites the whole context」 | |
+| 4 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a rarely used tool is left out of the opening list, found with tool_search and appended at the end, and every request starts with the one before it」；`npm run check:prompt-catalog` | |
+| 5 | 没做 | [PR 1511](https://github.com/sixianli/himawari-agent/pull/1511) 在做：工具定义一行分开写常驻几个、可按需加载几个 | 2027-01-05 |
+| 6 | 已做 | 这条后来改了：线由 [ADR 0387](0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md) 放宽到 30 万，`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[COMPACT-4] caps the compaction trigger at 300K for a large window and leaves a small window on Pi's default」 | |
+| 7 | 没做 | 请求开头的门槛已有：`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] REVERSE: the check fails when a tool loaded mid-conversation is written into the opening tool list」。差：开发者页常驻数、按需数的接口测试，在 [PR 1511](https://github.com/sixianli/himawari-agent/pull/1511) 里 | 2027-01-05 |
 
 <a id="expected"></a>
 

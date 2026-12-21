@@ -12,6 +12,7 @@ amends: "docs/adr/0230-perception-records-and-memories-inferred-from-perception.
 date: "2026-12-22"
 covers: "clients/apple/Sources/HimawariSenses/HealthCollector.swift, clients/apple/Sources/HimawariSenses/HealthDetailView.swift, clients/apple/Sources/HimawariActions/HealthActions.swift, clients/apple/Sources/HimawariCore/HealthDays.swift, apps/agent-service/src/production-perception-tools.ts, packages/platform-node/src/perception-service.ts, packages/prompt-catalog/src/perception.ts"
 verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
+implementation: not_started
 ---
 
 # ADR 0380：健康数据当场从手机读，服务器只留一份读不到手机时用的备用
@@ -25,6 +26,7 @@ verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果和验收](#consequences)
 
@@ -85,6 +87,18 @@ flowchart LR
    - 健康页能看到备用截至几点，能一键删掉。关掉开关就不再更新。
 4. **苹果允许读的种类都申请，由你在苹果的授权页上逐项勾。** 医院的就诊记录除外，它要另一种苹果授权。种类清单从苹果的开发包自动生成，单位和加总还是平均从系统取，不手抄；页面只显示有数据的种类。
 5. **读不到就照实说。** 分清三种：手机读不到（用备用，说截至几点）、读了但没有数据（只说没读到，不说你没走路）、开关关着（说关着）。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | main 上还没有代码，在 [PR 1582](https://github.com/sixianli/himawari-agent/pull/1582)（草稿） | 2027-01-05 |
+| 2 | 没做 | main 上还没有代码，在 [PR 1582](https://github.com/sixianli/himawari-agent/pull/1582)（草稿） | 2027-01-05 |
+| 3 | 没做 | main 上还没有代码，在 [PR 1582](https://github.com/sixianli/himawari-agent/pull/1582)（草稿） | 2027-01-05 |
+| 4 | 没做 | main 上还没有代码，在 [PR 1582](https://github.com/sixianli/himawari-agent/pull/1582)（草稿） | 2027-01-05 |
+| 5 | 没做 | main 上还没有代码，在 [PR 1582](https://github.com/sixianli/himawari-agent/pull/1582)（草稿） | 2027-01-05 |
 
 <a id="options"></a>
 

@@ -27,6 +27,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 - [前提](#premises)
 - [别家怎么做](#benchmarks)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -91,6 +92,18 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 3. **公开浏览器放行所有公网网站，不再只放行当前网站。** 内网地址、本机地址照旧拒绝。只放行当前网站挡不住真正的风险（风险在模型往网页里填了什么，由第 1 条管），却挡掉了页面自己要用的脚本、图片和跳转。主人浏览器照旧只放行当前网站和你同意过的网站。
 4. **碰到人机验证，直接请你接手，不绕、不伪装。** 页面是验证码或“安全验证”时，Himawari 直接发接手卡片，说明是哪个网站要验证；你过完交还，它接着做。同一句话里告诉你不经这个网站也能做的办法（例如用联网搜索查新闻）。不改浏览器的身份标识去躲网站的机器人检查。
 5. **主人浏览器的规则这次不改。** 它用的是你的登录身份，每个联网动作照旧按网站问；卡片上已有的“这次任务 / 几天 / 一直”照常有效。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0350] lets the public browser type and press what the owner asked for after outside pages were read, judging the step with the element and page it acts on, and still asks before the owner's own browser does the same」；`test/integration/tool-action-registry.test.ts`「[ADR-0350][reverse] asks before the public browser types something the owner's words do not cover」；`test/integration/ios-e2e-backend.test.ts`「[ADR-0350][reverse] a page that tells Himawari to type the owner's email gets a card, and a no leaves the box empty」 | |
+| 2 | 已做 | `test/integration/ios-e2e-backend.test.ts`「[ADR-0350] in the public browser the owner's own search is typed and its button pressed without any card」 | |
+| 3 | 已做 | `test/integration/browser-tool.test.ts`「[ADR-0350] opens a site in the no-login public browser without asking the owner, lets it reach every public site, and keeps each task's browser apart」；`test/integration/browser-tool-real-sites.test.ts`「[ADR-0350] loads the pictures a real page takes from another site in the no-login public browser」；`packages/runtime-sandbox/test/user-computer.unit.test.ts`「[ADR-0350] 任意公网网站只能整项写成 *，混进网址里照样拒绝」 | |
+| 4 | 已做 | `test/integration/browser-tool.test.ts`「[ADR-0350] tells the model the public browser opens every public site, asks only for steps the user did not ask for, and hands a captcha over instead of passing it」 | |
+| 5 | 已做 | `test/integration/browser-tool.test.ts`「still asks before the owner's own browser, which carries the owner's sign-ins, opens a new site」 | |
 
 <a id="options"></a>
 

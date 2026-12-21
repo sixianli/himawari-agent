@@ -27,6 +27,7 @@ verified_at: "776cecbc"
 - [根因](#root-cause)
 - [算账](#money)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [怎么算做成](#acceptance)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -132,6 +133,25 @@ flowchart TD
 10. **先准备。** 升级 Pi；小活关不关思考按模型的能力定；打开逐条改想多深，并在生产网关上实测缓存没有丢；出 12 道难题，每道几十步、资料互相矛盾、要自己发现问题。
 11. **再考，上限 25 美元，用下一个账单周期送的额度。** 主对话考五种：现在的 Sonnet 5.5 中档，Sonnet 5.6 中档和高档，Opus 5.6 低档和中档。先各考 6 道，最好的两种再考另外 6 道，约 17 美元；小活三款各考一遍，约 6 美元。到 25 美元就停，没考完的不换。
 12. **最后按成绩上线，** 把成绩单给你看。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
+| 2 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
+| 3 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
+| 4 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
+| 5 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
+| 6 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
+| 7 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
+| 8 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
+| 9 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
+| 10 | 没做 | 升级模型运行库和 5.6 的考试准备在 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) | 2027-01-06 |
+| 11 | 没做 | 等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 合并后考，上限 25 美元，用下一个账单周期送的额度 | 2027-01-06 |
+| 12 | 没做 | 等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 合并后考，上限 25 美元，用下一个账单周期送的额度 | 2027-01-06 |
 
 <a id="acceptance"></a>
 

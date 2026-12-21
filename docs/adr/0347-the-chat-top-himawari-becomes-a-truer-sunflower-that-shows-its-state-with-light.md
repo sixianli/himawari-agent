@@ -12,6 +12,7 @@ amends: "docs/adr/0328-the-chat-top-shows-a-3d-himawari-that-moves-with-what-it-
 date: "2026-12-17"
 covers: "clients/apple/Sources/HimawariDesign/Avatar/**, clients/apple/Tests/HimawariChatTests/AvatarTests.swift, docs/assets/apple-clients/2026-11-25-v4/tokens.json"
 verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
+implementation: implemented
 ---
 
 # ADR 0347：聊天顶部的 Himawari 改成更像向日葵、小圆放大、用光和白色小图标表达状态
@@ -24,6 +25,7 @@ verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 - [前提](#premises)
 - [背景](#context)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -78,6 +80,18 @@ verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 3. **动作不抖**：表情和姿势的弹簧阻尼比改成 0.95（嘴开合 0.8，眉毛 0.7～0.8；做跳、眨眼和花瓣转速的三个弹簧不变）；删掉“在准备”的每秒小跳和进入时的跳、空闲小动作的跳、“做完了”的连跳、“出错了”嘴唇每秒两三下的抖；只留“做完了”刚进来时跳一下。
 4. **小圆放大 30%**：默认字号下边长 67 点改成 87 点，跟着系统字号放大的上限 100 点改成 130 点，开屏动画里的标志 55 点改成 72 点（和小圆的比例不变）。只改 `tokens.json` 的这三个数，聊天页顶部让出的高度、开屏动画都跟着这三个数走；形象在小圆里占的比例不变，所以形象一起放大 30%。上限一起放大，是为了大字号下小圆和字一样变大，不会大字号反而比默认字号放大得少；130 点在最小的 iPhone（高 667 点）上约占屏高五分之一。
 5. **依据**：几何、材质、颜色、动作参数、小图标的画法照定稿原型的引擎一一移植（/mnt/project-files/avatar-girl/final/after.js，原型页上右边那一朵）；不加图片素材，形象全由代码生成。0328 第 2、4、5 条（十种状态怎么算、不在屏幕就停、减弱动态时静止、用 SceneKit）不变。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「anOpenMouthPaintsDifferentlyFromAClosedOne」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theFaceIsRepaintedOnlyWhenItVisiblyChanges」。前后各 21 片花瓣、13 片小叶是 `AvatarMotion.petalCount`、`bractCount` | |
+| 2 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「iconsUseOnlyWhiteAndTheirDarkOutline」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「everyBusyStateLightsUpBehindTheFlower」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「sleepingClosesTheEyesFoldsThePetalsAndShowsTheIcon」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「expressionsSettleWithoutOvershooting」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「preparingNoLongerHopsOnATimer」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「finishingHopsOnceAndThrowsSunlight」 | |
+| 4 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat」 | |
+| 5 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theSameSeedMovesTheSameWay」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theChatPicksTheMoodFromWhatIsHappening」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「drawingStopsOnlyAfterTheStillFrameIsOnScreen」 | |
 
 <a id="options"></a>
 

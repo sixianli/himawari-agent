@@ -6,7 +6,7 @@ approved_version: "b1cd645974d4"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJ956Z6iCtVfK7tXcHQFgUx"
 approved_at: "2026-12-16T12:32:40Z"
 approved_choice: "同意（版本 b1cd645974d4）"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
@@ -25,6 +25,7 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -72,6 +73,19 @@ verified_at: "296c42dcc49cf59eeffa1fd8fa90c12914385302"
 4. **每一次改动和删除都进“做过的事”，能一键撤回。** 写明哪一轮、哪个文件，点开就是这次改动的差异（第 6 条），撤回就是用副本恢复到改之前（删掉的就恢复回来）。把它加进一键撤回的登记（前提 5）。
 5. **改了东西不许一句不说。** 一轮里改过、新建过、删过你的文件，而之后没有一条你看得见的消息提到这些文件时（按 [PR 1332](https://github.com/sixianli/himawari-agent/pull/1332) 已有的“写完后第一句看得见的话”判断），系统在这一轮结束时自动发一条看得见的消息，按“做过的事”列出改了哪些文件、每个文件改了多少行（点开看差异），怎么撤回。程序只判断“改了文件、之后有没有看得见的话”，不判断模型写的文字是什么意思。
 6. **加看文件改动的差异视图，用现成的库、照 coding agent 的做法。** 算差异用 jsdiff（npm 包 `diff`，BSD-3 许可，我们依赖的 Pi 编码代理已经带着它，Pi 的改文件工具就用它出差异，见前提 9），不自己写算法：服务端新加一个只读查询，给定一个文件的两个版本，从已存的副本取出两份内容，用它的 `structuredPatch` 按行分成几段改动，每段前后各带 3 行没变的上下文（和 GitHub 一样），段与段之间没变的行折叠成“省略 N 行”；成对的改前行和改后行再用 `diffWords` 标出这一行里具体变了哪几个词（Pi 和 GitHub 都这么做）。App 用系统组件按行画：删掉的行红底、加上的行绿底、行号在左，顶部写“+加了几行 −删了几行”，不嵌网页。照 Codex 的复查面板和 Cursor 的改动复查：能切换“这一轮改了什么”和“和任意旧版本比”，一轮改了几个文件时每个文件一段、能展开收起，每个文件旁有“撤回这个文件”。图片和其他不能按行比的文件，左右并排显示改前和改后；删除显示整份删掉的内容，新建显示整份新内容。用到它的地方：第 2、3 条的同意卡片、第 4 条“做过的事”的每一行、第 5 条自动补的那条消息、聊天里文件卡片（文件有第 2 版及以后时多一个“看改动”）、“照片和文件”里任意两个版本之间。界面先出可点原型给 Andy 看，同意后再写代码。差异按需现算，不另存；单个文件超过上限时只显示改动的行数和“打开新旧两版”，上限从配置读，不写死。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「改、建、删都收进真文件，并按工作目录报出每个文件改了什么」；`packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「[I-261216-l8rv] 删你的文件：真文件一直在，报待同意；点“不要”以后真文件原样」 | |
+| 2 | 已做 | `test/integration/held-file-change-approval.test.ts`「[I-261216-l8rv] 重放 12-15 18:11 收件箱那一轮删游戏文件：删除扣在草稿里、发同意卡，点不要后文件原样」；`test/integration/held-file-change-approval.test.ts`「[I-261216-l8rv] 外来事件轮改你的文件：同意后才收进真文件，登记新版本，做过的事写明是你同意的」；`test/integration/held-file-change-approval.test.ts`「[I-261216-l8rv] 反向：你自己让它做的这一轮改你的文件，照常当场收进，不发卡」 | |
+| 3 | 已做 | `test/integration/held-file-change-approval.test.ts`「[I-261216-l8rv] 等你回答时文件被别的改动改过：点同意不覆盖，按现在的样子重算差异、换一张新卡再问」；`packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「反向：发卡以后真文件又被别的轮改过，点“同意”也不覆盖」 | |
+| 4 | 已做 | `apps/agent-service/test/production-coding-workflow.unit.test.ts`「[撤回] 改过的文件一键撤回回到上一版，删掉的文件撤回后照副本放回原处」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testAChangedFileInDoneActionsShowsItsLineCountsOpensTheChangesAndUndoesInOneTap」 | |
+| 5 | 已做 | `test/integration/file-change-note.test.ts`「[I-261216-l8rv] 你让改的那一轮写完文件后中途停下、没说话：轮结束补一条系统消息，文件卡挂在它下面」；`test/integration/file-change-note.test.ts`「[I-261216-l8rv] 改完文件后说过一句看得见的话：不补消息，文件卡照常挂在那句话下面」 | |
+| 6 | 已做 | `apps/agent-service/test/file-diff.unit.test.ts`「[iOS] 删掉的一行显示的是旧文件里原来的字，空格也不变；新加的一行显示新文件里的字」；`apps/agent-service/test/file-diff.unit.test.ts`「[iOS] 一行里只标出真正改了的字：旧行标删掉的，新行标新加的」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap」 | |
 
 <a id="delivery-order"></a>
 
