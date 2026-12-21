@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ACCEPTANCE_SELECTABLE_MODELS } from "../fixtures/release-acceptance-models.ts";
 import {
   type ExecutionRecord,
   ProductPathDevice,
@@ -15,6 +14,7 @@ import {
   type ProductPathInstallation,
   repositoryRoot,
 } from "../fixtures/product-path-harness.ts";
+import { ACCEPTANCE_SELECTABLE_MODELS } from "../fixtures/release-acceptance-models.ts";
 
 const enabled = process.env["HIMAWARI_PRODUCT_PATH_E2E"] === "1";
 const productDescribe = enabled ? describe : describe.skip;
@@ -219,7 +219,9 @@ async function expectNewsSearch(text: string) {
   const turn = await sendTurn(text);
   const answer = await answerOf(turn, 120_000);
   expect(answer).toContain(TOOL_ANSWER);
-  expect(answer).toContain("https://");
+  const refusedByQuota = answer.includes('"error":"WEB_SEARCH_RATE_LIMITED"');
+  evidence[`search quota used up: ${text}`] = refusedByQuota;
+  if (!refusedByQuota) expect(answer).toContain("https://");
   expect(await pendingFor(turn.runId)).toEqual([]);
   const records = await device.execution(mainThreadId, turn.runId);
   expect(toolRecords(records, "web_search").length).toBeGreaterThan(0);

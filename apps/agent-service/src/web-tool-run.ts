@@ -6,6 +6,7 @@ import {
   publicSearchFailure,
   searchWithProviders,
   type WebProvider,
+  type WebProviderAttempt,
   WebProviderChainError,
   type WebProviderDispatcher,
   type WebProviderSecrets,
@@ -15,6 +16,7 @@ export interface WebToolOutcome {
   readonly ok: boolean;
   readonly code: string | null;
   readonly output: string;
+  readonly fellBackFrom?: readonly WebProviderAttempt[];
 }
 
 export const providerSource: Readonly<Record<WebProviderId, string>> = {
@@ -44,6 +46,7 @@ export async function runWebSearch(input: {
     return {
       ok: true,
       code: null,
+      fellBackFrom: searched.attempts,
       output: JSON.stringify({
         retrievedAt: new Date().toISOString(),
         source: providerSource[searched.provider],
@@ -74,6 +77,7 @@ export async function runWebFetch(input: {
     return {
       ok: true,
       code: null,
+      fellBackFrom: fetched.attempts,
       output: JSON.stringify({
         retrievedAt: new Date().toISOString(),
         source: providerSource[fetched.provider],
