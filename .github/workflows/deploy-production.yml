@@ -49,6 +49,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           DEPLOY_DEBOUNCE_SECONDS: ${{ github.event_name == 'workflow_run' && '600' || '0' }}
         run: |
+          fetch_main() {
+            for wait in ${DEPLOY_FETCH_RETRY_SECONDS:-5 10 20} done; do
+              if out="$(git fetch --quiet origin main 2>&1)"; then return 0; fi
+              printf '%s\n' "$out" >&2
+              case "$out" in *"unable to access '"*) ;; *) return 1 ;; esac
+              [ "$wait" != done ] || return 1
+              echo "DEPLOY_FETCH_RETRY in ${wait}s: GitHub was unreachable"
+              sleep "$wait"
+            done
+          }
           main_tip="$(git rev-parse HEAD)"
           if [ "$EVENT_NAME" = workflow_dispatch ]; then
             commit="${INPUT_COMMIT:-$main_tip}"
@@ -56,7 +66,7 @@ jobs:
             commit="$RUN_SHA"
             if [ "${DEPLOY_DEBOUNCE_SECONDS:-0}" -gt 0 ]; then
               sleep "$DEPLOY_DEBOUNCE_SECONDS"
-              git fetch --quiet origin main
+              fetch_main
               git checkout --quiet --detach origin/main
               main_tip="$(git rev-parse HEAD)"
               if node scripts/delivery-mode/deploy-batch.mjs > batch.out; then
