@@ -1,0 +1,31 @@
+{
+  "search": {
+    "url": "https://www.wikipedia.org/",
+    "box": "^\\S+ Search",
+    "words": "why sunflowers turn to the sun",
+    "result": "^link (Sunflower|Common sunflower|Helianthus|Heliotropism)$"
+  },
+  "form": {
+    "url": "https://www.selenium.dev/selenium/web/web-form.html",
+    "fields": [
+      ["Text input", "Himawari"],
+      ["Textarea", "A sunflower turns to the sun."],
+      ["Dropdown \\(select\\)", "Two"]
+    ],
+    "send": "^button Submit",
+    "sent": { "url": "/submitted-form\\.html", "text": "Received!" }
+  },
+  "tab": {
+    "url": "https://the-internet.herokuapp.com/windows",
+    "link": "^link Click Here",
+    "opened": { "url": "/windows/new$", "text": "New Window" }
+  },
+  "signIn": {
+    "url": "https://the-internet.herokuapp.com/login",
+    "account": "Username",
+    "shown": "Enter (?<name>\\S+) for the username and (?<word>\\S+) for the password",
+    "done": { "url": "/secure$", "text": "Secure Area" }
+  },
+  "stuck": { "url": "https://the-internet.herokuapp.com/slow_external" },
+  "plain": { "url": "https://www.wikipedia.org/", "text": "Wikipedia" }
+}
