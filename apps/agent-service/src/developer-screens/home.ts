@@ -4,8 +4,8 @@ import type {
   DeveloperScreenRoute,
 } from "@himawari-agent/gateway-contracts";
 import { HITCH_TARGET_MS_PER_S, latestHitch, msPerSecond } from "./app.js";
+import { avoidableMicros, missShares } from "./cache-misses.js";
 import {
-  avoidableMisses,
   cacheCalls,
   daysInMonth,
   deployTicks,
@@ -109,7 +109,7 @@ function metrics(context: ScreenContext): Metric[] {
   const fast = fastShare(all);
   const calls = cacheCalls(context);
   const hit = hitRate(calls);
-  const avoidable = avoidableMisses(calls).length;
+  const avoidable = avoidableMicros(missShares(context));
   const floor = context.cacheAlert.floorPermille / 1000;
   const tools = toolOutcomes(context);
   const stopRuns = recordedSince(chat, context.facts.recordingStarts.ownerStops);
@@ -137,7 +137,7 @@ function metrics(context: ScreenContext): Metric[] {
       title: "缓存命中率",
       value: percent(hit),
       red: avoidable > 0 || (hit !== null && hit < floor),
-      ...(avoidable > 0 ? { detail: `本该命中没命中 ${avoidable} 次` } : {}),
+      ...(avoidable > 0 ? { detail: `可以避免的重算 ${dollars(avoidable)}` } : {}),
       spark: days.map((day) =>
         hitRate(calls.filter((call) => call.at >= day.start && call.at < day.end)),
       ),

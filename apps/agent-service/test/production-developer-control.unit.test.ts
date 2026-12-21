@@ -345,8 +345,6 @@ describe("[ADR-0327] developer home screen", () => {
             }),
             row("缓存命中率", "48%", {
               valueTone: "red",
-              detail: "本该命中没命中 1 次",
-              detailTone: "red",
               spark: { values: [1, null, 0.3, null, null, null, null, null], ticks: tick },
               open: { screen: "cache", target: null },
             }),

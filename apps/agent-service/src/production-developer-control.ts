@@ -34,6 +34,7 @@ import {
   missCallIds,
   missCallScreen,
   missScreen,
+  missTitle,
 } from "./developer-screens/cache.js";
 import {
   type FrameResolver,
@@ -125,7 +126,7 @@ const SCREENS: Readonly<
   hang: { title: "这一次卡死", build: hangScreen, stacks: true },
   memory: { title: "记忆整理", build: memoryScreen },
   cache: { title: "缓存", build: cacheScreen },
-  miss: { title: "本该命中却没命中", build: missScreen },
+  miss: { title: "可以避免的重算", build: missScreen, named: missTitle },
   misscall: {
     title: "这一次为什么没命中",
     build: (context) => missCallScreen(context, context.missCall),

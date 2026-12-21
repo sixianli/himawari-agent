@@ -14,8 +14,6 @@ import type { RunScreenInput } from "./run.js";
 
 export const FIRST_TEXT_TARGET_MS = 10_000;
 export const FIRST_TEXT_TARGET_SHARE = 0.9;
-export const CACHE_WARM_GAP_MS = 5 * 60_000;
-export const CACHE_EXPIRED_GAP_MS = 60 * 60_000;
 export const MODEL_ERROR_RATE_RED = 0.05;
 const MODEL_ERRORS = new Set(["provider_unresolved", "transport_unresolved"]);
 const DAY_STEP_MS = 15 * 60_000;
@@ -130,24 +128,9 @@ export function cacheCalls(context: ScreenContext): CacheCall[] {
     .filter((call) => call.at >= context.from && call.at < context.to);
 }
 
-export function uncached(call: DeveloperCallFact): number {
-  return Math.max(0, call.inputTokens - call.cacheReadTokens);
-}
-
-export function missedMicros(call: DeveloperCallFact, tokens = uncached(call)): number {
-  const gap = (call.inputPrice ?? 0) - (call.cacheReadPrice ?? 0);
-  return Math.max(0, Math.round(tokens * gap));
-}
-
 export function hitRate(calls: readonly CacheCall[]): number | null {
   const input = calls.reduce((sum, call) => sum + call.inputTokens, 0);
   return input > 0 ? calls.reduce((sum, call) => sum + call.cacheReadTokens, 0) / input : null;
-}
-
-export function avoidableMisses(calls: readonly CacheCall[]): CacheCall[] {
-  return calls.filter(
-    (call) => call.cacheReadTokens === 0 && call.gapMs !== null && call.gapMs < CACHE_WARM_GAP_MS,
-  );
 }
 
 export function modelErrorRate(context: ScreenContext): number | null {

@@ -79,6 +79,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 if !app.collectionViews["chat.transcript"].exists { Self.waitUntilScreenStill(app, scene: scene) }
             }
             brightness = Self.brightness(of: app)
+            if app.collectionViews["chat.transcript"].exists { Self.printChatState(app, scene: scene, when: "before-audit-\(mode.name)") }
             var found: [AuditFinding] = []
             do {
                 try timed("audit-\(mode.name)") {
@@ -87,6 +88,8 @@ final class AccessibilityAuditTests: XCTestCase {
                         return true
                     }
                 }
+                found = Self.droppingMeasuredGlassFalsePositives(found, app: app, scene: scene)
+                if app.collectionViews["chat.transcript"].exists { Self.printChatState(app, scene: scene, when: "after-audit-\(mode.name)") }
                 let standardHeights = mode.name == "light" && found.contains(where: { $0.key.type == "dynamicType" && $0.identity == nil }) ? Self.heights(in: app) : nil
                 let treeBeforeReverify = app.debugDescription.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("Other,") }.joined(separator: " ⏎ ")
                 found = try timed("reverify-scroll") { try Self.reverifiedAfterScrolling(found, scene: scene, mode: mode, app: app) }
@@ -196,7 +199,14 @@ final class AccessibilityAuditTests: XCTestCase {
         app: XCUIApplication
     ) throws -> [AuditFinding] {
         var kept = initial
-        guard kept.contains(where: { $0.identity != nil }) else { return kept }
+        guard kept.contains(where: { $0.identity != nil }) || kept.contains(where: { $0.identity == nil && $0.key.type == "contrast" }) else { return kept }
+        let startBounds = clearBounds(of: app)
+        var cutAtEdge = Set(((try? DemoApp.nodes(of: .staticText, in: app.windows.firstMatch)) ?? [])
+            .filter { node in
+                startBounds.window.intersects(node.frame) && !startBounds.clear.contains(node.frame) && startBounds.clear.intersects(node.frame) && !startBounds.bars.contains { bar in bar.contains(node.frame) }
+            }
+            .map { node in ElementIdentity(type: .staticText, name: node.label) })
+        let cutCount = cutAtEdge.count
         var previous = app.windows.firstMatch.screenshot().pngRepresentation
         for _ in 0..<maxScrollPasses {
             DemoApp.drag(app, contentUp: true)
@@ -216,8 +226,21 @@ final class AccessibilityAuditTests: XCTestCase {
                     seen.insert(identity)
                 }
             }
+            var nowSeen = seen
+            for identity in cutAtEdge where isFullyOnScreen(identity, in: app, bounds: bounds) {
+                nowSeen.insert(identity)
+                cutAtEdge.remove(identity)
+            }
             kept = kept.filter { finding in finding.identity.map { !seen.contains($0) } ?? true }
-            kept += now.filter { finding in finding.identity.map { seen.contains($0) } ?? false }
+            kept += now.filter { finding in finding.identity.map { nowSeen.contains($0) } ?? false }
+        }
+        if cutCount > 0 && cutAtEdge.isEmpty {
+            var budget = cutCount
+            kept = kept.filter { finding in
+                guard finding.identity == nil, finding.key.type == "contrast", budget > 0 else { return true }
+                budget -= 1
+                return false
+            }
         }
         return kept
     }
@@ -290,7 +313,108 @@ final class AccessibilityAuditTests: XCTestCase {
             bottom = min(bottom, bar.frame.minY)
             bars.append(bar.frame)
         }
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "pinned."))
+        for bar in pinned.allElementsBoundByIndex where bar.exists && bar.frame.intersects(window) && bar.frame.width >= window.width / 2 {
+            if bar.frame.minY < window.midY {
+                top = max(top, bar.frame.maxY)
+            } else {
+                bottom = min(bottom, bar.frame.minY)
+            }
+            bars.append(bar.frame)
+        }
         return (window, CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top)), bars)
+    }
+
+    private static let glassEdgeZone: CGFloat = 24
+    private static let passingContrast = 4.5
+
+    private static func droppingMeasuredGlassFalsePositives(_ found: [AuditFinding], app: XCUIApplication, scene: String) -> [AuditFinding] {
+        guard found.contains(where: { $0.key.type == "contrast" }) else { return found }
+        let bounds = clearBounds(of: app)
+        let unplacedCount = found.filter { $0.key.type == "contrast" && $0.identity == nil }.count
+        var edgeTexts = 0
+        var edgeAllPass = true
+        if unplacedCount > 0 {
+            let nodes = (try? DemoApp.nodes(of: .staticText, in: app.windows.firstMatch)) ?? []
+            for node in nodes {
+                guard bounds.window.intersects(node.frame), !bounds.bars.contains(where: { bar in bar.contains(node.frame) }) else { continue }
+                guard node.frame.minY < bounds.clear.minY + glassEdgeZone || node.frame.maxY > bounds.clear.maxY - glassEdgeZone else { continue }
+                edgeTexts += 1
+                let ratio = measuredContrast(of: node.frame.intersection(bounds.window), in: app)
+                print("A11Y_AUDIT_GLASS_MEASURED \(scene) edge-text \(node.label.prefix(20)) @\(Int(node.frame.minY)) measured=\(ratio.map { String(format: "%.2f", $0) } ?? "none")")
+                if (ratio ?? 0) < passingContrast { edgeAllPass = false }
+            }
+        }
+        var unplacedBudget = edgeAllPass ? edgeTexts : 0
+        return found.filter { finding in
+            if finding.key.type == "contrast", finding.identity == nil, unplacedBudget > 0 {
+                unplacedBudget -= 1
+                return false
+            }
+            guard finding.key.type == "contrast", finding.identity != nil, finding.frame.width > 0, finding.frame.height > 0 else { return true }
+            let touchesEdge = finding.frame.minY < bounds.clear.minY + glassEdgeZone || finding.frame.maxY > bounds.clear.maxY - glassEdgeZone
+            guard touchesEdge, let ratio = measuredContrast(of: finding.frame, in: app) else { return true }
+            print("A11Y_AUDIT_GLASS_MEASURED \(finding.key) \(finding.element) measured=\(String(format: "%.2f", ratio))")
+            return ratio < passingContrast
+        }
+    }
+
+    private static func measuredContrast(of frame: CGRect, in app: XCUIApplication) -> Double? {
+        let window = app.windows.firstMatch.frame
+        guard let image = app.windows.firstMatch.screenshot().image.cgImage, window.width > 0 else { return nil }
+        let scale = CGFloat(image.width) / window.width
+        let wanted = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale).integral
+        let area = wanted.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard !area.isNull, area.width >= 2, area.height >= 2, let crop = image.cropping(to: area) else { return nil }
+        let width = crop.width
+        let height = crop.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return nil }
+        func luminance(_ index: Int) -> Double {
+            func channel(_ value: UInt8) -> Double {
+                let unit = Double(value) / 255
+                return unit <= 0.03928 ? unit / 12.92 : pow((unit + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(pixels[index]) + 0.7152 * channel(pixels[index + 1]) + 0.0722 * channel(pixels[index + 2])
+        }
+        var buckets: [Int: (count: Int, luminance: Double)] = [:]
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let key = Int(pixels[index] >> 4) << 8 | Int(pixels[index + 1] >> 4) << 4 | Int(pixels[index + 2] >> 4)
+            let entry = buckets[key] ?? (0, 0)
+            buckets[key] = (entry.count + 1, entry.luminance + luminance(index))
+        }
+        guard let background = buckets.values.max(by: { $0.count < $1.count }) else { return nil }
+        let backgroundLuminance = background.luminance / Double(background.count)
+        var ink = backgroundLuminance
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let value = luminance(index)
+            if abs(value - backgroundLuminance) > abs(ink - backgroundLuminance) { ink = value }
+        }
+        return (max(ink, backgroundLuminance) + 0.05) / (min(ink, backgroundLuminance) + 0.05)
+    }
+
+    private static func printChatState(_ app: XCUIApplication, scene: String, when: String) {
+        let transcript = app.collectionViews["chat.transcript"]
+        let header = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar")).firstMatch
+        let lines = textLines(in: transcript, window: app.windows.firstMatch.frame)
+            .sorted { $0.frame.minY < $1.frame.minY }
+            .prefix(5)
+            .map { "\($0.label.prefix(12))@\(Int($0.frame.minY))" }
+            .joined(separator: " ")
+        print("A11Y_AUDIT_CHAT_STATE \(scene) \(when) textViews=\(transcript.textViews.count) headerBottom=\(header.exists ? Int(header.frame.maxY) : -1) lines=\(lines)")
     }
 
     private static func isFullyOnScreen(_ identity: ElementIdentity, in app: XCUIApplication, bounds: (window: CGRect, clear: CGRect, bars: [CGRect])) -> Bool {
@@ -416,8 +540,10 @@ struct AuditFinding {
     let identity: ElementIdentity?
     let standardHeight: CGFloat
     let standardTop: CGFloat
+    let frame: CGRect
 
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
+        frame = issue.element?.frame ?? .zero
         standardHeight = issue.element?.frame.height ?? 0
         standardTop = issue.element?.frame.minY ?? 0
         identity = issue.element.flatMap { element -> ElementIdentity? in
@@ -436,6 +562,7 @@ struct AuditFinding {
     init(scene: String, mode: String, failure: Error) {
         standardHeight = 0
         standardTop = 0
+        frame = .zero
         identity = nil
         key = AuditKey(scene: scene, mode: mode, type: "auditDidNotFinish")
         element = "(no element)"

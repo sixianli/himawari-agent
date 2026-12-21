@@ -91,6 +91,24 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(single.label.contains("第"), "a one-version file shows a version number: \(single.label)")
     }
 
+    func testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList() throws {
+        let app = DemoApp.launch("next-15-her-files")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the files page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label CONTAINS %@", "notes.txt")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "notes.txt has no row")
+        let share = app.buttons["分享"]
+        XCTAssertTrue(DemoApp.longPress(row, for: 1.0, until: share), "the row menu has no share")
+        share.tap()
+        let sheet = app.otherElements["ActivityListView"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "sharing a file did not open the system share sheet")
+        XCTAssertTrue(sheet.cells.firstMatch.waitForExistence(timeout: 5), "the share sheet opened empty")
+        app.swipeDown(velocity: .fast)
+        if sheet.exists { sheet.swipeDown(velocity: .fast) }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "the share sheet did not close")
+        XCTAssertTrue(row.isHittable, "after closing the share sheet the list is not usable")
+    }
+
     func testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap() throws {
         let app = DemoApp.launch("next-18-her-file-changes")
         let any = app.descendants(matching: .any)
@@ -362,7 +380,7 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-14-her-developer-run")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
         XCTAssertTrue(line("明天适合去镰仓吗").waitForExistence(timeout: 10), "the run page does not show its question")
-        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single run shows a time range it does not use")
+        XCTAssertFalse(app.descendants(matching: .any)["pinned.developer.range"].firstMatch.exists, "a single run shows a time range it does not use")
         XCTAssertTrue(line("明天晴，适合去").exists, "the run page does not show its answer")
         XCTAssertTrue(line("用时 9.0 秒").exists, "the run page does not say how long it took")
         XCTAssertTrue(line("另外等你批准 1.0 秒").exists, "the time waiting for approval is not set apart")
@@ -390,7 +408,7 @@ final class SettingsPagesTests: XCTestCase {
         tool.tap()
         XCTAssertTrue(app.staticTexts["输入"].firstMatch.waitForExistence(timeout: 10), "a tool row does not open its input")
         XCTAssertTrue(app.staticTexts["输出"].firstMatch.exists, "a tool step does not show its output")
-        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
+        XCTAssertFalse(app.descendants(matching: .any)["pinned.developer.range"].firstMatch.exists, "a single step shows a time range it does not use")
     }
 
     func testEarlierMaterialListsEachKindAndOpensItsText() {
@@ -404,20 +422,26 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["原文"].firstMatch.waitForExistence(timeout: 10), "a kind of earlier material does not open its text")
     }
 
-    func testTheCachePageLeadsToEachAvoidableMissAndShowsWhatChanged() {
+    func testTheCachePageSplitsMissedMoneyByCauseAndLeadsToEachMiss() {
         let app = DemoApp.launch("next-14-her-developer-cache")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
-        XCTAssertTrue(line("本该命中却没命中").waitForExistence(timeout: 10), "the cache page does not lead with the misses that should not happen")
-        XCTAssertTrue(line("目标 0").exists, "the cache page does not say the target for avoidable misses")
+        XCTAssertTrue(line("可以避免的重算").waitForExistence(timeout: 10), "the cache page does not lead with the money that could have been saved")
+        XCTAssertTrue(line("目标 $0").exists, "the cache page does not say the target for avoidable recomputing")
         let rate = app.descendants(matching: .any)["developer.timeline"].firstMatch
-        XCTAssertTrue((rate.value as? String ?? "").contains("35%"), "VoiceOver cannot read the daily hit rate line")
-        let near = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "5 分钟内又调却没命中")).firstMatch
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(near, in: app), "the cache page has no row for avoidable misses")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "隔了 1 小时以上")).firstMatch.exists, "a row with nothing behind it opens")
-        near.tap()
-        XCTAssertTrue(app.staticTexts["看得出的情况"].firstMatch.waitForExistence(timeout: 10), "the avoidable misses do not open their own page")
+        XCTAssertTrue((rate.value as? String ?? "").contains("56%"), "VoiceOver cannot read the daily hit rate line")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("缓存能留多久"), in: app), "the cache page does not say how long the provider keeps the cache")
+        XCTAssertTrue(line("1 小时").exists, "the retention is not the tier the provider reported")
+        let expired = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "缓存过期")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(expired, in: app), "the cache page has no row for expired caches")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "压缩请求没读到缓存")).firstMatch.exists, "compaction requests have no row of their own")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "第一次发的新内容")).firstMatch.exists, "new content that can never be cached opens a list of problems")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "换了模型")).firstMatch.exists, "a cause with nothing behind it opens")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("两轮之间续缓存"), in: app), "the cache page does not show what keeping the cache warm cost")
+        DemoApp.scrollUntilOnScreen(expired, in: app)
+        expired.tap()
+        XCTAssertTrue(app.staticTexts["每一次，从新到旧"].firstMatch.waitForExistence(timeout: 10), "a cause does not open its own list")
         let call = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "重算")).firstMatch
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(call, in: app), "the misses page does not list each miss")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(call, in: app), "the list does not show each miss")
         call.tap()
         XCTAssertTrue(app.staticTexts["从哪一段开始不一样"].firstMatch.waitForExistence(timeout: 10), "a miss does not open its comparison")
         XCTAssertTrue(line("变了").exists, "the comparison does not say which part changed")
@@ -425,6 +449,19 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(changed, in: app), "the comparison does not show what changed")
         let now = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND value CONTAINS %@", "这一次", "10:02:00")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(now, in: app), "VoiceOver does not read the changed text under its label")
+    }
+
+    func testACleanCachePageHasNothingToAvoidAndOpensNoCause() {
+        let app = DemoApp.launch("next-14-her-developer-cache-clean")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        XCTAssertTrue(line("可以避免的重算").waitForExistence(timeout: 10), "the clean cache page does not lead with the avoidable money")
+        XCTAssertTrue(line("$0.00").exists, "nothing was missed but the avoidable money is not zero")
+        let expired = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "缓存过期")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(expired, in: app), "the clean cache page leaves out a cause row")
+        for cause in ["缓存过期", "发过的内容被改写", "换了模型", "压缩请求没读到缓存", "第一次发的新内容"] {
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", cause)).firstMatch.exists, "\(cause) opens a list with nothing in it")
+        }
+        XCTAssertFalse(line("两轮之间续缓存").exists, "a keepalive row shows when nothing kept the cache warm")
     }
 
     func testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns() {
@@ -435,7 +472,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["developer.budget"].firstMatch.exists, "the money page has no month chart")
         let costly = app.staticTexts["最贵的几轮"].firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(costly, in: app), "the money page does not list the costliest runs")
-        let wasted = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "缓存没命中")).firstMatch
+        let wasted = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "缓存可以避免的重算")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(wasted, in: app), "the money wasted on cache misses does not open the cache page")
     }
 
@@ -454,7 +491,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(release, in: app), "the live release is not listed")
         release.tap()
         XCTAssertTrue(line("这一版期间的轮次").waitForExistence(timeout: 10), "a release does not open its page")
-        XCTAssertFalse(app.descendants(matching: .any)["developer.range"].firstMatch.exists, "one release shows a time range it does not use")
+        XCTAssertFalse(app.descendants(matching: .any)["pinned.developer.range"].firstMatch.exists, "one release shows a time range it does not use")
     }
 
     func testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions() {
@@ -520,7 +557,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(line("全部轮次平均 24.9 秒出第一个字：准备上下文 1.4 秒，先调工具 17.3 秒").exists, "VoiceOver does not read the all-runs bar as a sentence")
         XCTAssertFalse(line("全部轮次、24.9s").exists, "VoiceOver still reads the all-runs bar as a label and a bare number")
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("本该命中没命中 19 次"), in: app), "the cache line does not say how many misses were avoidable")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("可以避免的重算 $0.67"), in: app), "the cache line does not say how much recomputing was avoidable")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(line("所有轮次"), in: app), "the developer page has no line for all runs")
         line("所有轮次").tap()
         let failedOnly = app.buttons["失败 2"].firstMatch

@@ -429,7 +429,39 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
       await close(draft);
       expect(draftContainer(draft)).toBe("");
     }
-    expect(await settle("run-1", "call-late")).toEqual({ changes: [], truncated: false });
+    expect(await settle("run-1", "call-late")).toEqual({
+      changes: [],
+      truncated: false,
+      pendingUntil: null,
+    });
+
+    await inDraft("run-5", "rm workspace/notes/hello.txt");
+    const held = await client.closeDraft({
+      ownerId: userA,
+      draft: "run-5",
+      settleId: "run-end",
+      report,
+      hold: { modify: [], remove: ["notes/hello.txt"] },
+    });
+    expect(held.changes).toMatchObject([
+      { path: "notes/hello.txt", kind: "deleted", pending: true },
+    ]);
+    expect(held.pendingUntil).not.toBeNull();
+    expect(draftContainer("run-5")).toBe("");
+    expect(decode((await shell(userA, "cat workspace/notes/hello.txt")).stdout)).toBe("from-3\n");
+    const where = { ownerId: userA, draft: "run-5", scope: "workspace", path: "notes/hello.txt" };
+    await shell(userA, "echo from-6 > workspace/notes/hello.txt");
+    expect(
+      await client.applyDraftChange({ ...where, hashLimitBytes: report.hashLimitBytes }),
+    ).toMatchObject({ outcome: "changed" });
+    expect(decode((await shell(userA, "cat workspace/notes/hello.txt")).stdout)).toBe("from-6\n");
+    expect(
+      await client.applyDraftChange({ ...where, hashLimitBytes: report.hashLimitBytes }),
+    ).toMatchObject({ outcome: "applied" });
+    expect((await shell(userA, "test -e workspace/notes/hello.txt")).exitCode).toBe(1);
+    expect(
+      await client.applyDraftChange({ ...where, hashLimitBytes: report.hashLimitBytes }),
+    ).toMatchObject({ outcome: "gone" });
     await shell(userA, "echo original > workspace/notes/hello.txt");
   }, 300_000);
 
