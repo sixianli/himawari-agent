@@ -23,6 +23,7 @@ const busyAtE2eStart = "117 3.3";
 const busyLater = "80 0";
 const justBusy = "26 41.3";
 const calm = "1 85.1";
+const waitingOnDisk = "8 60.4 28";
 
 function runSettle(scenario, extra = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), "host-settle-"));
@@ -54,6 +55,8 @@ function runSettle(scenario, extra = {}) {
       "#!/usr/bin/env bash",
       `running=$(cut -d' ' -f1 ${directory}/row)`,
       'for _ in $(seq 1 "$running"); do echo "R"; done',
+      `waiting=$(cut -d' ' -f3 ${directory}/row)`,
+      `for _ in $(seq 1 "\${waiting:-0}"); do echo "Us"; done`,
       "echo S; echo S",
     ].join("\n"),
   );
@@ -75,7 +78,7 @@ describe("端到端开始前等机器安静下来", () => {
     const result = runSettle([busyAtE2eStart, busyLater, justBusy, calm, calm, calm, calm, calm]);
     expect(result.status).toBe(0);
     expect(result.output).toMatch(
-      /IOS_E2E_HOST_SETTLED waited_seconds=\d+ running=1 cpu_idle_percent=85\.1/u,
+      /IOS_E2E_HOST_SETTLED waited_seconds=\d+ running=1 disk_waiting=0 cpu_idle_percent=85\.1/u,
     );
     expect(result.samples).toBe(8);
   });
@@ -84,6 +87,21 @@ describe("端到端开始前等机器安静下来", () => {
     const result = runSettle([calm, calm, calm, justBusy, calm, calm, calm, calm, calm]);
     expect(result.output).toContain("IOS_E2E_HOST_SETTLED");
     expect(result.samples).toBe(9);
+  });
+
+  it("出包运行 50888864233 开测时在跑 8 个、空闲 60.4%，但有 28 个卡在等磁盘：不放行，等它们退下去再数 5 次", () => {
+    const result = runSettle([
+      waitingOnDisk,
+      waitingOnDisk,
+      waitingOnDisk,
+      waitingOnDisk,
+      waitingOnDisk,
+      calm,
+    ]);
+    expect(result.output).toMatch(
+      /IOS_E2E_HOST_SETTLED waited_seconds=\d+ running=1 disk_waiting=0 cpu_idle_percent=85\.1/u,
+    );
+    expect(result.samples).toBe(10);
   });
 
   it("进程不多但 CPU 空闲只有 12%（真实那次是 0%~31% 来回）不算安静", () => {
@@ -97,7 +115,7 @@ describe("端到端开始前等机器安静下来", () => {
     const result = runSettle([busyAtE2eStart], { HOST_SETTLE_LIMIT_SECONDS: "0" });
     expect(result.status).toBe(0);
     expect(result.output).toMatch(
-      /IOS_E2E_HOST_NOT_SETTLED waited_seconds=\d+ running=117 cpu_idle_percent=3\.3 limit_seconds=0;/u,
+      /IOS_E2E_HOST_NOT_SETTLED waited_seconds=\d+ running=117 disk_waiting=0 cpu_idle_percent=3\.3 limit_seconds=0;/u,
     );
     expect(result.output).toContain("the machine did not go quiet");
     expect(result.output).toContain("IOS_E2E_HOST_BUSIEST");
