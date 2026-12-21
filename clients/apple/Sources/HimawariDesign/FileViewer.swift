@@ -268,7 +268,7 @@ struct LocalWebView: UIViewRepresentable {
     var find: FileFindHandle?
     var findID = ""
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> LocalPageNavigation { LocalPageNavigation() }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -288,13 +288,6 @@ struct LocalWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {}
-
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            let scheme = navigationAction.request.url?.scheme?.lowercased()
-            decisionHandler(scheme == "file" || scheme == "about" ? .allow : .cancel)
-        }
-    }
 }
 #endif
 

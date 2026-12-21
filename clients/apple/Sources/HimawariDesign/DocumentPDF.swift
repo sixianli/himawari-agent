@@ -65,7 +65,7 @@ public enum DocumentPDF {
 }
 
 @MainActor
-private final class PageLoader: NSObject, WKNavigationDelegate {
+final class PageLoader: NSObject, WKNavigationDelegate {
     private var continuation: CheckedContinuation<Void, Error>?
     private var view: WKWebView?
 
@@ -85,9 +85,12 @@ private final class PageLoader: NSObject, WKNavigationDelegate {
         return page
     }
 
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        let scheme = navigationAction.request.url?.scheme?.lowercased()
-        decisionHandler(scheme == "file" || scheme == "about" ? .allow : .cancel)
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+    ) {
+        decisionHandler(LocalPageNavigation.policy(for: navigationAction.request.url))
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

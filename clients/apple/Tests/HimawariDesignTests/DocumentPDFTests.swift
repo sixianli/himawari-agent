@@ -2,6 +2,7 @@ import Foundation
 import HimawariCore
 import PDFKit
 import Testing
+import WebKit
 #if canImport(AppKit)
 import AppKit
 #endif
@@ -47,5 +48,13 @@ import AppKit
     @Test func thePdfKeepsTheFileNameWithAPdfExtension() {
         #expect(DocumentPDF.fileName(for: "报告.final.html") == "报告.final.pdf")
         #expect(DocumentPDF.fileName(for: "notes") == "notes.pdf")
+    }
+
+    @Test func webKitAsksBeforeALocalPageLeavesForTheInternet() {
+        let asked = NSSelectorFromString("webView:decidePolicyForNavigationAction:decisionHandler:")
+        #expect(LocalPageNavigation().responds(to: asked))
+        #expect(PageLoader().responds(to: asked))
+        #expect(LocalPageNavigation.policy(for: URL(fileURLWithPath: "/tmp/a.html")) == .allow)
+        #expect(LocalPageNavigation.policy(for: URL(string: "https://example.com/")) == .cancel)
     }
 }
