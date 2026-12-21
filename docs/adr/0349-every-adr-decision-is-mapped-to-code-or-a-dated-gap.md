@@ -6,7 +6,7 @@ approved_version: "6039d08a7442"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr2AXaK1H5A9XceTNYqd8xKZ"
 approved_at: "2026-12-21T20:23:08Z"
 approved_choice: "同意,到期 14 天"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""

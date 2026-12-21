@@ -35,6 +35,8 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 
 ## 决定
 
+2026-12-21 起：校准周报和“只记不用”的推送反馈信号按 [ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 4 删除，决策记录保留作调试数据；代码删掉之前，下面的[推送和主人的反应](#signals)、[观察期和校准周报](#calibration)两节仍是现状。
+
 <a id="ledger"></a>
 
 ### 全系统一本决策记录
