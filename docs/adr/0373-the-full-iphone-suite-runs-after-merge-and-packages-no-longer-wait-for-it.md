@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "070be765ac2b"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDxEmzsggTRw4XoT7JGbzET"
+approved_at: "2026-12-21T22:33:46Z"
+approved_choice: "同意(版本 070be765ac2b)；Andy 用文字回的：只要能加快速度，我都按照你的建议来做"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
