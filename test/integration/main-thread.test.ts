@@ -134,7 +134,6 @@ describe.each(["worker", "direct"] as const)("main conversation through %s", (ex
     });
     const gateway = new ProductThreadGatewayAdapter({
       repository: threads,
-      checkpoints: repository.threadDistillationState(),
       commands,
       queries: new ThreadQueryService(threads),
       forks: new ThreadForkService({ repository: threads, clock, authority: () => authority }),

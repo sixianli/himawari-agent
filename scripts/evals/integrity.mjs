@@ -33,17 +33,41 @@ const KNOWN_FIELDS = new Set([
 ]);
 const IGNORED_FIELDS = new Set(["schema", "title", "cost", "manual"]);
 
-function git(root, args, { allowFail = false } = {}) {
-  const result = spawnSync("git", args, {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-  });
+export const NETWORK_RETRY_WAITS_MS = [5000, 10000, 20000];
+const GIT_UNREACHABLE =
+  /unable to access '|early EOF|RPC failed|Could not resolve host|Connection timed out|SSL connection timeout/u;
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+function git(root, args, { allowFail = false, sleep = sleepSync } = {}) {
+  const once = () =>
+    spawnSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    });
+  let result = once();
+  for (const ms of args[0] === "fetch" ? NETWORK_RETRY_WAITS_MS : []) {
+    if (result.status === 0 || !GIT_UNREACHABLE.test(String(result.stderr))) break;
+    sleep(ms);
+    result = once();
+  }
   if (result.status !== 0) {
     if (allowFail) return null;
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
   }
   return result.stdout;
+}
+
+export function fetchPullHead(root, number, { sleep = sleepSync } = {}) {
+  git(
+    root,
+    ["fetch", "--no-tags", "origin", `+refs/pull/${number}/head:refs/eval-integrity/head`],
+    {
+      sleep,
+    },
+  );
+  return git(root, ["rev-parse", "refs/eval-integrity/head"]).trim();
 }
 
 export function gitTree(root, ref) {
@@ -456,29 +480,49 @@ export function noticeBody(items, print, owner) {
   ].join("\n");
 }
 
-async function api(token, method, url, body) {
-  const response = await fetch(`https://api.github.com${url}`, {
-    method,
-    headers: {
-      authorization: `Bearer ${token}`,
-      accept: "application/vnd.github+json",
-      "x-github-api-version": "2022-11-28",
-      ...(body ? { "content-type": "application/json" } : {}),
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  if (!response.ok)
-    throw new Error(
-      `EVAL_INTEGRITY_API ${method} ${url} ${response.status} ${await response.text()}`,
-    );
-  return response.status === 204 ? null : response.json();
+export function gitHubApi({
+  token,
+  request = globalThis.fetch,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
+  const once = async (method, url, body) => {
+    const response = await request(`https://api.github.com${url}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!response.ok)
+      throw Object.assign(
+        new Error(
+          `EVAL_INTEGRITY_API ${method} ${url} ${response.status} ${await response.text()}`,
+        ),
+        { status: response.status },
+      );
+    return response.status === 204 ? null : response.json();
+  };
+  return async (method, url, body) => {
+    const repeatable = method === "GET" || /\/statuses\//u.test(url);
+    for (const ms of repeatable ? [...NETWORK_RETRY_WAITS_MS, null] : [null]) {
+      try {
+        return await once(method, url, body);
+      } catch (error) {
+        const transient = error.status === undefined || error.status >= 500;
+        if (ms === null || !transient) throw error;
+        await wait(ms);
+      }
+    }
+  };
 }
 
-async function allComments(token, repository, number) {
+async function allComments(api, repository, number) {
   const comments = [];
   for (let page = 1; ; page += 1) {
     const batch = await api(
-      token,
       "GET",
       `/repos/${repository}/issues/${number}/comments?per_page=100&page=${page}`,
     );
@@ -487,22 +531,20 @@ async function allComments(token, repository, number) {
   }
 }
 
-async function runOnGitHub({ root, repository, number, baseRef, token }) {
-  const pull = await api(token, "GET", `/repos/${repository}/pulls/${number}`);
-  const owner = (await api(token, "GET", `/repos/${repository}`)).owner.login;
+async function runOnGitHub({ root, repository, number, baseRef, api }) {
+  const pull = await api("GET", `/repos/${repository}/pulls/${number}`);
+  const owner = (await api("GET", `/repos/${repository}`)).owner.login;
   const headSha = pull.head.sha;
-  git(root, ["fetch", "--no-tags", "origin", `+refs/pull/${number}/head:refs/eval-integrity/head`]);
-  const resolvedHead = git(root, ["rev-parse", "refs/eval-integrity/head"]).trim();
+  const resolvedHead = fetchPullHead(root, number);
   if (resolvedHead !== headSha)
     throw new Error(`EVAL_INTEGRITY_HEAD_MOVED ${resolvedHead} ${headSha}`);
   const result = checkRefs(root, baseRef, headSha);
-  const comments = await allComments(token, repository, number);
+  const comments = await allComments(api, repository, number);
   let pushedAt = null;
   if (result.items.length > 0) {
     const runsByCommit = [];
     for (const commit of commitsWithSamePrint(root, baseRef, headSha, result.fingerprint)) {
       const runs = await api(
-        token,
         "GET",
         `/repos/${repository}/actions/runs?head_sha=${commit}&event=pull_request&per_page=100`,
       );
@@ -513,12 +555,12 @@ async function runOnGitHub({ root, repository, number, baseRef, token }) {
   const decision = decide({ ...result, comments, owner, pushedAt });
   let targetUrl = decision.noticeUrl;
   if (decision.postComment) {
-    const posted = await api(token, "POST", `/repos/${repository}/issues/${number}/comments`, {
+    const posted = await api("POST", `/repos/${repository}/issues/${number}/comments`, {
       body: noticeBody(result.items, result.fingerprint, owner),
     });
     targetUrl = posted.html_url;
   }
-  await api(token, "POST", `/repos/${repository}/statuses/${headSha}`, {
+  await api("POST", `/repos/${repository}/statuses/${headSha}`, {
     state: decision.state,
     context: STATUS_CONTEXT,
     description: decision.description.slice(0, 140),
@@ -546,18 +588,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.error("EVAL_INTEGRITY_USAGE 需要 GITHUB_REPOSITORY、GH_TOKEN，以及 --pr 或 --sweep");
       process.exit(2);
     }
+    const api = gitHubApi({ token });
     if (process.argv.includes("--sweep")) {
       let failed = 0;
       for (let page = 1; ; page += 1) {
         const pulls = await api(
-          token,
           "GET",
           `/repos/${repository}/pulls?state=open&per_page=100&page=${page}`,
         );
         for (const pull of pulls) {
           if (pull.draft || pull.head.repo?.full_name !== repository) continue;
           try {
-            await runOnGitHub({ root, repository, number: pull.number, baseRef, token });
+            await runOnGitHub({ root, repository, number: pull.number, baseRef, api });
           } catch (error) {
             failed += 1;
             console.error(`EVAL_INTEGRITY_SWEEP_FAILED pr=${pull.number} ${error.message}`);
@@ -567,7 +609,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
       process.exit(failed === 0 ? 0 : 1);
     }
-    await runOnGitHub({ root, repository, number, baseRef, token });
+    await runOnGitHub({ root, repository, number, baseRef, api });
   } else {
     const result = checkRefs(root, baseRef, argument("--head") ?? "HEAD");
     for (const item of result.items) console.log(`EVAL_INTEGRITY_ITEM ${item.file} ${item.detail}`);

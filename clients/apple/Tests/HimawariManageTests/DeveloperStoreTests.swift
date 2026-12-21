@@ -14,7 +14,7 @@ private actor DeveloperServer: DeviceTransport {
     {"payload":{"screen":"home","target":null,"title":"开发者","range":{"from":1796223600000,"to":1796828400000},"blocks":[
      {"kind":"card","rows":[{"title":"App","titleTone":"ink","detail":null,"detailTone":"sub","value":"正常","valueTone":"sub","swatch":null,"spark":null,"open":{"screen":"app","target":null}}]},
      {"kind":"section","title":"要处理 1"},
-     {"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":"本该命中没命中 19 次","detailTone":"red","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,null,1],"ticks":[0.5]},"open":null},
+     {"kind":"card","rows":[{"title":"失败","titleTone":"ink","detail":"可以避免的重算 $0.67","detailTone":"red","value":"2 / 46 轮","valueTone":"red","swatch":null,"spark":{"values":[0,null,1],"ticks":[0.5]},"open":null},
                             {"title":"新的行","titleTone":"glow","detail":null,"detailTone":"sub","value":null,"valueTone":"ink","swatch":"model","spark":null,"open":null}]},
      {"kind":"heatmap","cells":[]}]}}
     """#
