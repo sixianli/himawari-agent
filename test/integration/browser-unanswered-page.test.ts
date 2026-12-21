@@ -94,6 +94,7 @@ async function step(request: Record<string, unknown>): Promise<Answer> {
         timeoutMs: STEP_LIMIT_MS,
         navigationTimeoutMs: PAGE_WAIT_MS,
         actionTimeoutMs: 1_000,
+        settleMs: 100,
         maxTextChars: 20_000,
         ...request,
       }),

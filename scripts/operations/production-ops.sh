@@ -1014,7 +1014,7 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime, comput
 };
 const browser = (allowedHosts, url) =>
   exec(owners.a, ["himawari-browser"], {
-    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, maxTextChars: 2000 }),
+    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
     allowedDomains: allowedHosts.flatMap((host) => [`${host}:443`, `${host}:80`]),
     computer: "browser",
   }).then((result) => {
@@ -1063,7 +1063,7 @@ const main = async () => {
   const publicSession = randomBytes(16).toString("hex");
   const publicBrowser = (url) =>
     exec(owners.a, ["himawari-browser"], {
-      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, maxTextChars: 2000 }),
+      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
       allowedDomains: ["*"],
       computer: "browser",
     }).then((result) => {
@@ -1540,7 +1540,7 @@ browser_errands() {
 const { readFileSync, writeFileSync } = require("node:fs");
 const [configPath, sitesPath, socketPath, docker, planPath] = process.argv.slice(1);
 const browser = JSON.parse(readFileSync(configPath, "utf8")).runPolicy?.browser;
-const needed = ["maxOutputBytes", "maxTextChars", "stepImageQuality", "navigationTimeoutMs", "actionTimeoutMs"];
+const needed = ["maxOutputBytes", "maxTextChars", "stepImageQuality", "navigationTimeoutMs", "actionTimeoutMs", "settleMs"];
 const missing = needed.filter((name) => !Number.isInteger(browser?.[name]));
 if (missing.length > 0) {
   console.error(`runPolicy.browser lacks ${missing.join(", ")}`);

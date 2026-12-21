@@ -128,6 +128,7 @@ const BROWSER = {
   stepImageQuality: 30,
   navigationTimeoutMs: 15_000,
   actionTimeoutMs: 5_000,
+  settleMs: 200,
 };
 
 const SITES = {

@@ -34,6 +34,8 @@ const TEXT_INPUT_TYPES = new Set(["", "text", "email", "tel", "number", "search"
 const HIDDEN_MARK = "[hidden]";
 const REF_ATTRIBUTE = "data-himawari-ref";
 const REF_PATTERN = /^(?:f([1-9][0-9]{0,2}))?e([1-9][0-9]{0,5})$/;
+const PAGE_CONTENT_TYPES = new Set(["document", "script", "stylesheet", "xhr", "fetch"]);
+const SHOWN_SCRIPT = `!!document.body && (document.body.innerText.trim() !== "" || !!document.body.querySelector("a, button, canvas, embed, iframe, img, input, object, svg, video"))`;
 const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
 const KEY_PATTERN = /^[A-Za-z0-9+]{1,40}$/;
 const PROFILES = new Set(["owner", "public"]);
@@ -68,6 +70,8 @@ const BLOCKED_ERRORS = [
   "net::ERR_PROXY_CONNECTION_FAILED",
   "net::ERR_PROXY_AUTH_UNSUPPORTED",
 ];
+
+const INTERRUPTED_ERRORS = ["net::ERR_ABORTED", "is interrupted by another navigation"];
 
 const REQUEST_SUMMARY_LIMIT = 8;
 
@@ -115,14 +119,19 @@ class Navigations {
   #open = new Map();
   #waiting = new Set();
   #arrivals = [];
+  #begun = [];
 
   constructor(context) {
     context.on("request", (request) => {
       if (!request.isNavigationRequest()) return;
       const from = request.redirectedFrom();
+      const entry = { request, at: Date.now(), status: null, finished: false };
+      const earlier = from ? this.#begun.findIndex((known) => known.request === from) : -1;
       if (from) this.#open.delete(from);
-      this.#open.set(request, { at: Date.now(), status: null, finished: false });
-      this.#changed();
+      if (earlier >= 0) this.#begun[earlier] = entry;
+      else this.#begun.push(entry);
+      this.#open.set(request, entry);
+      this.look();
     });
     context.on("response", (response) => {
       const entry = this.#open.get(response.request());
@@ -145,13 +154,21 @@ class Navigations {
     page.on("close", () => {
       for (const request of [...this.#open.keys()])
         if (frameOf(request)?.page() === page) this.#close(request);
-      this.#changed();
+      this.look();
     });
     for (const [request, entry] of [...this.#open])
       if (frameOf(request) === page.mainFrame() && (entry.finished || page.url() === request.url()))
         this.#close(request);
     this.#arrivals.push(Date.now());
-    this.#changed();
+    this.look();
+  }
+
+  startOver() {
+    this.#begun = [];
+  }
+
+  begun(frame) {
+    return this.#begun.filter(({ request }) => frameOf(request) === frame);
   }
 
   arrivedSince(at) {
@@ -188,11 +205,37 @@ class Navigations {
   }
 
   #close(request) {
-    if (this.#open.delete(request)) this.#changed();
+    if (this.#open.delete(request)) this.look();
   }
 
-  #changed() {
+  look() {
     for (const look of [...this.#waiting]) look();
+  }
+}
+
+class Loading {
+  #open = new Map();
+  #changed;
+
+  constructor(context, changed) {
+    this.#changed = changed;
+    context.on("request", (request) => {
+      if (PAGE_CONTENT_TYPES.has(request.resourceType())) this.#open.set(request, Date.now());
+    });
+    for (const over of ["requestfinished", "requestfailed"])
+      context.on(over, (request) => {
+        if (this.#open.delete(request)) this.#changed();
+      });
+  }
+
+  since(page, at) {
+    return [...this.#open]
+      .filter(([request, started]) => started >= at && frameOf(request)?.page() === page)
+      .map(([request]) => request);
+  }
+
+  anyOf(requests) {
+    return requests.some((request) => this.#open.has(request));
   }
 }
 
@@ -304,7 +347,7 @@ export function validateRequest(request) {
   if (!ACTIONS.has(action)) throw new BrowserError("BROWSER_INPUT_INVALID", "action");
   if (!Number.isSafeInteger(request.timeoutMs) || request.timeoutMs < 1)
     throw new BrowserError("BROWSER_INPUT_INVALID", "timeoutMs");
-  for (const name of ["navigationTimeoutMs", "actionTimeoutMs"])
+  for (const name of ["navigationTimeoutMs", "actionTimeoutMs", "settleMs"])
     if (
       !Number.isSafeInteger(request[name]) ||
       request[name] < 1 ||
@@ -569,6 +612,7 @@ class BrowserSession {
   #context = null;
   #proxyKey = null;
   #navigations = null;
+  #loading = null;
   #unfinished = null;
   #page = null;
   #blocked = new Set();
@@ -635,6 +679,7 @@ class BrowserSession {
       if (response.headers()[EGRESS_DENIED_HEADER]) this.#deny(response.request());
     });
     this.#navigations = new Navigations(this.#context);
+    this.#loading = new Loading(this.#context, () => this.#navigations.look());
     for (const page of this.#context.pages()) this.#navigations.follow(page);
     this.#context.on("page", (page) => {
       this.#navigations.follow(page);
@@ -876,11 +921,8 @@ class BrowserSession {
       const page =
         this.#page && !this.#page.isClosed() ? this.#page : await this.#context.newPage();
       this.#page = page;
-      await this.#navigate(page, () =>
-        page.goto(request.url, {
-          waitUntil: "domcontentloaded",
-          timeout: request.navigationTimeoutMs,
-        }),
+      await this.#navigate(page, request, (timeout) =>
+        page.goto(request.url, { waitUntil: "domcontentloaded", timeout }),
       );
       return this.#result(request, true);
     }
@@ -891,7 +933,10 @@ class BrowserSession {
       return { ...(await this.#result(request, false)), ...checked };
     }
     if (request.action === "vault_fill") return this.#vaultFill(request);
-    if (request.action === "read") return this.#result(request, true);
+    if (request.action === "read") {
+      await this.#ready(request, Date.now());
+      return this.#result(request, true);
+    }
 
     if (request.action === "status") return this.#result(request, false);
     if (request.action === "screenshot") {
@@ -904,8 +949,8 @@ class BrowserSession {
     }
     if (request.action === "back") {
       const page = this.page();
-      await this.#navigate(page, () =>
-        page.goBack({ waitUntil: "domcontentloaded", timeout: request.navigationTimeoutMs }),
+      await this.#navigate(page, request, (timeout) =>
+        page.goBack({ waitUntil: "domcontentloaded", timeout }),
       );
       return this.#result(request, true);
     }
@@ -1039,6 +1084,45 @@ class BrowserSession {
     if (navigations.of(main).length > 0) await this.#stopLoading(page);
   }
 
+  async #ready(request, since) {
+    const navigations = this.#navigations;
+    const giveUpAt = Date.now() + request.navigationTimeoutMs;
+    for (;;) {
+      const page = this.openPage();
+      if (!page) return;
+      const main = page.mainFrame();
+      const moved = () =>
+        page.isClosed() || this.openPage() !== page || navigations.of(main).length > 0;
+      await this.#calm(page, request, since, moved);
+      if (!moved()) return;
+      const latest = this.openPage();
+      if (latest) await this.#settle(latest, request, since);
+      if (this.#unfinished || Date.now() >= giveUpAt) return;
+    }
+  }
+
+  async #calm(page, request, since, moved) {
+    const navigations = this.#navigations;
+    const showBy = Date.now() + request.actionTimeoutMs;
+    for (;;) {
+      if (await navigations.until(moved, request.settleMs)) return;
+      const asked = this.#loading.since(page, since);
+      const left = showBy - Date.now();
+      if (left <= 0) return;
+      if (asked.length > 0)
+        await navigations.until(() => moved() || !this.#loading.anyOf(asked), left);
+      else if (moved() || (await this.#shows(page, left))) return;
+    }
+  }
+
+  #shows(page, ms) {
+    return within(
+      page.evaluate(SHOWN_SCRIPT).catch(() => true),
+      ms,
+      true,
+    );
+  }
+
   async #stopLoading(page) {
     if (page.isClosed()) return;
     const channel = await this.#context.newCDPSession(page).catch(() => null);
@@ -1098,13 +1182,16 @@ class BrowserSession {
     const latest = this.page();
     if (latest !== page || latest.url() !== before)
       await latest.waitForLoadState("domcontentloaded", { timeout: settle }).catch(() => undefined);
+    await this.#ready(request, since);
     this.#throwIfDenied();
   }
 
-  async #navigate(page, go) {
+  async #navigate(page, request, go) {
     const watch = watchRequests(this.#context);
+    const since = Date.now();
     try {
-      await go();
+      await this.#goPast(page, request, go);
+      await this.#ready(request, since);
     } catch (error) {
       const summary = watch.summary();
       await this.#stopLoading(page);
@@ -1114,6 +1201,29 @@ class BrowserSession {
       watch.stop();
     }
     this.#throwIfDenied();
+  }
+
+  async #goPast(page, request, go) {
+    const navigations = this.#navigations;
+    const main = page.mainFrame();
+    const giveUpAt = Date.now() + request.navigationTimeoutMs;
+    const left = () => Math.max(1, giveUpAt - Date.now());
+    const asked = () => navigations.begun(main)[0];
+    const onItsWay = () => navigations.of(main).some(([other]) => other === asked()?.request);
+    const overtaken = () => navigations.begun(main).length > 1;
+    for (;;) {
+      navigations.startOver();
+      try {
+        await go(left());
+        return;
+      } catch (error) {
+        if (!INTERRUPTED_ERRORS.some((words) => error?.message?.includes(words))) throw error;
+        await navigations.until(() => !onItsWay(), left());
+        if (Number.isInteger(asked()?.status)) return;
+        if (!(await navigations.until(overtaken, request.settleMs))) throw error;
+        if (Date.now() >= giveUpAt) throw error;
+      }
+    }
   }
 
   async #result(request, withText) {

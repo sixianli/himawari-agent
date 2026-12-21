@@ -216,6 +216,7 @@ export interface ProductionBrowserToolsOptions {
   readonly stepImageQuality: number;
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
+  readonly settleMs: number;
   readonly handOverWaitMs: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
@@ -586,6 +587,8 @@ export class ProductionBrowserTools {
       options.navigationTimeoutMs < 1 ||
       !Number.isSafeInteger(options.actionTimeoutMs) ||
       options.actionTimeoutMs < 1 ||
+      !Number.isSafeInteger(options.settleMs) ||
+      options.settleMs < 1 ||
       !Number.isSafeInteger(options.handOverWaitMs) ||
       options.handOverWaitMs < 1
     )
@@ -1198,6 +1201,7 @@ export class ProductionBrowserTools {
       timeoutMs: remaining,
       navigationTimeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs),
       actionTimeoutMs: Math.min(remaining, this.#options.actionTimeoutMs),
+      settleMs: Math.min(remaining, this.#options.settleMs),
     };
   }
 
@@ -1391,6 +1395,7 @@ export function createConfiguredBrowserTools(
     stepImageQuality: browser.stepImageQuality,
     navigationTimeoutMs: browser.navigationTimeoutMs,
     actionTimeoutMs: browser.actionTimeoutMs,
+    settleMs: browser.settleMs,
     handOverWaitMs: browser.handOver.waitSeconds * 1000,
     ...options,
   });

@@ -1243,6 +1243,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       "stepImageQuality",
       "navigationTimeoutMs",
       "actionTimeoutMs",
+      "settleMs",
       "handOver",
     ],
     field,
@@ -1259,6 +1260,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       600_000,
     ),
     actionTimeoutMs: integer(input["actionTimeoutMs"], `${field}.actionTimeoutMs`, 500, 600_000),
+    settleMs: integer(input["settleMs"], `${field}.settleMs`, 50, 60_000),
     handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
   });
 }

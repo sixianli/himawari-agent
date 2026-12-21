@@ -319,6 +319,7 @@ export function browserTools(
     stepImageQuality: 50,
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
+    settleMs: 200,
     handOverWaitMs: 60_000,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
     now: () => Date.now(),

@@ -448,6 +448,7 @@ export interface BrowserConfiguration {
   readonly stepImageQuality: number;
   readonly navigationTimeoutMs: number;
   readonly actionTimeoutMs: number;
+  readonly settleMs: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 

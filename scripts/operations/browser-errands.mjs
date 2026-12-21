@@ -61,6 +61,7 @@ function exec(request, { stopAfterMs } = {}) {
                 timeoutMs: STEP_MS,
                 navigationTimeoutMs: browser.navigationTimeoutMs,
                 actionTimeoutMs: browser.actionTimeoutMs,
+                settleMs: browser.settleMs,
                 maxTextChars: browser.maxTextChars,
                 stepImageQuality: browser.stepImageQuality,
                 ...request,
