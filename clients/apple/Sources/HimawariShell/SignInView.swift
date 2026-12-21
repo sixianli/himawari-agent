@@ -51,6 +51,7 @@ public struct SignInView: View {
                 Label(L.text("signIn.problem.\(Self.key(problem)).title"), systemImage: "exclamationmark.triangle")
             } description: {
                 Text(L.text("signIn.problem.\(Self.key(problem))"))
+                    .foregroundStyle(Color.hmMuted)
             } actions: {
                 Button(L.text("signIn.retry")) { model.retryReadingKeys() }
                     .prominentButton(.bordered)

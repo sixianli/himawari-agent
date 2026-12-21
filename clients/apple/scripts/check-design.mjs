@@ -114,6 +114,10 @@ const RULES = [
     pattern: /\b(?:foregroundStyle|foregroundColor)\(\s*\.(?:secondary|tertiary|quaternary)\b/u,
   },
   {
+    code: "system-secondary-description",
+    pattern: /\bdescription:\s*Text\((?!.*\.foregroundStyle\()/u,
+  },
+  {
     code: "fixed-font",
     pattern: /\.font\(\s*(?:Font)?\.(?:system\(\s*size:|rounded\(\s*\d)/u,
   },
@@ -128,7 +132,7 @@ const RULES = [
   },
 ];
 
-const SECTION_CAPTION = /\b(?:header|footer)\s*:\s*\{/u;
+const SECTION_CAPTION = /\b(?:header|footer|description)\s*:\s*\{/u;
 const CAPTION_COLOR = /\.(?:foregroundStyle|foregroundColor)\(/u;
 
 function closure(lines, start) {

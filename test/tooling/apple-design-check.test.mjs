@@ -114,6 +114,22 @@ it("rejects a list section header or footer left in the system grey, which fails
   }
 });
 
+it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  expect(
+    codes(
+      "ContentUnavailableView {\n    Label(a, systemImage: b)\n} description: {\n    Text(detail)\n}\n",
+    ),
+  ).toEqual(["section-caption-color"]);
+  expect(
+    codes('ContentUnavailableView(a, systemImage: "folder", description: Text(b.detail))'),
+  ).toEqual(["system-secondary-description"]);
+  expect(
+    codes("} description: {\n    Text(detail)\n        .foregroundStyle(Color.hmMuted)\n}\n"),
+  ).toEqual([]);
+  expect(codes("description: Text(a.detail(x)).foregroundStyle(Color.hmMuted)")).toEqual([]);
+});
+
 it("rejects shadows on whole views, which also draw a halo around every word inside a card", () => {
   for (const line of [
     ".shadow(color: .black, radius: 4)",
