@@ -227,7 +227,7 @@ extension DeviceAPI {
                     let next = try await sendFileChunk(uploadId: begun.uploadId, offset: received, data: piece)
                     guard next > received, next <= total else { throw DeviceAPIError.invalidResponse }
                     received = next
-                } catch let DeviceAPIError.server(status, code, _, _) where status == 409 && code == Self.fileOffsetCode {
+                } catch let DeviceAPIError.server(status, code, _) where status == 409 && code == Self.fileOffsetCode {
                     restart = true
                     break
                 }
@@ -239,7 +239,7 @@ extension DeviceAPI {
                 let done = try await completeFile(uploadId: begun.uploadId)
                 progress(.done(total: total, placed: done.placed))
                 return done
-            } catch let DeviceAPIError.server(status, code, _, _) where Self.fileRetryCodes.contains(code ?? "") && (status == 409 || status == 422) {
+            } catch let DeviceAPIError.server(status, code, _) where Self.fileRetryCodes.contains(code ?? "") && (status == 409 || status == 422) {
                 continue
             }
         }

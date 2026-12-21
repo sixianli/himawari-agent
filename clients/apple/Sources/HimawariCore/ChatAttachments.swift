@@ -226,11 +226,11 @@ extension DeviceAPI {
                 throw ChatAttachmentProblem.fileUnreadable
             } catch ChatFileError.rejected {
                 throw ChatAttachmentProblem.refused
-            } catch let DeviceAPIError.server(status, _, _, _) where status == 415 {
+            } catch let DeviceAPIError.server(status, _, _) where status == 415 {
                 throw ChatAttachmentProblem.imagesUnsupported
-            } catch let DeviceAPIError.server(status, _, _, _) where status == 413 {
+            } catch let DeviceAPIError.server(status, _, _) where status == 413 {
                 throw ChatAttachmentProblem.fileTooLarge(bytes: attachment.file?.count ?? 0, limit: limits.fileBytes ?? 0)
-            } catch let DeviceAPIError.server(status, _, _, _) where Self.refusesForGood(status) {
+            } catch let DeviceAPIError.server(status, _, _) where Self.refusesForGood(status) {
                 throw ChatAttachmentProblem.refused
             } catch {
                 throw ChatAttachmentProblem.uploadFailed

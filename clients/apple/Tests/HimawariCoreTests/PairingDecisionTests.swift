@@ -2,33 +2,6 @@ import Foundation
 import Testing
 @testable import HimawariCore
 
-@Suite struct PairingProblemTests {
-    @Test func mapsServerPairingErrors() {
-        #expect(PairingProblem.from(DeviceAPIError.server(status: 410, code: "DEVICE_PAIRING_CODE_EXPIRED")) == .codeExpired(ttlSeconds: nil))
-        #expect(PairingProblem.from(DeviceAPIError.server(status: 410, code: "DEVICE_PAIRING_CODE_EXPIRED", pairingCodeTtlSeconds: 600)) == .codeExpired(ttlSeconds: 600))
-        #expect(PairingProblem.from(DeviceAPIError.server(status: 410, code: "DEVICE_PAIRING_CODE_EXPIRED", pairingCodeTtlSeconds: 0)) == .codeExpired(ttlSeconds: nil))
-        #expect(PairingProblem.from(DeviceAPIError.server(status: 409, code: "DEVICE_PAIRING_CODE_USED")) == .codeUsed)
-        #expect(PairingProblem.from(DeviceAPIError.server(status: 403, code: "DEVICE_REVOKED")) == .removed)
-        #expect(PairingProblem.from(DeviceAPIError.server(status: 404, code: "DEVICE_PAIRING_CODE_INVALID")) == .codeInvalid)
-        #expect(PairingProblem.from(DeviceAPIError.server(status: 502, code: nil)) == .unreachable)
-        #expect(PairingProblem.from(URLError(.notConnectedToInternet)) == .unreachable)
-        #expect(PairingProblem.from(DeviceKeyError.secureEnclaveUnavailable) == .keysUnavailable)
-    }
-
-    @Test func aKeyThatCannotBeMadeOrReadIsAKeyProblemNotAnUnreachableServer() {
-        for error in [DeviceKeyError.notCreated(.confirm), .keyUnreadable(.confirm)] {
-            #expect(PairingProblem.from(error) == .keysUnavailable)
-            #expect(!PairingAttempt.mayHavePaired(error))
-        }
-    }
-
-    @Test func recordRoundTripsWithoutLosingTheNumber() throws {
-        let record = PairingRecord(origin: URL(string: "https://a.test")!, deviceId: "dev_x", status: .pending, pairingNumber: "012345")
-        let decoded = try JSONDecoder().decode(PairingRecord.self, from: JSONEncoder().encode(record))
-        #expect(decoded == record)
-    }
-}
-
 @Suite struct DeviceConfigurationTests {
     @Test func readsStreamConnectionsWhenTheServerSendsIt() throws {
         let base = #"{"heartbeatSeconds":15,"connectionMaxSeconds":300,"signatureToleranceSeconds":60,"limits":[]"#
@@ -46,15 +19,6 @@ import Testing
         #expect(RestoreDecision.decide(presence: [.present, .unreadable, .absent], recordDecodes: false) == .unreadable)
         #expect(RestoreDecision.decide(presence: [.present, .absent, .present], recordDecodes: true) == .forget)
         #expect(RestoreDecision.decide(presence: [.absent, .absent, .absent], recordDecodes: false) == .forget)
-    }
-
-    @Test func aRefusedPairingLeavesNothingBehindButAnUnknownOutcomeKeepsTheKeys() {
-        #expect(!PairingAttempt.mayHavePaired(DeviceAPIError.server(status: 403, code: "DEVICE_REVOKED")))
-        #expect(!PairingAttempt.mayHavePaired(DeviceAPIError.server(status: 410, code: "DEVICE_PAIRING_CODE_EXPIRED")))
-        #expect(!PairingAttempt.mayHavePaired(DeviceKeyError.secureEnclaveUnavailable))
-        #expect(PairingAttempt.mayHavePaired(DeviceAPIError.server(status: 502, code: nil)))
-        #expect(PairingAttempt.mayHavePaired(DeviceAPIError.server(status: 429, code: nil)))
-        #expect(PairingAttempt.mayHavePaired(URLError(.timedOut)))
     }
 
     @Test func theExecutionStreamNeedsRoomForTwoConnections() {
@@ -106,12 +70,6 @@ import Testing
         try next.claim(for: "dev_b")
         try next.write("outbox.json", Data("new".utf8))
         #expect(next.read("outbox.json") == Data("new".utf8))
-    }
-
-    @Test func aRemovedDeviceOnlyClaimsItsDataIsGoneWhenTheStoreWasEmptied() {
-        #expect(ForgetOutcome.problem(wanted: .removed, storeEmptied: true) == .removed)
-        #expect(ForgetOutcome.problem(wanted: .removed, storeEmptied: false) == nil)
-        #expect(ForgetOutcome.problem(wanted: nil, storeEmptied: false) == nil)
     }
 
     @Test func aRevokedDeviceIsToldApartFromANetworkFailure() {

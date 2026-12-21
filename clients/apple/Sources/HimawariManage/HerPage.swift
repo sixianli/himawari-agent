@@ -196,7 +196,7 @@ public struct HerPage: View {
         countVault = {
             do {
                 return .items(try await api.vaultSnapshot().items.count)
-            } catch DeviceAPIError.server(let status, _, _, _) where status == 404 {
+            } catch DeviceAPIError.server(let status, _, _) where status == 404 {
                 return .unsupported
             } catch {
                 return .unknown
