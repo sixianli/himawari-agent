@@ -32,6 +32,24 @@ function repository() {
   return repo;
 }
 
+function run(repo, environment) {
+  const output = path.join(repo, ".output");
+  const summary = path.join(repo, ".summary");
+  writeFileSync(output, "");
+  writeFileSync(summary, "");
+  return spawnSync("bash", ["-e", "-o", "pipefail", "-c", target.run], {
+    cwd: repo,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: output,
+      GITHUB_STEP_SUMMARY: summary,
+      INPUT_COMMIT: "",
+      ...environment,
+    },
+  });
+}
+
 function choose(repo, environment) {
   const output = path.join(repo, ".output");
   const summary = path.join(repo, ".summary");
@@ -116,5 +134,62 @@ describe("自动上线选哪个提交", () => {
       group: "deploy-production",
       "cancel-in-progress": false,
     });
+  });
+
+  it("[I-261219-jupm] 等完 10 分钟取 main 时连不上 GitHub，退避重试，用完才失败", () => {
+    const repo = repository();
+    const confirmed = commit(repo, "confirmed");
+    git(repo, "remote", "add", "origin", "https://127.0.0.1:9/unreachable.git");
+    const child = run(repo, {
+      EVENT_NAME: "workflow_run",
+      RUN_SHA: confirmed,
+      DEPLOY_DEBOUNCE_SECONDS: "1",
+      DEPLOY_FETCH_RETRY_SECONDS: "0 0 0",
+    });
+    expect(child.status).not.toBe(0);
+    expect(child.stdout.match(/DEPLOY_FETCH_RETRY /gu)).toHaveLength(3);
+    expect(child.stderr).toContain("unable to access '");
+  });
+
+  it("[I-261219-jupm] 不是网络的取 main 失败不重试", () => {
+    const repo = repository();
+    const confirmed = commit(repo, "confirmed");
+    git(repo, "remote", "add", "origin", path.join(repo, "not-a-repository"));
+    const child = run(repo, {
+      EVENT_NAME: "workflow_run",
+      RUN_SHA: confirmed,
+      DEPLOY_DEBOUNCE_SECONDS: "1",
+      DEPLOY_FETCH_RETRY_SECONDS: "0 0 0",
+    });
+    expect(child.status).not.toBe(0);
+    expect(child.stdout).not.toContain("DEPLOY_FETCH_RETRY");
+  });
+
+  it("[I-261219-jupm] 重试一次后连上时照常上线", () => {
+    const repo = repository();
+    const confirmed = commit(repo, "confirmed");
+    const origin = mkdtempSync(path.join(os.tmpdir(), "deploy-origin-"));
+    directories.push(origin);
+    git(origin, "init", "-q", "--bare");
+    git(repo, "push", "-q", origin, "HEAD:refs/heads/main");
+    const flaky = path.join(repo, ".flaky-git");
+    writeFileSync(
+      flaky,
+      `#!/bin/bash\nif [ "$1" = fetch ] && [ ! -e "${repo}/.tried" ]; then touch "${repo}/.tried"; echo "fatal: unable to access 'https://github.com/x/': Failed to connect" >&2; exit 128; fi\nexec ${spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim()} "$@"\n`,
+      { mode: 0o755 },
+    );
+    const bin = path.join(repo, ".bin");
+    spawnSync("mkdir", ["-p", bin]);
+    spawnSync("cp", [flaky, path.join(bin, "git")]);
+    git(repo, "remote", "add", "origin", origin);
+    const child = run(repo, {
+      EVENT_NAME: "workflow_run",
+      RUN_SHA: confirmed,
+      DEPLOY_DEBOUNCE_SECONDS: "1",
+      DEPLOY_FETCH_RETRY_SECONDS: "0 0 0",
+      PATH: `${bin}:${process.env.PATH}`,
+    });
+    expect(child.status, child.stderr).toBe(0);
+    expect(child.stdout.match(/DEPLOY_FETCH_RETRY /gu)).toHaveLength(1);
   });
 });
