@@ -157,7 +157,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
   const adapter = new ProductThreadGatewayAdapter({
     messageOptions: options,
     repository: threads,
-    checkpoints: repository.threadDistillationState(),
     commands,
     queries: new ThreadQueryService(threads),
     forks: {} as never,

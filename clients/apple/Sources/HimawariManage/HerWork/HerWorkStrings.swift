@@ -71,6 +71,30 @@ extension M {
         text("第 \(number) 版", ja: "第 \(number) 版", en: "Version \(number)")
     }
 
+    static var heldViewChanges: String { text("看改动", ja: "変更を見る", en: "View Changes") }
+    static var heldOpenCurrent: String { text("打开现在的文件", ja: "今のファイルを開く", en: "Open Current File") }
+
+    static func heldWholeFile(_ lines: Int) -> String {
+        text("\u{2212}\(lines) 行（会整份删掉）", ja: "\u{2212}\(lines) 行（ファイルごと削除）", en: "\u{2212}\(lines) lines (whole file deleted)")
+    }
+
+    static func heldWholeFileSpoken(_ lines: Int) -> String {
+        text("会整份删掉，共 \(lines) 行", ja: "ファイルごと削除、\(lines) 行", en: "Deletes the whole file, \(lines) lines")
+    }
+
+    static func heldState(_ change: HeldFileChange) -> String {
+        switch (change.state, change.change) {
+        case ("pending", .deleted): text("还没删，你同意了才删", ja: "まだ削除していません。同意すると削除します", en: "Not deleted yet. It happens only if you agree")
+        case ("pending", .modified): text("还没改，你同意了才改", ja: "まだ変更していません。同意すると変更します", en: "Not changed yet. It happens only if you agree")
+        case ("applied", .deleted): text("你同意了，已经删掉", ja: "同意により削除しました", en: "Deleted after you agreed")
+        case ("applied", .modified): text("你同意了，已经改好", ja: "同意により変更しました", en: "Changed after you agreed")
+        case ("changed", _): text("文件后来被改过，这次改动没收进", ja: "その後ファイルが変わったため、この変更は反映していません", en: "The file changed since, so this change wasn't applied")
+        case ("replaced", _): text("有更新的改动替代了它", ja: "新しい変更に置き換わりました", en: "Replaced by a newer change")
+        case ("expired", _): text("过期没答，文件没动", ja: "期限切れのため、ファイルはそのままです", en: "Expired without an answer. The file wasn't touched")
+        default: text("你没同意，文件没动", ja: "同意しなかったため、ファイルはそのままです", en: "You didn't agree. The file wasn't touched")
+        }
+    }
+
     static func diffCounts(added: Int, removed: Int) -> String {
         "+\(added) \u{2212}\(removed)"
     }

@@ -84,7 +84,12 @@ function fakes(directory) {
   );
   chmodSync(path.join(bin, "systemctl"), 0o755);
   chmodSync(path.join(bin, "journalctl"), 0o755);
+  writeFileSync(
+    path.join(bin, "ping"),
+    '#!/bin/bash\n[[ " $* " == *" -s 1472 "* ]] && exit 1\nexit 0\n',
+  );
   chmodSync(path.join(bin, "curl"), 0o755);
+  chmodSync(path.join(bin, "ping"), 0o755);
   return { bin, log };
 }
 
@@ -228,6 +233,7 @@ function runAsync(action, directory, extra) {
         HIMAWARI_OPS_SYSTEMCTL: path.join(bin, "systemctl"),
         HIMAWARI_OPS_JOURNALCTL: path.join(bin, "journalctl"),
         HIMAWARI_OPS_CURL: path.join(bin, "curl"),
+        HIMAWARI_OPS_PING: path.join(bin, "ping"),
         HIMAWARI_OPS_NODE: process.execPath,
         ...extra,
       },
@@ -1026,6 +1032,29 @@ db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:d
     );
     for (const leaked of ["Osaka", "owner:a", "OPS_SEALED"])
       expect(child.stdout).not.toContain(leaked);
+    const since = `${new Date(Date.now() - 45000).toISOString().slice(0, 19)}Z`;
+    const later = run(
+      "tool-context",
+      directory,
+      { HIMAWARI_OPS_NODE: process.execPath, HIMAWARI_OPS_DATABASE: database },
+      `${since}\n`,
+    ).child;
+    expect(later.status).toBe(0);
+    expect(later.stdout).toContain(`OPS_TOOLCTX_SINCE ${since.slice(0, 19)}.000Z`);
+    expect(later.stdout).toContain(
+      'OPS_TOOLCTX_MATERIAL_KINDS {"time":{"runs":2,"weight":40,"repeatedWeight":0,"sameAsLastWeight":0,"distinct":2,',
+    );
+    expect(later.stdout).toContain(
+      '"memory":{"runs":2,"weight":700,"repeatedWeight":0,"sameAsLastWeight":0,"distinct":2,',
+    );
+    const refused = run(
+      "tool-context",
+      directory,
+      { HIMAWARI_OPS_NODE: process.execPath, HIMAWARI_OPS_DATABASE: database },
+      "yesterday\n",
+    ).child;
+    expect(refused.status).not.toBe(0);
+    expect(`${refused.stdout}${refused.stderr}`).toContain("TOOLCTX_SINCE_INVALID");
   });
 
   it("tool-context sizes each part of main-thread requests and counts tool use per round, without conversation text", () => {
@@ -1381,6 +1410,9 @@ db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T0
     );
     expect(child.stdout).toContain(
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
+    );
+    expect(child.stdout).toContain(
+      "OPS_DB_TABLE_ROWS payloads=7 run_payload_artifacts=7 runs=1 trace_events=1 web_push_attempts=2 web_push_outbox=2 web_push_subscriptions=2",
     );
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 7\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=2 5.0MB");
@@ -3632,6 +3664,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
         expect(child.stdout).toContain(`OPS_PROBE public_browser_opens ${host} PASS`);
       for (const host of ["www.google.com", "www.gstatic.com", "www.bing.com"]) {
         expect(child.stdout).toContain(`OPS_PROBE_PROXY_REACH ${host} http=200`);
+        expect(child.stdout).toContain(`OPS_PROBE_PROXY_BIG_UPLOAD ${host} http=200`);
         expect(
           seen.find(
             (call) =>
@@ -3644,6 +3677,8 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           `OPS_PROBE_HOST_REACH ${host} v4 connect=0.01 tls=0.02 first=0.05 code=200`,
         );
         expect(child.stdout).toContain(`OPS_PROBE_HOST_REACH ${host} v6 connect=`);
+        expect(child.stdout).toContain(`OPS_PROBE_HOST_BIG_UPLOAD ${host} connect=0.01`);
+        expect(child.stdout).toContain(`OPS_PROBE_HOST_PQ_HELLO ${host} connect=0.01`);
         expect(child.stdout).toMatch(
           new RegExp(`OPS_PROBE_HOST_ORDER ${host.replace(/\./g, "\\.")} \\S`),
         );

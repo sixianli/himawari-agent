@@ -29,7 +29,6 @@ import {
   type ProductContextRunState,
   RUNTIME_ENVIRONMENT_BLOCK_REF,
 } from "../ports/context-projection.js";
-import type { ThreadDistillationStatePort, ThreadSummaryRecord } from "../ports/conversation.js";
 import {
   type DecisionLedgerPort,
   PROFILE_BUDGET_EXCEEDED,
@@ -168,7 +167,6 @@ export interface ContextFormationServiceDependencies {
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly threads?: Pick<ThreadRepositoryPort, "readContextSnapshot">;
-  readonly threadSummaries?: Pick<ThreadDistillationStatePort, "latestSummary">;
   readonly profile?: OwnerProfilePort;
   readonly ledger?: Pick<DecisionLedgerPort, "append" | "appendIfChanged">;
 }
@@ -210,19 +208,6 @@ export class ContextFormationService implements ContextFormationPort {
     ) {
       throw new Error("CONTEXT_SOURCE_WATERMARK_CONFLICT");
     }
-    const latestSummary =
-      request.threadId && this.dependencies.threadSummaries
-        ? await this.dependencies.threadSummaries.latestSummary(request.threadId)
-        : undefined;
-    const allowedSummary =
-      latestSummary &&
-      (snapshot === undefined ||
-        (sourceWatermark !== null &&
-          latestSummary.sourceWatermark <= sourceWatermark &&
-          latestSummary.sourceEndSequence <= sourceWatermark)) &&
-      classificationRank(latestSummary.dataClassification) <= VISIBLE_RANK
-        ? latestSummary
-        : undefined;
     const historyCandidates = snapshot
       ? sourceMessages
       : (request.historyCandidates ?? sourceMessages);
@@ -403,7 +388,6 @@ export class ContextFormationService implements ContextFormationPort {
       ...(snapshot?.runtimeHistory && "payloadRef" in snapshot.runtimeHistory.reference
         ? [snapshot.runtimeHistory.reference.payloadRef]
         : []),
-      ...(allowedSummary ? [allowedSummary.contentRef] : []),
       ...selectedHistory.map(({ payloadRef }) => payloadRef),
       request.trigger.payloadRef,
       ...request.policies.map(({ payloadRef }) => payloadRef),
@@ -419,7 +403,6 @@ export class ContextFormationService implements ContextFormationPort {
       sourceWatermark,
       selectedHistory,
       runtimeHistory: snapshot?.runtimeHistory,
-      allowedSummary,
       selected,
       profile,
       conversationRecall,
@@ -446,17 +429,6 @@ export class ContextFormationService implements ContextFormationPort {
       causationId: selectionTrace.event.id,
       eventType: "context.formed",
       payload: {
-        threadSummary: allowedSummary
-          ? {
-              id: allowedSummary.id,
-              contentRef: allowedSummary.contentRef,
-              sourceStartSequence: allowedSummary.sourceStartSequence,
-              sourceEndSequence: allowedSummary.sourceEndSequence,
-              sourceWatermark: allowedSummary.sourceWatermark,
-              policyVersion: allowedSummary.policyVersion,
-              modelDescriptorRef: allowedSummary.modelDescriptorRef,
-            }
-          : null,
         threadHistory: {
           selected: selectedHistory.map(({ id, sourceRef }) => ({
             id,
@@ -663,12 +635,11 @@ export class ContextFormationService implements ContextFormationPort {
     readonly sourceWatermark: number | null;
     readonly selectedHistory: readonly ContextThreadMessage[];
     readonly runtimeHistory?: ProductContextEnvelopeV1["runtimeHistory"];
-    readonly allowedSummary: ThreadSummaryRecord | undefined;
     readonly selected: readonly SelectedMemory[];
     readonly profile?: OwnerProfile;
     readonly conversationRecall?: ContextConversationRecall | undefined;
   }): ProductContextEnvelopeV1 {
-    const { request, selectedHistory, allowedSummary, selected } = input;
+    const { request, selectedHistory, selected } = input;
     const history = selectedHistory.map((message) => ({
       messageId: messageId(message.id),
       role: productRole(message.role),
@@ -700,17 +671,6 @@ export class ContextFormationService implements ContextFormationPort {
         payloadRef,
         dataClassification,
       })),
-      ...(allowedSummary
-        ? [
-            {
-              kind: "thread-summary" as const,
-              ref: allowedSummary.id,
-              payloadRef: allowedSummary.contentRef,
-              sourceRef: allowedSummary.id,
-              dataClassification: allowedSummary.dataClassification,
-            },
-          ]
-        : []),
       ...selected.map(({ id, contentRef, sourceRef, dataClassification, dates }) => ({
         kind: "memory" as const,
         ref: id,
@@ -898,8 +858,7 @@ function isProductContextEnvelopeV1(value: unknown): value is ProductContextEnve
     value["contextBlocks"].every((item: unknown) => {
       if (!isRecord(item)) return false;
       return (
-        (item["kind"] === "thread-summary" ||
-          item["kind"] === "memory" ||
+        (item["kind"] === "memory" ||
           item["kind"] === "conversation-recall" ||
           item["kind"] === "owner-rules" ||
           item["kind"] === "memory-snapshot" ||

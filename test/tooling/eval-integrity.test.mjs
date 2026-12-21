@@ -11,6 +11,9 @@ import {
   commitsWithSamePrint,
   decide,
   earliestPush,
+  fetchPullHead,
+  gitHubApi,
+  NETWORK_RETRY_WAITS_MS,
   noticeBody,
   questionMap,
   questionSha256,
@@ -490,5 +493,85 @@ describe("评测保护：单题哈希和评测成绩用的算法一致", () => {
   it("同一道题两边的哈希一致", () => {
     const question = { id: "q1", text: "我住哪", expected: ["m1"] };
     expect(questionSha256(question)).toBe(suitesQuestionSha256(question));
+  });
+});
+
+describe("评测保护：碰上一次连不上 GitHub 不整轮失败", () => {
+  const reply = (status, body) => ({
+    ok: status < 400,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  });
+
+  it("[I-261219-jupm] 读接口连不上或 5xx 时按 5、10、20 秒退避重试，接上就照常返回", async () => {
+    const waits = [];
+    const answers = [
+      () => {
+        throw new TypeError("fetch failed");
+      },
+      () => reply(502, { message: "bad gateway" }),
+      () => reply(200, [{ number: 1383 }]),
+    ];
+    const api = gitHubApi({
+      token: "t",
+      request: async () => answers.shift()(),
+      wait: async (ms) => waits.push(ms),
+    });
+    await expect(api("GET", "/repos/o/r/pulls?state=open")).resolves.toEqual([{ number: 1383 }]);
+    expect(waits).toEqual([5000, 10000]);
+  });
+
+  it("[I-261219-jupm] 重试用完仍连不上才报错；写状态也重试", async () => {
+    const waits = [];
+    let calls = 0;
+    const api = gitHubApi({
+      token: "t",
+      request: async () => {
+        calls += 1;
+        throw new TypeError("fetch failed");
+      },
+      wait: async (ms) => waits.push(ms),
+    });
+    await expect(api("POST", "/repos/o/r/statuses/abc", { state: "success" })).rejects.toThrow(
+      "fetch failed",
+    );
+    expect(waits).toEqual(NETWORK_RETRY_WAITS_MS);
+    expect(calls).toBe(NETWORK_RETRY_WAITS_MS.length + 1);
+  });
+
+  it("[I-261219-jupm] 4xx 不重试；发提醒评论不重试，免得同一条提醒发两遍", async () => {
+    const waits = [];
+    let calls = 0;
+    const api = gitHubApi({
+      token: "t",
+      request: async (_url, init) => {
+        calls += 1;
+        return init.method === "GET" ? reply(404, {}) : reply(503, {});
+      },
+      wait: async (ms) => waits.push(ms),
+    });
+    await expect(api("GET", "/repos/o/r/pulls/1")).rejects.toThrow(/ 404 /u);
+    await expect(api("POST", "/repos/o/r/issues/1/comments", { body: "x" })).rejects.toThrow(
+      / 503 /u,
+    );
+    expect(calls).toBe(2);
+    expect(waits).toEqual([]);
+  });
+
+  it("[I-261219-jupm] 取 PR 提交连不上远端时退避重试，别的 git 失败不重试", () => {
+    const { root: unreachable } = repository();
+    run(unreachable, "remote", "add", "origin", "https://127.0.0.1:9/unreachable.git");
+    const waits = [];
+    expect(() => fetchPullHead(unreachable, 1, { sleep: (ms) => waits.push(ms) })).toThrow(
+      /git fetch/u,
+    );
+    expect(waits).toEqual(NETWORK_RETRY_WAITS_MS);
+
+    const { root: missing } = repository();
+    run(missing, "remote", "add", "origin", missing);
+    const none = [];
+    expect(() => fetchPullHead(missing, 1, { sleep: (ms) => none.push(ms) })).toThrow(/git fetch/u);
+    expect(none).toEqual([]);
   });
 });

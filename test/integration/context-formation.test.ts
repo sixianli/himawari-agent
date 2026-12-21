@@ -1,5 +1,4 @@
-import type { RunArtifactKey } from "@himawari-agent/application";
-import type { DecisionLedgerWrite, ThreadDistillationStatePort } from "@himawari-agent/application";
+import type { DecisionLedgerWrite, RunArtifactKey } from "@himawari-agent/application";
 import {
   ContextFormationService,
   RuntimeHistoryService,
@@ -7,7 +6,6 @@ import {
 } from "@himawari-agent/application";
 import {
   createAgentId,
-  createMemoryGenerationId,
   createOwnerId,
   createRunId,
   createSessionId,
@@ -48,10 +46,7 @@ async function seedMemory(
   await memory.commitWrite(`proposal-${input.id}`, input.id, T1);
 }
 
-function createService(
-  threadSummaries?: Pick<ThreadDistillationStatePort, "latestSummary">,
-  ledger?: { append(write: DecisionLedgerWrite): Promise<void> },
-) {
+function createService(ledger?: { append(write: DecisionLedgerWrite): Promise<void> }) {
   const adapters = createReferenceAdapterSet({ scope: { ownerId: OWNER_ID, agentId: AGENT_ID } });
   const trace = new SessionTraceRecorder({
     trace: adapters.trace,
@@ -71,7 +66,6 @@ function createService(
       protector: adapters.payloadProtector,
       clock: adapters.clock,
       ids: adapters.ids,
-      ...(threadSummaries ? { threadSummaries } : {}),
       ...(ledger
         ? {
             ledger: {
@@ -336,34 +330,6 @@ describe("Task 9 Memory and context formation", () => {
         },
       },
     });
-  });
-
-  it("adds an eligible durable Thread summary without replacing transcript messages", async () => {
-    const { service } = createService({
-      async latestSummary(threadId) {
-        return {
-          id: "summary-context-01",
-          generationId: createMemoryGenerationId("generation-context-01"),
-          ownerId: OWNER_ID,
-          agentId: AGENT_ID,
-          threadId,
-          contentRef: "payload-thread-summary-01",
-          dataClassification: "private",
-          sourceStartSequence: 1,
-          sourceEndSequence: 8,
-          sourceWatermark: 8,
-          policyVersion: "thread-distillation-v1",
-          modelDescriptorRef: "deterministic/thread-distiller@v1",
-          createdAt: T1,
-        };
-      },
-    });
-
-    const formed = await service.form(request("user_message"));
-    expect(formed.injectedContentRefs.slice(0, 2)).toEqual([
-      "payload-thread-summary-01",
-      "payload-thread-message-01",
-    ]);
   });
 
   it("selects relevant permitted memories with provenance and traces each formation phase", async () => {
@@ -707,7 +673,7 @@ describe("Task 9 Memory and context formation", () => {
 
   it("[ADR-0286] brings every memory that clears the relevance threshold, with no count cap, and leaves out unrelated ones", async () => {
     const written: DecisionLedgerWrite[] = [];
-    const { adapters, service } = createService(undefined, {
+    const { adapters, service } = createService({
       append: async (write) => {
         written.push(write);
       },
@@ -728,7 +694,7 @@ describe("Task 9 Memory and context formation", () => {
 
   it("writes no ledger row when nothing was cut or only classification excluded a memory", async () => {
     const written: DecisionLedgerWrite[] = [];
-    const { adapters, service } = createService(undefined, {
+    const { adapters, service } = createService({
       append: async (write) => {
         written.push(write);
       },
