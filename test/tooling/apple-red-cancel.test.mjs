@@ -140,4 +140,12 @@ describe("取消 Mac 运行的工作流不执行 PR 的代码", () => {
     expect(source).not.toMatch(/npm (ci|install|run)|npx /u);
     expect(source).toContain("workflow_run.event == 'pull_request'");
   });
+
+  it("CI 被取消时不开机器：脚本对取消的结果什么都不做，12-21 有约 20 个这样的空作业排在浏览器修复前面", async () => {
+    expect(source).toContain(
+      `contains(fromJSON('["success","failure"]'), github.event.workflow_run.conclusion)`,
+    );
+    const nothing = await decide({ repo: "o/r", pull: 1, sha: "a", result: "cancelled" });
+    expect(nothing).toEqual({ action: "none", why: "result=cancelled" });
+  });
 });
