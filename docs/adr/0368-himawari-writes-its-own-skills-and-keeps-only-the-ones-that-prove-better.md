@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "997ab251bf59"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrML6S2Gmm7EC2ZXZPrC3snn"
+approved_at: "2026-12-21T21:37:34Z"
+approved_choice: "同意，直接用"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -35,6 +39,8 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 ## 要 Andy 定什么
 
 同意这份方案（决策卡上的版本号对得上“决定”一节）。只有一处是取舍：Himawari 自己沉淀的技能，试跑证明更好、而且当时没读过外来内容时，是直接用上并告诉你一声、可以撤回（推荐，第 5 条），还是每一个都先等你点头。
+
+结果：Andy 2026-12-22 06:37 JST 在决策卡上选了“同意，直接用”。
 
 <a id="answers"></a>
 
