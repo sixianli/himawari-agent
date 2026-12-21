@@ -3709,10 +3709,10 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
           .filter((call) => call.argv[1] === "--input-type=module")
           .map((call) => [call.argv[3], call.argv[4], call.allowedDomains]),
       ).toEqual([
-        ["https://www.google.com/", "default,no_pq,no_h2", ["www.google.com:443"]],
+        ["https://www.google.com/", "default,small_hello,no_h2,plain_ua", ["www.google.com:443"]],
         ["https://www.bing.com/", "default", ["www.bing.com:443"]],
       ]);
-      for (const variant of ["default", "no_pq", "no_h2"])
+      for (const variant of ["default", "small_hello", "no_h2", "plain_ua"])
         expect(child.stdout).toContain(`OPS_PROBE_CHROMIUM www.google.com ${variant} status=200`);
       expect(child.stdout).toContain("OPS_PROBE_CHROMIUM www.bing.com default status=200");
     } finally {
