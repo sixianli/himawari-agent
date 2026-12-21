@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "9e141cf80a8f"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrRnRACCt8QP8Qp1viNph8NK"
+approved_at: "2026-12-21T21:01:51Z"
+approved_choice: "开源 9B，0 美元"
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0229-native-apple-clients-and-device-api.md, docs/adr/0230-perception-records-and-memories-inferred-from-perception.md, docs/prd-v0.3.md"
