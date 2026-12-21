@@ -373,7 +373,7 @@ struct SenseRetentionView: View {
                 } label: {
                     Text(L.text("detail.save"))
                 }
-                .buttonStyle(.glassProminent)
+                .prominentButton()
                 .controlSize(.large)
                 .buttonSizing(.flexible)
                 .disabled(!valid || value == retention.days)

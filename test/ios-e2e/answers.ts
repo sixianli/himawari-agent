@@ -29,10 +29,24 @@ export const BROWSER_TOOL = "browser";
 export const HAND_OVER_PAGE_URL = "http://hand-over-e2e.invalid/";
 export const HAND_OVER_REASON = "登录要先过一个人机验证，这一步要你本人来。";
 export const HAND_OVER_PAGE = `<!doctype html><html><head><title>slider</title><style>
-body { margin: 0 }
-#button { position: fixed; top: 0; left: 0; width: 100%; height: 100%; font-size: 48px }
+body { margin: 0; width: 1280px; height: 720px }
+#track { position: absolute; left: 640px; top: 420px; width: 600px; height: 60px; background: #eef0f5 }
+#knob { position: absolute; left: 0; top: 0; width: 60px; height: 60px; background: #4e6ef2 }
 </style></head><body>
-<button id="button" onclick="document.title = 'verified'; this.textContent = 'verified'">verify</button>
+<div id="track" role="slider" aria-label="验证滑块" aria-valuenow="0"><div id="knob"></div></div>
+<script>
+let start = null;
+const knob = document.getElementById("knob");
+knob.addEventListener("mousedown", (event) => { start = event.clientX; });
+addEventListener("mousemove", (event) => {
+  if (start !== null && event.buttons === 1) knob.style.left = Math.max(0, Math.min(540, event.clientX - start)) + "px";
+});
+addEventListener("mouseup", (event) => {
+  if (start === null) return;
+  if (event.clientX - start > 300) document.title = "verified";
+  start = null;
+});
+</script>
 </body></html>`;
 export const HANDED_BACK = "你交还了，我接着办。页面标题：";
 export const SEARCH_REQUEST = "请在测试网站上搜索";

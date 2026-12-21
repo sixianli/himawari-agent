@@ -21,15 +21,19 @@ import {
   type ModelRequestTextKeeperPort,
   type ModelUsageObservation,
 } from "@himawari-agent/application/runtime-port";
+import {
+  CHAT_MATERIAL_NOW_EMPTY,
+  CHAT_TURN_CONTEXT_PREFACE,
+  CHAT_TURN_MATERIAL_RULES,
+} from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   approximateTokens,
   COMPACTION_TRIGGER_CAP_TOKENS,
   compactionModelOverrides,
-  compactionPrefixMessages,
   compactionTriggerTokens,
-  sharedSummaryContext,
-  sharedSummaryOptions,
+  fullSummaryContext,
+  keptMessageCount,
   toolResultClearingTriggerTokens,
 } from "../src/compaction-prefix.js";
 import {
@@ -72,14 +76,61 @@ async function readBody(incoming: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+function messagesStream(index: number, answer: Exclude<Reply, { status: number }>): string {
+  const event = (type: string, data: Record<string, unknown>) =>
+    `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+  const block =
+    "tool" in answer
+      ? [
+          event("content_block_start", {
+            index: 0,
+            content_block: { type: "tool_use", id: `toolu_${index}`, name: answer.tool, input: {} },
+          }),
+          event("content_block_delta", {
+            index: 0,
+            delta: { type: "input_json_delta", partial_json: answer.input },
+          }),
+        ]
+      : [
+          event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
+          event("content_block_delta", {
+            index: 0,
+            delta: { type: "text_delta", text: answer.text },
+          }),
+        ];
+  return [
+    event("message_start", {
+      message: {
+        id: `msg-${index}`,
+        type: "message",
+        role: "assistant",
+        model: "claude-loopback",
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: PROMPT_TOKENS, output_tokens: 0 },
+      },
+    }),
+    ...block,
+    event("content_block_stop", { index: 0 }),
+    event("message_delta", {
+      delta: { stop_reason: "tool" in answer ? "tool_use" : "end_turn" },
+      usage: { output_tokens: 5 },
+    }),
+    event("message_stop", {}),
+  ].join("");
+}
+
 async function loopback(reply: (index: number, body: string) => Reply) {
   const bodies: string[] = [];
   const affinities: (string | undefined)[] = [];
+  const betas: (string | undefined)[] = [];
   const server = createServer(async (incoming, response) => {
     const raw = await readBody(incoming);
     const index = bodies.push(raw) - 1;
     const affinity = incoming.headers["x-session-affinity"];
     affinities.push(typeof affinity === "string" ? affinity : undefined);
+    const beta = incoming.headers["anthropic-beta"];
+    betas.push(typeof beta === "string" ? beta : undefined);
     const answer = reply(index, raw);
     if ("status" in answer) {
       response.writeHead(answer.status, {
@@ -93,6 +144,10 @@ async function loopback(reply: (index: number, body: string) => Reply) {
       "content-type": "text/event-stream",
       "x-magpie-model": `opencode-go/model-${index % 2}`,
     });
+    if (new URL(incoming.url ?? "/", "http://127.0.0.1").pathname === "/v1/messages") {
+      response.end(messagesStream(index, answer));
+      return;
+    }
     const frame = (delta: Record<string, unknown>, finish?: string) =>
       `data: ${JSON.stringify({
         id: `chatcmpl-${index}`,
@@ -132,7 +187,7 @@ async function loopback(reply: (index: number, body: string) => Reply) {
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return { baseUrl: `http://127.0.0.1:${port}/v1`, bodies, affinities };
+  return { baseUrl: `http://127.0.0.1:${port}/v1`, bodies, affinities, betas };
 }
 
 interface Turn {
@@ -421,6 +476,7 @@ async function conversation(
   configure: (projection: ConversationProjection) => void = () => undefined,
   dependencies: Partial<PiAgentRuntimeAdapterDependencies> = {},
   expectCompleted = true,
+  nativeApi?: "anthropic-messages",
 ) {
   const server = await loopback(reply);
   const models = new ConfiguredPiModelBindingPort({
@@ -434,10 +490,14 @@ async function conversation(
         version: "v1",
         name: "loopback",
         api: "openai-completions",
+        ...(nativeApi === undefined ? {} : { nativeApi }),
         baseUrl: server.baseUrl,
         reasoning: false,
         input: ["text"],
-        cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+        cost:
+          nativeApi === undefined
+            ? { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }
+            : { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 6 },
         contextWindow: 100_000,
         maxTokens: 4096,
         capabilities: ["text", "tool_calling"],
@@ -482,6 +542,7 @@ async function conversation(
   return {
     bodies: server.bodies,
     affinities: server.affinities,
+    betas: server.betas,
     requestsPerTurn,
     projection,
     turnEvents,
@@ -705,7 +766,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       const names = (JSON.parse(body).tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       );
-      expect(names).toEqual(["web_search", "reminder_create"]);
+      expect(names).toEqual(["reminder_create", "web_search"]);
     }
     expect(bodies[2]).toContain("2026-11-06 15:00（Asia/Tokyo）");
   });
@@ -721,7 +782,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       (JSON.parse(bodies[0] ?? "").tools as { function: { name: string } }[]).map(
         (tool) => tool.function.name,
       ),
-    ).toEqual(["web_search", "reminder_create", "device_action", "perception_read"]);
+    ).toEqual(["reminder_create", "device_action", "perception_read", "web_search"]);
     expect(bodies[0]).not.toContain(PERCEPTION_MARKER);
     expect(bodies[1]).not.toContain(PERCEPTION_MARKER);
     expect(bodies[2]).not.toContain(PERCEPTION_MARKER);
@@ -923,6 +984,148 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     expect(head(0)).toBe(head(2));
     expect(head(0)).not.toContain("/home/andy/demo");
+  });
+
+  it("[I-261218-jwws] sends an unchanged runtime environment once even when it names a UTC instant the turn shows in the owner's time zone", async () => {
+    const environment: RuntimeProjectionContextBlock = {
+      authority: "non-authoritative",
+      kind: "runtime-environment",
+      ref: "runtime-environment",
+      content:
+        "运行环境说明：\n- 工作目录：/var/lib/himawari/workspace。\n【没处理成的事】\n- 来源 mail，原因 run_failed：70 件，最近一次 2026-12-11T12:38:12Z",
+      dataClassification: "private",
+    };
+    const { bodies } = await conversation(
+      ["看看目录", "再看一次", "现在呢"].map((prompt) => ({
+        prompt,
+        blocks: [ownerProfile, environment],
+      })),
+      (index) => ({ text: `回答${index}` }),
+    );
+    expect(findConversationBreak(bodies)).toBeNull();
+    const last = bodies.map((body) =>
+      JSON.stringify((JSON.parse(body) as { messages: unknown[] }).messages.at(-1)),
+    );
+    expect(last[0]).toContain("最近一次 2026-12-11T21:38:12+09:00");
+    expect(last[1]).not.toContain("工作目录：");
+    expect(last[2]).not.toContain("工作目录：");
+  });
+
+  describe("[ADR-0361] material that has not changed since it was last sent is not sent again", () => {
+    const material = (
+      kind: RuntimeProjectionContextBlock["kind"],
+      ref: string,
+      content: string,
+    ): RuntimeProjectionContextBlock => ({
+      authority: "non-authoritative",
+      kind,
+      ref,
+      content,
+      dataClassification: "private",
+    });
+    const rules = material("owner-rules", "owner-rules:agent", "用户的要求：\n- 早点睡");
+    const agenda = material("owner-agenda", "owner-agenda:agent", "安排：\n- 12/20 交报告");
+    const recall = material("conversation-recall", "conversation-recall", "以前聊过：海南行程");
+    const compactBeforeUserTurn = (userTurns: number) => (messages: readonly unknown[]) => {
+      const users = messages.filter((message) => (message as { role?: string }).role === "user");
+      if (
+        users.length !== userTurns ||
+        messages.some((message) => (message as { role?: string }).role === "compactionSummary")
+      )
+        return messages;
+      return [
+        {
+          role: "compactionSummary",
+          summary: "前面聊了作息和行程。",
+          tokensBefore: 5000,
+          timestamp: Date.parse(NOW),
+        },
+      ];
+    };
+    const turns: readonly Turn[] = [
+      { prompt: "第一轮", blocks: [rules, agenda, memoryBlock("M1 喝美式"), recall] },
+      { prompt: "第二轮", blocks: [rules, agenda, memoryBlock("M1 喝美式"), recall] },
+      {
+        prompt: "第三轮",
+        blocks: [
+          rules,
+          agenda,
+          memoryBlock("M1 改喝拿铁"),
+          memoryBlock("M2 养猫", "memory-2"),
+          recall,
+        ],
+      },
+      { prompt: "第四轮", blocks: [rules] },
+      { prompt: "第五轮", blocks: [rules] },
+      { prompt: "第六轮", blocks: [rules, agenda] },
+    ];
+
+    it("sends only the time when nothing changed, only the changed item, an emptied standing item once, and everything again after compaction", async () => {
+      const { bodies, requestsPerTurn } = await conversation(
+        turns,
+        (index) => ({ text: `回答${index}` }),
+        (projection) => {
+          projection.rewriteSaved = compactBeforeUserTurn(5);
+        },
+      );
+      expect(requestsPerTurn).toEqual([1, 1, 1, 1, 1, 1]);
+      expect(findConversationBreak(bodies.slice(0, 5))).toBeNull();
+      const parsed = bodies.map(
+        (body) => JSON.parse(body) as { messages: { role: string; content: unknown }[] },
+      );
+      const last = parsed.map((body) => JSON.stringify(body.messages.at(-1)));
+      const system = JSON.stringify(parsed[0]?.messages[0]);
+      expect(system).toContain(CHAT_TURN_MATERIAL_RULES.text);
+      for (const text of last) expect(text).toContain("本轮请求时间");
+      expect(last[0]).toContain("早点睡");
+      expect(last[0]).toContain("交报告");
+      expect(last[0]).toContain("M1 喝美式");
+      expect(last[0]).toContain("海南行程");
+      expect(last[0]).not.toContain("以下是系统为本轮附上的时间和资料");
+      expect(last[1]).not.toContain("[Himawari 资料");
+      expect(last[1]).not.toContain("[Himawari 用户的要求");
+      expect(last[2]).toContain("M1 改喝拿铁");
+      expect(last[2]).toContain("M2 养猫");
+      expect(last[2]).not.toContain("交报告");
+      expect(last[2]).not.toContain("海南行程");
+      expect(last[2]).not.toContain("早点睡");
+      expect(last[3]).toContain(CHAT_MATERIAL_NOW_EMPTY.text);
+      expect(last[3]).toContain('"kind\\":\\"owner-agenda\\"');
+      expect((last[3] ?? "").split(CHAT_MATERIAL_NOW_EMPTY.text)).toHaveLength(2);
+      expect(last[3]).not.toContain("早点睡");
+      expect(last[4]).not.toContain(CHAT_MATERIAL_NOW_EMPTY.text);
+      expect(last[5]).toContain("早点睡");
+      expect(last[5]).toContain("交报告");
+    });
+
+    it("REVERSE: a conversation frozen before the rule moved keeps the old preface and sends every item each turn", async () => {
+      const legacy = new FrozenPromptBundles();
+      const { bodies } = await conversation(
+        turns.slice(0, 2),
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+        {
+          promptBundles: {
+            resolve: async (input) => {
+              const bundle = await legacy.resolve(input);
+              return {
+                ...bundle,
+                systemPrompt: bundle.systemPrompt.replace(
+                  `\n\n${CHAT_TURN_MATERIAL_RULES.text}`,
+                  "",
+                ),
+              };
+            },
+          },
+        },
+      );
+      const last = bodies.map((body) =>
+        JSON.stringify((JSON.parse(body) as { messages: unknown[] }).messages.at(-1)),
+      );
+      expect(last[1]).toContain(CHAT_TURN_CONTEXT_PREFACE.text);
+      expect(last[1]).toContain("早点睡");
+      expect(last[1]).toContain("海南行程");
+    });
   });
 
   it("REVERSE: fails when the workspace is written back into the system prompt", async () => {
@@ -1199,7 +1402,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       },
     );
     expect(shared).toContain(false);
-    expect(purposes.filter((purpose) => purpose === "other").length).toBeGreaterThan(0);
+    expect(purposes.filter((purpose) => purpose === "compaction").length).toBeGreaterThan(0);
     expect(purposes.filter((purpose) => purpose === "chat").length).toBeGreaterThan(0);
     const summaries = bodies.filter((body) => body.includes("<conversation>"));
     expect(summaries.length).toBeGreaterThan(0);
@@ -1241,7 +1444,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(failure?.message).toMatch(/^provider_(status_\d{3}|message_withheld)$/);
   });
 
-  it("[COMPACT-2] sends the summary request with the conversation's own tools, system prompt and history up to the cut", async () => {
+  it("[COMPACT-2] [ADR-0339-D5] starts the summary request with the last request byte for byte, then its reply and the instruction", async () => {
     const turns: Turn[] = [
       { prompt: `第一问${"alpha bravo ".repeat(9000)}` },
       { prompt: `第二问${"charlie delta ".repeat(9000)}` },
@@ -1277,15 +1480,16 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     const summary = summaries[0];
     const normal = parsed[1];
     expect(summary.tools).toEqual(normal.tools);
-    expect(summary.messages.slice(0, -1)).toEqual(
-      normal.messages.slice(0, summary.messages.length - 1),
-    );
-    const summaryText = JSON.stringify(summary.messages.slice(0, -1));
-    expect(summaryText).toContain("第一问");
-    expect(summaryText).not.toContain("第二问");
+    expect(summary.messages.slice(0, normal.messages.length)).toEqual(normal.messages);
+    expect(summary.messages[normal.messages.length]).toMatchObject({
+      role: "assistant",
+      content: "回答1",
+    });
+    expect(summary.messages).toHaveLength(normal.messages.length + 2);
     expect(summary.messages.at(-1)).toMatchObject({ role: "user" });
+    expect(JSON.stringify(summary.messages.at(-1))).toMatch(/最后 \d+ 条消息会原样留在对话里/);
     expect(JSON.stringify(summary)).not.toContain("<conversation>");
-    expect(purposes).toContain("other");
+    expect(purposes).toContain("compaction");
   });
 
   it("[COMPACT-3] never runs a tool when the shared summary request comes back as a tool call, and reports the failed compaction", async () => {
@@ -1364,6 +1568,279 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       ["run-prefix-1", { generation: 1, handleTools: 4 }],
       ["run-prefix-3", { generation: 1, handleTools: 4 }],
     ]);
+  });
+
+  class LateGrantTools extends SearchTools {
+    override async listAuthorized(runId?: string): Promise<readonly RuntimeToolDescriptor[]> {
+      const [search, reminder] = (await super.listAuthorized()) as [
+        RuntimeToolDescriptor,
+        RuntimeToolDescriptor,
+      ];
+      const status: RuntimeToolDescriptor = {
+        capabilityRef: "execution.task.status",
+        capabilityHandleRef: null,
+        handleBound: true,
+        name: "background_task_status",
+        description: "Task status",
+        parameters: {
+          type: "object",
+          properties: { resourceRef: { type: "string" } },
+          required: ["resourceRef"],
+          additionalProperties: false,
+        },
+      };
+      if (runId === "run-prefix-1") return [reminder];
+      if (runId === "run-prefix-2") return [search, reminder];
+      return [search, reminder, status];
+    }
+  }
+
+  const messagesConversation = (bundles = new FrozenPromptBundles()) =>
+    conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 1
+          ? { tool: "web_search", input: JSON.stringify({ query: "傍晚天气" }) }
+          : { text: `回答${index}` },
+      () => undefined,
+      { tools: new LateGrantTools(), promptBundles: bundles },
+      true,
+      "anthropic-messages",
+    );
+
+  const requestTools = (body: string) =>
+    (JSON.parse(body).tools as { name: string }[]).map(({ name }) => name);
+
+  const toolChanges = (body: string) =>
+    (JSON.parse(body).messages as { role: string; content: unknown }[]).flatMap((message) =>
+      message.role === "system" && Array.isArray(message.content)
+        ? (
+            message.content as {
+              type: string;
+              tool: { name?: string; definition?: { name: string } };
+            }[]
+          ).map(({ type, tool }) => `${type}:${tool.definition?.name ?? tool.name}`)
+        : [],
+    );
+
+  it("[ADR-0360] on an interface that takes tool changes mid-conversation, tools that come and go are appended at the end and every request starts with the one before it", async () => {
+    const bundles = new FrozenPromptBundles();
+    const { bodies, betas, requestsPerTurn } = await messagesConversation(bundles);
+    expect(bundles.frozen?.generation).toBe(1);
+    expect(requestsPerTurn).toEqual([1, 2, 1]);
+    expect(findConversationBreak(bodies)).toBeNull();
+    for (const body of bodies)
+      expect(requestTools(body)).toEqual(["reminder_create", "__pi_deferred_placeholder__"]);
+    expect(bodies.map(toolChanges)).toEqual([
+      [],
+      ["tool_addition:web_search"],
+      ["tool_addition:web_search"],
+      ["tool_addition:web_search", "tool_addition:background_task_status"],
+    ]);
+    expect(
+      new Set(betas.map((beta) => beta?.split(",").includes("inline-tools-2026-09-15"))),
+    ).toEqual(new Set([true]));
+  });
+
+  it("[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again", async () => {
+    const { bodies, requestsPerTurn, turnEvents } = await conversation(
+      THREE_TURNS,
+      (index, body) =>
+        body.includes('"tool_addition"')
+          ? { status: 400 }
+          : index === 1
+            ? { tool: "web_search", input: JSON.stringify({ query: "傍晚天气" }) }
+            : { text: `回答${index}` },
+      () => undefined,
+      { tools: new LateGrantTools() },
+      true,
+      "anthropic-messages",
+    );
+    expect(bodies.filter((body) => body.includes('"tool_addition"'))).toHaveLength(1);
+    expect(bodies.map(toolChanges).slice(2)).toEqual([[], []]);
+    expect(requestTools(bodies[2] ?? "{}")).toContain("web_search");
+    expect(requestTools(bodies.at(-1) ?? "{}")).toEqual(
+      expect.arrayContaining(["reminder_create", "web_search", "background_task_status"]),
+    );
+    expect(requestsPerTurn).toEqual([1, 2, 1]);
+    expect(turnEvents.flat().filter((event) => event.type === "runtime.failed")).toEqual([]);
+  });
+
+  it("[ADR-0360] REVERSE: the check fails when a tool loaded mid-conversation is written into the opening tool list", async () => {
+    const { bodies } = await messagesConversation();
+    const late = JSON.parse(bodies.at(-1) ?? "{}") as {
+      tools: { name: string }[];
+      messages: { role: string; content: unknown }[];
+    };
+    const definitions = late.messages.flatMap((message) =>
+      message.role === "system" && Array.isArray(message.content)
+        ? (message.content as { tool: { definition?: { name: string } } }[]).flatMap(({ tool }) =>
+            tool.definition ? [tool.definition] : [],
+          )
+        : [],
+    );
+    const rewritten = JSON.stringify({
+      ...late,
+      tools: [...late.tools.slice(0, 1), definitions[0], ...late.tools.slice(1)],
+    });
+    expect(findConversationBreak([...bodies.slice(0, -1), rewritten])).toMatchObject({
+      where: "field:tools",
+      request: bodies.length - 1,
+    });
+  });
+
+  class SearchableTools extends SearchTools {
+    override async listAuthorized(): Promise<readonly RuntimeToolDescriptor[]> {
+      const [, reminder] = (await super.listAuthorized()) as [
+        RuntimeToolDescriptor,
+        RuntimeToolDescriptor,
+      ];
+      return [
+        reminder,
+        {
+          capabilityRef: "calendar.read",
+          capabilityHandleRef: null,
+          name: "calendar_read",
+          description: "读主人的日历。查某天有什么安排时用。",
+          parameters: {
+            type: "object",
+            properties: { day: { type: "string" } },
+            required: ["day"],
+            additionalProperties: false,
+          },
+        },
+        {
+          definition: "tool-search",
+          name: "tool_search",
+          capabilityRef: "context.tool_search",
+          capabilityHandleRef: null,
+        } as RuntimeToolDescriptor,
+      ];
+    }
+  }
+
+  const usageStore = (toolRuns: Record<string, number>) => ({
+    store: {
+      record: async () => undefined,
+      toolUsageStats: async () => ({
+        runs: 100,
+        modelCalls: 220,
+        inputTokens: 220 * 100_000,
+        compactions: 4,
+        compactionInputTokens: 600_000,
+        compactionOutputTokens: 12_000,
+        toolRuns,
+      }),
+    },
+    onFailure: () => undefined,
+  });
+
+  const searchConversation = (
+    toolRuns: Record<string, number>,
+    nativeApi: "anthropic-messages" | null = "anthropic-messages",
+  ) =>
+    conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 1
+          ? { tool: "tool_search", input: JSON.stringify({ query: "calendar" }) }
+          : index === 2
+            ? { tool: "calendar_read", input: JSON.stringify({ day: "2026-11-03" }) }
+            : { text: `回答${index}` },
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore(toolRuns),
+      },
+      true,
+      nativeApi ?? undefined,
+    );
+
+  it("[ADR-0360] a rarely used tool is left out of the opening list, found with tool_search and appended at the end, and every request starts with the one before it", async () => {
+    const { bodies, requestsPerTurn } = await searchConversation({ reminder_create: 60 });
+    expect(requestsPerTurn).toEqual([1, 3, 1]);
+    expect(findConversationBreak(bodies)).toBeNull();
+    for (const body of bodies)
+      expect(requestTools(body)).toEqual([
+        "reminder_create",
+        "tool_search",
+        "__pi_deferred_placeholder__",
+      ]);
+    const system = JSON.stringify(JSON.parse(bodies[0] ?? "{}").system);
+    expect(system).toContain("- calendar_read: 读主人的日历。");
+    expect(bodies.map(toolChanges)).toEqual([
+      [],
+      [],
+      ["tool_addition:calendar_read"],
+      ["tool_addition:calendar_read"],
+      ["tool_addition:calendar_read"],
+    ]);
+    const results = (JSON.parse(bodies[2] ?? "{}").messages as { content: unknown }[])
+      .map(({ content }) => JSON.stringify(content))
+      .join("");
+    expect(results).toContain("已加载下面这些工具");
+  });
+
+  it("[ADR-0360] on an interface that cannot take tool changes mid-conversation, a found tool joins the tool list from the next call and stays there", async () => {
+    const { bodies } = await searchConversation({ reminder_create: 60 }, null);
+    const names = bodies.map((body) =>
+      (JSON.parse(body).tools as { function: { name: string } }[]).map(
+        ({ function: { name } }) => name,
+      ),
+    );
+    expect(names).toEqual([
+      ["reminder_create", "tool_search"],
+      ["reminder_create", "tool_search"],
+      ["reminder_create", "tool_search", "calendar_read"],
+      ["reminder_create", "tool_search", "calendar_read"],
+      ["reminder_create", "tool_search", "calendar_read"],
+    ]);
+    expect(findConversationBreak(bodies.slice(2))).toBeNull();
+  });
+
+  it("[ADR-0360] REVERSE: when every tool is used in most turns all stay in the opening list and tool_search is not offered", async () => {
+    const { bodies, requestsPerTurn } = await conversation(
+      THREE_TURNS,
+      (index) => ({ text: `回答${index}` }),
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60, calendar_read: 60 }),
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([1, 1, 1]);
+    for (const body of bodies)
+      expect(requestTools(body)).toEqual([
+        "reminder_create",
+        "calendar_read",
+        "__pi_deferred_placeholder__",
+      ]);
+    const system = JSON.stringify(JSON.parse(bodies[0] ?? "{}").system);
+    expect(system).not.toContain("- calendar_read:");
+    expect(system).not.toContain("tool_search");
+    expect(bodies.flatMap(toolChanges)).toEqual([]);
+  });
+
+  it("[ADR-0360] REVERSE: the check fails when a tool change is sent as a system message with text", () => {
+    const body = (messages: unknown[]) => JSON.stringify({ model: "m", messages, stream: true });
+    const a = { role: "user", content: "a" };
+    const change = {
+      role: "system",
+      content: [
+        { type: "tool_addition", tool: { type: "tool_definition", definition: { name: "x" } } },
+      ],
+    };
+    expect(findPrefixBreak(body([a]), body([a, change]))).toBeNull();
+    expect(
+      findPrefixBreak(
+        body([a]),
+        body([a, { ...change, content: [...change.content, { type: "text", text: "later" }] }]),
+      ),
+    ).toMatchObject({ where: "mid-system-message", index: 1 });
   });
 
   const retryAdapter = (
@@ -1582,7 +2059,7 @@ async function readingConversation(tools: PageTools, recallId = "call-0") {
   return conversation(
     READING_TURNS,
     (index, body) => {
-      PROMPT_TOKENS = index === 4 ? 60_000 : 20_000;
+      PROMPT_TOKENS = index === 4 ? 70_000 : 20_000;
       if (index < 5)
         return { tool: "web_search", input: JSON.stringify({ query: `第${index}篇` }) };
       if (index === 5) return { text: "读完了。" };
@@ -1604,9 +2081,9 @@ function toolContents(body: string): string[] {
     );
 }
 
-describe("[I-66] [CLEAR] clearing old tool results once, then appending again", () => {
-  it("[CLEAR-1] replaces the older results with a placeholder in one batch, keeps the last 3, and only appends afterwards", async () => {
-    const { bodies } = await readingConversation(new PageTools(1_500));
+describe("[I-66] [CLEAR] clearing old tool results once at the compaction line, then appending again", () => {
+  it("[CLEAR-1] [ADR-0339-D4] at the compaction line replaces the oldest results with a placeholder down to the clearing line, and only appends afterwards", async () => {
+    const { bodies } = await readingConversation(new PageTools(4_500));
     const breaks = bodies
       .map((body, index) => (index === 0 ? null : findPrefixBreak(bodies[index - 1] ?? "", body)))
       .flatMap((found, index) => (found ? [index] : []));
@@ -1623,7 +2100,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
   });
 
   it("[CLEAR-2] tool_result_get brings back the original text of a cleared result as a new tool result at the end", async () => {
-    const { bodies } = await readingConversation(new PageTools(1_500));
+    const { bodies } = await readingConversation(new PageTools(4_500));
     const last = bodies.at(-1) ?? "";
     const contents = toolContents(last);
     expect(contents[0]).toContain("编号 call-0");
@@ -1632,7 +2109,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
   });
 
   it("[CLEAR-6] records a recall as a lookup that ran, found or not, so it never reads as unconfirmed", async () => {
-    const found = await readingConversation(new PageTools(1_500));
+    const found = await readingConversation(new PageTools(4_500));
     const recalls = (
       found.projection.saved as {
         role: string;
@@ -1644,7 +2121,7 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
       .map((message) => message.details);
     expect(recalls).toHaveLength(1);
     expect(recalls[0]).toMatchObject({ productOutcome: "succeeded", dispatchState: "accepted" });
-    const missing = await readingConversation(new PageTools(1_500), "call-missing");
+    const missing = await readingConversation(new PageTools(4_500), "call-missing");
     const notFound = (
       missing.projection.saved as { toolName?: string; details?: Record<string, unknown> }[]
     ).filter((message) => message.toolName === "tool_result_get");
@@ -1669,14 +2146,14 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
     const { bodies } = await conversation(
       READING_TURNS,
       (index) => {
-        PROMPT_TOKENS = index === 4 ? 60_000 : 20_000;
+        PROMPT_TOKENS = index === 4 ? 70_000 : 20_000;
         if (index < 5)
           return { tool: "web_search", input: JSON.stringify({ query: `第${index}篇` }) };
         if (index === 5) return { text: `读完了，第一篇给的是 ${secret}。` };
         return { text: "就是那个。" };
       },
       () => undefined,
-      { tools: new SecretPageTools(1_500) },
+      { tools: new SecretPageTools(4_500) },
     );
     expect(bodies.length).toBeGreaterThan(6);
     for (const body of bodies) expect(body).not.toContain(secret);
@@ -1690,19 +2167,19 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
     const { bodies } = await conversation(
       [
         READING_TURNS[0] as Turn,
-        { prompt: `接着说${"alpha bravo ".repeat(9000)}`, occurredAt: "2026-11-02T00:44:00.000Z" },
+        { prompt: `接着说${"alpha bravo ".repeat(1000)}`, occurredAt: "2026-11-02T00:44:00.000Z" },
         { prompt: "好，先这样", occurredAt: "2026-11-02T00:50:00.000Z" },
       ],
       (index, body) => {
         if (body.includes("不要接着对话")) return { text: "摘要：读过五篇网页。" };
-        PROMPT_TOKENS = index === 4 ? 60_000 : index === 6 ? 90_000 : 20_000;
+        PROMPT_TOKENS = index === 4 ? 70_000 : index === 6 ? 90_000 : 20_000;
         if (index < 5)
           return { tool: "web_search", input: JSON.stringify({ query: `第${index}篇` }) };
         return { text: `回答${index}` };
       },
       () => undefined,
       {
-        tools: new PageTools(1_500),
+        tools: new PageTools(4_500),
         promptBundles: new FrozenPromptBundles(),
         onCompactionSummaryRequest: (_request, summary) => shared.push(summary.sharedHead),
       },
@@ -1713,64 +2190,76 @@ describe("[I-66] [CLEAR] clearing old tool results once, then appending again", 
     expect(toolContents(summary).some((content) => content.includes("网页正文0："))).toBe(false);
   });
 
-  it("[CLEAR-3] REVERSE: leaves every result in place when the older ones add up to less than 5000 tokens", async () => {
+  it("[CLEAR-3] [ADR-0339-D4] REVERSE: leaves every result in place over the clearing line while the cache is alive and the compaction line is not reached", async () => {
     const { bodies } = await readingConversation(new PageTools(400));
     expect(findConversationBreak(bodies)).toBeNull();
     expect(bodies.some((body) => body.includes("tool_result_get 按这个编号取回"))).toBe(false);
   });
 
   it("[CLEAR-4] REVERSE: never clears the results of a tool that asks to stay in the context", async () => {
-    const { bodies } = await readingConversation(new PageTools(1_500, true));
+    const { bodies } = await readingConversation(new PageTools(4_500, true));
     expect(findConversationBreak(bodies)).toBeNull();
     expect(toolContents(bodies[5] ?? "")[0]).toContain("网页正文0");
   });
 });
 
-describe("[I-66] [COMPACT-2] sharing the conversation's head with the summary request", () => {
-  const prefix = [compactUser("第一问")];
+describe("[I-66] [COMPACT-2] [ADR-0339-D5] the summary request repeats the whole last request", () => {
+  const sent = [compactUser("第一问"), compactUser("第二问")];
+  const answer: Message = {
+    role: "assistant",
+    content: [{ type: "text", text: "回答" }],
+    api: "anthropic-messages",
+    provider: "magpie",
+    model: "claude",
+    usage: {
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "stop",
+    timestamp: 2,
+  };
+  const build = (overrides: Partial<Parameters<typeof fullSummaryContext>[0]> = {}) =>
+    fullSummaryContext({
+      lastRequest: compactLast(sent),
+      since: [answer],
+      keptMessages: 2,
+      contextWindow: 100_000,
+      maxTokens: 4_000,
+      ...overrides,
+    });
 
-  it("appends the instruction after the same history, system prompt and tools", () => {
-    const context = compactLast([...prefix, compactUser("第二问")]);
-    const shared = sharedSummaryContext(context, prefix, 100_000, 4_000);
+  it("starts with the last request byte for byte, adds what came after it, then the instruction naming how many messages stay", () => {
+    const context = compactLast(sent);
+    const shared = build({ lastRequest: context });
     expect(shared?.systemPrompt).toBe(context.systemPrompt);
     expect(shared?.tools).toBe(context.tools);
-    expect(shared?.messages.slice(0, 1)).toEqual(prefix);
-    expect(shared?.messages).toHaveLength(2);
-    expect(shared?.messages.at(-1)).toMatchObject({ role: "user" });
+    expect(shared?.messages.slice(0, sent.length)).toEqual(sent);
+    expect(shared?.messages[sent.length]).toBe(answer);
+    expect(shared?.messages).toHaveLength(sent.length + 2);
+    const instruction = JSON.stringify(shared?.messages.at(-1));
+    expect(instruction).toContain("不要接着对话");
+    expect(instruction).toContain("最后 2 条消息会原样留在对话里");
   });
 
-  it("REVERSE: gives up when the history differs, is shorter, or there is no earlier request", () => {
-    expect(
-      sharedSummaryContext(compactLast([compactUser("别的")]), prefix, 100_000, 4_000),
-    ).toBeUndefined();
-    expect(sharedSummaryContext(compactLast([]), prefix, 100_000, 4_000)).toBeUndefined();
-    expect(sharedSummaryContext(undefined, prefix, 100_000, 4_000)).toBeUndefined();
-    expect(sharedSummaryContext(compactLast(prefix), undefined, 100_000, 4_000)).toBeUndefined();
+  it("REVERSE: gives up with no earlier request, no reply after it, or a cut it cannot find", () => {
+    expect(build({ lastRequest: undefined })).toBeUndefined();
+    expect(build({ since: [] })).toBeUndefined();
+    expect(build({ since: [compactUser("又一问")] })).toBeUndefined();
+    expect(build({ keptMessages: undefined })).toBeUndefined();
+    expect(keptMessageCount([], "missing")).toBeUndefined();
   });
 
   it("REVERSE: gives up when the system prompt, tools and history do not fit the window", () => {
     const big = [compactUser("汉".repeat(30_000))];
-    expect(sharedSummaryContext(compactLast(big), big, 100_000, 4_000)).toBeDefined();
-    expect(sharedSummaryContext(compactLast(big), big, 30_000, 4_000)).toBeUndefined();
-    const heavyPrompt = compactLast(prefix, "字".repeat(60_000));
-    expect(sharedSummaryContext(heavyPrompt, prefix, 50_000, 4_000)).toBeUndefined();
-  });
-
-  it("REVERSE: the compaction hook gives no prefix for overflow, a split turn or a cut it cannot find", () => {
-    const base = {
-      preparation: { isSplitTurn: false, firstKeptEntryId: "missing" },
-      branchEntries: [],
-    };
-    expect(compactionPrefixMessages({ ...base, reason: "overflow" })).toBeUndefined();
+    expect(build({ lastRequest: compactLast(big) })).toBeDefined();
+    expect(build({ lastRequest: compactLast(big), contextWindow: 30_000 })).toBeUndefined();
     expect(
-      compactionPrefixMessages({
-        ...base,
-        reason: "threshold",
-        preparation: { isSplitTurn: true, firstKeptEntryId: "missing" },
-      }),
+      build({ lastRequest: compactLast(sent, "字".repeat(60_000)), contextWindow: 50_000 }),
     ).toBeUndefined();
-    expect(compactionPrefixMessages({ ...base, reason: "threshold" })).toBeUndefined();
-    expect(compactionPrefixMessages({ ...base, reason: "manual" })).toBeUndefined();
   });
 
   it("[COMPACT-4] caps the compaction trigger at 150K for a large window and leaves a small window on Pi's default", () => {
@@ -1815,18 +2304,6 @@ describe("[I-66] [COMPACT-2] sharing the conversation's head with the summary re
     expect(approximateTokens("汉".repeat(1_000))).toBeGreaterThan(
       approximateTokens("a".repeat(1_000)) * 2,
     );
-  });
-
-  it("takes the session id and cache setting from the last normal request, not from Pi's summary call", () => {
-    expect(
-      sharedSummaryOptions(
-        { sessionId: "pi-fresh", cacheRetention: "none", maxTokens: 9 },
-        { sessionId: "himawari-1", cacheRetention: "long" },
-      ),
-    ).toEqual({ maxTokens: 9, sessionId: "himawari-1", cacheRetention: "long" });
-    expect(
-      sharedSummaryOptions({ sessionId: "pi-fresh", cacheRetention: "none" }, undefined),
-    ).toEqual({});
   });
 });
 

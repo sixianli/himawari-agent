@@ -47,7 +47,7 @@ public struct FileViewer: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
                 .toolbarVisibility(chromeHidden ? .hidden : .visible, for: .navigationBar)
-                .safeAreaInset(edge: .bottom) { modePicker }
+                .safeAreaInset(edge: .bottom) { modePicker.pinnedBar("file.mode") }
                 .animation(.default, value: chromeHidden)
         }
         .sheet(isPresented: $showingChanges) {

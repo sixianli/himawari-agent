@@ -14,6 +14,7 @@ import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import {
   RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
+  TOOL_SEARCH_CAPABILITY_REF,
 } from "./production-context-recall.js";
 import {
   CONVERSATION_OPEN_CAPABILITY_REF,
@@ -40,6 +41,7 @@ import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
+import { FILE_APPLY_CAPABILITY_REF } from "./production-file-changes.js";
 import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
@@ -778,6 +780,19 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...READ_DEFAULTS,
+    tool: "tool_search",
+    family: "builtin",
+    capabilityRef: TOOL_SEARCH_CAPABILITY_REF,
+    operation: "read",
+    targetType: "conversation-context",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: RUNTIME_CONTEXT_EXECUTOR,
+    deduplication: "run_and_tool_call",
+    detail: detail({ zh: "找工具", en: "Find a tool", ja: "ツールを探す" }, "query"),
+  },
+  {
+    ...READ_DEFAULTS,
     tool: "perception_read",
     family: "builtin",
     capabilityRef: PERCEPTION_READ_CAPABILITY_REF,
@@ -856,6 +871,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     detail: detail(
       { zh: "改 Himawari 的设置", en: "Change a Himawari setting", ja: "Himawari の設定を変える" },
       "setting",
+    ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "workspace_file_apply",
+    undo: "not_listed",
+    capabilityRef: FILE_APPLY_CAPABILITY_REF,
+    operation: "apply",
+    targetType: "owner-file",
+    standingRuleChange: false,
+    detail: detail(
+      {
+        zh: "把草稿里的改动收进你的文件",
+        en: "Apply a drafted change to your file",
+        ja: "下書きの変更をファイルに反映",
+      },
+      "path",
     ),
   },
   {

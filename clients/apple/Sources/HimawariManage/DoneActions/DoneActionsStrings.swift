@@ -8,17 +8,9 @@ extension M {
         text("\(count) 件可撤回", ja: "\(count) 件取り消せます", en: "\(count) can be undone")
     }
 
-    static var doneActionsLoadFailed: String { text("没读到做过的事，下拉再试一次", ja: "読み込めませんでした。引っ張って再試行", en: "Couldn't load. Pull to try again") }
-    static var doneActionsEmpty: String { text("Himawari 还没替你做过要记下来的事", ja: "記録するようなことはまだしていません", en: "Nothing to list yet") }
+    static var doneActionsLoadFailed: String { text("读不到做过的事", ja: "読み込めません", en: "Couldn't Load") }
+    static var doneActionsEmpty: String { text("还没有做过的事", ja: "まだ記録はありません", en: "Nothing Yet") }
     static var doneActionsLoadMore: String { text("再往前看", ja: "さらに前を見る", en: "Show earlier") }
-
-    static func doneActionsDay(_ day: DoneActionDay) -> String {
-        switch day {
-        case .today: text("今天", ja: "今日", en: "Today")
-        case .yesterday: text("昨天", ja: "昨日", en: "Yesterday")
-        case let .day(month, day): text("\(month) 月 \(day) 日", ja: "\(month)月\(day)日", en: "\(month)/\(day)")
-        }
-    }
 
     static var doneActionsHoldGroup: String { text("撤回", ja: "取り消し", en: "Undo") }
     static var doneActionsHoldLabel: String { text("发出前等几秒", ja: "送る前に待つ秒数", en: "Wait before sending") }
@@ -73,7 +65,7 @@ extension M {
     }
 
     static var doneActionTryNote: String {
-        text("这件事没有现成的撤回，Himawari 会先写出要怎么补救，给你一张卡看清楚，你同意了才做。", ja: "これには用意された取り消し方法がありません。Himawari が直し方を書いてカードで見せ、あなたが同意してから実行します。", en: "There's no built-in undo for this. Himawari will write up how to fix it and show you a card first; nothing happens until you agree.")
+        text("没有现成的撤回：Himawari 先写出补救办法，你同意了才做。", ja: "用意された取り消しはありません。直し方を見せ、同意してから実行します。", en: "No built-in undo. Himawari shows how it would fix this and waits for your OK.")
     }
 
     static var doneActionTried: String {
@@ -177,11 +169,11 @@ extension M {
     }
 
     static func doneActionTime(_ date: Date) -> String {
-        date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+        date.formatted(date: .omitted, time: .shortened)
     }
 
     static func doneActionWhen(_ date: Date, now: Date) -> String {
-        doneActionsDay(DoneActionDay(date, now: now)) + " " + doneActionTime(date)
+        SystemDate.dayAndTime(date, now: now)
     }
 
     static func doneActionDetail(_ detail: DoneAction.Detail) -> String {

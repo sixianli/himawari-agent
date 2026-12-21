@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
@@ -84,7 +85,7 @@ const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freez
   screenshot: ["action", "browser"],
   sign_in: ["action", "browser", "item", "fields", "submit", "purpose"],
   ask_code: ["action", "browser", "ref", "submit", "purpose"],
-  hand_over: ["action", "browser", "reason", "fields"],
+  hand_over: ["action", "browser", "reason", "fields", "ref"],
 });
 const APP_SIGN_IN_FIELDS = ["username", "password"] as const;
 const APP_SIGN_IN_VALUE_CHARACTERS = 4096;
@@ -143,6 +144,7 @@ export interface BrowserComputerExecInput {
   readonly deadlineAt: string;
   readonly maxOutputBytes: number;
   readonly computer: "browser";
+  readonly signal?: AbortSignal;
 }
 
 export interface BrowserComputerExecResult {
@@ -181,6 +183,7 @@ export interface BrowserToolHooks {
     handOver: {
       readonly browser: BrowserProfile;
       readonly waitMs: number;
+      readonly spot?: string;
       readonly signIn?: {
         readonly host: string;
         readonly fields: readonly ("username" | "password")[];
@@ -189,6 +192,7 @@ export interface BrowserToolHooks {
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<BrowserHandOverOutcome>;
   readonly markExternalContent: () => Promise<void>;
+  readonly signal?: AbortSignal;
 }
 
 export interface BrowserToolResult {
@@ -554,6 +558,7 @@ export class ProductionBrowserTools {
   readonly #heldCodes = new Map<string, HeldCodes>();
   readonly #signIns = new Map<string, PendingSignIn>();
   readonly #macRuns = new Set<string>();
+  readonly #stopping = new AsyncLocalStorage<AbortSignal | undefined>();
   #ownerRoute: "cloud" | "mac" = "cloud";
 
   constructor(options: ProductionBrowserToolsOptions) {
@@ -574,7 +579,11 @@ export class ProductionBrowserTools {
     this.#options = options;
   }
 
-  async run(
+  run(invocation: RuntimeToolInvocation, hooks: BrowserToolHooks): Promise<BrowserToolResult> {
+    return this.#stopping.run(hooks.signal, () => this.#run(invocation, hooks));
+  }
+
+  async #run(
     invocation: RuntimeToolInvocation,
     hooks: BrowserToolHooks,
   ): Promise<BrowserToolResult> {
@@ -714,6 +723,8 @@ export class ProductionBrowserTools {
       throw invalid("reason");
     if (invocation.arguments["fields"] !== undefined && target.profile !== "owner")
       throw invalid("fields");
+    const spot = invocation.arguments["ref"];
+    if (spot !== undefined && (typeof spot !== "string" || !REF.test(spot))) throw invalid("ref");
     if (sites.length === 0)
       throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
     const key = signInKey(invocation);
@@ -731,7 +742,7 @@ export class ProductionBrowserTools {
         : (resumed ?? (await this.#prepareSignIn(invocation, sites)));
     if (signIn) this.#signIns.set(key, signIn);
     else if (earlier) this.#signIns.delete(key);
-    return this.#awaitHandOver(invocation, target, reason.trim(), signIn, hooks, () => {
+    return this.#awaitHandOver(invocation, target, reason.trim(), spot, signIn, hooks, () => {
       if (signIn && this.#signIns.get(key) === signIn) this.#signIns.delete(key);
     });
   }
@@ -740,6 +751,7 @@ export class ProductionBrowserTools {
     invocation: RuntimeToolInvocation,
     target: BrowserTarget,
     reason: string,
+    spot: string | undefined,
     signIn: PendingSignIn | null,
     hooks: BrowserToolHooks,
     settled: () => void,
@@ -748,6 +760,7 @@ export class ProductionBrowserTools {
       {
         browser: target.profile,
         waitMs: this.#options.handOverWaitMs,
+        ...(spot ? { spot } : {}),
         ...(signIn
           ? {
               signIn: {
@@ -1257,6 +1270,8 @@ export class ProductionBrowserTools {
   ): Promise<ProgramResponse> {
     if (onMac && MAC_CHROME_ACTIONS.has(String(request["action"])))
       return this.#execMac(request, deadlineAt);
+    const signal = this.#stopping.getStore();
+    signal?.throwIfAborted();
     let result: BrowserComputerExecResult;
     try {
       result = await this.#options.computer.exec({
@@ -1267,6 +1282,7 @@ export class ProductionBrowserTools {
         deadlineAt,
         maxOutputBytes: this.#options.maxOutputBytes,
         computer: "browser",
+        ...(signal ? { signal } : {}),
       });
     } catch (error) {
       const code =

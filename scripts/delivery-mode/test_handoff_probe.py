@@ -189,6 +189,15 @@ def samples_the_probe_would_have_written(log, interval):
     return samples, up - down
 
 
+class SlowestWaitTest(unittest.TestCase):
+    def test_the_report_says_when_the_slowest_request_started_and_how_many_waited_past_the_grace(self):
+        grace = app_grace()
+        samples = [{'kind': 'stream', 'event': 'open', 'at': 0.0}, {'kind': 'request', 'start': 1.0, 'end': 1.1, 'ok': True}, {'kind': 'request', 'start': 5.0, 'end': 5.0 + grace + 0.5, 'ok': True}, {'kind': 'request', 'start': 6.0, 'end': 6.0 + grace, 'ok': True}, {'kind': 'probe', 'event': 'stop', 'at': 20.0}]
+        summary = probe.summarize(samples, grace)
+        self.assertEqual((summary['slowestWaitStartedAt'], summary['waitsOverGrace']), (5.0, 2))
+        self.assertIn('request-wait', summary['over'])
+
+
 class RealDeployTest(unittest.TestCase):
     def test_run_50043717881_the_deploy_andy_saw_as_reconnecting_at_21_00_is_over_the_gate(self):
         samples, down_for = samples_the_probe_would_have_written(RUN_50043717881.read_text(), settings()['intervalSeconds'])

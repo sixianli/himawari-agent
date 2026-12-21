@@ -224,6 +224,50 @@ describe("检查失败时失败用例和命令日志进作业摘要和作业日�
     expect(text).not.toContain("not listed in result.json");
     expect(text).not.toContain("<testsuite/>");
   });
+  it("vitest 超时的用例在 JSON 报告里只剩占位的 STACK_TRACE_ERROR，诊断改用同一条在 JUnit 报告里的超时原因（I-261216-2qxj）", () => {
+    const fixture = (name) =>
+      readFileSync(path.join(import.meta.dirname, "fixtures/vitest-timeout", name), "utf8");
+    expect(fixture("tests.json")).toContain("Error: STACK_TRACE_ERROR");
+    const text = renderFailedLogs({
+      title: "tests/others 失败诊断",
+      reports: folder({
+        "result.json": JSON.stringify({
+          status: "failed",
+          reports: [
+            { path: "tests/contracts.json", kind: "json" },
+            { path: "tests/contracts.xml", kind: "junit" },
+          ],
+        }),
+        "tests/contracts.json": fixture("tests.json"),
+        "tests/contracts.xml": fixture("tests.xml"),
+      }),
+    });
+    expect(text).toContain(
+      "/work/packages/persistence-sqlite/test/timeout.test.mjs > migration engine preserves history",
+    );
+    expect(text).toContain("Error: Test timed out in 50ms.");
+    expect(text).not.toContain("STACK_TRACE_ERROR");
+    expect(text).toContain("chunk-artifact.js");
+  });
+  it("JUnit 报告里找不到同一条用例时，照旧显示 JSON 报告里的报错", () => {
+    const fixture = (name) =>
+      readFileSync(path.join(import.meta.dirname, "fixtures/vitest-timeout", name), "utf8");
+    const text = renderFailedLogs({
+      title: "t",
+      reports: folder({
+        "result.json": JSON.stringify({
+          status: "failed",
+          reports: [
+            { path: "tests.json", kind: "json" },
+            { path: "tests.xml", kind: "junit" },
+          ],
+        }),
+        "tests.json": fixture("tests.json"),
+        "tests.xml": fixture("tests.xml").replace("preserves history", "another test"),
+      }),
+    });
+    expect(text).toContain("Error: STACK_TRACE_ERROR");
+  });
   it("失败用例太多时只显示前 30 条并报数量", () => {
     const extra = Array.from({ length: 50 }, (_, index) => ({
       status: "failed",

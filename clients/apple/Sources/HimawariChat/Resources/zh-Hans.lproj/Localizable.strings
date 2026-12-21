@@ -1,4 +1,3 @@
-"chat.back" = "返回";
 "chat.input.placeholder" = "打字，或点麦克风说话";
 "chat.send" = "发送";
 "chat.queued.sending" = "发送中";
@@ -180,7 +179,7 @@
 "browser.live.publicPlace" = "你的云端电脑 · 不登录的浏览器";
 "browser.live.connecting" = "正在连上浏览器";
 "browser.live.watching" = "Himawari 在操作";
-"browser.live.driving" = "你在操作。Himawari 这段时间不看画面，也不记你按了什么。";
+"browser.live.driving" = "你在操作";
 "browser.live.ending" = "还剩 %@ 秒就自动交还给 Himawari";
 "browser.live.timeLimit" = "接手时间到了，已经交还给 Himawari";
 "browser.live.takenElsewhere" = "你在另一台设备上接手了，这里只看画面";
@@ -190,6 +189,9 @@
 "browser.live.ended" = "画面断开了";
 "browser.live.takeOver" = "我来接手";
 "browser.live.giveBack" = "交还给 Himawari";
+"browser.live.giveBackShort" = "交还";
+"browser.live.privacy" = "Himawari 在你操作时不看画面，也不记你按了什么。一根手指点和拖，两根手指放大、挪画面，双击看整页。";
+"browser.live.pageMoved" = "网页换了一页。办完了就交还。";
 "browser.live.typeHint" = "输入文字，送进网页";
 "browser.live.send" = "送进去";
 "browser.live.keys" = "按键";

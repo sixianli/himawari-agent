@@ -2,19 +2,27 @@ import type { DeveloperRunCall } from "@himawari-agent/application/developer-met
 import type { CacheMissCause, ModelRequestPart } from "@himawari-agent/application/model-usage";
 import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contracts";
 import {
-  avoidableMisses,
-  CACHE_EXPIRED_GAP_MS,
-  CACHE_WARM_GAP_MS,
-  type CacheCall,
+  AVOIDABLE_KINDS,
+  avoidableMicros,
+  keepaliveCalls,
+  keepaliveMicros,
+  MISS_DETAILS,
+  MISS_KINDS,
+  MISS_TITLES,
+  type MissKind,
+  type MissShare,
+  missShares,
+  readsByGap,
+  retentions,
+} from "./cache-misses.js";
+import {
   cacheCalls,
   deployTicks,
   hitRate,
   isChat,
   localDays,
-  missedMicros,
   runsIn,
   type ScreenContext,
-  uncached,
 } from "./context.js";
 import { dollars, percent, row, stamp } from "./format.js";
 import {
@@ -77,12 +85,6 @@ function median(values: readonly number[]): number | null {
     : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
 }
 
-export function missCallTarget(call: CacheCall): string | null {
-  return call.previous
-    ? runTarget(call.runId, call.invocationId, call.previous.runId, call.previous.invocationId)
-    : runTarget(call.runId, call.invocationId);
-}
-
 export function missCallIds(target: string | null): {
   readonly current: readonly [string, string] | null;
   readonly previous: readonly [string, string] | null;
@@ -109,23 +111,6 @@ export function firstDifference(
   return null;
 }
 
-function buckets(context: ScreenContext) {
-  const calls = cacheCalls(context);
-  const zero = calls.filter((call) => call.cacheReadTokens === 0);
-  const near = avoidableMisses(calls);
-  const mid = zero.filter(
-    (call) =>
-      call.gapMs !== null && call.gapMs >= CACHE_WARM_GAP_MS && call.gapMs < CACHE_EXPIRED_GAP_MS,
-  );
-  const expired = zero.filter((call) => call.gapMs === null || call.gapMs >= CACHE_EXPIRED_GAP_MS);
-  const partial = calls.filter((call) => call.cacheReadTokens > 0);
-  return { calls, near, mid, expired, partial };
-}
-
-function money(calls: readonly CacheCall[]): number {
-  return sum(calls.map((call) => missedMicros(call)));
-}
-
 function firstInputs(context: ScreenContext) {
   const runs = new Map(runsIn(context).map((run) => [run.id, run]));
   const first = new Map<string, { at: number; tokens: number }>();
@@ -145,19 +130,55 @@ export function firstInputMedian(context: ScreenContext): number | null {
   return median(firstInputs(context).map((entry) => entry.tokens));
 }
 
+function retentionText(ms: number): string {
+  return ms >= 3_600_000 && ms % 3_600_000 === 0
+    ? `${ms / 3_600_000} 小时`
+    : `${Math.round(ms / 60_000)} 分钟`;
+}
+
+function retentionRows(context: ScreenContext): DeveloperRow[] {
+  return retentions(context).flatMap(({ model, retentionMs }) =>
+    retentionMs === null
+      ? [
+          row({
+            title: "缓存能留多久",
+            detail: `${model} · 没公布，没有保活`,
+            value: "没公布",
+          }),
+          ...readsByGap(context, model)
+            .filter((bin) => bin.total > 0)
+            .map((bin) =>
+              row({
+                title: bin.label,
+                value: `${bin.read} / ${bin.total} 次读到`,
+                valueTone: "sub",
+              }),
+            ),
+        ]
+      : [
+          row({
+            title: "缓存能留多久",
+            detail: `${model} · 服务方回报的档位`,
+            value: retentionText(retentionMs),
+          }),
+        ],
+  );
+}
+
+function callCount(shares: readonly MissShare[]): number {
+  return new Set(shares.map((share) => share.call.invocationId)).size;
+}
+
 export function cacheScreen(context: ScreenContext): DeveloperBlock[] {
-  const { calls, near, mid, expired, partial } = buckets(context);
+  const calls = cacheCalls(context);
+  const shares = missShares(context);
+  const avoidable = avoidableMicros(shares);
   const hit = hitRate(calls);
   const floor = context.cacheAlert.floorPermille / 1000;
   const days = localDays(context.from, context.to, context.timeZone);
   const first = firstInputMedian(context);
-  const moneyRow = (
-    title: string,
-    detail: string,
-    list: readonly CacheCall[],
-    red: boolean,
-    open: DeveloperRow["open"],
-  ) => row({ title, detail, value: dollars(money(list)), valueTone: red ? "red" : "ink", open });
+  const keepalive = keepaliveCalls(context);
+  const retention = retentionRows(context);
   return [
     {
       kind: "headline",
@@ -170,10 +191,10 @@ export function cacheScreen(context: ScreenContext): DeveloperBlock[] {
           subTone: "sub",
         },
         {
-          value: `${near.length} 次`,
-          valueTone: near.length ? "red" : "ink",
-          label: "本该命中却没命中",
-          sub: "目标 0",
+          value: dollars(avoidable),
+          valueTone: avoidable > 0 ? "red" : "ink",
+          label: "可以避免的重算",
+          sub: "目标 $0",
           subTone: "sub",
         },
       ],
@@ -197,19 +218,39 @@ export function cacheScreen(context: ScreenContext): DeveloperBlock[] {
       format: "percent",
       deploys: deployTicks(context),
     },
+    ...(retention.length ? [{ kind: "card" as const, rows: retention }] : []),
     { kind: "section", title: "没命中的钱花在哪" },
     {
       kind: "card",
-      rows: [
-        moneyRow("5 分钟内又调却没命中", `${near.length} 次 · 不该发生`, near, near.length > 0, {
-          screen: "miss",
-          target: null,
-        }),
-        moneyRow("隔了 5 分钟到 1 小时", `${mid.length} 次`, mid, false, null),
-        moneyRow("隔了 1 小时以上", `${expired.length} 次 · 自然过期`, expired, false, null),
-        moneyRow("命中了的调用里新加的内容", "第一次发，本来就没法命中", partial, false, null),
-      ],
+      rows: MISS_KINDS.map((kind) => {
+        const own = shares.filter((share) => share.kind === kind);
+        const count = callCount(own);
+        const micros = sum(own.map((share) => share.micros));
+        const fixable = AVOIDABLE_KINDS.includes(kind);
+        return row({
+          title: MISS_TITLES[kind],
+          detail: fixable ? `${count} 次 · ${MISS_DETAILS[kind]}` : MISS_DETAILS[kind],
+          value: dollars(micros),
+          valueTone: fixable && micros > 0 ? "red" : "ink",
+          open: fixable && count > 0 ? { screen: "miss", target: kind } : null,
+        });
+      }),
     },
+    ...(keepalive.length
+      ? [
+          { kind: "section" as const, title: "保活" },
+          {
+            kind: "card" as const,
+            rows: [
+              row({
+                title: "两轮之间续缓存",
+                detail: `${keepalive.length} 次 · 每次读一遍、只要 1 个 token 的回答`,
+                value: dollars(keepaliveMicros(keepalive)),
+              }),
+            ],
+          },
+        ]
+      : []),
     {
       kind: "card",
       rows: [
@@ -223,64 +264,67 @@ export function cacheScreen(context: ScreenContext): DeveloperBlock[] {
   ];
 }
 
-function causeOfMiss(call: CacheCall): CacheMissCause | "unknown" {
-  return (call.missCause as CacheMissCause | null) ?? "unknown";
+function missKinds(target: string | null): readonly MissKind[] {
+  return MISS_KINDS.find((kind) => kind === target && AVOIDABLE_KINDS.includes(kind))
+    ? [target as MissKind]
+    : AVOIDABLE_KINDS;
+}
+
+export function missTitle(context: ScreenContext): string | null {
+  const kinds = missKinds(context.target);
+  return kinds.length === 1 && kinds[0] ? MISS_TITLES[kinds[0]] : null;
+}
+
+function shareTarget(share: MissShare): string | null {
+  return share.previous
+    ? runTarget(
+        share.call.runId,
+        share.call.invocationId,
+        share.previous.runId,
+        share.previous.invocationId,
+      )
+    : runTarget(share.call.runId, share.call.invocationId);
+}
+
+function shareDetail(share: MissShare): string {
+  const reason =
+    share.kind === "expired" || share.kind === "compaction"
+      ? null
+      : MISS_CAUSES[(share.call.missCause as CacheMissCause | null) ?? "unknown"];
+  const gap = share.gapMs === null ? null : `离上一次 ${gapText(share.gapMs)}`;
+  return [gap, reason, share.call.model].filter((part) => part !== null).join(" · ");
 }
 
 export function missScreen(context: ScreenContext): DeveloperBlock[] {
-  const near = avoidableMisses(cacheCalls(context)).sort((left, right) => right.at - left.at);
-  const recomputed = sum(near.map((call) => uncached(call)));
-  const days = localDays(context.from, context.to, context.timeZone);
-  const perDay = days.map((day) => ({
-    label: day.key.slice(5),
-    value: near.filter((call) => call.at >= day.start && call.at < day.end).length,
-  }));
-  const causes = [...new Set(near.map(causeOfMiss))].map((cause) => {
-    const list = near.filter((call) => causeOfMiss(call) === cause);
-    return { cause, list };
-  });
-  causes.sort((left, right) => right.list.length - left.list.length);
+  const kinds = missKinds(context.target);
+  const own = missShares(context)
+    .filter((share) => kinds.includes(share.kind))
+    .sort((left, right) => right.call.at - left.call.at);
+  const micros = sum(own.map((share) => share.micros));
+  const count = callCount(own);
   return [
     {
       kind: "headline",
       items: [
         {
-          value: `${near.length} 次`,
-          valueTone: near.length ? "red" : "ink",
-          label: "5 分钟内又调却没命中",
-          sub: `重算 ${tokens(recomputed)} token · ${dollars(money(near))}`,
+          value: dollars(micros),
+          valueTone: micros > 0 ? "red" : "ink",
+          label: kinds.length === 1 && kinds[0] ? MISS_TITLES[kinds[0]] : "可以避免的重算",
+          sub: `${count} 次调用 · 重算 ${tokens(sum(own.map((share) => share.tokens)))} token`,
           subTone: "sub",
         },
       ],
     },
-    {
-      kind: "bars",
-      bars: perDay,
-      maximum: Math.max(3, ...perDay.map((day) => day.value)),
-      redFrom: 1,
-      format: "count",
-    },
-    { kind: "section", title: "看得出的情况" },
+    { kind: "section", title: "每一次，从新到旧" },
     {
       kind: "card",
-      rows: causes.length
-        ? causes.map(({ cause, list }) =>
-            row({
-              title: MISS_CAUSES[cause],
-              value: `${list.length} 次 · ${tokens(sum(list.map((call) => uncached(call))))}`,
-            }),
-          )
-        : [noneRow()],
-    },
-    { kind: "section", title: `这 ${near.length} 次` },
-    {
-      kind: "card",
-      rows: near.length
-        ? near.map((call) => {
-            const target = missCallTarget(call);
+      rows: own.length
+        ? own.map((share) => {
+            const target = shareTarget(share);
             return row({
-              title: `${stamp(call.at, context.timeZone)} · 重算 ${tokens(uncached(call))}`,
-              detail: `距上一次 ${gapText(call.gapMs ?? 0)} · ${MISS_CAUSES[causeOfMiss(call)]}`,
+              title: `${stamp(share.call.at, context.timeZone)} · 重算 ${tokens(share.tokens)}`,
+              detail: shareDetail(share),
+              value: dollars(share.micros),
               open: target === null ? null : { screen: "misscall", target },
             });
           })

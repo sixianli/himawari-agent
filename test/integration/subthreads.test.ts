@@ -910,6 +910,7 @@ describe("subthreads opened by the main conversation", () => {
       dueAt: "2026-11-27T23:00:00.000Z",
       remindAt: "2026-11-27T23:00:00.000Z",
       repeat: "none",
+      createdBy: "self",
       dismissedAt: null,
       createdAt: START,
       updatedAt: START,
@@ -995,7 +996,7 @@ describe("subthreads opened by the main conversation", () => {
         task: "交房租",
         ownerWords: null,
         schedule: "一次，2026-11-28 08:00（Asia/Tokyo）",
-        createdBy: "owner",
+        createdBy: "self",
         status: "active",
         nextAt: rent.remindAt,
         lastAt: null,
@@ -3209,7 +3210,6 @@ describe("subthreads opened by the main conversation", () => {
     const clock = { now: () => START };
     const gateway = new ProductThreadGatewayAdapter({
       repository: f.threads,
-      checkpoints: f.repository.threadDistillationState(),
       commands: f.commands,
       queries: new ThreadQueryService(f.threads),
       forks: new ThreadForkService({ repository: f.threads, clock, authority: () => authority }),

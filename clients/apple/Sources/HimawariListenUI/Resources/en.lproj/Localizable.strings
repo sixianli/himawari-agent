@@ -11,8 +11,6 @@
 "intro.note" = "You start it every time. It never turns the microphone on by itself in the background.";
 "intro.start" = "Start listening";
 "intro.later" = "Not now";
-"back" = "Back";
-"close" = "Close";
 "enroll.title" = "Learn your voice";
 "enroll.progress" = "Sentence %d of %d";
 "enroll.hint" = "Read it aloud. The next one comes up by itself";

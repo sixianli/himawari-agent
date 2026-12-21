@@ -15,7 +15,6 @@ enum DemoScene: String, CaseIterable {
     case memory = "05-memory"
     case memoryDetail = "06-memory-detail"
     case memoryEdit = "18-memory-more-1-edit"
-    case rules = "18-memory-more-2-rules"
     case ruleDetail = "18-memory-more-3-rule-detail"
     case deviceAbilities = "19-settings-more-1-abilities"
     case her = "next-3-her"
@@ -28,7 +27,6 @@ enum DemoScene: String, CaseIterable {
     case herNotifications = "next-3-her-notifications"
     case herAllowances = "next-3-her-allowances"
     case herAllowancesEmpty = "next-3-her-allowances-empty"
-    case herAllowanceDays = "next-3-her-allowance-days"
     case memoryVersions = "next-4-memory-versions"
     case memoryTrash = "next-4-memory-trash"
     case memoryTidyUps = "next-13-memory-tidy-ups"
@@ -42,6 +40,7 @@ enum DemoScene: String, CaseIterable {
     case chatFruits = "next-17-chat-fruits"
     case chatLongAnswer = "next-17-chat-long-answer"
     case chatFileChanges = "next-18-chat-file-changes"
+    case chatHeldFile = "next-19-chat-held-file"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -89,7 +88,10 @@ enum DemoScene: String, CaseIterable {
     case herDeveloperMemoryClean = "next-14-her-developer-memory-clean"
     case herDeveloperRun = "next-14-her-developer-run"
     case herDeveloperStep = "next-14-her-developer-step"
+    case herDeveloperStepMaterials = "next-14-her-developer-step-materials"
     case herDeveloperCache = "next-14-her-developer-cache"
+    case herDeveloperCacheClean = "next-14-her-developer-cache-clean"
+    case herDeveloperMiss = "next-14-her-developer-miss"
     case herDeveloperMissCall = "next-14-her-developer-misscall"
     case herDeveloperMoney = "next-14-her-developer-money"
     case herDeveloperServer = "next-14-her-developer-server"
@@ -266,6 +268,8 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.longTrip())
         case .chatFileChanges:
             ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
+        case .chatHeldFile:
+            DemoHeldFileChat()
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -408,7 +412,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .listenIntro, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .rules, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .herAllowanceDays, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperCache, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
+        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
             EmptyView()
         }
     }
@@ -427,6 +431,20 @@ struct DemoSceneView: View {
     private func chat(_ state: DemoChatState) -> some View {
         ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatAttachLimits, AttachmentLimits(imageCharacters: 2_000_000, perMessage: 10, messageCharacters: 400_000, fileBytes: 209_715_200, chunkBytes: 786_048))
+    }
+}
+
+struct DemoHeldFileChat: View {
+    @State private var actions = DeviceActionsModel.demoHeldFile()
+    @State private var files = FileChangesDemo.heldStore()
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.heldFile()), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
+            .environment(\.heldFileStore, files)
     }
 }
 
@@ -549,7 +567,7 @@ struct ListenDemoScene: View {
             lockScreen(time: Self.clock.addingTimeInterval(60)) {
                 ListenAskPanel(
                     state: ListenLiveState(phase: .asking, startedAt: Self.listeningSince, source: .deviceMicrophone, heard: ListenText.demoAskHeard, askReason: .speakerUnconfirmed)
-                ) { label in label } itsMe: { label in label }
+                ) { label in Button {} label: { label } } itsMe: { label in Button {} label: { label } }
             }
         case .listenStopped:
             lockScreen(time: Self.clock) {
@@ -574,7 +592,7 @@ struct ListenDemoScene: View {
                 .padding(.horizontal, 12)
                 .listenIslandPreviewSurface()
                 .offset(x: 96, y: 11)
-            ListenLockBanner(state: listening, now: Self.clock) { label in label } stop: { label in label }
+            ListenLockBanner(state: listening, now: Self.clock) { label in Button {} label: { label } } stop: { label in Button {} label: { label } }
                 .listenBannerPreviewSurface()
                 .offset(x: 12, y: 62)
         }

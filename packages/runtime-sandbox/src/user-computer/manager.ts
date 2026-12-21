@@ -12,6 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
 import { type DockerCommand, dockerCli } from "../execution-backend/docker-command.ts";
 import type { UserComputerConfig } from "./config.ts";
 import {
@@ -21,15 +22,20 @@ import {
   removeComputerDisk,
 } from "./disk.ts";
 import {
+  applyPendingChange,
   type DraftPaths,
   draftExists,
   draftKey,
   draftPaths,
   draftStoreRoot,
+  dropPendingChange,
+  hasPendingChanges,
   mountDraft,
   prepareDraftStore,
+  readPendingFile,
   releaseDraftStore,
   removeDraft,
+  retireDraft,
   settleDraft,
 } from "./drafts.ts";
 import {
@@ -47,7 +53,10 @@ import {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   USER_COMPUTER_KINDS,
+  type UserComputerDraftApplyResult,
+  type UserComputerDraftFile,
   type UserComputerDraftInput,
+  type UserComputerDraftPathInput,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
   UserComputerError,
@@ -88,6 +97,12 @@ const CLIENT_GRACE_MS = 10_000;
 const BROWSER_STOP_SECONDS = 30;
 const LIVE_LINE_LIMIT = 64 * 1024;
 const LIVE_PROFILES = new Set(["owner", "public"]);
+
+async function dropHostReservedEntries(workspace: string): Promise<void> {
+  for (const name of await readdir(workspace))
+    if (name.startsWith(REJECTED_PATH_COMPONENT_PREFIX))
+      await rm(path.join(workspace, name), { recursive: true, force: true });
+}
 
 export function computerOwnerKey(ownerId: string): string {
   return createHash("sha256").update(`himawari-computer:${ownerId}`).digest("hex").slice(0, 24);
@@ -459,13 +474,15 @@ export class UserComputerManager
       }
       const partial = path.join(disk.home, `.${WORKSPACE_DIRECTORY}.seed-partial`);
       await rm(partial, { recursive: true, force: true });
-      await this.host("cp", ["-a", "--", `${source}/.`, partial]).catch(async (cause: unknown) => {
-        await rm(partial, { recursive: true, force: true }).catch(() => undefined);
-        throw new UserComputerError(
-          "COMPUTER_SEED_FAILED",
-          `把 ${source} 复制进电脑失败：${cause instanceof Error ? cause.message : String(cause)}`,
-        );
-      });
+      await this.host("cp", ["-a", "--no-preserve=ownership", "--", `${source}/.`, partial])
+        .then(() => dropHostReservedEntries(partial))
+        .catch(async (cause: unknown) => {
+          await rm(partial, { recursive: true, force: true }).catch(() => undefined);
+          throw new UserComputerError(
+            "COMPUTER_SEED_FAILED",
+            `把 ${source} 复制进电脑失败：${cause instanceof Error ? cause.message : String(cause)}`,
+          );
+        });
       await rename(partial, target);
       const seededAt = new Date(this.now());
       await this.writeState(ownerKey, { seededFrom: source, seededAt });
@@ -492,21 +509,95 @@ export class UserComputerManager
     const paths = draftPaths(this.config.stateDirectory, ownerKey, draftKey(input.draft));
     const entry = this.entry(key);
     return this.withLock(entry, async () => {
-      if (!(await draftExists(paths))) return { changes: [], truncated: false };
+      if (!(await draftExists(paths))) return { changes: [], truncated: false, pendingUntil: null };
       const lower = (await this.prepareDisk(ownerKey)).home;
       const result = await settleDraft({
         lower,
         paths,
         settleId: input.settleId,
         report: input.report,
+        ...(input.hold === undefined ? {} : { hold: input.hold }),
+        pendingUntil: new Date(this.now() + this.config.idle.draftAbandonAfterMs).toISOString(),
       }).catch((cause: unknown) => {
         throw new UserComputerError(
           "COMPUTER_DRAFT_FAILED",
           `草稿收进真文件失败：${cause instanceof Error ? cause.message : String(cause)}`,
         );
       });
-      if (close) await this.discardDraft(key, paths);
+      if (close) {
+        if (await hasPendingChanges(paths)) await this.retireDraftComputer(key, paths);
+        else await this.discardDraft(key, paths);
+      }
       return result;
+    });
+  }
+
+  async applyDraftChange(
+    input: UserComputerDraftPathInput & { readonly hashLimitBytes: number },
+  ): Promise<UserComputerDraftApplyResult> {
+    return this.onPendingChange(input, async (paths, lower) => {
+      if (!Number.isSafeInteger(input.hashLimitBytes) || input.hashLimitBytes < 0)
+        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "hashLimitBytes");
+      return applyPendingChange({
+        lower,
+        paths,
+        scope: input.scope,
+        path: input.path,
+        hashLimitBytes: input.hashLimitBytes,
+        timeoutMs: this.config.commandTimeoutMs,
+      });
+    });
+  }
+
+  async dropDraftChange(input: UserComputerDraftPathInput): Promise<{ readonly dropped: boolean }> {
+    return this.onPendingChange(input, async (paths) => ({
+      dropped: await dropPendingChange({
+        paths,
+        scope: input.scope,
+        path: input.path,
+        timeoutMs: this.config.commandTimeoutMs,
+      }),
+    }));
+  }
+
+  async readDraftChange(
+    input: UserComputerDraftPathInput & { readonly maxBytes: number },
+  ): Promise<UserComputerDraftFile> {
+    return this.onPendingChange(input, async (paths) => {
+      if (!Number.isSafeInteger(input.maxBytes) || input.maxBytes < 0)
+        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "maxBytes");
+      return readPendingFile({
+        paths,
+        scope: input.scope,
+        path: input.path,
+        maxBytes: input.maxBytes,
+      });
+    });
+  }
+
+  private async onPendingChange<T>(
+    input: UserComputerDraftPathInput,
+    act: (paths: DraftPaths, lower: string) => Promise<T>,
+  ): Promise<T> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
+    for (const name of ["draft", "path"] as const)
+      if (typeof input[name] !== "string" || input[name] === "" || input[name].includes("\0"))
+        throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
+    if (typeof input.scope !== "string")
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "scope");
+    const ownerKey = computerOwnerKey(input.ownerId);
+    const paths = draftPaths(this.config.stateDirectory, ownerKey, draftKey(input.draft));
+    return this.withLock(this.entry(computerDraftKey(input.ownerId, input.draft)), async () => {
+      const lower = (await this.prepareDisk(ownerKey)).home;
+      return act(paths, lower).catch((cause: unknown) => {
+        if (cause instanceof UserComputerError) throw cause;
+        throw new UserComputerError(
+          "COMPUTER_DRAFT_FAILED",
+          `处理待同意的改动失败：${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      });
     });
   }
 
@@ -530,6 +621,21 @@ export class UserComputerManager
       report.hashLimitBytes < 0
     )
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "report");
+    const hold = input.hold;
+    if (
+      hold !== undefined &&
+      (!hold ||
+        !Array.isArray(hold.modify) ||
+        !Array.isArray(hold.remove) ||
+        [...hold.modify, ...hold.remove].some(
+          (file) =>
+            typeof file !== "string" ||
+            file === "" ||
+            file.startsWith("/") ||
+            file.split("/").some((part) => part === ".." || part === ""),
+        ))
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "hold");
   }
 
   private async openDraft(ownerKey: string, draft: string): Promise<DraftPaths> {
@@ -559,6 +665,13 @@ export class UserComputerManager
       );
     });
     return paths;
+  }
+
+  private async retireDraftComputer(key: string, paths: DraftPaths): Promise<void> {
+    const entry = this.entry(key);
+    await this.command(["container", "rm", "--force", computerNames(key).container]);
+    await retireDraft(paths, this.config.commandTimeoutMs);
+    if (entry.activeCalls === 0) this.entries.delete(key);
   }
 
   private async discardDraft(key: string, paths: DraftPaths): Promise<void> {

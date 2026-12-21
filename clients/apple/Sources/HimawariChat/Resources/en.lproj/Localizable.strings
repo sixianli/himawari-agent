@@ -1,4 +1,3 @@
-"chat.back" = "Back";
 "chat.input.placeholder" = "Type, or tap the mic to talk";
 "chat.send" = "Send";
 "chat.queued.sending" = "Sending";
@@ -180,7 +179,7 @@
 "browser.live.publicPlace" = "your cloud computer · signed-out browser";
 "browser.live.connecting" = "Connecting to the browser";
 "browser.live.watching" = "Himawari is using the browser";
-"browser.live.driving" = "You're in control. Himawari doesn't watch the screen or record what you press while you are.";
+"browser.live.driving" = "You're in control";
 "browser.live.ending" = "Control goes back to Himawari in %@ seconds";
 "browser.live.timeLimit" = "Time's up, control went back to Himawari";
 "browser.live.takenElsewhere" = "You took over on another device, this one only watches";
@@ -190,6 +189,9 @@
 "browser.live.ended" = "The browser view disconnected";
 "browser.live.takeOver" = "Take over";
 "browser.live.giveBack" = "Give back to Himawari";
+"browser.live.giveBackShort" = "Give back";
+"browser.live.privacy" = "Himawari doesn't watch or record what you do while you're in control. Tap and drag with one finger; pinch or move with two; double-tap to see the whole page.";
+"browser.live.pageMoved" = "The page changed. Give it back when you're done.";
 "browser.live.typeHint" = "Type text to send to the page";
 "browser.live.send" = "Send";
 "browser.live.keys" = "Keys";

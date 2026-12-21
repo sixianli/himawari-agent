@@ -409,14 +409,22 @@ public struct OwnerFileDiff: Decodable, Sendable, Equatable {
 
     public func rows(expanded: Set<Int>, afterLines: [String]?) -> [Row] {
         guard kind == .lines else { return [] }
+        return Self.rows(hunks: hunks, beforeLineCount: beforeLineCount, afterLineCount: afterLineCount, expanded: expanded) { _, newNumber in
+            guard let afterLines, afterLines.indices.contains(newNumber - 1) else { return nil }
+            return afterLines[newNumber - 1]
+        }
+    }
+
+    public static func rows(hunks: [Hunk], beforeLineCount: Int, afterLineCount: Int, expanded: Set<Int>, unchanged: (_ oldNumber: Int, _ newNumber: Int) -> String?) -> [Row] {
         var rows: [Row] = []
         var nextNew = 1
         func gap(_ id: Int, upTo end: Int, offset: Int) {
             let count = end - nextNew
             guard count > 0 else { return }
-            if expanded.contains(id), let afterLines, afterLines.count >= end - 1 {
-                for number in nextNew..<end {
-                    let text = afterLines[number - 1]
+            let texts = expanded.contains(id) ? (nextNew..<end).map { unchanged($0 - offset, $0) } : []
+            if !texts.isEmpty, texts.allSatisfy({ $0 != nil }) {
+                for (index, number) in (nextNew..<end).enumerated() {
+                    let text = texts[index] ?? ""
                     rows.append(.line(Line(change: .context, oldNumber: number - offset, newNumber: number, parts: text.isEmpty ? [] : [Part(text: text, changed: false)])))
                 }
             } else {
@@ -432,5 +440,54 @@ public struct OwnerFileDiff: Decodable, Sendable, Equatable {
         }
         gap(hunks.count, upTo: afterLineCount + 1, offset: afterLineCount - beforeLineCount)
         return rows
+    }
+}
+
+public struct HeldFileChange: Decodable, Sendable, Equatable {
+    public enum Change: String, Decodable, Sendable {
+        case modified
+        case deleted
+    }
+
+    public let approvalRequestId: String
+    public let change: Change
+    public let state: String
+    public let current: OwnerFile?
+    public let proposedSizeBytes: Int?
+    public let expiresAt: Date
+    public let kind: OwnerFileDiff.Kind
+    public let added: Int
+    public let removed: Int
+    public let beforeLineCount: Int
+    public let afterLineCount: Int
+    public let hunks: [OwnerFileDiff.Hunk]
+
+    public init(approvalRequestId: String, change: Change, state: String, current: OwnerFile?, proposedSizeBytes: Int?, expiresAt: Date, kind: OwnerFileDiff.Kind, added: Int, removed: Int, beforeLineCount: Int, afterLineCount: Int, hunks: [OwnerFileDiff.Hunk]) {
+        self.approvalRequestId = approvalRequestId
+        self.change = change
+        self.state = state
+        self.current = current
+        self.proposedSizeBytes = proposedSizeBytes
+        self.expiresAt = expiresAt
+        self.kind = kind
+        self.added = added
+        self.removed = removed
+        self.beforeLineCount = beforeLineCount
+        self.afterLineCount = afterLineCount
+        self.hunks = hunks
+    }
+
+    public var waiting: Bool { state == "pending" }
+
+    public static func decode(_ data: Data) throws -> HeldFileChange {
+        try gatewayPayload(HeldFileChange.self, from: data)
+    }
+
+    public func rows(expanded: Set<Int>, beforeLines: [String]?) -> [OwnerFileDiff.Row] {
+        guard kind == .lines else { return [] }
+        return OwnerFileDiff.rows(hunks: hunks, beforeLineCount: beforeLineCount, afterLineCount: afterLineCount, expanded: expanded) { oldNumber, _ in
+            guard let beforeLines, beforeLines.indices.contains(oldNumber - 1) else { return nil }
+            return beforeLines[oldNumber - 1]
+        }
     }
 }

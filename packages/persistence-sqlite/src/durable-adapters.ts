@@ -78,7 +78,6 @@ import type {
   SessionDeviceStatePort,
   SubthreadStorePort,
   ThreadArtifactStorePort,
-  ThreadDistillationStatePort,
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
   TraceStorePort,
@@ -1333,6 +1332,7 @@ export class SqliteDurableAdapters {
   developerMetrics(): DeveloperMetricsPort {
     return Object.freeze<DeveloperMetricsPort>({
       readFacts: (input) => this.context.read("developerMetrics.readFacts", input),
+      readStepDuration: (input) => this.context.read("developerMetrics.readStepDuration", input),
       readRun: (input) => this.context.read("developerMetrics.readRun", input),
       readMachine: (input) => this.context.read("developerMetrics.readMachine", input),
       recordReleaseStart: (input) =>
@@ -1358,7 +1358,6 @@ export class SqliteDurableAdapters {
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return Object.freeze<OwnerTimeZoneStorePort>({
       changes: (input) => this.context.read("ownerTimeZones.changes", input),
-      seed: (input) => this.context.write("ownerTimeZones.seed", input),
       report: (input) => this.context.write("ownerTimeZones.report", input),
     });
   }
@@ -1419,6 +1418,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<ModelUsageStorePort>({
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
+      toolUsageStats: (input) => this.context.read("modelUsage.toolUsageStats", input),
     });
   }
 
@@ -1631,6 +1631,9 @@ export class SqliteDurableAdapters {
       versions: (input) => this.context.read("threadArtifact.versions", input),
       list: (input) => this.context.read("threadArtifact.list", input),
       markDeleted: (input) => this.context.write("threadArtifact.markDeleted", input),
+      hold: (input) => this.context.write("threadArtifact.hold", input),
+      held: (input) => this.context.read("threadArtifact.held", input),
+      settleHeld: (input) => this.context.write("threadArtifact.settleHeld", input),
     });
   }
 
@@ -1665,23 +1668,6 @@ export class SqliteDurableAdapters {
       complete: (input) => this.context.write("memoryJob.complete", input),
       retry: (input) => this.context.write("memoryJob.retry", input),
       listByMemory: (memoryId) => this.context.read("memoryJob.listByMemory", { memoryId }),
-    });
-  }
-
-  threadDistillationState(): ThreadDistillationStatePort {
-    return Object.freeze<ThreadDistillationStatePort>({
-      request: (work) => this.context.write("threadDistillation.request", { work }),
-      read: (jobId) => this.context.read("threadDistillation.read", { jobId }),
-      findByIdentity: (input) => this.context.read("threadDistillation.findByIdentity", input),
-      listReady: (now, limit) => this.context.write("threadDistillation.listReady", { now, limit }),
-      claim: (input) => this.context.write("threadDistillation.claim", input),
-      commit: (input) => this.context.write("threadDistillation.commit", input),
-      retry: (input) => this.context.write("threadDistillation.retry", input),
-      readOutput: (generationId) =>
-        this.context.read("threadDistillation.readOutput", { generationId }),
-      latestSummary: (threadId) =>
-        this.context.read("threadDistillation.latestSummary", { threadId }),
-      latestCheckpoint: (input) => this.context.read("threadDistillation.latestCheckpoint", input),
     });
   }
 

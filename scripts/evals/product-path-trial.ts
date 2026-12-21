@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import Database from "better-sqlite3";
 import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
 import { ProductPathDevice } from "../../test/fixtures/product-path-device-client.ts";
@@ -18,9 +19,16 @@ import {
   OPENCODE_GO_MODEL,
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
+import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
+import {
+  assertToolsReachedComputer,
+  readComputerWorkspace,
+  requireEvalComputers,
+} from "./eval-computer.ts";
 import { settleState } from "./task-tree-score.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
+const MESSAGES_ENDPOINT = "/v1/messages";
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const SETTLE_TIMEOUT_MS = Number(process.env["EVAL_SETTLE_MS"] ?? "480000");
 const QUIET_MS = 8_000;
@@ -30,6 +38,30 @@ const WORKSPACE_FILE_LIMIT = 200;
 const WORKSPACE_BYTES_LIMIT = 64 * 1024;
 
 export const PRODUCT_PATH_UPSTREAM = UPSTREAM;
+
+function modelCost(): typeof OPENCODE_GO_COST {
+  const raw = process.env["EVAL_MODEL_COST"];
+  if (raw === undefined || raw.trim() === "") return OPENCODE_GO_COST;
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  const field = (name: keyof typeof OPENCODE_GO_COST) => {
+    const value = parsed[name];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+      throw new Error(`EVAL_MODEL_COST_INVALID ${name}`);
+    return value;
+  };
+  return Object.freeze({
+    input: field("input"),
+    output: field("output"),
+    cacheRead: field("cacheRead"),
+    cacheWrite: field("cacheWrite"),
+  });
+}
+
+export const PRODUCT_PATH_MODEL = Object.freeze({
+  model: process.env["EVAL_MODEL"]?.trim() || OPENCODE_GO_MODEL,
+  cost: modelCost(),
+  messagesEndpoint: process.env["EVAL_MODEL_API"] === "anthropic-messages",
+});
 
 export interface Turn {
   readonly afterOpened?: number;
@@ -188,6 +220,7 @@ export function spentUsd(summary: unknown): number {
 export interface ProductPathBench {
   readonly offeredTools: ReadonlySet<string>;
   readonly relayBaseUrl: string;
+  readonly overBudget: EvalBudgetExceeded | undefined;
   run(input: TrialInput): Promise<TrialOutcome>;
   close(): Promise<void>;
 }
@@ -195,16 +228,31 @@ export interface ProductPathBench {
 export async function openProductPathBench(build: {
   readonly artifact: string;
   readonly context: string;
+  readonly capUsd: number;
 }): Promise<ProductPathBench> {
+  const computers = new UserComputerClient(requireEvalComputers());
+  const budget = createEvalBudget({ capUsd: build.capUsd, price: PRODUCT_PATH_MODEL.cost });
   const dispatcher =
     process.env["HTTPS_PROXY"] || process.env["https_proxy"] ? new EnvHttpProxyAgent() : undefined;
   const offeredTools = new Set<string>();
+  const requestRoot = process.env["EVAL_REQUEST_DIR"]?.trim() || null;
+  let requestDirectory: string | null = null;
+  let requestCount = 0;
   const relay = await startModelRelay({
     upstream: UPSTREAM,
     apiKey: API_KEY,
+    budget,
+    defaultMaxOutputTokens: MAX_TOKENS,
     fetch: (url, init) =>
       proxiedFetch(url, { ...(init as never), ...(dispatcher ? { dispatcher } : {}) }) as never,
     observe: (bytes) => {
+      if (requestDirectory) {
+        requestCount += 1;
+        writeFileSync(
+          path.join(requestDirectory, `${String(requestCount).padStart(3, "0")}.json`),
+          bytes,
+        );
+      }
       const body = JSON.parse(bytes.toString("utf8")) as {
         tools?: { function?: { name?: string } }[];
       };
@@ -215,11 +263,12 @@ export async function openProductPathBench(build: {
       object: "list",
       data: [
         {
-          id: OPENCODE_GO_MODEL,
+          id: PRODUCT_PATH_MODEL.model,
           object: "model",
           type: "model",
-          display_name: "DeepSeek V4.1 Flash",
-          magpie_label: "DeepSeek V4.1 Flash",
+          display_name: PRODUCT_PATH_MODEL.model,
+          magpie_label: PRODUCT_PATH_MODEL.model,
+          ...(PRODUCT_PATH_MODEL.messagesEndpoint ? { native_endpoints: [MESSAGES_ENDPOINT] } : {}),
           context_window: CONTEXT_WINDOW,
           context_length: CONTEXT_WINDOW,
           max_input_tokens: CONTEXT_WINDOW,
@@ -236,6 +285,11 @@ export async function openProductPathBench(build: {
   writeFileSync(keyFile, API_KEY, { mode: 0o600 });
 
   async function run(input: TrialInput): Promise<TrialOutcome> {
+    requestCount = 0;
+    requestDirectory = requestRoot
+      ? path.join(requestRoot, `${input.id.replace(/\W/gu, "-")}-${input.trial}`)
+      : null;
+    if (requestDirectory) mkdirSync(requestDirectory, { recursive: true });
     const installation = await installProductPath({
       artifact: build.artifact,
       context: build.context,
@@ -249,12 +303,13 @@ export async function openProductPathBench(build: {
         url: relay.baseUrl,
         keyFile,
         model: {
-          model: OPENCODE_GO_MODEL,
+          model: PRODUCT_PATH_MODEL.model,
           contextWindow: CONTEXT_WINDOW,
           maxTokens: MAX_TOKENS,
-          cost: { ...OPENCODE_GO_COST },
+          cost: { ...PRODUCT_PATH_MODEL.cost },
         },
       },
+      userComputers: { socketPath: requireEvalComputers() },
     });
     let summary: unknown;
     let ending: Ending = "timeout";
@@ -332,7 +387,12 @@ export async function openProductPathBench(build: {
       const finalCounts = busy(installation.databasePath);
       toolCalls = finalCounts.toolCalls;
       ledgerUsd = finalCounts.ledgerMicros / 1_000_000;
-      workspace = readWorkspace(installation.workspace);
+      assertToolsReachedComputer(toolSteps);
+      workspace =
+        (await readComputerWorkspace(computers, installation.ownerId, {
+          files: WORKSPACE_FILE_LIMIT,
+          bytes: WORKSPACE_BYTES_LIMIT,
+        })) ?? readWorkspace(installation.workspace);
       approvalsPending = pendingApprovals(installation.databasePath);
       await installation.stop();
       summary = await installation.taskTreeSummary(mainRunId);
@@ -356,6 +416,9 @@ export async function openProductPathBench(build: {
   return {
     offeredTools,
     relayBaseUrl: relay.baseUrl,
+    get overBudget() {
+      return relay.refusedOverBudget;
+    },
     run,
     close: async () => {
       await relay.close();

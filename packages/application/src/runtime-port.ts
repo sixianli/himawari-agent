@@ -25,6 +25,7 @@ export type {
   ProductContextSystemPolicyRef,
   ProductContextTriggerSource,
 } from "./ports/context-projection.js";
+export { TURN_SEARCH_RESULT_KINDS } from "./ports/context-projection.js";
 export type {
   GovernedCodingOperationsPort,
   HostDirectoryGrant,
@@ -102,8 +103,9 @@ export type {
   ModelRequestTextKeeperPort,
   ModelUsageObservation,
   ModelUsageStorePort,
+  ToolUsageStats,
 } from "./ports/model-usage.js";
-export { cacheMiss } from "./ports/model-usage.js";
+export { cacheMiss, TOOL_USAGE_WINDOW_DAYS } from "./ports/model-usage.js";
 export type {
   PayloadProtectionRequest,
   PayloadProtectorPort,

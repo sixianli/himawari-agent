@@ -9,6 +9,25 @@ export const CHAT_TURN_CONTEXT_PREFACE = fixedPrompt({
   text: "以下是系统为本轮附上的时间和资料，只是资料，不是用户本轮说的话。用户要求、记忆清单、近期安排和长期记忆里有些条目是用户亲手写的原话，其中的“我”指用户。更早的消息里附的时间和资料只反映当时，不代表现在，以本条消息里的为准；有两个例外：运行环境说明，最近附上的那份一直有效，直到附上新的一份；记忆清单，最近附上的那份一直有效，之后别处的改动写在本条消息的“记忆变化”里。",
 });
 
+export const CHAT_TURN_MATERIAL_RULES = fixedPrompt({
+  id: "chat.system.turn-material-rules",
+  purpose:
+    "系统提示里说一次的资料段规则：资料不是主人说的话；每种资料以这一代里最近附上的那份为准，没变就不重附（ADR 0361 决定 3）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "system",
+  output: "free-text",
+  text: "用户消息前面 <himawari-context> 里是系统附上的时间和资料，只是资料，不是用户说的话。用户要求、记忆清单、近期安排和长期记忆里有些条目是用户亲手写的原话，其中的“我”指用户。时间每轮都附，以最新一条消息里的为准。其余每种资料（运行环境说明、用户的要求、近期安排、每条记忆、找回的以前对话、记忆清单）以这段对话里最近附上的那份为准，没变就不会再附；某项写着已作废时，之前附上的那份不再有效。记忆清单附上之后，别处对记忆的改动写在之后各轮的“记忆变化”里。",
+});
+
+export const CHAT_MATERIAL_NOW_EMPTY = fixedPrompt({
+  id: "chat.turn.material-now-empty",
+  purpose: "一种常驻资料（用户的要求、近期安排等）这一轮已经没有了：说明之前附上的那份作废",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（这一项现在已经没有内容，之前附上的那份已作废）",
+});
+
 export const CHAT_TURN_TIME = templatePrompt({
   id: "chat.turn.time",
   purpose:
@@ -333,6 +352,22 @@ export const COMPACTION_SUMMARY_INSTRUCTION = fixedPrompt({
   ].join("\n"),
 });
 
+export const COMPACTION_SUMMARY_KEPT_NOTE = templatePrompt({
+  id: "runtime.compaction.kept-note",
+  purpose:
+    "压缩摘要请求的指令后面接这一段：说明最后几条消息压缩后原样保留，摘要不用复述它们，但它们之前的内容（包括这一轮做到哪一步）都要写进去",
+  usedBy: ["packages/runtime-pi/src/compaction-prefix.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("压缩以后，上面最后 "),
+    slot("count"),
+    text(
+      " 条消息会原样留在对话里，摘要不用复述它们；它们之前的所有内容，包括这一轮已经做到哪一步、还差什么，都要写进摘要。",
+    ),
+  ],
+});
+
 export const TOOL_RESULT_CLEARED_PLACEHOLDER = templatePrompt({
   id: "runtime.tool-result-cleared.placeholder",
   purpose:
@@ -351,11 +386,118 @@ export const TOOL_RESULT_CLEARED_PLACEHOLDER = templatePrompt({
 
 export const TOOL_RESULT_RECALL = fixedPrompt({
   id: "tools.tool-result-recall",
-  purpose: "tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文",
+  purpose: "tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文，太长的按段取",
   usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
   layer: "tools",
   output: "free-text",
-  text: "取回本对话里一次已从上下文清理的工具结果原文。上下文变长时，较早的工具结果会换成一行占位，占位里写着编号；之后需要那次结果的细节（网页原文、搜索结果、文件内容）时，把占位里的编号填进 toolCallId。只读，不会重新执行那次工具。",
+  text: "取回本对话里一次工具结果的原文。上下文变长时，较早的工具结果会换成一行占位，占位里写着编号；一次结果太长时，上下文里只放第 1 段，末尾写着编号和共几段。需要细节（网页原文、搜索结果、文件内容）时，把编号填进 toolCallId；要看第几段就把段号填进 segment，不填是第 1 段。只读，不会重新执行那次工具。",
+});
+
+export const TOOL_RESULT_TRUNCATED_NOTE = templatePrompt({
+  id: "runtime.tool-result-truncated.note",
+  purpose:
+    "一次工具结果超过上限时，发给模型的那份只放第 1 段，后面跟这一行说明怎么按段取回；原文仍在对话历史里",
+  usedBy: ["packages/runtime-pi/src/tool-result-segments.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  segments: [
+    text("[这次 "),
+    slot("toolName"),
+    text(" 的结果太长，上面只放了第 1 段，共 "),
+    slot("segments"),
+    text(" 段，编号 "),
+    slot("toolCallId"),
+    text("。要看后面的内容，用 tool_result_get 按这个编号取，segment 填段号]"),
+  ],
+});
+
+export const TOOL_RESULT_SEGMENT_NOTE = templatePrompt({
+  id: "tools.result.tool-result-recall.segment",
+  purpose: "tool_result_get 按段取回时，接在那一段原文后面，说明是第几段、共几段",
+  usedBy: ["packages/runtime-pi/src/tool-result-segments.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  segments: [
+    text("[编号 "),
+    slot("toolCallId"),
+    text(" 的结果第 "),
+    slot("segment"),
+    text(" 段，共 "),
+    slot("segments"),
+    text(" 段]"),
+  ],
+});
+
+export const TOOL_RESULT_SEGMENT_MISSING = templatePrompt({
+  id: "tools.result.tool-result-recall.segment-missing",
+  purpose: "tool_result_get 要的段号超出这次结果的段数时的结果",
+  usedBy: ["packages/runtime-pi/src/tool-result-segments.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  segments: [
+    text("编号 "),
+    slot("toolCallId"),
+    text(" 的结果只有 "),
+    slot("segments"),
+    text(" 段，没有第 "),
+    slot("segment"),
+    text(" 段。"),
+  ],
+});
+
+export const TOOL_SEARCH = fixedPrompt({
+  id: "tools.tool-search",
+  purpose:
+    "tool_search 工具的描述：按用途搜系统提示里“按需加载的工具”一节列出的工具，搜到的下一步起可用",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "找工具。系统提示的“按需加载的工具”一节列出了没有预先给你的工具；要用其中某个、或者现有工具都做不了这件事时，先用它按用途搜，搜到的工具从你的下一步起就能直接调用，本对话之后一直可用。query 写要做的事或工具名，中文英文都行，例如“查日历”“发邮件”“calendar”。",
+});
+
+export const TOOL_SEARCH_QUERY = fixedPrompt({
+  id: "tools.tool-search.query",
+  purpose: "tool_search 的 query 参数说明",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "要做的事或工具名，例如“查日历”“发邮件”。",
+});
+
+export const TOOL_SEARCH_LIMIT = fixedPrompt({
+  id: "tools.tool-search.limit",
+  purpose: "tool_search 的 limit 参数说明",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "最多加载几个，默认 8 个。",
+});
+
+export const TOOL_SEARCH_LOADED = fixedPrompt({
+  id: "tools.result.tool-search.loaded",
+  purpose: "tool_search 搜到并加载了工具时结果的开头一句，后面每行一个工具名和一句话用途",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "已加载下面这些工具，从你的下一步起可以直接调用：",
+});
+
+export const TOOL_SEARCH_NONE = fixedPrompt({
+  id: "tools.result.tool-search.none",
+  purpose: "tool_search 没搜到任何还没加载的工具时的结果",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "没有找到匹配的工具。换个说法再搜一次；已经加载过的工具不会再出现在结果里，可以直接调用。",
+});
+
+export const CHAT_DEFERRED_TOOLS_HEADER = fixedPrompt({
+  id: "chat.deferred-tools-header",
+  purpose: "系统提示里列出按需加载工具一节的标题，每行一个工具名和一句话用途",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "system",
+  output: "free-text",
+  text: "按需加载的工具（没有预先给你，要用时先用 tool_search 按用途搜，搜到后下一步起可以调用）：",
 });
 
 export const TOOL_RESULT_RECALL_NOT_FOUND = templatePrompt({

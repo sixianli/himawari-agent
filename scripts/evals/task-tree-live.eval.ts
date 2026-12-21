@@ -3,14 +3,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { repositoryRoot } from "../../test/fixtures/product-path-harness.ts";
 import {
-  OPENCODE_GO_COST,
-  OPENCODE_GO_MODEL,
-} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
-import {
   calibrateReasoningJudge,
   type JudgeRule,
   type ReasoningJudge,
 } from "../../test/integration/answer-eval/judge.ts";
+import {
+  OPENCODE_GO_COST,
+  OPENCODE_GO_MODEL,
+} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
 import { loadJudgeCalibration } from "../../test/integration/tool-use/questions.ts";
 import { openProductPathBench, PRODUCT_PATH_UPSTREAM, spentUsd } from "./product-path-trial.ts";
@@ -72,6 +72,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
       const bench = await openProductPathBench({
         artifact: ARTIFACT as string,
         context: CONTEXT as string,
+        capUsd: CAP_USD,
       });
       const ruleIds = new Set(questions.flatMap((question) => question.expect.judge ?? []));
       const calibration = loadJudgeCalibration(repositoryRoot);
@@ -126,6 +127,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               files: question.files,
               turns: followUps,
             });
+            if (bench.overBudget) break;
             const stopSent = turnsSent === followUps.length;
             const trialCost = spentUsd(summary);
             modelSpent += trialCost;

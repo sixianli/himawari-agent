@@ -12,6 +12,8 @@ public_key="${HIMAWARI_OPS_PUBLIC_KEY:-}"
 lock_file="${HIMAWARI_OPS_LOCK:-}"
 systemctl_bin="${HIMAWARI_OPS_SYSTEMCTL:-systemctl}"
 journalctl_bin="${HIMAWARI_OPS_JOURNALCTL:-journalctl}"
+curl_bin="${HIMAWARI_OPS_CURL:-curl}"
+ping_bin="${HIMAWARI_OPS_PING:-ping}"
 window="${HIMAWARI_OPS_WINDOW:-3 hours ago}"
 start_wait="${HIMAWARI_OPS_START_WAIT:-120}"
 computers_unit="${HIMAWARI_OPS_COMPUTERS_UNIT:-himawari-computers.service}"
@@ -32,6 +34,7 @@ systemd_run_bin="${HIMAWARI_OPS_SYSTEMD_RUN:-/usr/bin/systemd-run}"
 sample_pad_seconds="${HIMAWARI_OPS_SAMPLE_PAD_SECONDS:-15}"
 unit_path="${HIMAWARI_OPS_UNIT_PATH:-/etc/systemd/system/himawari-prod.service}"
 runuser_bin="${HIMAWARI_OPS_RUNUSER:-runuser}"
+chown_bin="${HIMAWARI_OPS_CHOWN:-chown}"
 stress_bin="${HIMAWARI_OPS_STRESS_NG:-/usr/bin/stress-ng}"
 systemd_dir="${HIMAWARI_OPS_SYSTEMD_DIR:-/etc/systemd/system}"
 keepalive_load="${HIMAWARI_OPS_KEEPALIVE_LOAD:-28}"
@@ -58,7 +61,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue ]] || refuse ACTION_INVALID "only inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -538,6 +541,52 @@ const shape = async (variant, extra) => {
   say(`shape_${variant}`, { status: response.status, usage, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 400) });
 };
 for (const [variant, extra] of [["no_thinking", {}], ["thinking_disabled", { thinking: { type: "disabled" } }], ["reasoning_effort_none", { reasoning_effort: "none" }], ["thinking_disabled_reasoning_effort_none", { thinking: { type: "disabled" }, reasoning_effort: "none" }], ["thinking_between_tools", { thinking: { type: "between_tools" } }], ["temperature", { temperature: 0.2 }]]) await shape(variant, extra);
+for (const entry of entries) say("catalog_endpoints", [entry.id, entry.native_endpoints ?? null, entry.capabilities ?? null, entry.pricing ?? null]);
+const messagesModel = [model, primary.model, ...entries.map((entry) => entry.id)].find((id) => (entries.find((entry) => entry.id === id)?.native_endpoints ?? []).includes("/v1/messages"));
+if (!messagesModel) { say("inline", "no_messages_model"); process.exit(0); }
+say("inline_model", messagesModel);
+const hour = { type: "ephemeral", ttl: "1h" };
+const lookup = { name: "probe_lookup", description: "Look up a word in the probe dictionary.", input_schema: { type: "object", properties: { word: { type: "string" } }, required: ["word"] } };
+const anchor = { name: "probe_echo", description: "Echo the given text back.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, cache_control: hour };
+const placeholder = { name: "__pi_deferred_placeholder__", description: "Reserved placeholder. Never available. Never call this.", input_schema: { type: "object", properties: {}, required: [] }, defer_loading: true };
+const last = (text) => ({ role: "user", content: [{ type: "text", text, cache_control: hour }] });
+const inline = async (variant, nonce, messages, beta) => {
+  const started = Date.now();
+  const response = await fetch(`${base}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01", ...(beta ? { "anthropic-beta": "inline-tools-2026-09-15" } : {}) },
+    body: JSON.stringify({ model: messagesModel, max_tokens: 64, stream: false, thinking: { type: "disabled" }, system: [{ type: "text", text: `probe ${nonce} ${filler}`, cache_control: hour }], tools: [anchor, placeholder], messages }),
+  });
+  const text = await response.text();
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch {}
+  say(variant, { status: response.status, ms: Date.now() - started, usage: parsed?.usage ?? null, stop: parsed?.stop_reason ?? null, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 400) });
+  return parsed;
+};
+for (const beta of [true, false]) {
+  const nonce = randomUUID();
+  const tag = beta ? "inline_beta" : "inline_no_beta";
+  const opening = [{ role: "user", content: "Reply with OK." }];
+  await inline(`${tag}_first`, nonce, [last("Reply with OK.")], beta);
+  const added = [...opening, { role: "assistant", content: "OK" }, last("Call probe_lookup with word set to sunflower."), { role: "system", content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: lookup } }] }];
+  const answer = await inline(`${tag}_added`, nonce, added, beta);
+  const call = (answer?.content ?? []).find((block) => block.type === "tool_use");
+  if (!call) continue;
+  await inline(`${tag}_after`, nonce, [...added, { role: "assistant", content: [call] }, { role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: "a yellow flower", cache_control: hour }] }], beta);
+}
+for (const entry of entries) {
+  if (entry.id === messagesModel || !(entry.native_endpoints ?? []).includes("/v1/messages")) continue;
+  const started = Date.now();
+  const response = await fetch(`${base}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01", "anthropic-beta": "inline-tools-2026-09-15" },
+    body: JSON.stringify({ model: entry.id, max_tokens: 64, stream: false, system: "probe", tools: [{ ...anchor, cache_control: undefined }, placeholder], messages: [{ role: "user", content: "Call probe_lookup with word set to sunflower." }, { role: "system", content: [{ type: "tool_addition", tool: { type: "tool_definition", definition: lookup } }] }] }),
+  });
+  const text = await response.text();
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch {}
+  say("append", [entry.id, { status: response.status, ms: Date.now() - started, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
+}
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^([^O]|O[^P])/OPS_CACHE_PROBE_RAW &/' | cut -c1-3200
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
@@ -796,6 +845,19 @@ if (typeof computers.stateDirectory === "string") {
   } catch (error) {
     console.log(`OPS_COMPUTERS_BROWSER_DATA unavailable ${error.code ?? error.message}`);
   }
+  const reserved = (folder) => {
+    try {
+      const top = statSync(folder);
+      return { uid: top.uid, mode: (top.mode & 0o7777).toString(8), entries: readdirSync(folder).filter((name) => name.startsWith(".himawari-")).map((name) => {
+        const info = statSync(path.join(folder, name));
+        return { name, uid: info.uid, mode: (info.mode & 0o7777).toString(8) };
+      }) };
+    } catch (error) {
+      return { error: error.code ?? error.message };
+    }
+  };
+  for (const seedRoot of computers.hostPaths?.seedRoots ?? [])
+    console.log(`OPS_COMPUTERS_SEED_RESERVED ${seedRoot} ${JSON.stringify(reserved(seedRoot))}`);
   for (const key of keys) {
     const home = path.join(root, key, "home");
     let mounted = null;
@@ -825,6 +887,36 @@ if (typeof computers.stateDirectory === "string") {
       }
     };
     console.log(`OPS_COMPUTERS_DISK ${key} ${JSON.stringify({ image, used, homeMB: du(home), workspaceMB: du(path.join(home, "workspace")), uploadsMB: du(path.join(home, "workspace", "uploads")), browserMB: du(data) })}`);
+    console.log(`OPS_COMPUTERS_WORKSPACE_RESERVED ${key} ${JSON.stringify(reserved(path.join(home, "workspace")))}`);
+    let log = null;
+    try {
+      const file = path.join(data, "daemon.log");
+      const size = statSync(file).size;
+      const handle = require("node:fs").openSync(file, "r");
+      const length = Math.min(size, 262144);
+      const buffer = Buffer.alloc(length);
+      require("node:fs").readSync(handle, buffer, 0, length, size - length);
+      require("node:fs").closeSync(handle);
+      log = buffer.toString("utf8").split("\n").slice(1);
+    } catch {}
+    if (log === null) continue;
+    const traceFields = ["at", "event", "action", "profile", "while", "waitedMs", "ranMs", "code", "step", "ms"];
+    const traces = [];
+    const problems = {};
+    for (const line of log) {
+      let entry = null;
+      try {
+        entry = JSON.parse(line);
+      } catch {}
+      if (entry && typeof entry.event === "string") {
+        traces.push(Object.fromEntries(traceFields.filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]])));
+        continue;
+      }
+      for (const token of line.match(/net::ERR_[A-Z_]+|Timeout \d+ms exceeded|has been closed|crash(?:ed)?|SIG[A-Z]+|E[A-Z]{3,}(?=[:\s])/g) ?? [])
+        problems[token] = (problems[token] ?? 0) + 1;
+    }
+    for (const entry of traces.slice(-120)) console.log(`OPS_COMPUTERS_BROWSER_TRACE ${key} ${JSON.stringify(entry)}`);
+    console.log(`OPS_COMPUTERS_BROWSER_LOG_PROBLEMS ${key} ${JSON.stringify(problems)}`);
   }
 }
 JS
@@ -844,6 +936,27 @@ computers_probe() {
   echo "OPS_PROBE_HOST_LISTEN $(ss -ltnH 2>&1 | awk '{print $4}' | grep -E '^(172|10|192)\.' | sort | tr '\n' ' ' | cut -c1-500)"
   echo "OPS_PROBE_HOST_NETWORKS $("$docker_bin" network ls --format '{{.Name}}:{{.Driver}}:{{.Internal}}' 2>&1 | grep -v '^none\|^host' | head -8 | tr '\n' ' ' | cut -c1-400)"
   echo "OPS_PROBE_HOST_DNS example.com=$(getent ahosts example.com 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | cut -c1-300)"
+  echo "OPS_PROBE_HOST_MTU $(ip -o link show 2>/dev/null | awk '{print $2 $5}' | grep -vE '^(lo|veth)' | head -12 | tr '\n' ' ' | cut -c1-400)"
+  echo "OPS_PROBE_HOST_IPV6_ROUTE $(ip -6 route show default 2>/dev/null | head -2 | tr '\n' ';' | cut -c1-200)"
+  local reach_host reach_big reach_ip
+  reach_big="$(mktemp)"
+  head -c 16384 /dev/zero > "$reach_big"
+  echo "OPS_PROBE_HOST_MTU_PROBING $(sysctl -n net.ipv4.tcp_mtu_probing 2>&1 | head -1)"
+  for reach_host in google.com www.google.com www.gstatic.com www.bing.com; do
+    echo "OPS_PROBE_HOST_ORDER $reach_host $("$node_bin" -e 'require("node:dns").lookup(process.argv[1],{all:true,verbatim:true},(e,a)=>console.log(e?e.code:a.slice(0,4).map((x)=>x.address).join(",")))' "$reach_host" 2>&1 | cut -c1-300)"
+    echo "OPS_PROBE_HOST_REACH $reach_host v4 $("$curl_bin" -4 -sS -m 20 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+    echo "OPS_PROBE_HOST_REACH $reach_host v6 $("$curl_bin" -6 -sS -m 20 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+    echo "OPS_PROBE_HOST_BIG_UPLOAD $reach_host $("$curl_bin" -4 -sS -m 20 -o /dev/null --data-binary @"$reach_big" -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+    echo "OPS_PROBE_HOST_PQ_HELLO $reach_host $("$curl_bin" -4 -sS -m 20 -o /dev/null --curves X25519MLKEM768:X25519 -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} code=%{http_code}' "https://$reach_host/" 2>&1 | tr '\n' ' ' | cut -c1-200)"
+    reach_ip="$(getent ahostsv4 "$reach_host" 2>/dev/null | awk 'NR==1 {print $1}')"
+    if [[ -n "$reach_ip" ]]; then
+      echo "OPS_PROBE_HOST_ROUTE $reach_host $(ip route get "$reach_ip" 2>&1 | head -1 | sed -E 's/ +/ /g' | cut -c1-200)"
+      if command -v "$ping_bin" > /dev/null 2>&1; then
+        echo "OPS_PROBE_HOST_PING_DF $reach_host 1472=$("$ping_bin" -4 -c 1 -W 2 -M do -s 1472 "$reach_ip" > /dev/null 2>&1 && echo ok || echo fail) 1400=$("$ping_bin" -4 -c 1 -W 2 -M do -s 1400 "$reach_ip" > /dev/null 2>&1 && echo ok || echo fail) 1200=$("$ping_bin" -4 -c 1 -W 2 -M do -s 1200 "$reach_ip" > /dev/null 2>&1 && echo ok || echo fail) 500=$("$ping_bin" -4 -c 1 -W 2 -M do -s 500 "$reach_ip" > /dev/null 2>&1 && echo ok || echo fail)"
+      fi
+    fi
+  done
+  rm -f "$reach_big"
   local probe_runtime="" candidate serving releases_pattern
   releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
   serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
@@ -931,6 +1044,12 @@ const main = async () => {
   verdict("network_closed_without_allowed_sites", direct.exitCode !== undefined && !/(^|\n)200/.test(direct.stdout), { output: String(direct.stdout).replace(/\s+/g, " ").slice(0, 200), error: direct.error });
   const viaProxy = await exec(owners.a, ["sh", "-c", "curl -sS -m 20 -o /dev/null -w 'http=%{http_code}' http://example.com/ 2>&1; echo; curl -sS -m 20 -o /dev/null -w 'https=%{http_code}' https://example.com/ 2>&1"], { allowedDomains: ["example.com:80", "example.com:443"] });
   verdict("proxy_allows_listed_site", /http=200/.test(viaProxy.stdout) && /https=200/.test(viaProxy.stdout), { output: String(viaProxy.stdout).replace(/\s+/g, " ").slice(0, 300), error: viaProxy.error, detail: viaProxy.detail });
+  for (const host of ["www.google.com", "www.gstatic.com", "www.bing.com"]) {
+    const reach = await exec(owners.a, ["sh", "-c", `curl -sS -m 30 -o /dev/null -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total} code=%{http_code}' https://${host}/ 2>&1`], { allowedDomains: [`${host}:443`] });
+    console.log(`OPS_PROBE_PROXY_REACH ${host} ${String(reach.stdout ?? reach.error ?? "").replace(/\s+/g, " ").slice(0, 200)}`);
+    const big = await exec(owners.a, ["sh", "-c", `head -c 16384 /dev/zero > /tmp/ops-big && curl -sS -m 30 -o /dev/null --data-binary @/tmp/ops-big -w 'connect=%{time_connect} tls=%{time_appconnect} first=%{time_starttransfer} total=%{time_total} code=%{http_code}' https://${host}/ 2>&1`], { allowedDomains: [`${host}:443`] });
+    console.log(`OPS_PROBE_PROXY_BIG_UPLOAD ${host} ${String(big.stdout ?? big.error ?? "").replace(/\s+/g, " ").slice(0, 200)}`);
+  }
   const allowed = await browser(["example.com"], "https://example.com/");
   verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
   const blocked = await browser(["example.com"], "https://www.iana.org/");
@@ -951,6 +1070,45 @@ const main = async () => {
     });
   const anySite = await publicBrowser("https://www.iana.org/");
   verdict("public_browser_opens_any_public_site", anySite.response?.ok === true && new URL(anySite.response?.page?.url ?? "http://invalid/").hostname.endsWith("iana.org"), { url: anySite.response?.page?.url, error: anySite.error ?? anySite.response?.error, blockedHosts: anySite.response?.blockedHosts, seconds: anySite.seconds });
+  for (const url of ["https://google.com/", "https://www.google.com/", "https://www.bing.com/", "https://www.baidu.com/", "https://www.bilibili.com/"]) {
+    const host = new URL(url).hostname;
+    const opened = await publicBrowser(url);
+    verdict(`public_browser_opens ${host}`, opened.response?.ok === true, { url: opened.response?.page?.url, title: opened.response?.page?.title, error: opened.error ?? opened.response?.error, blockedHosts: opened.response?.blockedHosts, seconds: opened.seconds });
+  }
+  const watched = await (async () => {
+    const view = { frames: 0, lastUrl: null, ended: null, ready: false };
+    const socket = createConnection(socketPath);
+    socket.on("error", () => undefined);
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("utf8");
+      for (;;) {
+        const end = buffer.indexOf("\n");
+        if (end < 0) break;
+        let message = null;
+        try {
+          message = JSON.parse(buffer.slice(0, end));
+        } catch {}
+        buffer = buffer.slice(end + 1);
+        if (message?.type === "ready") view.ready = true;
+        if (message?.type === "end") view.ended = message.reason ?? "";
+        if (message?.type === "frame") {
+          view.frames += 1;
+          view.lastUrl = message.url ?? null;
+          socket.write(`${JSON.stringify({ type: "ack" })}\n`);
+        }
+      }
+    });
+    await new Promise((resolve) => socket.once("connect", resolve));
+    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000 } })}\n`);
+    const deadline = Date.now() + 20000;
+    while (!view.ready && view.ended === null && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+    const opened = await publicBrowser("https://www.google.com/");
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    socket.end();
+    return { ...view, opened };
+  })();
+  verdict("public_browser_opens_while_watched", watched.ready && watched.ended === null && watched.opened.response?.ok === true && watched.frames > 0 && /google\./.test(watched.lastUrl ?? ""), { ready: watched.ready, ended: watched.ended, frames: watched.frames, lastUrl: watched.lastUrl, error: watched.opened.error ?? watched.opened.response?.error, seconds: watched.opened.seconds });
   const privateSite = await publicBrowser("http://127.0.0.1/");
   verdict("public_browser_refuses_private_address", privateSite.response?.ok === false, { error: privateSite.error ?? privateSite.response?.error, url: privateSite.response?.page?.url });
   const anySiteForCommands = await exec(owners.a, ["true"], { allowedDomains: ["*"] });
@@ -1369,6 +1527,23 @@ if [[ "$action" == computers ]]; then
   computers_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
+fi
+
+if [[ "$action" == browser-restart ]]; then
+  computers_report
+  stopped=0
+  failed=0
+  for container in $("$docker_bin" ps --filter label=io.himawari.computer --filter status=running --format '{{.Names}}' 2>/dev/null | grep -E -- '-browser$'); do
+    if "$docker_bin" stop --time 10 "$container" >/dev/null 2>&1; then
+      stopped=$((stopped + 1))
+    else
+      failed=$((failed + 1))
+    fi
+  done
+  echo "OPS_BROWSER_RESTART stopped=$stopped failed=$failed"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  [[ "$failed" == 0 ]]
+  exit $?
 fi
 
 keepalive_report() {
@@ -2080,7 +2255,7 @@ tool_context_report() {
     echo "OPS_TOOLCTX unavailable node=$node_bin database=$database"
     return
   fi
-  (cd /tmp && "$node_bin" --no-warnings - "$database" <<'JS'
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "${tool_context_since:-}" <<'JS'
 const { DatabaseSync } = require("node:sqlite");
 const database = new DatabaseSync(process.argv[2], { readOnly: true });
 const all = (sql, ...values) => {
@@ -2091,7 +2266,8 @@ const all = (sql, ...values) => {
     return [];
   }
 };
-const since = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+const since = process.argv[3] ? new Date(process.argv[3]).toISOString() : new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+console.log(`OPS_TOOLCTX_SINCE ${since}`);
 const quantiles = (values) => {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -2108,6 +2284,7 @@ const toolSets = new Map();
 const materialRuns = new Set();
 const seenDigests = new Map();
 const materialKinds = new Map();
+const previousRound = new Map();
 let latest = null;
 for (const call of calls) {
   let parts;
@@ -2125,14 +2302,19 @@ for (const call of calls) {
     seenDigests.set(owner, seen);
     for (const part of parts) {
       if (part.section !== "material") continue;
-      const entry = materialKinds.get(part.kind) ?? { runs: 0, weight: 0, repeatedWeight: 0, sizes: [] };
+      const entry = materialKinds.get(part.kind) ?? { runs: 0, weight: 0, repeatedWeight: 0, sameAsLastWeight: 0, digests: new Set(), sizes: [] };
       entry.runs += 1;
       entry.weight += part.weight;
       entry.sizes.push(part.weight);
       if (part.digest !== undefined && seen.has(part.digest)) entry.repeatedWeight += part.weight;
+      if (part.digest !== undefined && (previousRound.get(owner)?.has(part.digest) ?? false)) entry.sameAsLastWeight += part.weight;
+      if (part.digest !== undefined) entry.digests.add(part.digest);
       materialKinds.set(part.kind, entry);
     }
-    for (const part of parts) if (part.section === "material" && part.digest !== undefined) seen.add(part.digest);
+    const round = new Set();
+    for (const part of parts) if (part.section === "material" && part.digest !== undefined) round.add(part.digest);
+    for (const digest of round) seen.add(digest);
+    previousRound.set(owner, round);
   }
   const sums = {};
   const kinds = {};
@@ -2166,7 +2348,7 @@ for (const call of calls) {
 }
 console.log(`OPS_TOOLCTX_CALLS_READ ${JSON.stringify({ since, chatCallsWithParts: calls.length })}`);
 console.log(`OPS_TOOLCTX_SECTIONS ${JSON.stringify(Object.fromEntries([...sectionTotals].map(([section, values]) => [section, quantiles(values)])))}`);
-console.log(`OPS_TOOLCTX_MATERIAL_KINDS ${JSON.stringify(Object.fromEntries([...materialKinds].map(([kind, { sizes, ...entry }]) => [kind, { ...entry, size: quantiles(sizes) }])))}`);
+console.log(`OPS_TOOLCTX_MATERIAL_KINDS ${JSON.stringify(Object.fromEntries([...materialKinds].map(([kind, { sizes, digests, ...entry }]) => [kind, { ...entry, distinct: digests.size, size: quantiles(sizes) }])))}`);
 console.log(`OPS_TOOLCTX_HISTORY_KINDS ${JSON.stringify(Object.fromEntries([...historyKinds].map(([kind, values]) => [kind, quantiles(values)])))}`);
 console.log(`OPS_TOOLCTX_ESTIMATE_PER_100_REAL ${JSON.stringify(quantiles(ratios))}`);
 console.log(`OPS_TOOLCTX_SIZE_BUCKETS ${JSON.stringify(Object.fromEntries(buckets))}`);
@@ -2206,6 +2388,8 @@ console.log(`OPS_RULES_MEMORY_CATEGORIES ${JSON.stringify(all("SELECT category, 
 console.log(`OPS_RULES_TOOLS ${JSON.stringify(all("SELECT substr(occurred_at, 1, 10) AS day, tool, outcome, count(*) AS n FROM tool_call_observations WHERE tool LIKE 'rule%' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
 console.log(`OPS_RULES_TOOLS_SINCE ${JSON.stringify(all("SELECT min(occurred_at) AS first, max(occurred_at) AS last, count(*) AS n FROM tool_call_observations"))}`);
 console.log(`OPS_RULES_LEDGER ${JSON.stringify(all("SELECT capability_ref, basis, state, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM action_ledger WHERE capability_ref LIKE 'rule.%' OR basis = 'rule' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"))}`);
+console.log(`OPS_RULES_REMINDERS ${JSON.stringify(all("SELECT created_by, status, repeat, remind_at, created_at FROM memory_reminders WHERE status = 'scheduled' ORDER BY remind_at LIMIT 40"))}`);
+console.log(`OPS_RULES_REMINDER_CREATORS ${JSON.stringify(all("SELECT created_by, status, count(*) AS n, min(created_at) AS first_at, max(created_at) AS last_at FROM memory_reminders GROUP BY 1, 2 ORDER BY 1, 2"))}`);
 JS
   ) 2>&1 | cut -c1-16000
 }
@@ -2321,6 +2505,8 @@ const counted = (sql) => {
 };
 console.log(`OPS_DB_CONVERSION snapshots=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'runtime_history' AND substr(operation_key, 1, 9) = 'snapshot:'")} snapshot_runs_without_record=${counted("SELECT count(DISTINCT a.run_id) FROM run_payload_artifacts a WHERE a.purpose = 'runtime_history' AND substr(a.operation_key, 1, 9) = 'snapshot:' AND NOT EXISTS (SELECT 1 FROM conversation_heads h WHERE h.run_id = a.run_id)")} recorded_runs=${counted("SELECT count(*) FROM conversation_heads")} old_copies=${counted("SELECT count(*) FROM run_payload_artifacts WHERE purpose = 'trace' AND substr(operation_key, 1, 8) = 'runtime:'")} old_fork_pins=${counted("SELECT count(*) FROM thread_fork_lineage WHERE json_extract(runtime_history_json, '$.reference.operationKey') IS NOT NULL")}`);
 console.log(`OPS_DB_RUN_LOGS expired_runs=${counted("SELECT count(*) FROM run_log_expiries")} trace_rows=${counted("SELECT count(*) FROM trace_events")} oldest_trace=${(() => { try { return one("SELECT min(recorded_at) AS at FROM trace_events").at ?? "none"; } catch { return "absent"; } })()}`);
+const tableNames = database.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((row) => row.name);
+console.log(`OPS_DB_TABLE_ROWS ${tableNames.map((name) => `${name}=${counted(`SELECT count(*) FROM "${name.replaceAll('"', '""')}"`)}`).join(" ")}`);
 for (const row of database.prepare("SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY bytes DESC LIMIT 25").all()) {
   console.log(`OPS_DB_OBJECT ${row.name} ${mb(row.bytes)}MB`);
 }
@@ -2627,6 +2813,10 @@ if [[ "$action" == rule-book ]]; then
 fi
 
 if [[ "$action" == tool-context ]]; then
+  tool_context_since=""
+  IFS= read -r -t 2 tool_context_since || true
+  tool_context_since="${tool_context_since//[[:space:]]/}"
+  [[ -z "$tool_context_since" || "$tool_context_since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z$ ]] || refuse TOOLCTX_SINCE_INVALID "the time to start from must look like 2026-12-20T01:15Z"
   tool_context_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
@@ -2640,6 +2830,104 @@ fi
 
 if [[ "$action" == sandbox-operations ]]; then
   sandbox_operations_report
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == request-shapes-restore ]]; then
+  [[ -f "$backup_settings" ]] || refuse BACKUP_NOT_INSTALLED "no $backup_settings; install it with scripts/operations/backup/install-backup.sh" 70
+  [[ -x "$node_bin" && -f "$database" ]] || refuse RESTORE_DATABASE_MISSING "$node_bin or $database is missing" 70
+  restore_input=""
+  IFS= read -r -t 2 restore_input || true
+  restore_input="${restore_input//[[:space:]]/}"
+  [[ -z "$restore_input" || "$restore_input" =~ ^[0-9a-f]{8}(:apply)?$ ]] || refuse RESTORE_INPUT_INVALID "give nothing to list snapshots, a snapshot id to count, or <id>:apply to insert" 64
+  restore_snapshot="${restore_input%%:*}"
+  restore_apply=0
+  [[ "$restore_input" == *:apply ]] && restore_apply=1
+  [[ "$restore_apply" == 1 ]] && take_lock
+  restore_root="$("$python_bin" -I -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["workRoot"])' "$backup_settings")" || refuse RESTORE_WORK_ROOT_MISSING "the backup settings name no workRoot" 70
+  restore_work="$(mktemp -d -p "$restore_root" shapes-restore.XXXXXX)" || refuse RESTORE_WORK_ROOT_MISSING "cannot make a work directory under the backup work root" 70
+  trap 'rm -rf "$restore_work"' EXIT
+  "$python_bin" -I - "$backup_settings" "$restore_snapshot" "$restore_work" "$database" <<'PY' || refuse RESTORE_SNAPSHOT_FAILED "see OPS_RESTORE_ lines" 70
+import json, os, re, shutil, subprocess, sys
+from pathlib import Path
+settings_path, snapshot, work, database = sys.argv[1:5]
+settings = json.load(open(settings_path, encoding="utf-8"))
+environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/root", "RESTIC_REPOSITORY": str(settings.get("repository", "")), "RESTIC_PASSWORD_FILE": str(settings.get("passwordFile", "")), "RCLONE_CONFIG": str(settings.get("rcloneConfig", "")), "RESTIC_CACHE_DIR": str(Path(str(settings.get("workRoot", "/tmp"))) / "cache")}
+restic = settings.get("resticPath", "/usr/bin/restic")
+safe = lambda value: re.sub(r"[^A-Za-z0-9:._-]", "", str(value))[:64]
+def call(arguments):
+    result = subprocess.run([restic, *arguments], env=environment, capture_output=True, text=True, timeout=3600)
+    if result.returncode != 0:
+        print("OPS_RESTORE_RESTIC_FAILED exit=%d" % result.returncode)
+        sys.exit(1)
+    return result.stdout
+if not snapshot:
+    for row in json.loads(call(["snapshots", "--json"]) or "[]"):
+        print("OPS_RESTORE_SNAPSHOT %s %s %s" % (safe(row.get("short_id")), safe(row.get("time")), ",".join(safe(tag) for tag in row.get("tags") or [] if not str(tag).startswith("auto-"))))
+    sys.exit(0)
+needed = os.path.getsize(database) * 2
+free = shutil.disk_usage(work).free
+print("OPS_RESTORE_DISK free_mb=%d needed_mb=%d" % (free // 1048576, needed // 1048576))
+if free < needed:
+    print("OPS_RESTORE_DISK_SHORT")
+    sys.exit(1)
+target = Path(work) / "snapshot"
+target.mkdir(mode=0o700)
+call(["restore", snapshot, "--target", str(target), "--include", str(Path(str(settings["workRoot"])) / "replica" / "state" / "data" / "product.sqlite")])
+found = [path for path in target.rglob("product.sqlite") if path.parent.name == "data" and path.parent.parent.name == "state"]
+if len(found) != 1:
+    print("OPS_RESTORE_DATABASE_NOT_FOUND found=%d" % len(found))
+    sys.exit(1)
+os.replace(found[0], Path(work) / "restored.sqlite")
+shutil.rmtree(target)
+print("OPS_RESTORE_RESTORED snapshot=%s mb=%d" % (safe(snapshot), os.path.getsize(Path(work) / "restored.sqlite") // 1048576))
+PY
+  if [[ -z "$restore_snapshot" ]]; then
+    echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    exit 0
+  fi
+  "$chown_bin" -R "$service_account" "$restore_work" || refuse RESTORE_CHOWN_FAILED "could not hand the restored copy to $service_account" 70
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
+import { DatabaseSync } from "node:sqlite";
+const [productPath, restoredPath, apply] = process.argv.slice(1);
+const database = new DatabaseSync(productPath);
+database.exec("PRAGMA busy_timeout = 30000");
+database.exec("PRAGMA foreign_keys = ON");
+database.prepare("ATTACH DATABASE ? AS restored").run(restoredPath);
+const key = ["owner_id", "agent_id", "run_id", "invocation_id"];
+const matches = (left, right) => key.map((column) => `${left}.${column} = ${right}.${column}`).join(" AND ");
+const columns = (schema, table) => database.prepare(`SELECT name FROM ${schema}.pragma_table_info(?)`).all(table).map(({ name }) => name);
+const missingUsage = () => database.prepare("SELECT substr(u.occurred_at, 1, 10) AS day, count(*) AS n FROM main.model_usage_observations u WHERE NOT EXISTS (SELECT 1 FROM main.model_request_shapes s WHERE " + matches("s", "u") + ") GROUP BY 1 ORDER BY 1 DESC LIMIT 21").all();
+console.log(`OPS_RESTORE_USAGE_WITHOUT_SHAPES_BEFORE ${JSON.stringify(missingUsage())}`);
+const tables = ["model_request_shapes", "model_request_parts"];
+const plan = tables.map((table) => {
+  const kept = new Set(columns("main", table));
+  const shared = columns("restored", table).filter((name) => kept.has(name));
+  const eligible = `FROM restored.${table} r WHERE EXISTS (SELECT 1 FROM main.model_usage_observations u WHERE ${matches("u", "r")}) AND NOT EXISTS (SELECT 1 FROM main.${table} m WHERE ${matches("m", "r")})`;
+  const counts = database.prepare(`SELECT (SELECT count(*) FROM restored.${table}) AS in_snapshot, (SELECT count(*) FROM main.${table}) AS in_production, (SELECT count(*) ${eligible}) AS to_insert, (SELECT min(u.occurred_at) FROM main.model_usage_observations u WHERE EXISTS (SELECT 1 FROM restored.${table} r WHERE ${matches("r", "u")})) AS snapshot_first, (SELECT max(u.occurred_at) FROM main.model_usage_observations u WHERE EXISTS (SELECT 1 FROM restored.${table} r WHERE ${matches("r", "u")})) AS snapshot_last`).get();
+  console.log(`OPS_RESTORE_TABLE ${JSON.stringify({ table, columns: shared.length, ...counts })}`);
+  return { table, shared, eligible };
+});
+if (apply === "1") {
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    for (const { table, shared, eligible } of plan) {
+      const list = shared.join(", ");
+      const inserted = database.prepare(`INSERT OR IGNORE INTO main.${table} (${list}) SELECT ${shared.map((name) => `r.${name}`).join(", ")} ${eligible}`).run().changes;
+      console.log(`OPS_RESTORE_INSERTED ${table} ${inserted}`);
+    }
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    console.log(`OPS_RESTORE_ROLLED_BACK ${String(error?.code ?? "UNKNOWN")}`);
+    process.exit(1);
+  }
+  console.log(`OPS_RESTORE_USAGE_WITHOUT_SHAPES_AFTER ${JSON.stringify(missingUsage())}`);
+}
+database.exec("DETACH DATABASE restored");
+' "$database" "$restore_work/restored.sqlite" "$restore_apply" 2>&1 | cut -c1-8000
+  [[ "${PIPESTATUS[0]}" == 0 ]] || refuse RESTORE_INSERT_FAILED "see OPS_RESTORE_ lines" 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

@@ -56,7 +56,6 @@ export interface ProductContextSystemPolicyRef {
 }
 
 export type ProductContextBlockKind =
-  | "thread-summary"
   | "owner-rules"
   | "owner-profile"
   | "memory-snapshot"
@@ -66,6 +65,11 @@ export type ProductContextBlockKind =
   | "conversation-recall"
   | "capability-summary"
   | "runtime-environment";
+
+export const TURN_SEARCH_RESULT_KINDS: ReadonlySet<string> = new Set<ProductContextBlockKind>([
+  "memory",
+  "conversation-recall",
+]);
 
 export const RUNTIME_ENVIRONMENT_BLOCK_REF = "runtime-environment";
 export const CONVERSATION_RECALL_BLOCK_REF = "conversation-recall";

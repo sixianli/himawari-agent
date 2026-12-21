@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
+  activeHandoverPause,
   type ClockPort,
   type ContextConversationRecallPort,
   ContextFormationService,
@@ -373,7 +374,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       clock,
       ids,
       threads: repository.threadRepository(),
-      threadSummaries: repository.threadDistillationState(),
       ledger: repository.decisionLedger(),
     }),
     { form: "context.form" },
@@ -406,6 +406,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
         resolvedProjection.captureFinalAnswer({
           ...input,
           text: recallCitations.finalAnswer(input.runId, input.text),
+        }),
+      captureStoppedAnswer: (input: Parameters<typeof resolvedProjection.captureFinalAnswer>[0]) =>
+        resolvedProjection.captureStoppedAnswer({
+          ...input,
+          text: recallCitations.stoppedAnswer(input.text),
         }),
       ...(externalContent
         ? {
@@ -460,6 +465,13 @@ export function createProductionRunComposition(options: ProductionRunComposition
         );
       }
       const saved = await checkpoints.read(request.runId);
+      const pause = activeHandoverPause(saved?.checkpoint);
+      if (pause)
+        return (
+          pause.continuationRef === ref &&
+          canonicalAuthorizationSnapshot(previousAuthority) ===
+            canonicalAuthorizationSnapshot(pause.authority)
+        );
       const recovery = saved?.queuedToolBatch;
       if (
         !recovery ||

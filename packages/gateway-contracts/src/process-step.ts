@@ -322,6 +322,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Undoing a standing rule",
     ja: "常設ルールを取消",
   }),
+  tool_search: entry(
+    "stack-2",
+    { "zh-CN": "找工具", en: "Finding a tool", ja: "ツールを探す" },
+    plain("query", { "zh-CN": "找工具：{}", en: "Finding a tool: {}", ja: "ツールを探す：{}" }),
+  ),
   tool_result_get: entry("history", {
     "zh-CN": "取回之前的结果",
     en: "Retrieving an earlier result",
@@ -362,6 +367,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "读技能", en: "Reading a skill", ja: "スキルを読む" },
     plain("name", { "zh-CN": "读技能「{}」", en: "Reading skill “{}”", ja: "スキル「{}」を読む" }),
   ),
+  workspace_file_apply: entry("file-pencil", {
+    "zh-CN": "把改动收进你的文件",
+    en: "Applying a change to your file",
+    ja: "変更をファイルに反映",
+  }),
   vault_list: entry("list-check", {
     "zh-CN": "查看保险箱",
     en: "Checking the vault",

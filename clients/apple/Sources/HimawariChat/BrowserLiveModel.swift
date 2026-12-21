@@ -26,18 +26,36 @@ public final class BrowserLiveModel {
     public private(set) var mode: BrowserLiveMode = .view
     public private(set) var notice: Notice?
     public private(set) var url: String?
+    public private(set) var zoom: Zoom?
+    public private(set) var typing = false
+    public private(set) var takenAt: String?
+
+    public struct Zoom: Equatable {
+        public let box: BrowserLiveBox
+        public let serial: Int
+    }
 
     public let opening: BrowserLiveOpening
     @ObservationIgnored private let connect: BrowserLiveConnect
     @ObservationIgnored private let handBack: BrowserHandBack?
     @ObservationIgnored private var channel: BrowserLiveChannel?
+    @ObservationIgnored private let pause: @Sendable (TimeInterval) async -> Void
     @ObservationIgnored private var wantsTakeOver: Bool
+    @ObservationIgnored private var spot: String?
+    @ObservationIgnored private var size: BrowserLiveSize?
 
-    public init(opening: BrowserLiveOpening, connect: @escaping BrowserLiveConnect, handBack: BrowserHandBack?) {
+    public init(
+        opening: BrowserLiveOpening,
+        connect: @escaping BrowserLiveConnect,
+        handBack: BrowserHandBack?,
+        pause: @escaping @Sendable (TimeInterval) async -> Void = { seconds in try? await Task.sleep(for: .seconds(seconds)) }
+    ) {
         self.opening = opening
         self.connect = connect
         self.handBack = handBack
+        self.pause = pause
         wantsTakeOver = opening.takeOver
+        spot = opening.spot
     }
 
     public static let onMacReason = "BROWSER_ON_MAC_CHROME"
@@ -52,32 +70,76 @@ public final class BrowserLiveModel {
         url.flatMap { URL(string: $0)?.host }
     }
 
+    public var pageMoved: Bool {
+        mode == .takeover && takenAt != nil && url != takenAt
+    }
+
     public func run(size: BrowserLiveSize) async {
-        phase = .connecting
+        self.size = size
+        var failures = 0
+        while !Task.isCancelled {
+            phase = .connecting
+            switch await watch(size: self.size ?? size) {
+            case .over:
+                return
+            case let .lost(reason, wasLive):
+                guard Self.reconnects(after: reason) || (opening.waitsForBrowser && reason == Self.noPageReason) else {
+                    finish(reason)
+                    return
+                }
+                failures = wasLive ? 1 : failures + 1
+                if mode == .takeover { wantsTakeOver = true }
+                mode = .view
+                leaveDriving()
+                await pause(DeviceEventStream.backoff(failures: failures))
+            }
+        }
+    }
+
+    private enum Watch {
+        case over
+        case lost(String, wasLive: Bool)
+    }
+
+    private func watch(size: BrowserLiveSize) async -> Watch {
         let channel: BrowserLiveChannel
         do {
             channel = try await connect(opening.threadId, opening.browser, size)
         } catch {
-            phase = .ended(Self.reason(error))
-            return
+            return .lost(Self.reason(error), wasLive: false)
         }
         self.channel = channel
         defer {
             channel.close()
             if self.channel === channel { self.channel = nil }
         }
+        var wasLive = false
         do {
             while !Task.isCancelled {
                 guard let event = try await channel.receive() else {
-                    if !ended { finish("closed") }
-                    return
+                    return .lost(Self.closedReason, wasLive: wasLive)
+                }
+                if opening.waitsForBrowser, event == .ended(reason: Self.noPageReason) {
+                    return .lost(Self.noPageReason, wasLive: wasLive)
                 }
                 await apply(event, on: channel)
-                if ended { return }
+                if ended { return .over }
+                if phase == .live { wasLive = true }
             }
+            return .over
         } catch {
-            finish(Self.reason(error))
+            return .lost(Self.reason(error), wasLive: wasLive)
         }
+    }
+
+    public static let noPageReason = "BROWSER_NO_PAGE"
+    static let closedReason = "closed"
+    static let connectionFailedReason = "CONNECTION_FAILED"
+
+    static func reconnects(after reason: String) -> Bool {
+        if reason == closedReason || reason == connectionFailedReason { return true }
+        guard reason.hasPrefix("HTTP_"), let status = Int(reason.dropFirst(5)) else { return false }
+        return status >= 500
     }
 
     func apply(_ event: BrowserLiveEvent, on channel: BrowserLiveChannel) async {
@@ -88,7 +150,9 @@ public final class BrowserLiveModel {
             self.url = url ?? self.url
             if wantsTakeOver {
                 wantsTakeOver = false
-                try? await channel.send(.control(.takeover))
+                let spot = self.spot
+                self.spot = nil
+                try? await channel.send(spot.map { .takeOver(spot: $0) } ?? .control(.takeover))
             }
         case let .frame(frame):
             phase = .live
@@ -96,7 +160,11 @@ public final class BrowserLiveModel {
             if !frame.url.isEmpty { url = frame.url }
             try? await channel.send(.ack)
         case let .control(mode, _, reason):
+            let wasDriving = self.mode == .takeover
             self.mode = mode
+            if mode == .takeover, !wasDriving { takenAt = url }
+            if mode == .view { leaveDriving() }
+            await askForFrames(on: channel)
             switch reason {
             case "time_limit":
                 notice = .timeLimit
@@ -106,6 +174,11 @@ public final class BrowserLiveModel {
             default:
                 if mode == .takeover { notice = nil }
             }
+        case let .spot(box):
+            aim(at: box)
+        case let .focus(editable, box):
+            typing = editable && mode == .takeover
+            if typing, let box { aim(at: box) }
         case let .controlEnding(seconds):
             notice = .controlEnding(seconds)
         case let .refused(reason):
@@ -123,7 +196,28 @@ public final class BrowserLiveModel {
     public func giveBack() async {
         try? await channel?.send(.control(.view))
         mode = .view
+        leaveDriving()
+        if let channel { await askForFrames(on: channel) }
         await returnToHimawari()
+    }
+
+    private func leaveDriving() {
+        typing = false
+        takenAt = nil
+    }
+
+    private func aim(at box: BrowserLiveBox) {
+        zoom = Zoom(box: box, serial: (zoom?.serial ?? 0) + 1)
+    }
+
+    private func askForFrames(on channel: BrowserLiveChannel) async {
+        guard let size else { return }
+        guard mode == .takeover, let frame else {
+            try? await channel.send(.frame(size))
+            return
+        }
+        let page = BrowserLiveSize(width: Double(frame.width), height: Double(frame.height), scale: 1, quality: size.quality)
+        try? await channel.send(.frame(BrowserLiveSize(width: Double(max(page.maxWidth, size.maxWidth)), height: Double(max(page.maxHeight, size.maxHeight)), scale: 1, quality: size.quality)))
     }
 
     private func returnToHimawari() async {
@@ -133,6 +227,11 @@ public final class BrowserLiveModel {
     public func tap(x: Double, y: Double) async {
         guard mode == .takeover else { return }
         try? await channel?.send(.tap(x: x, y: y))
+    }
+
+    public func press(_ phase: BrowserLivePress, x: Double, y: Double) async {
+        guard mode == .takeover else { return }
+        try? await channel?.send(.press(phase, x: x, y: y))
     }
 
     public func scroll(x: Double, y: Double, dx: Double, dy: Double) async {
@@ -151,7 +250,8 @@ public final class BrowserLiveModel {
     }
 
     public func resize(_ size: BrowserLiveSize) async {
-        try? await channel?.send(.frame(size))
+        self.size = size
+        if let channel { await askForFrames(on: channel) }
     }
 
     public func close() {
@@ -161,6 +261,7 @@ public final class BrowserLiveModel {
 
     private func finish(_ reason: String) {
         mode = .view
+        leaveDriving()
         phase = .ended(reason)
     }
 
@@ -168,6 +269,6 @@ public final class BrowserLiveModel {
         if let device = error as? DeviceAPIError, case let .server(status, code, _, _) = device {
             return code ?? "HTTP_\(status)"
         }
-        return "CONNECTION_FAILED"
+        return connectionFailedReason
     }
 }
