@@ -45,6 +45,7 @@ import {
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
 } from "../src/index.js";
+import { requestPartsOf } from "../src/request-parts.js";
 import { requestShapeOf } from "../src/request-shape-observation.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
 import { testModelEgress } from "./helpers/model-egress.js";
@@ -1227,6 +1228,12 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       expect(last[4]).toContain(CHAT_SKILL_CHANGES_NONE.text);
       expect(last[6]).toContain("不再列出的技能");
       expect(last[6]).toContain("  - documents");
+      const materials = (body: string | undefined) =>
+        requestPartsOf(body ?? "")
+          ?.filter(({ section }) => section === "material")
+          .map(({ kind }) => kind);
+      expect(materials(bodies[1])).toContain("skill-changes");
+      expect(materials(bodies[2])).not.toContain("skill-changes");
     });
 
     it("REVERSE: an unchanged list attaches nothing", async () => {

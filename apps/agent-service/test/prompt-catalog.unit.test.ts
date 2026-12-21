@@ -325,6 +325,17 @@ describe("[PROMPT-CATALOG] every prompt sent to a model lives in the catalog", (
     expect(manifestProblems(entries(), readManifest())).toEqual([]);
   });
 
+  it("counts every entry in the catalog version and trusts the wording of every entry", () => {
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      entries()
+        .map(({ id }) => id)
+        .sort(),
+    );
+    expect([...catalog.trustedPromptTexts(entries())].sort()).toEqual(
+      [...catalog.TRUSTED_PROMPT_TEXTS].sort(),
+    );
+  });
+
   it("allows only listed slots and no dates, times or hashes in system prompts and tool definitions", () => {
     expect(volatileProblems(entries())).toEqual([]);
   });

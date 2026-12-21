@@ -4,7 +4,12 @@ import path from "node:path";
 import type { OwnerSkill, OwnerSkillStorePort } from "@himawari-agent/application";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
+import {
+  applyMigrations,
+  loadBundledMigrations,
+  openQualifiedDatabase,
+  schemaCatalog,
+} from "../src/index.ts";
 import { SqliteOwnerSkillOperations } from "../src/sqlite-owner-skill-operations.ts";
 
 const OWNER = "owner-skills";
@@ -259,6 +264,29 @@ describe("[ADR-0368] skills are kept in the product database, every change a new
       expect(read(store.operations)).toEqual(skill);
     } finally {
       store.database.close();
+    }
+  });
+
+  it("catalogs every table the migration creates and says where the protected text is", async () => {
+    const { database } = await open();
+    try {
+      const created = database
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'owner_skill%' OR name = 'skill_reads') ORDER BY name",
+        )
+        .all() as { name: string }[];
+      const cataloged = schemaCatalog.filter(
+        ({ productPort }) => productPort === "OwnerSkillStorePort",
+      );
+      expect(created.map(({ name }) => name)).toEqual(cataloged.map(({ table }) => table).sort());
+      expect(created).toHaveLength(4);
+      expect(
+        cataloged
+          .filter(({ encryption }) => encryption === "payload_reference")
+          .map(({ table }) => table),
+      ).toEqual(["owner_skill_versions"]);
+    } finally {
+      database.close();
     }
   });
 });

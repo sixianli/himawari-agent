@@ -8,11 +8,13 @@ import {
   type ProductConfiguration,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
+import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.js";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.js";
 import {
   MAIL_SEND_CAPABILITY_REF,
   ProductionMailSend,
@@ -278,6 +280,21 @@ async function setup(limits?: { readonly maximumBytes: number }) {
       }),
     book: composed.book,
     control: composed.control,
+    gateway: () =>
+      createProductionApprovalGateway({
+        configuration: scope,
+        repository,
+        authority: () => SERVICE_AUTHORITY.product,
+        executionAuthority: () => SERVICE_AUTHORITY.lease,
+        clock,
+        access: { authorize: async () => ({ allowed: true, reasonCode: "TEST_OWNER" }) },
+        recentAuthentication: {
+          assertRecentAuthentication: async () => {
+            throw new Error("unused");
+          },
+        },
+        skillControl: composed.control,
+      }),
     fresh: skills,
     externalContent,
     approvals,
@@ -655,5 +672,52 @@ describe("[ADR-0368] the skills page", () => {
     expect((await notices({ ...s.book.scope, ownerId: "owner:other" as never })).size).toBe(0);
     await s.undo("call:create");
     expect((await notices()).size).toBe(0);
+  });
+
+  it("answers the phone's own requests: the list is read and a skill switched off through the gateway", async () => {
+    const s = await setup();
+    await s.write("call:create", report);
+    const gateway = s.gateway();
+    const send = async (kind: "query" | "command", type: string, payload: object) => {
+      const message = gatewayV2MessageSchema.parse({
+        schemaVersion: "gateway.v2",
+        kind,
+        type,
+        messageId: `message:${type}`,
+        correlationId: "skills-page",
+        causationId: null,
+        dataClassification: "private",
+        risk: "low",
+        authorizationRef: kind === "command" ? "owner-session" : null,
+        scope,
+        authority: SERVICE_AUTHORITY.product,
+        actor: { actorType: "owner", actorId: OWNER_ID },
+        ...(kind === "command" ? { idempotencyKey: `key:${type}` } : {}),
+        payload,
+      });
+      return gateway.request(
+        {
+          ownerId: OWNER_ID,
+          subjectId: OWNER_ID,
+          deviceId: "device-phone" as never,
+          authenticatedAt: T1,
+          authenticationRef: "session-phone",
+        },
+        message as never,
+      );
+    };
+    const enabled = async () =>
+      (
+        (await send("query", "skills.read", {})) as unknown as {
+          payload: { skills: { name: string; enabled: boolean }[] };
+        }
+      ).payload.skills.find(({ name }) => name === "expense-report")?.enabled;
+    expect(await enabled()).toBe(true);
+    await send("command", "skills.change", {
+      name: "expense-report",
+      action: "disable",
+      version: null,
+    });
+    expect(await enabled()).toBe(false);
   });
 });
