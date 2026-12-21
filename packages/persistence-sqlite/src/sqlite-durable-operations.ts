@@ -85,7 +85,6 @@ import {
 } from "./sqlite-authorization-reservations.ts";
 import { SqliteAutomaticActionReview } from "./sqlite-automatic-action-review.ts";
 import { SqliteCapabilityInvocationOperations } from "./sqlite-capability-invocation-operations.ts";
-import { SqliteCheckpointOperations } from "./sqlite-checkpoint-operations.ts";
 import { SqliteConversationTurnOperations } from "./sqlite-conversation-turn-operations.ts";
 import { SqliteCorrectionReviewOperations } from "./sqlite-correction-review-operations.ts";
 import { SqliteDecisionLedgerOperations } from "./sqlite-decision-ledger-operations.ts";
@@ -407,7 +406,6 @@ export class SqliteDurableOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
   private readonly assertDiskHeadroom: () => void;
-  private readonly checkpoint: SqliteCheckpointOperations;
   private readonly capabilityInvocations: SqliteCapabilityInvocationOperations;
   private readonly memory: SqliteMemoryOperations;
   private readonly conversationTurns: SqliteConversationTurnOperations;
@@ -481,7 +479,6 @@ export class SqliteDurableOperations {
     this.database = database;
     this.fail = fail;
     this.assertDiskHeadroom = assertDiskHeadroom;
-    this.checkpoint = new SqliteCheckpointOperations(database, fail, assertDiskHeadroom);
     this.runPayloadArtifacts = new SqliteRunPayloadArtifactOperations(
       database,
       fail,
@@ -738,9 +735,6 @@ export class SqliteDurableOperations {
     }
     if (operation.startsWith("modelInvocation.")) {
       return this.modelInvocations.execute(operation, payload);
-    }
-    if (operation.startsWith("threadDistillation.")) {
-      return this.checkpoint.execute(operation, payload);
     }
     if (
       operation.startsWith("memory.") ||

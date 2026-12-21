@@ -56,14 +56,12 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.rounds_snapshot",
   "thread.search",
   "thread.lineage",
-  "thread.checkpoint",
   "thread.snapshot",
   "thread.collection_snapshot",
   "thread.main_snapshot",
   "thread.detail_snapshot",
   "thread.search_snapshot",
   "thread.lineage_snapshot",
-  "thread.checkpoint_snapshot",
   "thread.deletion_impact_snapshot",
   "thread.command_result",
   "thread.conflict",
@@ -365,10 +363,6 @@ export const threadLineageV3QuerySchema = object({
   ...envelope("query", "thread.lineage"),
   payload: object({ threadId: machineString }),
 });
-export const threadCheckpointV3QuerySchema = object({
-  ...envelope("query", "thread.checkpoint"),
-  payload: object({ threadId: machineString, sourceWatermark: nullable(integer(1)) }),
-});
 export const threadDeletionImpactV3QuerySchema = object({
   ...envelope("query", "thread.deletion_impact"),
   payload: object({ threadId: machineString }),
@@ -565,31 +559,6 @@ export const threadLineageSnapshotV3Schema = object({
     policyRefs: array(machineString),
     sourceContentAvailable: booleanValue,
     forkedAt: nullable(timestamp),
-    snapshotRef: machineString,
-    generatedAt: timestamp,
-  }),
-});
-
-export const threadCheckpointSnapshotV3Schema = object({
-  ...envelope("snapshot", "thread.checkpoint_snapshot"),
-  payload: object({
-    threadId: machineString,
-    jobId: nullable(machineString),
-    generationId: nullable(machineString),
-    sourceWatermark: nullable(integer(1)),
-    policyVersion: nullable(machineString),
-    modelDescriptorRef: nullable(machineString),
-    trigger: nullable(
-      enumeration(["owner_explicit", "controlled_idle", "pre_compaction", "source_threshold"]),
-    ),
-    summaryRef: nullable(machineString),
-    status: nullable(
-      enumeration(["pending", "running", "completed", "retry_wait", "failed_terminal"]),
-    ),
-    revision: nullable(integer(1)),
-    attemptCount: nullable(integer(0)),
-    nextRetryAt: nullable(timestamp),
-    errorCode: nullable(machineString),
     snapshotRef: machineString,
     generatedAt: timestamp,
   }),
@@ -1006,14 +975,12 @@ const schemasByType = {
   "thread.main": mainThreadV3QuerySchema,
   "thread.search": searchThreadsV3QuerySchema,
   "thread.lineage": threadLineageV3QuerySchema,
-  "thread.checkpoint": threadCheckpointV3QuerySchema,
   "thread.snapshot": threadSnapshotV3Schema,
   "thread.collection_snapshot": threadCollectionSnapshotV3Schema,
   "thread.main_snapshot": mainThreadSnapshotV3Schema,
   "thread.detail_snapshot": threadDetailSnapshotV3Schema,
   "thread.search_snapshot": threadSearchSnapshotV3Schema,
   "thread.lineage_snapshot": threadLineageSnapshotV3Schema,
-  "thread.checkpoint_snapshot": threadCheckpointSnapshotV3Schema,
   "thread.deletion_impact_snapshot": threadDeletionImpactSnapshotV3Schema,
   "thread.command_result": threadCommandResultV3Schema,
   "thread.conflict": threadConflictV3Schema,
