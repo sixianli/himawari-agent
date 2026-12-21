@@ -1,6 +1,7 @@
 import { MEMORY_PERCEPTION_COMMIT_GATE, thresholdFor } from "@himawari-agent/calibration";
 import type { MemoryGenerationId, MemoryId } from "@himawari-agent/domain";
 import {
+  ownerLocalTimeForModel,
   PERCEPTION_DATA_NOTICE,
   PERCEPTION_EXTRACT,
   PERCEPTION_EXTRACT_CALENDAR_HEADER,
@@ -116,6 +117,7 @@ export function buildPerceptionExtractionChunks(input: {
   readonly sources: readonly PerceptionExtractionSource[];
   readonly maximumCharacters: number;
   readonly timeZone: string;
+  readonly timeZoneNote?: string;
   readonly now: string;
   readonly calendarDays: number;
   readonly openTodos: readonly PerceptionOpenTodo[];
@@ -179,6 +181,7 @@ export function buildPerceptionExtractionChunks(input: {
     }),
     PERCEPTION_NOW_HEADER.text,
     localMinute(nowMs, input.timeZone),
+    ...(input.timeZoneNote === undefined ? [] : [input.timeZoneNote]),
   ];
   return groups.map((group, index) => ({
     prompt: [
@@ -614,6 +617,9 @@ export class PerceptionExtractionService {
         sources,
         maximumCharacters: this.#options.maximumCharacters(),
         timeZone,
+        ...(this.#options.timeZone.known()
+          ? {}
+          : { timeZoneNote: ownerLocalTimeForModel(this.#options.timeZone) }),
         now: startedAt,
         calendarDays: configuration.extractCalendarDays,
         openTodos,

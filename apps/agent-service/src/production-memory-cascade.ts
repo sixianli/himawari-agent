@@ -27,6 +27,7 @@ import {
   MEMORY_CASCADE_IMPORTED,
   MEMORY_CASCADE_NOW,
   MEMORY_CASCADE_RULES,
+  ownerTimeZoneForModel,
   RULE_REVIEW_INSTRUCTIONS_HEADER,
   renderPrompt,
   TOOL_RULE_SET,
@@ -606,7 +607,7 @@ export class ProductionMemoryCascade {
           params: current.params,
         })),
         now: this.#options.clock.now(),
-        timeZone: this.#timeZone(),
+        timeZone: ownerTimeZoneForModel(this.#options.timeZone),
       }),
     };
   }
