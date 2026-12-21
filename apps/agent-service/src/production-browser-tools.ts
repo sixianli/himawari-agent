@@ -39,6 +39,7 @@ import {
   TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
+  TOOL_RESULT_BROWSER_UNFINISHED,
   TOOL_RESULT_BROWSER_USER_IN_CONTROL,
   TOOL_RESULT_BROWSER_VAULT_DECLINED,
   TOOL_RESULT_BROWSER_VAULT_REFUSED,
@@ -216,6 +217,8 @@ export interface ProductionBrowserToolsOptions {
   readonly maxTextChars: number;
   readonly responseReserveMs: number;
   readonly stepImageQuality: number;
+  readonly navigationTimeoutMs: number;
+  readonly actionTimeoutMs: number;
   readonly handOverWaitMs: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
@@ -356,6 +359,7 @@ interface ProgramResponse {
   readonly page?: { readonly url: string; readonly title: string };
   readonly text?: string;
   readonly truncated?: boolean;
+  readonly unfinished?: string;
   readonly blockedHosts?: readonly string[];
   readonly screenshot?: { readonly mimeType: string; readonly data: string };
   readonly stepImage?: { readonly mimeType: string; readonly data: string };
@@ -554,6 +558,12 @@ function targetFields(target: BrowserTarget): Record<string, unknown> {
   return target.profile === "owner" ? {} : { profile: target.profile, session: target.session };
 }
 
+function unfinishedNote(response: ProgramResponse): Record<string, unknown> {
+  return response.unfinished
+    ? { unfinished: response.unfinished, note: TOOL_RESULT_BROWSER_UNFINISHED.text }
+    : {};
+}
+
 export class ProductionBrowserTools {
   readonly #options: ProductionBrowserToolsOptions;
   readonly #sites = new Map<string, string | null>();
@@ -575,6 +585,10 @@ export class ProductionBrowserTools {
       !Number.isSafeInteger(options.stepImageQuality) ||
       options.stepImageQuality < 1 ||
       options.stepImageQuality > 100 ||
+      !Number.isSafeInteger(options.navigationTimeoutMs) ||
+      options.navigationTimeoutMs < 1 ||
+      !Number.isSafeInteger(options.actionTimeoutMs) ||
+      options.actionTimeoutMs < 1 ||
       !Number.isSafeInteger(options.handOverWaitMs) ||
       options.handOverWaitMs < 1
     )
@@ -646,7 +660,8 @@ export class ProductionBrowserTools {
     if (remaining < 1)
       throw new BrowserToolError("BROWSER_DEADLINE_PASSED", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
     const limits = {
-      timeoutMs: remaining,
+      ...this.#stepLimits(remaining),
+      ...(onMac ? { timeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs) } : {}),
       maxTextChars: this.#options.maxTextChars,
       stepImageQuality: this.#options.stepImageQuality,
     };
@@ -690,6 +705,7 @@ export class ProductionBrowserTools {
         ? {}
         : { text: response.text, truncated: response.truncated }),
       blockedHosts: response.blockedHosts ?? [],
+      ...unfinishedNote(response),
       ...(onMac ? { where: MAC_CHROME } : {}),
     };
     const shown = response.stepImage
@@ -700,7 +716,12 @@ export class ProductionBrowserTools {
     if (action !== "screenshot" || !response.screenshot) return { value, ...shown };
     if (!(await this.#options.acceptsImages(invocation.context?.modelRef ?? "")))
       return {
-        value: { ...value, note: TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY.text },
+        value: {
+          ...value,
+          note: [value["note"], TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY.text]
+            .filter(Boolean)
+            .join("\n"),
+        },
         ...shown,
       };
     return {
@@ -1162,6 +1183,7 @@ export class ProductionBrowserTools {
           ? {}
           : { text: maskValues(response.text, secrets), truncated: response.truncated }),
         blockedHosts: response.blockedHosts ?? [],
+        ...unfinishedNote(response),
       },
     };
   }
@@ -1170,7 +1192,15 @@ export class ProductionBrowserTools {
     const remaining = Date.parse(deadline) - this.#options.now() - this.#options.responseReserveMs;
     if (remaining < 1)
       throw new BrowserToolError("BROWSER_DEADLINE_PASSED", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
-    return { timeoutMs: remaining, maxTextChars: this.#options.maxTextChars };
+    return { ...this.#stepLimits(remaining), maxTextChars: this.#options.maxTextChars };
+  }
+
+  #stepLimits(remaining: number) {
+    return {
+      timeoutMs: remaining,
+      navigationTimeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs),
+      actionTimeoutMs: Math.min(remaining, this.#options.actionTimeoutMs),
+    };
   }
 
   #vaultProgramError(error: unknown, secrets: readonly string[] = []): unknown {
@@ -1361,6 +1391,8 @@ export function createConfiguredBrowserTools(
     maxTextChars: browser.maxTextChars,
     responseReserveMs: browser.responseReserveMs,
     stepImageQuality: browser.stepImageQuality,
+    navigationTimeoutMs: browser.navigationTimeoutMs,
+    actionTimeoutMs: browser.actionTimeoutMs,
     handOverWaitMs: browser.handOver.waitSeconds * 1000,
     ...options,
   });

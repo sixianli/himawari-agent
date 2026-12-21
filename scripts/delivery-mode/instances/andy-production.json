@@ -52,6 +52,8 @@
         "maxTextChars": 20000,
         "responseReserveMs": 5000,
         "stepImageQuality": 50,
+        "navigationTimeoutMs": 60000,
+        "actionTimeoutMs": 5000,
         "handOver": {
           "waitSeconds": 600,
           "controlSeconds": 600,

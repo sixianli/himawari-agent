@@ -31,6 +31,7 @@ import {
   type BrowserComputerExecResult,
   browserHandOverOutcome,
   ProductionBrowserTools,
+  type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import {
   browserHandOverRow,
@@ -295,23 +296,7 @@ export function installBrowserToolHarness(): void {
     });
     home = await mkdtemp(path.join(testTemporaryRoot(), "browser-home-"));
     computer = new ComputerOnThisMachine(home, await freePort());
-    tools = new ProductionBrowserTools({
-      ownerId: OWNER_ID,
-      computer,
-      maxOutputBytes: 8 * 1024 * 1024,
-      maxTextChars: 20_000,
-      responseReserveMs: RESERVE_MS,
-      stepImageQuality: 50,
-      handOverWaitMs: 60_000,
-      acceptsImages: (modelRef) => modelRef === "model-with-images",
-      now: () => Date.now(),
-      readLocale: async () =>
-        (
-          await resource.repository
-            .ownerPreferences()
-            .read({ ownerId: OWNER_ID, agentId: AGENT_ID })
-        ).locale,
-    });
+    tools = browserTools();
   }, CALL_MS);
 
   afterAll(async () => {
@@ -320,6 +305,28 @@ export function installBrowserToolHarness(): void {
     if (resource) await rm(resource.stateRoot, { recursive: true, force: true });
     if (home) await rm(home, { recursive: true, force: true });
   }, CALL_MS);
+}
+
+export function browserTools(
+  overrides: Partial<ProductionBrowserToolsOptions> = {},
+): ProductionBrowserTools {
+  return new ProductionBrowserTools({
+    ownerId: OWNER_ID,
+    computer,
+    maxOutputBytes: 8 * 1024 * 1024,
+    maxTextChars: 20_000,
+    responseReserveMs: RESERVE_MS,
+    stepImageQuality: 50,
+    navigationTimeoutMs: 60_000,
+    actionTimeoutMs: 5_000,
+    handOverWaitMs: 60_000,
+    acceptsImages: (modelRef) => modelRef === "model-with-images",
+    now: () => Date.now(),
+    readLocale: async () =>
+      (await resource.repository.ownerPreferences().read({ ownerId: OWNER_ID, agentId: AGENT_ID }))
+        .locale,
+    ...overrides,
+  });
 }
 
 export function call(

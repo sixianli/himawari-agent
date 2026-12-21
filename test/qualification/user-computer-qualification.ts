@@ -977,6 +977,8 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       maxTextChars: 20_000,
       responseReserveMs: 5_000,
       stepImageQuality: 50,
+      navigationTimeoutMs: 60_000,
+      actionTimeoutMs: 5_000,
       handOverWaitMs: 60_000,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),

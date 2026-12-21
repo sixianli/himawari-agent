@@ -181,6 +181,8 @@ export async function startE2eBrowser(clock: ClockPort): Promise<E2eBrowser> {
     maxTextChars: 20_000,
     responseReserveMs: 5_000,
     stepImageQuality: 50,
+    navigationTimeoutMs: 60_000,
+    actionTimeoutMs: 5_000,
     handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
     acceptsImages: () => false,
     now: () => Date.parse(clock.now()),
