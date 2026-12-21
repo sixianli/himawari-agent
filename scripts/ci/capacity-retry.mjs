@@ -8,7 +8,7 @@ export const MAX_ATTEMPTS = 13;
 const RETRYABLE_CONCLUSIONS = new Set(["cancelled", "failure"]);
 export const LOOK_BACK_MS = 24 * 3600 * 1000;
 
-export function ghApi(method, endpoint) {
+function ghApi(method, endpoint) {
   const out = execFileSync("gh", ["api", "-X", method, endpoint], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
@@ -47,26 +47,21 @@ export async function decide({ repo, workflow, run, api = ghApi }) {
   if (!retriedEvents.includes(run.event)) return { action: "none", why: `event=${run.event}` };
   if (!(await wasCapacityCancelled({ repo, run, api })))
     return { action: "none", why: "not-a-capacity-cancel" };
-  const stale = await outdated({ repo, workflow, run, api });
-  if (stale) return { action: "none", why: stale };
-  return { action: "rerun", run: run.id, attempt: run.run_attempt };
-}
-
-export async function outdated({ repo, workflow, run, api = ghApi }) {
   const { workflow_runs: siblings = [] } = await api(
     "GET",
     `repos/${repo}/actions/workflows/${workflow}/runs?event=${run.event}&branch=${encodeURIComponent(run.head_branch)}&per_page=30`,
   );
   const newer = siblings.find((other) => other.run_number > run.run_number);
-  if (newer) return `superseded-by=${newer.id}`;
-  if (run.event !== "pull_request") return null;
-  const number = run.pull_requests?.[0]?.number;
-  if (!number) return "no-pull-request";
-  const live = await api("GET", `repos/${repo}/pulls/${number}`);
-  if (live.state !== "open") return "pull-request-closed";
-  if (live.draft) return "pull-request-draft";
-  if (live.head?.sha !== run.head_sha) return "not-the-current-head";
-  return null;
+  if (newer) return { action: "none", why: `superseded-by=${newer.id}` };
+  if (run.event === "pull_request") {
+    const number = run.pull_requests?.[0]?.number;
+    if (!number) return { action: "none", why: "no-pull-request" };
+    const live = await api("GET", `repos/${repo}/pulls/${number}`);
+    if (live.state !== "open") return { action: "none", why: "pull-request-closed" };
+    if (live.draft) return { action: "none", why: "pull-request-draft" };
+    if (live.head?.sha !== run.head_sha) return { action: "none", why: "not-the-current-head" };
+  }
+  return { action: "rerun", run: run.id, attempt: run.run_attempt };
 }
 
 export async function applyDecision({ repo, run, decision, api = ghApi }) {
