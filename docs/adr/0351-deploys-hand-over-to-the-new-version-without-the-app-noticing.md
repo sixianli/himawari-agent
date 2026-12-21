@@ -6,7 +6,7 @@ approved_version: "7e7f86aad103"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrXj3RPft3EYYPHtdX5rgwHo"
 approved_at: "2026-12-21T22:06:38Z"
 approved_choice: "同意新版 7e7f86aad103"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0293-how-production-deploys-work.md"
@@ -26,6 +26,7 @@ verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 - [根因](#root-cause)
 - [决定](#decision)
 - [上线顺序](#delivery-order)
+- [实现说明](#implementation-notes)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -108,6 +109,15 @@ ChatGPT、Claude 的上线流程没有公开的一手资料，这里不下结论
 4. **迁移约束（决定 4）**：`S1_COPY_CHECK` 加旧版本读新结构的检查，回退改成“旧版本接回”。
 
 正在写回答时的交接（决定 3.1）在第 3 步用真实长回答验证：交接前后同一轮回答不重写、不丢字。后台命令的租约（`run_background_holds`，每 10 秒续一次）由新版本接上，同样在第 3 步实测。
+
+<a id="implementation-notes"></a>
+
+## 实现说明
+
+- **等租约到期在回退脚本里。** 决定 6 写的“等租约到期保留给回退脚本”由 `scripts/delivery-mode/rollback-remote.py` 的 `wait_out_unreleased_lease` 做：启动旧版本之前读 `authority_leases`，没释放的租约等到它到期，最多 60 秒。停服步骤里原来那个函数还会把 `-wal` 并回主文件，回退不需要：旧版本打开数据库时 SQLite 自己会并。
+- **旧步骤删了什么。** `S2_STOP`、`S3_COPY51`、`S7_CONFIG_APPLY`、`S7_SWITCH_START` 和它们的测试，以及只有它们用的整目录复制、停服读回、S9 还原。上线只剩 `S1_TRANSPORT S1_INSTALL S6_COMPUTER_CHECK S1_COPY_CHECK S7_HANDOVER`；正在服务的版本不会交接时，上线停在换版本之前，不再改走停服。
+- **回退只剩两条路。** 配置和服务单元还是旧的，直接启动旧版本；已经换过，先放回原来的再启动。两条都不还原数据库，依据是决定 4 的检查。
+- **首次安装不走这里。** 新机器由首装脚本 `scripts/install/first-install.sh` 装，本来就没有旧版本可交接。
 
 <a id="options"></a>
 

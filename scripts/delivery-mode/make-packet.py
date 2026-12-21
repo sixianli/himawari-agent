@@ -35,9 +35,6 @@ WORKER_SERVICE_MAIN = 'apps/execution-worker/src/service-main.ts'
 S0_SCRIPTS = ('s0-db/read-s0-db.mjs', 'acceptance/helpers/observe-production-npm.py')
 S0_OUTPUTS = ('s0-db-readback', 'npm-observed')
 FREEZE_OUTPUTS = ('inputs/bindings.json', 'inputs/bindings.reviewed.json', 'freeze-manifest.json')
-OLD_CONFIG_HOLDERS = ('systemd/S2-stop-and-inspect.py', 'maintenance/S9-control-files.py')
-OLD_CONFIG_PENDING = "OLD_CONFIG_SHA = 'PENDING:s0.service.configurationSha256'"
-OLD_CONFIG_LINE = re.compile(r"^OLD_CONFIG_SHA = '[^'\n]*'$", re.M)
 OWNED_SUMS = {'systemd/OWNED-SHA256SUMS': 'systemd', 'acceptance/OWNED-SHA256SUMS': 'acceptance', 'maintenance/OWNED-SHA256SUMS': ''}
 SOURCE_CACHE_NAME = 'source-cache.git'
 PARAMETERS = 'packet-parameters.json'
@@ -46,7 +43,7 @@ TOOLCHAIN_LOCK = 'ci/toolchain-lock.json'
 NODE_ARCHITECTURES = {'x86_64': 'x64', 'aarch64': 'arm64'}
 MATERIAL_FILES = ('context.json', 'source-build-inputs.json', 'node-modules.tar.gz', 'node-modules.json', 'npm-ls.json')
 EXECUTION_NOTE = 'G180'
-DISCOVERED_KEYS = ('OLD_PREFIX', 'OLD_OPERATIONS', 'OLD_QUALIFICATION', 'ORIGINAL_CONTEXT_WINDOW', 'ORIGINAL_MAX_TOKENS', 'ORIGINAL_PUBLIC_FETCH_BYTES', 'HOSTNAME', 'SERVICE_UID', 'SERVICE_GID', 'NODE_SHA256', 'NODE_ARCH')
+DISCOVERED_KEYS = ('OLD_PREFIX', 'OLD_OPERATIONS', 'ORIGINAL_CONTEXT_WINDOW', 'ORIGINAL_MAX_TOKENS', 'ORIGINAL_PUBLIC_FETCH_BYTES', 'HOSTNAME', 'SERVICE_UID', 'SERVICE_GID', 'NODE_SHA256', 'NODE_ARCH')
 FAST_MODE_NOTE = 'skipped in fast delivery mode (DELIVERY_MODE=fast, ADR 0073, approved by Andy 2026-10-25T10:07Z; G180)'
 
 
@@ -182,13 +179,6 @@ def startup_ready_budget(instance, worker_source):
     if (seconds + margin) * 1000 > wait:
         refuse('PACKET_STARTUP_BUDGET_LEAVES_NO_MARGIN', 'budgetMs=' + str(seconds * 1000) + ' marginMs=' + str(margin * 1000) + ' workerWaitMs=' + str(wait))
     return seconds * 1000
-
-
-def startup_phase_baseline(instance):
-    baseline = instance.get('startupPhaseBaselineMs')
-    if type(baseline) is not dict or not baseline or not all(type(step) is str and re.fullmatch(r'[a-z]+(?:-[a-z]+)*', step) and type(ms) is int and ms > 0 for step, ms in baseline.items()):
-        refuse('PACKET_STARTUP_PHASE_BASELINE_INVALID', json.dumps(baseline))
-    return json.dumps(baseline, sort_keys=True)
 
 
 ROW_PRESERVING_REBUILDS = {'0083_model_invocation_owner_lost.sql': ('f268bbd8b8999496d5e2eaa50ad8c62e7e671934511a1439d8da700d94aa8acc', ('model_budget_allocations', 'model_invocation_identities')), '20261214040056_memory_batch_budget.sql': ('aaea72e0114ab6816250fd995a7a53c69e25dbae389474db60acc1e79bd3d581', ('model_budget_accounts',)), '20261217114721_round_title_budget.sql': ('3ee89ffa38fe3b035e0b1794c39a19c7c9f1e3576203d727beec4b61ca44f011', ('model_budget_accounts',))}
@@ -392,7 +382,6 @@ def interpret_discovery(facts, instance, label=None):
         'OLD_LABEL': running_label,
         'OLD_PREFIX': prefix,
         'OLD_OPERATIONS': operations,
-        'OLD_QUALIFICATION': fixed['qualificationRoot'] + '/' + Path(operations).name,
         'ORIGINAL_CONTEXT_WINDOW': model['contextWindow'],
         'ORIGINAL_MAX_TOKENS': model['maxTokens'],
         'ORIGINAL_PUBLIC_FETCH_BYTES': fetch_bytes,
@@ -633,7 +622,6 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance, git('show', commit + ':' + WORKER_SERVICE_MAIN)),
-        'STARTUP_PHASE_BASELINE_MS': startup_phase_baseline(instance),
     }
 
 
@@ -808,16 +796,6 @@ def regenerate_hashes(packet):
                 refuse('PACKET_OWNED_MEMBER_MISSING', name + ' ' + member)
             lines.append(file_sha(path) + '  ' + member)
         (packet / name).write_text('\n'.join(lines) + '\n')
-
-
-def set_old_config(packet, value):
-    replacement = OLD_CONFIG_PENDING if value is None else "OLD_CONFIG_SHA = '" + value + "'"
-    for holder in OLD_CONFIG_HOLDERS:
-        path = packet / holder
-        text, count = OLD_CONFIG_LINE.subn(replacement, path.read_text())
-        if count != 1:
-            refuse('PACKET_OLD_CONFIG_LINE_COUNT', holder + ' ' + str(count))
-        path.write_text(text)
 
 
 def read_s0(instance, scripts, output, hostname):
@@ -1003,12 +981,6 @@ class Hermes:
                 continue
             self.fetch(self.work + '/materials/' + name, materials / name, digest)
 
-    def upload_check_materials(self, packet):
-        self.ssh('mkdir -p ' + shlex.quote(self.work + '/materials'))
-        archive = json.loads((packet / PARAMETERS).read_text())['ARTIFACT_NAME']
-        for name in (archive, 'context.json'):
-            self.upload(packet / 'materials' / name, self.work + '/materials/' + name)
-
     def check_packet(self, packet):
         archive = Path(tempfile.mkdtemp(prefix='packet-upload-')) / 'packet.tgz'
         with tarfile.open(archive, 'w:gz') as stream:
@@ -1022,7 +994,7 @@ class Hermes:
             'tar -xzf ' + shlex.quote(remote) + ' -C ' + shlex.quote(checks),
             'rmdir ' + shlex.quote(checks + '/packet/materials'),
             'ln -s ' + shlex.quote(self.work + '/materials') + ' ' + shlex.quote(checks + '/packet/materials'),
-            'HIMAWARI_CI_PYTHON=' + shlex.quote(self.settings['tools'] + '/python/python/bin/python3') + ' /usr/bin/python3 -I ' + shlex.quote(self.scripts + '/run-packet-checks.py') + ' ' + shlex.quote(checks + '/packet') + ' --node ' + shlex.quote(self.settings['tools'] + '/bin/node') + ' --source ' + shlex.quote(self.settings['source']) + ' --logs ' + shlex.quote(checks + '/logs') + ' --record ' + shlex.quote(checks + '/record.json'),
+            '/usr/bin/python3 -I ' + shlex.quote(self.scripts + '/run-packet-checks.py') + ' ' + shlex.quote(checks + '/packet') + ' --node ' + shlex.quote(self.settings['tools'] + '/bin/node') + ' --source ' + shlex.quote(self.settings['source']) + ' --logs ' + shlex.quote(checks + '/logs') + ' --record ' + shlex.quote(checks + '/record.json'),
         ]))
 
     def cleanup(self):
@@ -1204,14 +1176,12 @@ def freeze(packet, instance):
         (packet / relative).unlink(missing_ok=True)
     for name in S0_OUTPUTS:
         (packet / 'inputs' / (name + '.json')).unlink(missing_ok=True)
-    set_old_config(packet, None)
     s0 = read_s0(instance, packet, packet / 'inputs', parameters['HOSTNAME'])
     if s0.get('schema', {}).get('current') != parameters['CURRENT_SCHEMA']:
         refuse('PACKET_PRODUCTION_SCHEMA_CHANGED_SINCE_PREPARE', s0.get('schema'))
     configuration = s0.get('service', {}).get('configurationSha256')
     if not isinstance(configuration, str) or re.fullmatch(r'[0-9a-f]{64}', configuration) is None:
         refuse('PACKET_S0_CONFIGURATION_DIGEST_INVALID')
-    set_old_config(packet, configuration)
     regenerate_hashes(packet)
     finalize(packet, '--candidate-from-s0')
     finalize(packet, '--freeze-reviewed-packet', 'round2/R2-L13/' + parameters['LABEL'] + '-' + parameters['DATE_COMPACT'] + '/reviewed')
@@ -1316,8 +1286,6 @@ def build_packet(arguments, instance, commit, date, parameters, hermes, work, st
         shutil.copy(work / 's0' / (name + '.json'), packet / 'inputs' / (name + '.json'))
     write_readme(packet, parameters)
     step('render', started)
-    if arguments.reuse_materials:
-        hermes.upload_check_materials(packet)
     hermes.check_packet(packet)
     hermes.wait('checks')
     hermes.fetch_checks(packet, commit)
