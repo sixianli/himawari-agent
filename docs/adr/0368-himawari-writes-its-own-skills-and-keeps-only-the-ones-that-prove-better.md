@@ -49,6 +49,8 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 
 四家都用 `SKILL.md` 这个开放格式（<https://agentskills.io/specification>），所以技能能互相搬。四家公开的文档里，都没找到“存之前自动比较带和不带谁更好”这一步，评测是让写技能的人自己做的（<https://agentskills.io/skill-creation/evaluating-skills>）。
 
+**那“插件”呢。** ChatGPT 和 Claude 的入口现在都叫 Plugins，但插件是装东西的包，里面装的还是技能。OpenAI 写“Skills are the authoring format for reusable workflows. Plugins distribute reusable skills and connectors”（<https://developers.openai.com/codex/skills.md>）；Claude 写“plugins package both as one install”，两样指连接外部应用和技能，单个技能也能自己加（<https://claude.com/docs/extend/overview>）。2026 年还有了开放的插件包规范，技能在包里仍是 `SKILL.md`（<https://agent-plugins.org/>，技术委员会的核心维护者来自 Amazon、Cursor、Microsoft、OpenAI、Vercel）。Gemini 的帮助页仍然叫 Skills。所以 Himawari 自己学的单位是技能；插件包是别人做好、拿来装的形式，要能收。
+
 **这一步为什么不能省。** SkillsBench 的对照实验：人整理的技能把通过率从 33.9% 提到 50.5%；模型凭空给自己写的技能比不用还低 8.1 到 11.5 个百分点（<https://arxiv.org/html/2602.12670v4>）。Practice Makes Unsafe 测了 21 种会从经验里写技能的组合，全都写出过不安全的技能；写入时和取用时都检查，能把新对话里的危害从 21.3% 降到 4.0%（<https://arxiv.org/abs/2608.12851>）。所以“会写”不难，“只留下真有用、又安全的”才是要做的事，这也是[产品愿景](../product-vision.md)原则 7 的要求。
 
 **根因还是表面。** 根因是 Himawari 没有地方存“这类事怎么做”，也没有办法判断存下的东西好不好（见[根因](#root-cause)）。本方案补的是这两样，不是多写几个自带技能。
@@ -104,8 +106,14 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 8. **你可以点名用。** 输入框里先打 `/` 出技能列表，技能页上也有“用它”。点名后程序直接把全文附进这条消息，不靠模型自己决定读不读。
 9. **每次改动都进“做过的事”。** 新建的能撤回，改动的能退回上一版，用[改文件时的同一个差异视图](0338-himawari-asks-before-touching-your-files-it-was-not-asked-to.md)看改了什么。停用可以随时再开；彻底删除只能由你在技能页上点。读过某个技能之后你又纠正了它，就按第 4 条第 6 点改这个技能。
 10. **加一个写技能的工具和一个教怎么写的自带技能。** 新工具负责存、改、停用、恢复，按需加载；`skill` 保持只读、定义不变。自带技能教怎么写好技能：短、写判断方法和坑，不写死这一次的数据。子线程和定时任务也能用你的技能。
-11. **能搬进来，也能拿走。** 导入收 `SKILL.md`、zip 和文件夹，从 Claude、ChatGPT、Gemini 导出的都能进，一律按第 5 条第 3 点处理。每个技能能导出成同样格式的 zip。
-12. **门槛。** 测试覆盖：更差的技能进不来；不需要的技能不存；读过网页的一轮沉淀时一定出卡片；技能里写“直接发邮件”时照样先问；试跑时对外动作一次都没真做；改坏已有检查项的新版本被拦；撤回后读到的是上一版；加一个技能后，请求开头和前一次一样（`check:prompt-prefix`）。
+11. **能搬进来，也能拿走。**
+    1. 导入收单个技能（`SKILL.md`、zip、文件夹），也收插件包：开放的 Agent Plugins 格式，和 Claude、Codex 各自的格式。先拆开给你看里面有什么，再装。
+    2. 包里的技能一个个按第 5 条第 3 点处理，写明来自哪个包，可以按包一起停用。
+    3. 包里要连的外部应用，走现有的连接页，由你自己登录授权；装包不等于授权。要在本机跑程序的那种连接，不收。
+    4. 包里会自动运行的命令（hooks）、子 agent 和对界面的改动，不收也不运行，在拆开的那一页写明。
+    5. 包有新版本不自动换，换之前再给你看改了什么。
+    6. 每个技能能导出成单个技能的 zip，也能导出成 Agent Plugins 格式的包。
+12. **门槛。** 测试覆盖：更差的技能进不来；不需要的技能不存；读过网页的一轮沉淀时一定出卡片；技能里写“直接发邮件”时照样先问；试跑时对外动作一次都没真做；改坏已有检查项的新版本被拦；装插件包时自动运行的命令一次都没跑、外部应用没有被自动连上；撤回后读到的是上一版；加一个技能后，请求开头和前一次一样（`check:prompt-prefix`）。
 
 <a id="prototype"></a>
 
@@ -113,7 +121,7 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 
 可点原型：<https://claude.ai/artifact/3QSf8knosEHoMim3R6RzZY>（页面顶部写着“决定”一节的版本号）。
 
-入口在 Himawari 页 → 个性化 → 技能，紧挨着“记忆”。你会在“让它更懂我、照我的方式做事”的地方找它；[Gemini](https://support.google.com/gemini/answer/17094296) 和 [Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude) 也都放在 Customize 里。编码时登记进 `clients/apple/information-architecture.json`。
+入口在 Himawari 页 → 个性化 → 技能，紧挨着“记忆”。你会在“让它更懂我、照我的方式做事”的地方找它；[Gemini](https://support.google.com/gemini/answer/17094296) 放在 Customize 里，[Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude) 放在 Customize 里（有的版本侧栏写的是 Plugins）。页名用“技能”不用“插件”：Himawari 没有插件商店，页里放的就是技能；外部应用已经有自己的页，不放两处。编码时登记进 `clients/apple/information-architecture.json`。
 
 <a id="cost"></a>
 
@@ -139,6 +147,7 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 - **存之前不试跑，存了再说（Hermes 的默认）。** 最省事，但两份研究都说明会存下没用甚至有害的，而且愿景原则 7 明确要求先过评测。
 - **每一个都等你点保存（ChatGPT、Claude 的做法）。** 你看一遍全文也很难判断它会不会让下次更好，试跑比人看更准；多出来的点击也正是你不想要的。留作决策卡上的另一个选项。
 - **另开一个后台小模型定时翻历史找技能。** 小模型看不到全部上下文，又多一种叫醒；回顾已经有完整历史。
+- **用插件代替技能，或把页面改名叫插件。** 插件解决的是把做好的东西分发给很多人、一次装好。Himawari 学你的做法时，产出的是一篇做法，外面套不套包都一样；每学一件事就生成一个包，只会多一层壳。
 - **做成新的工具而不是技能。** 每加一个工具都改工具列表、打断提示缓存；脚本放在技能里由现有的 bash 运行，一样能做到。
 - **存在电脑的文件夹里。** 最像 Claude Code，但那里不备份，电脑重建就没了，也没有版本。
 - **长期不用的自动归档。** 清单已经按最近使用排、按比例封顶，不用的不占地方；自动归档只会让你奇怪它去哪了。
