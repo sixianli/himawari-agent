@@ -6,7 +6,7 @@ describe("[TG-1] tool stage timing line", () => {
     const lines: string[] = [];
     const clock = [100, 130, 180, 180, 260, 400];
     const timing = stageTiming(
-      "tool.dispatch.timing",
+      "tool.workflow.timing",
       { runId: "run:a", toolCallId: "call-1" },
       (line) => lines.push(line),
       () => clock.shift() ?? 400,
@@ -18,7 +18,7 @@ describe("[TG-1] tool stage timing line", () => {
     timing.finish("again");
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({
-      event: "tool.dispatch.timing",
+      event: "tool.workflow.timing",
       runId: "run:a",
       toolCallId: "call-1",
       stages: { validate: 30, dispatch: 50, result_write: 80 },

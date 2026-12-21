@@ -383,14 +383,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     }
   });
 
-  it.each([
-    "delivered",
-    "cancelled",
-    "input-rejected",
-    "crash-after-output",
-    "crash-before-transition",
-    "checkpoint-race",
-  ] as const)(
+  it.each(["delivered", "cancelled", "input-rejected", "checkpoint-race"] as const)(
     "[R2-D21] recovers original answer delivery after the execution deadline: %s",
     async (outcome) => {
       const initialTime = clock.now();
@@ -447,7 +440,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           },
           lease: originalLease,
         });
-        const stopRun = vi.fn(async () => ({ released: false }));
+        let crashed = false;
         let checkpointRaced = false;
         let firstCheckpointRead = true;
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -455,14 +448,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           clock,
           runs: {
             readRun: (id) => setup.runs.readRun(id),
-            transitionRun: (value) => {
-              if (
-                outcome === "crash-before-transition" &&
-                value.nextStatus === "reconciling_external_result"
-              )
-                throw new Error("fixture crash before Run transition");
-              return setup.runs.transitionRun(value);
-            },
+            transitionRun: (value) => setup.runs.transitionRun(value),
             cancelRun: (value) => setup.runs.cancelRun(value),
             completeRun: async (value) => {
               if (outcome === "cancelled") {
@@ -494,7 +480,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           },
           checkpoints: {
             read: async (id) => {
-              if (firstCheckpointRead && outcome.startsWith("crash-")) {
+              if (firstCheckpointRead) {
                 firstCheckpointRead = false;
                 await delay(1100);
               }
@@ -503,25 +489,21 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             compareAndSet: async (value) => {
               const saved = await setup.checkpoints.compareAndSet(value);
               if (
-                outcome === "crash-after-output" &&
+                !crashed &&
                 value.checkpoint.phase === "runtime_settled" &&
                 value.checkpoint.terminalStatus === "completed"
-              )
+              ) {
+                crashed = true;
                 throw new Error("fixture crash after output checkpoint");
+              }
               return saved;
             },
           },
           context: setup.context,
           runtime: setup.runtime,
           trace: setup.trace,
-          resources: { stopRun },
         });
-        if (outcome.startsWith("crash-"))
-          await expect(coordinator.execute(originalInput)).rejects.toThrow("fixture crash");
-        else
-          expect((await coordinator.execute(originalInput)).run.run.status).toBe(
-            "reconciling_external_result",
-          );
+        await expect(coordinator.execute(originalInput)).rejects.toThrow("fixture crash");
         vi.useRealTimers();
         expect(originalInput.executionDeadlineAt).toBe(
           new Date(Date.parse(initialTime) + 1000).toISOString(),
@@ -543,7 +525,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         expect(Date.parse(clock.now())).toBeGreaterThan(
           Date.parse(originalInput.executionDeadlineAt ?? ""),
         );
-        stopRun.mockResolvedValue({ released: true });
         expect(await dispatch.listClaimable({ now: clock.now(), limit: 10 })).toEqual([
           expect.objectContaining({ runId: setup.runId, action: "deliver_completed" }),
         ]);
@@ -618,7 +599,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         expect((await setup.runs.readRun(setup.runId))?.run.status).toBe(
           outcome !== "cancelled" ? "completed" : "cancelled",
         );
-        expect(stopRun).toHaveBeenCalledTimes(outcome === "crash-after-output" ? 0 : 1);
         expect((await setup.checkpoints.read(setup.runId))?.checkpoint).toMatchObject({
           phase: outcome !== "cancelled" ? "completed" : "cancelled",
           output: { kind: "assistant-answer", contentRef: "payload-final-answer" },
@@ -2635,14 +2615,9 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           return "自动生成的对话标题";
         },
       );
-      let queuePrepared = false;
-      const prepareQueuedSandboxExecutions = vi.fn(async () => {
-        queuePrepared = true;
-      });
       const compositionOptions: Parameters<typeof createProductionRunComposition>[0] = {
         timeZone: fixedTimeZone("UTC"),
         egress: testModelEgress(),
-        prepareQueuedSandboxExecutions,
         configuration: {
           ownerId,
           agentId,
@@ -2662,7 +2637,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         memory: adapters.memory,
         tools: {
           listAuthorized: async () => {
-            expect(queuePrepared).toBe(true);
             return unknown || denied
               ? [
                   {
@@ -5337,7 +5311,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const command = new Promise<string>((resolve) => {
       finishCommand = resolve;
     });
-    const stopRun = vi.fn(async () => ({ released: true }));
     const failure = vi.fn();
     const backgroundFailure = vi.fn();
     const composed = createProductionRunComposition({
@@ -5399,7 +5372,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         subscribeBackground: (runId, listener) => background.subscribe(runId, listener),
       },
       backgroundCommands: background,
-      resources: { stopRun },
       workers: new ScriptedWorkerRunPort(),
       policy: async () => ({
         modelRef: model.descriptor.ref,
@@ -5463,7 +5435,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     finishCommand("Tests 42 passed");
     await composed.background?.drain();
     expect(backgroundFailure).not.toHaveBeenCalled();
-    expect(stopRun).toHaveBeenCalledWith(firstRunId, "run_finished");
     expect((await setup.runs.readRun(firstRunId))?.run.status).toBe("completed");
     await composed.dispatcher.pump();
     expect(failure).not.toHaveBeenCalled();

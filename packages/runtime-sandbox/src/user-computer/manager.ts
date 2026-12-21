@@ -13,7 +13,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
-import { type DockerCommand, dockerCli } from "../execution-backend/docker-command.ts";
+import { type DockerCommand, dockerCli } from "./docker-command.ts";
 import type { UserComputerConfig } from "./config.ts";
 import {
   type ComputerDisk,

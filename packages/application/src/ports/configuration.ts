@@ -163,26 +163,7 @@ export interface IdentityConfiguration {
   readonly recentAuthentication: RecentAuthenticationConfiguration;
 }
 
-export interface CapabilityDeploymentConfiguration {
-  readonly snapshotPath: string;
-  readonly sha256: string;
-}
-
-export interface TaskEnvironmentImageConfiguration {
-  readonly reference: string;
-  readonly digest: string;
-  readonly pin: "registry-digest" | "image-id";
-}
-
-export interface TaskEnvironmentConfiguration {
-  readonly backendRef: string;
-  readonly dockerExecutable: string;
-  readonly dockerHost: string | null;
-  readonly image: TaskEnvironmentImageConfiguration;
-  readonly egressImage: TaskEnvironmentImageConfiguration;
-}
-
-export interface FileReadRouteConfiguration {
+export interface ToolRouteConfiguration {
   readonly hostId: string;
   readonly workerInstanceId: string;
   readonly grantId: string;
@@ -192,8 +173,8 @@ export interface FileReadRouteConfiguration {
 }
 
 export type PublicSearchRouteConfiguration = (
-  | FileReadRouteConfiguration
-  | (Omit<FileReadRouteConfiguration, "grantId"> & {
+  | ToolRouteConfiguration
+  | (Omit<ToolRouteConfiguration, "grantId"> & {
       readonly scopeSource: "private_temp";
     })
 ) &
@@ -204,11 +185,11 @@ export interface WebProviderRouteConfiguration {
   readonly providerSecrets?: Readonly<Partial<Record<WebProviderId, string>>>;
 }
 
-export type PublicFetchRouteConfiguration = Omit<FileReadRouteConfiguration, "grantId"> & {
+export type PublicFetchRouteConfiguration = Omit<ToolRouteConfiguration, "grantId"> & {
   readonly scopeSource: "private_temp";
 } & WebProviderRouteConfiguration;
 
-export interface CodingRouteConfiguration extends FileReadRouteConfiguration {
+export interface CodingRouteConfiguration extends ToolRouteConfiguration {
   readonly enabledTools: readonly ("read" | "write" | "edit" | "bash" | "find" | "grep" | "ls")[];
   readonly approval?: "workspace_auto" | "ask";
 }
@@ -475,7 +456,6 @@ export interface RunPolicyConfiguration {
   readonly coding?: CodingRouteConfiguration;
   readonly publicSearch?: PublicSearchRouteConfiguration;
   readonly publicFetch?: PublicFetchRouteConfiguration;
-  readonly fileRead?: FileReadRouteConfiguration;
   readonly automaticReview?: AutomaticReviewConfiguration;
   readonly version: string;
   readonly freezeThreadPrompts?: boolean;
@@ -537,8 +517,6 @@ export interface ProductConfiguration {
   readonly publicOrigin: string;
   readonly publicMode: boolean;
   readonly runPolicy?: RunPolicyConfiguration;
-  readonly capabilityDeployment?: CapabilityDeploymentConfiguration;
-  readonly taskEnvironments?: TaskEnvironmentConfiguration;
   readonly http?: HttpConfiguration;
   readonly identity?: IdentityConfiguration;
   readonly speech?: SpeechConfiguration;

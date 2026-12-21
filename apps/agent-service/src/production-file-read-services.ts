@@ -1,7 +1,6 @@
 import {
   ActionPolicyService,
   type AutomaticActionReviewPort,
-  CapabilityHandleService,
   type CapabilityInvocationAuthority,
   type CapabilityManifest,
   type ClockPort,
@@ -89,7 +88,6 @@ export function createProductionFileReadServices(options: {
     ids,
     authority: () => options.authority().lease,
   });
-  const handles = new CapabilityHandleService({ store: capabilities, clock, ids });
   const webMemory =
     configuration.runPolicy?.publicSearch || configuration.runPolicy?.publicFetch
       ? new WebToolMemory({ now: () => Date.parse(clock.now()) })
@@ -149,7 +147,7 @@ export function createProductionFileReadServices(options: {
           : call.capabilityRef ===
               `${configuration.runPolicy?.publicFetch?.capabilityRef}.web_fetch`
             ? configuration.runPolicy?.publicFetch
-            : configuration.runPolicy?.fileRead;
+            : undefined;
       const context = call.context;
       if (!route || !context?.threadId) return undefined;
       const authority = options.authority();
@@ -240,6 +238,5 @@ export function createProductionFileReadServices(options: {
       });
     },
     commitDispatch: (permission, dispatchRef) => policy.commitDispatch(permission, dispatchRef),
-    issue: (input) => handles.issue(input),
   };
 }

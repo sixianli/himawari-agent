@@ -13,7 +13,7 @@ import { afterEach, expect, it } from "vitest";
 import { executeProductionCodingRequest } from "../../apps/agent-service/src/production-coding-workflow.js";
 import { createProductionFileReadServices } from "../../apps/agent-service/src/production-file-read-services.js";
 import type { FileReadExecutionContext } from "../../apps/agent-service/src/production-file-read-workflow.js";
-import { productionSandboxScope } from "../fixtures/production-sandbox-scope.js";
+import { codingAuthorizationScope } from "../fixtures/coding-authorization-scope.js";
 import {
   AGENT_ID,
   OWNER_ID,
@@ -27,19 +27,7 @@ afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
 });
 async function fixture(operation: "read" | "write" = "read") {
-  const f = await productionSandboxScope(
-    {
-      operation,
-      mode: "foreground",
-      contract: { ref: operation, version: "1", kind: "command" },
-      backendRef: "srt",
-      scopeSource: "grant_targets",
-      directoryOperations: ["read", "create", "update"],
-      network: "disabled",
-    },
-    undefined,
-    { seedRuntimeIntent: false },
-  );
+  const f = await codingAuthorizationScope(operation);
   cleanups.push(f.close);
   const config = parseProductConfiguration(
     JSON.parse(
@@ -64,11 +52,11 @@ async function fixture(operation: "read" | "write" = "read") {
       runPolicy: {
         ...config.runPolicy,
         coding: {
-          hostId: f.host.binding.hostId,
+          hostId: f.directory.hostId,
           workerInstanceId: SERVICE_AUTHORITY.workerInstanceId,
-          grantId: f.fileBinding.grant.id,
-          capabilityRef: f.input.capabilityRef,
-          capabilityVersion: f.input.capabilityVersion,
+          grantId: f.directory.id,
+          capabilityRef: f.capabilityRef,
+          capabilityVersion: f.capabilityVersion,
           maximumBytes: 4096,
           enabledTools: [operation],
         },
@@ -135,55 +123,21 @@ async function fixture(operation: "read" | "write" = "read") {
     recipients: [],
     ...changes,
   });
-  const consume = async (
-    permission: PermissionAllowDecision,
-    intent: GovernedActionIntent,
-    inputRef = "scope-input",
-  ) => {
-    const handle = await services.issue({
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      runId: intent.runId,
-      authorityFence: SERVICE_AUTHORITY.product.fencingToken,
-      capabilityRef: intent.capabilityRef,
-      capabilityVersion: intent.capabilityVersion,
-      operation: intent.operation,
-      permission,
-      inputRefs: [inputRef],
-      delegatedContextRefs: [],
-      secretRefs: [],
-      maxUses: 1,
-      maxTotalCostMicros: 0,
-      expiresAt: T2,
-    });
-    const request = {
-      ...f.input,
-      receiptRef: `receipt:${intent.id}`,
-      handleRef: handle.ref,
-      authorizationRef: permission.basis.ref,
-      invocationId: `invocation:${intent.id}`,
-      idempotencyKey: intent.id,
-      inputRef,
-      delegatedContextRefs: [],
-      requestedAt: T1,
-      consumedAt: T1,
-    };
-    const port = f.repository.capabilityInvocationReceiptPort(OWNER_ID, AGENT_ID);
-    expect(await port.consume(request)).toMatchObject({ replayed: false });
-    expect(await port.consume(request)).toMatchObject({ replayed: true });
-    return handle;
+  const dispatch = async (permission: PermissionAllowDecision, intent: GovernedActionIntent) => {
+    await services.commitDispatch(permission, `dispatch:${intent.id}`);
+    await services.commitDispatch(permission, `dispatch:${intent.id}`);
   };
-  const db = openQualifiedDatabase(`${f.f.resource.stateRoot}/product.sqlite`);
+  const db = openQualifiedDatabase(f.databasePath);
   cleanups.push(async () => {
     db.close();
   });
-  return { ...f, services, store, approve, action, consume, db, executed };
+  return { ...f, services, store, approve, action, dispatch, db, executed };
 }
 
 it("authorizes configured coding tools from the configuration, not from a stored capability record", async () => {
   const f = await fixture();
   f.db.exec("PRAGMA foreign_keys=OFF");
-  f.db.prepare("DELETE FROM capability_declarations WHERE id=?").run(f.input.capabilityRef);
+  f.db.prepare("DELETE FROM capability_declarations WHERE id=?").run(f.capabilityRef);
   f.db.exec("PRAGMA foreign_keys=ON");
   expect(await f.services.authorize(f.action("configured-only"))).toMatchObject({
     decision: "ASK",
@@ -209,7 +163,7 @@ it("reuses a safe read scope for a new intent but asks again when risk rises", a
   });
   if (allowed.decision !== "ALLOW")
     throw new Error("positive control did not reach grant reservation");
-  await f.consume(allowed, next);
+  await f.dispatch(allowed, next);
   expect(
     (await f.store.listGrants(OWNER_ID, AGENT_ID)).find(({ id }) => id === grant.id),
   ).toMatchObject({ uses: 1 });
@@ -280,8 +234,6 @@ it("binds a real coding approval to exact content and keeps changed content unap
     const call = {
       ...f.call,
       toolCallId,
-      capabilityRef: `${f.input.capabilityRef}.write`,
-      capabilityHandleRef: null,
       arguments: { path: "note.txt", content },
     };
     const values = new Map<string, unknown>();
@@ -301,9 +253,6 @@ it("binds a real coding approval to exact content and keeps changed content unap
         refs.set(key, artifact.ref);
         values.set(key, value);
         return { ref: artifact.ref, value };
-      },
-      phase: async () => {
-        throw new Error("must not reach the sandbox");
       },
     };
     return {
@@ -380,15 +329,10 @@ it("keeps a coding approval card past the run deadline and runs it when the paus
       values.set(key, value);
       return { ref: artifact.ref, value };
     },
-    phase: async () => {
-      throw new Error("must not reach the sandbox");
-    },
   };
   const call = {
     ...f.call,
     toolCallId: "paused",
-    capabilityRef: `${f.input.capabilityRef}.write`,
-    capabilityHandleRef: null,
     arguments: { path: "note.txt", content: "approved later" },
     executionDeadlineAt: runDeadline,
   };
@@ -400,7 +344,7 @@ it("keeps a coding approval card past the run deadline and runs it when the paus
     ({ status, intentSnapshot }) => status === "pending" && intentSnapshot.operation === "write",
   );
   if (!card) throw new Error("missing coding approval");
-  expect(card.expiresAt).toBe(f.fileBinding.grant.expiresAt);
+  expect(card.expiresAt).toBe(f.directory.expiresAt);
   now = afterRunDeadline;
   await f.approve(card.intentSnapshot as GovernedActionIntent, "one_time");
 

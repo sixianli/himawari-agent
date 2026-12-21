@@ -81,7 +81,7 @@ def startup_phases(journal, invocation, baseline):
             timed.append((at, message))
     spawned = [at for at, message in timed if message.get('event') == 'pair.child_spawned']
     if not spawned:
-        return {'invocationId': invocation, 'phases': [], 'warnings': [], 'runtimeDigests': []}
+        return {'invocationId': invocation, 'phases': [], 'warnings': []}
     started = min(spawned)
     marks = [(message['step'], at) for at, message in timed if message.get('component') == 'agent-service' and message.get('event') == 'startup.step' and isinstance(message.get('step'), str)]
     marks += [(message['component'] + '-ready', at) for at, message in timed if message.get('event') == 'service.ready' and message.get('component') in ['agent-service', 'execution-worker']]
@@ -90,10 +90,7 @@ def startup_phases(journal, invocation, baseline):
         phases.append({'step': step, 'durationMs': round(at - previous), 'sinceSpawnMs': round(at - started)})
         previous = at
     warnings = [{**phase, 'baselineMs': baseline[phase['step']]} for phase in phases if phase['step'] in baseline and phase['durationMs'] > 2 * baseline[phase['step']]]
-    digests = [{'reused': message.get('reused'), 'hashed': message.get('hashed'), 'durationMs': message.get('durationMs'), 'retriedWithoutCache': message.get('retriedWithoutCache')} for at, message in timed if message.get('event') == 'sandbox_runtime.digest_completed']
-    warnings += [{'step': 'runtime-fingerprint-cache', **digest} for digest in digests if digest['hashed'] != 0 or digest['retriedWithoutCache'] is not False]
-    warnings += [{'step': 'runtime-fingerprint-cache-missed', 'reused': message.get('reused'), 'hashed': message.get('hashed')} for at, message in timed if message.get('event') == 'sandbox_runtime.fingerprint_cache_missed']
-    return {'invocationId': invocation, 'phases': phases, 'warnings': warnings, 'runtimeDigests': digests}
+    return {'invocationId': invocation, 'phases': phases, 'warnings': warnings}
 
 def json_file(filename, uid=0, mode=None):
     return json.loads(regular(filename, uid, mode))

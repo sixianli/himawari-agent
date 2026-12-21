@@ -2,12 +2,6 @@
 set -euo pipefail
 
 [ "$#" = 1 ] || { echo "usage: task-tree-live.sh <eval file>" >&2; exit 64; }
-for tool in bwrap socat rg; do
-  command -v "$tool" >/dev/null || {
-    echo "TASK_TREE_EVAL_SANDBOX_TOOLS_MISSING $tool: run sudo bash scripts/ci/prepare-hosted.sh <node> first" >&2
-    exit 69
-  }
-done
 root=$PWD
 tools=$root/.ci-output/tools
 [ -x "$tools/bin/node" ] || node scripts/ci/install-tools.mjs --directory "$tools"

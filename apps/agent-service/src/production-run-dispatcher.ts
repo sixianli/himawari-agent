@@ -22,7 +22,6 @@ import {
 } from "@himawari-agent/application";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { type FailureSource, failOnEveryError } from "./production-failure-isolation.js";
-import type { PreparedToolResultRecovery } from "./production-tool-result-recovery.js";
 
 export const PRODUCTION_RUN_DISPATCH_ERROR_CODES = Object.freeze({
   CONFIGURATION_INVALID: "PRODUCTION_RUN_DISPATCH_CONFIGURATION_INVALID",
@@ -85,14 +84,7 @@ export type ProductionRunReconciler = (input: ProductionRunReconciliationInput) 
 export interface ProductionRunDispatcherOptions {
   readonly authority: Pick<ProductionAuthorityLifecycle, "assertActive" | "isAccepting">;
   readonly dispatch: RunDispatchPort;
-  readonly coordinator: Pick<
-    RunCoordinator,
-    "execute" | "recoverCompleted" | "interruptExecution"
-  > &
-    Partial<Pick<RunCoordinator, "resumeToolResult">>;
-  readonly prepareToolResultRecovery?: (
-    candidate: RunDispatchCandidate,
-  ) => Promise<PreparedToolResultRecovery | undefined>;
+  readonly coordinator: Pick<RunCoordinator, "execute" | "recoverCompleted" | "interruptExecution">;
   readonly input: ProductionRunInputFactory;
   readonly reconcile: ProductionRunReconciler;
   readonly clock: ClockPort;
@@ -341,22 +333,6 @@ export class ProductionRunDispatcher {
     return (this.#options.isolateFailure ?? failOnEveryError)(error, source);
   }
 
-  private async prepareRecovery(
-    candidate: RunDispatchCandidate,
-  ): Promise<PreparedToolResultRecovery | undefined> {
-    if (!this.#options.prepareToolResultRecovery) return undefined;
-    try {
-      return await this.#options.prepareToolResultRecovery(candidate);
-    } catch (error) {
-      await this.isolate(error, "tool_result_recovery");
-      await this.recordRecordFailure(
-        { ...candidate, action: "reconcile" },
-        "TOOL_RESULT_RECOVERY_FAILED",
-      );
-      return undefined;
-    }
-  }
-
   async drain(timeoutMs: number): Promise<ProductionRunDispatchDrainResult> {
     positiveInteger(timeoutMs, "timeoutMs");
     this.#accepting = false;
@@ -435,11 +411,10 @@ export class ProductionRunDispatcher {
 
   private launchExecution(
     candidate: RunDispatchCandidate,
-    recovery: PreparedToolResultRecovery | undefined,
     lease: RunExecutionLease,
     detached: boolean,
   ): Promise<ExecutionOutcome> {
-    const task = this.executeClaimed(candidate, recovery, lease);
+    const task = this.executeClaimed(candidate, lease);
     this.#executing.add(task);
     this.#inFlight.add(task);
     const finish = () => {
@@ -487,15 +462,6 @@ export class ProductionRunDispatcher {
     for (const candidate of candidates) {
       if (!this.isAccepting()) break;
       if (this.#setAside.has(candidate.runId)) continue;
-      let recovery: PreparedToolResultRecovery | undefined;
-      if (candidate.action === "resume_tool_result") {
-        recovery = await this.prepareRecovery(candidate);
-      }
-      if (
-        candidate.action === "resume_tool_result" &&
-        (!recovery || !this.#options.coordinator.resumeToolResult)
-      )
-        continue;
       const leaseId =
         this.#options.nextExecutionLeaseId?.({
           candidate,
@@ -511,7 +477,6 @@ export class ProductionRunDispatcher {
       try {
         const claimedAt = this.#options.clock.now();
         lease = await this.#options.dispatch.claim({
-          ...(recovery ? { toolResultRecovery: recovery.claim } : {}),
           runId: candidate.runId,
           expectedRunRevision: candidate.runRevision,
           expectedLeaseRevision: candidate.leaseRevision,
@@ -529,14 +494,13 @@ export class ProductionRunDispatcher {
         continue;
       }
       claimed += 1;
-      launched.push(this.launchExecution(candidate, recovery, lease, detached));
+      launched.push(this.launchExecution(candidate, lease, detached));
     }
     return { checkedAt, reconciled, claimed, conflicts, launched };
   }
 
   private async executeClaimed(
     candidate: RunDispatchCandidate,
-    recovery: PreparedToolResultRecovery | undefined,
     lease: RunExecutionLease,
   ): Promise<ExecutionOutcome> {
     const outcome = { settled: 0, unknown: 0, conflicts: 0 };
@@ -571,20 +535,7 @@ export class ProductionRunDispatcher {
         await reconcileLeaseFailure();
         return outcome;
       }
-      const canonicalInput = this.bindInput(
-        recovery
-          ? {
-              ...input,
-              runtime: {
-                ...input.runtime,
-                continuationRef: recovery.binding.continuationRef,
-                knownToolResult: recovery.binding,
-              },
-            }
-          : input,
-        candidate,
-        claim,
-      );
+      const canonicalInput = this.bindInput(input, candidate, claim);
       if (renewal.failure()) {
         await reconcileLeaseFailure();
         return outcome;
@@ -592,11 +543,9 @@ export class ProductionRunDispatcher {
       let result: CoordinatedRunResult;
       try {
         result =
-          recovery && this.#options.coordinator.resumeToolResult
-            ? await this.#options.coordinator.resumeToolResult(canonicalInput)
-            : candidate.action === "deliver_completed"
-              ? await this.#options.coordinator.recoverCompleted(canonicalInput)
-              : await this.#options.coordinator.execute(canonicalInput);
+          candidate.action === "deliver_completed"
+            ? await this.#options.coordinator.recoverCompleted(canonicalInput)
+            : await this.#options.coordinator.execute(canonicalInput);
       } catch (error) {
         await renewal.stop();
         if (renewal.failure()) {

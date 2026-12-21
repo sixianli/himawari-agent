@@ -71,10 +71,6 @@ function harness(records: BackgroundRunRecord[] = []) {
   const order: string[] = [];
   const failures: unknown[] = [];
   const renew = vi.fn(async () => ({ ...lease, replayed: false }));
-  const stopRun = vi.fn(async () => {
-    order.push("stop");
-    return { released: true };
-  });
   const runs = new ProductionBackgroundRuns({
     ownerId,
     agentId,
@@ -88,7 +84,6 @@ function harness(records: BackgroundRunRecord[] = []) {
       },
       listBackgroundRuns: async () => records,
     },
-    resources: { stopRun },
     storeNotice: async (input) => {
       notices.push(input);
     },
@@ -101,10 +96,9 @@ function harness(records: BackgroundRunRecord[] = []) {
     onFailure: (_runId, error) => failures.push(error),
     renewalIntervalMs: 5,
     finishRetryMs: 1,
-    releaseRetryMs: 1,
   });
   const receipt = async () => ({ ref: "receipt" });
-  return { commands, runs, finished, notices, order, failures, renew, stopRun, receipt };
+  return { commands, runs, finished, notices, order, failures, renew, receipt };
 }
 
 function done(modelContent: string): RuntimeToolExecutionResult {
@@ -118,7 +112,7 @@ function done(modelContent: string): RuntimeToolExecutionResult {
 }
 
 describe("ProductionBackgroundRuns", () => {
-  it("[BG-3] keeps the lease alive, then stops the sandbox and starts the notice turn", async () => {
+  it("[BG-3] keeps the lease alive, then finishes the Run and starts the notice turn", async () => {
     const h = harness();
     const command = controlled();
     await h.commands.run(bash, undefined, command.execute, h.receipt, async (text) => ({
@@ -131,7 +125,7 @@ describe("ProductionBackgroundRuns", () => {
     command.resolve(done("Tests 42 passed"));
     await h.runs.drain();
     expect(h.failures).toEqual([]);
-    expect(h.order).toEqual(["stop", "finish"]);
+    expect(h.order).toEqual(["finish"]);
     expect(h.finished[0]).toMatchObject({
       runId,
       authority: { leaseId: lease.authorityLeaseId, fencingToken: lease.fencingToken },
@@ -158,21 +152,6 @@ describe("ProductionBackgroundRuns", () => {
     expect(h.finished[0]?.outcomes).toEqual([expect.objectContaining({ outcome: "stopped" })]);
     expect(h.notices[0]?.text).toContain("已被停止");
     expect(await h.runs.cancel(runId)).toBe(false);
-  });
-
-  it("[BG-3] keeps the owner's stop when the sandbox takes a while to release", async () => {
-    const h = harness();
-    h.stopRun.mockResolvedValueOnce({ released: false }).mockResolvedValueOnce({ released: false });
-    const command = controlled();
-    await h.commands.run(bash, undefined, command.execute, h.receipt);
-    h.runs.adopt(lease);
-    expect(await h.runs.cancel(runId)).toBe(true);
-    await h.runs.drain();
-    expect(h.failures).toEqual([]);
-    expect(h.stopRun).toHaveBeenCalledTimes(3);
-    expect(h.finished[0]?.outcomes).toEqual([expect.objectContaining({ outcome: "stopped" })]);
-    expect(h.notices[0]?.text).toContain("已被停止");
-    expect(h.notices[0]?.text).not.toContain("重启");
   });
 
   it("[BG-4] reports what this process saw instead of a restart when only the lease was lost", async () => {
@@ -206,7 +185,6 @@ describe("ProductionBackgroundRuns", () => {
         },
         listBackgroundRuns: async () => records,
       },
-      resources: { stopRun: h.stopRun },
       storeNotice: async (input) => {
         h.notices.push(input);
       },
@@ -262,7 +240,6 @@ describe("ProductionBackgroundRuns", () => {
       },
     ]);
     expect(await h.runs.recover()).toBe(1);
-    expect(h.stopRun).toHaveBeenCalledWith(runId, "run_finished");
     expect(h.finished).toHaveLength(1);
     expect(h.finished[0]).toMatchObject({
       authority: { fencingToken: 4 },
@@ -272,27 +249,5 @@ describe("ProductionBackgroundRuns", () => {
     });
     expect(h.finished[0]?.executionLease).toBeUndefined();
     expect(h.notices[0]?.text).toContain("重启");
-  });
-
-  it("[BG-4] waits for the sandbox to be released before finishing an interrupted Run", async () => {
-    const h = harness([
-      {
-        runId,
-        threadId: "thread-background",
-        holds: [
-          {
-            taskRef: "background-command:dddddddddddddddddddddddd",
-            startedAt: "2026-10-27T00:00:00.000Z",
-            deadlineAt: "2026-10-27T00:30:00.000Z",
-          },
-        ],
-        runStatus: "running",
-        leaseLive: false,
-        resourcesReleased: false,
-      },
-    ]);
-    h.stopRun.mockResolvedValueOnce({ released: false });
-    expect(await h.runs.recover()).toBe(0);
-    expect(h.finished).toEqual([]);
   });
 });

@@ -26,7 +26,6 @@ import {
   stableErrorCode,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
-import { runCapabilitiesCommand } from "./capabilities-command.js";
 import { runDataCommand } from "./data-command.js";
 import { runDiagnoseCommand } from "./diagnose-command.js";
 import { runGmailCommand } from "./gmail-command.js";
@@ -793,10 +792,6 @@ export async function runAdminCli(
   errorOutput: NodeJS.WritableStream = process.stderr,
 ): Promise<number> {
   try {
-    if (arguments_[0] === "capabilities") {
-      output.write(`${JSON.stringify(await runCapabilitiesCommand(arguments_))}\n`);
-      return 0;
-    }
     if (arguments_[0] === "workspace") {
       output.write(`${JSON.stringify(await runWorkspaceCommand(arguments_))}\n`);
       return 0;

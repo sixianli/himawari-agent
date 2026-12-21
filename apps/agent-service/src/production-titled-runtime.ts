@@ -10,7 +10,6 @@ interface MemoryBackgroundWake {
 
 export interface ProductionTitledRuntimeOptions {
   readonly runtime: AgentRuntimePort;
-  readonly prepareQueuedSandboxExecutions?: (request: RuntimeRequest) => Promise<void>;
   readonly titles?: BackgroundStart;
   readonly uploads?: BackgroundStart;
   readonly memoryBackground?: MemoryBackgroundWake;
@@ -36,7 +35,6 @@ export function createProductionTitledRuntime(
     pauseForHandover: () => runtime.pauseForHandover?.(),
     ...(capture ? { captureStoppedAnswer: (runId) => capture.call(runtime, runId) } : {}),
     async *run(request: RuntimeRequest) {
-      await options.prepareQueuedSandboxExecutions?.(request);
       const uploadsRecorded = options.uploads?.start(request);
       let requested = false;
       let titleAdmission: Promise<void> | undefined;

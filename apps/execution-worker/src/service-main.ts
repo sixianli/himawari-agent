@@ -3,7 +3,6 @@ import { lstat } from "node:fs/promises";
 import { EXECUTION_V2_SCHEMA_VERSION } from "@himawari-agent/execution-contracts";
 import {
   agentServiceStandbyMarker,
-  clearWorkerQualifiedDeployment,
   ExecutionUdsServer,
   initializeStateRoot,
   JsonFileConfigurationPort,
@@ -11,18 +10,12 @@ import {
   readAgentServiceBootBinding,
   readAuthorityFile,
   readRestrictedExecutionTokenFile,
-  type StateRootLayout,
   stableErrorCode,
   waitForTerminationSignal,
   writeServiceDiagnostic,
-  writeWorkerQualifiedDeployment,
   writeWorkerServiceBootBinding,
 } from "@himawari-agent/platform-node";
-import {
-  createProductionWorkerComposition,
-  type ProductionWorkerComposition,
-  qualifyProductionWorkerDeployment,
-} from "./production-worker-composition.js";
+import { ProductionExecutionWorker } from "./production-execution-worker.js";
 
 export const EXECUTION_WORKER_SERVICE_ERROR_CODES = Object.freeze({
   AUTHORITY_INACTIVE: "WORKER_AUTHORITY_INACTIVE",
@@ -133,16 +126,6 @@ async function agentStandingBy(layout: Awaited<ReturnType<typeof initializeState
   return (await lstat(agentServiceStandbyMarker(layout)).catch(() => undefined))?.isFile() === true;
 }
 
-async function bindingThenQualification<Binding, Qualified>(
-  binding: Promise<Binding>,
-  qualification: Promise<Qualified>,
-): Promise<readonly [Binding, Qualified]> {
-  const [bound, qualified] = await Promise.allSettled([binding, qualification]);
-  if (bound.status === "rejected") throw bound.reason;
-  if (qualified.status === "rejected") throw qualified.reason;
-  return [bound.value, qualified.value] as const;
-}
-
 export async function runExecutionWorkerService(
   arguments_: readonly string[],
   output: NodeJS.WritableStream = process.stdout,
@@ -150,8 +133,6 @@ export async function runExecutionWorkerService(
   dependencies: ExecutionWorkerServiceDependencies = {},
 ): Promise<number> {
   let server: ExecutionUdsServer | undefined;
-  let composition: ProductionWorkerComposition | undefined;
-  let publishedLayout: StateRootLayout | undefined;
   try {
     const timing = resolveStartupTiming(dependencies);
     const args = parseServiceArguments(arguments_);
@@ -168,62 +149,43 @@ export async function runExecutionWorkerService(
     ) {
       throw new Error(EXECUTION_WORKER_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
-    await clearWorkerQualifiedDeployment(layout);
     if (authority.status !== "active") {
       throw new Error(EXECUTION_WORKER_SERVICE_ERROR_CODES.AUTHORITY_INACTIVE);
     }
     const workerInstanceId = `execution-worker:${configuration.deploymentId}`;
     const workerBootId = `worker-boot:${randomUUID()}`;
     const credential = await readRestrictedExecutionTokenFile(args.workerTokenPath);
-    const [binding, qualified] = await bindingThenQualification(
-      waitForAgentBinding({
-        layout,
-        configuration,
-        workerInstanceId,
-        workerBootId,
-        timing,
-      }),
-      qualifyProductionWorkerDeployment({ configuration }).then((qualification) => {
-        writeServiceDiagnostic(output, {
-          component: "execution-worker",
-          event: "startup.step",
-          step: "qualified",
-        });
-        return qualification;
-      }),
-    );
-    publishedLayout = layout;
-    await writeWorkerQualifiedDeployment(layout, {
+    writeServiceDiagnostic(output, {
+      component: "execution-worker",
+      event: "startup.step",
+      step: "qualified",
+    });
+    const binding = await waitForAgentBinding({
+      layout,
+      configuration,
       workerInstanceId,
       workerBootId,
-      deploymentId: configuration.deploymentId,
-      snapshotDigest: qualified.deployment.snapshotDigest,
+      timing,
     });
-    composition = await createProductionWorkerComposition(
-      {
-        configuration,
-        credential,
-        authority: {
-          authorityEpoch: binding.authority.authorityEpoch,
-          fencingToken: binding.authority.fencingToken,
-        },
-        agentServiceInstanceId: `agent-service:${configuration.deploymentId}`,
-        agentServiceBootId: binding.agentServiceBootId,
-        workerInstanceId,
-        workerBootId,
-      },
-      qualified,
-    );
+    const worker = new ProductionExecutionWorker({
+      workerInstanceId,
+      workerBootId,
+      bootTokenRef: credential.tokenRef,
+      deploymentId: configuration.deploymentId,
+      authorityEpoch: binding.authority.authorityEpoch,
+      fencingToken: binding.authority.fencingToken,
+      now: () => new Date().toISOString(),
+      nextId: (scope) => `${scope}:${randomUUID()}`,
+    });
     server = new ExecutionUdsServer({
       runtimeDirectory: configuration.runtimeDirectory,
       credential,
-      allowedAgentServiceInstanceIds: [composition.peerBinding.agentServiceInstanceId],
-      transport: composition.worker,
+      allowedAgentServiceInstanceIds: [`agent-service:${configuration.deploymentId}`],
+      transport: worker,
       maximumBodyBytes: 65_536,
       requestTimeoutMs: configuration.deadlines.workerRequestMs,
     });
     await server.start();
-    await composition.connectAgentServices();
     writeServiceDiagnostic(output, {
       component: "execution-worker",
       event: "service.ready",
@@ -231,8 +193,7 @@ export async function runExecutionWorkerService(
       deploymentId: configuration.deploymentId,
       authorityEpoch: binding.authority.authorityEpoch,
       fencingToken: binding.authority.fencingToken,
-      adapterRegistry: configuration.capabilityDeployment ? "snapshot-qualified" : "tools-disabled",
-      capabilityCount: composition.deployment.manifests.length,
+      adapterRegistry: "tools-disabled",
     });
     const signal = await waitForTerminationSignal();
     writeServiceDiagnostic(output, {
@@ -241,16 +202,11 @@ export async function runExecutionWorkerService(
       signal,
     });
     await server.stop();
-    await composition.close();
-    composition = undefined;
-    await clearWorkerQualifiedDeployment(layout);
+    worker.shutdown();
     writeServiceDiagnostic(output, { component: "execution-worker", event: "service.stopped" });
     return 0;
   } catch (error) {
     await server?.stop().catch(() => undefined);
-    await composition?.close().catch(() => undefined);
-    if (publishedLayout)
-      await clearWorkerQualifiedDeployment(publishedLayout).catch(() => undefined);
     writeServiceDiagnostic(errorOutput, {
       component: "execution-worker",
       event: "service.failed",

@@ -207,30 +207,6 @@ export const TOOL_WEB_FETCH_OFFSET = fixedPrompt({
   text: "从网页正文的第几个字符开始读；第一次读不填，续读时填上一次结果里的 nextOffset。",
 });
 
-export const TOOL_AUTHORIZED = templatePrompt({
-  id: "tools.authorized",
-  purpose: "按本轮授权句柄生成的 authorized_* 工具的描述",
-  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
-  layer: "tools",
-  output: "free-text",
-  segments: [
-    text("执行一项已经授权的操作（"),
-    slot("capabilityRef"),
-    text("/"),
-    slot("operation"),
-    text("）。只在要做的正是这项操作时调用；inputRef 只能从列出的取值里选一个。"),
-  ],
-});
-
-export const TOOL_TASK_START = fixedPrompt({
-  id: "tools.execution-task-start",
-  purpose: "background_task_start 工具的描述",
-  usedBy: ["apps/agent-service/src/production-runtime-tools.ts"],
-  layer: "tools",
-  output: "free-text",
-  text: "在后台启动一项已经授权的任务。capabilityHandleRef 从列出的授权里选一个，inputRef 填这项授权给出的输入编号。返回 started 只表示任务已经开始，不表示已经完成；之后用 background_task_status 查状态。",
-});
-
 export const TOOL_RESULT_RECALL_UNAVAILABLE = fixedPrompt({
   id: "tool-result.recall-unavailable",
   purpose: "查记忆失败时工具结果里的说明",

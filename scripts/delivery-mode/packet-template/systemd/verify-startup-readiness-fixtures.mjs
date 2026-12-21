@@ -64,10 +64,9 @@ assert.deepEqual(startupFailureEvents([
 ]), [], "RETRYABLE_STARTUP_DIAGNOSTICS_MUST_NOT_FAIL_THE_SWITCH");
 assert.deepEqual(startupFailureEvents([
   { component: "pair-supervisor", event: "pair.child_exit", name: "agent", code: 1 },
-  { component: "agent-service", event: "sandbox_runtime.content_audit_retryable" },
+  { component: "agent-service", event: "future.sync_retryable" },
   { component: "agent-service", event: "service.failed" },
-  { component: "agent-service", event: "sandbox.srt_prewarm.failed" },
   { component: "agent-service", event: "authority.lost" },
   { component: "agent-service", event: "future.sync_failed", retryInMs: "1000" },
-]), ["pair.child_exit", "sandbox_runtime.content_audit_retryable", "service.failed", "sandbox.srt_prewarm.failed", "authority.lost", "future.sync_failed"], "FATAL_STARTUP_EVENTS_MUST_STILL_FAIL_THE_SWITCH");
+]), ["pair.child_exit", "future.sync_retryable", "service.failed", "authority.lost", "future.sync_failed"], "FATAL_STARTUP_EVENTS_MUST_STILL_FAIL_THE_SWITCH");
 process.stdout.write("STARTUP_FAILURE_EVENT_FIXTURES_PASSED 2\n");

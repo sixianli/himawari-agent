@@ -7,9 +7,7 @@ export type FailureSource =
   | "run_execution"
   | "run_reconciliation"
   | "run_claim"
-  | "tool_result_recovery"
   | "record_failure"
-  | "sandbox_resource_recovery"
   | "memory_projection";
 
 export interface IsolatedFailure {

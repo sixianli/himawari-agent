@@ -89,7 +89,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 
 | 做法 | 编号 | 记录哪些跑过 | 晚合的小号能不能跑 | 冲突怎么发现 | 来源 |
 |---|---|---|---|---|---|
-| Rails | 文件名前缀是 UTC 时间戳 `YYYYMMDDHHMMSS` | `schema_migrations` 表存跑过的版本集合 | 能：`db:migrate` “runs … all the migrations that have not yet been run” | `schema.rb` 合并冲突，“run bin/rails db:migrate to regenerate the schema file” | [Rails 指南](https://guides.rubyonrails.org/active_record_migrations.html) |
+| Rails | 文件名前缀是 UTC 时间戳 `YYYYMMDDHHMMSS` | schema_migrations 表存跑过的版本集合 | 能：`db:migrate` “runs … all the migrations that have not yet been run” | `schema.rb` 合并冲突，“run bin/rails db:migrate to regenerate the schema file” | [Rails 指南](https://guides.rubyonrails.org/active_record_migrations.html) |
 | GitLab | 同 Rails，14 位时间戳，“hand-typed versions often collide”所以用生成器 | 同 Rails；另外每个迁移在 `db/schema_migrations/` 下有一个单独文件，避免大家改同一个文件 | 能 | structure.sql 冲突 + CI 检查 | [GitLab 迁移规范](https://docs.gitlab.com/development/migration_style_guide/) |
 | Django | 名字唯一即可，“the numbers are just there for developers' reference” | 按名字 | 每个迁移写明依赖谁，形成依赖图 | 同一个应用出现两个末端就要求人线性化或生成合并迁移 | [Django 迁移](https://docs.djangoproject.com/en/5.2/topics/migrations/) |
 | Flyway | 版本号 | 历史表 | 默认不能；`outOfOrder=true` 时能 | 无自动语义检查 | [Flyway outOfOrder](https://documentation.red-gate.com/fd/out-of-order-224919730.html) |

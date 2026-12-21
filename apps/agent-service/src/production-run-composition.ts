@@ -25,7 +25,6 @@ import {
   type RuntimeProjectionRequest,
   type RuntimeRequest,
   type RuntimeToolPort,
-  type SandboxExecutionRecord,
   SessionTraceRecorder,
   ThreadPromptBundleService,
   type ToolRefusalConfiguration,
@@ -105,7 +104,6 @@ import {
 } from "./production-run-timing.js";
 import { ProductionThreadTitles } from "./production-thread-titles.js";
 import { createProductionTitledRuntime } from "./production-titled-runtime.js";
-import { createProductionToolResultRecovery } from "./production-tool-result-recovery.js";
 import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
 
@@ -152,17 +150,6 @@ export interface ProductionRunCompositionOptions {
     };
     readonly onBackgroundFailure?: (work: string, error: unknown) => void;
   };
-  readonly recoverMissingToolResult?: (
-    record: SandboxExecutionRecord,
-  ) => Promise<SandboxExecutionRecord>;
-  readonly sandboxResultUnrecoverable?: (record: SandboxExecutionRecord) => Promise<boolean>;
-  readonly resources?: {
-    recoverPending?(signal: AbortSignal, maximum: number): Promise<void>;
-    stopRun(
-      runId: Parameters<RunCoordinator["cancel"]>[0]["runId"],
-      reason: "run_finished" | "run_cancelled",
-    ): Promise<{ released: boolean }>;
-  };
   readonly configuration: Pick<
     ProductConfiguration,
     "ownerId" | "agentId" | "concurrency" | "deadlines"
@@ -188,8 +175,6 @@ export interface ProductionRunCompositionOptions {
   readonly conversationRecall?: ContextConversationRecallPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
-  readonly prepareQueuedSandboxExecutions?: (request: RuntimeRequest) => Promise<void>;
-  readonly onToolCallStarted?: (request: RuntimeRequest, toolName: string) => void;
   readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress">;
   readonly modelUsage?: ModelUsageRecording;
   readonly runObservations?: RunObservationRecording;
@@ -426,26 +411,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     },
   );
   const projection = contentProjection;
-  const toolResultRecoveryParts = {
-    ...(options.recoverMissingToolResult
-      ? { recoverMissingResult: options.recoverMissingToolResult }
-      : {}),
-    ownerId,
-    agentId,
-    repository,
-    artifacts,
-    checkpoints,
-    protector,
-    clock,
-    ids,
-  };
-  const prepareToolResultRecovery = createProductionToolResultRecovery({
-    ...toolResultRecoveryParts,
-    ...(options.sandboxResultUnrecoverable
-      ? { resultUnrecoverable: options.sandboxResultUnrecoverable }
-      : {}),
-  });
-  const inspectToolResultRecovery = createProductionToolResultRecovery(toolResultRecoveryParts);
   const continuations = new RuntimeContinuationService({
     artifacts,
     payloads,
@@ -453,43 +418,13 @@ export function createProductionRunComposition(options: ProductionRunComposition
     clock,
     ids,
     authorizeAuthorityChange: async (request, ref, previousAuthority) => {
-      if (request.knownToolResult) {
-        const prepared = await inspectToolResultRecovery(request);
-        return (
-          prepared !== undefined &&
-          prepared.binding.continuationRef === ref &&
-          canonicalAuthorizationSnapshot(prepared.binding) ===
-            canonicalAuthorizationSnapshot(request.knownToolResult) &&
-          canonicalAuthorizationSnapshot(prepared.previousAuthority) ===
-            canonicalAuthorizationSnapshot(previousAuthority)
-        );
-      }
       const saved = await checkpoints.read(request.runId);
       const pause = activeHandoverPause(saved?.checkpoint);
-      if (pause)
-        return (
-          pause.continuationRef === ref &&
-          canonicalAuthorizationSnapshot(previousAuthority) ===
-            canonicalAuthorizationSnapshot(pause.authority)
-        );
-      const recovery = saved?.queuedToolBatch;
-      if (
-        !recovery ||
-        recovery.continuationRef !== ref ||
-        canonicalAuthorizationSnapshot(previousAuthority) !==
-          canonicalAuthorizationSnapshot(recovery.authority)
-      )
-        return false;
-      const inventory = await repository
-        .sandboxExecutionPreparations(ownerId, agentId)
-        .readRunInventory({ runId: request.runId });
-      const pending = inventory.queue.filter((item) => item.status === "queued");
       return (
-        pending.length === 1 &&
-        pending[0]?.recovery?.continuationRef === ref &&
-        pending[0].bindingRevision > 0 &&
-        canonicalAuthorizationSnapshot(pending[0].plan.executionLease) ===
-          canonicalAuthorizationSnapshot(request.executionLease)
+        pause !== undefined &&
+        pause.continuationRef === ref &&
+        canonicalAuthorizationSnapshot(previousAuthority) ===
+          canonicalAuthorizationSnapshot(pause.authority)
       );
     },
     assertActive: async (request) => {
@@ -560,7 +495,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     measure: (runId, name, work) => timings.measure(runId, name, work),
     now: () => clock.now(),
     logicalSlot: (_request, ordinal) => `agent-stream:${ordinal}`,
-    ...(options.onToolCallStarted ? { onToolCallStarted: options.onToolCallStarted } : {}),
     ...(options.live
       ? {
           onAssistantText: (
@@ -868,16 +802,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
   }
   const titledRuntime = createProductionTitledRuntime({
     runtime: timings.runtime(runtime, "pi"),
-    ...(options.prepareQueuedSandboxExecutions
-      ? {
-          prepareQueuedSandboxExecutions: (request: RuntimeRequest) =>
-            timings.measure(
-              request.runId,
-              "sandbox.rebind_queued",
-              () => options.prepareQueuedSandboxExecutions?.(request) ?? Promise.resolve(),
-            ),
-        }
-      : {}),
     ...(titles ? { titles } : {}),
     uploads: new ProductionUploadedFiles({
       threads: repository.threadRepository(),
@@ -898,7 +822,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
         commands: options.backgroundCommands,
         dispatch,
         runs: runLifecycle,
-        ...(options.resources ? { resources: options.resources } : {}),
         storeNotice: (input) =>
           putPayloadOnce(payloads, input.ref, () =>
             protector.protect({
@@ -918,9 +841,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       })
     : undefined;
   const coordinator = new RunCoordinator({
-    ...(options.resources
-      ? { resources: timings.methods(options.resources, { stopRun: "resources.stop" }) }
-      : {}),
     clock,
     runs: timings.methods(runLifecycle, {
       readRun: "run.read",
@@ -985,13 +905,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
           reportTiming,
           describeSettledRun,
         ),
-      resumeToolResult: (input) =>
-        timings.attempt(
-          input.runId,
-          "resume_tool_result",
-          () => settledRun(input.runId, coordinator.resumeToolResult(input)),
-          reportTiming,
-        ),
       recoverCompleted: (input) =>
         timings.attempt(
           input.runId,
@@ -1002,7 +915,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
       interruptExecution: (input) => coordinator.interruptExecution(input),
     },
     input: (candidate) => input.create(candidate),
-    prepareToolResultRecovery,
     reconcile: createProductionRunReconciler({
       ownerId,
       agentId,
@@ -1036,14 +948,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
     },
     fallbackScanIntervalMs: 1000,
     onFailure: options.onFailure,
-    ...(options.resources?.recoverPending
-      ? {
-          recoverResources: async (signal: AbortSignal) => {
-            await authority.assertActive();
-            await options.resources?.recoverPending?.(signal, configuration.concurrency.totalRuns);
-          },
-        }
-      : {}),
   });
   loopRef = loop;
   return Object.freeze({
@@ -1059,6 +963,5 @@ export function createProductionRunComposition(options: ProductionRunComposition
     memoryBackground,
     memoryBackgroundStatus,
     background,
-    inspectToolResultRecovery,
   });
 }

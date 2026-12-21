@@ -151,16 +151,7 @@ export interface ModelPort {
   invoke(request: ModelInvocationRequest): AsyncIterable<ModelInvocationEvent>;
 }
 
-export interface RuntimeKnownToolResult {
-  readonly capabilityRef: string;
-  readonly jobId: string;
-  readonly invocationId: string;
-  readonly continuationRef: PayloadRef;
-  readonly toolCallId: string;
-}
-
 export interface RuntimeRequest {
-  readonly knownToolResult?: RuntimeKnownToolResult;
   readonly thinkingLevel?: import("./run-execution-source.js").RunThinkingLevel;
   readonly continuationRef?: PayloadRef;
   readonly executionDeadlineAt?: string;
@@ -497,7 +488,6 @@ export interface RuntimeCustomToolDescriptor {
 }
 
 export interface RuntimeToolInvocation {
-  readonly fileConflictOf?: string;
   readonly context?: Pick<
     RuntimeRequest,
     "threadId" | "modelRef" | "executionLease" | "continuationRef"
@@ -570,10 +560,6 @@ export interface RuntimeToolPort {
     runId: RunId,
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
   ): () => void;
-  recoverResult?(
-    invocation: RuntimeToolInvocation,
-    recovery: RuntimeKnownToolResult,
-  ): Promise<RuntimeToolSettledResult>;
   listAuthorized(
     runId: RunId,
     capabilityHandleRefs: readonly string[],

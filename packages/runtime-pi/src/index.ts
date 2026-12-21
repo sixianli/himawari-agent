@@ -36,7 +36,6 @@ export {
   truncationMetadata,
 } from "./model-output-budget.js";
 export { getPiModelPresentation } from "./model-presentation.js";
-export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
 export {
   type PiModelPayloadBoundary,
   PiModelTransport,
@@ -56,7 +55,6 @@ export {
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
 export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
-export { preparePiFileMutation } from "./prepare-file-mutation.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";
 export {
   loadPiSkillDirectory,

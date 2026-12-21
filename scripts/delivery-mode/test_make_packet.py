@@ -194,7 +194,6 @@ class HandoverScriptTest(RenderedPacket):
             (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
             (2, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
             (2, 102, {'component': 'agent-service', 'event': 'sqlite.authority_renew'}),
-            (3, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'sandbox-host-prepared'}),
             *extra,
         )
 
@@ -270,7 +269,6 @@ class HandoverScriptTest(RenderedPacket):
     def warm_fallback(self):
         return (
             (10, 302, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
-            (10, 302, {'component': 'agent-service', 'event': 'startup.step', 'step': 'sandbox-host-prepared'}),
             (11, 301, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'}),
         )
 
@@ -410,44 +408,30 @@ class HandoverScriptTest(RenderedPacket):
 class StartupPhaseTest(RenderedPacket):
     TAG = '[PG-5]'
 
-    def journal(self, sandbox_services_ms):
+    def journal(self, state_opened_ms):
         step = lambda name: {'component': 'agent-service', 'event': 'startup.step', 'step': name}
         return startup_journal('start', [
             (0, {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'name': 'worker'}),
             (25, {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'name': 'agent'}),
-            (8361, step('state-opened')),
-            (9019, step('workspace-synced')),
-            (9019 + sandbox_services_ms, step('sandbox-services-created')),
-            (9019 + sandbox_services_ms + 8400, {'component': 'execution-worker', 'event': 'service.ready'}),
-            (9019 + sandbox_services_ms + 8450, step('worker-connected')),
-            (9019 + sandbox_services_ms + 9800, {'component': 'agent-service', 'event': 'service.ready'}),
+            (state_opened_ms, step('state-opened')),
+            (state_opened_ms + 658, step('workspace-synced')),
+            (state_opened_ms + 9058, {'component': 'execution-worker', 'event': 'service.ready'}),
+            (state_opened_ms + 9108, step('worker-connected')),
+            (state_opened_ms + 10458, {'component': 'agent-service', 'event': 'service.ready'}),
         ])
 
     def test_the_switch_report_times_every_startup_phase_and_warns_on_one_twice_its_usual_time(self):
         phases, baseline = startup_phases(self.render())
-        self.assertEqual(baseline, {'sandbox-services-created': 6000, 'state-opened': 8200})
+        self.assertEqual(baseline, {'state-opened': 8200})
         slow = phases(self.journal(18824), 'start', baseline)
         self.assertEqual([(phase['step'], phase['durationMs']) for phase in slow['phases']], [
-            ('state-opened', 8361), ('workspace-synced', 658), ('sandbox-services-created', 18824),
+            ('state-opened', 18824), ('workspace-synced', 658),
             ('execution-worker-ready', 8400), ('worker-connected', 50), ('agent-service-ready', 1350),
         ])
-        self.assertEqual(slow['phases'][-1]['sinceSpawnMs'], 37643)
-        self.assertEqual(slow['warnings'], [{'step': 'sandbox-services-created', 'durationMs': 18824, 'sinceSpawnMs': 27843, 'baselineMs': 6000}])
+        self.assertEqual(slow['phases'][-1]['sinceSpawnMs'], 29282)
+        self.assertEqual(slow['warnings'], [{'step': 'state-opened', 'durationMs': 18824, 'sinceSpawnMs': 18824, 'baselineMs': 8200}])
         self.assertEqual(phases(self.journal(12000), 'start', baseline)['warnings'], [])
-        self.assertEqual(phases(self.journal(18824), 'missing', baseline), {'invocationId': 'missing', 'phases': [], 'warnings': [], 'runtimeDigests': []})
-
-    def test_the_switch_report_warns_when_the_runtime_check_had_to_hash_files_again(self):
-        phases, baseline = startup_phases(self.render())
-        digest = lambda reused, hashed, retried: (9100, {'component': 'platform-node', 'event': 'sandbox_runtime.digest_completed', 'reused': reused, 'hashed': hashed, 'durationMs': 1100, 'retriedWithoutCache': retried})
-        spawn = (0, {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'name': 'worker'})
-        good = phases(startup_journal('start', [spawn, digest(30879, 0, False)]), 'start', baseline)
-        self.assertEqual(good['warnings'], [])
-        missed = phases(startup_journal('start', [spawn, (9000, {'component': 'platform-node', 'event': 'sandbox_runtime.fingerprint_cache_missed', 'reused': 0, 'hashed': 5})]), 'start', baseline)
-        self.assertEqual([warning['step'] for warning in missed['warnings']], ['runtime-fingerprint-cache-missed'])
-        self.assertEqual(good['runtimeDigests'][0]['reused'], 30879)
-        for reused, hashed, retried in [(0, 30879, False), (10, 1, False), (30879, 0, True)]:
-            bad = phases(startup_journal('start', [spawn, digest(reused, hashed, retried)]), 'start', baseline)
-            self.assertEqual([warning['step'] for warning in bad['warnings']], ['runtime-fingerprint-cache'], (reused, hashed, retried))
+        self.assertEqual(phases(self.journal(18824), 'missing', baseline), {'invocationId': 'missing', 'phases': [], 'warnings': []})
 
     def test_the_s6_step_is_the_computer_check_and_only_rollback_scripts_still_name_the_old_runtime_protection(self):
         packet = self.render()
@@ -551,7 +535,7 @@ class StartupPhaseTest(RenderedPacket):
         self.assertFalse(ready([{'component': 'platform-node', 'event': 'service.ready'}, worker]))
 
     def test_a_missing_or_malformed_phase_baseline_is_refused(self):
-        self.assertEqual(json.loads(packet_maker.startup_phase_baseline(INSTANCE))['sandbox-services-created'], 6000)
+        self.assertEqual(json.loads(packet_maker.startup_phase_baseline(INSTANCE))['state-opened'], 8200)
         for invalid in (None, {}, {'State Opened': 1}, {'state-opened': 0}, {'state-opened': 1.5}, ['state-opened']):
             with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_STARTUP_PHASE_BASELINE_INVALID'):
                 packet_maker.startup_phase_baseline({**INSTANCE, 'startupPhaseBaselineMs': invalid})
@@ -2130,13 +2114,6 @@ class SourceBundleTest(unittest.TestCase):
         names = [name for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', False, False)]
         self.assertIn('install/verify-source-cache-fixtures.mjs', names)
 
-    def test_the_real_sandbox_boundary_check_runs_on_hermes_from_the_source_checkout(self):
-        hermes = {name: (command, directory) for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', True, False)}
-        self.assertEqual(hermes[checks_runner.SRT_BOUNDARY], (['node', 'packages/runtime-sandbox/scripts/check-srt-boundary.mjs'], 'source'))
-        self.assertTrue((HERE.parent.parent / checks_runner.SRT_BOUNDARY).is_file())
-        elsewhere = [name for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', False, False)]
-        self.assertNotIn(checks_runner.SRT_BOUNDARY, elsewhere)
-
     def test_the_cache_fixtures_pass_against_real_git(self):
         child = subprocess.run(['node', str(HERE / 'packet-template/install/verify-source-cache-fixtures.mjs')], capture_output=True, text=True, check=False, env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(self.root)})
         self.assertEqual(child.returncode, 0, child.stdout + child.stderr)
@@ -2514,7 +2491,7 @@ class StartupFailureEventTest(unittest.TestCase):
         self.assertEqual(self.failure_events()(messages), [])
 
     def test_fatal_startup_events_still_fail_the_switch(self):
-        messages = [{'event': name} for name in ['pair.child_exit', 'pair.child_error', 'sandbox_runtime.content_audit_retryable', 'sandbox_runtime.content_audit_failed', 'service.failed', 'authority.lost', 'sandbox.srt_prewarm.failed']]
+        messages = [{'event': name} for name in ['pair.child_exit', 'pair.child_error', 'future.sync_retryable', 'future.sync_failed', 'service.failed', 'authority.lost']]
         self.assertEqual(self.failure_events()(messages), [message['event'] for message in messages])
 
     def test_an_unlisted_failure_event_fails_the_switch_even_when_it_says_it_will_retry(self):

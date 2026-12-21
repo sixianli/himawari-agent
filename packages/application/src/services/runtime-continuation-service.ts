@@ -113,7 +113,6 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
   private scope(request: RuntimeRequest) {
     const {
       continuationRef: _continuation,
-      knownToolResult: _knownToolResult,
       executionDeadlineAt: _executionDeadlineAt,
       executionLease,
       ...semantic

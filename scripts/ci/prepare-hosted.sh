@@ -20,25 +20,11 @@ for attempt in 1 2 3 4; do
   sleep $((attempt * 30))
 done
 for attempt in 1 2 3; do
-  timeout -k 10 300 apt-get install -y -q -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 --no-install-recommends bubblewrap socat ripgrep apparmor-utils restic && break
+  timeout -k 10 300 apt-get install -y -q -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 --no-install-recommends restic && break
   [ "$attempt" = 3 ] && { echo "CI_HOSTED_PREPARE_APT_INSTALL_FAILED after $attempt attempts" >&2; exit 100; }
   dpkg --configure -a || true
   sleep $((attempt * 30))
 done
-
-profile=/etc/apparmor.d/bwrap
-cat > "$profile" <<'PROFILE'
-abi <abi/4.0>,
-include <tunables/global>
-
-profile bwrap /usr/bin/bwrap flags=(unconfined) {
-  userns,
-  include if exists <local/bwrap>
-}
-PROFILE
-if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
-  apparmor_parser -r "$profile"
-fi
 
 for attempt in 1 2 3; do
   timeout -k 10 600 "$node_bin" node_modules/playwright/cli.js install-deps chromium && break
@@ -46,6 +32,4 @@ for attempt in 1 2 3; do
   sleep $((attempt * 30))
 done
 
-printf 'CI_HOSTED_PREPARED bwrap=%s userns_restrict=%s\n' \
-  "$(/usr/bin/bwrap --version | awk '{print $2}')" \
-  "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo none)"
+echo CI_HOSTED_PREPARED

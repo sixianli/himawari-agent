@@ -9,7 +9,7 @@ import { resolveBuildInfo } from "./build-info.mjs";
 import { collectArtifactFiles } from "./ci/artifact-files.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const RUNNER_ENTRIES = ["pi-coding-main", "container-pi-main"];
+const RUNNER_ENTRY = "container-pi-main";
 const internalRoots = [
   "apps/admin-cli",
   "apps/agent-service",
@@ -244,21 +244,17 @@ export async function packageNodeRuntime({
     return copied;
   }
 
-  async function bundleRunners() {
+  async function bundleRunner() {
     const programs = path.join(
       runtimeNodeModules,
       "@himawari-agent/agent-service/dist/capability-programs",
     );
-    const input = Object.fromEntries(
-      RUNNER_ENTRIES.map((name) => [name, path.join(programs, `${name}.js`)]).filter(([, entry]) =>
-        existsSync(entry),
-      ),
-    );
-    if (Object.keys(input).length === 0) return;
+    const entry = path.join(programs, `${RUNNER_ENTRY}.js`);
+    if (!existsSync(entry)) return;
     const staging = path.join(runtimeRoot, ".pi-runner-bundle");
     const { build } = await import("rolldown");
     await build({
-      input,
+      input: { [RUNNER_ENTRY]: entry },
       platform: "node",
       logLevel: "silent",
       treeshake: {
@@ -286,7 +282,7 @@ export async function packageNodeRuntime({
   await mkdir(runtimeNodeModules, { recursive: true });
   for (const relativeRoot of internalRoots.sort()) await copyInternalPackage(relativeRoot);
   const external = await copyExternalClosure(await externalRuntimeRoots());
-  await bundleRunners();
+  await bundleRunner();
   const rootExternal = new Map(
     [...external.entries()]
       .filter(([location, { name }]) => location === path.join(...name.split("/")))

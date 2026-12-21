@@ -208,7 +208,7 @@ async function setup() {
     toolActions: registry,
     clock,
   });
-  await tools.listAuthorized(RUN_ID, []);
+  await tools.listAuthorized(RUN_ID);
   const ledger = repository.actionLedger();
   const recordedOutput = (runId: string, toolCallId: string) =>
     recordedToolOutput({

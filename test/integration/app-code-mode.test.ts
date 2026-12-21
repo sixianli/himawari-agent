@@ -215,7 +215,7 @@ async function setup(
     toolActions: registry,
     clock,
   });
-  await tools.listAuthorized(RUN_ID, []);
+  await tools.listAuthorized(RUN_ID);
   const call = (toolCallId: string, args: RuntimeToolInvocation["arguments"]) =>
     ({
       runId: RUN_ID,

@@ -264,7 +264,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("capability.install.approve", OPERATIONS),
   notSetting("capability.update.respond", OPERATIONS),
   notSetting("capability.disable", OPERATIONS),
-  notSetting("capability.reactivate", OPERATIONS),
   notSetting("capability.rollback", OPERATIONS),
   notSetting("suggestion.respond", ANSWERS_A_CARD),
   setting(

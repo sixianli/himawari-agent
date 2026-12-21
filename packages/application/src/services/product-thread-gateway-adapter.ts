@@ -148,12 +148,6 @@ export interface ProductThreadGatewayAdapterDependencies {
       readonly matter: string | null;
     }): Promise<readonly string[]>;
   };
-  readonly executionEnvironment?: {
-    read(input: {
-      ownerId: string;
-      agentId: string;
-    }): Promise<import("@himawari-agent/gateway-contracts").ThreadExecutionEnvironment>;
-  };
   readonly validateModelSelection?: (
     selection: { modelRef: string; thinkingLevel: string },
     classification: string,
@@ -493,21 +487,6 @@ export class ProductThreadGatewayAdapter
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.rounds_snapshot"),
           payload: { rounds: await rounds(query.payload.runIds), generatedAt },
-        });
-      }
-      case "thread.execution_environment": {
-        if (!this.#dependencies.executionEnvironment)
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-            "THREAD_EXECUTION_ENVIRONMENT_NOT_INSTALLED",
-          );
-        const environment = await this.#dependencies.executionEnvironment.read({
-          ownerId,
-          agentId,
-        });
-        return parseResult({
-          ...responseEnvelope(query, "snapshot", "thread.execution_environment_snapshot"),
-          payload: { environment, generatedAt },
         });
       }
       case "thread.execution": {
