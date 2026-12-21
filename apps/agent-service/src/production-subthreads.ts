@@ -7,6 +7,7 @@ import type {
   CancelCoordinatedRunInput,
   ClockPort,
   DataClassification,
+  FinishedRound,
   OwnerRuleScope,
   OwnerTimeZoneReader,
   PayloadProtectorPort,
@@ -16,6 +17,7 @@ import type {
   ResultNoticeRecord,
   RunExecutionSourcePort,
   RuntimeCustomToolDescriptor,
+  RuntimeRoundNote,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
   SubthreadRecord,
@@ -52,6 +54,9 @@ import type {
   ThreadTaskTreeRuns,
 } from "@himawari-agent/gateway-contracts";
 import {
+  CHAT_ROUND_FINISHED,
+  CHAT_ROUND_SPEND_LIMIT,
+  CHAT_ROUND_TOOL_REFUSED,
   RESULT_BOARD_CHANGED,
   RESULT_BOARD_GONE,
   RESULT_BOARD_GONE_RETURNED,
@@ -984,10 +989,19 @@ export class ProductionSubthreads {
     return (await this.#limits(subthread))[0]?.cap ?? (await this.#treeBudgetMicros());
   }
 
+  async #reachedLimit(subthread: SubthreadRecord) {
+    return (await this.#limits(subthread)).reverse().find(({ cap, spent }) => spent >= cap);
+  }
+
+  async #runSpend(runId: string): Promise<{ readonly cap: number; readonly spent: number }> {
+    const { mainRun } = await this.#options.store.taskTreeFacts({ ...this.#scope, runId });
+    return { cap: await this.#treeBudgetMicros(), spent: mainRun?.spentMicros ?? 0 };
+  }
+
   async overBudget(threadId: string): Promise<boolean> {
     const subthread = await this.open(threadId);
     if (!subthread) return false;
-    const hit = (await this.#limits(subthread)).reverse().find(({ cap, spent }) => spent >= cap);
+    const hit = await this.#reachedLimit(subthread);
     if (!hit) return false;
     const { node: reachedBy, cap: budget, spent } = hit;
     if (reachedBy.budgetHitAt === null) {
@@ -1023,6 +1037,31 @@ export class ProductionSubthreads {
       });
     }
     return true;
+  }
+
+  async nextRound(finished: FinishedRound): Promise<RuntimeRoundNote> {
+    const subthread = finished.threadId ? await this.open(finished.threadId) : undefined;
+    const { cap, spent } = subthread
+      ? ((await this.#reachedLimit(subthread)) ?? {
+          cap: await this.#budget(subthread),
+          spent: await this.#spent(subthread),
+        })
+      : await this.#runSpend(finished.runId);
+    if (subthread) await this.overBudget(subthread.threadId);
+    return spent >= cap
+      ? {
+          modelContent: renderPrompt(CHAT_ROUND_SPEND_LIMIT, {
+            spent: dollars(spent),
+            budget: dollars(cap),
+          }),
+          refuseTools: CHAT_ROUND_TOOL_REFUSED.text,
+        }
+      : {
+          modelContent: renderPrompt(CHAT_ROUND_FINISHED, {
+            minutes: String(Math.max(1, Math.round(finished.elapsedMs / 60_000))),
+            spent: dollars(spent),
+          }),
+        };
   }
 
   async origin(threadId: string): Promise<

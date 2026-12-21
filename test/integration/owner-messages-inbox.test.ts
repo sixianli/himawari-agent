@@ -236,7 +236,7 @@ describe("the owner's messages go through the inbox", () => {
         at: clock.now(),
       });
       const service = new RunExecutionInputService({
-        maximumRunDurationMs: 60_000,
+        roundMs: 60_000,
         source: repository.runExecutionSource(ownerId, agentId),
         artifacts: repository.runPayloadArtifactPort(ownerId, agentId, {
           product: authority,

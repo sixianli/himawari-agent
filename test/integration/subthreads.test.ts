@@ -2280,6 +2280,63 @@ describe("subthreads opened by the main conversation", () => {
     expect(budgetEvents()).toHaveLength(1);
   });
 
+  it("[ADR-0369] tells a long main run to go on until its own spending reaches the owner's limit, then to wrap up", async () => {
+    const treeBudgetDollars = { current: 2 };
+    const f = await fixture({ treeBudgetDollars });
+    const said = await f.ownerSays("long-main", "帮我把这份材料整理完");
+    const other = await f.ownerSays("other-main", "另一件事");
+    const main = await f.mainThread.ensure();
+    const round = (runId: string, minutes: number) =>
+      f.subthreads.nextRound({
+        runId: runId as never,
+        threadId: main as never,
+        elapsedMs: minutes * 60_000,
+      });
+    expect(await round(said.runId, 5)).toEqual({
+      modelContent: expect.stringMatching(/大约 5 分钟，花了大约 0\.00 美元。.*接着往下做/u),
+    });
+    f.spend(said.runId, 1_990_000);
+    const nearly = await round(said.runId, 40);
+    expect(nearly.modelContent).toContain("大约 40 分钟，花了大约 1.99 美元");
+    expect(nearly.refuseTools).toBeUndefined();
+    f.spend(other.runId, 2_500_000);
+    expect(await round(said.runId, 45)).toMatchObject({
+      modelContent: nearly.modelContent.replace("40", "45"),
+    });
+    const reached = await round(other.runId, 45);
+    expect(reached.modelContent).toContain("已经花了大约 2.50 美元，上限 2.00 美元");
+    expect(reached.modelContent).toContain("写清做到哪、还差什么");
+    expect(reached.refuseTools).toContain("工具未执行");
+    treeBudgetDollars.current = 3;
+    expect((await round(other.runId, 50)).refuseTools).toBeUndefined();
+  });
+
+  it("[ADR-0369] measures a subthread's round against its own budget and tells the main conversation once", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const working = await f.started(opened.subthread);
+    const round = () =>
+      f.subthreads.nextRound({
+        runId: working.runId as never,
+        threadId: opened.subthread as never,
+        elapsedMs: 300_000,
+      });
+    const budgetEvents = () =>
+      f.query("SELECT id FROM inbox_events WHERE source_ref LIKE 'budget:%'");
+    f.spend(opened.runId, 5_000_000);
+    expect((await round()).refuseTools).toBeUndefined();
+    expect(budgetEvents()).toHaveLength(0);
+    f.spend(working.runId, 1_200_000);
+    expect(await round()).toMatchObject({
+      modelContent: expect.stringContaining("已经花了大约 1.20 美元，上限 1.00 美元"),
+      refuseTools: expect.stringContaining("工具未执行"),
+    });
+    expect((await round()).refuseTools).toBeDefined();
+    expect(budgetEvents()).toHaveLength(1);
+    await f.settle(working);
+  });
+
   it("REVERSE: does not start a run for a subthread already over its budget", async () => {
     const f = await fixture();
     const opened = await f.open();

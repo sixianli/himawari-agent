@@ -188,6 +188,7 @@ export interface ProductionRunCompositionOptions {
   readonly conversationRecall?: ContextConversationRecallPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
+  readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
   readonly prepareQueuedSandboxExecutions?: (request: RuntimeRequest) => Promise<void>;
   readonly onToolCallStarted?: (request: RuntimeRequest, toolName: string) => void;
   readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress">;
@@ -932,10 +933,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
     runtime: timings.runtime(titledRuntime, "runtime"),
     ...(options.workers ? { workers: options.workers } : {}),
     trace,
+    ...(options.nextRound ? { nextRound: options.nextRound } : {}),
     ...(background ? { background } : {}),
   });
   const input = new RunExecutionInputService({
-    maximumRunDurationMs: configuration.deadlines.runMs,
+    roundMs: configuration.deadlines.runMs,
     source: repository.runExecutionSource(ownerId, agentId),
     artifacts,
     payloads,
