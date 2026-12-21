@@ -684,6 +684,31 @@ try {
 }
 """
 
+COPY_READER = """
+import { productionSettings } from "%s";
+import { sqliteDriver } from "%s";
+import { historyTables } from "%s";
+import { chmodSync, copyFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+const file = process.argv[2];
+const Database = sqliteDriver();
+const running = new Database(file);
+running.pragma("journal_mode=WAL");
+running.exec("CREATE TABLE schema_metadata(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE schema_migration_ledger(sequence INTEGER PRIMARY KEY,name TEXT,phase TEXT,digest TEXT,applied_at TEXT); CREATE TABLE capability_declarations(id TEXT,version TEXT,status TEXT,revision INTEGER,integrity TEXT,record_json TEXT); CREATE TABLE product_state_records(key TEXT PRIMARY KEY,revision INTEGER,value_json TEXT); CREATE TABLE execution_environment_release_receipts(environment_id TEXT,basis TEXT,stop_fence INTEGER,accepted_at TEXT,proof_json TEXT,authority_json TEXT); INSERT INTO schema_metadata VALUES('current_sequence','1'),('minimum_writer_sequence','1');");
+for (const table of historyTables) running.exec(`CREATE TABLE "${table}"(id TEXT PRIMARY KEY);`);
+running.exec("INSERT INTO schema_migration_ledger VALUES(1,'first','expand','a','b')");
+running.pragma("wal_checkpoint(TRUNCATE)");
+running.exec("INSERT INTO schema_migration_ledger VALUES(2,'second','expand','a','b')");
+chmodSync(file, 0o600);
+const beside = readdirSync(path.dirname(file)).filter((name) => name.startsWith("product.sqlite-")).sort();
+copyFileSync(file, `${file}.main`);
+const main = new Database(`${file}.main`);
+const inTheMainFile = main.prepare("SELECT count(*) AS count FROM schema_migration_ledger").get().count;
+main.close();
+console.log(JSON.stringify({ besideTheCopy: beside, inTheMainFile, read: productionSettings.readContent(file).ledger.length }));
+running.close();
+"""
+
 COPY_CHECK_CLI = """#!/usr/bin/env python3
 import json, os, sys
 behaviour = json.loads(%r)
@@ -811,6 +836,18 @@ class CopyCheckTest(RenderedPacket):
     def test_a_damaged_copy_fails(self):
         result, _, _ = self.check(new={'db open-check': {**self.OPENED, 'quickCheck': 'corrupt'}})
         self.assertEqual(result['failed'], 'COPY_CHECK_DATABASE_UNHEALTHY')
+
+    def test_the_copy_is_read_with_the_files_the_running_release_left_beside_it(self):
+        packet = self.render(SERVICE_UID=os.getuid(), SERVICE_GID=os.getgid())
+        common = packet / 'maintenance' / 'maintenance-common.mjs'
+        installed = 'const sqliteDriverRoot = `${newPrefix}/lib/himawari-agent`;'
+        self.assertIn(installed, common.read_text())
+        common.write_text(common.read_text().replace(installed, 'const sqliteDriverRoot = ' + json.dumps(str(HERE.parents[1])) + ';'))
+        reader = self.root / 'reader.mjs'
+        reader.write_text(COPY_READER % ((packet / 'maintenance' / 'copy-check.mjs').as_uri(), common.as_uri(), (packet / 's0-db' / 'read-s0-db.mjs').as_uri()))
+        child = subprocess.run(['node', str(reader), str(self.root / 'product.sqlite')], capture_output=True, text=True, check=False)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertEqual(json.loads(child.stdout), {'besideTheCopy': ['product.sqlite-shm', 'product.sqlite-wal'], 'inTheMainFile': 1, 'read': 2})
 
     def test_the_copy_check_is_a_step_that_runs_while_the_service_runs(self):
         self.assertIn("'S1_COPY_CHECK'", (HERE / 'packet-template' / 'steps' / 'verify-steps.py').read_text())

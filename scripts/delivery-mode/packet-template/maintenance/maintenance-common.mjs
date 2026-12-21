@@ -603,8 +603,7 @@ export function migrationContentState(database) {
   return { ...collectTidyState(database), releaseReceipts: rows(database, "SELECT environment_id AS environmentId,basis,stop_fence AS stopFence,accepted_at AS acceptedAt,proof_json AS proofJson,authority_json AS authorityJson FROM execution_environment_release_receipts ORDER BY environment_id", []) };
 }
 
-export function readMigrationContent(prefix = newPrefix, database = fixed.database) {
-  const opened = openRecoveryReadonly(prefix, database, fixed.uid);
+function migrationContentOf(opened) {
   try {
     opened.exec("BEGIN");
     const state = migrationContentState(opened);
@@ -613,6 +612,14 @@ export function readMigrationContent(prefix = newPrefix, database = fixed.databa
   } finally {
     opened.close();
   }
+}
+
+export function readMigrationContent(prefix = newPrefix, database = fixed.database) {
+  return migrationContentOf(openRecoveryReadonly(prefix, database, fixed.uid));
+}
+
+export function readCopiedMigrationContent(database) {
+  return migrationContentOf(openLenientReadonly(database, fixed.uid));
 }
 
 export function verifyMigrationTransition(before, after) {
