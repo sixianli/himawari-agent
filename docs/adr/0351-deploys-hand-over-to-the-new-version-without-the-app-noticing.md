@@ -1,11 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-approved_version: "7c876840ce62"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrGHdcVh1CZdjoUgCbdhM1Tj"
-approved_at: "2026-12-18T09:11:02Z"
-approved_choice: "同意新版 7c876840ce62"
+decision_status: accepted
+approved_version: "7e7f86aad103"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrXj3RPft3EYYPHtdX5rgwHo"
+approved_at: "2026-12-21T22:06:38Z"
+approved_choice: "同意新版 7e7f86aad103"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
