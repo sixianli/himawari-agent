@@ -10,7 +10,7 @@ covers: "apps/agent-service/src/production-computer-tools.ts, apps/agent-service
 verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 ---
 
-# ADR 0375：所有活都能用一台能上网的电脑，里面没有你的东西
+# ADR 0376：所有活都能用一台能上网的电脑，里面没有你的东西
 
 <a id="contents"></a>
 
