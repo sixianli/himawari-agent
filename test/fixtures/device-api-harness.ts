@@ -677,7 +677,6 @@ export async function harness(
       audit: repository.auditLedger(),
       push: new DevicePushService({
         store: repository.applePush(),
-        reactions: repository.webPush(),
         configuration: () => options.applePush,
         now,
         onPresence: (deviceId, visible) => presence.push({ deviceId, visible }),

@@ -109,7 +109,6 @@ import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-opera
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
-import { SqliteLedgerObservationOperations } from "./sqlite-observation-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
 import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operations.ts";
@@ -431,7 +430,6 @@ export class SqliteDurableOperations {
   private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
-  private readonly ledgerObservation: SqliteLedgerObservationOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
@@ -566,11 +564,6 @@ export class SqliteDurableOperations {
     this.actionLedger = new SqliteActionLedgerOperations(database, fail, assertDiskHeadroom);
     this.developerMetrics = new SqliteDeveloperMetricsOperations(database, fail);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
-    this.ledgerObservation = new SqliteLedgerObservationOperations(
-      database,
-      fail,
-      assertDiskHeadroom,
-    );
     this.ownerPreferences = new SqliteOwnerPreferencesOperations(
       database,
       fail,
@@ -782,8 +775,6 @@ export class SqliteDurableOperations {
       return this.correctionReview.execute(operation, payload);
     if (operation.startsWith("decisionLedger."))
       return this.decisionLedger.execute(operation, payload);
-    if (operation.startsWith("ledgerObservation."))
-      return this.ledgerObservation.execute(operation, payload);
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
     if (operation.startsWith("modelRouteAlerts."))

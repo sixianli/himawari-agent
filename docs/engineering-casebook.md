@@ -5790,7 +5790,7 @@ Himawari 的每个关键判断（读完邮件提醒没提醒、记忆存没存�
 
 **结果数据**
 
-- 门槛最少配对数 35：`packages/calibration/src/prereview.ts` 的 `minimumPairsToPass(900)`，单元测试覆盖。
+- 门槛最少配对数 35：`packages/calibration/src/prereview.ts` 的 `minimumAgreementToPass`（90% 门槛下 30 对怎样都过不了，35 对要全对），单元测试覆盖。
 - 生产上的一致率、隐藏条数：未测量（自动减少默认关闭，还没上线）。
 
 **相关 ADR/PR**
