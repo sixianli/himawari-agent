@@ -11,6 +11,7 @@ on:
           - scripts/evals/task-tree-live.eval.ts
           - scripts/evals/compaction-summary-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
+          - scripts/evals/proactive-prepare-live.eval.ts
       model:
         description: Anthropic 模型名（照 Anthropic 文档原样填）
         required: true
