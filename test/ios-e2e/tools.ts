@@ -23,17 +23,17 @@ import {
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
 import { MacChromeBridge } from "../../apps/agent-service/src/production-mac-chrome.ts";
+import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
 import {
   mainSubthreadDescriptors,
   type ProductionSubthreads,
   SUBTHREAD_CAPABILITY_PREFIX,
 } from "../../apps/agent-service/src/production-subthreads.ts";
-import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
 import { ProductionThreadArtifacts } from "../../apps/agent-service/src/production-thread-artifacts.ts";
 import {
   browserHandOverRow,
+  browserStepRow,
   productionToolActionRegistry,
-  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { saveToolDisplayImage } from "../../apps/agent-service/src/tool-display-images.ts";
 import {
@@ -213,9 +213,10 @@ const wordsOnPageCheck: OwnerIntentCheckPort = {
         ? parameters.text
         : /"([^"]+)"/u.exec(String(parameters.element ?? ""))?.[1];
     const quote = named ? ownerWords.find((words) => words.includes(named)) : undefined;
+    const outsideEffect = { verdict: "none", confidence: 1000 };
     return quote && named
-      ? { verdict: "explicit", confidence: 1000, quote: named }
-      : { verdict: "not_explicit", confidence: 1000, quote: null };
+      ? { verdict: "explicit", confidence: 1000, quote: named, outsideEffect }
+      : { verdict: "not_explicit", confidence: 1000, quote: null, outsideEffect };
   },
 };
 
@@ -392,16 +393,16 @@ export function e2eTools(input: {
   ): Promise<RuntimeToolExecutionResult> => {
     try {
       const outcome = await browserTools.run(invocation, {
-        authorizeSites: async (sites, display, publicStep) => {
+        authorizeSites: async (sites, display, step) => {
           const decision = await ownerScope.authorize(
             invocation,
-            publicStep ? publicBrowserRow(browserRow) : browserRow,
+            browserStepRow(browserRow, step),
             freeze,
             signal,
             {
               targets: sites.map((ref) => ({ type: "browser-site", ref })),
               display,
-              ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
+              ...(step ? { intentParameters: step.parameters } : {}),
             },
           );
           if (decision.decision !== "ALLOW")
