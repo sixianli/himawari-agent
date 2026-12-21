@@ -93,7 +93,16 @@ struct ChatTextSetting: ViewModifier {
 }
 
 extension View {
+    @ViewBuilder
     public func chatTextSetting(_ preferences: AppearancePreferences = .shared) -> some View {
+        #if DEBUG
+        if FontExperiment.skipsSetting {
+            self
+        } else {
+            modifier(ChatTextSetting(preferences: preferences))
+        }
+        #else
         modifier(ChatTextSetting(preferences: preferences))
+        #endif
     }
 }

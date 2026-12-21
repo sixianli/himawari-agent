@@ -1385,7 +1385,15 @@ extension OwnerBubble {
         if selecting {
             SelectableTextView(attributed: SelectableText.owner(shown, color: .hmOnBubbleOwner, font: chatFont, textSize: dynamicTypeSize), end: endSelect)
         } else {
+            #if DEBUG
+            if FontExperiment.ownerKeepsSystemType {
+                Text(shown).hmType(DesignTokens.TypeScale.bubble)
+            } else {
+                Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
+            }
+            #else
             Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
+            #endif
         }
         #else
         Text(shown)

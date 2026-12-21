@@ -139,6 +139,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             let started = CACurrentMediaTime()
             cell.heights = self?.heights
             cell.key = id
+            #if DEBUG
+            FontExperiment.log("cell \(id)")
+            #endif
             cell.model = self?.models[id]
             self?.configure(cell, id: id)
             TranscriptCost.shared.configured(since: started)
@@ -337,12 +340,21 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let style = AnswerLayouts.shared.current
         restyles += 1
         let wanted = restyles
+        #if DEBUG
+        FontExperiment.log("restyle \(wanted) size=\(view?.traitCollection.preferredContentSizeCategory.rawValue ?? "none")")
+        #endif
         Task { [weak self] in
             await Task.detached(priority: .userInitiated) {
                 AnswerLayouts.shared.prepare(texts, style: style)
             }.value
+            #if DEBUG
+            FontExperiment.log("prepared \(wanted) latest=\(self?.restyles ?? -1)")
+            #endif
             guard let self, self.restyles == wanted else { return }
             self.redrawAll()
+            #if DEBUG
+            FontExperiment.log("redrawn \(wanted)")
+            #endif
         }
     }
 

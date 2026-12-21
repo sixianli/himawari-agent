@@ -117,6 +117,10 @@ public enum ChatFont {
     static func platform(size: CGFloat, semibold: Bool, choice: ChatFontChoice, script: ChatScript) -> PlatformFont {
         let key = "\(size)|\(semibold)|\(choice.stored)|\(script.rawValue)"
         if let font = madeLock.withLock({ made[key] }) { return font }
+        #if DEBUG
+        let began = FontExperiment.now()
+        defer { FontExperiment.log("font \(key) ms=\(Int((FontExperiment.now() - began) * 10000)) x0.1") }
+        #endif
         let font = build(size: size, semibold: semibold, choice: choice, script: script)
         madeLock.withLock { made[key] = font }
         return font
@@ -138,7 +142,7 @@ public enum ChatFont {
         let weight: PlatformFont.Weight = semibold ? .semibold : .regular
         let system = PlatformFont.systemFont(ofSize: size, weight: weight)
         #if DEBUG && canImport(UIKit)
-        if AnswerFontBench.systemFont { return system }
+        if AnswerFontBench.systemFont || FontExperiment.plainFonts { return system }
         #endif
         let latin: PlatformFontDescriptor
         var cascade: [Any] = []
@@ -165,7 +169,24 @@ public enum ChatFont {
         #endif
     }
 
+    #if DEBUG
+    nonisolated(unsafe) private static var cascades: [String: [Any]] = [:]
+    #endif
+
     private static func systemCascade(for system: PlatformFont, script: ChatScript) -> [Any] {
+        #if DEBUG
+        if FontExperiment.cachesCascade {
+            let key = "\(script.rawValue)|\(system.fontName)"
+            if let known = madeLock.withLock({ cascades[key] }) { return known }
+            let fresh: [Any] = (CTFontCopyDefaultCascadeListForLanguages(system as CTFont, [script.language] as CFArray) as? [CTFontDescriptor]) ?? []
+            madeLock.withLock { cascades[key] = fresh }
+            return fresh
+        }
+        #endif
+        return defaultCascade(for: system, script: script)
+    }
+
+    private static func defaultCascade(for system: PlatformFont, script: ChatScript) -> [Any] {
         (CTFontCopyDefaultCascadeListForLanguages(system as CTFont, [script.language] as CFArray) as? [CTFontDescriptor]) ?? []
     }
 }
