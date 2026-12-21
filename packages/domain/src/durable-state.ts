@@ -3,14 +3,12 @@ import { DOMAIN_ERROR_CODES, DomainError } from "./errors.ts";
 import type {
   AgentId,
   BackupId,
-  CheckpointJobId,
   CoverageGapId,
   DeploymentId,
   DeviceId,
   GitHubReceiptId,
   HealthSnapshotId,
   JobId,
-  MemoryGenerationId,
   MemoryId,
   MessageId,
   OccurrenceId,
@@ -149,98 +147,6 @@ export function createProductThreadMessage(input: ProductThreadMessage): Product
     );
   }
   return Object.freeze({ ...input });
-}
-
-export type ThreadCheckpointStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "retry_wait"
-  | "failed_terminal";
-
-export interface ThreadCheckpointJob {
-  readonly id: CheckpointJobId;
-  readonly generationId: MemoryGenerationId;
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly threadId: ThreadId;
-  readonly sourceWatermark: number;
-  readonly policyVersion: string;
-  readonly status: ThreadCheckpointStatus;
-  readonly attemptCount: number;
-  readonly requestedAt: string;
-}
-
-export function createThreadCheckpointJob(
-  input: Omit<ThreadCheckpointJob, "status" | "attemptCount">,
-): ThreadCheckpointJob {
-  assertPositiveInteger(input.sourceWatermark, "sourceWatermark");
-  return Object.freeze({ ...input, status: "pending" as const, attemptCount: 0 });
-}
-
-const CHECKPOINT_TRANSITIONS: Readonly<
-  Record<ThreadCheckpointStatus, ReadonlySet<ThreadCheckpointStatus>>
-> = {
-  pending: new Set(["running"]),
-  running: new Set(["completed", "retry_wait", "failed_terminal"]),
-  retry_wait: new Set(["running", "failed_terminal"]),
-  completed: new Set(),
-  failed_terminal: new Set(),
-};
-
-export function transitionCheckpointJob(
-  job: ThreadCheckpointJob,
-  next: ThreadCheckpointStatus,
-): ThreadCheckpointJob {
-  if (!CHECKPOINT_TRANSITIONS[job.status].has(next)) {
-    return invalidTransition("thread_checkpoint", job.status, next);
-  }
-  return Object.freeze({
-    ...job,
-    status: next,
-    attemptCount: next === "running" ? job.attemptCount + 1 : job.attemptCount,
-  });
-}
-
-export type MemoryGenerationStatus = "pending" | "running" | "completed" | "failed_terminal";
-
-export interface MemoryGenerationState {
-  readonly id: MemoryGenerationId;
-  readonly checkpointJobId: CheckpointJobId;
-  readonly ownerId: OwnerId;
-  readonly agentId: AgentId;
-  readonly threadId: ThreadId;
-  readonly status: MemoryGenerationStatus;
-  readonly modelDescriptorRef: string;
-  readonly policyVersion: string;
-  readonly outputRef: string | null;
-}
-
-const GENERATION_TRANSITIONS: Readonly<
-  Record<MemoryGenerationStatus, ReadonlySet<MemoryGenerationStatus>>
-> = {
-  pending: new Set(["running", "failed_terminal"]),
-  running: new Set(["completed", "failed_terminal"]),
-  completed: new Set(),
-  failed_terminal: new Set(),
-};
-
-export function transitionMemoryGeneration(
-  generation: MemoryGenerationState,
-  next: MemoryGenerationStatus,
-  outputRef: string | null = null,
-): MemoryGenerationState {
-  if (!GENERATION_TRANSITIONS[generation.status].has(next)) {
-    return invalidTransition("memory_generation", generation.status, next);
-  }
-  if ((next === "completed") !== (outputRef !== null)) {
-    throw new DomainError(
-      DOMAIN_ERROR_CODES.INVALID_STATE_VALUE,
-      "Only a completed Memory generation may carry an output reference",
-      { next, outputRef: outputRef ?? "" },
-    );
-  }
-  return Object.freeze({ ...generation, status: next, outputRef });
 }
 
 export interface BrowserSessionState {

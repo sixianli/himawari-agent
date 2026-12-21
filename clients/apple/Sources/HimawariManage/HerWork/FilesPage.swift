@@ -7,17 +7,11 @@ import UIKit
 import AppKit
 #endif
 
-struct SharedFile: Identifiable {
-    let url: URL
-    var id: String { url.absoluteString }
-}
-
 struct FilesPage: View {
     @Bindable var store: OwnerFilesStore
     #if os(iOS)
     @State private var viewing: FileViewerSession?
     #endif
-    @State private var sharing: SharedFile?
     @State private var opening: String?
     @State private var openFailed = false
     @State private var versionsOf: OwnerFile?
@@ -74,10 +68,6 @@ struct FilesPage: View {
         }
         #if os(iOS)
         .fileViewer($viewing)
-        .sheet(item: $sharing) { file in
-            ActivitySheet(items: [file.url])
-                .presentationDetents([.medium, .large])
-        }
         #endif
         .alert(M.filesOpenFailed, isPresented: $openFailed) {}
         .navigationDestination(item: $versionsOf) { file in
@@ -114,7 +104,7 @@ struct FilesPage: View {
         .swipeActions(edge: .trailing) {
             if file.canOpen {
                 Button {
-                    open(file) { sharing = SharedFile(url: $0) }
+                    share(file)
                 } label: {
                     Label(M.filesShare, systemImage: "square.and.arrow.up")
                 }
@@ -124,7 +114,7 @@ struct FilesPage: View {
         .contextMenu {
             if file.canOpen {
                 Button(M.filesShare, systemImage: "square.and.arrow.up") {
-                    open(file) { sharing = SharedFile(url: $0) }
+                    share(file)
                 }
             }
             if file.version > 1 {
@@ -133,6 +123,10 @@ struct FilesPage: View {
                 }
             }
         }
+    }
+
+    private func share(_ file: OwnerFile) {
+        open(file) { SystemShare.present([$0]) }
     }
 
     private func show(_ file: OwnerFile) {
@@ -196,17 +190,5 @@ private func makeViewerItem(_ member: OwnerFile, store: OwnerFilesStore, version
         changes: changes,
         load: load
     )
-}
-#endif
-
-#if os(iOS)
-struct ActivitySheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 #endif

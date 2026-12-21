@@ -15,6 +15,7 @@ import type {
 import {
   AgentThreadGatewayService,
   ApplicationPortError,
+  type ApprovalRequest,
   approvalBodyPreview,
   DEFAULT_HOME_FEED,
   DEFAULT_SEARCH_ASK,
@@ -343,6 +344,7 @@ export interface ProductionHttpCompositionOptions {
     readonly service: DeviceActionService;
     readonly hub: DeviceActionHub;
   };
+  readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly actionHolds?: ActionHoldHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
@@ -1042,7 +1044,6 @@ export async function createProductionHttpComposition(
         }
       : {}),
     repository: threads,
-    checkpoints: repository.threadDistillationState(),
     commands: threadCommands,
     queries: new ThreadQueryService(threads),
     forks: new ThreadForkService({
@@ -1623,11 +1624,12 @@ export async function createProductionHttpComposition(
     recentAuthentication,
     clock: { now: clock },
     authority: options.authority,
-    ...(options.deviceActions || approvalAnswers
+    ...(options.deviceActions || approvalAnswers || options.heldFiles
       ? {
           onApprovalResolved: async (approval) => {
             await approvalAnswers?.answered(approval);
             await options.deviceActions?.service.reconcile(approval.id);
+            await options.heldFiles?.(approval);
           },
         }
       : {}),

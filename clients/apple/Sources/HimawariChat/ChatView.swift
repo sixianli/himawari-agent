@@ -29,6 +29,7 @@ public struct ChatView: View {
     @State private var shownWhy: ShownWhy?
     @Environment(\.chatOwnerAwaited) private var ownerAwaited
     @Environment(\.chatApprovalCard) private var approvalCard
+    @Environment(\.chatApprovalRuns) private var approvalRuns
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @State private var liveOpening: BrowserLiveOpening?
     @State private var stopping = false
@@ -715,6 +716,7 @@ public struct ChatView: View {
                 }
             }
         }
+        rows = ChatRow.placingApprovals(in: rows, runs: approvalRuns.filter { store.run($0, in: threadId) != nil })
         var shown = Set(rows.map(\.id))
         for message in store.acceptedMessages(in: threadId) where shown.insert(TranscriptItem.id(ofMessage: message.messageId)).inserted {
             rows.append(.sent(message))
@@ -1071,6 +1073,10 @@ struct ChatRowView: View, @MainActor Equatable {
             OwnerBubble(text: message.text, quote: model.quote, maxWidth: model.ownerWidth)
         case .awaiting:
             ProcessRowView(line: .preparing, failed: false)
+        case let .approvals(runId):
+            if let card = actions.approvalCard {
+                card(runId)
+            }
         case .streaming:
             actions.streamingBubble(model.herWidth)
         case let .queued(item):
@@ -1170,8 +1176,25 @@ enum ChatRow: Identifiable, Equatable {
     case queued(OutboxItem)
     case sent(OutgoingMessage)
     case awaiting
+    case approvals(runId: String)
 
     static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newSpeaker)
+
+    static func placingApprovals(in rows: [ChatRow], runs: Set<String>) -> [ChatRow] {
+        var placed = rows
+        for runId in runs.sorted() {
+            if placed.contains(where: { if case let .process(id, .waiting(_), _, _, _) = $0 { id == runId } else { false } }) { continue }
+            let last = placed.lastIndex { row in
+                switch row {
+                case let .message(message): message.role == .agent && message.runId == runId
+                case let .process(id, _, _, _, _): id == runId
+                default: false
+                }
+            }
+            placed.insert(.approvals(runId: runId), at: last.map { $0 + 1 } ?? placed.endIndex)
+        }
+        return placed
+    }
 
     var messageId: String? {
         if case let .message(message) = self { message.messageId } else { nil }
@@ -1206,6 +1229,7 @@ enum ChatRow: Identifiable, Equatable {
         case let .queued(item): TranscriptItem.id(ofMessage: item.id)
         case let .sent(message): TranscriptItem.id(ofMessage: message.messageId)
         case .awaiting: "awaiting"
+        case let .approvals(runId): "approvals:\(runId)"
         }
     }
 
@@ -1218,7 +1242,7 @@ enum ChatRow: Identifiable, Equatable {
             case .system: .other
             }
             return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
-        case .process, .awaiting:
+        case .process, .awaiting, .approvals:
             return .step(id: id)
         case .streaming:
             return BubbleEntry(id: id, speaker: .her, at: nil)

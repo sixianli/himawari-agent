@@ -3,6 +3,7 @@ import { existsSync, rmSync } from "node:fs";
 import { realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
+  ApprovalRequest,
   CapabilityManifest,
   ModelInvocationAdmissionResolver,
   PayloadProtectorPort,
@@ -165,7 +166,12 @@ import { ProductionExecutionAdmissionHandler } from "./production-execution-admi
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
 import { FailureIsolation } from "./production-failure-isolation.js";
-import { ProductionFileChangeUndo } from "./production-file-changes.js";
+import { productionFileChangeAsker } from "./production-file-change-approvals.js";
+import {
+  FILE_APPLY_CAPABILITY_REF,
+  type FileChangeAsker,
+  ProductionFileChangeUndo,
+} from "./production-file-changes.js";
 import { createProductionFileReadServices } from "./production-file-read-services.js";
 import { createConfiguredHostWeb } from "./production-host-web.js";
 import {
@@ -1593,8 +1599,10 @@ export async function startTenantRuntime(
     });
     let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
+    let fileChangeAsker: FileChangeAsker | undefined;
     const fileReadServices = createProductionFileReadServices({
       configuration,
+      fileChangeAsker: () => fileChangeAsker,
       threadTitle: async (threadId) => (approvalThreadTitle ? approvalThreadTitle(threadId) : null),
       repository,
       authority: invocationAuthority,
@@ -2255,6 +2263,7 @@ export async function startTenantRuntime(
           clock,
         }),
       });
+      fileChangeAsker = productionFileChangeAsker({ ownerScope, registry: toolActions });
       vault = new VaultService({
         store: repository.vault(),
         crypto: new NodeVaultCrypto(),
@@ -4431,6 +4440,22 @@ export async function startTenantRuntime(
         },
         ...(deviceActions
           ? { deviceActions: { service: deviceActions.service, hub: deviceActionHub } }
+          : {}),
+        ...(computer?.files && fileReadServices.fileChanges
+          ? {
+              heldFiles: async (approval: ApprovalRequest) => {
+                const files = computer.files;
+                const changes = fileReadServices.fileChanges;
+                if (
+                  !files ||
+                  !changes ||
+                  approval.intentSnapshot.capabilityRef !== FILE_APPLY_CAPABILITY_REF ||
+                  approval.status === "pending"
+                )
+                  return;
+                await changes.answered(approval.id, approval.status, files);
+              },
+            }
           : {}),
         ...(vault ? { vault } : {}),
         ...(browser ? { browserTools: browser } : {}),

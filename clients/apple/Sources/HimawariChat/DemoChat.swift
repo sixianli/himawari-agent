@@ -310,6 +310,25 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let heldFileRunId = "run:inbox:demo-wps"
+
+    public static func heldFile() -> DemoChatState {
+        let start = todayAt(18, 2)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", runId: "run:own:demo-game", at: start),
+                message("m2", 2, role: "agent", runId: "run:own:demo-game", at: start.addingTimeInterval(40)),
+                message("m3", 3, role: "agent", runId: heldFileRunId, at: start.addingTimeInterval(540)),
+            ],
+            runs: [("run:own:demo-game", "completed"), (heldFileRunId, "completed")],
+            texts: [
+                "text:m1": "把游戏里的植物改成守卫吧",
+                "text:m2": "改好了，植物换成了守卫，阳光换成了晶能。",
+                "text:m3": "Google 发来提醒：你的账号在一台新电脑上登录了 WPS。如果不是你本人，建议马上改密码。",
+            ]
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {
