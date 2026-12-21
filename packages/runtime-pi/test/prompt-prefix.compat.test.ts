@@ -25,6 +25,8 @@ import {
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
+  CONVERSATION_RECALL_TURN,
+  renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -2194,6 +2196,43 @@ describe("[I-66] [CLEAR] clearing old tool results once at the compaction line, 
     const { bodies } = await readingConversation(new PageTools(400));
     expect(findConversationBreak(bodies)).toBeNull();
     expect(bodies.some((body) => body.includes("tool_result_get 按这个编号取回"))).toBe(false);
+  });
+
+  it("[CLEAR-8] [ADR-0361-D4] a recall from an earlier turn shrinks to a note in the same clearing, and requests only append before and after it", async () => {
+    const recalled = (name: string): RuntimeProjectionContextBlock => ({
+      authority: "non-authoritative",
+      kind: "conversation-recall",
+      ref: "conversation-recall",
+      content: `以前的原话：\n\n${renderPrompt(CONVERSATION_RECALL_TURN, {
+        day: "2026-10-01",
+        conversationId: `thread-${name}`,
+        sequence: "9",
+      })}\n用户：${name}原话${"alpha bravo ".repeat(500)}`,
+      dataClassification: "private",
+    });
+    const { bodies } = await conversation(
+      [
+        { prompt: "先聊甲", blocks: [recalled("甲")], occurredAt: "2026-11-02T00:30:00.000Z" },
+        { ...(READING_TURNS[0] as Turn), blocks: [recalled("乙")] },
+        READING_TURNS[1] as Turn,
+      ],
+      (index) => {
+        PROMPT_TOKENS = index === 5 ? 70_000 : 20_000;
+        return index > 0 && index < 6
+          ? { tool: "web_search", input: JSON.stringify({ query: `第${index}篇` }) }
+          : { text: "好。" };
+      },
+      () => undefined,
+      { tools: new PageTools(4_500) },
+    );
+    expect(bodies[5]).toContain("甲原话");
+    const cleared = bodies[6] ?? "";
+    expect(cleared).not.toContain("甲原话");
+    expect(cleared).toContain("2026-10-01 对话编号 thread-甲 序号 9");
+    expect(cleared).toContain("乙原话");
+    expect(cleared).toContain("先聊甲");
+    expect(findConversationBreak(bodies.slice(0, 6))).toBeNull();
+    expect(findConversationBreak(bodies.slice(6))).toBeNull();
   });
 
   it("[CLEAR-4] REVERSE: never clears the results of a tool that asks to stay in the context", async () => {

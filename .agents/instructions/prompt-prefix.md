@@ -36,7 +36,7 @@
 
 11. 必须缩短历史时集中做、少做，并在 ADR 里写明；值不值得压缩比较总输入费用，不只看命中率。
 12. 压缩请求沿用原对话的系统提示和工具，只在末尾追加总结指令。
-13. 清理旧工具结果要成批、少做、能取回原文。
+13. 清理旧工具结果要成批、少做、能取回原文；旧轮自动找回的以前对话随同一次清理换成短条，不单独清（[ADR 0361](../../docs/adr/0361-each-round-attaches-only-new-or-changed-material-and-old-recalled-conversations-shrink-at-clearing.md)）。
 
 <a id="side-calls"></a>
 ## 六、后台调用

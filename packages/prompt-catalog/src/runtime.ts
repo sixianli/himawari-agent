@@ -384,6 +384,20 @@ export const TOOL_RESULT_CLEARED_PLACEHOLDER = templatePrompt({
   ],
 });
 
+export const RECALLED_CONVERSATIONS_CLEARED = templatePrompt({
+  id: "runtime.recalled-conversations-cleared.placeholder",
+  purpose:
+    "清理较早的工具结果时，旧轮自动找回的以前对话原话一起换成这一行：写明当时找回了哪几段，按对话编号和序号用 conversation_open 再打开（ADR 0361 决定 4）",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("[这一轮自动找回的以前对话原话已从上下文清理，当时找回的是："),
+    slot("turns"),
+    text("。需要原话时用 conversation_open 传对话编号和序号再打开]"),
+  ],
+});
+
 export const TOOL_RESULT_RECALL = fixedPrompt({
   id: "tools.tool-result-recall",
   purpose: "tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文，太长的按段取",

@@ -110,7 +110,6 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { observeCacheFields } from "./cache-usage-observation.js";
-import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
   approximateTokens,
   compactionModelOverrides,
@@ -165,8 +164,9 @@ import {
   toolsDeclaredSinceCompaction,
   withoutRequestHead,
 } from "./tool-loadout.js";
+import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
-  clearToolResults,
+  clearOldContext,
   DEFAULT_KEEP_TOOL_USES,
   recallToolResult,
   TOOL_RESULT_RECALL_TOOL_NAME,
@@ -1893,7 +1893,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               pi.on("context_with_system", (event) => {
                 const capped = capToolResults(event.messages, resultCapTokens);
                 const visible = capped ?? event.messages;
-                const messages = clearing ? clearToolResults(visible, clearing) : undefined;
+                const messages = clearing ? clearOldContext(visible, clearing) : undefined;
                 return messages || capped ? { messages: messages ?? visible } : undefined;
               });
             },

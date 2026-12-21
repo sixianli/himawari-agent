@@ -1084,6 +1084,11 @@
     "changedIn": "提示词改版 PR③",
     "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；压缩摘要按个人助理的需要重写"
   },
+  "runtime.recalled-conversations-cleared.placeholder": {
+    "sha256": "20ff23ba263bcebfa0dc8d4c9b651f93e7f372918a282a9929044def32da96d9",
+    "changedIn": "ADR 0361",
+    "reason": "旧轮自动找回的以前对话随清理旧工具结果一起换成短条，写明是哪几段、怎么再打开"
+  },
   "runtime.tool-result-cleared.placeholder": {
     "sha256": "9a68225a2df2938fcf35e9a5238129724cd67019370ac663414c724c39865311",
     "changedIn": "提示词改版 PR②",
