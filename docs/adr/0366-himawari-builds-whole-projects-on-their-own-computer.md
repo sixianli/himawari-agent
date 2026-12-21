@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "1dcb3e0af6fc"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrRjkL7hczj6ekVQhUYRs51D"
+approved_at: "2026-12-21T21:54:18Z"
+approved_choice: "同意"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -17,7 +21,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 
 ## 阅读导航
 
-- [要你定什么](#ask)
+- [一句话和一张图](#ask)
 - [两个问题的回答](#answers)
 - [现在卡在哪](#facts)
 - [前提](#premises)
@@ -28,9 +32,9 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 
 <a id="ask"></a>
 
-## 要你定什么
+## 一句话和一张图
 
-**同不同意：写代码这件事直接用官方的 Pi 和现成的开源件，Himawari 只补它们没有的，做到 Claude Projects 那样几件事各开分支同时做，你在手机上审和打开。**
+**写代码这件事直接用官方的 Pi 和现成的开源件，Himawari 只补它们没有的，做到 Claude Projects 那样几件事各开分支同时做，你在手机上审和打开。**
 
 ```mermaid
 flowchart TB
@@ -48,7 +52,7 @@ flowchart TB
 
 点了“开工”以后，中间不再一步一问；你随时能插话、叫停。
 
-可点原型：[Himawari 写代码做项目](https://claude.ai/artifact/5ss6NMCaKD2e3xCE2g6tJf)
+可点原型：[Himawari 写代码做项目](https://claude.ai/artifact/5ss6NMCaKD2e3xCE2g6tJf)。图文讲解：[写代码方案图解](https://claude.ai/artifact/2p4A1FdgAnPutQvAQMpVye)。
 
 <a id="answers"></a>
 
@@ -267,7 +271,7 @@ Anthropic 自己做长任务的经验：代理爱夸自己做得好，要另设�
 - 项目会花多得多的模型用量，所以开工单先写上限。
 - 会有两份 Pi：Himawari 里嵌的那份管聊天，项目电脑里的那份管写代码，版本可以不一样，各自升级。
 - 社区扩展是个人维护的，可能停更或改得很快。所以锁版本、关在项目电脑里、留好退路；许可证是 MIT，需要时能自己接着维护。
-- ADR 0369 同意时要在它的决定里写明：做项目是第三种从空白开始的情况，因为那台电脑能上公网。
+- 做项目的线也从空白开始，不带主对话，因为那台电脑能上公网。这一点由本 ADR 决定 4 定，ADR 0369 的后果里指到这里。
 - 项目文件没有进每小时备份（和你 12-17 定的“电脑工作目录不备份”一样），但代码随时推到 GitHub，丢的只会是装好的依赖；选了不放 GitHub 的项目没有这份保底。
 - 你要在 GitHub 上做一次：给你建的那个 GitHub App 补上读写代码、PR、检查和建仓库的权限，并选它能碰哪些仓库。我会准备好直达链接。
 - 项目电脑能把项目里的内容发到公网。你往项目里放私人资料时，这份资料就有这个风险，所以放你别的文件要先问。
