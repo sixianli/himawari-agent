@@ -1,7 +1,7 @@
 name: Main iPhone suite
 on:
   push:
-    branches: [main]
+    branches: [main, claude/main-iphone-suite-1797893]
   workflow_dispatch:
 permissions:
   contents: read
