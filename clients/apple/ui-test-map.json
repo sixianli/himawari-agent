@@ -7,6 +7,27 @@
   ],
   "features": [
     {
+      "feature": "等你同意：别的 agent 送来的记忆和项目笔记（ADR 0370）",
+      "scenes": ["next-15-her-waiting"],
+      "checks": "一个 agent 送来的记忆是一张卡，点开逐条列出、默认全选、能去掉几条，按钮数字跟着变；存下后卡没了、“等你同意”的数字减一，“处理过的”里写存下几条、几条没要；点开能撤销，先问再撤，整张卡和数字都回来；项目笔记也是一张卡，点“放进来”后出现在“处理过的”；没有 agent 送东西时一张这样的卡都没有",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain",
+        "HimawariUITests/ApprovalsTests/testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled",
+        "HimawariUITests/ApprovalsTests/testWithoutAnythingFromAgentsOnlyHimawarisOwnRequestsWait",
+        "HimawariUITests/ApprovalsTests/testThePagesForWhatAgentsSendScrollToTheirLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "agent 页：它存下的记忆、按批撤销、项目笔记开关（ADR 0370）",
+      "scenes": ["next-15-her-agent", "next-15-her-agent-memories"],
+      "checks": "“它存下的记忆”写条数，点开按批列出，没要的不列；撤销一批先问再撤，撤完是空的；回答过的项目各有一个开关，能关能开；还在等你回答的项目没有开关",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testAnAgentsPageLeadsToWhatItSavedAndUndoingABatchEmptiesIt",
+        "HimawariUITests/ApprovalsTests/testAnAgentsPageSwitchesOnlyProjectsAlreadyAnswered",
+        "HimawariUITests/ApprovalsTests/testThePagesForWhatAgentsSendScrollToTheirLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页有“最近的整理”一组，点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一组（演示里撤回不会真发出去）",

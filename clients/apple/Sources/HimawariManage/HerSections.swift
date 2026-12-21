@@ -45,6 +45,7 @@ public final class HerWorkspace {
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let personal: PersonalStore
+    let agents: AgentsStore
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
     public private(set) var vaultCount: HerVaultCount = .unknown
@@ -62,6 +63,7 @@ public final class HerWorkspace {
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        agents = AgentsStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
     }
@@ -199,6 +201,20 @@ public struct HerSectionView: View {
                 rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
+        case .agent(let id):
+            AgentPage(store: workspace.agents, agentId: id) { path.removeLast() }
+        case .waitingAgent(let agent):
+            if let actions {
+                WaitingAgentItemsPage(store: actions.waiting, agent: agent) { path.removeLast() }
+            }
+        case .handledBatch(let batch):
+            if let actions {
+                HandledBatchItemsPage(store: actions.waiting, batch: batch) { path.removeLast() }
+            }
+        case .agentMemories(let id):
+            AgentMemoriesPage(store: workspace.agents, agentId: id)
+        case .memoryItem(let id):
+            MemoryItemPage(store: workspace.memory, memoryId: id) { path.removeLast() }
         case .timers:
             TimersPage(store: workspace.timers) { path.removeLast() }
         case .notifications:

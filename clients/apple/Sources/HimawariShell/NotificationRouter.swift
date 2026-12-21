@@ -11,6 +11,7 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
 
     @ObservationIgnored var transport: DeviceAPI?
     @ObservationIgnored var mainChatOnScreen = false
+    @ObservationIgnored var waitingCountChanged: (() -> Void)?
     var approvalsRequested = false
     var devicesRequested = false
     var signedInDeviceId: String?
@@ -53,6 +54,10 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
         ]
     }
 
+    nonisolated static func onlyBadge(title: String, body: String, badge: NSNumber?) -> Bool {
+        badge != nil && title.isEmpty && body.isEmpty
+    }
+
     nonisolated static func presentation(category: String, push: HimawariPush?, mainChatOnScreen: Bool) -> UNNotificationPresentationOptions {
         if ListenNotificationRouting.handles(category: category) { return [.banner, .sound] }
         guard let push else { return [.banner, .list, .sound] }
@@ -85,6 +90,8 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
 
     private func presentation(for notification: UNNotification) -> UNNotificationPresentationOptions {
         let content = notification.request.content
+        if content.badge != nil { waitingCountChanged?() }
+        if Self.onlyBadge(title: content.title, body: content.body, badge: content.badge) { return [.badge] }
         let push = HimawariPush(userInfo: content.userInfo)
         if push?.kind == HimawariPush.agentGrantKind { agentGrantRequested = true }
         return Self.presentation(category: content.categoryIdentifier, push: push, mainChatOnScreen: mainChatOnScreen)

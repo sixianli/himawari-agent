@@ -7,6 +7,9 @@ import HimawariManage
 import HimawariSenses
 import HimawariShare
 import SwiftUI
+#if os(iOS)
+import UserNotifications
+#endif
 
 public struct HimawariRootView: View {
     @State private var model = AppModel.launched
@@ -88,6 +91,12 @@ public struct HimawariRootView: View {
             }
             if phase == .background { model.movedToBackground() }
         }
+        #if os(iOS)
+        .onChange(of: model.badgeCount, initial: true) { _, count in
+            guard let count else { return }
+            Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
+        }
+        #endif
     }
 }
 

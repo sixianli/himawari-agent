@@ -27,12 +27,16 @@ public struct HerPage: View {
         case dataAndApps
         case sense(SenseItem)
         case agent(String)
+        case agentMemories(String)
+        case memoryItem(String)
         case gmail
         case app(String)
         case addApp
         case devices
         case device(String)
         case approvals
+        case waitingAgent(WaitingAgent)
+        case handledBatch(HandledAgentBatch)
         case allowances
         case timers
         case timer(String)
@@ -69,12 +73,16 @@ public struct HerPage: View {
             case .dataAndApps: "data-and-apps"
             case .sense: "sense"
             case .agent: "agent"
+            case .agentMemories: "agent-memories"
+            case .memoryItem: "memory-item"
             case .gmail: "gmail"
             case .app: "app"
             case .addApp: "add-app"
             case .devices: "devices"
             case .device: "device"
             case .approvals: "approvals"
+            case .waitingAgent: "waiting-agent"
+            case .handledBatch: "handled-batch"
             case .allowances: "allowances"
             case .timers: "timers"
             case .timer: "timer"
@@ -375,6 +383,10 @@ public struct HerPage: View {
             NotificationsPage(store: quietHours) { path.removeLast() }
         case .agent(let id):
             AgentPage(store: agents, agentId: id) { path.removeLast() }
+        case .agentMemories(let id):
+            AgentMemoriesPage(store: agents, agentId: id)
+        case .memoryItem(let id):
+            MemoryItemPage(store: memory, memoryId: id) { path.removeLast() }
         case .gmail:
             GmailPage(store: gmail) { path.removeLast() }
                 .onDisappear { Task { await connections.load() } }
@@ -449,6 +461,14 @@ public struct HerPage: View {
                 ApprovalsView(model: actions, openThread: { _ in close() }) { path.removeLast() }
                     .environment(\.heldFileStore, files)
             }
+        case .waitingAgent(let agent):
+            if let actions {
+                WaitingAgentItemsPage(store: actions.waiting, agent: agent) { path.removeLast() }
+            }
+        case .handledBatch(let batch):
+            if let actions {
+                HandledBatchItemsPage(store: actions.waiting, batch: batch) { path.removeLast() }
+            }
         case .permission(let id):
             if let actions {
                 PermissionAbilitiesPage(model: actions, permissionId: id)
@@ -478,7 +498,7 @@ public struct HerPage: View {
         async let connectionsLoaded: Void = connections.load()
         async let agentsLoaded: Void = agents.load()
         async let developerLoaded: Void = developer.load()
-        await actions?.refreshPermissions()
+        await actions?.refresh()
         vaultCount = await countVault()
         _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }

@@ -6,7 +6,7 @@ approved_version: "7c6d5dfd80be"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrJkoNwfkdVGq6rymwejuxSz"
 approved_at: "2026-12-21T21:38:52Z"
 approved_choice: "同意，两处都做"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0307-external-agents-and-the-memory-hub.md, docs/adr/0257-consequential-tool-calls-go-through-one-authorization-exit.md"

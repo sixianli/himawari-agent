@@ -1,5 +1,5 @@
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
-import type { McpConnectionEntry, McpConnectionPushPolicy } from "./mcp-connections.js";
+import type { McpConnectionEntry, McpConnectionStatus } from "./mcp-connections.js";
 
 export const MCP_SYNC_RESERVED_PROJECT_ID = "proj-none";
 export const MCP_SYNC_PROJECT_ID_PREFIX = "proj-";
@@ -68,32 +68,18 @@ export interface McpSyncScope {
 }
 
 export type McpSyncProjectDecision = "approve" | "decline";
-export type McpSyncNoteDecision = "confirm" | "refuse" | "restore";
 export type McpSyncAttentionDecision = "release" | "keep";
-
-export interface McpSyncPendingEntry {
-  readonly entryId: string;
-  readonly connectionId: string;
-  readonly connectionName: string;
-  readonly projectId: string;
-  readonly projectName: string | null;
-  readonly kind: McpSyncKind;
-  readonly category: string;
-  readonly classification: McpSyncClassification;
-  readonly state: "awaiting_project_approval" | "awaiting_confirmation" | "refused";
-  readonly version: number;
-  readonly contentRef: string;
-  readonly previousContentRef: string | null;
-  readonly sourceDeleted: boolean;
-  readonly lastSyncedAt: string;
-}
 
 export interface McpSyncProjectView {
   readonly connectionId: string;
   readonly connectionName: string;
+  readonly connectionStatus: McpConnectionStatus;
   readonly projectId: string;
-  readonly projectName: string | null;
+  readonly projectName: string;
   readonly approval: "pending" | "approved" | "declined";
+  readonly createdAt: string;
+  readonly decidedAt: string | null;
+  readonly notes: number;
 }
 
 export interface McpSyncAttentionView {
@@ -109,8 +95,6 @@ export interface McpSyncAttentionView {
 
 export interface McpSyncOverview {
   readonly projects: readonly McpSyncProjectView[];
-  readonly entries: readonly McpSyncPendingEntry[];
-  readonly entriesTotal: number;
   readonly attention: readonly McpSyncAttentionView[];
 }
 
@@ -137,7 +121,6 @@ export interface McpSyncPushDelete {
 export interface McpSyncPushInput extends McpSyncScope {
   readonly connectionId: string;
   readonly entry: McpConnectionEntry;
-  readonly pushPolicy: McpConnectionPushPolicy;
   readonly now: string;
   readonly day: string;
   readonly brakePermille: number;
@@ -151,6 +134,7 @@ export interface McpSyncItemResult {
   readonly versionTag: string;
   readonly entryId: string;
   readonly projectId: string;
+  readonly pendingProposalId: string | null;
 }
 
 export interface McpSyncDeleteResult {
@@ -187,7 +171,7 @@ export interface McpMemorySyncStorePort {
     },
   ): Promise<{ readonly found: boolean; readonly notes: readonly McpProjectNote[] }>;
   replacedMemory(input: McpSyncScope & { readonly proposalId: string }): Promise<string | null>;
-  overview(input: McpSyncScope & { readonly limit: number }): Promise<McpSyncOverview>;
+  overview(scope: McpSyncScope): Promise<McpSyncOverview>;
   decideProject(
     input: McpSyncScope & {
       readonly connectionId: string;
@@ -196,13 +180,6 @@ export interface McpMemorySyncStorePort {
       readonly now: string;
     },
   ): Promise<{ readonly found: boolean; readonly changed: number }>;
-  decideNote(
-    input: McpSyncScope & {
-      readonly entryId: string;
-      readonly decision: McpSyncNoteDecision;
-      readonly now: string;
-    },
-  ): Promise<{ readonly found: boolean; readonly state: string | null }>;
   resolveAttention(
     input: McpSyncScope & {
       readonly attentionId: string;

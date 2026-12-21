@@ -25,6 +25,7 @@ public final class DeviceActionsModel {
     public internal(set) var allowanceDays: Int?
     public internal(set) var busy: Set<String> = []
     public internal(set) var problem: String?
+    public let waiting: WaitingStore
 
     @ObservationIgnored private let api: DeviceAPI?
     @ObservationIgnored private let executor: DeviceActionExecutor?
@@ -40,9 +41,10 @@ public final class DeviceActionsModel {
         self.executor = executor
         self.confirm = confirm
         self.store = store
+        waiting = WaitingStore(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm)))
     }
 
-    init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], policy: DevicePolicyView?, permissions: [PermissionState], sourceNames: [String: String] = [:], allowanceDays: Int? = nil) {
+    init(pending: [PendingApproval], handled: [PendingApproval], recent: [DeviceActionView], policy: DevicePolicyView?, permissions: [PermissionState], sourceNames: [String: String] = [:], allowanceDays: Int? = nil, waiting: WaitingStore? = nil) {
         api = nil
         executor = nil
         confirm = nil
@@ -54,9 +56,10 @@ public final class DeviceActionsModel {
         self.permissions = permissions
         self.sourceNames = sourceNames
         self.allowanceDays = allowanceDays
+        self.waiting = waiting ?? WaitingStore(snapshot: nil)
     }
 
-    public var waitingCount: Int { pending.count }
+    public var waitingCount: Int { waiting.count ?? pending.count }
 
     public func source(of approval: PendingApproval) -> String? {
         sourceNames[approval.intent.operation]
@@ -72,6 +75,7 @@ public final class DeviceActionsModel {
     }
 
     public func refresh() async {
+        await waiting.load()
         guard let api else { return }
         await refreshPermissions()
         do {
@@ -94,6 +98,7 @@ public final class DeviceActionsModel {
     }
 
     public func loadHandled() async {
+        await waiting.loadHandled()
         guard let api, approvalsAvailable else { return }
         var all: [PendingApproval] = []
         for status in [ApprovalStatus.approved, .denied, .expired] {

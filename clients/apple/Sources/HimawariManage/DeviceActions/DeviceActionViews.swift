@@ -15,47 +15,22 @@ struct ApprovalCard: View {
     @Environment(\.heldFileStore) private var heldFiles
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        ConsentCard(
+            busy: busy,
+            decline: ConsentChoice(label: ApprovalWords.decline(approval)) { respond(false, .once) },
+            confirm: ConsentChoice(label: ApprovalWords.confirm(approval)) { respond(true, allowFor) }
+        ) {
             Button(action: open) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(approval.title)
-                            .hmType(DesignTokens.TypeScale.navTitle)
-                            .foregroundStyle(Color.hmText)
-                            .multilineTextAlignment(.leading)
-                        if let body = approval.display?.bodyPreview {
-                            Text(body)
-                                .hmType(DesignTokens.TypeScale.secondary)
-                                .foregroundStyle(Color.hmMuted)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                        .foregroundStyle(Color.hmMuted)
-                }
-                .contentShape(Rectangle())
+                ConsentHeading(title: approval.title, lines: [approval.display?.bodyPreview].compactMap { $0 })
             }
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text("approval.open")))
+        } extra: {
             if approval.changesFile, let heldFiles {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
             AllowancePicker(approval: approval, days: allowanceDays, selection: $allowFor)
-            HStack(spacing: 8) {
-                Button(ApprovalWords.decline(approval)) { respond(false, .once) }
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
-                Button(ApprovalWords.confirm(approval)) { respond(true, allowFor) }
-                    .prominentButton()
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
-            }
-            .disabled(busy)
         }
-        .himawariCard(padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18))
     }
 }
 
@@ -124,30 +99,6 @@ enum ApprovalWords {
     }
 }
 
-struct HandledApprovalRow: View {
-    let approval: PendingApproval
-
-    var body: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
-                Text(approval.title)
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(L.text("approval.status.\(approval.status)"))
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                .foregroundStyle(Color.hmMuted)
-                .accessibilityHidden(true)
-        }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-        .contentShape(Rectangle())
-    }
-}
-
 struct NavigationHeader: View {
     let title: Text
     let back: () -> Void
@@ -190,13 +141,13 @@ public struct ApprovalsView: View {
             NavigationHeader(title: Text(L.text("approval.title")), back: close)
             SegmentPicker(
                 selection: $segment,
-                options: [(0, L.format("approval.segment.pending", model.pending.count)), (1, L.text("approval.segment.handled"))]
+                options: [(0, L.format("approval.segment.pending", model.waitingCount)), (1, L.text("approval.segment.handled"))]
             )
             .padding(.horizontal, 16)
             ScrollView {
                 VStack(spacing: 12) {
                     if segment == 0 {
-                        if model.pending.isEmpty {
+                        if nothingWaiting {
                             EmptyStateView(Text(L.text("approval.empty")))
                                 .frame(minHeight: DesignTokens.Size.emptyMinHeight)
                         }
@@ -205,10 +156,16 @@ public struct ApprovalsView: View {
                                 Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
                             }
                         }
+                        ForEach(model.waiting.agents) { agent in
+                            WaitingAgentCard(store: model.waiting, agent: agent)
+                        }
+                        ForEach(model.waiting.projects) { project in
+                            WaitingProjectCard(store: model.waiting, project: project)
+                        }
                     } else {
                         handled
                     }
-                    if let problem = model.problem {
+                    if let problem = model.problem ?? model.waiting.problem {
                         Text(problem)
                             .hmType(DesignTokens.TypeScale.caption)
                             .foregroundStyle(Color.hmDanger)
@@ -225,25 +182,51 @@ public struct ApprovalsView: View {
         }
     }
 
+    private var nothingWaiting: Bool {
+        model.pending.isEmpty && model.waiting.agents.isEmpty && model.waiting.projects.isEmpty
+    }
+
     @ViewBuilder
     private var handled: some View {
-        if model.handled.isEmpty {
+        let entries = HandledEntry.merged(approvals: model.handled, handled: model.waiting.handled)
+        if entries.isEmpty {
             EmptyStateView(Text(L.text("approval.handled.empty")))
                 .frame(minHeight: DesignTokens.Size.emptyMinHeight)
         } else {
             VStack(spacing: 0) {
-                ForEach(Array(model.handled.enumerated()), id: \.element.id) { index, approval in
-                    NavigationLink {
-                        ApprovalDetailView(model: model, approval: approval, openThread: openThread) { opened = nil }
-                            .himawariScreenBackground()
-                    } label: {
-                        HandledApprovalRow(approval: approval)
-                    }
-                    .buttonStyle(.automatic)
-                    if index < model.handled.count - 1 { RowSeparator() }
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    handledRow(entry)
+                    if index < entries.count - 1 { RowSeparator() }
                 }
             }
             .himawariCard(padding: EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
+        }
+    }
+
+    @ViewBuilder
+    private func handledRow(_ entry: HandledEntry) -> some View {
+        switch entry {
+        case .approval(let approval):
+            NavigationLink {
+                ApprovalDetailView(model: model, approval: approval, openThread: openThread) { opened = nil }
+                    .himawariScreenBackground()
+            } label: {
+                HandledRow(title: approval.title, outcome: L.text("approval.status.\(approval.status)"))
+            }
+            .buttonStyle(.automatic)
+        case .batch(let batch):
+            NavigationLink(value: HerPage.Page.handledBatch(batch)) {
+                HandledRow(
+                    title: M.agentSent(batch.name, batch.saved + batch.declined),
+                    outcome: M.batchOutcome(saved: batch.saved, declined: batch.declined)
+                )
+            }
+            .buttonStyle(.automatic)
+        case .project(let project):
+            NavigationLink(value: HerPage.Page.agent(project.connectionId)) {
+                HandledRow(title: M.projectNotesHandled(project.projectName, project.connectionName), outcome: M.projectOutcome(project.approval))
+            }
+            .buttonStyle(.automatic)
         }
     }
 
