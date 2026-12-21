@@ -15,9 +15,14 @@ import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
 import { ProductPathDevice } from "../../test/fixtures/product-path-device-client.ts";
 import { installProductPath } from "../../test/fixtures/product-path-harness.ts";
 import {
-  OPENCODE_GO_COST,
-  OPENCODE_GO_MODEL,
-} from "../../test/integration/fixtures/openrouter-live-configuration.ts";
+  assertToolLoading,
+  requestToolNames,
+  seedToolUsage,
+  type ToolLoadingSeen,
+  ToolLoadingWatch,
+  toolLoadingFrom,
+  toolUsageFor,
+} from "../../test/fixtures/tool-loading.ts";
 import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { createEvalBudget, type EvalBudgetExceeded } from "./eval-budget.mjs";
 import {
@@ -25,6 +30,7 @@ import {
   readComputerWorkspace,
   requireEvalComputers,
 } from "./eval-computer.ts";
+import { evalModel } from "./eval-model.ts";
 import { settleState } from "./task-tree-score.mjs";
 
 const UPSTREAM = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
@@ -39,29 +45,7 @@ const WORKSPACE_BYTES_LIMIT = 64 * 1024;
 
 export const PRODUCT_PATH_UPSTREAM = UPSTREAM;
 
-function modelCost(): typeof OPENCODE_GO_COST {
-  const raw = process.env["EVAL_MODEL_COST"];
-  if (raw === undefined || raw.trim() === "") return OPENCODE_GO_COST;
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
-  const field = (name: keyof typeof OPENCODE_GO_COST) => {
-    const value = parsed[name];
-    if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
-      throw new Error(`EVAL_MODEL_COST_INVALID ${name}`);
-    return value;
-  };
-  return Object.freeze({
-    input: field("input"),
-    output: field("output"),
-    cacheRead: field("cacheRead"),
-    cacheWrite: field("cacheWrite"),
-  });
-}
-
-export const PRODUCT_PATH_MODEL = Object.freeze({
-  model: process.env["EVAL_MODEL"]?.trim() || OPENCODE_GO_MODEL,
-  cost: modelCost(),
-  messagesEndpoint: process.env["EVAL_MODEL_API"] === "anthropic-messages",
-});
+export const PRODUCT_PATH_MODEL = evalModel(process.env);
 
 export interface Turn {
   readonly afterOpened?: number;
@@ -96,6 +80,7 @@ export interface TrialOutcome {
   }[];
   readonly workspace: Readonly<Record<string, string>>;
   readonly approvalsPending: readonly string[];
+  readonly toolLoading: ToolLoadingSeen;
 }
 
 const FINISHED_RUNS = ["completed", "failed", "cancelled"];
@@ -234,7 +219,9 @@ export async function openProductPathBench(build: {
   const budget = createEvalBudget({ capUsd: build.capUsd, price: PRODUCT_PATH_MODEL.cost });
   const dispatcher =
     process.env["HTTPS_PROXY"] || process.env["https_proxy"] ? new EnvHttpProxyAgent() : undefined;
+  const loading = toolLoadingFrom(process.env["EVAL_TOOL_LOADING"]);
   const offeredTools = new Set<string>();
+  let loadingWatch = new ToolLoadingWatch();
   const requestRoot = process.env["EVAL_REQUEST_DIR"]?.trim() || null;
   let requestDirectory: string | null = null;
   let requestCount = 0;
@@ -253,11 +240,9 @@ export async function openProductPathBench(build: {
           bytes,
         );
       }
-      const body = JSON.parse(bytes.toString("utf8")) as {
-        tools?: { function?: { name?: string } }[];
-      };
-      for (const tool of body.tools ?? [])
-        if (tool.function?.name) offeredTools.add(tool.function.name);
+      loadingWatch.observe(bytes);
+      for (const name of requestToolNames(JSON.parse(bytes.toString("utf8"))))
+        offeredTools.add(name);
     },
     catalog: {
       object: "list",
@@ -286,6 +271,7 @@ export async function openProductPathBench(build: {
 
   async function run(input: TrialInput): Promise<TrialOutcome> {
     requestCount = 0;
+    loadingWatch = new ToolLoadingWatch();
     requestDirectory = requestRoot
       ? path.join(requestRoot, `${input.id.replace(/\W/gu, "-")}-${input.trial}`)
       : null;
@@ -326,6 +312,17 @@ export async function openProductPathBench(build: {
         const target = path.join(installation.workspace, file.path);
         mkdirSync(path.dirname(target), { recursive: true });
         writeFileSync(target, file.content);
+      }
+      const usageDatabase = new Database(installation.databasePath, { fileMustExist: true });
+      try {
+        seedToolUsage(
+          usageDatabase,
+          installation,
+          toolUsageFor(loading),
+          new Date(Date.now() - 86_400_000).toISOString(),
+        );
+      } finally {
+        usageDatabase.close();
       }
       await installation.start();
       const device = await ProductPathDevice.connect(installation);
@@ -387,6 +384,7 @@ export async function openProductPathBench(build: {
       const finalCounts = busy(installation.databasePath);
       toolCalls = finalCounts.toolCalls;
       ledgerUsd = finalCounts.ledgerMicros / 1_000_000;
+      assertToolLoading(loading, loadingWatch.seen());
       assertToolsReachedComputer(toolSteps);
       workspace =
         (await readComputerWorkspace(computers, installation.ownerId, {
@@ -410,6 +408,7 @@ export async function openProductPathBench(build: {
       toolSteps,
       workspace,
       approvalsPending,
+      toolLoading: loadingWatch.seen(),
     };
   }
 
