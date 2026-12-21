@@ -3235,42 +3235,6 @@ const memoryMcpSyncAttentionResolveCommandSchema = object({
   }),
 });
 
-const githubRepositoryRefSchema: Schema<string> = {
-  parse(input, path = "$") {
-    if (
-      typeof input !== "string" ||
-      input.length === 0 ||
-      input.length > 256 ||
-      [...input].some((character) => {
-        const code = character.charCodeAt(0);
-        return code < 0x20 || code === 0x7f;
-      })
-    ) {
-      throw new ContractValidationError(
-        path,
-        "expected a 1-256 character repository reference without control characters",
-      );
-    }
-    return input;
-  },
-};
-
-const githubDisclosureSchema = object({
-  confirmationRef: machineString,
-  primaryModelRef: modelRefString,
-  repositoryRef: githubRepositoryRefSchema,
-  disclosedDataClassifications: array(classificationSchema),
-  machineSecretsExcluded: literal(true),
-});
-
-const githubMonitorStatePayloadSchema = object({
-  monitorId: machineString,
-  action: enumeration(["enable", "pause", "revoke"]),
-  expectedRevision: integer(0),
-  historyPolicy: nullable(enumeration(["retain", "delete"])),
-  disclosure: nullable(githubDisclosureSchema),
-});
-
 const memoryMutationPayloadSchema = object({
   memoryId: machineString,
   action: enumeration([
