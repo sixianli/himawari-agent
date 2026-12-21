@@ -1,9 +1,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import {
+  openQualifiedDatabase,
+  SqliteProductStateRepository,
+} from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { seedToolUsage, toolUsageFor } from "../../../test/fixtures/tool-loading.ts";
-import { openQualifiedDatabase, SqliteProductStateRepository } from "../src/index.ts";
+import { seedToolUsage, toolUsageFor } from "../fixtures/tool-loading.ts";
 
 const directories: string[] = [];
 
