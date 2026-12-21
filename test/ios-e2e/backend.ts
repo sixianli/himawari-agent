@@ -63,20 +63,14 @@ import {
   FILE_BODY,
   FILE_REQUEST,
   FILE_TOOL,
+  FILL_PAGE_URL,
+  FILL_REQUEST,
+  FILLED,
   fileNameFor,
   HAND_OVER_DECLINED,
   HAND_OVER_PAGE_URL,
   HAND_OVER_REASON,
   HAND_OVER_REQUEST,
-  FILL_PAGE_URL,
-  FILL_REQUEST,
-  FILLED,
-  NOT_FILLED,
-  OWNER_EMAIL,
-  SEARCH_DONE,
-  SEARCH_PAGE_URL,
-  SEARCH_REQUEST,
-  SEARCH_WORD,
   HANDED_BACK,
   LONG_ANSWER_LINES,
   LONG_REQUEST,
@@ -84,8 +78,14 @@ import {
   MAC_CHROME_REQUEST,
   MAC_CHROME_SIGN_IN_REASON,
   MAC_CHROME_STOP_REQUEST,
+  NOT_FILLED,
   NOT_SENT,
+  OWNER_EMAIL,
   OWNER_HAND_OVER_REQUEST,
+  SEARCH_DONE,
+  SEARCH_PAGE_URL,
+  SEARCH_REQUEST,
+  SEARCH_WORD,
   SENT,
   SIGNED_IN_FROM_APP,
   SIGNED_IN_HOST,
@@ -1097,6 +1097,22 @@ export async function startE2eBackend(options: { log?: boolean } = {}): Promise<
           url.searchParams.get("edge") === "start" ? "start" : "end",
         );
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
+      }
+      if (request.method === "POST" && url.pathname === "/owner-name") {
+        const {
+          revision,
+          updatedAt: _updatedAt,
+          ...kept
+        } = await h.repository.ownerPreferences().read({ ownerId, agentId });
+        const saved = await h.repository.ownerPreferences().write({
+          ...kept,
+          ownerId,
+          agentId,
+          name: url.searchParams.get("name"),
+          expectedRevision: revision,
+          now: clock.now(),
+        });
+        return reply(200, { name: saved.name });
       }
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
       if (route === "GET /file-limit")

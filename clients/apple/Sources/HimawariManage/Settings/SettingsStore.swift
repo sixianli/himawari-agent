@@ -16,14 +16,16 @@ public final class SettingsStore {
     public private(set) var thisDeviceId: String?
 
     @ObservationIgnored let directory: DeviceDirectory
+    @ObservationIgnored private var reads = LatestRead()
 
     public init(directory: DeviceDirectory) {
         self.directory = directory
     }
 
     public func load() async {
+        let read = reads.start()
         do {
-            apply(try await directory.roster())
+            apply(try await directory.roster(), from: read)
             phase = .loaded
         } catch {
             phase = .failed
@@ -31,10 +33,16 @@ public final class SettingsStore {
     }
 
     public func reloadDevices() async {
-        if let roster = try? await directory.roster() { apply(roster) }
+        let read = reads.start()
+        if let roster = try? await directory.roster() { apply(roster, from: read) }
     }
 
-    private func apply(_ roster: DeviceRoster) {
+    public func reread() async {
+        if phase == .loaded { await reloadDevices() } else { await load() }
+    }
+
+    private func apply(_ roster: DeviceRoster, from read: Int) {
+        guard reads.accepts(read) else { return }
         thisDeviceId = roster.thisDeviceId
         devices = roster.devices.filter { $0.status != "revoked" }
     }

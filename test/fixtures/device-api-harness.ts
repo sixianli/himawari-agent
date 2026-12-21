@@ -117,6 +117,7 @@ import type {
   MacChromeIdentity,
 } from "../../apps/agent-service/src/production-mac-chrome.js";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
 import { WebPushPresence } from "../../apps/agent-service/src/production-web-push.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
@@ -471,6 +472,11 @@ export async function harness(
     ...(options.actionControl
       ? { actionControl: options.actionControl({ repository, clock }) }
       : {}),
+    ownerPreferencesControl: new ProductionOwnerPreferencesControl({
+      configuration: { ownerId, agentId },
+      store: repository.ownerPreferences(),
+      clock,
+    }),
     sensitiveInterceptionsControl: new ProductionSensitiveInterceptionsControl({
       configuration: { ownerId, agentId },
       store: repository.sensitiveInterceptions(),

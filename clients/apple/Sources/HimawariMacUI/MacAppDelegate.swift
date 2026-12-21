@@ -63,6 +63,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidBecomeActive(_ notification: Notification) {
         menu.app.becameActive()
+        Task { await main.workspace?.rereadSettings() }
         menu.settings.refreshPermissions()
     }
 
