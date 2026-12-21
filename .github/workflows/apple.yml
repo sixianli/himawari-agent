@@ -493,6 +493,8 @@ jobs:
         with:
           node-version: 22.22.3
       - name: 每个示例场景跑苹果的无障碍审计（浅色全部审计项，深色对比度），10 个场景一批，一批卡住或崩掉不丢别的批的结果
+        id: nightly-audit
+        timeout-minutes: 50
         env:
           AUDIT_SHARD: ${{ matrix.shard }}
           AUDIT_SCENES: ${{ inputs.scenes || '' }}
@@ -508,6 +510,7 @@ jobs:
           else
             chunks="$(node scripts/ci/apple-audit-chunks.mjs --shard "$AUDIT_SHARD")"
           fi
+          printf '%s\n' "$chunks" > accessibility-audit-chunks.txt
           while IFS= read -r chunk; do
             index=$((index + 1))
             for attempt in 1 2; do
@@ -518,16 +521,22 @@ jobs:
                 -only-testing:HimawariUITests/AccessibilityAuditTests \
                 -resultBundlePath "accessibility-audit-$index-$attempt.xcresult" < /dev/null 2>&1 \
                 | tee "chunk.log" \
-                | grep -E 'A11Y_AUDIT_|error:|Test Case .* (passed|failed)|\*\* TEST'
+                | tee -a accessibility-audit.log \
+                | grep --line-buffered -E 'A11Y_AUDIT_|error:|Test Case .* (passed|failed)|\*\* TEST'
               status="${PIPESTATUS[0]}"
-              cat chunk.log >> accessibility-audit.log
               if [ "$status" -eq 0 ]; then break; fi
               if grep -q "accessibility issues, App/UITests/accessibility-baseline.json allows" chunk.log; then failed=1; break; fi
-              echo "A11Y_AUDIT_INFRASTRUCTURE_FAILURE 第 $index 批没有审出问题就中断了（模拟器卡住或截图超时），$([ "$attempt" = 1 ] && echo 重试一次 || echo 记为失败)"
+              echo "A11Y_AUDIT_INFRASTRUCTURE_FAILURE 第 $index 批没有审出问题就中断了（模拟器卡住或截图超时），$([ "$attempt" = 1 ] && echo 重启模拟器再试一次 || echo 记为失败)"
               if [ "$attempt" = 2 ]; then failed=1; fi
+              xcrun simctl shutdown "$SIMULATOR_UDID"
+              xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+              clients/apple/scripts/pause-simulator-push-daemon.sh "$SIMULATOR_UDID"
             done
           done <<< "$chunks"
           exit $failed
+      - name: 列出没审完的场景和最慢的场景
+        if: ${{ always() && steps.nightly-audit.outcome != 'skipped' }}
+        run: node scripts/ci/apple-audit-chunks.mjs --report accessibility-audit.log accessibility-audit-chunks.txt
       - name: 列出这次审计发现的问题
         if: ${{ always() }}
         run: grep -E 'A11Y_AUDIT_' accessibility-audit.log | sort -u || true
