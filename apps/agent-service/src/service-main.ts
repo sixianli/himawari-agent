@@ -102,6 +102,7 @@ import {
   RuntimeHealthModel,
   readAuthorityFile,
   readGmailAccount,
+  readMigrationRehearsal,
   readRestrictedExecutionTokenFile,
   readRestrictedPrivateKeyPem,
   readWorkerServiceBootBinding,
@@ -1124,6 +1125,14 @@ export async function startTenantRuntime(
       standby: input.standby === true,
       stateRoot: configuration.stateRoot,
       databasePath: path.join(layout.data, "product.sqlite"),
+      migrationRehearsal: () => readMigrationRehearsal(layout),
+      onMigrated: (applied) =>
+        writeServiceDiagnostic(output, {
+          component: "agent-service",
+          event: "startup.migrated",
+          migrations: applied.map(({ id }) => id),
+          runMs: Math.round(applied.reduce((sum, { milliseconds }) => sum + milliseconds, 0)),
+        }),
       ...(input.shared?.extraReadThreadBudget
         ? { extraReadThreadBudget: input.shared.extraReadThreadBudget }
         : {}),

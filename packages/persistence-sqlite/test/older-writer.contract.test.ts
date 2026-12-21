@@ -9,10 +9,13 @@ import {
   applyMigrations,
   assertWritableSchema,
   createVerifiedMigrationSnapshot,
+  describeMigrationSet,
   LEGACY_MIGRATION_COUNT,
   loadBundledMigrations,
   type MigrationDefinition,
   openQualifiedDatabase,
+  type RehearsedMigrations,
+  readMigrationLedger,
   SQLITE_MIGRATION_ERROR_CODES,
   type SqliteDatabase,
   SqliteMigrationError,
@@ -31,21 +34,27 @@ async function temporaryDirectory() {
   return directory;
 }
 
+type Change = string | { readonly sql: string; readonly retires?: readonly string[] };
+
 function following(
   migrations: readonly MigrationDefinition[],
-  statements: readonly string[],
+  changes: readonly Change[],
 ): readonly MigrationDefinition[] {
   return [
     ...migrations,
-    ...statements.map((sql, index) => ({
-      id: String(99990101000000 + index),
-      sequence: migrations.length + index + 1,
-      name: `later_change_${index}`,
-      changeSet: `later-change-${index}`,
-      phase: "expand" as const,
-      sql,
-      digest: createHash("sha256").update(sql).digest("hex"),
-    })),
+    ...changes.map((change, index) => {
+      const { sql, retires } = typeof change === "string" ? { sql: change } : change;
+      return {
+        id: String(99990101000000 + index),
+        sequence: migrations.length + index + 1,
+        name: `later_change_${index}`,
+        changeSet: `later-change-${index}`,
+        phase: "expand" as const,
+        sql,
+        digest: createHash("sha256").update(sql).digest("hex"),
+        ...(retires ? { retires } : {}),
+      };
+    }),
   ];
 }
 
@@ -59,23 +68,34 @@ CREATE UNIQUE INDEX sample_body ON sample (body);
 CREATE UNIQUE INDEX sample_note ON sample (note) WHERE kind = 'a';
 CREATE TABLE paired (id TEXT PRIMARY KEY, note TEXT) STRICT;`;
 
-async function upgraded(statements: readonly string[]) {
+async function waiting(statements: readonly Change[]) {
   const directory = await temporaryDirectory();
   const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  const older = following((await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT), [
-    baseTable,
-  ]);
+  const legacy = (await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT);
+  const older = following(legacy, [baseTable]);
+  const newer = following(legacy, [baseTable, ...statements]);
   applyMigrations(database, older);
+  return { directory, database, older, newer };
+}
+
+async function upgraded(statements: readonly Change[]) {
+  const { directory, database, older, newer } = await waiting(statements);
   const snapshot = await createVerifiedMigrationSnapshot(
     database,
     path.join(directory, "snapshot.sqlite"),
   );
-  const newer = following((await loadBundledMigrations()).slice(0, LEGACY_MIGRATION_COUNT), [
-    baseTable,
-    ...statements,
-  ]);
   applyMigrations(database, newer, { snapshot });
   return { database, older, newer };
+}
+
+function rehearsalOf(
+  older: readonly MigrationDefinition[],
+  newer: readonly MigrationDefinition[],
+): RehearsedMigrations {
+  return {
+    migrationIds: newer.slice(older.length).map(({ id }) => id),
+    schemaFingerprint: describeMigrationSet(newer).fingerprint,
+  };
 }
 
 function minimumWriter(database: SqliteDatabase): number {
@@ -175,6 +195,123 @@ describe("[I-261129-45rf] an older release on a newer database", () => {
     }
   });
 
+  it.each([
+    ["a table", "DROP TABLE paired;", ["paired"]],
+    ["a column", "ALTER TABLE paired DROP COLUMN note;", ["paired.note"]],
+    ["a unique key", "DROP INDEX sample_note;", ["sample(note)"]],
+    [
+      "a column that was part of a unique key",
+      `CREATE TABLE sample_next (id TEXT PRIMARY KEY, note TEXT, kind TEXT NOT NULL DEFAULT 'a') STRICT;
+       DROP TABLE sample; ALTER TABLE sample_next RENAME TO sample;
+       CREATE UNIQUE INDEX sample_note ON sample (note) WHERE kind = 'a';`,
+      ["sample.body"],
+    ],
+  ])("keeps working after %s it no longer uses is retired", async (_label, sql, retires) => {
+    const { database, older, newer } = await upgraded([{ sql, retires }]);
+    try {
+      expect(minimumWriter(database)).toBe(older.length);
+      expect(applyMigrations(database, older).currentSequence).toBe(newer.length);
+    } finally {
+      database.close();
+    }
+  });
+
+  it("does not let one retired name excuse another loss", async () => {
+    const { database, newer } = await upgraded([
+      { sql: "DROP TABLE paired; DROP INDEX sample_body;", retires: ["paired"] },
+    ]);
+    try {
+      expect(minimumWriter(database)).toBe(newer.length);
+    } finally {
+      database.close();
+    }
+  });
+
+  it("migrates without a snapshot when a copy of the database went through the same migrations", async () => {
+    const { database, older, newer } = await waiting([
+      "CREATE TABLE extra (id TEXT PRIMARY KEY) STRICT;",
+      { sql: "DROP TABLE paired;", retires: ["paired"] },
+    ]);
+    try {
+      expect(codeOf(() => applyMigrations(database, newer))).toBe(
+        SQLITE_MIGRATION_ERROR_CODES.SNAPSHOT_REQUIRED,
+      );
+      const applied: unknown[] = [];
+      const result = applyMigrations(database, newer, {
+        rehearsed: rehearsalOf(older, newer),
+        onApplied: (migration) => applied.push(migration),
+      });
+      expect(result.appliedSequences).toEqual([older.length + 1, older.length + 2]);
+      expect(applied).toEqual([
+        {
+          id: "99990101000001",
+          milliseconds: expect.any(Number),
+          retires: [],
+          olderReleaseBreaks: [],
+        },
+        {
+          id: "99990101000002",
+          milliseconds: expect.any(Number),
+          retires: ["paired"],
+          olderReleaseBreaks: [],
+        },
+      ]);
+      expect(minimumWriter(database)).toBe(older.length);
+    } finally {
+      database.close();
+    }
+  });
+
+  it("finishes the rest after a rehearsed run stopped half way", async () => {
+    const { database, older, newer } = await waiting([
+      "CREATE TABLE extra (id TEXT PRIMARY KEY) STRICT;",
+      "CREATE TABLE extra_again (id TEXT PRIMARY KEY) STRICT;",
+    ]);
+    try {
+      const half = newer.slice(0, older.length + 1);
+      applyMigrations(database, half, { rehearsed: rehearsalOf(older, half) });
+      expect(
+        applyMigrations(database, newer, { rehearsed: rehearsalOf(older, newer) }).appliedSequences,
+      ).toEqual([newer.length]);
+    } finally {
+      database.close();
+    }
+  });
+
+  it("refuses a rehearsal of other migrations", async () => {
+    const { database, older, newer } = await waiting([
+      "CREATE TABLE extra (id TEXT PRIMARY KEY) STRICT;",
+      "CREATE TABLE extra_again (id TEXT PRIMARY KEY) STRICT;",
+    ]);
+    try {
+      const rehearsed = rehearsalOf(older, newer);
+      for (const other of [
+        { ...rehearsed, migrationIds: rehearsed.migrationIds.slice(1) },
+        { ...rehearsed, schemaFingerprint: describeMigrationSet(older).fingerprint },
+      ])
+        expect(codeOf(() => applyMigrations(database, newer, { rehearsed: other }))).toBe(
+          SQLITE_MIGRATION_ERROR_CODES.REHEARSAL_INVALID,
+        );
+      expect(readMigrationLedger(database)).toHaveLength(older.length);
+    } finally {
+      database.close();
+    }
+  });
+
+  it("leaves the database as it was when a rehearsed migration would shut the older release out", async () => {
+    const { database, older, newer } = await waiting(["DROP TABLE paired;"]);
+    try {
+      expect(
+        codeOf(() => applyMigrations(database, newer, { rehearsed: rehearsalOf(older, newer) })),
+      ).toBe(SQLITE_MIGRATION_ERROR_CODES.OLDER_RELEASE_SHUT_OUT);
+      expect(readMigrationLedger(database)).toHaveLength(older.length);
+      expect(database.prepare("SELECT count(*) FROM paired").pluck().get()).toBe(0);
+      expect(applyMigrations(database, older).currentSequence).toBe(older.length);
+    } finally {
+      database.close();
+    }
+  });
+
   it("stays refused when a compatible change follows an incompatible one", async () => {
     const { database, older } = await upgraded([
       "ALTER TABLE paired DROP COLUMN note;",
@@ -205,6 +342,38 @@ describe("[I-261129-45rf] an older release on a newer database", () => {
       );
     } finally {
       database.close();
+    }
+  });
+
+  it("a release that takes over runs the waiting migrations only when a copy went through them", async () => {
+    const stateRoot = await temporaryDirectory();
+    await mkdir(path.join(stateRoot, "data"), { recursive: true });
+    const databasePath = path.join(stateRoot, "data", "product.sqlite");
+    const known = await loadBundledMigrations();
+    const last = known.at(-1) as MigrationDefinition;
+    const database = openQualifiedDatabase(databasePath);
+    applyMigrations(database, known.slice(0, -1));
+    database.close();
+
+    let rehearsed: RehearsedMigrations | undefined;
+    const migrated: string[] = [];
+    const repository = await SqliteProductStateRepository.open({
+      stateRoot,
+      databasePath,
+      standby: true,
+      migrationRehearsal: async () => rehearsed,
+      onMigrated: (applied) => migrated.push(...applied.map(({ id }) => id)),
+    });
+    try {
+      await expect(repository.promote()).rejects.toMatchObject({
+        code: SQLITE_MIGRATION_ERROR_CODES.SNAPSHOT_REQUIRED,
+      });
+      rehearsed = rehearsalOf(known.slice(0, -1), known);
+      await repository.promote();
+      expect(migrated).toEqual([last.id]);
+      expect(await repository.readAuthorityRevision()).toBe(0);
+    } finally {
+      await repository.close();
     }
   });
 
