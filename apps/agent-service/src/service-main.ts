@@ -2392,6 +2392,7 @@ export async function startTenantRuntime(
         }),
       });
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
+        ...(process.env["HIMAWARI_EVAL_FORK_SUBTHREADS"] === "1" ? { forks: artifacts } : {}),
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         mainThread: {
@@ -4216,8 +4217,13 @@ export async function startTenantRuntime(
           missedBoard: (threadId) => missedRecords.board(threadId),
           reviewBoard: (threadId) => requireValue(reviews).board(threadId),
           skills: skillCatalog,
-          runsInSubthread: async (runId) =>
-            (await subthreads.conversation(runId))?.kind === "subthread",
+          runsInSubthread: async (runId) => {
+            const conversation = await subthreads.conversation(runId);
+            return (
+              conversation?.kind === "subthread" &&
+              !(await subthreads.isFork(conversation.threadId))
+            );
+          },
         }),
         clock,
         ids,

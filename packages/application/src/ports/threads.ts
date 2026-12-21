@@ -14,7 +14,7 @@ import type {
   TurnId,
 } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
-import type { ProductContextRunState } from "./context-projection.js";
+import type { ProductContextEnvelopeV1, ProductContextRunState } from "./context-projection.js";
 
 export interface ThreadMutationReceipt {
   readonly commandId: string;
@@ -27,8 +27,16 @@ export interface ThreadMutationReceipt {
   readonly committedAt: string;
 }
 
+export interface ThreadRunFork {
+  readonly threadId: ThreadId;
+  readonly turnId: TurnId;
+  readonly watermark: number;
+  readonly runtimeHistory: NonNullable<ProductContextEnvelopeV1["runtimeHistory"]>;
+}
+
 export interface ThreadCreateInput {
   readonly thread: ProductThread;
+  readonly runtimeHistory?: ThreadRunFork["runtimeHistory"];
   readonly idempotencyKey: IdempotencyKey;
   readonly semanticFingerprint: string;
   readonly resultRef: PayloadRef;

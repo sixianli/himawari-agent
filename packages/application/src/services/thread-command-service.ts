@@ -25,7 +25,7 @@ import type { DataClassification, PayloadRef } from "../ports/common.js";
 import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import { OWNER_MESSAGE_INBOX_KIND } from "../ports/inbox.js";
 import type { ClockPort } from "../ports/system.js";
-import type { ThreadRepositoryPort } from "../ports/threads.js";
+import type { ThreadRepositoryPort, ThreadRunFork } from "../ports/threads.js";
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -77,6 +77,7 @@ export class ThreadCommandService {
     readonly idempotencyKey: string;
     readonly answerLocale?: AnswerLocale;
     readonly origin?: "think";
+    readonly forkOf?: ThreadRunFork;
     readonly resultRef: PayloadRef;
   }) {
     const idempotencyKey = createIdempotencyKey(input.idempotencyKey);
@@ -86,16 +87,31 @@ export class ThreadCommandService {
       agentId: input.agentId,
       idempotencyKey,
     });
+    const createdAt = this.dependencies.clock.now();
     const thread = createProductThread({
       id: input.threadId ?? createThreadId(`thread:${identity}`),
       ownerId: input.ownerId,
       agentId: input.agentId,
-      createdAt: this.dependencies.clock.now(),
+      createdAt,
+      ...(input.forkOf
+        ? {
+            lineage: {
+              sourceThreadId: input.forkOf.threadId,
+              sourceTurnId: input.forkOf.turnId,
+              sourceWatermark: input.forkOf.watermark,
+              summaryRefs: [],
+              policyRefs: [],
+              sourceContentAvailable: true,
+              forkedAt: createdAt,
+            },
+          }
+        : {}),
       ...(input.answerLocale === undefined ? {} : { answerLocale: input.answerLocale }),
       ...(input.origin === undefined ? {} : { origin: input.origin }),
     });
     return this.dependencies.repository.create({
       thread,
+      ...(input.forkOf ? { runtimeHistory: input.forkOf.runtimeHistory } : {}),
       idempotencyKey,
       semanticFingerprint: threadCommandFingerprint({
         type: "thread.create",

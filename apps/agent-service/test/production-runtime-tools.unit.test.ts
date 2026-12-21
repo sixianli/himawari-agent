@@ -2370,6 +2370,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     "run:main": "main",
     "run:sub": "subthread",
     "run:mid": "subthread",
+    "run:fork": "subthread",
     "run:other": "other",
   };
   const tools = new ProductionRuntimeTools({
@@ -2384,6 +2385,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
         return kind ? { threadId: `thread:${runId}`, kind } : undefined;
       },
       canOpenSubthreads: async (threadId) => threadId === "thread:run:mid",
+      isFork: async (threadId) => threadId === "thread:run:fork",
     },
     threadTasks: { run: vi.fn() },
   });
@@ -2393,6 +2395,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
   const sub = await names("run:sub");
   const mid = await names("run:mid");
   const other = await names("run:other");
+  expect(await names("run:fork"), "分身的工具和主对话一样，前面的内容才能读缓存").toEqual(main);
   const plan = ["plan_item_create", "plan_item_update", "plan_item_list", "plan_item_get"];
   expect(main).toEqual(
     expect.arrayContaining([

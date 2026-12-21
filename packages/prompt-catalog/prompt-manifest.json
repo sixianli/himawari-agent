@@ -1159,6 +1159,11 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
+  "subthreads.fork-brief": {
+    "sha256": "643bd9ba6f4eefd2cb205fcccf845bdbc0f22f8710fa9691e2f47e696acd53e3",
+    "changedIn": "ADR 0369",
+    "reason": "分身带着主对话全部内容转到后台，收到的第一条消息写清只办哪件事、最后一条回复就是交回的结果；它在最后一条用户消息里，不影响前面的缓存"
+  },
   "subthreads.identity": {
     "sha256": "21c28274fac4c6a481aee42f4e5cb2f137ef2076b766eb65b1356488cdd18c48",
     "changedIn": "提示词改版 PR③",

@@ -627,6 +627,8 @@ export class SqliteThreadOperations {
       this.assertAuthority(input.thread.ownerId, input.thread.agentId, input.authority);
       this.assertPayload(input.thread.ownerId, input.thread.agentId, input.resultRef);
       this.insertThread(input.thread);
+      if (input.thread.lineage && input.runtimeHistory)
+        this.insertRunFork(input.thread, input.thread.lineage, input.runtimeHistory);
       const receipt = this.writeReceipt({
         ownerId: input.thread.ownerId,
         agentId: input.thread.agentId,
@@ -642,6 +644,32 @@ export class SqliteThreadOperations {
       return { thread: input.thread, receipt };
     });
     return transaction.immediate();
+  }
+
+  private insertRunFork(
+    thread: ProductThread,
+    lineage: ThreadForkLineage,
+    runtimeHistory: NonNullable<ThreadCreateInput["runtimeHistory"]>,
+  ): void {
+    this.database
+      .prepare(
+        `INSERT INTO thread_fork_lineage (
+          thread_id, owner_id, agent_id, source_thread_id, source_turn_id,
+          source_thread_marker, source_turn_marker, source_watermark,
+          summary_refs_json, policy_refs_json, source_content_available, forked_at, runtime_history_json
+        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, '[]', '[]', 1, ?, ?)`,
+      )
+      .run(
+        thread.id,
+        thread.ownerId,
+        thread.agentId,
+        lineage.sourceThreadId,
+        lineage.sourceThreadId,
+        lineage.sourceTurnId,
+        lineage.sourceWatermark,
+        lineage.forkedAt,
+        JSON.stringify(runtimeHistory),
+      );
   }
 
   private update(input: ThreadUpdateInput) {

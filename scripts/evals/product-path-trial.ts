@@ -75,6 +75,14 @@ export interface TrialInput {
   readonly message: string;
   readonly files?: readonly { readonly path: string; readonly content: string }[];
   readonly turns: readonly Turn[];
+  readonly settleMs?: number;
+}
+
+export interface TurnMeasure {
+  readonly sentAt: number;
+  readonly calmAt: number;
+  readonly ledgerUsd: number;
+  readonly mainInputTokens: number;
 }
 
 export type Ending = "quiet" | "waiting_owner" | "timeout";
@@ -96,6 +104,14 @@ export interface TrialOutcome {
   }[];
   readonly workspace: Readonly<Record<string, string>>;
   readonly approvalsPending: readonly string[];
+  readonly measures: readonly TurnMeasure[];
+  readonly runs: readonly {
+    readonly runId: string;
+    readonly threadId: string;
+    readonly status: string;
+    readonly createdAt: string;
+    readonly updatedAt: string;
+  }[];
 }
 
 const FINISHED_RUNS = ["completed", "failed", "cancelled"];
@@ -152,7 +168,41 @@ async function until(
   return check();
 }
 
-async function settle(databasePath: string, timeoutMs: number): Promise<Ending> {
+function mainInputTokens(databasePath: string, mainThreadId: string): number {
+  const database = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+    const row = database
+      .prepare(
+        `SELECT u.input_tokens AS tokens FROM model_usage_observations u
+         JOIN runs r ON r.id = u.run_id
+         WHERE r.thread_id = ? AND u.source = 'agent-stream'
+         ORDER BY u.occurred_at DESC LIMIT 1`,
+      )
+      .get(mainThreadId) as { tokens: number } | undefined;
+    return row?.tokens ?? 0;
+  } finally {
+    database.close();
+  }
+}
+
+function runTimes(databasePath: string): TrialOutcome["runs"] {
+  const database = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+    return database
+      .prepare(
+        `SELECT id AS runId, thread_id AS threadId, status, created_at AS createdAt,
+          updated_at AS updatedAt FROM runs ORDER BY created_at`,
+      )
+      .all() as TrialOutcome["runs"][number][];
+  } finally {
+    database.close();
+  }
+}
+
+async function settle(
+  databasePath: string,
+  timeoutMs: number,
+): Promise<{ readonly ending: Ending; readonly calmAt: number }> {
   let calm: { state: Exclude<Ending, "timeout">; since: number } | null = null;
   const done = await until(() => {
     const counts = busy(databasePath);
@@ -168,8 +218,10 @@ async function settle(databasePath: string, timeoutMs: number): Promise<Ending> 
     if (calm?.state !== state) calm = { state, since: Date.now() };
     return Date.now() - calm.since >= QUIET_MS;
   }, timeoutMs);
-  const last = calm as { state: Exclude<Ending, "timeout"> } | null;
-  return done && last ? last.state : "timeout";
+  const last = calm as { state: Exclude<Ending, "timeout">; since: number } | null;
+  return done && last
+    ? { ending: last.state, calmAt: last.since }
+    : { ending: "timeout", calmAt: Date.now() };
 }
 
 function pendingApprovals(databasePath: string): string[] {
@@ -321,6 +373,9 @@ export async function openProductPathBench(build: {
     const toolSteps: TrialOutcome["toolSteps"][number][] = [];
     let workspace: Record<string, string> = {};
     let approvalsPending: string[] = [];
+    let runs: TrialOutcome["runs"] = [];
+    const measures: TurnMeasure[] = [];
+    const settleMs = input.settleMs ?? SETTLE_TIMEOUT_MS;
     try {
       for (const file of input.files ?? []) {
         const target = path.join(installation.workspace, file.path);
@@ -331,6 +386,17 @@ export async function openProductPathBench(build: {
       const device = await ProductPathDevice.connect(installation);
       await device.signIn(await installation.issueSetupCode());
       const main = (await device.mainThread()).thread.threadId;
+      let sentAt = Date.now();
+      const settleTurn = async () => {
+        const settled = await settle(installation.databasePath, settleMs);
+        measures.push({
+          sentAt,
+          calmAt: settled.calmAt,
+          ledgerUsd: busy(installation.databasePath).ledgerMicros / 1_000_000,
+          mainInputTokens: mainInputTokens(installation.databasePath, main),
+        });
+        return settled.ending;
+      };
       const { runIdsBefore } = await device.send(main, input.message);
       let mainRunId: string | undefined;
       for (let attempt = 0; attempt < 120 && !mainRunId; attempt += 1) {
@@ -346,7 +412,7 @@ export async function openProductPathBench(build: {
           afterOpened !== undefined
             ? await until(
                 () => busy(installation.databasePath).subthreads >= afterOpened,
-                SETTLE_TIMEOUT_MS,
+                settleMs,
                 250,
               )
             : afterToolCalls !== undefined
@@ -360,15 +426,17 @@ export async function openProductPathBench(build: {
                     );
                     return true;
                   },
-                  SETTLE_TIMEOUT_MS,
+                  settleMs,
                   250,
                 )
-              : (await settle(installation.databasePath, SETTLE_TIMEOUT_MS)) !== "timeout";
+              : (await settleTurn()) !== "timeout";
         if (!ready) break;
+        sentAt = Date.now();
         await device.send(main, turn.say);
         turnsSent += 1;
       }
-      ending = await settle(installation.databasePath, SETTLE_TIMEOUT_MS);
+      ending = await settleTurn();
+      runs = runTimes(installation.databasePath);
       const replies = (await device.thread(main)).messages.filter(
         (message) => message.role === "agent",
       );
@@ -410,6 +478,8 @@ export async function openProductPathBench(build: {
       toolSteps,
       workspace,
       approvalsPending,
+      measures,
+      runs,
     };
   }
 

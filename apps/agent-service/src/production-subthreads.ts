@@ -16,6 +16,7 @@ import type {
   ResultGoneReason,
   ResultNoticeRecord,
   RunExecutionSourcePort,
+  RunPayloadArtifactPort,
   RuntimeCustomToolDescriptor,
   RuntimeRoundNote,
   RuntimeToolDescriptor,
@@ -71,6 +72,7 @@ import {
   SUBTHREAD_CONTINUE_CUT_OFF,
   SUBTHREAD_CONTINUE_PLAN_OPEN,
   SUBTHREAD_EVENT,
+  SUBTHREAD_FORK_BRIEF,
   SUBTHREAD_MESSAGES_PREFACE,
   SUBTHREAD_NESTED_NOTICE,
   SUBTHREAD_NESTED_OWNER_WORDS,
@@ -111,6 +113,7 @@ import {
   type ProductionThreadTasks,
   SubthreadToolError,
 } from "./production-thread-tasks.js";
+import { runForkPoint } from "./run-fork-point.js";
 
 type Create = Parameters<ThreadCommandService["create"]>[0];
 type MessagesQuery = Parameters<ThreadRepositoryPort["readCommittedMessagesByIds"]>[0];
@@ -609,8 +612,13 @@ export interface ProductionSubthreadsOptions {
   readonly mainThread: Pick<ProductionMainThread, "read">;
   readonly threads: Pick<
     ThreadRepositoryPort,
-    "readCommittedMessagesByIds" | "listRuns" | "readFoldedOwnerMessages"
+    | "readCommittedMessagesByIds"
+    | "listRuns"
+    | "listRunAnswers"
+    | "read"
+    | "readFoldedOwnerMessages"
   >;
+  readonly forks?: Pick<RunPayloadArtifactPort, "conversationHead" | "readConversation">;
   readonly runSources: Pick<RunExecutionSourcePort, "read">;
   readonly commands: Pick<ThreadCommandService, "create">;
   readonly store: SubthreadStorePort;
@@ -791,6 +799,12 @@ export class ProductionSubthreads {
     const threadId = await this.#options.threadOf(runId);
     if (!threadId) return undefined;
     return { threadId, kind: await this.kindOfThread(threadId) };
+  }
+
+  async isFork(threadId: string): Promise<boolean> {
+    const { ownerId, agentId } = this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">;
+    const thread = await this.#options.threads.read(ownerId, agentId, threadId as never);
+    return thread?.lineage != null;
   }
 
   async open(threadId: string): Promise<SubthreadRecord | undefined> {
@@ -1136,6 +1150,10 @@ export class ProductionSubthreads {
     const open = (await this.#options.tasks.tasks(input.threadId)).some(
       (task) => task.status === "pending" || task.status === "in_progress",
     );
+    if (!input.cutOff && (await this.isFork(input.threadId))) {
+      await this.#returnAnswer(subthread, input.runId);
+      return "settled";
+    }
     if (!input.cutOff && !open) return "settled";
     await this.#submit({
       kind: SUBTHREAD_CONTINUE_EVENT_KIND,
@@ -1544,6 +1562,28 @@ export class ProductionSubthreads {
     return words.join("\n");
   }
 
+  async #forkOf(
+    runId: string,
+    parent: string,
+    artifacts: NonNullable<ProductionSubthreadsOptions["forks"]>,
+  ): Promise<NonNullable<Create["forkOf"]>> {
+    const { ownerId, agentId } = this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">;
+    const threadId = parent as MessagesQuery["threadId"];
+    const [thread, runs, reference] = await Promise.all([
+      this.#options.threads.read(ownerId, agentId, threadId),
+      this.#options.threads.listRuns(ownerId, agentId, threadId),
+      runForkPoint({ runId, artifacts, read: (ref) => this.#text(ref) }),
+    ]);
+    const run = runs.find((candidate) => candidate.runId === runId);
+    if (!thread || !run) throw new SubthreadToolError("INPUT_INVALID");
+    return {
+      threadId,
+      turnId: runId as never,
+      watermark: thread.messageWatermark,
+      runtimeHistory: { reference, runState: { runId: run.runId, status: run.status } },
+    };
+  }
+
   async #open(
     invocation: RuntimeToolInvocation,
     conversation: { readonly threadId: string; readonly kind: ConversationKind },
@@ -1611,7 +1651,10 @@ export class ProductionSubthreads {
       : await this.#ownerWords(parent, ids as string[]);
     const threadId = `thread:subthread:${openKey}`;
     const briefRef = `subthread-brief:${openKey}`;
-    const briefText = `${nested ? `${SUBTHREAD_NESTED_NOTICE.text}\n\n` : ""}${renderPrompt(SUBTHREAD_BRIEF, { ...brief, ownerWords })}`;
+    const forks = nested ? undefined : this.#options.forks;
+    const briefText = forks
+      ? renderPrompt(SUBTHREAD_FORK_BRIEF, brief)
+      : `${nested ? `${SUBTHREAD_NESTED_NOTICE.text}\n\n` : ""}${renderPrompt(SUBTHREAD_BRIEF, { ...brief, ownerWords })}`;
     const classification = await this.#put(briefRef, briefText);
     await this.#options.commands.create({
       ownerId: this.#options.ownerId as Create["ownerId"],
@@ -1619,6 +1662,7 @@ export class ProductionSubthreads {
       threadId: threadId as NonNullable<Create["threadId"]>,
       idempotencyKey: `subthread:${openKey}`,
       origin: "think",
+      ...(forks ? { forkOf: await this.#forkOf(invocation.runId, parent, forks) } : {}),
       resultRef: briefRef as Create["resultRef"],
     });
     for (const { origin } of await this.#options.externalContent.readThread(parent))
@@ -2563,19 +2607,46 @@ export class ProductionSubthreads {
       null,
       2,
     );
-    const resultRef = `subthread-result:${digest([invocation.runId, invocation.toolCallId])}`;
-    await this.#put(resultRef, body);
+    await this.#deliverResult(subthread, {
+      key: [invocation.runId, invocation.toolCallId],
+      conclusion,
+      body,
+    });
+    return { value: { returned: true } };
+  }
+
+  async #returnAnswer(subthread: SubthreadRecord, runId: string): Promise<void> {
+    const { ownerId, agentId } = this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">;
+    const answers = await this.#options.threads.listRunAnswers({
+      ownerId,
+      agentId,
+      threadId: subthread.threadId as MessagesQuery["threadId"],
+      runIds: [runId as never],
+    });
+    const contentRef = answers.at(-1)?.contentRef;
+    const conclusion = contentRef ? await this.#text(contentRef) : undefined;
+    if (!conclusion) throw new Error("SUBTHREAD_FORK_ANSWER_MISSING");
+    await this.#deliverResult(subthread, { key: [runId, "answer"], conclusion, body: conclusion });
+  }
+
+  async #deliverResult(
+    subthread: SubthreadRecord,
+    result: { readonly key: unknown; readonly conclusion: string; readonly body: string },
+  ): Promise<void> {
+    const { threadId } = subthread;
+    const resultRef = `subthread-result:${digest(result.key)}`;
+    await this.#put(resultRef, result.body);
     await this.#exchange({
       threadId,
       direction: "to_main",
       kind: "result",
-      text: conclusion,
+      text: result.conclusion,
       key: "result",
     });
     await this.#submit({
       kind: SUBTHREAD_EVENT_KIND,
       sourceRef: `result:${threadId}:`,
-      text: this.#event(subthread, "result", body),
+      text: this.#event(subthread, "result", result.body),
       threadId: await this.#upward(subthread),
       subthreadId: threadId,
       externalContent: await this.#marked(threadId),
@@ -2588,7 +2659,6 @@ export class ProductionSubthreads {
       now: this.#options.clock.now(),
     });
     await this.drainNotices();
-    return { value: { returned: true } };
   }
 
   async #record(

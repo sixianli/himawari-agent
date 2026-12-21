@@ -700,7 +700,10 @@ export interface ProductionRuntimeToolsOptions {
     readonly schedule: Pick<ProductionReviews, "run">;
     readonly missed: Pick<ProductionMissedRecords, "run">;
   };
-  readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation" | "canOpenSubthreads">;
+  readonly subthreads?: Pick<
+    ProductionSubthreads,
+    "run" | "conversation" | "canOpenSubthreads" | "isFork"
+  >;
   readonly threadTasks?: Pick<ProductionThreadTasks, "run">;
   readonly mailRead?: Pick<ProductionMailRead, "run">;
   readonly mailSend?: Pick<ProductionMailSend, "run">;
@@ -948,7 +951,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const conversation = this.#options.subthreads
       ? await this.#options.subthreads.conversation(runId)
       : undefined;
-    const kind = conversation?.kind;
+    const fork =
+      conversation?.kind === "subthread" &&
+      (await this.#options.subthreads?.isFork(conversation.threadId)) === true;
+    const kind = fork ? "main" : conversation?.kind;
     if (this.#options.tellOwner && kind !== "subthread") descriptors.push(tellOwnerDescriptor());
     if (this.#options.mailRead) descriptors.push(mailReadDescriptor());
     if (this.#options.mailSend) descriptors.push(mailSendDescriptor());

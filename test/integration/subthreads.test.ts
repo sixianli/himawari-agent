@@ -7,6 +7,7 @@ import {
   type OwnerTimeZoneReader,
   type PayloadProtectorPort,
   ProductThreadGatewayAdapter,
+  RuntimeHistoryService,
   type RuntimeRequest,
   SessionTraceRecorder,
   ThreadCommandService,
@@ -138,6 +139,7 @@ describe("subthreads opened by the main conversation", () => {
     options: {
       readonly layers?: { current: number };
       readonly treeBudgetDollars?: { current: number };
+      readonly forks?: true;
     } = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-subthreads-"));
@@ -213,10 +215,15 @@ describe("subthreads opened by the main conversation", () => {
       conversation: (runId) => subthreads.conversation(runId),
     });
     const reportedOrphans: string[] = [];
+    const conversations = repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
+      product: authority,
+      lease: { leaseId: LEASE_ID, fencingToken: 1 },
+    });
     const owner = new TravellingOwner();
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
       timeZone: owner,
       ...scope,
+      ...(options.forks ? { forks: conversations } : {}),
       mainThread,
       threads,
       commands,
@@ -464,6 +471,14 @@ describe("subthreads opened by the main conversation", () => {
       return (await text(row?.content_ref ?? "")) ?? "";
     };
     const adapters = createReferenceAdapterSet();
+    const history = new RuntimeHistoryService({
+      ...scope,
+      artifacts: conversations,
+      payloads,
+      protector,
+      clock: { now },
+      ids: adapters.ids,
+    });
     const recorder = new SessionTraceRecorder({
       trace: repository.traceStore(),
       artifacts: repository.runPayloadArtifactPort(OWNER_ID, AGENT_ID, {
@@ -599,6 +614,7 @@ describe("subthreads opened by the main conversation", () => {
       protector,
       now,
       traceTool,
+      history,
       spend,
       reportedOrphans,
       createApproval,
@@ -2159,6 +2175,60 @@ describe("subthreads opened by the main conversation", () => {
         cutOff: true,
       }),
     ).toBe("settled");
+  });
+
+  it("[ADR-0369] a fork starts from everything the main conversation holds up to the call that opened it, and its last answer goes back as the result", async () => {
+    const f = await fixture({ forks: true });
+    const said = await f.ownerSays("move", "按我前面说的条件把房源挑出来");
+    const spoken = [
+      { role: "user", content: "每月合计 14 万以内，要能养狗", timestamp: 1 },
+      { role: "assistant", content: [{ type: "text", text: "记下了" }], timestamp: 2 },
+      { role: "user", content: "按我前面说的条件把房源挑出来", timestamp: 3 },
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "read-1", name: "read", arguments: {} }],
+        timestamp: 4,
+      },
+      { role: "toolResult", toolCallId: "read-1", content: [], timestamp: 5 },
+    ];
+    const opening = {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "open-1", name: "subthread_open", arguments: {} }],
+      timestamp: 6,
+    };
+    await f.history.save({
+      runId: said.runId,
+      dataClassification: "private",
+      messages: [...spoken, opening],
+    });
+    const { subthread } = (
+      (await f.call(said.runId, "subthread_open", BRIEF, "open-1")) as {
+        value: { subthread: string };
+      }
+    ).value;
+    const main = await f.mainThread.ensure();
+    await f.finish(main, said.runId);
+
+    const run = await f.started(subthread);
+    const snapshot = await f.threads.readContextSnapshot({
+      ...scope,
+      threadId: subthread as never,
+      afterSequence: 0,
+      limit: 100,
+      runId: run.runId as never,
+    } as never);
+    const reference = snapshot?.runtimeHistory?.reference;
+    if (!reference) throw new Error("fork carries no history");
+    const carried = await f.history.load(reference, "private");
+    expect(carried.messages).toEqual(spoken);
+    expect(await f.lastMessage(run.runId)).toContain("现在换到后台");
+    expect(await f.subthreads.isFork(subthread)).toBe(true);
+
+    await f.settle(run);
+    expect((await f.store.read({ ...scope, threadId: subthread }))?.status).toBe("returned");
+    const back = await f.started(main);
+    expect(await f.lastMessage(back.runId)).toContain("好");
+    await f.settle(back);
   });
 
   it("[ADR-0285] carries on a subthread cut off at the run time limit even without a plan, and retries a run that failed for another reason", async () => {

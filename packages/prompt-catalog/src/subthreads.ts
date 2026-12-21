@@ -271,6 +271,31 @@ export const SUBTHREAD_BRIEF = templatePrompt({
   ],
 });
 
+export const SUBTHREAD_FORK_BRIEF = templatePrompt({
+  id: "subthreads.fork-brief",
+  purpose: "带着主对话全部内容转到后台的分身收到的第一条消息：只办哪件事、怎样算做完、怎么交回",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text(
+      "【现在换到后台】上面是主对话到这一刻的全部内容。从这里起你在后台，只办下面这一件事，主对话已经回去陪用户了。用户看不到你在这里说的话，你最后一条回复会原样交回主对话，由它告诉用户。\n要做成什么：",
+    ),
+    slot("objective"),
+    text("\n为什么、背景："),
+    slot("background"),
+    text("\n怎样算做完："),
+    slot("doneWhen"),
+    text("\n不要做什么："),
+    slot("avoid"),
+    text("\n交回什么："),
+    slot("deliver"),
+    text(
+      "\n怎么做：\n- 你就是被派来办这件事的，现在自己动手做到完，不再转给别人，也不要回复“我会去办”就结束。\n- 上面已经查到的、读过的、用户说过的，直接用，不重新查。\n- 全部做完再写最后一条回复：先写结论，再写依据和来源（网址、编号原样抄），最后写没查到或拿不准的地方。做不成的，写明做到哪、还差什么。",
+    ),
+  ],
+});
+
 export const SUBTHREAD_MESSAGES_PREFACE = fixedPrompt({
   id: "subthreads.messages.preface",
   purpose: "主对话发给子线程的话送到子线程时的开头",
