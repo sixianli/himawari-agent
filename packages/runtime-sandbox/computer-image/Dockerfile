@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+FROM mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e AS computer
 
 ARG MICROMAMBA_VERSION=2.3.3-0
 ARG MICROMAMBA_SHA256_ARM64=0289350c2c89f7410554041e25b444cce30df326b227e70ead3e4a1e0b316286
@@ -57,3 +57,31 @@ ENV HOME=/home/himawari \
     HIMAWARI_COMMAND_PATH=/home/himawari/.local/bin:/home/himawari/.micromamba/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 WORKDIR /home/himawari
+
+FROM computer AS project
+
+ARG GH_VERSION=2.108.0
+ARG GH_SHA256_ARM64=dc79baf37de1cd59e48ea51176ab2e2f86822da14fc1f7aec7a9c5f6792843ac
+ARG GH_SHA256_AMD64=76a64c047e63e296c7dc193ec56918dd852b6da8f1dbeeab5e60eb1faed01b7f
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      build-essential openssh-client pkg-config python3-dev rsync sqlite3 tini \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN arch="$(dpkg --print-architecture)" \
+ && case "$arch" in \
+      arm64) sum="$GH_SHA256_ARM64" ;; \
+      amd64) sum="$GH_SHA256_AMD64" ;; \
+      *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/gh.deb "https://cli.github.com/packages/pool/main/g/gh/gh_${GH_VERSION}_${arch}.deb" \
+ && echo "$sum  /tmp/gh.deb" | sha256sum -c - \
+ && dpkg -i /tmp/gh.deb \
+ && rm /tmp/gh.deb
+
+COPY project-tools/package.json project-tools/package-lock.json /opt/himawari-project/
+RUN cd /opt/himawari-project \
+ && npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+ && ln -s /opt/himawari-project/node_modules/.bin/pi /usr/local/bin/pi \
+ && pi --version
