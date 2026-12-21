@@ -13,9 +13,31 @@ struct DeveloperPage: View {
     @State private var choosingRange = false
     @State private var chosen: DeveloperRoute?
 
+    @Environment(\.developerContextOpen) private var contextOpen
+
     private var current: DeveloperRoute { chosen ?? route }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            page.task(id: openedContextAnchor) {
+                guard let openedContextAnchor else { return }
+                try? await Task.sleep(for: .milliseconds(500))
+                proxy.scrollTo(openedContextAnchor, anchor: .top)
+            }
+        }
+    }
+
+    private var openedContextAnchor: String? {
+        guard !contextOpen.isEmpty, case .loaded(let screen) = store.phase(current) else { return nil }
+        for case .context(let context) in screen.blocks {
+            if let part = context.parts.first(where: { contextOpen.contains($0.name) }) {
+                return DeveloperContextRows.anchor(part.name)
+            }
+        }
+        return nil
+    }
+
+    private var page: some View {
         SettingsPage(title: title, iconRows: false) {
             switch store.phase(current) {
             case .loading:
@@ -1283,6 +1305,8 @@ extension EnvironmentValues {
 }
 
 struct DeveloperContextRows: View {
+    static func anchor(_ name: String) -> String { "developer.context.\(name)" }
+
     let context: DeveloperContext
     @State private var expanded: Set<Int>
     @State private var expandedItems: Set<String>
@@ -1325,6 +1349,7 @@ struct DeveloperContextRows: View {
                     chevron: .chevronDown, flipped: expanded.contains(index))
             }
             .accessibilityValue(expanded.contains(index) ? M.developerExpanded : M.developerCollapsed)
+            .id(Self.anchor(part.name))
             if expanded.contains(index) {
                 if let facts = part.facts {
                     ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
