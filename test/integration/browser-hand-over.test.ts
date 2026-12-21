@@ -226,6 +226,8 @@ describe("Himawari asks the owner to take over the browser", () => {
         maxTextChars: 20_000,
         responseReserveMs: 5_000,
         stepImageQuality: 50,
+        navigationTimeoutMs: 60_000,
+        actionTimeoutMs: 5_000,
         handOverWaitMs: 1_000,
         acceptsImages: () => false,
         now: () => Date.now(),

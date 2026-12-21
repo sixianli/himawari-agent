@@ -186,6 +186,13 @@ export function validateRequest(request) {
   if (!ACTIONS.has(action)) throw new BrowserError("BROWSER_INPUT_INVALID", "action");
   if (!Number.isSafeInteger(request.timeoutMs) || request.timeoutMs < 1)
     throw new BrowserError("BROWSER_INPUT_INVALID", "timeoutMs");
+  for (const name of ["navigationTimeoutMs", "actionTimeoutMs"])
+    if (
+      !Number.isSafeInteger(request[name]) ||
+      request[name] < 1 ||
+      request[name] > request.timeoutMs
+    )
+      throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (!Number.isSafeInteger(request.maxTextChars) || request.maxTextChars < 1)
     throw new BrowserError("BROWSER_INPUT_INVALID", "maxTextChars");
   if (action === "open") {
@@ -724,7 +731,11 @@ class BrowserSession {
     const page = this.#page;
     if (!page || page.isClosed()) return result;
     const image = await page
-      .screenshot({ type: "jpeg", quality: request.stepImageQuality, timeout: request.timeoutMs })
+      .screenshot({
+        type: "jpeg",
+        quality: request.stepImageQuality,
+        timeout: request.navigationTimeoutMs,
+      })
       .catch(() => null);
     if (!image) return result;
     return { ...result, stepImage: { mimeType: "image/jpeg", data: image.toString("base64") } };
@@ -740,7 +751,10 @@ class BrowserSession {
         this.#page && !this.#page.isClosed() ? this.#page : await this.#context.newPage();
       this.#page = page;
       await this.#navigate(() =>
-        page.goto(request.url, { waitUntil: "domcontentloaded", timeout: request.timeoutMs }),
+        page.goto(request.url, {
+          waitUntil: "domcontentloaded",
+          timeout: request.navigationTimeoutMs,
+        }),
       );
       return this.#result(request, true);
     }
@@ -754,7 +768,7 @@ class BrowserSession {
     if (request.action === "status") return this.#result(request, false);
     if (request.action === "screenshot") {
       const page = this.page();
-      const image = await page.screenshot({ type: "png", timeout: request.timeoutMs });
+      const image = await page.screenshot({ type: "png", timeout: request.navigationTimeoutMs });
       return {
         ...(await this.#result(request, false)),
         screenshot: { mimeType: "image/png", data: image.toString("base64") },
@@ -763,7 +777,7 @@ class BrowserSession {
     if (request.action === "back") {
       const page = this.page();
       await this.#navigate(() =>
-        page.goBack({ waitUntil: "domcontentloaded", timeout: request.timeoutMs }),
+        page.goBack({ waitUntil: "domcontentloaded", timeout: request.navigationTimeoutMs }),
       );
       return this.#result(request, true);
     }
@@ -777,15 +791,15 @@ class BrowserSession {
     if (request.linkOnly && !(await target.evaluate(isPlainLink)))
       throw new BrowserError("BROWSER_CLICK_NEEDS_APPROVAL", request.ref);
     if (request.action === "click") {
-      await this.#acting(page, request, () => target.click({ timeout: request.timeoutMs }));
+      await this.#acting(page, request, () => target.click({ timeout: request.actionTimeoutMs }));
       return this.#result(request, true);
     }
     const tag = await target.evaluate((element) => element.tagName);
     await this.#acting(page, request, async () => {
       if (tag === "SELECT")
-        await target.selectOption({ label: request.text }, { timeout: request.timeoutMs });
-      else await target.fill(request.text, { timeout: request.timeoutMs });
-      if (request.submit) await target.press("Enter", { timeout: request.timeoutMs });
+        await target.selectOption({ label: request.text }, { timeout: request.actionTimeoutMs });
+      else await target.fill(request.text, { timeout: request.actionTimeoutMs });
+      if (request.submit) await target.press("Enter", { timeout: request.actionTimeoutMs });
     });
     return this.#result(request, true);
   }
@@ -839,10 +853,11 @@ class BrowserSession {
       await this.#acting(page, request, async () => {
         for (const name of ordered) {
           const target = await this.#locate(page, request.fields[name]);
-          await target.fill(request.values[name], { timeout: request.timeoutMs });
+          await target.fill(request.values[name], { timeout: request.actionTimeoutMs });
           filled.push(target);
         }
-        if (request.submit) await filled.at(-1).press("Enter", { timeout: request.timeoutMs });
+        if (request.submit)
+          await filled.at(-1).press("Enter", { timeout: request.actionTimeoutMs });
       });
     } catch (error) {
       if (!page.isClosed() && page.url() === before)
@@ -885,7 +900,7 @@ class BrowserSession {
       if (error instanceof BrowserError) throw error;
       throw new BrowserError("BROWSER_ACTION_FAILED", firstLine(error));
     }
-    const settle = Math.min(request.timeoutMs, 5000);
+    const settle = request.actionTimeoutMs;
     await page.waitForLoadState("domcontentloaded", { timeout: settle }).catch(() => undefined);
     const latest = this.page();
     if (latest !== page || latest.url() !== before)

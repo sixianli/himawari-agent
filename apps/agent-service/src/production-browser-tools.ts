@@ -213,6 +213,8 @@ export interface ProductionBrowserToolsOptions {
   readonly maxTextChars: number;
   readonly responseReserveMs: number;
   readonly stepImageQuality: number;
+  readonly navigationTimeoutMs: number;
+  readonly actionTimeoutMs: number;
   readonly handOverWaitMs: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
@@ -572,6 +574,10 @@ export class ProductionBrowserTools {
       !Number.isSafeInteger(options.stepImageQuality) ||
       options.stepImageQuality < 1 ||
       options.stepImageQuality > 100 ||
+      !Number.isSafeInteger(options.navigationTimeoutMs) ||
+      options.navigationTimeoutMs < 1 ||
+      !Number.isSafeInteger(options.actionTimeoutMs) ||
+      options.actionTimeoutMs < 1 ||
       !Number.isSafeInteger(options.handOverWaitMs) ||
       options.handOverWaitMs < 1
     )
@@ -644,7 +650,7 @@ export class ProductionBrowserTools {
     if (remaining < 1)
       throw new BrowserToolError("BROWSER_DEADLINE_PASSED", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
     const limits = {
-      timeoutMs: remaining,
+      ...this.#stepLimits(remaining),
       maxTextChars: this.#options.maxTextChars,
       stepImageQuality: this.#options.stepImageQuality,
     };
@@ -1168,7 +1174,15 @@ export class ProductionBrowserTools {
     const remaining = Date.parse(deadline) - this.#options.now() - this.#options.responseReserveMs;
     if (remaining < 1)
       throw new BrowserToolError("BROWSER_DEADLINE_PASSED", TOOL_RESULT_BROWSER_UNAVAILABLE.text);
-    return { timeoutMs: remaining, maxTextChars: this.#options.maxTextChars };
+    return { ...this.#stepLimits(remaining), maxTextChars: this.#options.maxTextChars };
+  }
+
+  #stepLimits(remaining: number) {
+    return {
+      timeoutMs: remaining,
+      navigationTimeoutMs: Math.min(remaining, this.#options.navigationTimeoutMs),
+      actionTimeoutMs: Math.min(remaining, this.#options.actionTimeoutMs),
+    };
   }
 
   #vaultProgramError(error: unknown, secrets: readonly string[] = []): unknown {
@@ -1359,6 +1373,8 @@ export function createConfiguredBrowserTools(
     maxTextChars: browser.maxTextChars,
     responseReserveMs: browser.responseReserveMs,
     stepImageQuality: browser.stepImageQuality,
+    navigationTimeoutMs: browser.navigationTimeoutMs,
+    actionTimeoutMs: browser.actionTimeoutMs,
     handOverWaitMs: browser.handOver.waitSeconds * 1000,
     ...options,
   });

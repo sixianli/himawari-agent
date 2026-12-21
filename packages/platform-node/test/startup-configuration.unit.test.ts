@@ -1632,6 +1632,8 @@ describe("每人一台电脑的配置", () => {
       maxTextChars: 20_000,
       responseReserveMs: 5_000,
       stepImageQuality: 50,
+      navigationTimeoutMs: 60_000,
+      actionTimeoutMs: 5_000,
       handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
@@ -1653,6 +1655,8 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 50,
+        navigationTimeoutMs: 60_000,
+        actionTimeoutMs: 5_000,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
@@ -1666,6 +1670,29 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 101,
+        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+      },
+    ],
+    [
+      "缺打开网页时限",
+      {
+        maxOutputBytes: 8192,
+        maxTextChars: 1000,
+        responseReserveMs: 0,
+        stepImageQuality: 50,
+        actionTimeoutMs: 5_000,
+        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+      },
+    ],
+    [
+      "点按时限为 0",
+      {
+        maxOutputBytes: 8192,
+        maxTextChars: 1000,
+        responseReserveMs: 0,
+        stepImageQuality: 50,
+        navigationTimeoutMs: 60_000,
+        actionTimeoutMs: 0,
         handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
       },
     ],
