@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, chownSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fixed } from "../s0-db/read-s0-db.mjs";
-import { currentSchema, evidenceRoot, newPrefix, node, oldPrefix, persistence, readMigrationContent, sqliteDriver, staticRootConfiguration, targetSchema, verifyMigrationTransition } from "./maintenance-common.mjs";
+import { currentSchema, evidenceRoot, newPrefix, node, oldPrefix, persistence, readCopiedMigrationContent, sqliteDriver, staticRootConfiguration, targetSchema, verifyMigrationTransition } from "./maintenance-common.mjs";
 
 export const runuser = "/usr/sbin/runuser";
 
@@ -127,7 +127,7 @@ export async function copyCheck(settings) {
 export const productionSettings = Object.freeze({
   configuration: fixed.configuration, stateRoot: fixed.stateRoot, database: fixed.database, uid: fixed.uid, gid: fixed.gid, account: "himawari-prod",
   prefix: newPrefix, oldPrefix, node, runuser, driver: sqliteDriver, currentSchema, targetSchema, takeoverBudgetMs: __PKT_STARTUP_READY_BUDGET_MS__,
-  readContent: (database) => readMigrationContent(newPrefix, database),
+  readContent: readCopiedMigrationContent,
   verifyTransition: verifyMigrationTransition,
   retiredNamesInUse: async () => (await persistence(newPrefix)).retiredNamesInUse,
 });
