@@ -254,6 +254,7 @@ jobs:
           -only-testing:HimawariUITests/AttachSheetTests
           -only-testing:HimawariUITests/ApprovalsTests
           -only-testing:HimawariUITests/SignInTests
+          -only-testing:HimawariUITests/WaitBudgetTests
           $UI_TESTS_SKIP
           -resultBundlePath feature-ui-tests.xcresult
           | tee feature-ui-tests.log
