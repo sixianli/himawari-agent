@@ -195,42 +195,13 @@ struct FileChangesPage: View {
     }
 
     private func lines(_ diff: OwnerFileDiff) -> some View {
-        let rows = diff.rows(expanded: expanded, afterLines: afterLines)
-        let digits = String(max(diff.beforeLineCount, diff.afterLineCount, 1)).count
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                DiffCounts(added: diff.added, removed: diff.removed)
-                Spacer()
-            }
-            .padding(.horizontal)
-            .padding(.bottom, 8)
-            Divider()
-            if rows.isEmpty {
-                ContentUnavailableView(M.diffNothing, systemImage: "equal")
-                    .frame(maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(rows) { row in
-                            switch row {
-                            case .line(let line):
-                                DiffLineRow(line: line, digits: digits)
-                            case .folded(let id, let count):
-                                Button {
-                                    Task { await expand(id, diff: diff) }
-                                } label: {
-                                    Text(M.diffFolded(count))
-                                        .font(.footnote)
-                                        .foregroundStyle(Color.hmMuted)
-                                        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
-                                        .background(Color.hmFill)
-                                        .contentShape(Rectangle())
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        DiffLinesList(
+            rows: diff.rows(expanded: expanded, afterLines: afterLines),
+            lineCount: max(diff.beforeLineCount, diff.afterLineCount),
+            added: diff.added,
+            removed: diff.removed
+        ) { id in
+            Task { await expand(id, diff: diff) }
         }
     }
 
@@ -281,6 +252,58 @@ struct FileChangesPage: View {
 
     private func open(_ version: OwnerFile) {
         Task { opening = try? await store.openCopy(version) }
+    }
+}
+
+struct DiffLinesList: View {
+    let rows: [OwnerFileDiff.Row]
+    let lineCount: Int
+    let added: Int
+    let removed: Int
+    var counts: AnyView? = nil
+    let expand: (Int) -> Void
+
+    var body: some View {
+        let digits = String(max(lineCount, 1)).count
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                if let counts {
+                    counts
+                } else {
+                    DiffCounts(added: added, removed: removed)
+                }
+                Spacer()
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+            Divider()
+            if rows.isEmpty {
+                ContentUnavailableView(M.diffNothing, systemImage: "equal")
+                    .frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(rows) { row in
+                            switch row {
+                            case .line(let line):
+                                DiffLineRow(line: line, digits: digits)
+                            case .folded(let id, let count):
+                                Button {
+                                    expand(id)
+                                } label: {
+                                    Text(M.diffFolded(count))
+                                        .font(.footnote)
+                                        .foregroundStyle(Color.hmMuted)
+                                        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
+                                        .background(Color.hmFill)
+                                        .contentShape(Rectangle())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

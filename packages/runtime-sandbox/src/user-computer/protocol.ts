@@ -1,5 +1,7 @@
 import { createServer, type Server, type Socket } from "node:net";
 import {
+  type DraftChangeRequest,
+  type DraftChangeResult,
   type DraftRequest,
   type EncodedExecResult,
   type ExecRequest,
@@ -10,6 +12,7 @@ import {
 } from "./client.ts";
 import {
   type UserComputerDraftInput,
+  type UserComputerDraftPathInput,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
   UserComputerError,
@@ -26,15 +29,27 @@ async function answer(
   computers: UserComputers & UserComputerWorkspaces & UserComputerDrafts,
   input: unknown,
   signal: AbortSignal,
-): Promise<EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult> {
+): Promise<
+  EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult | DraftChangeResult
+> {
   if (!input || typeof input !== "object") throw new UserComputerError("COMPUTER_REQUEST_INVALID");
-  const request = input as Partial<ExecRequest | SeedRequest | DraftRequest>;
+  const request = input as Partial<ExecRequest | SeedRequest | DraftRequest | DraftChangeRequest>;
   if (!request.params || typeof request.params !== "object")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
   if (request.method === "settle")
     return computers.settleDraft(request.params as UserComputerDraftInput);
   if (request.method === "close")
     return computers.closeDraft(request.params as UserComputerDraftInput);
+  if (request.method === "apply")
+    return computers.applyDraftChange(
+      request.params as UserComputerDraftPathInput & { readonly hashLimitBytes: number },
+    );
+  if (request.method === "drop")
+    return computers.dropDraftChange(request.params as UserComputerDraftPathInput);
+  if (request.method === "read-change")
+    return computers.readDraftChange(
+      request.params as UserComputerDraftPathInput & { readonly maxBytes: number },
+    );
   if (request.method === "seed") {
     const { ownerId, source } = request.params as Partial<UserComputerSeedInput>;
     if (typeof ownerId !== "string" || typeof source !== "string")

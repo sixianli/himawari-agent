@@ -1,51 +1,45 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DOMAIN_ERROR_CODES,
-  DomainError,
   activateDeployment,
   assertAuthorityFence,
+  type BackgroundJobState,
+  type BackgroundOccurrence,
+  type BrowserSessionState,
   closeCoverageGap,
   createAgentId,
   createBackupId,
-  createCheckpointJobId,
   createCoverageGapId,
   createDeploymentId,
   createDeviceId,
   createGitHubReceiptId,
   createHealthSnapshotId,
   createJobId,
-  createMemoryGenerationId,
   createMemoryId,
   createMessageId,
-  createProductThreadMessage,
   createOccurrenceId,
   createOwnerId,
+  createProductThreadMessage,
   createSessionId,
-  createThreadCheckpointJob,
   createThreadId,
   createTransferId,
+  type DeploymentAuthorityState,
+  DOMAIN_ERROR_CODES,
+  DomainError,
   evaluateDeploymentHealth,
-  revokeBrowserSession,
+  type GitHubCoverageGap,
+  type GitHubWebhookReceipt,
+  type ProductMemoryLifecycle,
+  type RecoveryPointState,
   retireDeployment,
+  revokeBrowserSession,
+  type TransferState,
   transitionBackgroundJob,
-  transitionCheckpointJob,
   transitionGitHubReceipt,
-  transitionMemoryGeneration,
   transitionMemoryLifecycle,
   transitionOccurrence,
   transitionRecoveryPoint,
   transitionTransfer,
-  type BackgroundJobState,
-  type BackgroundOccurrence,
-  type BrowserSessionState,
-  type DeploymentAuthorityState,
-  type GitHubCoverageGap,
-  type GitHubWebhookReceipt,
-  type MemoryGenerationState,
-  type ProductMemoryLifecycle,
-  type RecoveryPointState,
-  type TransferState,
 } from "../src/index.ts";
 
 const ownerId = createOwnerId("owner-01");
@@ -128,49 +122,6 @@ describe("Thread checkpoint generation", () => {
         committedAt: "2026-08-26T00:00:00.000Z",
       }),
     ).toMatchObject({ id: "message-01", contentRef: "payload-message-01", sequence: 1 });
-  });
-
-  it("reuses job and generation identity across retry", () => {
-    const job = createThreadCheckpointJob({
-      id: createCheckpointJobId("checkpoint-01"),
-      generationId: createMemoryGenerationId("generation-01"),
-      ownerId,
-      agentId,
-      threadId: createThreadId("thread-01"),
-      sourceWatermark: 42,
-      policyVersion: "policy-v1",
-      requestedAt: "2026-08-26T00:00:00.000Z",
-    });
-    const retry = transitionCheckpointJob(transitionCheckpointJob(job, "running"), "retry_wait");
-
-    expect(transitionCheckpointJob(retry, "running")).toMatchObject({
-      id: job.id,
-      generationId: job.generationId,
-      sourceWatermark: 42,
-      status: "running",
-    });
-  });
-
-  it("makes a completed generation terminal", () => {
-    const generation: MemoryGenerationState = {
-      id: createMemoryGenerationId("generation-01"),
-      checkpointJobId: createCheckpointJobId("checkpoint-01"),
-      ownerId,
-      agentId,
-      threadId: createThreadId("thread-01"),
-      status: "pending",
-      modelDescriptorRef: "model-primary-v1",
-      policyVersion: "policy-v1",
-      outputRef: null,
-    };
-    const completed = transitionMemoryGeneration(
-      transitionMemoryGeneration(generation, "running"),
-      "completed",
-      "payload-generation-01",
-    );
-
-    expect(completed.outputRef).toBe("payload-generation-01");
-    expect(() => transitionMemoryGeneration(completed, "running")).toThrow(DomainError);
   });
 });
 
