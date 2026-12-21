@@ -451,6 +451,11 @@ describe("HTTP Gateway contract and security boundary", () => {
       markDeleted: async () => {
         throw new Error("unused");
       },
+      hold: async () => {
+        throw new Error("unused");
+      },
+      held: async () => null,
+      settleHeld: async () => null,
     };
     const payloads = {
       get: async (ref: string) => ({ ref }) as unknown as PayloadRecord,

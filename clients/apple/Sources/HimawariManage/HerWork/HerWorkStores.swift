@@ -103,8 +103,13 @@ public final class OwnerFilesStore {
     @ObservationIgnored private let fetch: (OwnerFile) async throws -> Data
     @ObservationIgnored private let readVersions: (String) async throws -> [OwnerFile]
     @ObservationIgnored private let readDiff: (String, String?) async throws -> OwnerFileDiff
+    @ObservationIgnored private let readHeld: (String) async throws -> HeldFileChange
 
     public init(gateway: ManageGateway, api: DeviceAPI) {
+        readHeld = { approvalId in
+            let payload: JSONValue = ["approvalRequestId": .string(approvalId)]
+            return try HeldFileChange.decode(try await gateway.read(.v2, "files.held.read", payload: payload))
+        }
         readDiff = { fileId, baseId in
             let payload: JSONValue = ["fileId": .string(fileId), "baseFileId": baseId.map { .string($0) } ?? .null]
             return try OwnerFileDiff.decode(try await gateway.read(.v2, "files.diff.read", payload: payload))
@@ -133,8 +138,12 @@ public final class OwnerFilesStore {
         self.init(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey)), api: api)
     }
 
-    init(files: [OwnerFile]?, diffs: [String: OwnerFileDiff] = [:], contents: [String: Data] = [:]) {
+    init(files: [OwnerFile]?, diffs: [String: OwnerFileDiff] = [:], contents: [String: Data] = [:], held: [String: HeldFileChange] = [:]) {
         let shown = files
+        readHeld = { approvalId in
+            guard let change = held[approvalId] else { throw ManageGatewayError.unknownType(.v2, "files.held.read") }
+            return change
+        }
         readDiff = { fileId, baseId in
             guard let diff = diffs[baseId.map { "\(fileId)|\($0)" } ?? fileId] else {
                 throw ManageGatewayError.unknownType(.v2, "files.diff.read")
@@ -206,6 +215,10 @@ public final class OwnerFilesStore {
 
     public func file(id fileId: String) async throws -> OwnerFile? {
         try await readVersions(fileId).first { $0.fileId == fileId }
+    }
+
+    public func heldChange(approvalId: String) async throws -> HeldFileChange {
+        try await readHeld(approvalId)
     }
 
     public func changeCounts(ofFileId fileId: String) async -> OwnerFileDiff? {
