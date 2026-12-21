@@ -68,7 +68,7 @@ flowchart LR
 | --- | --- | --- |
 | 1 | 主对话自己做的一轮，到 5 分钟直接记成失败，不接着做 | `scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json` 第 129 行 `"runMs": 300000`；`packages/application/src/services/run-coordinator.ts` 第 473 行 `RUN_EXECUTION_DEADLINE_EXCEEDED`；`apps/agent-service/src/developer-screens/failed.ts` 第 35 行“跑太久，超过时限”。生产当前值没有直接读回（未核实） |
 | 2 | 只有子线程被掐断后会接着做 | `apps/agent-service/src/production-inbox-delivery.ts` 第 345 到 347 行，`cutOff` 只在交给子线程的那条路里判断 |
-| 3 | 生产上几乎不开子线程 | 一共 11 个，全在第 1 层，12-08 以后没再开；12-01 起 300 轮只有 2 轮用过（运维只读查询，GitHub 运行 50011582834） |
+| 3 | 生产上几乎不开子线程 | 一共 11 个，全在第 1 层，12-08 以后没再开；12-01 起 300 轮只有 2 轮用过（12-17 的运维只读查询，GitHub 上那次运行的记录已经不在了） |
 | 4 | 评测里也不稳：该拆的 9 次只开了 4 次、过了 2 次；改过提示词后会开 3 到 4 个，但 4 次都没在 8 分钟内交回 | 12-06、12-09 任务树题集实跑（题集在 `scripts/evals/task-tree-live.eval.ts`），当时用的是 DeepSeek V4.1 Flash，不是现在的主模型 |
 | 5 | 开子线程要先写一长串说明，因为对方看不到主对话 | `packages/prompt-catalog/src/subthreads.ts` 的 `tools.open-subthread`：“它看不到主对话的全文，只看到你写的任务说明” |
 | 6 | 你在它干活时说的话，要等手上这一步做完才看到 | [Pi 二次开发规范](../pi-development-guide.md)：“`deliverAs: "steer"` 在当前这轮工具跑完、下一次请求模型之前送达” |
@@ -150,6 +150,7 @@ flowchart LR
 ## 后果
 
 - 改了你 11-24 说的“开一个干净上下文的子线程”，[PRD v0.3](https://claude.ai/artifact/WCCkPctmSLLatQJTgpFMVw) 第 1 项也这样写，同意后要一起改：干净的留给验收和分头查资料，其余用分身。你当时担心的“主对话太长会变差”仍然照顾到，因为做的过程不回主对话。
+- 做项目的线也从空白开始，这一点由写代码方案 ADR 0366 的决定 4 定（[PR 1504](https://github.com/sixianli/himawari-agent/pull/1504)）：那台项目电脑能上公网，所以只给开工单，不带你和 Himawari 的聊天内容。它不在第 3 条的两种用途里，进度、叫停、花费和交回结果仍照第 1 条共用。
 - 分身开头就很长，做着做着会先碰到压缩线，压缩时要多等一次。对比题里专门有 3 道测这个。
 - 过程放在后台，主对话只记得交回的结果；要细节时用现有的查看工具取。
 - 子线程的工具定义会变，缓存要重建一次。
