@@ -88,7 +88,6 @@ import type {
   StateRecord,
   SubthreadStorePort,
   ThreadArtifactStorePort,
-  ThreadDistillationStatePort,
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
@@ -862,10 +861,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   memoryProjectionJobs(): MemoryProjectionJobStatePort {
     return this.durable.memoryProjectionJobs();
-  }
-
-  threadDistillationState(): ThreadDistillationStatePort {
-    return this.durable.threadDistillationState();
   }
 
   threadRepository(): ThreadRepositoryPort {

@@ -27,7 +27,6 @@ import {
   ApplicationPortError,
   type GatewayAuthenticationContext,
   PORT_ERROR_CODES,
-  type ThreadDistillationStatePort,
   type ThreadGatewayControlPlanePort,
   type ThreadGatewayReadModelPort,
   type ThreadMutationReceipt,
@@ -163,7 +162,6 @@ export interface ProductThreadGatewayAdapterDependencies {
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
   readonly repository: ThreadRepositoryPort;
-  readonly checkpoints: ThreadDistillationStatePort;
   readonly commands: ThreadCommandService;
   readonly queries: ThreadQueryService;
   readonly forks: ThreadForkService;
@@ -654,35 +652,6 @@ export class ProductThreadGatewayAdapter
             policyRefs: lineage?.policyRefs ?? [],
             sourceContentAvailable: lineage?.sourceContentAvailable ?? false,
             forkedAt: lineage?.forkedAt ?? null,
-            snapshotRef,
-            generatedAt,
-          },
-        });
-      }
-      case "thread.checkpoint": {
-        const threadId = createThreadId(query.payload.threadId);
-        const work = await this.#dependencies.checkpoints.latestCheckpoint({
-          ownerId,
-          agentId,
-          threadId,
-          sourceWatermark: query.payload.sourceWatermark,
-        });
-        return parseResult({
-          ...responseEnvelope(query, "snapshot", "thread.checkpoint_snapshot"),
-          payload: {
-            threadId,
-            jobId: work?.jobId ?? null,
-            generationId: work?.generationId ?? null,
-            sourceWatermark: work?.sourceWatermark ?? null,
-            policyVersion: work?.policyVersion ?? null,
-            modelDescriptorRef: work?.modelDescriptorRef ?? null,
-            trigger: work?.trigger ?? null,
-            summaryRef: work?.summaryRef ?? null,
-            status: work?.status ?? null,
-            revision: work?.revision ?? null,
-            attemptCount: work?.attemptCount ?? null,
-            nextRetryAt: work?.nextRetryAt ?? null,
-            errorCode: work?.errorCode ?? null,
             snapshotRef,
             generatedAt,
           },

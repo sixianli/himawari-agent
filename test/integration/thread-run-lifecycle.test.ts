@@ -3217,7 +3217,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const threads = setup.repository.threadRepository();
     const gateway = new ProductThreadGatewayAdapter({
       repository: threads,
-      checkpoints: setup.repository.threadDistillationState(),
       commands: new ThreadCommandService({
         repository: threads,
         clock,

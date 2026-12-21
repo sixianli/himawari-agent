@@ -26,6 +26,7 @@
     "task.list": "P1-4 删出约定，见 docs/adr/0192",
     "task.set_state": "P1-4 删出约定，见 docs/adr/0192",
     "task.snapshot": "P1-4 删出约定，见 docs/adr/0192",
+    "thread.checkpoint": "线程蒸馏从没有写入方，这个查询只会读到空表，随蒸馏死代码一起删",
     "thread.checkpoint.request": "P1-4 删出约定，见 docs/adr/0192",
     "thread.timeline": "P1-4 删出约定，见 docs/adr/0192",
     "trace.detail": "P1-4 删出约定，见 docs/adr/0192",

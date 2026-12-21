@@ -39,7 +39,7 @@ struct DoneActionFilePage: View {
         }
         .safeAreaInset(edge: .bottom) {
             if let entry = store.entry(entryId) {
-                undoBar(entry)
+                undoBar(entry).pinnedBar("done-action.undo")
             }
         }
         .task(id: entryId) {

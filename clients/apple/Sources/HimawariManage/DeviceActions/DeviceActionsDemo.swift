@@ -18,6 +18,10 @@ public extension DeviceActionsModel {
         )
     }
 
+    static func demoHeldFile() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions[0] }
     static var demoDeniedPermission: PermissionState { DeviceActionsDemo.permissions[2] }
 }
@@ -49,6 +53,19 @@ enum DeviceActionsDemo {
                  "intentId":"owner-scope:calendar-delete","actionKind":"DELETE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["owner_presence_required"]},
        "confirmLabel":{"zh-CN":"删掉","en":"Delete","ja":"削除"},
        "declineLabel":{"zh-CN":"不删","en":"Keep it","ja":"残す"}}
+    ]
+    """)
+
+    static let heldFile: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_held","revision":1,"status":"pending","semanticSnapshotHash":"h5","finalRisk":"high",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"Himawari 想删掉 plants-vs-zombies.html","bodyPreview":"处理 Google 的 WPS 登录提醒时想删这个文件。还没删，删的那一步留在草稿里，你同意了才删。",
+                  "askedBecause":{"kind":"no_rule_allows"},"origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"}},
+       "intent":{"capabilityRef":"workspace.file.apply","operation":"apply","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:inbox:demo-wps",
+                 "intentId":"always-ask:held","actionKind":"DELETE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["context_external_content","run_source_external_event"]},
+       "confirmLabel":{"zh-CN":"同意删除","en":"Delete","ja":"削除する"},
+       "declineLabel":{"zh-CN":"不要","en":"Don't","ja":"やめる"}}
     ]
     """)
 
