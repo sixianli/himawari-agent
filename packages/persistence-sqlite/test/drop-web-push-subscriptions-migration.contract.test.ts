@@ -8,6 +8,7 @@ import {
   createVerifiedMigrationSnapshot,
   loadBundledMigrations,
   openQualifiedDatabase,
+  schemaCatalog,
 } from "../src/index.ts";
 
 const directories: string[] = [];
@@ -69,6 +70,7 @@ describe("drop web push subscriptions migration", () => {
         "apns_registrations",
       ]),
     );
+    expect(schemaCatalog.map(({ table }) => table)).not.toContain("web_push_subscriptions");
     database.close();
   });
 });
