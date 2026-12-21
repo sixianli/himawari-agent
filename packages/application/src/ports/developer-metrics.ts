@@ -1,4 +1,4 @@
-import type { ModelRequestPart } from "./model-usage.js";
+import type { ModelRequestPart, ModelToolLoading } from "./model-usage.js";
 
 export interface ServiceReleaseStart {
   readonly ownerId: string;
@@ -315,6 +315,15 @@ export interface DeveloperRunCall {
   readonly cacheReadTokens: number | null;
   readonly costMicros: number;
   readonly parts: readonly ModelRequestPart[] | null;
+  readonly toolLoading: ModelToolLoading | null;
+}
+
+export interface DeveloperSizeSample {
+  readonly provider: string;
+  readonly model: string;
+  readonly inputTokens: number;
+  readonly definitionWeight: number;
+  readonly otherWeight: number;
 }
 
 export interface DeveloperRunTool {
@@ -346,6 +355,8 @@ export interface DeveloperRunDetail {
   readonly approvals: readonly DeveloperRunApproval[];
   readonly events: readonly DeveloperRunEvent[];
   readonly summariesFirstSeen: readonly { readonly digest: string; readonly at: string }[];
+  readonly sizeSamples: readonly DeveloperSizeSample[];
+  readonly toolRuns: Readonly<Record<string, number>>;
 }
 
 export interface RunStepDurationInput {

@@ -245,9 +245,12 @@ const blockSchemas = {
         share: text,
         width: fraction,
         mark: nullable(enumeration(DEVELOPER_CONTEXT_MARKS)),
+        facts: limited(object({ key: text, value: text }), 4),
+        note: optionalText,
         items: limited(
           object({
             name: text,
+            note: optionalText,
             tokens: text,
             share: text,
             width: fraction,
@@ -256,13 +259,14 @@ const blockSchemas = {
             items: limited(
               object({
                 name: text,
+                note: optionalText,
                 tokens: text,
                 share: text,
                 width: fraction,
                 mark: nullable(enumeration(DEVELOPER_CONTEXT_MARKS)),
                 open: nullable(developerScreenRouteSchema),
               }),
-              40,
+              200,
             ),
           }),
           600,

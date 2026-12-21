@@ -36,7 +36,7 @@ async function opened() {
   } finally {
     database.close();
   }
-  return { repository };
+  return { repository, databasePath };
 }
 
 const observation = (runId: string, invocationId: string, extra: Record<string, unknown> = {}) => ({
@@ -86,6 +86,45 @@ describe("[ADR-0360-D1] tool usage over the last 30 days, for choosing which too
       compactionOutputTokens: 3_000,
       toolRuns: { web_search: 2, calendar_read: 1 },
     });
+  });
+
+  it("keeps what was recorded about each call's tools, and refuses a record that does not make sense", async () => {
+    const { repository, databasePath } = await opened();
+    const usage = repository.modelUsage();
+    const toolLoading = {
+      opening: ["web_search", "tool_search"],
+      deferred: [{ name: "calendar_read", weight: 300 }],
+      appended: true,
+      reloads: 0,
+    };
+    await usage.record(observation("r1", "i1", { toolLoading }));
+    await usage.record(observation("r1", "i2"));
+    for (const wrong of [
+      { reloads: -1 },
+      { opening: [""] },
+      { deferred: [{ name: "calendar_read", weight: 1.5 }] },
+      { appended: 1 },
+    ])
+      await expect(
+        usage.record(observation("r2", "bad", { toolLoading: { ...toolLoading, ...wrong } })),
+      ).rejects.toThrow();
+    const database = openQualifiedDatabase(databasePath);
+    try {
+      expect(database.prepare("SELECT * FROM model_request_tool_loading").all()).toEqual([
+        {
+          owner_id: "o",
+          agent_id: "a",
+          run_id: "r1",
+          invocation_id: "i1",
+          opening: '["web_search","tool_search"]',
+          deferred: '[["calendar_read",300]]',
+          appended: 1,
+          reloads: 0,
+        },
+      ]);
+    } finally {
+      database.close();
+    }
   });
 
   it("REVERSE: reports nothing for an owner with no records", async () => {

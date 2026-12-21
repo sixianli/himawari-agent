@@ -1326,6 +1326,17 @@ struct DeveloperContextRows: View {
             }
             .accessibilityValue(expanded.contains(index) ? M.developerExpanded : M.developerCollapsed)
             if expanded.contains(index) {
+                if let facts = part.facts {
+                    ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                        LabeledContent(fact.key) {
+                            Text(fact.value).monospacedDigit().foregroundStyle(Color.hmText)
+                        }
+                        .font(.footnote)
+                    }
+                }
+                if let note = part.note {
+                    Text(note).font(.footnote).foregroundStyle(Color.hmMuted)
+                }
                 ForEach(Array(part.items.enumerated()), id: \.offset) { itemIndex, item in
                     let key = "\(index).\(itemIndex)"
                     if item.items.isEmpty {
@@ -1335,7 +1346,7 @@ struct DeveloperContextRows: View {
                             if expandedItems.contains(key) { expandedItems.remove(key) } else { expandedItems.insert(key) }
                         } label: {
                             DeveloperContextRow(
-                                swatch: nil, name: item.name, count: nil, mark: item.mark,
+                                swatch: nil, name: item.name, count: nil, note: item.note, mark: item.mark,
                                 tokens: item.tokens, share: item.share,
                                 chevron: .chevronDown, flipped: expandedItems.contains(key),
                                 depth: 1, width: item.width, barSwatch: part.swatch)
@@ -1377,7 +1388,7 @@ struct DeveloperContextItemRow: View {
 
     private func row(chevron: IconName?) -> DeveloperContextRow {
         DeveloperContextRow(
-            swatch: nil, name: item.name, count: nil, mark: item.mark,
+            swatch: nil, name: item.name, count: nil, note: item.note, mark: item.mark,
             tokens: item.tokens, share: item.share, chevron: chevron, flipped: false,
             depth: depth, width: item.width, barSwatch: swatch)
     }
@@ -1387,6 +1398,7 @@ struct DeveloperContextRow: View {
     let swatch: String?
     let name: String
     let count: String?
+    var note: String? = nil
     let mark: String?
     let tokens: String
     let share: String
@@ -1412,13 +1424,18 @@ struct DeveloperContextRow: View {
                 }
             }
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                HStack(alignment: .firstTextBaseline, spacing: SL.rowTextGap) {
-                    Text(name).foregroundStyle(Color.hmText)
-                    if let count {
-                        Text(count).font(.footnote).foregroundStyle(Color.hmMuted)
+                if let count {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: SL.rowTextGap) { title(count) }
+                        VStack(alignment: .leading, spacing: SL.rowTextGap) { title(count) }
                     }
+                } else {
+                    Text(name).foregroundStyle(Color.hmText)
                 }
-                if let width, let barSwatch {
+                if let note {
+                    Text(note).font(.footnote).foregroundStyle(Color.hmMuted)
+                }
+                if let width, width > 0, let barSwatch {
                     GeometryReader { box in
                         Capsule()
                             .fill(DeveloperSwatch.color(barSwatch))
@@ -1446,5 +1463,10 @@ struct DeveloperContextRow: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func title(_ count: String) -> some View {
+        Text(name).foregroundStyle(Color.hmText)
+        Text(count).font(.footnote).foregroundStyle(Color.hmMuted)
     }
 }

@@ -101,6 +101,7 @@ export type {
   ModelRequestShape,
   ModelRequestText,
   ModelRequestTextKeeperPort,
+  ModelToolLoading,
   ModelUsageObservation,
   ModelUsageStorePort,
   ToolUsageStats,

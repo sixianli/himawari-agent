@@ -225,6 +225,29 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(Set(items.compactMap(\.open).map(\.screen)), ["text"])
     }
 
+    func testToolDefinitionsKeepHowTheyLoadAndWhichCanBeLoadedAndOlderScreensStillRead() throws {
+        struct Envelope: Decodable { let payload: DeveloperScreen }
+        let definitions = { (body: String) throws -> DeveloperContextPart in
+            let screen = try JSONDecoder().decode(Envelope.self, from: Data(body.utf8)).payload
+            for block in screen.blocks {
+                if case .context(let context) = block, let part = context.parts.first(where: { $0.swatch == "tools" }) { return part }
+            }
+            throw DecodingError.valueNotFound(DeveloperContextPart.self, .init(codingPath: [], debugDescription: "no tool definitions"))
+        }
+        let appended = try definitions(ManageDemo.developerModelStepToolsAppended)
+        XCTAssertEqual(appended.count, "常驻 8 个")
+        XCTAssertEqual(appended.facts?.map(\.value), ["追加在末尾", "0 次"])
+        XCTAssertEqual(appended.items.last?.note, "不占上下文")
+        XCTAssertEqual(appended.items.last?.items.count, 10)
+        let merged = try definitions(ManageDemo.developerModelStepToolsMerged)
+        XCTAssertEqual(merged.count, "常驻 13 个 + 这一代加载 1 个")
+        XCTAssertEqual(merged.facts?.map(\.value), ["并进列表", "1 次"])
+        let older = try definitions(ManageDemo.developerModelStep)
+        XCTAssertNil(older.facts)
+        XCTAssertNil(older.note)
+        XCTAssertEqual(older.items.compactMap(\.note), [])
+    }
+
     func testAMissedCallKeepsBothVersionsOfTheChangedPartTogetherAndMarksTheChangedCharactersRed() throws {
         struct Envelope: Decodable { let payload: DeveloperScreen }
         let screen = try JSONDecoder().decode(Envelope.self, from: Data(ManageDemo.developerMissCall.utf8)).payload

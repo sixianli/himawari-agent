@@ -21,7 +21,7 @@ const T0 = "2026-12-15T00:00:00.000Z";
 const OWNER = "owner-cache-tiers";
 const AGENT = "agent-cache-tiers";
 const DROPS_CHILDREN_FIRST =
-  "DROP TABLE model_request_parts;\nDROP TABLE model_request_shapes;\nDROP TABLE model_usage_observations;\n";
+  "DROP TABLE model_request_tool_loading;\nDROP TABLE model_request_parts;\nDROP TABLE model_request_shapes;\nDROP TABLE model_usage_observations;\n";
 
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
