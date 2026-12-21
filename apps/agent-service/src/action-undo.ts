@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   ACTION_UNDO_CHANGED_ERROR_CODE,
   ACTION_UNDO_FAILED_ERROR_CODE,
@@ -9,6 +8,7 @@ import {
   type ActionUndoResult,
   type ClockPort,
 } from "@himawari-agent/application";
+import { undoEntryId } from "./action-undo-id.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import {
   MEMORY_FORGET_CAPABILITY_REF,
@@ -54,10 +54,6 @@ export interface ActionUndoServiceOptions {
   readonly handlers: ReadonlyMap<string, ActionUndoHandler>;
   readonly output: (runId: string, toolCallId: string) => Promise<unknown>;
   readonly clock: ClockPort;
-}
-
-export function undoEntryId(id: string): string {
-  return `action-undo:${createHash("sha256").update(id).digest("hex")}`;
 }
 
 const SETTLED: Readonly<Record<Exclude<ActionUndoResult, "pending">, string | null>> =

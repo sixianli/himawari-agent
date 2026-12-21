@@ -14,11 +14,8 @@ import {
   ActionEntryDescriber,
   runAskReader,
 } from "../../apps/agent-service/src/action-entry-details.js";
-import {
-  ActionUndoService,
-  actionUndoHandlers,
-  undoEntryId,
-} from "../../apps/agent-service/src/action-undo.js";
+import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.js";
+import { undoEntryId } from "../../apps/agent-service/src/action-undo-id.js";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import {

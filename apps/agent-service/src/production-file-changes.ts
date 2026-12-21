@@ -17,7 +17,7 @@ import {
   type ThreadArtifactSource,
   type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
-import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
+import { isUndoEntryId } from "./action-undo-id.js";
 import {
   DRAFT_RUN_END_CALL,
   type ProductionComputerFiles,
@@ -25,6 +25,7 @@ import {
   type ProductionDraftHold,
   type ProductionDraftSettled,
 } from "./production-computer-tools.js";
+import type { ProductionFileChangeNotes } from "./production-file-change-notes.js";
 import {
   classifyThreadArtifact,
   ProductionThreadArtifacts,
@@ -535,6 +536,36 @@ export class ProductionFileChanges {
   }
 }
 
+interface EffectiveChange {
+  readonly runId: string | null;
+  readonly toolCallId: string | null;
+  readonly version: ThreadArtifact | null;
+}
+
+function effectiveChanges(history: readonly ThreadArtifact[]): readonly EffectiveChange[] {
+  const versions = [...history].sort((left, right) => left.version - right.version);
+  const changes: EffectiveChange[] = [];
+  for (const [index, version] of versions.entries()) {
+    if (version.source === "undo") changes.pop();
+    else changes.push({ runId: version.runId, toolCallId: version.toolCallId, version });
+    const next = versions[index + 1];
+    const deletedHere =
+      version.deletedAt !== null &&
+      (next?.deletedAt !== version.deletedAt ||
+        next.deletedRunId !== version.deletedRunId ||
+        next.deletedToolCallId !== version.deletedToolCallId);
+    if (!deletedHere) continue;
+    if (isUndoEntryId(version.deletedToolCallId)) changes.pop();
+    else
+      changes.push({
+        runId: version.deletedRunId,
+        toolCallId: version.deletedToolCallId,
+        version: null,
+      });
+  }
+  return changes;
+}
+
 export class ProductionFileChangeUndo {
   readonly #scope: ThreadArtifactScope;
   readonly #store: ThreadArtifactStorePort;
@@ -568,40 +599,26 @@ export class ProductionFileChangeUndo {
   async undo(entry: ActionLedgerEntry, undoId: string): Promise<ActionUndoResult> {
     const path = entry.preview;
     if (path === null) return "gone";
-    const versions = [
-      ...(await this.#store.versions({ ...this.#scope, threadId: entry.threadId, path })),
-    ].sort((left, right) => left.version - right.version);
-    const writer = this.#writer(new Date(Date.parse(this.#now()) + this.#deadlineMs).toISOString());
-    const made = versions.find(
-      (version) => version.runId === entry.runId && version.toolCallId === entry.toolCallId,
+    const states = effectiveChanges(
+      await this.#store.versions({ ...this.#scope, threadId: entry.threadId, path }),
     );
-    const newest = versions.at(-1);
-    if (made) {
-      if (newest?.id !== made.id || made.deletedAt !== null) return "changed";
-      if ((await writer.sha256(path)) !== made.sha256) return "changed";
-      const prior = [...versions].reverse().find((version) => version.version < made.version);
-      if (!prior || prior.deletedAt !== null) {
-        await writer.remove(path);
-        await this.#store.markDeleted({
-          ...this.#scope,
-          threadId: entry.threadId,
-          paths: [path],
-          deletedAt: this.#now(),
-          runId: entry.runId,
-          toolCallId: undoId,
-        });
-        return "undone";
-      }
-      return this.#restore(entry, undoId, prior, writer);
-    }
-    if (
-      !newest ||
-      newest.deletedRunId !== entry.runId ||
-      newest.deletedToolCallId !== entry.toolCallId
-    )
-      return "changed";
-    if ((await writer.sha256(path)) !== null) return "changed";
-    return this.#restore(entry, undoId, newest, writer);
+    const latest = states.at(-1);
+    if (latest?.runId !== entry.runId || latest.toolCallId !== entry.toolCallId) return "changed";
+    const writer = this.#writer(new Date(Date.parse(this.#now()) + this.#deadlineMs).toISOString());
+    if ((await writer.sha256(path)) !== (latest.version?.sha256 ?? null)) return "changed";
+    const prior = states.at(-2)?.version ?? null;
+    if (prior) return this.#restore(entry, undoId, prior, writer);
+    if (!latest.version) return "gone";
+    await writer.remove(path);
+    await this.#store.markDeleted({
+      ...this.#scope,
+      threadId: entry.threadId,
+      paths: [path],
+      deletedAt: this.#now(),
+      runId: entry.runId,
+      toolCallId: undoId,
+    });
+    return "undone";
   }
 
   async #restore(

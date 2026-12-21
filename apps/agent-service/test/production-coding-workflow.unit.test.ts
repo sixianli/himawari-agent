@@ -1050,6 +1050,77 @@ describe("工具在主人自己的电脑里跑", () => {
     expect(t.rows[0]?.deletedAt).toBe(now);
   });
 
+  it("[撤回] 从新到旧一步步撤：撤掉后一次改动后，前一次改动和新建也能接着撤", async () => {
+    const t = computerArtifactFixture({ "brief.html": "v1" });
+    const call = (id: string) => ({
+      ...t.f.call,
+      toolCallId: id,
+      capabilityRef: "coding.bash",
+      arguments: { command: id },
+    });
+    const write = async (id: string, text: string | null, next: Change) => {
+      if (text === null) delete t.files["brief.html"];
+      else t.files["brief.html"] = text;
+      t.change([next]);
+      await t.step(call(id), "bash");
+      return t.ledger.find((entry) => entry.toolCallId === id) as ActionLedgerEntry;
+    };
+    const path = "brief.html";
+    const made = await write("call:make", "v1", { path, kind: "created" });
+    const second = await write("call:second", "v2", {
+      path,
+      kind: "modified",
+      sha256Before: t.sha("v1"),
+    });
+    const third = await write("call:third", "v3", {
+      path,
+      kind: "modified",
+      sha256Before: t.sha("v2"),
+    });
+    const removed = await write("call:rm", null, {
+      path,
+      kind: "deleted",
+      sha256Before: t.sha("v3"),
+    });
+    expect(await t.oneTap(third)).toBe("changed");
+    expect(await t.oneTap(removed)).toBe("undone");
+    expect(t.files[path]).toBe("v3");
+    expect(await t.oneTap(second)).toBe("changed");
+    expect(await t.oneTap(third)).toBe("undone");
+    expect(t.files[path]).toBe("v2");
+    expect(await t.oneTap(second)).toBe("undone");
+    expect(t.files[path]).toBe("v1");
+    expect(await t.oneTap(made)).toBe("undone");
+    expect(t.files[path]).toBeUndefined();
+  });
+
+  it("[撤回] 反向：内容碰巧和旧版一样，但中间的改动没撤过，就不撤旧的那次", async () => {
+    const path = "same.md";
+    const t = computerArtifactFixture({ [path]: "a" });
+    const versions = ["a", "b", "a", "c"];
+    for (const [index, text] of versions.entries()) {
+      t.files[path] = text;
+      t.change([
+        index === 0
+          ? { path, kind: "created" }
+          : { path, kind: "modified", sha256Before: t.sha(versions[index - 1] as string) },
+      ]);
+      await t.step(
+        {
+          ...t.f.call,
+          toolCallId: `call:${index}`,
+          capabilityRef: "coding.bash",
+          arguments: { command: `${index}` },
+        },
+        "bash",
+      );
+    }
+    expect(await t.oneTap(t.ledger[3] as ActionLedgerEntry)).toBe("undone");
+    expect(t.files[path]).toBe("a");
+    expect(await t.oneTap(t.ledger[0] as ActionLedgerEntry)).toBe("changed");
+    expect(t.files[path]).toBe("a");
+  });
+
   it("[产物] 改了一个从没登记过的文件：记进做过的事但不能撤回（没有旧副本）", async () => {
     const t = computerArtifactFixture({ "old.txt": "new" });
     t.change([{ path: "old.txt", kind: "modified", sha256Before: t.sha("old") }]);

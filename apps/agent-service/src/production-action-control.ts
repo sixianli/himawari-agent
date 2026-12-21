@@ -24,7 +24,8 @@ import {
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { ACTION_TRY_UNDO_EVENT, renderPrompt } from "@himawari-agent/prompt-catalog";
 import type { ActionEntryDescriber } from "./action-entry-details.js";
-import { type ActionUndoService, undoEntryId } from "./action-undo.js";
+import type { ActionUndoService } from "./action-undo.js";
+import { undoEntryId } from "./action-undo-id.js";
 import { isConflict } from "./context-external-content.js";
 import { ownerActionHoldSeconds } from "./owner-scope-authorization.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
