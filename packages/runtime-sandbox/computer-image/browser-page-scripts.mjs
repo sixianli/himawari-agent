@@ -65,6 +65,8 @@ export function snapshotScript({ attribute, prefix }) {
   const lines = [];
   let current = "";
   let counter = 0;
+  let top = null;
+  let under = false;
 
   const everything = (root) =>
     [...root.querySelectorAll("*")].flatMap((element) =>
@@ -121,11 +123,21 @@ export function snapshotScript({ attribute, prefix }) {
     return null;
   };
 
+  const childrenOf = (element) => {
+    if (element.shadowRoot) return element.shadowRoot.childNodes;
+    if (element.tagName === "SLOT") {
+      const given = element.assignedNodes();
+      return given.length > 0 ? given : element.childNodes;
+    }
+    if (element.tagName === "DETAILS" && !element.open)
+      return [...element.children].filter((child) => child.tagName === "SUMMARY").slice(0, 1);
+    return element.childNodes;
+  };
   const wordsIn = (node, leaveOut) => {
     if (node.nodeType === Node.TEXT_NODE) return ` ${node.textContent}`;
     if (node.nodeType !== Node.ELEMENT_NODE || SKIP.has(node.tagName.toUpperCase())) return "";
     if (node.tagName === "IMG") return ` ${node.getAttribute("alt") || ""}`;
-    return [...node.childNodes]
+    return [...childrenOf(node)]
       .filter((child) => child.nodeType !== Node.ELEMENT_NODE || !leaveOut(child))
       .map((child) => wordsIn(child, leaveOut))
       .join("");
@@ -159,6 +171,7 @@ export function snapshotScript({ attribute, prefix }) {
       () => element.getAttribute("alt"),
       () => (role === "button" && element.tagName === "INPUT" ? element.value : ""),
       () => (noWordsOfItsOwn ? element.getAttribute("name") : pictureWords(element)),
+      () => (noWordsOfItsOwn ? "" : wordsIn(element, () => false)),
     ];
     for (const candidate of candidates) {
       const words = tidy(candidate());
@@ -239,15 +252,15 @@ export function snapshotScript({ attribute, prefix }) {
     current += ` [${ref} ${role} "${name}"${stateOf(element, role, name)}]`;
   };
 
-  const childrenOf = (element) => {
-    if (element.shadowRoot) return element.shadowRoot.childNodes;
-    if (element.tagName === "SLOT") {
-      const given = element.assignedNodes();
-      return given.length > 0 ? given : element.childNodes;
-    }
-    if (element.tagName === "DETAILS" && !element.open)
-      return [...element.children].filter((child) => child.tagName === "SUMMARY").slice(0, 1);
-    return element.childNodes;
+  const onlyDecoration = (element) => {
+    if (element.getAttribute("aria-hidden") !== "true") return false;
+    const box = element.getBoundingClientRect();
+    return (
+      box.right <= 0 ||
+      box.left >= innerWidth ||
+      Number(getComputedStyle(element).opacity) === 0 ||
+      !everything(element).some((child) => roleOf(child) && sized(child))
+    );
   };
   const walk = (node, around) => {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -256,8 +269,9 @@ export function snapshotScript({ attribute, prefix }) {
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const element = node;
+    if (under && element === top) return;
     const tag = element.tagName.toUpperCase();
-    if (SKIP.has(tag) || element.getAttribute("aria-hidden") === "true") return;
+    if (SKIP.has(tag) || onlyDecoration(element)) return;
     const style = getComputedStyle(element);
     const byLabel = drawnByItsLabel(element, style);
     if (style.display === "none" && !byLabel) return;
@@ -305,15 +319,66 @@ export function snapshotScript({ attribute, prefix }) {
     for (const child of childrenOf(element)) walk(child, inside);
     if (block) flush();
   };
-  if (document.body) walk(document.body, { shown: true, pointer: false, controlsOnly: false });
+  const outside = { shown: true, pointer: false, controlsOnly: false };
+  const above = (inner) => inner.parentElement ?? inner.getRootNode().host ?? null;
+  const holds = (outer, inner) => {
+    for (let at = inner; at; at = above(at)) if (at === outer) return true;
+    return false;
+  };
+  const shownAt = (x, y) => {
+    let found = document.elementFromPoint(x, y);
+    while (found?.shadowRoot) {
+      const deeper = found.shadowRoot.elementFromPoint(x, y);
+      if (!deeper || deeper === found) break;
+      found = deeper;
+    }
+    return found;
+  };
+  const layerOf = (element) => {
+    let layer = null;
+    for (let at = element; at && at !== document.body; at = above(at))
+      if (
+        getComputedStyle(at).position === "fixed" ||
+        at.matches("dialog[open], [aria-modal=true], [role=dialog], [role=alertdialog]")
+      )
+        layer = at;
+    return layer;
+  };
+  const onTop = () => {
+    if (prefix) return null;
+    const layer = layerOf(shownAt(innerWidth / 2, innerHeight / 2));
+    if (!layer) return null;
+    const covers = everything(document.body).some((element) => {
+      if (holds(layer, element) || !roleOf(element) || !sized(element)) return false;
+      const box = element.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
+      const cover = layerOf(shownAt(x, y));
+      return cover !== null && !holds(cover, element);
+    });
+    return covers ? layer : null;
+  };
+  if (document.body) {
+    top = onTop();
+    if (top) {
+      lines.push("[on top of the page]");
+      walk(top, outside);
+      flush();
+      lines.push("[the page under it]");
+    }
+    under = true;
+    walk(document.body, outside);
+  }
   flush();
   return lines.join("\n");
 }
 
-export function onElement({ attribute, ref, step, text, option }) {
+export function onElement({ attribute, ref, step, text, option, before }) {
   const WORDS_CHARACTERS = 120;
   const OPTIONS_CHARACTERS = 1200;
   const REFS_SHOWN = 8;
+  const KEPT_AFTER_MS = 50;
   const NO_FILE_CHOICE = "choosing a file for a web page is not possible here";
   const WRITTEN_AS = {
     date: "YYYY-MM-DD",
@@ -337,6 +402,15 @@ export function onElement({ attribute, ref, step, text, option }) {
     for (let at = inner; at; at = above(at)) if (at === outer) return true;
     return false;
   };
+  const shownAt = (x, y) => {
+    let found = document.elementFromPoint(x, y);
+    while (found?.shadowRoot) {
+      const deeper = found.shadowRoot.elementFromPoint(x, y);
+      if (!deeper || deeper === found) break;
+      found = deeper;
+    }
+    return found;
+  };
   const element = find(document);
   if (!element) return { missing: true };
   const tag = element.tagName;
@@ -351,6 +425,8 @@ export function onElement({ attribute, ref, step, text, option }) {
     element.dispatchEvent(new Event("change", { bubbles: true }));
     return {};
   };
+  const secret = type === "password";
+  const held = () => (element.isContentEditable ? element.innerText : (element.value ?? ""));
   const optionFor = () => {
     const options = [...element.options];
     const found = options.findIndex(
@@ -367,20 +443,35 @@ export function onElement({ attribute, ref, step, text, option }) {
       if (type === "file") return { problem: NO_FILE_CHOICE };
       if (element.disabled) return { problem: "this field is disabled" };
       if (tag === "SELECT") return optionFor();
-      if (tag !== "INPUT") return {};
+      const was = { before: secret ? "" : held() };
+      if (tag !== "INPUT") return was;
       if (type === "checkbox" || type === "radio")
         return { problem: `a ${type} takes click, not type` };
       if (element.readOnly)
         return { problem: "this field is read-only; click it, the page fills it in itself" };
       const isNumber = type === "number" || type === "range";
-      if (!isNumber && !WRITTEN_AS[type]) return {};
+      if (!isNumber && !WRITTEN_AS[type]) return was;
       const trial = element.cloneNode();
       trial.value = text;
       const written = type === "color" ? text.toLowerCase() : text;
       const taken = type === "number" ? trial.value !== "" : trial.value === written;
-      if (text === "" || taken) return { exact: type !== "number" };
+      if (text === "" || taken) return { ...was, exact: type !== "number" };
       const range = element.min && element.max ? ` ${element.min} to ${element.max}` : "";
       return { problem: `this field takes ${WRITTEN_AS[type] ?? `number${range}`}` };
+    },
+    kept: async () => {
+      await new Promise((resolve) => setTimeout(resolve, KEPT_AFTER_MS));
+      if (text === "" || !element.isConnected) return {};
+      const words = held();
+      if (words !== "" && (words !== before || tidy(words) === tidy(text))) return {};
+      const { problem } = steps.inTheWay();
+      const now = words === "" ? "empty" : `"${tidy(words).slice(0, WORDS_CHARACTERS)}"`;
+      return {
+        lost:
+          problem ??
+          `the page did not keep these words, the field is still ${secret ? "as it was" : now}`,
+        covered: Boolean(problem),
+      };
     },
     press: () => {
       if (type === "file") return { problem: NO_FILE_CHOICE };
@@ -404,21 +495,26 @@ export function onElement({ attribute, ref, step, text, option }) {
       const { x, y, box } = middle();
       if (box.width === 0 || box.height === 0)
         return { problem: "it is not shown on the page now" };
-      let top = document.elementFromPoint(x, y);
-      while (top?.shadowRoot) {
-        const deeper = top.shadowRoot.elementFromPoint(x, y);
-        if (!deeper || deeper === top) break;
-        top = deeper;
-      }
+      const top = shownAt(x, y);
       if (!top) return { problem: "it is outside the part of the page that can be shown" };
       if (holds(element, top) || holds(top, element)) return {};
-      let cover = top;
-      while (above(cover) && !holds(above(cover), element)) cover = above(cover);
-      const words = tidy(cover.innerText).slice(0, WORDS_CHARACTERS);
-      const refs = [cover, ...cover.querySelectorAll(`[${attribute}]`)]
-        .map((inside) => inside.getAttribute(attribute))
-        .filter(Boolean)
-        .slice(0, REFS_SHOWN);
+      const wholeOf = (part) => {
+        let whole = part;
+        while (above(whole) && !holds(above(whole), element)) whole = above(whole);
+        return whole;
+      };
+      const described = (part) => {
+        const cover = wholeOf(part);
+        const refs = [cover, ...cover.querySelectorAll(`[${attribute}]`)]
+          .map((inside) => inside.getAttribute(attribute))
+          .filter(Boolean)
+          .slice(0, REFS_SHOWN);
+        return { words: tidy(cover.innerText).slice(0, WORDS_CHARACTERS), refs };
+      };
+      let { words, refs } = described(top);
+      const middleOfScreen = shownAt(innerWidth / 2, innerHeight / 2);
+      if (!words && refs.length === 0 && middleOfScreen && !holds(middleOfScreen, element))
+        ({ words, refs } = described(middleOfScreen));
       return {
         problem: `something is on top of it${words ? `: "${words}"` : ""}${refs.length > 0 ? `, with ${refs.join(", ")} in it` : ""}`,
       };

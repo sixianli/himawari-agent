@@ -58,6 +58,35 @@ const PAGES: Readonly<Record<string, string>> = {
   "/covered": `<!doctype html><title>covered</title>
     <button onclick="out.textContent = 'ordered'">Order now</button><p id="out">not ordered</p>
     <div id="cookies" style="position:fixed;inset:0;background:#fff9"><p>We use cookies on this site</p><button onclick="cookies.remove()">Accept all</button></div>`,
+  "/signup": `<!doctype html><title>signup</title>
+    <label>City <input oninput="if (document.querySelector('#offer')) this.value = ''; out.textContent = 'going to ' + this.value"></label>
+    <button>Search</button><p id="out"></p>
+    <div id="shade" style="position:fixed;inset:0;background:#0009"></div>
+    <div id="offer" style="position:fixed;inset:30%;background:#fff"><p>Sign in and save 10%</p><button onclick="shade.remove(); offer.remove()">No thanks</button></div>`,
+  "/picky": `<!doctype html><title>picky</title>
+    <label>Phone <input id="phone" value="+81"></label><label>Broken <input oninput="this.value = ''"></label><p id="out"></p>
+    <script>
+      let typed = "";
+      phone.onkeydown = (event) => { if (event.key.length === 1 && !event.ctrlKey) typed += event.key; };
+      phone.oninput = () => { phone.value = typed || "+81"; out.textContent = "calling " + phone.value; };
+    </script>`,
+  "/marked": `<!doctype html><title>marked</title>
+    <main aria-hidden="true"><h1>Notice about the earthquake</h1><a href="/notice">Read the notice</a></main>
+    <shop-button>Accept all</shop-button>
+    <p>Saved <span aria-hidden="true">check_circle</span></p>
+    <div aria-hidden="true" style="position:fixed;left:-400px;width:300px"><a href="/menu">Side menu</a></div>
+    <script>
+      customElements.define("shop-text", class extends HTMLElement {
+        connectedCallback() { this.attachShadow({ mode: "open" }).innerHTML = "<span><slot></slot></span>"; }
+      });
+      customElements.define("shop-button", class extends HTMLElement {
+        connectedCallback() { this.attachShadow({ mode: "open" }).innerHTML = "<button><shop-text><slot></slot></shop-text></button>"; }
+      });
+    </script>`,
+  "/app": `<!doctype html><title>app</title>
+    <nav style="height:40px"><a href="/inbox">Inbox</a></nav>
+    <main style="position:fixed;inset:60px 0 60px 0;overflow:auto"><h1>Letters</h1><button>Write</button></main>
+    <div style="position:fixed;bottom:0;height:50px">We use cookies <button>Fine</button></div>`,
   "/quiet": `<!doctype html><title>quiet</title><style>label, .wrap { cursor: pointer } ul { cursor: pointer }</style>
     <details><summary>More</summary><p>folded away</p></details>
     <p style="display:none">not displayed</p><div style="visibility:hidden">invisible <b style="visibility:visible">but this shows</b></div>
@@ -150,6 +179,18 @@ describe("Himawari sees and can use what a person sees on a page", () => {
   );
 
   it(
+    "[I-261220-qou7] reads a page that marks its own main part as hidden, and names a button whose words sit in a web component",
+    async () => {
+      const text = await open("/marked");
+      expect(text).toContain("Notice about the earthquake");
+      expect(text).toMatch(/link "Read the notice"/u);
+      expect(text).toMatch(/button "Accept all"/u);
+      for (const unseen of ["check_circle", "Side menu"]) expect(text).not.toContain(unseen);
+    },
+    CALL_MS,
+  );
+
+  it(
     "[I-261220-qou7] shows what a list offers and what a field takes, and says why when it does not fit",
     async () => {
       let text = await open("/form");
@@ -203,6 +244,54 @@ describe("Himawari sees and can use what a person sees on a page", () => {
       expect((blocked as { note: string }).note).toContain(refOf(text, /^button Accept all$/u));
       const cleared = await press(text, /^button Accept all$/u);
       expect(await press(cleared, /^button Order now$/u)).toContain("ordered");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261220-qou7] tells first what lies on top of the page, and does not say it typed when the page threw the words away",
+    async () => {
+      let text = await open("/signup");
+      expect(text.split("\n")).toEqual([
+        "[on top of the page]",
+        "Sign in and save 10%",
+        expect.stringMatching(/^\[e1 button "No thanks"\]$/u),
+        "[the page under it]",
+        expect.stringMatching(/^City \[e2 textbox "City" \(empty\)\] \[e3 button "Search"\]$/u),
+      ]);
+      const lost = await fill(text, /^textbox City$/u, "Kyoto").catch((error: unknown) => error);
+      expect(lost).toMatchObject({
+        code: "BROWSER_ACTION_FAILED",
+        note: expect.stringContaining("Sign in and save 10%"),
+      });
+      expect((lost as { note: string }).note).toContain("e1");
+      text = await press(text, /^button No thanks$/u);
+      expect(text).not.toContain("[on top of the page]");
+      expect(await fill(text, /^textbox City$/u, "Kyoto")).toContain("going to Kyoto");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261220-qou7] types key by key where a page only listens to keys, and says so when nothing is kept",
+    async () => {
+      const text = await open("/picky");
+      expect(await fill(text, /^textbox Phone$/u, "0312345678")).toContain("calling 0312345678");
+      await expect(fill(text, /^textbox Broken$/u, "Kyoto")).rejects.toMatchObject({
+        code: "BROWSER_ACTION_FAILED",
+        note: expect.stringContaining("the page did not keep these words"),
+      });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[reverse] does not call the page itself or a bar at the bottom something on top",
+    async () => {
+      const text = await open("/app");
+      expect(text).not.toContain("on top of the page");
+      expect(text.indexOf("Inbox")).toBeLessThan(text.indexOf("Letters"));
+      expect(text.indexOf("Letters")).toBeLessThan(text.indexOf("We use cookies"));
     },
     CALL_MS,
   );

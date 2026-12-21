@@ -395,6 +395,11 @@ async function press(key) {
   for (const event of keyEvents(key)) await command("Input.dispatchKeyEvent", event);
 }
 
+async function pressCharacter(character) {
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: character, text: character });
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: character });
+}
+
 async function stepImage(request, response) {
   if (request.stepImageQuality === undefined || session.tabId === null) return response;
   const shot = await withTimeout(
@@ -504,13 +509,20 @@ async function act(request) {
   if (request.action === "type") {
     if (typeof request.text !== "string") throw new BrowserError("BROWSER_INPUT_INVALID", "text");
     await acting(async () => {
-      const { option, exact } = await ask(request, "field");
+      const { option, exact, before } = await ask(request, "field");
       if (option !== undefined) await ask(request, "choose", { option });
       else if (exact) await ask(request, "write");
       else {
         await ask(request, "focus");
         if (request.text === "") await press("Backspace");
         else await command("Input.insertText", { text: request.text });
+        let kept = await ask(request, "kept", { before });
+        if (kept.lost && !kept.covered) {
+          await ask(request, "focus");
+          for (const character of request.text) await pressCharacter(character);
+          kept = await ask(request, "kept", { before });
+        }
+        if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
       }
       if (request.submit === true) await press("Enter");
     });

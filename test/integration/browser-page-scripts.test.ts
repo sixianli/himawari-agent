@@ -59,7 +59,7 @@ describe("the steps Himawari's Chrome extension does inside the owner's page", (
       expect(picked).toEqual({ option: 1 });
       await on(city, "choose", picked);
       const day = refIn(text, "Day");
-      expect(await on(day, "field", { text: "2026-12-25" })).toEqual({ exact: true });
+      expect(await on(day, "field", { text: "2026-12-25" })).toMatchObject({ exact: true });
       await on(day, "write", { text: "2026-12-25" });
       expect(await on(refIn(text, "Agree"), "press")).toEqual({ pressed: true });
       expect(await page.textContent("#heard")).toBe(

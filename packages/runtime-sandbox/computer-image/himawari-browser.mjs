@@ -1345,10 +1345,10 @@ class BrowserSession {
     if (request.linkOnly && !(await target.evaluate(isPlainLink)))
       throw new BrowserError("BROWSER_CLICK_NEEDS_APPROVAL", request.ref);
     const frame = this.#frameOf(page, request.ref);
-    const ask = async (step) => {
+    const ask = async (step, more = {}) => {
       const { attribute, ref, text } = { attribute: REF_ATTRIBUTE, ...request };
       const answer = await within(
-        frame.evaluate(onElement, { attribute, ref, text, step }),
+        frame.evaluate(onElement, { attribute, ref, text, step, ...more }),
         request.actionTimeoutMs,
         { problem: "the page is not responding" },
       );
@@ -1375,7 +1375,17 @@ class BrowserSession {
           { index: field.option },
           { timeout: request.actionTimeoutMs, noWaitAfter: true },
         );
-      else await target.fill(request.text, { timeout: request.actionTimeoutMs });
+      else {
+        const timeout = request.actionTimeoutMs;
+        await target.fill(request.text, { timeout });
+        let kept = await ask("kept", field);
+        if (kept.lost && !kept.covered) {
+          await target.press("ControlOrMeta+a", { timeout });
+          await target.pressSequentially(request.text, { timeout });
+          kept = await ask("kept", field);
+        }
+        if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
+      }
       if (request.submit)
         await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
     });
