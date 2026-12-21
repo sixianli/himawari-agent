@@ -232,6 +232,78 @@ describe("[FD-1] thread artifact storage", () => {
     expect(files.has("m820")).toBe(false);
   });
 
+  it("[I-261216-l8rv] 扣在草稿里等同意的改动：同一次调用只记一次，同一路径的新扣留取代旧的，回答只认一次", async () => {
+    const { repository, store } = await open();
+    try {
+      const held = {
+        id: "held-1",
+        threadId: "thread-1",
+        runId: "run-1",
+        toolCallId: "call-rm",
+        approvalId: "approval-1",
+        path: "plants-vs-zombies.html",
+        kind: "deleted" as const,
+        beforeArtifactId: "a1",
+        sha256Before: SHA_A,
+        sha256After: null,
+        sizeBytes: null,
+        proposedCopyRef: null,
+        createdAt: T0,
+        expiresAt: "2026-10-29T05:00:00.000Z",
+      };
+      const first = await store.hold({ ...scope, change: held });
+      expect(first).toMatchObject({ created: true, change: { state: "pending", settledAt: null } });
+      expect((await store.hold({ ...scope, change: held })).created).toBe(false);
+      expect(await store.held({ ...scope, approvalId: "approval-1" })).toMatchObject({
+        path: "plants-vs-zombies.html",
+        kind: "deleted",
+      });
+
+      const later = "2026-10-28T06:00:00.000Z";
+      await store.hold({
+        ...scope,
+        change: {
+          ...held,
+          id: "held-2",
+          approvalId: "approval-2",
+          runId: "run-2",
+          kind: "modified",
+          sha256After: SHA_B,
+          sizeBytes: 12,
+          proposedCopyRef: "copy-held-2",
+          createdAt: later,
+        },
+      });
+      expect(await store.held({ ...scope, approvalId: "approval-1" })).toMatchObject({
+        state: "replaced",
+        settledAt: later,
+      });
+
+      const applied = await store.settleHeld({
+        ...scope,
+        id: "held-2",
+        state: "applied",
+        settledAt: later,
+      });
+      expect(applied).toMatchObject({
+        state: "applied",
+        sizeBytes: 12,
+        proposedCopyRef: "copy-held-2",
+      });
+      expect(
+        await store.settleHeld({ ...scope, id: "held-2", state: "dropped", settledAt: later }),
+      ).toMatchObject({ state: "applied" });
+      await expect(
+        store.hold({
+          ...scope,
+          change: { ...held, id: "held-3", approvalId: "approval-3", sha256After: SHA_B },
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await repository.close();
+    }
+  });
+
   it("[FD-1] hides a file after it is deleted and registers it again when it comes back", async () => {
     const { repository, store } = await open();
     try {

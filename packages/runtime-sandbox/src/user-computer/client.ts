@@ -1,7 +1,10 @@
 import { createConnection, type Socket } from "node:net";
 import {
   USER_COMPUTER_ERROR_CODES,
+  type UserComputerDraftApplyResult,
+  type UserComputerDraftFile,
   type UserComputerDraftInput,
+  type UserComputerDraftPathInput,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
   UserComputerError,
@@ -21,8 +24,12 @@ export {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
+  type UserComputerDraftApplyResult,
   type UserComputerDraftChange,
+  type UserComputerDraftFile,
+  type UserComputerDraftHold,
   type UserComputerDraftInput,
+  type UserComputerDraftPathInput,
   type UserComputerDraftReport,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
@@ -67,6 +74,22 @@ export interface DraftRequest {
   readonly params: UserComputerDraftInput;
 }
 
+export type DraftChangeRequest =
+  | {
+      readonly method: "apply";
+      readonly params: UserComputerDraftPathInput & { readonly hashLimitBytes: number };
+    }
+  | { readonly method: "drop"; readonly params: UserComputerDraftPathInput }
+  | {
+      readonly method: "read-change";
+      readonly params: UserComputerDraftPathInput & { readonly maxBytes: number };
+    };
+
+export type DraftChangeResult =
+  | UserComputerDraftApplyResult
+  | { readonly dropped: boolean }
+  | UserComputerDraftFile;
+
 export interface EncodedExecResult {
   readonly exitCode: number;
   readonly stdout: string;
@@ -77,7 +100,11 @@ export interface EncodedExecResult {
 export type Reply =
   | {
       readonly ok: true;
-      readonly result: EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult;
+      readonly result:
+        | EncodedExecResult
+        | UserComputerSeedResult
+        | UserComputerDraftSettleResult
+        | DraftChangeResult;
     }
   | {
       readonly ok: false;
@@ -223,10 +250,28 @@ export class UserComputerClient
     return (await this.call({ method: "close", params: input })) as UserComputerDraftSettleResult;
   }
 
+  async applyDraftChange(
+    input: UserComputerDraftPathInput & { readonly hashLimitBytes: number },
+  ): Promise<UserComputerDraftApplyResult> {
+    return (await this.call({ method: "apply", params: input })) as UserComputerDraftApplyResult;
+  }
+
+  async dropDraftChange(input: UserComputerDraftPathInput): Promise<{ readonly dropped: boolean }> {
+    return (await this.call({ method: "drop", params: input })) as { readonly dropped: boolean };
+  }
+
+  async readDraftChange(
+    input: UserComputerDraftPathInput & { readonly maxBytes: number },
+  ): Promise<UserComputerDraftFile> {
+    return (await this.call({ method: "read-change", params: input })) as UserComputerDraftFile;
+  }
+
   private call(
-    request: ExecRequest | SeedRequest | DraftRequest,
+    request: ExecRequest | SeedRequest | DraftRequest | DraftChangeRequest,
     signal?: AbortSignal,
-  ): Promise<EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult> {
+  ): Promise<
+    EncodedExecResult | UserComputerSeedResult | UserComputerDraftSettleResult | DraftChangeResult
+  > {
     if (signal?.aborted) return Promise.reject(new UserComputerError("COMPUTER_CANCELLED"));
     return new Promise((resolve, reject) => {
       const socket = createConnection(this.socketPath);

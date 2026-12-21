@@ -193,6 +193,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "files.versions.snapshot",
   "files.diff.read",
   "files.diff.snapshot",
+  "files.held.read",
+  "files.held.snapshot",
   "login.devices.read",
   "login.devices.snapshot",
   "login.device.revoke",
@@ -1517,6 +1519,45 @@ const filesDiffSnapshotSchema = object({
     fileId: machineString,
     after: fileListItemSchema,
     before: nullable(fileListItemSchema),
+    kind: enumeration(FILE_DIFF_KINDS),
+    added: integer(0),
+    removed: integer(0),
+    beforeLineCount: integer(0),
+    afterLineCount: integer(0),
+    hunks: array(
+      object({
+        oldStart: integer(0),
+        oldLines: integer(0),
+        newStart: integer(0),
+        newLines: integer(0),
+        lines: array(fileDiffLineSchema),
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+export const FILE_HELD_CHANGE_KINDS = ["modified", "deleted"] as const;
+export const FILE_HELD_STATES = [
+  "pending",
+  "applied",
+  "dropped",
+  "changed",
+  "replaced",
+  "expired",
+] as const;
+const filesHeldQuerySchema = object({
+  ...envelope("query", "files.held.read"),
+  payload: object({ approvalRequestId: machineString }),
+});
+const filesHeldSnapshotSchema = object({
+  ...envelope("snapshot", "files.held.snapshot"),
+  payload: object({
+    approvalRequestId: machineString,
+    change: enumeration(FILE_HELD_CHANGE_KINDS),
+    state: enumeration(FILE_HELD_STATES),
+    current: nullable(fileListItemSchema),
+    proposedSizeBytes: nullable(integer(0)),
+    expiresAt: timestamp,
     kind: enumeration(FILE_DIFF_KINDS),
     added: integer(0),
     removed: integer(0),
@@ -3969,6 +4010,8 @@ const schemasByType = {
   "files.versions.snapshot": filesVersionsSnapshotSchema,
   "files.diff.read": filesDiffQuerySchema,
   "files.diff.snapshot": filesDiffSnapshotSchema,
+  "files.held.read": filesHeldQuerySchema,
+  "files.held.snapshot": filesHeldSnapshotSchema,
   "login.devices.read": loginDevicesQuerySchema,
   "login.devices.snapshot": loginDevicesSnapshotSchema,
   "login.device.revoke": loginDeviceRevokeCommandSchema,

@@ -35,9 +35,16 @@ function computers(
   return { exec, port: { exec, ...unusedDrafts } as UserComputers & UserComputerDrafts };
 }
 
+const unused = async (): Promise<never> => {
+  throw new Error("UNUSED");
+};
+
 const unusedDrafts = {
-  settleDraft: async () => ({ changes: [], truncated: false }),
-  closeDraft: async () => ({ changes: [], truncated: false }),
+  settleDraft: async () => ({ changes: [], truncated: false, pendingUntil: null }),
+  closeDraft: async () => ({ changes: [], truncated: false, pendingUntil: null }),
+  applyDraftChange: unused,
+  dropDraftChange: unused,
+  readDraftChange: unused,
 };
 
 describe("电脑里的文件", () => {
@@ -46,14 +53,15 @@ describe("电脑里的文件", () => {
     const closed: UserComputerDraftInput[] = [];
     const files = createProductionComputerFiles({
       computers: {
+        ...unusedDrafts,
         exec: vi.fn(),
         settleDraft: async (input) => {
           settled.push(input);
-          return { changes: [], truncated: false };
+          return { changes: [], truncated: false, pendingUntil: null };
         },
         closeDraft: async (input) => {
           closed.push(input);
-          return { changes: [], truncated: false };
+          return { changes: [], truncated: false, pendingUntil: null };
         },
       },
     });

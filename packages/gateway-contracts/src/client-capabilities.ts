@@ -220,6 +220,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "files.list.read"),
   query("v2", "files.versions.read"),
   query("v2", "files.diff.read"),
+  query("v2", "files.held.read"),
   change("v2", "data.export.start"),
   routine("v2", "data.export.cancel"),
   query("v2", "data.export.status.read"),
@@ -283,7 +284,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("thread-v3", "thread.rounds"),
   query("thread-v3", "thread.search"),
   query("thread-v3", "thread.lineage"),
-  query("thread-v3", "thread.checkpoint"),
 ]);
 
 export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly string[]>> =
@@ -307,7 +307,6 @@ export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly
       "thread.search_snapshot",
       "thread.lineage_snapshot",
       "thread.main_snapshot",
-      "thread.checkpoint_snapshot",
       "thread.deletion_impact_snapshot",
       "thread.command_result",
       "thread.conflict",

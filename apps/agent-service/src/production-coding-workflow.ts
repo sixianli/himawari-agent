@@ -24,7 +24,7 @@ import {
   isComputerTool,
   type ProductionDraftSettled,
 } from "./production-computer-tools.js";
-import { conflictNote } from "./production-file-changes.js";
+import { conflictNote, heldNote } from "./production-file-changes.js";
 import {
   approvalCardExpiry,
   executionBound,
@@ -456,7 +456,12 @@ export async function executeProductionCodingRequest(
     });
     await active();
     const changes = await settleChanges(services, ctx, call, tool);
-    const note = changes === null ? draftFailureNote : conflictNote(changes ?? EMPTY_SETTLE);
+    const note =
+      changes === null
+        ? draftFailureNote
+        : [conflictNote(changes ?? EMPTY_SETTLE), heldNote(changes ?? EMPTY_SETTLE)]
+            .filter((line) => line !== null)
+            .join("\n\n") || null;
     const settled: RuntimeToolSettledResult = {
       dispatchState: "accepted",
       executionTiming: { startedAt, endedAt: ctx.now() },
@@ -520,7 +525,7 @@ export async function executeProductionCodingRequest(
 }
 
 const CHANGING_TOOLS: ReadonlySet<string> = new Set(["write", "edit", "bash"]);
-const EMPTY_SETTLE: ProductionDraftSettled = { changes: [], truncated: false };
+const EMPTY_SETTLE: ProductionDraftSettled = { changes: [], truncated: false, pendingUntil: null };
 const draftFailureNote =
   "这次改动还在这一轮的草稿里，没能收进真文件（COMPUTER_DRAFT_FAILED）。先别当它已经改好；可以再试一次，或者告诉用户。";
 
@@ -533,10 +538,12 @@ async function settleChanges(
   const files = services.computer?.files;
   if (!files || !CHANGING_TOOLS.has(tool)) return undefined;
   try {
+    const hold = await services.fileChanges?.holdFor(call.runId);
     return await files.settle({
       ownerId: ctx.ownerId,
       runId: call.runId,
       settleId: call.toolCallId,
+      ...(hold ? { hold } : {}),
     });
   } catch (error) {
     console.error(
@@ -566,7 +573,13 @@ async function recordFileChanges(
   const recorder = services.fileChanges;
   if (!files || !saveCopy || !recorder || !CHANGING_TOOLS.has(tool) || known === null) return;
   const source = tool as ThreadArtifactSource;
-  recorder.remember(call.runId, { threadId, grant, source, saveCopy });
+  recorder.remember(call.runId, {
+    threadId,
+    grant,
+    source,
+    saveCopy,
+    dataClassification: call.dataClassification,
+  });
   if (await ctx.load("computer-artifacts")) return;
   const deadlineAt = new Date(Date.parse(ctx.now()) + 60_000).toISOString();
   try {
@@ -582,6 +595,7 @@ async function recordFileChanges(
       settled,
       reader: files.reader(ctx.ownerId, deadlineAt),
       saveCopy,
+      files,
     });
     await ctx.save("computer-artifacts", { at: ctx.now() });
   } catch (error) {

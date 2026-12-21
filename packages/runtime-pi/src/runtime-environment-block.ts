@@ -1,4 +1,7 @@
-import type { RuntimeProjection } from "@himawari-agent/application/runtime-port";
+import {
+  localizeUtcInstants,
+  type RuntimeProjection,
+} from "@himawari-agent/application/runtime-port";
 import {
   CHAT_CONTEXT_MATERIAL_MARKER,
   CHAT_MEMORY_CHANGES_MARKER,
@@ -119,6 +122,10 @@ export function previousRuntimeEnvironment(messages: readonly unknown[]): string
   return undefined;
 }
 
+export function sentRuntimeEnvironment(content: string, timeZone: string): string {
+  return localizeUtcInstants(content, timeZone);
+}
+
 export function runtimeEnvironmentMessage(environment: string) {
   return {
     customType: RUNTIME_ENVIRONMENT_MESSAGE_TYPE,
@@ -131,16 +138,21 @@ export function runtimeEnvironmentMessage(environment: string) {
 export function runtimeEnvironmentAfterCompaction(
   messages: readonly unknown[],
   projection: RuntimeProjection,
+  timeZone: string,
 ) {
-  const environment = projection.contextBlocks.find(
+  const content = projection.contextBlocks.find(
     ({ kind }) => kind === RUNTIME_ENVIRONMENT_KIND,
   )?.content;
-  if (environment === undefined || previousRuntimeEnvironment(messages) === environment)
-    return undefined;
+  if (content === undefined) return undefined;
+  const environment = sentRuntimeEnvironment(content, timeZone);
+  if (previousRuntimeEnvironment(messages) === environment) return undefined;
   return runtimeEnvironmentMessage(environment);
 }
 
-export function splitRuntimeEnvironment(projection: RuntimeProjection): {
+export function splitRuntimeEnvironment(
+  projection: RuntimeProjection,
+  timeZone: string,
+): {
   readonly blocks: readonly ContextBlock[];
   readonly environment: ContextBlock | undefined;
 } {
@@ -159,5 +171,9 @@ export function splitRuntimeEnvironment(projection: RuntimeProjection): {
     dataClassification: current.dataClassification,
   };
   const previous = previousRuntimeEnvironment(projection.nativeHistory?.messages ?? []);
-  return { blocks, environment: previous === current.content ? undefined : environment };
+  return {
+    blocks,
+    environment:
+      previous === sentRuntimeEnvironment(current.content, timeZone) ? undefined : environment,
+  };
 }

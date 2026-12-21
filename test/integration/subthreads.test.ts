@@ -3210,7 +3210,6 @@ describe("subthreads opened by the main conversation", () => {
     const clock = { now: () => START };
     const gateway = new ProductThreadGatewayAdapter({
       repository: f.threads,
-      checkpoints: f.repository.threadDistillationState(),
       commands: f.commands,
       queries: new ThreadQueryService(f.threads),
       forks: new ThreadForkService({ repository: f.threads, clock, authority: () => authority }),
