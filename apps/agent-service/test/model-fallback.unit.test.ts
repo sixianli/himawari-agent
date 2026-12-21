@@ -251,7 +251,13 @@ async function world(answer: (model: string) => number) {
       fallbackRef: () => `magpie:${DEFAULT}`,
       unavailable: async (modelRef) => {
         const known = await availability.settled(modelRef);
-        return known && { provider: known.provider, httpStatus: known.httpStatus };
+        return (
+          known && {
+            provider: known.provider,
+            httpStatus: known.httpStatus,
+            detail: known.detail,
+          }
+        );
       },
     },
   });
@@ -351,7 +357,9 @@ describe("[ADR-0363-D6] a turn on a model the provider refuses is answered by th
     const w = await world((model) => (model === CHOSEN ? 400 : 200));
     try {
       const events = await w.turn(CHOSEN, "high");
-      expect(events.find(({ type }) => type === "runtime.failed")).toBeDefined();
+      const failed = events.find(({ type }) => type === "runtime.failed");
+      expect(failed).toBeDefined();
+      expect(failed).not.toHaveProperty("refusal");
       expect(events.some(({ type }) => type === "runtime.completed")).toBe(false);
       expect(w.server.seen.map(({ model }) => model)).toEqual([CHOSEN]);
       expect(substitutions(events)).toEqual([]);
@@ -372,9 +380,28 @@ describe("[ADR-0363-D6] a turn on a model the provider refuses is answered by th
       const events = await w.turn(CHOSEN, "high");
       expect(events.find(({ type }) => type === "runtime.failed")).toMatchObject({
         errorCode: "PI_MODEL_REFUSED",
+        refusal: {
+          provider: "opencode-go",
+          httpStatus: 403,
+          detail: expect.stringContaining(ENDED),
+        },
       });
       expect(w.server.seen.map(({ model }) => model)).toEqual([CHOSEN]);
       expect(substitutions(events)).toEqual([]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("[ADR-0363-D7] names the provider that refused last when the default model turns out to be refused after the switch", async () => {
+    const w = await world((model) => (model === CHOSEN ? 403 : model === DEFAULT ? 402 : 200));
+    try {
+      const events = await w.turn(CHOSEN, "high");
+      expect(w.server.seen.map(({ model }) => model)).toEqual([CHOSEN, DEFAULT]);
+      expect(events.find(({ type }) => type === "runtime.failed")).toMatchObject({
+        errorCode: "PI_MODEL_QUOTA_EXCEEDED",
+        refusal: { provider: "group", httpStatus: 402, detail: expect.stringContaining(ENDED) },
+      });
     } finally {
       await w.close();
     }

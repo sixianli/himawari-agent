@@ -249,6 +249,16 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func modelRefused() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var state = failedBeforeStarting()
+        let refusal = #"{"provider":"opencode-go","httpStatus":403,"detail":"The OpenCode Go subscription for this API key's workspace has ended. An owner or admin can get it back at https://opencode.ai/console."}"#
+        state.executions["run:0a"] = [
+            ExecutionRecord(id: "run:0a-refused", sequence: 1, itemId: "run:0a-refused", kind: .status, phase: .failed, name: RunFailure.recordName, text: "PI_MODEL_REFUSED", occurredAt: start, output: refusal),
+        ]
+        return state
+    }
+
     public static func resultUnconfirmed() -> DemoChatState {
         let start = todayAt(14, 48)
         var state = osaka(

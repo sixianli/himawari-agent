@@ -190,6 +190,12 @@ export type RuntimeSuccessfulOutput =
   | { readonly kind: "assistant-answer"; readonly contentRef: PayloadRef }
   | { readonly kind: "no-answer" };
 
+export interface RuntimeModelRefusal {
+  readonly provider: string;
+  readonly httpStatus: number;
+  readonly detail: string;
+}
+
 export type RuntimeEvent =
   | {
       readonly type: "runtime.suspended";
@@ -304,6 +310,7 @@ export type RuntimeEvent =
       readonly type: "runtime.failed";
       readonly runId: RunId;
       readonly errorCode: string;
+      readonly refusal?: RuntimeModelRefusal;
       readonly occurredAt: string;
     };
 

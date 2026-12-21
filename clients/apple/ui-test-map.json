@@ -86,6 +86,14 @@
       ]
     },
     {
+      "feature": "这一轮被供应商拒绝没做成时，写出哪家供应商、什么原因，点开看供应商原话（ADR 0363 第 7 条）",
+      "scenes": ["next-19-chat-model-refused"],
+      "checks": "没做成那一行写“opencode-go 拒绝使用（常见是套餐到期或没开通）”，点开有供应商原话；不是供应商拒绝的失败不写供应商名字，也点不开",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testARefusedTurnNamesTheProviderAndOpensItsWordsAndAnotherFailureDoesNot"
+      ]
+    },
+    {
       "feature": "扣在草稿里等你同意的文件改动：聊天里那一轮下面出同意卡，卡上“看改动”，点开看会删掉或改掉的行（ADR 0338 第 4 步）",
       "scenes": ["next-19-chat-held-file"],
       "checks": "收件箱那一轮的提醒下面有“Himawari 想删掉 plants-vs-zombies.html”卡，按钮是“同意删除”和“不要”，没有“以后都行”；“看改动”读屏说会整份删掉、共 10 行；点开每行都是删掉的行，标题下写“还没删，你同意了才删”，点“关闭”回到聊天；你自己让它改游戏的那一轮下面没有卡",

@@ -97,14 +97,15 @@ public struct ProcessRowView: View {
         case let .stopped(steps, _):
             summary(icon: .stop, text: L.text("process.stopped"), steps: steps)
         case let .failed(steps, _, failure):
-            summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps)
+            summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps, providerWords: failure?.refusal?.detail ?? "")
         case let .unconfirmed(steps):
             summary(icon: .alertCircle, text: L.text(steps.isEmpty ? "process.unconfirmed" : "process.unconfirmedWithSteps"), steps: steps)
         }
     }
 
-    private func summary(icon: IconName, text: String, steps: [ProcessStep]) -> some View {
-        Button {
+    private func summary(icon: IconName, text: String, steps: [ProcessStep], providerWords: String = "") -> some View {
+        let opens = !steps.isEmpty || !providerWords.isEmpty
+        return Button {
             showingSteps = true
         } label: {
             HStack(spacing: DesignTokens.ProcessRow.gap) {
@@ -112,7 +113,7 @@ public struct ProcessRowView: View {
                 Text(text)
                     .hmType(ProcessRowText.type)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if !steps.isEmpty {
+                if opens {
                     Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                 }
             }
@@ -120,10 +121,10 @@ public struct ProcessRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .disabled(steps.isEmpty)
-        .accessibilityHint(Text(L.text("process.expand")))
+        .disabled(!opens)
+        .accessibilityHint(Text(L.text(steps.isEmpty ? "process.refusal.open" : "process.expand")))
         .sheet(isPresented: $showingSteps) {
-            ProcessStepsSheet(steps: steps) { showingSteps = false }
+            ProcessStepsSheet(steps: steps, providerWords: providerWords) { showingSteps = false }
                 .onAppear { Haptics.shared.report(.sheetSettled) }
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
@@ -141,8 +142,17 @@ public struct ProcessRowView: View {
     static func failedText(_ failure: RunFailure?) -> String {
         guard let failure else { return L.text("process.failed") }
         let code = failureCodes.contains(failure.code) ? failure.code : "OTHER"
-        let reason = L.text("process.failure.\(code)")
+        let reason = failure.refusal.map { refusedText($0) } ?? L.text("process.failure.\(code)")
         return L.format(failure.retried ? "process.failedRetried" : "process.failedBecause", reason)
+    }
+
+    static func refusedText(_ refusal: RunFailure.Refusal) -> String {
+        switch refusal.reason {
+        case .keyRejected: L.format("process.refusal.keyRejected", refusal.provider)
+        case .quotaExceeded: L.format("process.refusal.quotaExceeded", refusal.provider)
+        case .refused: L.format("process.refusal.refused", refusal.provider)
+        case .gone: L.format("process.refusal.gone", refusal.provider)
+        }
     }
 
     static func icon(_ icon: ProcessIcon) -> IconName {
@@ -152,27 +162,43 @@ public struct ProcessRowView: View {
 
 struct ProcessStepsSheet: View {
     let steps: [ProcessStep]
+    var providerWords: String = ""
     let close: () -> Void
 
     var body: some View {
         NavigationStack {
-            List(steps) { step in
-                Label {
-                    Text(step.title)
-                        .foregroundStyle(Color.hmText)
-                } icon: {
-                    Icon(
-                        step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
-                        size: DesignTokens.IconSize.listRow
-                    )
-                    .foregroundStyle(Color.hmText)
+            List {
+                if !providerWords.isEmpty {
+                    Section {
+                        Text(providerWords)
+                            .foregroundStyle(Color.hmText)
+                            .textSelection(.enabled)
+                            .listRowBackground(Color.hmSurface)
+                            .accessibilityIdentifier("chat.process.providerWords")
+                    } header: {
+                        if !steps.isEmpty {
+                            Text(L.text("process.refusal.words")).foregroundStyle(Color.hmText)
+                        }
+                    }
                 }
-                .listRowBackground(Color.hmSurface)
+                ForEach(steps) { step in
+                    Label {
+                        Text(step.title)
+                            .foregroundStyle(Color.hmText)
+                    } icon: {
+                        Icon(
+                            step.phase == .failed || step.phase == .unavailable ? .alertCircle : step.phase == .unrecognized ? .point : ProcessRowView.icon(step.icon),
+                            size: DesignTokens.IconSize.listRow
+                        )
+                        .foregroundStyle(Color.hmText)
+                    }
+                    .listRowBackground(Color.hmSurface)
+                }
             }
             .backgroundListStyle()
             .scrollContentBackground(.hidden)
             .background(Color.hmBackground)
-            .systemSheetBar(Text(L.text("process.sheet.title")), close: close)
+            .systemSheetBar(Text(L.text(steps.isEmpty ? "process.refusal.words" : "process.sheet.title")), close: close)
         }
     }
 }

@@ -3987,7 +3987,11 @@ export async function startTenantRuntime(
             const known = await availability.settled(modelRef);
             return known === undefined
               ? undefined
-              : { provider: known.provider, httpStatus: known.httpStatus };
+              : {
+                  provider: known.provider,
+                  httpStatus: known.httpStatus,
+                  detail: known.detail,
+                };
           },
         },
         onModelResponse: (request, response) => {

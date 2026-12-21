@@ -26,6 +26,12 @@
 "process.failure.PI_MODEL_KEY_REJECTED" = "the model provider doesn't accept this key";
 "process.failure.PI_MODEL_REFUSED" = "the model provider refused (often an ended plan)";
 "process.failure.PI_MODEL_GONE" = "the model provider no longer offers this model";
+"process.refusal.keyRejected" = "%@ says the key is wrong";
+"process.refusal.quotaExceeded" = "%@ says payment is needed or the quota is used up";
+"process.refusal.refused" = "%@ refused (often an ended or missing plan)";
+"process.refusal.gone" = "%@ says this model is gone";
+"process.refusal.words" = "What the provider said";
+"process.refusal.open" = "Show what the provider said";
 "process.failure.PI_CONTEXT_WINDOW_EXHAUSTED" = "the conversation is longer than the model can read at once";
 "process.failure.PI_MODEL_ERROR" = "the model refused this request";
 "process.failure.PI_TOOL_LOOP_DETECTED" = "it kept repeating the same step, so it stopped";

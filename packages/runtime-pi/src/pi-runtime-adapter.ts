@@ -61,6 +61,7 @@ import type {
   RuntimeEvent,
   RuntimeHistoryReference,
   RuntimeMessageProgress,
+  RuntimeModelRefusal,
   RuntimeProjection,
   RuntimeProjectionContent,
   RuntimeProjectionMessage,
@@ -110,7 +111,6 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { observeCacheFields } from "./cache-usage-observation.js";
-import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
   approximateTokens,
   compactionModelOverrides,
@@ -165,6 +165,7 @@ import {
   toolsDeclaredSinceCompaction,
   withoutRequestHead,
 } from "./tool-loadout.js";
+import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
   clearToolResults,
   DEFAULT_KEEP_TOOL_USES,
@@ -248,14 +249,9 @@ export interface PiRuntimeResourcePort {
   ): Promise<AuthorizedPiResources>;
 }
 
-export interface PiModelUnavailable {
-  readonly provider: string;
-  readonly httpStatus: number;
-}
-
 export interface PiModelFallback {
   readonly fallbackRef: () => string | undefined;
-  readonly unavailable: (modelRef: string) => Promise<PiModelUnavailable | undefined>;
+  readonly unavailable: (modelRef: string) => Promise<RuntimeModelRefusal | undefined>;
 }
 
 export interface PiAgentRuntimeAdapterDependencies {
@@ -608,6 +604,23 @@ function modelFailureCode(errorMessage: string | undefined): string {
   if (status !== undefined && Number(status) >= 500 && Number(status) <= 599)
     return "PI_MODEL_UNAVAILABLE";
   return "PI_MODEL_ERROR";
+}
+
+const MODEL_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "PI_MODEL_KEY_REJECTED",
+  "PI_MODEL_QUOTA_EXCEEDED",
+  "PI_MODEL_REFUSED",
+  "PI_MODEL_GONE",
+]);
+
+async function withProviderWords(
+  event: RuntimeEvent,
+  fallback: PiModelFallback | undefined,
+  modelRef: string,
+): Promise<RuntimeEvent> {
+  if (event.type !== "runtime.failed" || !MODEL_REFUSAL_CODES.has(event.errorCode)) return event;
+  const refusal = await fallback?.unavailable(modelRef);
+  return refusal === undefined ? event : { ...event, refusal };
 }
 
 function loggableModelFailure(errorMessage: string | undefined): string {
@@ -1030,7 +1043,7 @@ const FALLBACK_STATUSES: ReadonlySet<string> = new Set(["401", "402", "403", "40
 async function fallbackAtStart(
   fallback: PiModelFallback | undefined,
   chosenModelRef: string,
-): Promise<{ readonly modelRef: string; readonly refused: PiModelUnavailable } | undefined> {
+): Promise<{ readonly modelRef: string; readonly refused: RuntimeModelRefusal } | undefined> {
   if (fallback === undefined) return undefined;
   const refused = await fallback.unavailable(chosenModelRef);
   if (refused === undefined) return undefined;
@@ -2203,6 +2216,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           }
         | undefined;
       let substitute: PiModelBinding | undefined;
+      let servingModelRef = request.modelRef;
       const governedRuntime = governedModelRuntime(
         binding.modelRuntime,
         async (model, requested, options, forward) => {
@@ -2280,6 +2294,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               return undefined;
             const target = await this.#dependencies.models.resolve(fallbackRef);
             substitute = target;
+            servingModelRef = fallbackRef;
             await enqueue(() =>
               emit({
                 type: "runtime.model_substituted",
@@ -2595,7 +2610,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               (mappedEvent.type === "runtime.failed" || mappedEvent.type === "runtime.cancelled")
             )
               continue;
-            await emit(mappedEvent);
+            await emit(await withProviderWords(mappedEvent, fallback, servingModelRef));
           }
           settled ||= mapped.settled;
           failed ||= mapped.failed;

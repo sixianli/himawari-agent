@@ -233,7 +233,11 @@ struct RefusedProviderRow: View {
     let models: [ChatModel]
 
     private var latest: ChatModel.Unavailable? {
-        models.compactMap(\.unavailable).max { ($0.checkedDate ?? .distantPast) < ($1.checkedDate ?? .distantPast) }
+        models.compactMap(\.unavailable).max { ($0.foundDate ?? .distantPast) < ($1.foundDate ?? .distantPast) }
+    }
+
+    private var lastChecked: Date? {
+        models.compactMap { $0.unavailable?.checkedDate }.max()
     }
 
     var body: some View {
@@ -243,14 +247,14 @@ struct RefusedProviderRow: View {
                 Text([M.refusalReason(refused.refusal), refused.foundDate.map(M.refusedAt)].compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote)
                     .foregroundStyle(Color.hmText)
-                if let checked = refused.checkedDate {
+                if let checked = lastChecked {
                     Text(M.lastChecked(checked))
                         .font(.footnote)
                         .foregroundStyle(Color.hmText)
                 }
                 if let link = refused.link {
                     Link(M.fixAtProvider, destination: link)
-                    .padding(.top, 2)
+                        .padding(.top, 2)
                 }
             }
         }
@@ -267,8 +271,8 @@ struct RefusedModelsDisclosure: View {
             ForEach(models) { model in
                 NavigationLink(value: HerPage.Page.refusedModel(model.ref)) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(M.modelName(model)).foregroundStyle(Color.hmText)
-                        Text(M.refusedTitle).font(.footnote).foregroundStyle(Color.hmText)
+                        Text(M.modelName(model)).foregroundStyle(Color.hmMuted)
+                        Text(M.refusedTitle).font(.footnote).foregroundStyle(Color.hmMuted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())

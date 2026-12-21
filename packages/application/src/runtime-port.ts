@@ -51,6 +51,7 @@ export type {
   RuntimeContinuationPort,
   RuntimeEvent,
   RuntimeMessageProgress,
+  RuntimeModelRefusal,
   RuntimeProjection,
   RuntimeProjectionCompaction,
   RuntimeProjectionContent,

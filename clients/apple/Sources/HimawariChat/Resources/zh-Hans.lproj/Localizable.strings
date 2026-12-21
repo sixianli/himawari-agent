@@ -26,6 +26,12 @@
 "process.failure.PI_MODEL_KEY_REJECTED" = "模型供应商不认这个密钥";
 "process.failure.PI_MODEL_REFUSED" = "模型供应商拒绝使用（常见是套餐到期）";
 "process.failure.PI_MODEL_GONE" = "模型供应商已不再提供这个模型";
+"process.refusal.keyRejected" = "%@ 说密钥不对";
+"process.refusal.quotaExceeded" = "%@ 说要付费或额度用完";
+"process.refusal.refused" = "%@ 拒绝使用（常见是套餐到期或没开通）";
+"process.refusal.gone" = "%@ 说这个模型没了";
+"process.refusal.words" = "供应商原话";
+"process.refusal.open" = "点开看供应商原话";
 "process.failure.PI_CONTEXT_WINDOW_EXHAUSTED" = "对话太长，超出模型一次能读的长度";
 "process.failure.PI_MODEL_ERROR" = "模型拒绝了这次请求";
 "process.failure.PI_TOOL_LOOP_DETECTED" = "一直重复同一个步骤，停下了";

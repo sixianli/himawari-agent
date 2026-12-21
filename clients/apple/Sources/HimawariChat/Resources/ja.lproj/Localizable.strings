@@ -26,6 +26,12 @@
 "process.failure.PI_MODEL_KEY_REJECTED" = "モデルの提供元がこのキーを受け付けません";
 "process.failure.PI_MODEL_REFUSED" = "モデルの提供元が利用を拒否しました（よくあるのはプランの期限切れ）";
 "process.failure.PI_MODEL_GONE" = "モデルの提供元がこのモデルの提供をやめました";
+"process.refusal.keyRejected" = "%@ がキーは無効だと言っています";
+"process.refusal.quotaExceeded" = "%@ が支払いが必要か、枠を使い切ったと言っています";
+"process.refusal.refused" = "%@ が利用を拒否しました（よくあるのはプランの期限切れか未契約）";
+"process.refusal.gone" = "%@ がこのモデルはもうないと言っています";
+"process.refusal.words" = "提供元の原文";
+"process.refusal.open" = "提供元の原文を表示";
 "process.failure.PI_CONTEXT_WINDOW_EXHAUSTED" = "会話が長すぎて、モデルが一度に読める量を超えました";
 "process.failure.PI_MODEL_ERROR" = "モデルがこのリクエストを受け付けませんでした";
 "process.failure.PI_TOOL_LOOP_DETECTED" = "同じ手順を繰り返したので止めました";

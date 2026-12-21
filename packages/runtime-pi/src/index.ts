@@ -54,7 +54,6 @@ export {
   type PiModelBinding,
   type PiModelBindingPort,
   type PiModelFallback,
-  type PiModelUnavailable,
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";

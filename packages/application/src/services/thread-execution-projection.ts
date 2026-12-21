@@ -60,6 +60,17 @@ function text(value: unknown): string {
       : value
     : "";
 }
+function modelRefusal(value: unknown): string {
+  const refusal = object(value);
+  const httpStatus = refusal["httpStatus"];
+  return typeof httpStatus === "number"
+    ? JSON.stringify({
+        provider: text(refusal["provider"]),
+        httpStatus,
+        detail: text(refusal["detail"]),
+      })
+    : "";
+}
 function oneLine(value: string): string {
   return value
     .replace(/[\p{Cc}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, " ")
@@ -669,6 +680,7 @@ export class ThreadExecutionProjection {
                     ].includes(text(envelope["errorCode"]))
                       ? text(envelope["errorCode"])
                       : "RUNTIME_EXECUTION_FAILED",
+                    output: modelRefusal(envelope["refusal"]),
                   }
                 : {}),
           });

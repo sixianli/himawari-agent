@@ -199,12 +199,28 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
 }
 
 public struct RunFailure: Sendable, Equatable {
+    public struct Refusal: Sendable, Equatable, Decodable {
+        public let provider: String
+        public let httpStatus: Int
+        public let detail: String
+
+        public init(provider: String, httpStatus: Int, detail: String) {
+            self.provider = provider
+            self.httpStatus = httpStatus
+            self.detail = detail
+        }
+
+        public var reason: ModelRefusal { ModelRefusal(httpStatus: httpStatus) }
+    }
+
     public let code: String
     public let retried: Bool
+    public let refusal: Refusal?
 
-    public init(code: String, retried: Bool) {
+    public init(code: String, retried: Bool, refusal: Refusal? = nil) {
         self.code = code
         self.retried = retried
+        self.refusal = refusal
     }
 
     public static let recordName = "runtime.failed"
@@ -214,7 +230,10 @@ public struct RunFailure: Sendable, Equatable {
             .filter { $0.kind == .status && $0.name == recordName && $0.phase == .failed }
             .sorted { $0.sequence < $1.sequence }
         guard let last = failures.last else { return nil }
-        return RunFailure(code: last.text, retried: failures.count > 1)
+        let refusal = last.output
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(Refusal.self, from: $0) }
+        return RunFailure(code: last.text, retried: failures.count > 1, refusal: refusal)
     }
 }
 

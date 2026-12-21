@@ -274,6 +274,24 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertFalse(plain.descendants(matching: .any)["chat.model.substituted"].exists, "an answer from the chosen model shows a substitution note")
     }
 
+    func testARefusedTurnNamesTheProviderAndOpensItsWordsAndAnotherFailureDoesNot() {
+        let app = DemoApp.launch("next-19-chat-model-refused")
+        let line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "opencode-go 拒绝使用（常见是套餐到期或没开通）")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "a refused turn does not say which provider refused and why")
+        attachScreenshot("refused turn", app: app)
+        line.tap()
+        let words = app.descendants(matching: .any)["chat.process.providerWords"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10), "tapping the refused turn does not open the provider's words")
+        XCTAssertTrue(words.label.contains("subscription for this API key's workspace has ended"), "the page does not quote the provider: \(words.label)")
+        attachScreenshot("provider words", app: app)
+
+        let plain = DemoApp.launch("16-chat-states-10-failed")
+        let failed = plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "process.failed"))).firstMatch
+        XCTAssertTrue(failed.waitForExistence(timeout: 10), "the plain failed turn did not open")
+        XCTAssertFalse(failed.isEnabled, "a failure without provider words or steps offers something to open")
+        XCTAssertFalse(failed.label.contains("opencode-go"), "a failure without a refusal names a provider: \(failed.label)")
+    }
+
     func testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot() {
         let app = DemoApp.launch("next-18-chat-file-changes")
         let link = app.buttons["chat.file.changes.garden-3"]
