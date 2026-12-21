@@ -1,10 +1,9 @@
 import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
+import { avoidableMicros, missShares } from "./cache-misses.js";
 import {
-  cacheCalls,
   daysInMonth,
   isChat,
   localDays,
-  missedMicros,
   monthStart,
   runsIn,
   type ScreenContext,
@@ -112,7 +111,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
       .filter(([runId]) => runById.get(runId)?.status === "failed")
       .map(([, micros]) => micros),
   );
-  const wasted = sum(cacheCalls(context).map((call) => missedMicros(call)));
+  const wasted = avoidableMicros(missShares(context));
   const models = new Map<string, number>();
   for (const entry of spend)
     models.set(entry.model, (models.get(entry.model) ?? 0) + entry.costMicros);
@@ -170,7 +169,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
       kind: "card",
       rows: [
         row({
-          title: "缓存没命中",
+          title: "缓存可以避免的重算",
           value: dollars(wasted),
           valueTone: wasted > 0 ? "red" : "ink",
           open: { screen: "cache", target: null },

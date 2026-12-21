@@ -310,7 +310,7 @@ const rowsOf = (screen: DeveloperScreen, nth: number) =>
   ]);
 
 describe("[ADR-0327] developer cache, context, tools, quality and money screens", () => {
-  it("splits uncached tokens by how long since the last call and prices them with each call's own prices", async () => {
+  it("[ADR-0339] splits missed tokens by cause, prices them at write minus read and says the retention was not reported", async () => {
     const { read, close } = await developer();
     try {
       const cache = await read("cache");
@@ -318,26 +318,52 @@ describe("[ADR-0327] developer cache, context, tools, quality and money screens"
         blocks(cache, "headline")[0]?.items.map((item) => [item.value, item.valueTone]),
       ).toEqual([
         ["35%", "red"],
-        ["1 次", "red"],
+        ["$0.01", "red"],
       ]);
       expect(rowsOf(cache, 0)).toEqual([
-        ["5 分钟内又调却没命中", "1 次 · 不该发生", "$0.01", "red", "miss"],
-        ["隔了 5 分钟到 1 小时", "0 次", "$0.00", "ink", null],
-        ["隔了 1 小时以上", "1 次 · 自然过期", "$0.01", "ink", null],
-        ["命中了的调用里新加的内容", "第一次发，本来就没法命中", "$0.00", "ink", null],
+        ["缓存能留多久", "deepseek · 没公布，没有保活", "没公布", "ink", null],
+        ["隔不到 5 分钟", null, "1 / 2 次读到", "sub", null],
       ]);
       expect(rowsOf(cache, 1)).toEqual([
+        ["缓存过期", "0 次 · 内容没变，缓存没留住", "$0.00", "ink", null],
+        ["发过的内容被改写", "1 次 · 清理旧工具结果、压缩之后", "$0.01", "red", "miss"],
+        ["换了模型、工具、系统提示或设置", "0 次 · 缓存按模型和开头各算各的", "$0.00", "ink", null],
+        ["压缩请求没读到缓存", "0 次 · 压缩对话时的总结请求", "$0.00", "ink", null],
+        ["第一次发的新内容", "追加在末尾，本来就没法命中", "$0.01", "ink", null],
+      ]);
+      expect(blocks(cache, "section").map((section) => section.title)).toEqual([
+        "没命中的钱花在哪",
+      ]);
+      expect(rowsOf(cache, 2)).toEqual([
         ["发给模型的内容装了什么", null, "1.1 万", "ink", "context"],
       ]);
-      const miss = await read("miss");
+      const rewritten = cache.blocks
+        .flatMap((block) => (block.kind === "card" ? block.rows : []))
+        .find((entry) => entry.title === "发过的内容被改写");
+      expect(rewritten?.open).toEqual({ screen: "miss", target: "rewritten" });
+      const miss = await read("miss", "rewritten");
+      expect(miss.title).toBe("发过的内容被改写");
       expect(blocks(miss, "headline")[0]?.items[0]).toMatchObject({
-        value: "1 次",
-        sub: "重算 1.2 万 token · $0.01",
+        value: "$0.01",
+        label: "发过的内容被改写",
+        sub: "1 次调用 · 重算 1 万 token",
       });
-      expect(rowsOf(miss, 0)).toEqual([["以前的对话变了", null, "1 次 · 1.2 万", "ink", null]]);
-      const listed = blocks(miss, "card")[1]?.rows[0];
-      expect(listed?.detail).toBe("距上一次 2.0 分钟 · 以前的对话变了");
-      expect(listed?.open).toEqual({ screen: "misscall", target: `${SECOND}|b1|${FIRST}|a1` });
+      expect(rowsOf(miss, 0)).toEqual([
+        [
+          "12-14 10:02 · 重算 1 万",
+          "离上一次 2.0 分钟 · 以前的对话变了 · deepseek",
+          "$0.01",
+          "ink",
+          "misscall",
+        ],
+      ]);
+      expect(blocks(miss, "card")[0]?.rows[0]?.open).toEqual({
+        screen: "misscall",
+        target: `${SECOND}|b1|${FIRST}|a1`,
+      });
+      const fresh = await read("miss", "new");
+      expect(fresh.title).toBe("可以避免的重算");
+      expect(blocks(fresh, "card")[0]?.rows).toHaveLength(1);
     } finally {
       await close();
     }
@@ -445,7 +471,7 @@ describe("[ADR-0327] developer cache, context, tools, quality and money screens"
         ["$0.03", "run"],
       ]);
       expect(rowsOf(money, 4).map((entry) => [entry[0], entry[2], entry[4]])).toEqual([
-        ["缓存没命中", "$0.02", "cache"],
+        ["缓存可以避免的重算", "$0.01", "cache"],
         ["失败的轮次花掉的", "$0.06", null],
       ]);
       expect(rowsOf(money, 5).map((entry) => [entry[0], entry[2]])).toEqual([

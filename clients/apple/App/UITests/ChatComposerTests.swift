@@ -278,6 +278,25 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(app.waitFor(5) { !counts.exists }, "closing the changes did not return to the chat")
     }
 
+    func testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved() {
+        let app = DemoApp.launch("next-19-chat-held-file")
+        let link = app.buttons["approval.heldFile.changes"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "a deletion held for your answer shows no card in the chat")
+        XCTAssertTrue(app.waitFor(5) { link.label.contains("会整份删掉，共 10 行") }, "the card does not say the whole file goes: \(link.label)")
+        XCTAssertEqual(app.buttons.matching(identifier: "approval.heldFile.changes").count, 1, "a round you asked for also shows a held-file card")
+        XCTAssertTrue(app.staticTexts["Himawari 想删掉 plants-vs-zombies.html"].exists, "the card does not name the file")
+        XCTAssertTrue(app.buttons["同意删除"].exists && app.buttons["不要"].exists, "the card does not offer to delete or keep the file")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.always")].exists, "a held file change offers to allow it from now on")
+        attachScreenshot("held deletion card", app: app)
+        link.tap()
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "删掉第 4 行：<title>植物大战僵尸</title>")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the held change page does not show the lines that would go")
+        XCTAssertTrue(app.staticTexts["还没删，你同意了才删"].exists || app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "还没删，你同意了才删")).firstMatch.exists, "the page does not say nothing was deleted yet")
+        attachScreenshot("held deletion changes", app: app)
+        app.buttons["关闭"].firstMatch.tap()
+        XCTAssertTrue(app.waitFor(5) { !line.exists }, "closing the changes did not return to the chat")
+    }
+
     func testTheWorkingRowOpensThisRoundsSteps() {
         let app = DemoApp.launch("16-chat-states-5-answering")
         let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
