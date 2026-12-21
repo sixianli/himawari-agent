@@ -1,32 +1,38 @@
 import { createHash } from "node:crypto";
-import type {
-  ActionLedgerEntry,
-  ActionLedgerStorePort,
-  ActionUndoResult,
-  HostDirectoryGrant,
-  HostReadOnlyPort,
-  IdGeneratorPort,
-  PayloadProtectorPort,
-  PayloadRef,
-  PayloadStorePort,
-  ThreadArtifact,
-  ThreadArtifactScope,
-  ThreadArtifactSource,
-  ThreadArtifactStorePort,
+import {
+  type ActionLedgerEntry,
+  type ActionLedgerStorePort,
+  type ActionUndoResult,
+  type DataClassification,
+  type HeldFileChange,
+  type HostDirectoryGrant,
+  type HostReadOnlyPort,
+  type IdGeneratorPort,
+  type PayloadProtectorPort,
+  type PayloadRef,
+  type PayloadStorePort,
+  THREAD_ARTIFACT_LIST_LIMIT,
+  type ThreadArtifact,
+  type ThreadArtifactScope,
+  type ThreadArtifactSource,
+  type ThreadArtifactStorePort,
 } from "@himawari-agent/application";
 import {
   DRAFT_RUN_END_CALL,
   type ProductionComputerFiles,
   type ProductionComputerFileWriter,
+  type ProductionDraftHold,
   type ProductionDraftSettled,
 } from "./production-computer-tools.js";
 import {
   classifyThreadArtifact,
   ProductionThreadArtifacts,
   skipsThreadArtifact,
+  THREAD_ARTIFACT_COPY_LIMIT_BYTES,
 } from "./production-thread-artifacts.js";
 
 export const FILE_CHANGE_CAPABILITY_REF = "workspace.file.change";
+export const FILE_APPLY_CAPABILITY_REF = "workspace.file.apply";
 
 type FileChangeKind = "created" | "modified" | "deleted";
 
@@ -46,6 +52,13 @@ export function fileChangeEntryId(runId: string, toolCallId: string, path: strin
     .slice(0, 40)}`;
 }
 
+export function heldChangeId(runId: string, toolCallId: string, path: string): string {
+  return `held-file:${createHash("sha256")
+    .update(JSON.stringify([runId, toolCallId, path]))
+    .digest("hex")
+    .slice(0, 40)}`;
+}
+
 function fileStep(path: string): string {
   return `file:${createHash("sha256").update(path).digest("hex").slice(0, 32)}`;
 }
@@ -55,6 +68,31 @@ function detail(kind: FileChangeKind, path: string) {
   return { zh: `${wording.zh} ${path}`, en: `${wording.en} ${path}`, ja: `${wording.ja}${path}` };
 }
 
+export const FILE_CHANGE_HELD_NOTE =
+  "下面这些改动动到了用户已有的文件，要用户同意才生效，已经发给用户确认；现在真文件还是原样，先别当它已经改好或删掉：";
+
+export function heldNote(settled: ProductionDraftSettled): string | null {
+  const held = settled.changes.filter((change) => change.pending && !change.conflict);
+  if (held.length === 0) return null;
+  return `${FILE_CHANGE_HELD_NOTE}${held.map((change) => change.path).join("、")}`;
+}
+
+export interface FileChangeApprovalRequest {
+  readonly runId: string;
+  readonly toolCallId: string;
+  readonly step: string;
+  readonly path: string;
+  readonly kind: "modified" | "deleted";
+  readonly outsideRun: boolean;
+  readonly askUntil: string;
+  readonly dataClassification: DataClassification;
+  readonly changedSince?: true;
+}
+
+export type FileChangeAsker = (request: FileChangeApprovalRequest) => Promise<string | null>;
+
+export type HeldFileAnswer = "approved" | "denied" | "expired";
+
 export function conflictNote(settled: ProductionDraftSettled): string | null {
   const conflicts = settled.changes.filter((change) => change.conflict);
   if (conflicts.length === 0) return null;
@@ -63,6 +101,7 @@ export function conflictNote(settled: ProductionDraftSettled): string | null {
 
 export interface FileChangeRunContext {
   readonly threadId: string;
+  readonly dataClassification?: DataClassification;
   readonly grant: HostDirectoryGrant;
   readonly source: ThreadArtifactSource;
   readonly saveCopy: FileChangeRecording["saveCopy"];
@@ -81,6 +120,7 @@ export interface FileChangeRecording {
     bytes: Uint8Array,
     mediaType: string,
   ) => Promise<{ readonly ref: string }>;
+  readonly files?: Pick<ProductionComputerFiles, "readChange" | "drop">;
 }
 
 export class ProductionFileChanges {
@@ -90,7 +130,10 @@ export class ProductionFileChanges {
   readonly #ids: IdGeneratorPort;
   readonly #now: () => string;
   readonly #runs = new Map<string, FileChangeRunContext>();
+  readonly #live = new Map<string, ReadonlyMap<string, ThreadArtifact>>();
   readonly #warn: (event: Record<string, unknown>) => void;
+  readonly #ask: FileChangeAsker | undefined;
+  readonly #outsideRun: (runId: string) => Promise<boolean>;
 
   constructor(options: {
     readonly scope: ThreadArtifactScope;
@@ -99,14 +142,42 @@ export class ProductionFileChanges {
     readonly warn?: (event: Record<string, unknown>) => void;
     readonly ids: IdGeneratorPort;
     readonly now: () => string;
+    readonly ask?: FileChangeAsker;
+    readonly outsideRun?: (runId: string) => Promise<boolean>;
   }) {
     this.#scope = options.scope;
     this.#store = options.store;
     this.#ledger = options.ledger;
     this.#ids = options.ids;
     this.#now = options.now;
+    this.#ask = options.ask;
+    this.#outsideRun = options.outsideRun ?? (async () => false);
     this.#warn =
       options.warn ?? ((event: Record<string, unknown>) => console.error(JSON.stringify(event)));
+  }
+
+  async holdFor(runId: string): Promise<ProductionDraftHold | undefined> {
+    if (!this.#ask) return undefined;
+    const live = new Map<string, ThreadArtifact>();
+    let before: string | null = null;
+    do {
+      const page = await this.#store.list({
+        ...this.#scope,
+        threadId: null,
+        kind: null,
+        latestOnly: true,
+        search: null,
+        before,
+        limit: THREAD_ARTIFACT_LIST_LIMIT,
+      });
+      for (const artifact of page.items)
+        if (artifact.deletedAt === null && !live.has(artifact.path))
+          live.set(artifact.path, artifact);
+      before = page.nextCursor;
+    } while (before !== null);
+    this.#live.set(runId, live);
+    const paths = [...live.keys()];
+    return { remove: paths, modify: (await this.#outsideRun(runId)) ? paths : [] };
   }
 
   remember(runId: string, context: FileChangeRunContext): void {
@@ -115,34 +186,46 @@ export class ProductionFileChanges {
 
   async closeRun(runId: string, files: ProductionComputerFiles): Promise<number> {
     const context = this.#runs.get(runId);
-    this.#runs.delete(runId);
-    const settled = await files.close({ ownerId: this.#scope.ownerId, runId });
-    if (settled.changes.length === 0) return 0;
-    if (!context) {
-      this.#warn({
-        event: "computer.draft_unrecorded_changes",
+    try {
+      const hold = await this.holdFor(runId);
+      const settled = await files.close({
+        ownerId: this.#scope.ownerId,
         runId,
-        changes: settled.changes.length,
-        at: this.#now(),
+        ...(hold ? { hold } : {}),
       });
-      return 0;
+      if (settled.changes.length === 0) return 0;
+      if (!context) {
+        this.#warn({
+          event: "computer.draft_unrecorded_changes",
+          runId,
+          changes: settled.changes.length,
+          at: this.#now(),
+        });
+        return 0;
+      }
+      return await this.record({
+        ...context,
+        runId,
+        toolCallId: DRAFT_RUN_END_CALL,
+        settled,
+        reader: files.reader(
+          this.#scope.ownerId,
+          new Date(Date.parse(this.#now()) + 60_000).toISOString(),
+        ),
+        files,
+      });
+    } finally {
+      this.#runs.delete(runId);
+      this.#live.delete(runId);
     }
-    return this.record({
-      ...context,
-      runId,
-      toolCallId: DRAFT_RUN_END_CALL,
-      settled,
-      reader: files.reader(
-        this.#scope.ownerId,
-        new Date(Date.parse(this.#now()) + 60_000).toISOString(),
-      ),
-    });
   }
 
   async record(input: FileChangeRecording): Promise<number> {
     const scope = this.#scope;
+    for (const change of input.settled.changes)
+      if (change.pending && !change.conflict) await this.#propose(input, change);
     const kept = input.settled.changes.filter(
-      (change) => !change.conflict && !skipsThreadArtifact(change.path),
+      (change) => !change.conflict && !change.pending && !skipsThreadArtifact(change.path),
     );
     const before = new Map<string, ThreadArtifact | null>();
     for (const change of kept)
@@ -217,11 +300,198 @@ export class ProductionFileChanges {
     return recorded;
   }
 
-  async #writeEntry(
+  async #propose(
     input: FileChangeRecording,
+    change: ProductionDraftSettled["changes"][number],
+  ): Promise<void> {
+    const kind = change.kind === "deleted" ? "deleted" : "modified";
+    const askUntil = input.settled.pendingUntil;
+    const before = this.#live.get(input.runId)?.get(change.path) ?? null;
+    const id = heldChangeId(input.runId, input.toolCallId, change.path);
+    const drop = async (reason: string) => {
+      this.#warn({
+        event: "computer.draft_held_dropped",
+        runId: input.runId,
+        reason,
+        at: this.#now(),
+      });
+      await input.files?.drop({
+        ownerId: this.#scope.ownerId,
+        runId: input.runId,
+        path: change.path,
+      });
+    };
+    if (!this.#ask || askUntil === null) return drop("no_approval");
+    let proposedCopyRef: string | null = null;
+    if (kind === "modified" && input.files) {
+      const bytes = await input.files.readChange({
+        ownerId: this.#scope.ownerId,
+        runId: input.runId,
+        path: change.path,
+        maxBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES,
+      });
+      if (bytes)
+        proposedCopyRef = (
+          await input.saveCopy(
+            `held-copy:${id}`,
+            bytes,
+            classifyThreadArtifact(change.path).mediaType,
+          )
+        ).ref;
+    }
+    const approvalId = await this.#ask({
+      runId: input.runId,
+      toolCallId: input.toolCallId,
+      step: fileStep(change.path),
+      path: change.path,
+      kind,
+      outsideRun: await this.#outsideRun(input.runId),
+      askUntil,
+      dataClassification: this.#runs.get(input.runId)?.dataClassification ?? "private",
+    });
+    if (approvalId === null) return drop("approval_refused");
+    await this.#store.hold({
+      ...this.#scope,
+      change: {
+        id,
+        threadId: input.threadId,
+        runId: input.runId,
+        toolCallId: input.toolCallId,
+        approvalId,
+        path: change.path,
+        kind,
+        beforeArtifactId: before?.id ?? null,
+        sha256Before: change.sha256Before,
+        sha256After: kind === "modified" ? change.sha256After : null,
+        sizeBytes: kind === "modified" ? change.sizeBytes : null,
+        proposedCopyRef,
+        createdAt: this.#now(),
+        expiresAt: askUntil,
+      },
+    });
+  }
+
+  async answered(
+    approvalId: string,
+    answer: HeldFileAnswer,
+    files: Pick<ProductionComputerFiles, "apply" | "drop">,
+  ): Promise<HeldFileChange["state"] | null> {
+    const held = await this.#store.held({ ...this.#scope, approvalId });
+    if (!held || held.state !== "pending") return held?.state ?? null;
+    const where = { ownerId: this.#scope.ownerId, runId: held.runId, path: held.path };
+    const settle = async (state: Exclude<HeldFileChange["state"], "pending">) =>
+      (await this.#store.settleHeld({ ...this.#scope, id: held.id, state, settledAt: this.#now() }))
+        ?.state ?? state;
+    if (answer !== "approved") {
+      await files.drop(where);
+      return settle(answer === "denied" ? "dropped" : "expired");
+    }
+    const applied = await files.apply(where);
+    if (applied.outcome === "gone") return settle("expired");
+    if (applied.outcome === "changed") {
+      const state = await settle("changed");
+      const reasked =
+        applied.sha256Current === null ? null : await this.#askAgain(held, applied.sha256Current);
+      if (reasked === null) await files.drop(where);
+      return state;
+    }
+    const before = held.beforeArtifactId
+      ? await this.#store.get({ ...this.#scope, id: held.beforeArtifactId })
+      : null;
+    const threadId = before?.threadId ?? held.threadId;
+    const at = this.#now();
+    if (held.kind === "deleted")
+      await this.#store.markDeleted({
+        ...this.#scope,
+        threadId,
+        paths: [held.path],
+        deletedAt: at,
+        runId: held.runId,
+        toolCallId: held.toolCallId,
+      });
+    else {
+      const { kind, mediaType } = classifyThreadArtifact(held.path);
+      await this.#store.register({
+        ...this.#scope,
+        artifact: {
+          id: this.#ids.next("thread-artifact"),
+          threadId,
+          runId: held.runId,
+          toolCallId: held.toolCallId,
+          source: before?.source === "upload" ? "edit" : (before?.source ?? "edit"),
+          path: held.path,
+          kind,
+          mediaType,
+          sizeBytes: held.sizeBytes ?? 0,
+          sha256: held.sha256After,
+          copyRef: held.proposedCopyRef,
+          overlapped: false,
+          createdAt: at,
+        },
+      });
+    }
+    const undoable =
+      before !== null &&
+      before.copyRef !== null &&
+      before.sha256 === held.sha256Before &&
+      (held.kind === "deleted" || held.proposedCopyRef !== null);
+    await this.#writeEntry(
+      {
+        threadId: held.threadId,
+        runId: held.runId,
+        toolCallId: held.toolCallId,
+        source: before?.source ?? "edit",
+      },
+      held.path,
+      held.kind,
+      undoable,
+      { basis: "approved", basisRef: approvalId },
+    );
+    return settle("applied");
+  }
+
+  async #askAgain(held: HeldFileChange, sha256Current: string): Promise<string | null> {
+    if (!this.#ask) return null;
+    const now = await this.#store.latest({
+      ...this.#scope,
+      threadId: held.threadId,
+      path: held.path,
+    });
+    const approvalId = await this.#ask({
+      runId: held.runId,
+      toolCallId: held.toolCallId,
+      step: `${fileStep(held.path)}:${sha256Current.slice(0, 16)}`,
+      path: held.path,
+      kind: held.kind,
+      outsideRun: await this.#outsideRun(held.runId),
+      askUntil: held.expiresAt,
+      dataClassification: this.#runs.get(held.runId)?.dataClassification ?? "private",
+      changedSince: true,
+    });
+    if (approvalId === null) return null;
+    await this.#store.hold({
+      ...this.#scope,
+      change: {
+        ...held,
+        id: heldChangeId(held.runId, held.toolCallId, `${held.path}\u0000${sha256Current}`),
+        approvalId,
+        beforeArtifactId: now?.id ?? null,
+        sha256Before: sha256Current,
+        createdAt: this.#now(),
+      },
+    });
+    return approvalId;
+  }
+
+  async #writeEntry(
+    input: Pick<FileChangeRecording, "threadId" | "runId" | "toolCallId" | "source">,
     path: string,
     kind: FileChangeKind,
     undoable: boolean,
+    basis: { readonly basis: "policy" | "approved"; readonly basisRef: string | null } = {
+      basis: "policy",
+      basisRef: null,
+    },
   ) {
     const at = this.#now();
     const step = fileStep(path);
@@ -240,8 +510,8 @@ export class ProductionFileChanges {
       undo: undoable ? "program" : "none",
       createdAt: at,
       state: "started",
-      basis: "policy",
-      basisRef: null,
+      basis: basis.basis,
+      basisRef: basis.basisRef,
       holdUntil: null,
     });
     await this.#ledger.settle({

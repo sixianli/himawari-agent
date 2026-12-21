@@ -10,14 +10,16 @@ import {
   type IdGeneratorPort,
   isModelVisible,
   type ProductConfiguration,
+  type RunId,
   type RunPolicyConfiguration,
   type WebProviderId,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import type { ExternalRedactionOptions } from "@himawari-agent/sensitive-capture";
+import { externalEventOrigin } from "./context-external-content.js";
 import { createApprovalDisplayBuilder } from "./production-approval-display.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
-import { ProductionFileChanges } from "./production-file-changes.js";
+import { type FileChangeAsker, ProductionFileChanges } from "./production-file-changes.js";
 import type {
   ProductionFileReadServices,
   WebProviderSecretBinding,
@@ -48,6 +50,7 @@ export function createProductionFileReadServices(options: {
   readonly ids: IdGeneratorPort;
   readonly automaticReview?: AutomaticActionReviewPort;
   readonly workspaceAuto?: WorkspaceAutoAuthorization;
+  readonly fileChangeAsker?: () => FileChangeAsker | undefined;
   readonly hostWeb?: ProductionHostWeb;
   readonly computer?: ProductionComputerTools;
   readonly externalTag?: () => Promise<ExternalRedactionOptions["tag"]>;
@@ -114,6 +117,20 @@ export function createProductionFileReadServices(options: {
             ledger: repository.actionLedger(),
             ids,
             now: () => clock.now(),
+            ...(options.fileChangeAsker
+              ? {
+                  ask: async (request) => {
+                    const ask = options.fileChangeAsker?.();
+                    return ask ? ask(request) : null;
+                  },
+                }
+              : {}),
+            outsideRun: async (runId) =>
+              externalEventOrigin(
+                await repository
+                  .runExecutionSource(configuration.ownerId, configuration.agentId)
+                  .read(runId as RunId),
+              ) !== null,
           }),
         }
       : {}),

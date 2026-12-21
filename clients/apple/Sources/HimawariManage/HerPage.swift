@@ -451,6 +451,7 @@ public struct HerPage: View {
         case .approvals:
             if let actions {
                 ApprovalsView(model: actions, openThread: { _ in close() }) { path.removeLast() }
+                    .environment(\.heldFileStore, files)
             }
         case .permission(let id):
             if let actions {

@@ -18,7 +18,6 @@ export type AuthorityLeaseId = Identifier<"AuthorityLeaseId">;
 export type AuthorityHolderId = Identifier<"AuthorityHolderId">;
 export type DeploymentId = Identifier<"DeploymentId">;
 export type MessageId = Identifier<"MessageId">;
-export type CheckpointJobId = Identifier<"CheckpointJobId">;
 export type MemoryGenerationId = Identifier<"MemoryGenerationId">;
 export type MemoryId = Identifier<"MemoryId">;
 export type DeviceId = Identifier<"DeviceId">;
@@ -96,10 +95,6 @@ export function createDeploymentId(value: string): DeploymentId {
 
 export function createMessageId(value: string): MessageId {
   return createIdentifier(value, "MessageId");
-}
-
-export function createCheckpointJobId(value: string): CheckpointJobId {
-  return createIdentifier(value, "CheckpointJobId");
 }
 
 export function createMemoryGenerationId(value: string): MemoryGenerationId {
