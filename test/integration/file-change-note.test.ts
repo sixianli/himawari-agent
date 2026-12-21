@@ -65,7 +65,7 @@ async function computer() {
     await writeFile(upper, text);
   };
   const files = {
-    settle: (input) =>
+    settle: (input: { settleId: string; hold?: Parameters<typeof settleDraft>[0]["hold"] }) =>
       settleDraft({
         lower,
         paths,
@@ -78,9 +78,9 @@ async function computer() {
     drop: () => Promise.resolve(),
     readChange: () => Promise.resolve(null),
     reader: () => ({
-      readFile: async ({ relativePath }) =>
+      readFile: async ({ relativePath }: { relativePath: string }) =>
         new Uint8Array(await readFile(path.join(lower, "workspace", relativePath))),
-      inspectEntry: async ({ relativePath }) =>
+      inspectEntry: async ({ relativePath }: { relativePath: string }) =>
         (await stat(path.join(lower, "workspace", relativePath)).catch(() => null))
           ? ("file" as const)
           : null,
