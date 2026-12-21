@@ -21,6 +21,7 @@ import {
   TOOL_BROWSER_HOSTS,
   TOOL_BROWSER_ITEM,
   TOOL_BROWSER_KEY,
+  TOOL_BROWSER_OFFSET,
   TOOL_BROWSER_PROFILE,
   TOOL_BROWSER_PURPOSE,
   TOOL_BROWSER_REASON,
@@ -35,6 +36,7 @@ import {
   TOOL_RESULT_BROWSER_MAC_SIGN_IN,
   TOOL_RESULT_BROWSER_MAC_STOPPED,
   TOOL_RESULT_BROWSER_NO_PAGE,
+  TOOL_RESULT_BROWSER_POP_UP,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
   TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
@@ -78,7 +80,7 @@ const BROWSER_PROFILES = ["public", "owner"] as const;
 type BrowserProfile = (typeof BROWSER_PROFILES)[number];
 const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freeze({
   open: ["action", "browser", "url", "hosts"],
-  read: ["action", "browser"],
+  read: ["action", "browser", "offset"],
   click: ["action", "browser", "ref"],
   type: ["action", "browser", "ref", "text", "submit"],
   press: ["action", "browser", "key"],
@@ -108,6 +110,7 @@ const MAC_CHROME_ACTIONS = new Set([
 const VAULT_FIELD_NAMES = ["username", "password", "code"] as const;
 type VaultFieldName = (typeof VAULT_FIELD_NAMES)[number];
 const REF = /^(?:f[1-9][0-9]{0,2})?e[1-9][0-9]{0,5}$/u;
+const POP_UP_REF = /^d[1-3]$/u;
 const HIDDEN_MARK = "[hidden]";
 const DEFAULT_TOTP_PERIOD_SECONDS = 30;
 const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
@@ -265,6 +268,7 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
           text: { type: "string", description: TOOL_BROWSER_TEXT.text },
           submit: { type: "boolean", description: TOOL_BROWSER_SUBMIT.text },
           key: { type: "string", description: TOOL_BROWSER_KEY.text },
+          offset: { type: "integer", minimum: 0, description: TOOL_BROWSER_OFFSET.text },
           hosts: {
             type: "array",
             items: { type: "string" },
@@ -357,6 +361,8 @@ interface ProgramResponse {
   readonly page?: { readonly url: string; readonly title: string };
   readonly text?: string;
   readonly truncated?: boolean;
+  readonly nextOffset?: number;
+  readonly popUp?: boolean;
   readonly unfinished?: string;
   readonly blockedHosts?: readonly string[];
   readonly screenshot?: { readonly mimeType: string; readonly data: string };
@@ -556,10 +562,24 @@ function targetFields(target: BrowserTarget): Record<string, unknown> {
   return target.profile === "owner" ? {} : { profile: target.profile, session: target.session };
 }
 
-function unfinishedNote(response: ProgramResponse): Record<string, unknown> {
-  return response.unfinished
-    ? { unfinished: response.unfinished, note: TOOL_RESULT_BROWSER_UNFINISHED.text }
-    : {};
+function noteOf(response: ProgramResponse): Record<string, unknown> {
+  const notes = [
+    ...(response.popUp ? [TOOL_RESULT_BROWSER_POP_UP.text] : []),
+    ...(response.unfinished ? [TOOL_RESULT_BROWSER_UNFINISHED.text] : []),
+  ];
+  return {
+    ...(response.unfinished ? { unfinished: response.unfinished } : {}),
+    ...(notes.length > 0 ? { note: notes.join("\n") } : {}),
+  };
+}
+
+function textOf(response: ProgramResponse): Record<string, unknown> {
+  if (response.text === undefined) return {};
+  return {
+    text: response.text,
+    truncated: response.truncated,
+    ...(response.nextOffset === undefined ? {} : { nextOffset: response.nextOffset }),
+  };
 }
 
 export class ProductionBrowserTools {
@@ -698,15 +718,14 @@ export class ProductionBrowserTools {
       );
     }
     if (response.page) this.#sites.set(siteKey, siteOf(response.page.url)?.host ?? null);
-    if (response.page) this.#rememberPage(siteKey, response.page, response.text);
+    if (response.page)
+      this.#rememberPage(siteKey, response.page, response.text, args["offset"] !== undefined);
     if (response.text !== undefined) await hooks.markExternalContent();
     const value: Record<string, unknown> = {
       page: response.page,
-      ...(response.text === undefined
-        ? {}
-        : { text: response.text, truncated: response.truncated }),
+      ...textOf(response),
       blockedHosts: response.blockedHosts ?? [],
-      ...unfinishedNote(response),
+      ...noteOf(response),
       ...(onMac ? { where: MAC_CHROME } : {}),
     };
     const shown = response.stepImage
@@ -965,6 +984,7 @@ export class ProductionBrowserTools {
     const text = args["text"];
     const submit = args["submit"];
     const key = args["key"];
+    const offset = args["offset"];
     switch (action) {
       case "open":
         if (typeof args["url"] !== "string") throw invalid("url");
@@ -979,6 +999,10 @@ export class ProductionBrowserTools {
       case "press":
         if (typeof key !== "string") throw invalid("key");
         return { action, key };
+      case "read":
+        if (offset === undefined) return { action };
+        if (!Number.isSafeInteger(offset) || (offset as number) < 0) throw invalid("offset");
+        return { action, offset };
       case "sign_in":
       case "ask_code":
         return { action };
@@ -1182,9 +1206,9 @@ export class ProductionBrowserTools {
         filled: response.filled ?? Object.keys(fields),
         ...(response.text === undefined
           ? {}
-          : { text: maskValues(response.text, secrets), truncated: response.truncated }),
+          : textOf({ ...response, text: maskValues(response.text, secrets) })),
         blockedHosts: response.blockedHosts ?? [],
-        ...unfinishedNote(response),
+        ...noteOf(response),
       },
     };
   }
@@ -1277,17 +1301,27 @@ export class ProductionBrowserTools {
     siteKey: string,
     page: { readonly url: string; readonly title: string },
     text: string | undefined,
+    further = false,
   ) {
     const earlier = this.#lastPages.get(siteKey);
+    const known = earlier?.text ?? "";
     this.#lastPages.delete(siteKey);
-    this.#lastPages.set(siteKey, { page, text: text ?? earlier?.text ?? "" });
+    this.#lastPages.set(siteKey, {
+      page,
+      text:
+        text === undefined
+          ? known
+          : further && earlier?.page.url === page.url
+            ? `${text}\n${known}`
+            : text,
+    });
     for (const key of this.#lastPages.keys()) {
       if (this.#lastPages.size <= LAST_PAGES_LIMIT) break;
       this.#lastPages.delete(key);
     }
   }
   #elementOf(siteKey: string, ref: unknown): string | undefined {
-    if (typeof ref !== "string" || !REF.test(ref)) return undefined;
+    if (typeof ref !== "string" || !(REF.test(ref) || POP_UP_REF.test(ref))) return undefined;
     const text = this.#lastPages.get(siteKey)?.text ?? "";
     const found = text.indexOf(`[${ref} `);
     if (found < 0) return undefined;
@@ -1368,6 +1402,8 @@ export class ProductionBrowserTools {
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail);
     if (code === "BROWSER_NO_PAGE")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_NO_PAGE.text);
+    if (code === "BROWSER_POP_UP_OPEN")
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_POP_UP.text, detail);
     if (code === "BROWSER_OWNER_STOPPED")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_MAC_STOPPED.text);
     if (code === "BROWSER_USER_IN_CONTROL")

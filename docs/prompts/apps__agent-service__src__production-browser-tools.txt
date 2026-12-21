@@ -43,6 +43,12 @@
 ----
 浏览器里现在没有打开的网页。先用 open 打开网址。
 
+== tool-result.browser-pop-up ==
+用途：browser 工具：网页弹出确认框或输入框，在等回答
+位置：tool-result　输出：free-text
+----
+网页弹出了一个框在等回答，回答之前这个网页上别的地方都点不了、读不了。用 click 点 d1（确定）或 d2（取消）；要填字的先用 type 填 d3 再点 d1。点确定会真的做它问的那件事，按那件事的后果决定要不要先问用户；不想回答就用 open 去别的网页，等于点了取消。
+
 == tool-result.browser-screenshot-text-only ==
 用途：browser 截图：当前模型看不了图片，只能读文字
 位置：tool-result　输出：free-text
@@ -126,6 +132,12 @@ sign_in 用的保险箱项编号，取自 vault_list 结果里的 id。这一项
 位置：tools　输出：free-text
 ----
 press 要按的键，例如 Enter、Escape、Tab、PageDown、ArrowDown。
+
+== tools.browser.offset ==
+用途：browser 的 offset 参数说明：接着读长网页后面的部分
+位置：tools　输出：free-text
+----
+只用于 read：结果里 truncated 为 true 时，填结果给出的 nextOffset，接着读同一页后面的内容。
 
 == tools.browser.profile ==
 用途：browser 的 browser 参数说明：用不登录的公开浏览器还是主人自己的浏览器

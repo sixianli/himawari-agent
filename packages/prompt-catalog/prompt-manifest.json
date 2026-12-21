@@ -1309,6 +1309,11 @@
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
   },
+  "tool-result.browser-pop-up": {
+    "sha256": "a3c495d9f4a06539084c93765b8323d84346cbb8ff2dcf159045b8255f25b5e2",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7：网页弹出的确认框以前被自动点取消，模型不知道；现在交给模型用 d1、d2、d3 回答，点确定按后果先问用户"
+  },
   "tool-result.browser-screenshot-text-only": {
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",
     "changedIn": "浏览器工具",
@@ -1548,6 +1553,11 @@
     "sha256": "42ff2eaff8b09e003a279148874acab112cef686bbdd340b23ba73131d9191c4",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tools.browser.offset": {
+    "sha256": "2bdf7c8fc2f4ac889594aeb93fa1e36ec2314b9ab8c6e4e6c4c8c76cac8bfd6a",
+    "changedIn": "事故 I-261220-qou7",
+    "reason": "事故 I-261220-qou7：长网页只给前两万字、后面读不到；现在 read 用 offset 接着读，和 web_fetch 的写法一样"
   },
   "tools.browser.profile": {
     "sha256": "d37d22f4d280de507278f3b95810ca32ba52af20f1324e07696f926021eed4dc",

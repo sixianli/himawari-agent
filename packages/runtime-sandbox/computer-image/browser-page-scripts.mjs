@@ -160,3 +160,12 @@ export function isPlainLink(element) {
   }
   return url.protocol === "https:" || url.protocol === "http:";
 }
+
+export function textWindow(text, offset, limit) {
+  const start = Math.min(offset, text.length);
+  const furthest = start + limit;
+  if (furthest >= text.length) return { text: text.slice(start), truncated: false };
+  const lineEnd = text.lastIndexOf("\n", furthest);
+  const nextOffset = lineEnd > start ? lineEnd + 1 : furthest;
+  return { text: text.slice(start, nextOffset), truncated: true, nextOffset };
+}

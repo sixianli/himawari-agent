@@ -6,7 +6,12 @@ import { connect, createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { describeVaultTarget, isPlainLink, snapshotScript } from "./browser-page-scripts.mjs";
+import {
+  describeVaultTarget,
+  isPlainLink,
+  snapshotScript,
+  textWindow,
+} from "./browser-page-scripts.mjs";
 
 const ACTIONS = new Set([
   "open",
@@ -34,6 +39,9 @@ const TEXT_INPUT_TYPES = new Set(["", "text", "email", "tel", "number", "search"
 const HIDDEN_MARK = "[hidden]";
 const REF_ATTRIBUTE = "data-himawari-ref";
 const REF_PATTERN = /^(?:f([1-9][0-9]{0,2}))?e([1-9][0-9]{0,5})$/;
+const POP_UP_REFS = { yes: "d1", no: "d2", words: "d3" };
+const POP_UP_LABEL_LIMIT = 120;
+const POP_UP_NOTICE_LIMIT = 8;
 const PAGE_CONTENT_TYPES = new Set(["document", "script", "stylesheet", "xhr", "fetch"]);
 const SHOWN_SCRIPT = `!!document.body && (document.body.innerText.trim() !== "" || !!document.body.querySelector("a, button, canvas, embed, iframe, img, input, object, svg, video"))`;
 const EGRESS_DENIED_HEADER = "x-himawari-egress-error";
@@ -120,8 +128,11 @@ class Navigations {
   #waiting = new Set();
   #arrivals = [];
   #begun = [];
+  #tabs = new Map();
+  #context;
 
   constructor(context) {
+    this.#context = context;
     context.on("request", (request) => {
       if (!request.isNavigationRequest()) return;
       const from = request.redirectedFrom();
@@ -147,11 +158,13 @@ class Navigations {
   }
 
   follow(page) {
+    this.watchTabs(page);
     page.on("framenavigated", (frame) => {
       for (const [request, entry] of [...this.#open])
         if (entry.status !== null && frameOf(request) === frame) this.#close(request);
     });
     page.on("close", () => {
+      this.#tabs.delete(page);
       for (const request of [...this.#open.keys()])
         if (frameOf(request)?.page() === page) this.#close(request);
       this.look();
@@ -190,6 +203,26 @@ class Navigations {
           `${hostOf(request.url())} ${entry.status === null ? "no response" : `status ${entry.status}`} after ${Date.now() - entry.at}ms`,
       )
       .join("; ");
+  }
+
+  watchTabs(page) {
+    const asked = [];
+    const ready = this.#context
+      .newCDPSession(page)
+      .then((channel) => {
+        channel.on("Page.windowOpen", () => asked.push(Date.now()));
+        return channel.send("Page.enable");
+      })
+      .catch(() => undefined);
+    this.#tabs.set(page, { asked, ready });
+  }
+
+  tabsWatched(page) {
+    return this.#tabs.get(page)?.ready ?? Promise.resolve();
+  }
+
+  tabAskedSince(page, at) {
+    return (this.#tabs.get(page)?.asked ?? []).some((asked) => asked >= at);
   }
 
   until(check, ms) {
@@ -236,6 +269,89 @@ class Loading {
 
   anyOf(requests) {
     return requests.some((request) => this.#open.has(request));
+  }
+}
+
+function oneLine(words) {
+  return words.replace(/\s+/g, " ").trim();
+}
+
+function popUpLabel(words) {
+  const label = oneLine(words).replaceAll("[", "(").replaceAll("]", ")").replaceAll('"', "'");
+  return label.length > POP_UP_LABEL_LIMIT ? `${label.slice(0, POP_UP_LABEL_LIMIT)}…` : label;
+}
+
+class PopUps {
+  #asking = [];
+  #notices = [];
+  #waiting = new Set();
+
+  constructor(context, userInControl) {
+    context.on("dialog", (dialog) => {
+      const type = dialog.type();
+      const asks = type === "confirm" || type === "prompt";
+      if (asks && !userInControl()) {
+        this.#asking.push({ dialog, page: dialog.page(), typed: dialog.defaultValue() });
+        const waiting = [...this.#waiting];
+        this.#waiting.clear();
+        for (const resolve of waiting) resolve(true);
+        return;
+      }
+      if (type !== "beforeunload")
+        this.#note(dialog, asks ? "answered Cancel while the user was in control" : "closed");
+      void (asks ? dialog.dismiss() : dialog.accept()).catch(() => undefined);
+    });
+  }
+
+  get open() {
+    this.#asking = this.#asking.filter(({ page }) => !page?.isClosed());
+    return this.#asking[0] ?? null;
+  }
+
+  opened() {
+    if (this.open) return { met: Promise.resolve(true), stop: () => undefined };
+    let resolve;
+    const met = new Promise((done) => {
+      resolve = done;
+    });
+    this.#waiting.add(resolve);
+    return { met, stop: () => this.#waiting.delete(resolve) };
+  }
+
+  async answer(yes) {
+    const { dialog, typed } = this.#asking.shift();
+    if (!yes) await dialog.dismiss();
+    else await (dialog.type() === "prompt" ? dialog.accept(typed) : dialog.accept());
+  }
+
+  async leave(why) {
+    while (this.open) {
+      this.#note(this.open.dialog, why);
+      await this.answer(false).catch(() => undefined);
+    }
+  }
+
+  describe() {
+    const { dialog, typed } = this.open;
+    const label = popUpLabel(dialog.message());
+    const { yes, no, words } = POP_UP_REFS;
+    const box =
+      dialog.type() === "prompt" ? `[${words} textbox "${label}" (value "${typed}")] ` : "";
+    return [
+      `pop-up ${dialog.type()} from ${hostOf(this.open.page?.url() ?? "")}: ${dialog.message()}`,
+      `${box}[${yes} button "OK: ${label}"] [${no} button "Cancel: ${label}"]`,
+    ].join("\n");
+  }
+
+  takeNotices() {
+    const notices = this.#notices;
+    this.#notices = [];
+    return notices;
+  }
+
+  #note(dialog, what) {
+    this.#notices.push(`pop-up ${dialog.type()} (${what}): ${dialog.message()}`);
+    this.#notices = this.#notices.slice(-POP_UP_NOTICE_LIMIT);
   }
 }
 
@@ -366,7 +482,11 @@ export function validateRequest(request) {
     if (url.protocol !== "https:" && url.protocol !== "http:")
       throw new BrowserError("BROWSER_INPUT_INVALID", "url");
   }
-  if ((action === "click" || action === "type") && !REF_PATTERN.test(String(request.ref)))
+  if (
+    (action === "click" || action === "type") &&
+    !REF_PATTERN.test(String(request.ref)) &&
+    !Object.values(POP_UP_REFS).includes(request.ref)
+  )
     throw new BrowserError("BROWSER_INPUT_INVALID", "ref");
   if (action === "type" && typeof request.text !== "string")
     throw new BrowserError("BROWSER_INPUT_INVALID", "text");
@@ -385,6 +505,11 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
   if (action === "sign_out" && !HOST_PATTERN.test(String(request.host)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");
+  if (
+    request.offset !== undefined &&
+    (action !== "read" || !Number.isSafeInteger(request.offset) || request.offset < 0)
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "offset");
   if (request.linkOnly !== undefined && (action !== "click" || request.linkOnly !== true))
     throw new BrowserError("BROWSER_INPUT_INVALID", "linkOnly");
   if (
@@ -614,6 +739,9 @@ class BrowserSession {
   #navigations = null;
   #loading = null;
   #unfinished = null;
+  #popUps = null;
+  #current = null;
+  #seen = { url: "", title: "" };
   #page = null;
   #blocked = new Set();
   #deniedNavigation = null;
@@ -680,6 +808,7 @@ class BrowserSession {
     });
     this.#navigations = new Navigations(this.#context);
     this.#loading = new Loading(this.#context, () => this.#navigations.look());
+    this.#popUps = new PopUps(this.#context, () => this.#controller !== null);
     for (const page of this.#context.pages()) this.#navigations.follow(page);
     this.#context.on("page", (page) => {
       this.#navigations.follow(page);
@@ -720,6 +849,7 @@ class BrowserSession {
     this.#controller = watcher;
     if (previous !== null && previous !== watcher) previous.yieldControl("taken_elsewhere");
     await this.#busy;
+    await this.#popUps?.leave("answered Cancel because the user took over");
   }
 
   async spotBox(ref) {
@@ -785,7 +915,7 @@ class BrowserSession {
       ok: true,
       inControl,
       operatedSeconds,
-      ...(page ? { page: { url: page.url(), title: await titleOf(page, request) } } : {}),
+      ...(page ? { page: await this.#facts(page, request) } : {}),
     };
   }
 
@@ -899,7 +1029,7 @@ class BrowserSession {
     const result = await this.#act(request, proxy);
     if (request.stepImageQuality === undefined) return result;
     const page = this.#page;
-    if (!page || page.isClosed()) return result;
+    if (!page || page.isClosed() || this.#popUps.open) return result;
     const image = await page
       .screenshot({
         type: "jpeg",
@@ -917,6 +1047,64 @@ class BrowserSession {
     this.#blocked = new Set();
     this.#deniedNavigation = null;
     this.#unfinished = null;
+    if (request.action === "status") return this.#result(request, false);
+    const popUps = this.#popUps;
+    const leaving = request.action === "open" || request.action === "back";
+    if (leaving) await this.#leavePopUps(request);
+    else if (popUps.open && request.action === "read") return this.#result(request, true);
+    this.#current = request;
+    const asked = popUps.open;
+    const work = asked ? this.#answer(request, asked) : this.#perform(request);
+    if (asked && popUps.open === asked) return work;
+    const opened = popUps.opened();
+    const interrupted = await Promise.race([
+      work.then(
+        () => false,
+        () => false,
+      ),
+      opened.met,
+    ]);
+    opened.stop();
+    if (!interrupted) return work;
+    this.#current = null;
+    return this.#result(request, true);
+  }
+
+  async #leavePopUps(request) {
+    const popUps = this.#popUps;
+    const asked = popUps.open;
+    if (!asked) return;
+    await popUps.leave("answered Cancel to leave the page");
+    const opened = popUps.opened();
+    const again = await within(opened.met, request.settleMs, false);
+    opened.stop();
+    if (again) await asked.page?.close({ runBeforeUnload: false }).catch(() => undefined);
+  }
+
+  #answer(request, asked) {
+    const { yes, no, words } = POP_UP_REFS;
+    const { action, ref } = request;
+    const typing = action === "type" && ref === words && asked.dialog.type() === "prompt";
+    const agreeing = action === "click" && ref === yes;
+    if (!typing && !agreeing && !(action === "click" && ref === no))
+      return Promise.reject(new BrowserError("BROWSER_POP_UP_OPEN", asked.dialog.message()));
+    if (agreeing && request.linkOnly)
+      return Promise.reject(new BrowserError("BROWSER_CLICK_NEEDS_APPROVAL", ref));
+    if (typing) {
+      asked.typed = request.text;
+      if (!request.submit) return this.#result(request, true);
+    }
+    const page = asked.page ?? this.page();
+    return this.#acting(page, request, () => this.#popUps.answer(typing || agreeing)).then(() =>
+      this.#result(request, true),
+    );
+  }
+
+  #hold(request) {
+    if (this.#current !== request) throw new BrowserError("BROWSER_STEP_LEFT");
+  }
+
+  async #perform(request) {
     if (request.action === "open") {
       const page =
         this.#page && !this.#page.isClosed() ? this.#page : await this.#context.newPage();
@@ -926,8 +1114,7 @@ class BrowserSession {
       );
       return this.#result(request, true);
     }
-    if (request.action !== "status" && request.action !== "back")
-      await this.#settle(this.page(), request);
+    if (request.action !== "back") await this.#settle(this.page(), request);
     if (request.action === "vault_check") {
       const checked = await this.#vaultCheck(request);
       return { ...(await this.#result(request, false)), ...checked };
@@ -938,7 +1125,6 @@ class BrowserSession {
       return this.#result(request, true);
     }
 
-    if (request.action === "status") return this.#result(request, false);
     if (request.action === "screenshot") {
       const page = this.page();
       const image = await page.screenshot({ type: "png", timeout: request.navigationTimeoutMs });
@@ -1079,7 +1265,9 @@ class BrowserSession {
     const main = page.mainFrame();
     const waiting = () =>
       page.isClosed() ? [] : [...navigations.of(main), ...navigations.newTabsSince(since)];
-    if (await navigations.until(() => waiting().length === 0, request.navigationTimeoutMs)) return;
+    const done = await navigations.until(() => waiting().length === 0, request.navigationTimeoutMs);
+    this.#hold(request);
+    if (done) return;
     this.#unfinished = navigations.describe(waiting());
     if (navigations.of(main).length > 0) await this.#stopLoading(page);
   }
@@ -1094,6 +1282,7 @@ class BrowserSession {
       const moved = () =>
         page.isClosed() || this.openPage() !== page || navigations.of(main).length > 0;
       await this.#calm(page, request, since, moved);
+      this.#hold(request);
       if (!moved()) return;
       const latest = this.openPage();
       if (latest) await this.#settle(latest, request, since);
@@ -1130,20 +1319,7 @@ class BrowserSession {
     await channel?.detach().catch(() => undefined);
   }
 
-  async #watchNewTabs(page) {
-    const channel = await this.#context.newCDPSession(page);
-    let opened = false;
-    channel.on("Page.windowOpen", () => {
-      opened = true;
-    });
-    await channel.send("Page.enable");
-    return {
-      opened: () => opened,
-      stop: () => channel.detach().catch(() => undefined),
-    };
-  }
-
-  async #afterwards(page, request, since, tabs) {
+  async #afterwards(page, request, since) {
     const navigations = this.#navigations;
     const main = page.mainFrame();
     const moving = () => page.isClosed() || navigations.of(main).length > 0;
@@ -1158,7 +1334,9 @@ class BrowserSession {
         .catch(() => undefined),
       navigations.until(moving, request.actionTimeoutMs),
     ]);
-    if (tabs.opened()) await navigations.until(tabbing, request.actionTimeoutMs);
+    this.#hold(request);
+    if (navigations.tabAskedSince(page, since))
+      await navigations.until(tabbing, request.actionTimeoutMs);
     await this.#settle(page, request, since);
     const latest = this.openPage();
     if (latest && latest !== page) await this.#settle(latest, request, since);
@@ -1166,16 +1344,15 @@ class BrowserSession {
 
   async #acting(page, request, act) {
     const before = page.url();
-    const tabs = await this.#watchNewTabs(page);
+    if (!this.#popUps.open)
+      await within(this.#navigations.tabsWatched(page), request.actionTimeoutMs);
     const since = Date.now();
     try {
       await act();
-      await this.#afterwards(page, request, since, tabs);
+      await this.#afterwards(page, request, since);
     } catch (error) {
       if (error instanceof BrowserError) throw error;
       throw new BrowserError("BROWSER_ACTION_FAILED", firstLine(error));
-    } finally {
-      await tabs.stop();
     }
     const settle = request.actionTimeoutMs;
     await page.waitForLoadState("domcontentloaded", { timeout: settle }).catch(() => undefined);
@@ -1194,6 +1371,7 @@ class BrowserSession {
       await this.#ready(request, since);
     } catch (error) {
       const summary = watch.summary();
+      this.#hold(request);
       await this.#stopLoading(page);
       this.#throwIfDenied();
       throw new BrowserError("BROWSER_NAVIGATION_FAILED", `${firstLine(error)}${summary}`);
@@ -1217,6 +1395,7 @@ class BrowserSession {
         await go(left());
         return;
       } catch (error) {
+        this.#hold(request);
         if (!INTERRUPTED_ERRORS.some((words) => error?.message?.includes(words))) throw error;
         await navigations.until(() => !onItsWay(), left());
         if (Number.isInteger(asked()?.status)) return;
@@ -1226,26 +1405,36 @@ class BrowserSession {
     }
   }
 
+  async #facts(page, request) {
+    const url = page.url();
+    if (this.#popUps.open?.page === page)
+      return { url, title: this.#seen.url === url ? this.#seen.title : "" };
+    this.#seen = { url, title: await titleOf(page, request) };
+    return this.#seen;
+  }
+
   async #result(request, withText) {
     const page = this.page();
-    const frames = page.frames();
+    const popUps = this.#popUps;
+    const asking = popUps.open !== null;
     let text = "";
     if (withText) {
-      const parts = [];
-      for (const [index, frame] of frames.entries()) {
-        const content = await this.#snapshot(frame, index, request);
-        if (content)
-          parts.push(index === 0 ? content : `[frame f${index} ${frame.url()}]\n${content}`);
-      }
+      const parts = popUps.takeNotices();
+      if (asking) parts.push(popUps.describe());
+      else
+        for (const [index, frame] of page.frames().entries()) {
+          this.#hold(request);
+          const content = await this.#snapshot(frame, index, request);
+          if (content)
+            parts.push(index === 0 ? content : `[frame f${index} ${frame.url()}]\n${content}`);
+        }
       text = parts.join("\n");
     }
-    const truncated = text.length > request.maxTextChars;
     return {
       ok: true,
-      page: { url: page.url(), title: await titleOf(page, request) },
-      ...(withText
-        ? { text: truncated ? text.slice(0, request.maxTextChars) : text, truncated }
-        : {}),
+      page: await this.#facts(page, request),
+      ...(withText ? textWindow(text, request.offset ?? 0, request.maxTextChars) : {}),
+      ...(asking ? { popUp: true } : {}),
       ...(this.#unfinished ? { unfinished: this.#unfinished } : {}),
       blockedHosts: [...this.#blocked].sort(),
     };

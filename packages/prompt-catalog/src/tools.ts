@@ -960,6 +960,15 @@ export const TOOL_BROWSER_KEY = fixedPrompt({
   text: "press 要按的键，例如 Enter、Escape、Tab、PageDown、ArrowDown。",
 });
 
+export const TOOL_BROWSER_OFFSET = fixedPrompt({
+  id: "tools.browser.offset",
+  purpose: "browser 的 offset 参数说明：接着读长网页后面的部分",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tools",
+  output: "free-text",
+  text: "只用于 read：结果里 truncated 为 true 时，填结果给出的 nextOffset，接着读同一页后面的内容。",
+});
+
 export const TOOL_BROWSER_HOSTS = fixedPrompt({
   id: "tools.browser.hosts",
   purpose: "browser 的 hosts 参数说明",
@@ -985,6 +994,15 @@ export const TOOL_RESULT_BROWSER_UNFINISHED = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "网页一直没回来，浏览器已经停止等它，原因见 unfinished；page 和 text 是停下以后的页面。刚才点的、填的已经生效，不要重做，不然可能重复提交。先看现在的页面，或者打开能查到结果的页面确认；确认不了就照实告诉用户。",
+});
+
+export const TOOL_RESULT_BROWSER_POP_UP = fixedPrompt({
+  id: "tool-result.browser-pop-up",
+  purpose: "browser 工具：网页弹出确认框或输入框，在等回答",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "网页弹出了一个框在等回答，回答之前这个网页上别的地方都点不了、读不了。用 click 点 d1（确定）或 d2（取消）；要填字的先用 type 填 d3 再点 d1。点确定会真的做它问的那件事，按那件事的后果决定要不要先问用户；不想回答就用 open 去别的网页，等于点了取消。",
 });
 
 export const TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED = fixedPrompt({

@@ -1,4 +1,4 @@
-import { snapshotScript } from "./browser-page-scripts.mjs";
+import { snapshotScript, textWindow } from "./browser-page-scripts.mjs";
 
 const HOST = "win.siyi.himawari.chrome";
 const PROTOCOL = "himawari.chrome.v1";
@@ -328,13 +328,10 @@ async function result(request, withText) {
     session.frames = frames;
     text = parts.join("\n");
   }
-  const truncated = text.length > request.maxTextChars;
   return {
     ok: true,
     page: { url: tab.url ?? "", title: tab.title ?? "" },
-    ...(withText
-      ? { text: truncated ? text.slice(0, request.maxTextChars) : text, truncated }
-      : {}),
+    ...(withText ? textWindow(text, request.offset ?? 0, request.maxTextChars) : {}),
     blockedHosts: [...session.blocked].sort(),
   };
 }
@@ -446,6 +443,11 @@ function validate(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "timeoutMs");
   if (!Number.isSafeInteger(request.maxTextChars) || request.maxTextChars < 1)
     throw new BrowserError("BROWSER_INPUT_INVALID", "maxTextChars");
+  if (
+    request.offset !== undefined &&
+    (request.action !== "read" || !Number.isSafeInteger(request.offset) || request.offset < 0)
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "offset");
 }
 
 async function act(request) {
