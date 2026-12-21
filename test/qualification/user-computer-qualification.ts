@@ -1,7 +1,7 @@
 import { chown, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HostDirectoryGrant } from "@himawari-agent/application";
+import { fixedTimeZone, type HostDirectoryGrant } from "@himawari-agent/application";
 import {
   computerDiskPaths,
   computerDraftKey,
@@ -982,6 +982,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       stepImageQuality: 50,
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
+      timeZone: fixedTimeZone("Asia/Tokyo"),
       settleMs: 500,
       maxDownloadBytes: 1024 * 1024,
       handOverWaitMs: 60_000,

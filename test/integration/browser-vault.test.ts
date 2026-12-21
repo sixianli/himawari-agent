@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import {
+  fixedTimeZone,
   type RuntimeToolInvocation,
   type VaultCodeRequestRecord,
   VaultService,
@@ -98,6 +99,7 @@ beforeAll(async () => {
     stepImageQuality: 50,
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
     maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: 60_000,

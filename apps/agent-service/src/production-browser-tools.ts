@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
   type ApprovalDisplayInput,
+  type OwnerTimeZoneReader,
   PORT_ERROR_CODES,
   type ProductConfiguration,
   type ReleasedVaultSecrets,
@@ -232,6 +233,7 @@ export interface ProductionBrowserToolsOptions {
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
+  readonly timeZone: Pick<OwnerTimeZoneReader, "current">;
   readonly vault?: BrowserVault;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
 }
@@ -899,7 +901,7 @@ export class ProductionBrowserTools {
           : {}),
       },
       async () => {
-        const locale = (await this.#options.readLocale?.()) ?? "zh-CN";
+        const locale = await this.#locale();
         return { displayTitle: HAND_OVER_TITLES[locale], bodyPreview: reason, origin: null };
       },
     );
@@ -1372,7 +1374,7 @@ export class ProductionBrowserTools {
 
   #display(action: ModelAction, sites: readonly string[], onMac = false, element?: string) {
     return async (): Promise<ApprovalDisplayInput> => {
-      const locale = (await this.#options.readLocale?.()) ?? "zh-CN";
+      const locale = await this.#locale();
       return {
         displayTitle: (onMac ? MAC_TITLES : TITLES)[locale](sites.join("、")),
         bodyPreview: element
@@ -1415,6 +1417,10 @@ export class ProductionBrowserTools {
     return text.slice(found + ref.length + 2, Math.min(end, found + ELEMENT_CHARACTERS));
   }
 
+  async #locale(): Promise<BrowserLocale> {
+    return (await this.#options.readLocale?.()) ?? "zh-CN";
+  }
+
   async #exec(
     request: Record<string, unknown>,
     allowedDomains: readonly string[],
@@ -1425,12 +1431,16 @@ export class ProductionBrowserTools {
       return this.#execMac(request, deadlineAt);
     const signal = this.#stopping.getStore();
     signal?.throwIfAborted();
+    const place = {
+      locale: await this.#locale(),
+      timeZone: this.#options.timeZone.current(),
+    };
     let result: BrowserComputerExecResult;
     try {
       result = await this.#options.computer.exec({
         ownerId: this.#options.ownerId,
         argv: [BROWSER_PROGRAM],
-        stdin: new TextEncoder().encode(JSON.stringify(request)),
+        stdin: new TextEncoder().encode(JSON.stringify({ ...request, place })),
         allowedDomains,
         deadlineAt,
         maxOutputBytes: this.#options.maxOutputBytes,
@@ -1501,7 +1511,7 @@ export function createConfiguredBrowserTools(
   configuration: Pick<ProductConfiguration, "ownerId" | "runPolicy">,
   options: Pick<
     ProductionBrowserToolsOptions,
-    "acceptsImages" | "now" | "readLocale" | "vault" | "macChrome"
+    "acceptsImages" | "now" | "readLocale" | "timeZone" | "vault" | "macChrome"
   >,
 ): ProductionBrowserTools | undefined {
   const computers = configuration.runPolicy?.userComputers;

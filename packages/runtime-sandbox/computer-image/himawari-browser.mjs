@@ -590,6 +590,21 @@ function proxyFromEnvironment(environment) {
 
 const CLOSED_PROXY = { server: "http://127.0.0.1:9" };
 
+function isPlace(place) {
+  if (typeof place?.locale !== "string" || typeof place.timeZone !== "string") return false;
+  try {
+    new Intl.DateTimeFormat(place.locale, { timeZone: place.timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const launchAt = ({ locale, timeZone }) => ({
+  env: { ...process.env, LANGUAGE: locale, TZ: timeZone },
+  args: [`--accept-lang=${locale}`],
+});
+
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
     throw new BrowserError("BROWSER_INPUT_INVALID");
@@ -611,6 +626,8 @@ export function validateRequest(request) {
     (!Number.isSafeInteger(request.maxDownloadBytes) || request.maxDownloadBytes < 0)
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "maxDownloadBytes");
+  if (request.place !== undefined && !isPlace(request.place))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "place");
   if (
     action === "download" &&
     !(
@@ -890,6 +907,7 @@ class BrowserSession {
   #unfinished = null;
   #popUps = null;
   #downloads = null;
+  #place = null;
   #current = null;
   #seen = { url: "", title: "" };
   #page = null;
@@ -928,11 +946,14 @@ class BrowserSession {
     this.#signIns = signIns;
   }
 
-  async ensure(proxy) {
+  async ensure(proxy, { place = this.#place, action }) {
     const effective = proxy ?? CLOSED_PROXY;
     const key = JSON.stringify(effective);
-    if (this.#context && this.#proxyKey === key) return;
+    const moved = action === "open" && JSON.stringify(place) !== JSON.stringify(this.#place);
+    if (this.#context && this.#proxyKey === key && !moved) return;
     await this.close();
+    this.#place = place;
+    const { env, args } = place ? launchAt(place) : { args: [] };
     await mkdir(this.#directory, { recursive: true, mode: 0o700 });
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"])
       await rm(path.join(this.#directory, name), { force: true });
@@ -950,7 +971,13 @@ class BrowserSession {
       ...(executablePath ? { executablePath } : {}),
       chromiumSandbox: process.env["HIMAWARI_BROWSER_CHROMIUM_SANDBOX"] === "1",
       proxy: effective,
-      args: ["--proxy-bypass-list=<-loopback>", "--disable-dev-shm-usage", ...trustedSpkiArgs()],
+      ...(env ? { env } : {}),
+      args: [
+        "--proxy-bypass-list=<-loopback>",
+        "--disable-dev-shm-usage",
+        ...args,
+        ...trustedSpkiArgs(),
+      ],
     });
     this.#proxyKey = key;
     this.#context.on("requestfailed", (request) => {
@@ -1131,7 +1158,7 @@ class BrowserSession {
 
   async #siteAction(request, proxy) {
     if (!this.#signIns) throw new BrowserError("BROWSER_INPUT_INVALID", "profile");
-    if (!this.#context) await this.ensure(proxy);
+    if (!this.#context) await this.ensure(proxy, request);
     const context = this.#context;
     if (request.action === "sign_out") await this.#signOut(context, request.host);
     return { ok: true, sites: await this.#sites(context) };
@@ -1209,7 +1236,7 @@ class BrowserSession {
 
   async #act(request, proxy) {
     validateRequest(request);
-    await this.ensure(proxy);
+    await this.ensure(proxy, request);
     this.#blocked = new Set();
     this.#deniedNavigation = null;
     this.#unfinished = null;

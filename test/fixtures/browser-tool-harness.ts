@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import {
   ApprovalService,
+  fixedTimeZone,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
@@ -323,6 +324,7 @@ export function browserTools(
     stepImageQuality: 50,
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
+    timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
     maxDownloadBytes: 8 * 1024 * 1024,
     handOverWaitMs: 60_000,
