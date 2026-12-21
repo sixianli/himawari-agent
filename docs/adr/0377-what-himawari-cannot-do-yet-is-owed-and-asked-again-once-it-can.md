@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "05eb13a4113a"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr64WgcWT3VdtFQ3Xz6F3wLY"
+approved_at: "2026-12-21T23:37:32Z"
+approved_choice: "同意，照这样做"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0341-himawari-reviews-your-whole-situation-on-times-she-sets-herself.md"
@@ -16,7 +20,7 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 
 ## 阅读导航
 
-- [要你定什么](#ask)
+- [定了什么](#ask)
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [根因](#root-cause)
@@ -28,9 +32,9 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 
 <a id="ask"></a>
 
-## 要你定什么
+## 定了什么
 
-办不到的事，要不要照下面这样记着，等差的本事有了再回来问你一次。可点原型：<https://claude.ai/artifact/D14P4nhQvmsWRXJNbKvsnb>
+办不到的事照下面这样记着，等差的本事有了再回来问你一次（Andy 2026-12-22 同意）。可点原型：<https://claude.ai/artifact/D14P4nhQvmsWRXJNbKvsnb>
 
 ```mermaid
 flowchart TD
