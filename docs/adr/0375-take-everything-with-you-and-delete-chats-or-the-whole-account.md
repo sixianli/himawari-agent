@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "a5057b8bbda6"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrLnkVScy6YbTLxKSRjgEMgg"
+approved_at: "2026-12-21T23:31:54Z"
+approved_choice: "同意，记忆默认一起忘"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0304-data-and-chat-export.md"
