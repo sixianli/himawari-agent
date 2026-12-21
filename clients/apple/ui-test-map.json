@@ -3,6 +3,30 @@
     {
       "test": "HimawariUITests/AccessibilityAuditTests/testEveryDemoScene",
       "reason": "无障碍审计只把每个场景打开一遍查无障碍问题，不点、不滑、不验证功能"
+    },
+    {
+      "test": "HimawariUITests/ScreenContrastTests/testReadableTextPassesAndPaleTextDoesNot",
+      "reason": "查审计自己的量字工具：画几张已知深浅的图，量出来的对比度要判对，不打开 App"
+    },
+    {
+      "test": "HimawariUITests/ScreenContrastTests/testRedOnAGreyCapsuleFails",
+      "reason": "查审计自己的量字工具：画几张已知深浅的图，量出来的对比度要判对，不打开 App"
+    },
+    {
+      "test": "HimawariUITests/ScreenContrastTests/testOneReadableWordDoesNotHideAPaleOneBesideIt",
+      "reason": "查审计自己的量字工具：画几张已知深浅的图，量出来的对比度要判对，不打开 App"
+    },
+    {
+      "test": "HimawariUITests/ScreenContrastTests/testADarkBarInTheSameFrameDoesNotHidePaleText",
+      "reason": "查审计自己的量字工具：画几张已知深浅的图，量出来的对比度要判对，不打开 App"
+    },
+    {
+      "test": "HimawariUITests/ScreenContrastTests/testHighlightedWordsAreMeasuredAgainstTheirHighlight",
+      "reason": "查审计自己的量字工具：画几张已知深浅的图，量出来的对比度要判对，不打开 App"
+    },
+    {
+      "test": "HimawariUITests/ScreenContrastTests/testAnEmptyFrameProvesNothing",
+      "reason": "查审计自己的量字工具：画几张已知深浅的图，量出来的对比度要判对，不打开 App"
     }
   ],
   "features": [
