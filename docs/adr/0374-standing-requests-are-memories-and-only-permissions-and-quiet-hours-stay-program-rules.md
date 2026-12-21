@@ -1,13 +1,18 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "098d7ec0ce65"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrBjG8DATr1huuH1SGvda9pp"
+approved_at: "2026-12-21T23:15:59Z"
+approved_choice: "简化,说一次就生效"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0301-the-owners-rule-book.md, docs/adr/0357-your-standing-rules-live-in-the-memory-page-not-a-separate-rules-page.md"
 date: "2026-12-22"
 covers: "packages/application/src/rules/**, packages/application/src/services/proactive-rules.ts, packages/application/src/services/owner-rule-replay.ts, packages/application/src/services/rule-review-service.ts, apps/agent-service/src/production-owner-rules.ts, apps/agent-service/src/production-mcp-rule-writer.ts, apps/agent-service/src/production-quiet-hours-control.ts"
 verified_at: "f84bec09d539f99169fd4319a51e42651a2c751e"
+implementation: in_progress
 ---
 
 # ADR 0374：你说的规矩直接记成记忆，程序只留权限规则和安静时段
