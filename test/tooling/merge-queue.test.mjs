@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
+  blockedComment,
   blockedMarker,
   candidateTimeoutMs,
   createGithub,
@@ -588,6 +589,20 @@ describe("合并队列 [ADR-0268]", () => {
     expect(commentsFor(env.fake, 2)).toEqual([]);
     await step(env);
     expect(commentsFor(env.fake, 1)).toHaveLength(1);
+  });
+
+  it("提醒评论不含会触发评测保护的口令：12-21 队列一次发 12 条提醒，每条都多排了一个 eval-integrity 作业", () => {
+    const workflow = parse(
+      readFileSync(path.join(repositoryRoot, ".github/workflows/eval-integrity.yml"), "utf8"),
+    );
+    const trigger = /contains\(github\.event\.comment\.body, '([^']+)'\)/u.exec(
+      workflow.jobs.check.if,
+    )[1];
+    const failing = requiredContexts.map(({ name }) => ({ name, url: "https://example.test/1" }));
+    const comment = blockedComment("a".repeat(40), failing);
+    for (const { name } of requiredContexts) expect(comment).toContain(name);
+    expect(comment).toContain("协调者");
+    expect(comment).not.toContain(trigger);
   });
 
   it("和排在前面的 PR 冲突的 PR 移出队列，其余照常进候选", async () => {

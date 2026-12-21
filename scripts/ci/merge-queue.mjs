@@ -36,6 +36,16 @@ export function candidateFailure(run, failed) {
 export const holdLabel = "hold";
 export const nudgeMarker = "<!-- merge-queue-nudge -->";
 export const blockedMarker = (head) => `<!-- merge-queue-blocked:${head} -->`;
+const failureAdvice = {
+  "apple/iphone":
+    "`apple/iphone` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送。",
+  "eval-integrity": "`eval-integrity` 失败时，把这个 PR 的链接发给协调者，改动要先有人看过。",
+};
+export function blockedComment(head, failing) {
+  const names = failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、");
+  const advice = failing.map((entry) => failureAdvice[entry.name] ?? "").join("");
+  return `${blockedMarker(head)}\n合并队列在等这个提交上的 ${names}，但结果是失败。这个 PR 等它们变成功才会合并，别的 PR 照常往前走。${advice}这条提示每个提交只发一次。`;
+}
 export const requiredContexts = [
   { name: requiredJobName, kind: "check", passOnSkipped: false },
   { name: "apple/iphone", kind: "check", passOnSkipped: true },
@@ -669,10 +679,7 @@ export async function processQueue({
       log(`MQ_WAIT_CHECKS #${number} ${describeChecks(waiting)}`);
       const failing = waiting.filter((entry) => entry.state === "failure");
       if (failing.length > 0 && !(await github.hasComment(number, blockedMarker(head)))) {
-        await github.comment(
-          number,
-          `${blockedMarker(head)}\n合并队列在等这个提交上的 ${failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、")}，但它们的结果是失败，队列在它们变成功之前不会往下走。\`apple/iphone\` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送；\`eval-integrity\` 要有人在 PR 里回复 \`/eval-ok\`。这条提示每个提交只发一次。`,
-        );
+        await github.comment(number, blockedComment(head, failing));
       }
       return { skip: true };
     }
