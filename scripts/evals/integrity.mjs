@@ -806,10 +806,45 @@ export function checkRefs(root, baseRef, headRef) {
 }
 
 const FULL_TEXT_LIMIT = 60_000;
+const UNCHANGED_TEXT_LIMIT = 25_000;
+
+function unchangedJudges({ base, head, changed, items }) {
+  const changedSet = new Set(changed);
+  const touched = new Set(items.map(({ file }) => file));
+  const headPackage = parseJson(head.read("package.json") ?? "null").value ?? null;
+  const wanted = new Set();
+  for (const [id, manifest] of readManifests(head)) {
+    const judges = head.files.filter((file) =>
+      stringList(manifest.judges).some((glob) => globToRegExp(glob).test(file)),
+    );
+    const runners = filesForTokens(resolveCommand(manifest.run?.command, headPackage).tokens, head);
+    if (![`${EVALS}${id}/suite.json`, ...judges, ...runners].some((file) => touched.has(file)))
+      continue;
+    for (const file of judges) if (!changedSet.has(file) && base.has(file)) wanted.add(file);
+  }
+  const unchanged = [];
+  const unchangedLeftOut = [];
+  let size = 0;
+  const shortestFirst = [...wanted]
+    .map((file) => ({ file, text: head.read(file) ?? "" }))
+    .sort(
+      (left, right) => left.text.length - right.text.length || (left.file < right.file ? -1 : 1),
+    );
+  for (const { file, text } of shortestFirst) {
+    if (size + text.length > UNCHANGED_TEXT_LIMIT) {
+      unchangedLeftOut.push(file);
+      continue;
+    }
+    size += text.length;
+    unchanged.push({ file, text });
+  }
+  return { unchanged, unchangedLeftOut };
+}
 
 export function reviewPacket(root, headRef, result) {
   const { mergeBase, items, files, changed, base, head } = result;
   return packetText({
+    ...unchangedJudges({ base, head, changed, items }),
     items: items.filter((item) => !item.self),
     changed: changed.map((file) => ({
       file,

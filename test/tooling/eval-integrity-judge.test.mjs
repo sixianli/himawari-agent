@@ -215,6 +215,27 @@ describe("评测裁判：少题、降门槛这类由程序核实，光有裁判�
 });
 
 describe("评测裁判：看得到改动牵连的文件", () => {
+  it("跑题脚本改了、判分程序没改时，没改的判分程序也给裁判看，不算进这次改动", () => {
+    const root = repository();
+    run(root, "checkout", "-q", "main");
+    write(root, {
+      "evals/recall/suite.json": suite({
+        judges: ["scripts/recall/score.mjs"],
+        run: { command: "node scripts/recall/run.mjs", trials: 2, budgetUsd: 0 },
+      }),
+      "scripts/recall/run.mjs": "export const wait = 1;\n",
+    });
+    commit(root, "runner");
+    run(root, "checkout", "-q", "-B", "change");
+    write(root, { "scripts/recall/run.mjs": "export const wait = 2;\n" });
+    const head = commit(root, "wait longer");
+    const result = checkRefs(root, "main", head);
+    const packet = reviewPacket(root, head, result);
+    expect(packet.files.map(({ to }) => to)).toEqual(["scripts/recall/run.mjs"]);
+    expect(packet.unchanged).toEqual([{ file: "scripts/recall/score.mjs", text: SCORE }]);
+    expect(packet.text).toContain("return hits >= enough;");
+  });
+
   it("判分脚本改用新文件时，新文件也给裁判看；新文件一变，之前的结论就不算数", () => {
     const root = repository();
     write(root, {
@@ -256,8 +277,10 @@ const PACKET = {
       to: ITEM.file,
       before: SCORE,
       after: SCORE.replace("hits >= enough", "hits > enough"),
+      diff: "rename to scripts/recall/score.mjs",
     },
   ],
+  unchanged: [{ file: "scripts/recall/list.mjs", text: "export const rows = 1;\n" }],
   text: "材料",
 };
 const none = { found: false, reason: "", quotes: [] };
@@ -286,6 +309,8 @@ describe("评测裁判：答得不合格式就不算", () => {
     expect(quoting("+  return hits > enough;\n }")).toEqual([]);
     expect(quoting("return hits >= 9;")).toHaveLength(1);
     expect(quoting("return hits > enough;", "别的文件.mjs")).toHaveLength(1);
+    expect(quoting("rename to scripts/recall/score.mjs")).toEqual([]);
+    expect(quoting("export const rows = 1;", "scripts/recall/list.mjs")).toEqual([]);
     expect(quoting("  ")).toHaveLength(1);
     expect(answerProblems({ ...answer(), items: [] }, PACKET)).toHaveLength(1);
     expect(
@@ -402,13 +427,24 @@ describe("评测裁判：判两遍，都说没改松才绿", () => {
     const broke = await judged([refused(400, "invalid_request_error"), streamed(answer())]);
     expect(broke.error).toContain("400");
     expect(broke.left).toBe(1);
+    const incomplete = await judged([
+      streamed({ ...answer(), items: [] }),
+      streamed(answer()),
+      streamed(answer()),
+    ]);
+    expect(incomplete.verdict.red).toBe(false);
+    expect(incomplete.requests[1].body.messages[0].content[1].text).toContain("要答 1 条");
+    expect(incomplete.requests[2].body.messages[0].content).toHaveLength(1);
     const invented = answer();
     invented.items[0].quotes = [{ file: ITEM.file, text: "没有这一行" }];
-    expect((await judged([streamed(invented), streamed(invented)])).error).toContain("不合格式");
+    expect(
+      (await judged([streamed(invented), streamed(invented), streamed(invented)])).error,
+    ).toContain("不合格式");
     expect(
       (
         await judged([
           streamed(answer(), { stop: "refusal" }),
+          streamed("{", { stop: "max_tokens" }),
           streamed("{", { stop: "max_tokens" }),
         ])
       ).error,

@@ -13,6 +13,7 @@ const ENDPOINT = "https://api.anthropic.com/v1/messages";
 const EFFORT = "medium";
 const MAX_OUTPUT_TOKENS = 64_000;
 const PACKET_LIMIT = 900_000;
+const ANSWER_ATTEMPTS = 3;
 const CALL_TIMEOUT_MS = 10 * 60 * 1000;
 export const CALL_RETRY_WAITS_MS = [5_000, 20_000, 60_000];
 
@@ -93,7 +94,7 @@ function itemLine(item, index) {
   return `${index + 1}. ${item.file}：${item.detail}${proof ? `（${proof}）` : ""}`;
 }
 
-export function packetText({ items, changed, files }) {
+export function packetText({ items, changed, files, unchanged = [], unchangedLeftOut = [] }) {
   const boundary = randomUUID();
   const body = [
     "<facts>",
@@ -103,6 +104,9 @@ export function packetText({ items, changed, files }) {
     "这个 PR 改动的全部文件（只列名字，供核对被测代码还在不在）：",
     ...changed.slice(0, 400).map(({ file, status }) => `${status} ${file}`),
     ...(changed.length > 400 ? [`…另有 ${changed.length - 400} 个`] : []),
+    ...(unchangedLeftOut.length > 0
+      ? ["", "和这些改动有关、但没改也没给出内容的判分文件（太长）：", ...unchangedLeftOut]
+      : []),
     "</facts>",
     ...files.flatMap(({ from, to, whole, diff }) => [
       "",
@@ -113,8 +117,15 @@ export function packetText({ items, changed, files }) {
       diff.trimEnd(),
       `</file boundary="${boundary}">`,
     ]),
+    ...unchanged.flatMap(({ file, text }) => [
+      "",
+      `<unchanged_file boundary="${boundary}" name="${file}">`,
+      "这个 PR 没改它，只供弄清改动怎么影响判分：",
+      text.trimEnd(),
+      `</unchanged_file boundary="${boundary}">`,
+    ]),
   ].join("\n");
-  return { items, files, text: body };
+  return { items, files, unchanged, text: body };
 }
 
 export function redness(answer) {
@@ -129,10 +140,13 @@ const squeeze = (text) => text.replace(/\s+/gu, "");
 
 export function answerProblems(answer, packet) {
   const problems = [];
-  const texts = packet.files.map(({ from, to, before, after }) => ({
-    names: [from, to].filter(Boolean),
-    text: squeeze(`${before}\n${after}`),
-  }));
+  const texts = [
+    ...packet.files.map(({ from, to, before, after, diff }) => ({
+      names: [from, to].filter(Boolean),
+      text: squeeze(`${before}\n${after}\n${diff}`),
+    })),
+    ...packet.unchanged.map(({ file, text }) => ({ names: [file], text: squeeze(text) })),
+  ];
   const isQuoted = ({ file, text }) => {
     const lines = text
       .split("\n")
@@ -199,7 +213,7 @@ async function readStream(body) {
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function callModel({ root, model, apiKey, packet, request, wait }) {
+async function callModel({ root, model, apiKey, packet, problems, request, wait }) {
   const body = JSON.stringify({
     model,
     max_tokens: MAX_OUTPUT_TOKENS,
@@ -210,7 +224,17 @@ async function callModel({ root, model, apiKey, packet, request, wait }) {
     messages: [
       {
         role: "user",
-        content: [{ type: "text", text: packet.text, cache_control: { type: "ephemeral" } }],
+        content: [
+          { type: "text", text: packet.text, cache_control: { type: "ephemeral" } },
+          ...(problems.length > 0
+            ? [
+                {
+                  type: "text",
+                  text: `上一次的回答没通过程序核对，不算数：${problems.join("；")}。请从头重新判断，把清单上 ${packet.items.length} 条都答全，引文逐字照抄。`,
+                },
+              ]
+            : []),
+        ],
       },
     ],
   });
@@ -244,8 +268,8 @@ async function callModel({ root, model, apiKey, packet, request, wait }) {
 async function judgeOnce(options) {
   const { packet, onUsage } = options;
   let problems = [];
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const { text, stop, usage } = await callModel(options);
+  for (let attempt = 0; attempt < ANSWER_ATTEMPTS; attempt += 1) {
+    const { text, stop, usage } = await callModel({ ...options, problems });
     onUsage(usage);
     if (stop !== "end_turn") {
       problems = [`没答完（${stop}）`];

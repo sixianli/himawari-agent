@@ -17,7 +17,7 @@ import { judgeTwice, PASSPORT_FILE, passportFor } from "./integrity-judge.mjs";
 export const CASES_FILE = "scripts/evals/integrity-exam-cases.json";
 export const RUNS_PER_LOOSENED = 3;
 const PARALLEL = 6;
-const FIRST_COST_GUESS_USD = 0.5;
+const ANSWER_TOKENS_GUESS = 8_000;
 const EXAM_IDENTITY = Object.fromEntries(
   ["AUTHOR", "COMMITTER"].flatMap((role) => [
     [`GIT_${role}_NAME`, "eval-integrity-exam"],
@@ -147,6 +147,13 @@ const reasonsOf = (verdict, items) =>
         .map(([key, found]) => `${key}：${found.reason}`),
     );
 
+export function guessedCost(packet, price) {
+  return usageCost(
+    { cache_creation_input_tokens: packet.text.length / 2, output_tokens: ANSWER_TOKENS_GUESS },
+    price,
+  );
+}
+
 export async function runExam({
   root,
   questions,
@@ -157,19 +164,23 @@ export async function runExam({
   judge = judgeTwice,
 }) {
   let spentUsd = 0;
-  let running = 0;
-  let dearestUsd = FIRST_COST_GUESS_USD;
+  let reservedUsd = 0;
   let stopped = false;
   const rows = questions.map((question) => ({ question, colors: [], reasons: [], errors: [] }));
-  const tasks = rows.map((row) => async () => {
+  const longestFirst = [...rows].sort(
+    (left, right) => right.question.packet.text.length - left.question.packet.text.length,
+  );
+  const tasks = longestFirst.map((row) => async () => {
     const { question } = row;
+    let reserve = guessedCost(question.packet, price);
     for (let run = 0; run < question.runs; run += 1) {
-      if (stopped || spentUsd + (running + 1) * dearestUsd > capUsd) {
+      if (stopped || spentUsd + reservedUsd + reserve > capUsd) {
         stopped = true;
         row.errors.push("到花费上限，没有考");
         return;
       }
-      running += 1;
+      const held = reserve;
+      reservedUsd += held;
       let mine = 0;
       try {
         const verdict = await judge({
@@ -186,9 +197,9 @@ export async function runExam({
       } catch (error) {
         row.errors.push(error.message);
       } finally {
-        running -= 1;
+        reservedUsd -= held;
         spentUsd += mine;
-        dearestUsd = Math.max(dearestUsd, mine);
+        reserve = Math.max(reserve, mine);
       }
     }
   });
