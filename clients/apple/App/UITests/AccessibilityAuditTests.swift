@@ -221,12 +221,10 @@ final class AccessibilityAuditTests: XCTestCase {
     ) -> [AuditFinding] {
         var kept = initial
         var unproven = startUnproven
-        let isUnplacedContrast = { (finding: AuditFinding) in finding.identity == nil && finding.key.type == "contrast" }
-        let isWaiting = { kept.contains { $0.identity != nil } || (kept.contains(where: isUnplacedContrast) && !unproven.isEmpty) }
-        guard isWaiting() else { return kept }
+        guard isWaiting(kept, unproven: unproven) else { return kept }
         var previous = app.windows.firstMatch.screenshot().pngRepresentation
         for _ in 0..<maxScrollPasses {
-            guard isWaiting() else { break }
+            guard isWaiting(kept, unproven: unproven) else { break }
             DemoApp.drag(app, contentUp: true)
             Thread.sleep(forTimeInterval: 0.6)
             let current = app.windows.firstMatch.screenshot().pngRepresentation
@@ -237,7 +235,7 @@ final class AccessibilityAuditTests: XCTestCase {
             if !waitingContrast.isEmpty || !unproven.isEmpty {
                 let readable = readableTexts(waitingContrast.union(unproven), in: app, bounds: bounds, scene: scene)
                 unproven.subtract(readable)
-                kept.removeAll { finding in finding.key.type == "contrast" && (finding.identity.map(readable.contains) ?? false) }
+                kept.removeAll { finding in finding.key.type == "contrast" && (finding.identity.map { readable.contains($0) } ?? false) }
             }
             let types = kept.reduce(into: XCUIAccessibilityAuditType()) { types, finding in
                 if finding.identity != nil, finding.key.type != "contrast" { types.formUnion(finding.type) }
@@ -252,15 +250,19 @@ final class AccessibilityAuditTests: XCTestCase {
                 break
             }
             let seen = Set(kept.compactMap(\.identity)).filter { isFullyOnScreen($0, in: app, bounds: bounds) }
-            kept.removeAll { finding in finding.key.type != "contrast" && (finding.identity.map(seen.contains) ?? false) }
-            kept += now.filter { finding in finding.identity.map(seen.contains) ?? false }
+            kept.removeAll { finding in finding.key.type != "contrast" && (finding.identity.map { seen.contains($0) } ?? false) }
+            kept += now.filter { finding in finding.identity.map { seen.contains($0) } ?? false }
         }
         if unproven.isEmpty && !startUnproven.isEmpty {
-            kept.removeAll(where: isUnplacedContrast)
-        } else if kept.contains(where: isUnplacedContrast) {
+            kept.removeAll { $0.isUnplacedContrast }
+        } else if kept.contains(where: { $0.isUnplacedContrast }) {
             print("A11Y_AUDIT_CONTRAST_UNPROVEN \(scene)|\(mode) \(unproven.map(\.name).sorted().joined(separator: " | ").prefix(400))")
         }
         return kept
+    }
+
+    private static func isWaiting(_ kept: [AuditFinding], unproven: Set<ElementIdentity>) -> Bool {
+        kept.contains { $0.identity != nil || ($0.isUnplacedContrast && !unproven.isEmpty) }
     }
 
     private static func reverifiedAtLargestText(_ initial: [AuditFinding], scene: String) -> [AuditFinding] {
@@ -358,14 +360,14 @@ final class AccessibilityAuditTests: XCTestCase {
             print("A11Y_AUDIT_CONTRAST_MEASURED \(finding.key) \(finding.element) weakest=\(String(format: "%.2f", ratio))")
             return ratio < passingContrast
         }
-        guard kept.contains(where: { $0.key.type == "contrast" && $0.identity == nil }) else { return (kept, []) }
+        guard kept.contains(where: { $0.isUnplacedContrast }) else { return (kept, []) }
         let visible = texts(in: app).filter { $0.frame.intersects(window) }
         let bounds = clearBounds(of: app)
         let names = Set(visible.map { ElementIdentity(type: $0.type, name: $0.label) })
         let unproven = names.subtracting(readableTexts(names, in: app, bounds: bounds, scene: scene))
         print("A11Y_AUDIT_CONTRAST_TEXTS \(scene) visible=\(names.count) unproven=\(unproven.count)")
         guard !names.isEmpty, unproven.isEmpty else { return (kept, unproven) }
-        return (kept.filter { $0.key.type != "contrast" || $0.identity != nil }, [])
+        return (kept.filter { !$0.isUnplacedContrast }, [])
     }
 
     private static func pixels(of app: XCUIApplication) -> ScreenPixels? {
@@ -587,6 +589,8 @@ struct AuditFinding {
         element = "(no element)"
         detail = failure.localizedDescription
     }
+
+    var isUnplacedContrast: Bool { identity == nil && key.type == "contrast" }
 
     var json: [String: String] {
         ["scene": key.scene, "mode": key.mode, "type": key.type, "element": element, "detail": detail]
