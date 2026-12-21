@@ -154,7 +154,7 @@ Andy 看重的：
 
 - iPhone 和 Mac 两个原生 App，照苹果最新的界面规范做；passkey 登录（[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）。
 - 每人一份、互相隔离（[ADR 0317](adr/0317-adopt-product-vision-v2-5.md)）。
-- 拍照、截图、文件直接发给 Himawari 问；语音输入点一下开始、再点一下结束。实时语音对话要用贵模型，这一版不做。
+- 拍照、截图、文件直接发给 Himawari 问；语音输入点一下开始、再点一下结束。边听边说、随时能插话的语音对话见 [ADR 0365](adr/0365-talk-with-himawari-in-full-duplex-voice-through-an-open-voice-front.md)。
 - “这段别记”：主人说一句或点一下，这段对话不存记忆。默认什么都记，不记由主人决定。
 - 多用户必备：在 App 里能删除账号（苹果《App Store 审核指南》5.1.1(v) 要求能注册账号的 App 必须能在 App 内删除账号）；每人一份花费上限，一个人用多了不影响别人。
 - 数据能导出。
@@ -182,7 +182,7 @@ Andy 看重的：
 - Apple Watch（暂停）、网页（已删，[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）。
 - 自己造工具。
 - 规则带到别的 agent 里生效。
-- 浏览器代办（只当接不上应用时的后备）、按地点提醒、单独的“深度调研”功能（子线程已能做）、实时语音对话。
+- 浏览器代办（只当接不上应用时的后备）、按地点提醒、单独的“深度调研”功能（子线程已能做）。
 - 微信和 Telegram、本地生成模型、插件市场、公开注册。
 - 愿景里的 Jarvis Test：Andy 2026-12-02 定删掉（当初对产品要做成什么样还不清楚），愿景 v2.5 已删（[ADR 0317](adr/0317-adopt-product-vision-v2-5.md)）；已经写好的题改名后并进各功能的题集。
 
