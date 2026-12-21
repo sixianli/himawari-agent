@@ -1626,27 +1626,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       this.#assertModelVisible(projection.contentClassification ?? request.dataClassification);
       const timeZone = this.#dependencies.timeZone.current();
       const authorizedFrozen = authorized.filter((descriptor) => !isHandleTool(descriptor));
+      const authorizedDefinitions = authorizedFrozen.map((descriptor) =>
+        this.toolDefinition(descriptor),
+      );
       const residentNames = await this.#residentToolNames(
         request,
         binding.model,
         authorizedFrozen,
-        authorizedFrozen.map((descriptor) => this.toolDefinition(descriptor)),
+        authorizedDefinitions,
       );
-      const descriptors = residentNames?.has(TOOL_SEARCH_TOOL_NAME)
-        ? authorized
-        : authorized.filter(({ definition }) => definition !== "tool-search");
-      const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
-      const handleDescriptors = descriptors.filter(isHandleTool);
-      const frozenDefinitions = frozenDescriptors.map((descriptor) =>
-        this.toolDefinition(descriptor),
-      );
-      const residentDefinitions = frozenDefinitions.filter(
-        ({ name }) => residentNames === undefined || residentNames.has(name),
+      const residentDefinitions = authorizedDefinitions.filter(({ name }) =>
+        residentNames === undefined ? name !== TOOL_SEARCH_TOOL_NAME : residentNames.has(name),
       );
       const bundle = await this.#dependencies.promptBundles?.resolve({
         request,
         identity: {
-          toolNames: frozenDescriptors.map(({ name }) => name),
+          toolNames: authorizedFrozen.map(({ name }) => name),
           modelRef: request.modelRef,
           thinkingLevel: request.thinkingLevel ?? "off",
           answerLocale: projection.answerLocaleRef ?? null,
@@ -1659,12 +1654,29 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           systemPrompt: productSystemPrompt(
             projection.systemInstruction,
             residentDefinitions,
-            frozenDefinitions.filter((definition) => !residentDefinitions.includes(definition)),
+            authorizedDefinitions.filter(
+              (definition) =>
+                definition.name !== TOOL_SEARCH_TOOL_NAME &&
+                !residentDefinitions.includes(definition),
+            ),
           ),
           tools: JSON.stringify(residentDefinitions.map(frozenToolText)),
         },
         hasHistory: projection.nativeHistory !== undefined || projection.history.length > 0,
       });
+      const searchOffered =
+        bundle !== undefined &&
+        (JSON.parse(bundle.tools) as { readonly name: string }[]).some(
+          ({ name }) => name === TOOL_SEARCH_TOOL_NAME,
+        );
+      const descriptors = searchOffered
+        ? authorized
+        : authorized.filter(({ definition }) => definition !== "tool-search");
+      const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
+      const handleDescriptors = descriptors.filter(isHandleTool);
+      const frozenDefinitions = frozenDescriptors.map((descriptor) =>
+        this.toolDefinition(descriptor),
+      );
       const handleToolsCarryActivity =
         !bundle ||
         (JSON.parse(bundle.tools) as { readonly parameters: unknown }[]).some(({ parameters }) =>
