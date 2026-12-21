@@ -1390,7 +1390,13 @@ db.prepare("INSERT INTO web_push_outbox VALUES ('run', 'apns', ?)").run(at);
 db.exec("INSERT INTO web_push_outbox VALUES ('reminder', 'web_push', '2026-10-01T00:00:00.000Z')");
 db.exec("CREATE TABLE web_push_attempts (channel TEXT, status TEXT, updated_at TEXT)");
 db.prepare("INSERT INTO web_push_attempts VALUES ('apns', 'sent', ?)").run(at);
-db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T00:00:00.000Z')");`,
+db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T00:00:00.000Z')");
+db.exec("CREATE TABLE thread_checkpoint_jobs (id TEXT, status TEXT, policy_version TEXT, requested_at TEXT, summary_ref TEXT)");
+db.exec("INSERT INTO thread_checkpoint_jobs VALUES ('job-secret', 'completed', 'v1', '2026-11-20T00:00:00.000Z', NULL), ('job-2', 'completed', 'v1', '2026-12-06T00:00:00.000Z', 'p1')");
+db.exec("CREATE TABLE memory_generations (id TEXT, checkpoint_job_id TEXT, output_ref TEXT)");
+db.exec("INSERT INTO memory_generations VALUES ('g1', 'job-secret', NULL), ('g2', 'job-2', 'p2'), ('direct', NULL, NULL)");
+db.exec("CREATE TABLE memory_projection_jobs (id TEXT, generation_id TEXT)");
+db.exec("INSERT INTO memory_projection_jobs VALUES ('j1', 'g1'), ('j2', 'direct')");`,
         database,
         now,
       ],
@@ -1412,8 +1418,12 @@ db.exec("INSERT INTO web_push_attempts VALUES ('web_push', 'gone', '2026-10-01T0
       "OPS_DB_RUN_LOGS expired_runs=absent trace_rows=1 oldest_trace=",
     );
     expect(child.stdout).toContain(
-      "OPS_DB_TABLE_ROWS payloads=7 run_payload_artifacts=7 runs=1 trace_events=1 web_push_attempts=2 web_push_outbox=2 web_push_subscriptions=2",
+      "OPS_DB_TABLE_ROWS memory_generations=3 memory_projection_jobs=2 payloads=7 run_payload_artifacts=7 runs=1 thread_checkpoint_jobs=2 trace_events=1 web_push_attempts=2 web_push_outbox=2 web_push_subscriptions=2",
     );
+    expect(child.stdout).toContain(
+      "OPS_DB_OLD_DISTILLATION jobs=completed/v1/2026-11-20..2026-12-06/summary_refs:1=2 generations_with_job=2 generations_with_output=1 projection_jobs_under_them=1",
+    );
+    expect(child.stdout).not.toContain("job-secret");
     expect(child.stdout).toMatch(/OPS_DB_OBJECT payloads 7\.\dMB/);
     expect(child.stdout).toContain("OPS_DB_PAYLOAD_PURPOSE trace rows=2 5.0MB");
     expect(child.stdout).toContain(`OPS_DB_PAYLOAD_DAY ${now.slice(0, 10)} trace rows=2 5.0MB`);

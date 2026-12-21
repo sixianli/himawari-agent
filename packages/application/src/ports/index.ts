@@ -24,7 +24,6 @@ export * from "./execution-backend.js";
 export * from "./execution-environment.js";
 export * from "./external-memory-proposals.js";
 export * from "./gateway.js";
-export * from "./github.js";
 export * from "./governance.js";
 export * from "./health.js";
 export * from "./host-files.js";

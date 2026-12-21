@@ -108,7 +108,6 @@
     "test:cli": "vitest run --config vitest.workspace.ts --project admin-cli",
     "test:contracts": "vitest run --config vitest.workspace.ts --project contracts",
     "test:integration": "vitest run --config vitest.workspace.ts --project integration",
-    "test:journeys": "vitest run --config vitest.workspace.ts --project integration test/integration/journeys",
     "test:services": "vitest run --config vitest.workspace.ts --project node-services",
     "test:unit": "vitest run --config vitest.workspace.ts --project unit",
     "test:workspace-scaffolds": "vitest run --config vitest.workspace.ts --project workspace-scaffolds",
