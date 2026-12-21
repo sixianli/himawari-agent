@@ -78,6 +78,14 @@
       ]
     },
     {
+      "feature": "扣在草稿里等你同意的文件改动：聊天里那一轮下面出同意卡，卡上“看改动”，点开看会删掉或改掉的行（ADR 0338 第 4 步）",
+      "scenes": ["next-19-chat-held-file"],
+      "checks": "收件箱那一轮的提醒下面有“Himawari 想删掉 plants-vs-zombies.html”卡，按钮是“同意删除”和“不要”，没有“以后都行”；“看改动”读屏说会整份删掉、共 10 行；点开每行都是删掉的行，标题下写“还没删，你同意了才删”，点“关闭”回到聊天；你自己让它改游戏的那一轮下面没有卡",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
@@ -276,13 +284,15 @@
         "next-14-her-developer-step",
         "next-14-her-developer-step-materials",
         "next-14-her-developer-cache",
+        "next-14-her-developer-cache-clean",
+        "next-14-her-developer-miss",
         "next-14-her-developer-misscall",
         "next-14-her-developer-money",
         "next-14-her-developer-server",
         "next-14-her-developer-evals",
         "next-14-her-developer-feature"
       ],
-      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），记忆整理页列出最近几次整理和跳过的消息（有跳过时每条可点、带箭头；没有时写“没有跳过的消息”），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；首字时间页有大数、每轮一个点的散点图，点图选一段列出那段的轮次，“慢在哪”拿全部轮次和最慢 10% 比三段；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行；App 页有最新一版的滚动掉帧和目标、苹果每天交的掉帧曲线、按版本和上一版比（变差的那版才标红），卡死一行点进去按卡在哪列出，再点进去是主线程调用栈（系统库灰字、我们自己的代码带文件行号）；所有轮次每一行都能点进这一轮：问题、结果、用时拆成模型/工具/准备、瀑布图（等你批准画斜线、不算用时）、钱花在哪、上下文占用（每部分点开看每一项，再点看原文；“以前的对话”各项按大小排，“以前各轮附的资料”再点开按种类列出大小，点种类看原文）；瀑布图每一行点进这一步，模型调用有 token 和模型回的话，工具调用有输入和输出；缓存页有命中率和本该命中却没命中两个数、每天命中率曲线、没命中的钱按隔多久分四行，“5 分钟内又调”点进每一次，再点进去看和上一次从哪一段开始不一样、变了什么字（标红）；花费页有本月累计和月底预计对每月上限的图、最贵的几轮、白花的钱、按模型；工具页按工具列次数、一般用时和出错；你叫停或拒绝页列出这几轮；发给模型的内容页有每轮开头 token、最近一轮的上下文占用和最大的几轮；服务器页有在跑的版本、已合并没上线、可用时间和意外重启、上线记录（失败的上线单列，每一版点进这一版：上线时间、提交、评测退没退步、这一版期间的轮次）、机器资源五条曲线（CPU 带红色报警线）和其他依赖；模型服务页有调用出错率和服务商回第一个字两条曲线；评测页写几套比上一版退步、新错了哪几题，按功能分组每套一行，点进去按“这一版新错、时对时错、前几版弄坏的、一直错”列错的题；首页功能一组每个功能点进去是实际使用的几样数（每样点进去是这几轮）和它的评测",
+      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），记忆整理页列出最近几次整理和跳过的消息（有跳过时每条可点、带箭头；没有时写“没有跳过的消息”），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；首字时间页有大数、每轮一个点的散点图，点图选一段列出那段的轮次，“慢在哪”拿全部轮次和最慢 10% 比三段；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行；App 页有最新一版的滚动掉帧和目标、苹果每天交的掉帧曲线、按版本和上一版比（变差的那版才标红），卡死一行点进去按卡在哪列出，再点进去是主线程调用栈（系统库灰字、我们自己的代码带文件行号）；所有轮次每一行都能点进这一轮：问题、结果、用时拆成模型/工具/准备、瀑布图（等你批准画斜线、不算用时）、钱花在哪、上下文占用（每部分点开看每一项，再点看原文；“以前的对话”各项按大小排，“以前各轮附的资料”再点开按种类列出大小，点种类看原文）；瀑布图每一行点进这一步，模型调用有 token 和模型回的话，工具调用有输入和输出；缓存页有命中率和可以避免的重算两个数、每天命中率曲线、缓存能留多久（服务方回报的档位）、没命中的钱按原因分五行（缓存过期、发过的内容被改写、换了模型工具系统提示或设置、压缩请求没读到缓存、第一次发的新内容）、有保活时列保活花费，前四行有数的点进每一次，再点进去看和上一次从哪一段开始不一样、变了什么字（标红）；花费页有本月累计和月底预计对每月上限的图、最贵的几轮、白花的钱、按模型；工具页按工具列次数、一般用时和出错；你叫停或拒绝页列出这几轮；发给模型的内容页有每轮开头 token、最近一轮的上下文占用和最大的几轮；服务器页有在跑的版本、已合并没上线、可用时间和意外重启、上线记录（失败的上线单列，每一版点进这一版：上线时间、提交、评测退没退步、这一版期间的轮次）、机器资源五条曲线（CPU 带红色报警线）和其他依赖；模型服务页有调用出错率和服务商回第一个字两条曲线；评测页写几套比上一版退步、新错了哪几题，按功能分组每套一行，点进去按“这一版新错、时对时错、前几版弄坏的、一直错”列错的题；首页功能一组每个功能点进去是实际使用的几样数（每样点进去是这几轮）和它的评测",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames",
@@ -291,7 +301,8 @@
         "HimawariUITests/SettingsPagesTests/testTheServerPageShowsReleasesAndMachineLoadAndOpensOneRelease",
         "HimawariUITests/SettingsPagesTests/testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions",
         "HimawariUITests/SettingsPagesTests/testAFeaturePageCountsRealUseAndOpensTheRunsBehindACount",
-        "HimawariUITests/SettingsPagesTests/testTheCachePageLeadsToEachAvoidableMissAndShowsWhatChanged",
+        "HimawariUITests/SettingsPagesTests/testTheCachePageSplitsMissedMoneyByCauseAndLeadsToEachMiss",
+        "HimawariUITests/SettingsPagesTests/testACleanCachePageHasNothingToAvoidAndOpensNoCause",
         "HimawariUITests/SettingsPagesTests/testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
@@ -414,9 +425,10 @@
     {
       "feature": "照片和文件：同一个文件只占一行，显示最新版和“第 N 版”",
       "scenes": ["next-15-her-files"],
-      "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来（旧版本的切换要连真实服务器，还没测）",
+      "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用（旧版本的切换要连真实服务器，还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral"
+        "HimawariUITests/SettingsPagesTests/testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral",
+        "HimawariUITests/SettingsPagesTests/testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList"
       ]
     },
     {
@@ -627,11 +639,13 @@
       ]
     },
     {
-      "feature": "长按很长的回答：气泡只缩一点，比屏幕高的部分在浮起层里上下滑着看，菜单在下方；放得下的短回答仍用系统长按菜单",
+      "feature": "长按任何消息都浮起到同一层、出同一个菜单：长回答原大浮起、能滑到底；短回答、你自己的话、代码框同样浮起；点一下不浮起",
       "scenes": ["next-17-chat-long-answer"],
-      "checks": "40 行的回答长按第 20 行，浮起后这一行的字高至少是原来的 0.9 倍，往上滑能看到第 40 行完整地在菜单上方，点空白处放下；短回答长按出系统菜单、不出浮起层",
+      "checks": "40 行的回答长按第 20 行，浮起后字高不小于原来的 0.98 倍，往上滑能看到第 40 行完整地在菜单上方，点空白处放下；短回答、你的问题、代码框长按都出 chat.lift.menu 和 chat.lift.bubble，菜单不盖住消息，短消息原地浮起；点一下回答不出菜单",
       "tests": [
-        "HimawariUITests/ChatMessageMenuTests/testLongPressingAVeryLongAnswerLiftsItBarelySmallerAndItScrollsToTheEnd"
+        "HimawariUITests/ChatMessageMenuTests/testLongPressingAVeryLongAnswerLiftsItAtFullSizeAndItScrollsToTheEnd",
+        "HimawariUITests/ChatMessageMenuTests/testAShortAnswerYourOwnMessageAndACodeBlockAllLiftIntoTheSameLayerAndMenu",
+        "HimawariUITests/ChatMessageMenuTests/testATapOnAMessageDoesNotLiftIt"
       ]
     }
   ]

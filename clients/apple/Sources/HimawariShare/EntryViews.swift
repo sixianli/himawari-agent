@@ -173,7 +173,7 @@ public struct SafariEntryView: View {
                 } label: {
                     Text(L.text("safari.open"))
                 }
-                .buttonStyle(.glassProminent)
+                .prominentButton()
                 .controlSize(.large)
                 .buttonSizing(.flexible)
             } else {

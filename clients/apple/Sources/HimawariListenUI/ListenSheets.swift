@@ -46,6 +46,7 @@ struct ListenSheetPage<Content: View, Actions: View>: View {
                 }
                 .padding(.horizontal, DesignTokens.Size.sheetPaddingHorizontal)
                 .padding(.bottom, DesignTokens.Size.sheetPaddingTop)
+                .pinnedBar("listen.actions")
             }
             .background(Color.hmBackground)
             .systemSheetBar(Text(title), close: close)
@@ -68,12 +69,14 @@ struct ListenFacts<Content: View>: View {
 
 extension View {
     func listenMainAction() -> some View {
-        listenPrimaryButton()
+        prominentButton(.bordered)
+            .controlSize(.large)
             .buttonSizing(.flexible)
     }
 
     func listenOtherAction() -> some View {
-        listenSecondaryButton()
+        prominentButton(.secondary)
+            .controlSize(.large)
             .buttonSizing(.flexible)
     }
 }
@@ -215,10 +218,10 @@ public struct VoiceprintEnrollStatusView: View {
                         Text(failure.message)
                     } actions: {
                         Button(L.text("enroll.retry"), action: onRetry)
-                            .listenPrimaryButton()
+                            .prominentButton(.bordered).controlSize(.large)
                         if failure == .microphone {
                             Button(L.text("enroll.openSettings"), action: onOpenSettings)
-                                .listenSecondaryButton()
+                                .prominentButton(.secondary).controlSize(.large)
                         }
                     }
                 }

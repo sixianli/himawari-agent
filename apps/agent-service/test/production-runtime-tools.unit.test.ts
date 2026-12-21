@@ -2358,8 +2358,9 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "subthread_send",
     "subthread_stop",
     "user_notify",
+    "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(48);
+  expect(builtin).toHaveLength(49);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -2686,4 +2687,33 @@ it("[I-261215-gshp] 网页原文里的 UTC 时间原样给模型，只有系统�
     arguments: { url: "https://example.com/status" },
   });
   expect(result.modelContent).toContain("deployed at 2026-12-14T19:05:04Z");
+});
+
+it("[I-261220-qou7] hands the run's stop signal to the browser tool, so stopping the run stops the browser step", async () => {
+  const f = fixture();
+  const seen: (AbortSignal | undefined)[] = [];
+  const tools = new ProductionRuntimeTools({
+    ...f.options,
+    browser: {
+      run: async (_call, hooks) => {
+        seen.push(hooks.signal);
+        return { value: { page: { url: "https://example.com/", title: "Example" } } };
+      },
+    },
+    ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
+  });
+  await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
+  const stopping = new AbortController();
+  const result = await tools.execute(
+    {
+      ...invocation,
+      capabilityRef: "browser.use",
+      capabilityHandleRef: null,
+      arguments: { action: "open", url: "https://example.com/" },
+      executionDeadlineAt: "2026-09-06T00:30:00.000Z",
+    },
+    { signal: stopping.signal },
+  );
+  expect(result).toMatchObject({ outcome: "succeeded" });
+  expect(seen).toEqual([stopping.signal]);
 });

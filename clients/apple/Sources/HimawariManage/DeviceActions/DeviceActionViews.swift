@@ -12,6 +12,7 @@ struct ApprovalCard: View {
     let open: () -> Void
     let respond: (Bool, ApprovalAllowFor) -> Void
     @State private var allowFor: ApprovalAllowFor = .once
+    @Environment(\.heldFileStore) private var heldFiles
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -38,6 +39,9 @@ struct ApprovalCard: View {
             }
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text("approval.open")))
+            if approval.changesFile, let heldFiles {
+                HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
+            }
             AllowancePicker(approval: approval, days: allowanceDays, selection: $allowFor)
             HStack(spacing: 8) {
                 Button(ApprovalWords.decline(approval)) { respond(false, .once) }
@@ -45,7 +49,7 @@ struct ApprovalCard: View {
                     .controlSize(.large)
                     .buttonSizing(.flexible)
                 Button(ApprovalWords.confirm(approval)) { respond(true, allowFor) }
-                    .buttonStyle(.glassProminent)
+                    .prominentButton()
                     .controlSize(.large)
                     .buttonSizing(.flexible)
             }
@@ -77,7 +81,7 @@ struct HandOverCard: View {
             VStack(spacing: 10) {
                 if let signIn {
                     Button(L.text("handOver.signIn"), action: signIn)
-                        .buttonStyle(.glassProminent)
+                        .prominentButton()
                         .controlSize(.large)
                         .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.signIn")
@@ -86,7 +90,7 @@ struct HandOverCard: View {
                     Group {
                         if signIn == nil {
                             Button(L.text("handOver.takeOver"), action: takeOver)
-                                .buttonStyle(.glassProminent)
+                                .prominentButton()
                         } else {
                             Button(L.text("handOver.takeOver"), action: takeOver)
                                 .buttonStyle(.glass)
@@ -271,14 +275,18 @@ public struct InlineApprovalCard: View {
                 } decline: {
                     Task { await model.respond(approval, approved: false) }
                 }
-            } else if let approval = model.pending.first(where: { $0.intent.runId == runId }) {
-                ApprovalCard(
-                    approval: approval,
-                    allowanceDays: model.allowanceDays,
-                    busy: model.busy.contains(approval.id),
-                    open: { detail = approval }
-                ) { approved, allowFor in
-                    Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
+            } else if model.pending.contains(where: { $0.intent.runId == runId }) {
+                VStack(spacing: 12) {
+                    ForEach(model.pending.filter { $0.intent.runId == runId }) { approval in
+                        ApprovalCard(
+                            approval: approval,
+                            allowanceDays: model.allowanceDays,
+                            busy: model.busy.contains(approval.id),
+                            open: { detail = approval }
+                        ) { approved, allowFor in
+                            Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
+                        }
+                    }
                 }
             } else {
                 Button(L.text("approval.openList"), action: openList)
@@ -326,6 +334,7 @@ public struct ApprovalDetailView: View {
     let back: () -> Void
     @State private var allowFor: ApprovalAllowFor = .once
     @Environment(\.openBrowserLive) private var openBrowserLive
+    @Environment(\.heldFileStore) private var heldFiles
 
     public init(model: DeviceActionsModel, approval: PendingApproval, openThread: ((String) -> Void)? = nil, back: @escaping () -> Void) {
         self.model = model
@@ -344,6 +353,9 @@ public struct ApprovalDetailView: View {
                         .foregroundStyle(Color.hmText)
                         .padding(.horizontal, 4)
                     content
+                    if approval.changesFile, let heldFiles {
+                        HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
+                    }
                     VStack(spacing: 0) {
                         reasonRow
                         if let origin = approval.display?.origin {
@@ -368,12 +380,12 @@ public struct ApprovalDetailView: View {
                             .buttonSizing(.flexible)
                         if let handOver = approval.display?.handOver {
                             Button(L.text("handOver.takeOver")) { takeOver(handOver) }
-                                .buttonStyle(.glassProminent)
+                                .prominentButton()
                                 .controlSize(.large)
                                 .buttonSizing(.flexible)
                         } else {
                             Button(ApprovalWords.confirm(approval)) { decide(true) }
-                                .buttonStyle(.glassProminent)
+                                .prominentButton()
                                 .controlSize(.large)
                                 .buttonSizing(.flexible)
                         }
@@ -630,16 +642,14 @@ public struct PermissionPrimerView: View {
             switch permission.status {
             case .notDetermined:
                 Button(L.text("permission.continue"), action: ask)
-                    .buttonStyle(.glassProminent)
-                    .foregroundStyle(Color.hmOnText)
+                    .prominentButton()
                     .controlSize(.large)
                     .buttonSizing(.flexible)
             case .denied:
                 Button(L.text("permission.openSettings")) {
                     if let url = URL(string: SystemSettings.appURL) { openURL(url) }
                 }
-                .buttonStyle(.glassProminent)
-                .foregroundStyle(Color.hmOnText)
+                .prominentButton()
                 .controlSize(.large)
                 .buttonSizing(.flexible)
             default:
