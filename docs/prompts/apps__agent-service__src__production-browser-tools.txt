@@ -73,6 +73,12 @@
 ----
 要去的网址没有被允许，页面没有打开（主机名见 detail）。内网和本机地址哪个浏览器都打不开；用 owner 时确实需要别的网站，用 open 打开那个网址，系统会先请用户同意。
 
+== tool-result.browser-step-failed ==
+用途：browser 工具：这一下没点成或没填成，浏览器和网页都还在，说明怎么换个办法接着做
+位置：tool-result　输出：free-text
+----
+这一步没做成，网页还开着，后面括号里是原因。编号对不上了就 read 拿新的编号；有东西挡在上面就先把它关掉（点它里面的关闭、同意或拒绝，或者按 Escape）再做一次；选项或格式不对就照括号里写的改。改过还不成，先 screenshot 看一眼再决定，不要原样重复。
+
 == tool-result.browser-unavailable ==
 用途：browser 工具没用成：电脑没开起来、浏览器出错或参数不对
 位置：tool-result　输出：free-text

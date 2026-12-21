@@ -1,0 +1,228 @@
+import { createServer, type Server } from "node:http";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  browserTools,
+  CALL_MS,
+  call,
+  computer,
+  installBrowserToolHarness,
+  pending,
+  refOf,
+  respond,
+  Stopped,
+  use,
+} from "../fixtures/browser-tool-harness.ts";
+
+installBrowserToolHarness();
+
+const SITE = "http://page-controls.invalid";
+const LONG_CARD = `Hotel Kamogawa ${"river view ".repeat(12)}total 12,800 yen`;
+const PREFECTURES = Array.from({ length: 47 }, (_, index) => `Prefecture ${index + 1}`);
+
+const PAGES: Readonly<Record<string, string>> = {
+  "/pressable": `<!doctype html><title>pressable</title>
+    <style>.day, .close, .card, #cities li { cursor: pointer }</style>
+    <input placeholder="City"><ul id="cities"><li onclick="out.textContent = 'city Kyoto'">Kyoto</li><li>Kyotango</li></ul>
+    <table><tr><td>24</td><td class="day" aria-selected="true" onclick="out.textContent = 'day 25'">25</td><td class="day" aria-disabled="true">26</td></tr></table>
+    <p class="close" onclick="out.textContent = 'closed'">Close</p>
+    <span class="close modal-dismiss" onclick="out.textContent = 'dismissed'">&nbsp;</span>
+    <div class="card" onclick="out.textContent = 'card'">Room with a view <button onclick="event.stopPropagation(); out.textContent = 'saved'">Save</button></div>
+    <booking-widget><b slot="note">Two guests</b></booking-widget>
+    <p id="out">nothing yet</p>
+    <script>
+      customElements.define("booking-widget", class extends HTMLElement {
+        connectedCallback() {
+          this.attachShadow({ mode: "open" }).innerHTML = "<p>Inside the widget</p><slot name=note></slot><button>Reserve</button>";
+          this.shadowRoot.querySelector("button").onclick = () => { out.textContent = "reserved"; };
+        }
+      });
+    </script>`,
+  "/names": `<!doctype html><title>names</title>
+    <a href="/kinkaku"><img alt="Golden Pavilion" width="60" height="60"></a>
+    <a href="/heart"><svg width="20" height="20"><title>Favourites</title><rect width="20" height="20"/></svg></a>
+    <h2 id="title">Kyoto Station</h2><a href="/station" aria-labelledby="title"><i style="display:inline-block;width:20px;height:20px"></i></a>
+    <a href="/tokyo/A1301?lid=9"><i style="display:inline-block;width:20px;height:20px"></i></a>
+    <a href="/hotel">${LONG_CARD}</a>
+    <img alt="4.5 out of 5 stars" width="80" height="16">`,
+  "/form": `<!doctype html><title>form</title>
+    <label>Where <select id="where">${PREFECTURES.map((name) => `<option>${name}</option>`).join("")}</select></label>
+    <label>Size <select id="size"><option>S</option><option> Medium  size </option></select></label>
+    <label>Day <input type="date" id="day"></label>
+    <label>Seats <input type="number" id="seats" min="1" max="8"></label>
+    <label>Fixed <input value="member" readonly></label>
+    <label class="box"><input type="checkbox" id="agree" style="position:absolute;opacity:0"><span style="position:relative;display:inline-block;width:20px;height:20px;background:#ccc"></span> I agree</label>
+    <input type="radio" name="pay" id="cash" style="display:none"><label for="cash">Pay with cash</label>
+    <label>Photo <input type="file"></label>
+    <button onclick="out.textContent = [where.value, size.selectedIndex, day.value, seats.value, agree.checked, cash.checked].join(' / ')">Check</button>
+    <p id="out"></p>`,
+  "/covered": `<!doctype html><title>covered</title>
+    <button onclick="out.textContent = 'ordered'">Order now</button><p id="out">not ordered</p>
+    <div id="cookies" style="position:fixed;inset:0;background:#fff9"><p>We use cookies on this site</p><button onclick="cookies.remove()">Accept all</button></div>`,
+  "/quiet": `<!doctype html><title>quiet</title><style>label, .wrap { cursor: pointer } ul { cursor: pointer }</style>
+    <details><summary>More</summary><p>folded away</p></details>
+    <p style="display:none">not displayed</p><div style="visibility:hidden">invisible <b style="visibility:visible">but this shows</b></div>
+    <label>Name <input></label>
+    <span class="wrap"><button>Only one</button></span>
+    <ul><li>First pick</li><li>Second pick</li></ul>
+    <p>Plain words stay plain</p>`,
+};
+
+let pageServer: Server;
+let steps = 0;
+
+beforeAll(async () => {
+  pageServer = createServer((request, response) => {
+    if (!request.headers["proxy-authorization"]) {
+      response.writeHead(407, { "proxy-authenticate": 'Basic realm="egress"' });
+      response.end();
+      return;
+    }
+    const { pathname } = new URL(request.url ?? "/", SITE);
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(PAGES[pathname] ?? "<p>nothing here</p>");
+  });
+  await new Promise<void>((resolve) => pageServer.listen(0, "127.0.0.1", resolve));
+  const address = pageServer.address();
+  computer.pageProxy = `http://job:secret@127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+}, CALL_MS);
+
+afterAll(async () => {
+  computer.pageProxy = null;
+  pageServer.closeAllConnections();
+  await new Promise<void>((resolve) => pageServer.close(() => resolve()));
+}, CALL_MS);
+
+async function act(args: Record<string, unknown>): Promise<string> {
+  steps += 1;
+  const step = call(`controls-${steps}`, args);
+  const quick = browserTools({ actionTimeoutMs: 2_000 });
+  const result = await use(step, quick).catch(async (error: unknown) => {
+    if (!(error instanceof Stopped)) throw error;
+    await respond(await pending(), "approved");
+    return use(step, quick);
+  });
+  return (result.value as { text: string }).text;
+}
+
+const open = (page: string) => act({ action: "open", url: `${SITE}${page}` });
+const press = async (text: string, pattern: RegExp) =>
+  act({ action: "click", ref: refOf(text, pattern) });
+const fill = async (text: string, pattern: RegExp, words: string) =>
+  act({ action: "type", ref: refOf(text, pattern), text: words });
+
+describe("Himawari sees and can use what a person sees on a page", () => {
+  it(
+    "[I-261220-qou7] can press things the page did not mark as buttons, also inside a web component",
+    async () => {
+      let text = await open("/pressable");
+      expect(text).toContain("Inside the widget");
+      expect(text).toContain("Two guests");
+      expect(text).toMatch(/clickable "25" \(selected\)/u);
+      expect(text).toMatch(/clickable "26" \(disabled\)/u);
+      expect(text).toMatch(/clickable "" \(class "close modal-dismiss"\)/u);
+      for (const [pattern, after] of [
+        [/^clickable Kyoto$/u, "city Kyoto"],
+        [/^clickable 25$/u, "day 25"],
+        [/^clickable Close$/u, "closed"],
+        [/^clickable Room with a view/u, "card"],
+        [/^button Save$/u, "saved"],
+        [/^button Reserve$/u, "reserved"],
+      ] as const) {
+        text = await press(text, pattern);
+        expect(text).toContain(after);
+      }
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261220-qou7] names pictures and icons, says where a link without a name goes, and does not cut a card before its price",
+    async () => {
+      const text = await open("/names");
+      expect(text).toMatch(/link "Golden Pavilion"/u);
+      expect(text).toMatch(/link "Favourites"/u);
+      expect(text).toMatch(/link "Kyoto Station"/u);
+      expect(text).toMatch(/link "" \(to \/tokyo\/A1301\)/u);
+      expect(text).toContain("total 12,800 yen");
+      expect(text).toContain("4.5 out of 5 stars");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261220-qou7] shows what a list offers and what a field takes, and says why when it does not fit",
+    async () => {
+      let text = await open("/form");
+      expect(text).toMatch(/combobox "Where" \(value "Prefecture 1", options "Prefecture 1", /u);
+      expect(text).toContain('"Prefecture 40"');
+      expect(text).toMatch(/combobox "Size" \(value "S", options "S", "Medium size"\)/u);
+      expect(text).toMatch(/textbox "Day" \(empty, write as YYYY-MM-DD\)/u);
+      expect(text).toMatch(/textbox "Seats" \(empty, number 1 to 8\)/u);
+      expect(text).toMatch(/textbox "Fixed" \(value "member", read-only\)/u);
+      expect(text).toMatch(/checkbox "I agree" \(unchecked\)/u);
+      expect(text).toMatch(/radio "Pay with cash" \(unchecked\)/u);
+
+      const started = Date.now();
+      await expect(fill(text, /^combobox Where$/u, "Kyoto")).rejects.toMatchObject({
+        code: "BROWSER_ACTION_FAILED",
+        note: expect.stringContaining('"Prefecture 2"'),
+      });
+      expect(Date.now() - started).toBeLessThan(2_000);
+      text = await fill(text, /^combobox Where$/u, "Prefecture 26");
+      text = await fill(text, /^combobox Size$/u, "Medium size");
+      text = await fill(text, /^textbox Day$/u, "2026-12-25");
+      await expect(fill(text, /^textbox Day$/u, "12/25/2026")).rejects.toMatchObject({
+        note: expect.stringContaining("YYYY-MM-DD"),
+      });
+      await expect(fill(text, /^textbox Seats$/u, "two")).rejects.toMatchObject({
+        note: expect.stringContaining("number 1 to 8"),
+      });
+      text = await fill(text, /^textbox Seats$/u, "2");
+      text = await press(text, /^checkbox I agree$/u);
+      expect(text).toMatch(/checkbox "I agree" \(checked\)/u);
+      text = await press(text, /^radio Pay with cash$/u);
+      text = await press(text, /^button Check$/u);
+      expect(text).toContain("Prefecture 26 / 1 / 2026-12-25 / 2 / true / true");
+      await expect(press(text, /^file Photo$/u)).rejects.toMatchObject({
+        code: "BROWSER_ACTION_FAILED",
+        note: expect.stringContaining("file"),
+      });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261220-qou7] says what is in the way of a button, so Himawari can close it and go on",
+    async () => {
+      const text = await open("/covered");
+      const blocked = await press(text, /^button Order now$/u).catch((error: unknown) => error);
+      expect(blocked).toMatchObject({
+        code: "BROWSER_ACTION_FAILED",
+        note: expect.stringContaining("We use cookies on this site"),
+      });
+      expect((blocked as { note: string }).note).toContain(refOf(text, /^button Accept all$/u));
+      const cleared = await press(text, /^button Accept all$/u);
+      expect(await press(cleared, /^button Order now$/u)).toContain("ordered");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[reverse] leaves out what is not shown and does not number a wrapper around something already numbered",
+    async () => {
+      const text = await open("/quiet");
+      for (const unseen of ["folded away", "not displayed", "invisible"])
+        expect(text).not.toContain(unseen);
+      expect(text).toContain("but this shows");
+      expect(text).toContain("Plain words stay plain");
+      expect([...text.matchAll(/\[e\d+ ([a-z]+ "[^"]*")/gu)].map((match) => match[1])).toEqual([
+        'button "More"',
+        'textbox "Name"',
+        'button "Only one"',
+        'clickable "First pick"',
+        'clickable "Second pick"',
+      ]);
+    },
+    CALL_MS,
+  );
+});

@@ -1005,6 +1005,15 @@ export const TOOL_RESULT_BROWSER_POP_UP = fixedPrompt({
   text: "网页弹出了一个框在等回答，回答之前这个网页上别的地方都点不了、读不了。用 click 点 d1（确定）或 d2（取消）；要填字的先用 type 填 d3 再点 d1。点确定会真的做它问的那件事，按那件事的后果决定要不要先问用户；不想回答就用 open 去别的网页，等于点了取消。",
 });
 
+export const TOOL_RESULT_BROWSER_STEP_FAILED = fixedPrompt({
+  id: "tool-result.browser-step-failed",
+  purpose: "browser 工具：这一下没点成或没填成，浏览器和网页都还在，说明怎么换个办法接着做",
+  usedBy: [BROWSER_TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这一步没做成，网页还开着，后面括号里是原因。编号对不上了就 read 拿新的编号；有东西挡在上面就先把它关掉（点它里面的关闭、同意或拒绝，或者按 Escape）再做一次；选项或格式不对就照括号里写的改。改过还不成，先 screenshot 看一眼再决定，不要原样重复。",
+});
+
 export const TOOL_RESULT_BROWSER_FILES = fixedPrompt({
   id: "tool-result.browser-files",
   purpose: "browser 工具：这一步网页给了文件，说明文件存到哪里、没存成的怎么办",

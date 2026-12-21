@@ -9,6 +9,7 @@ import { chromium } from "playwright-core";
 import {
   describeVaultTarget,
   isPlainLink,
+  onElement,
   snapshotScript,
   textWindow,
 } from "./browser-page-scripts.mjs";
@@ -1343,17 +1344,35 @@ class BrowserSession {
     const target = await this.#locate(page, request.ref, request);
     if (request.linkOnly && !(await target.evaluate(isPlainLink)))
       throw new BrowserError("BROWSER_CLICK_NEEDS_APPROVAL", request.ref);
-    if (request.action === "click") {
-      await this.#acting(page, request, () =>
-        target.click({ timeout: request.actionTimeoutMs, noWaitAfter: true }),
+    const frame = this.#frameOf(page, request.ref);
+    const ask = async (step) => {
+      const { attribute, ref, text } = { attribute: REF_ATTRIBUTE, ...request };
+      const answer = await within(
+        frame.evaluate(onElement, { attribute, ref, text, step }),
+        request.actionTimeoutMs,
+        { problem: "the page is not responding" },
       );
+      if (answer.missing) throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
+      if (answer.problem) throw new BrowserError("BROWSER_ACTION_FAILED", answer.problem);
+      return answer;
+    };
+    if (request.action === "click") {
+      await this.#acting(page, request, async () => {
+        if ((await ask("press")).pressed) return;
+        await target
+          .click({ timeout: request.actionTimeoutMs, noWaitAfter: true })
+          .catch(async (error) => {
+            await within(ask("inTheWay"), request.actionTimeoutMs);
+            throw error;
+          });
+      });
       return this.#result(request, true);
     }
-    const tag = await target.evaluate((element) => element.tagName);
+    const field = await ask("field");
     await this.#acting(page, request, async () => {
-      if (tag === "SELECT")
+      if (field.option !== undefined)
         await target.selectOption(
-          { label: request.text },
+          { index: field.option },
           { timeout: request.actionTimeoutMs, noWaitAfter: true },
         );
       else await target.fill(request.text, { timeout: request.actionTimeoutMs });
@@ -1443,11 +1462,16 @@ class BrowserSession {
     };
   }
 
-  async #locate(page, ref, request) {
+  #frameOf(page, ref) {
     const match = REF_PATTERN.exec(ref);
     const frameIndex = match?.[1] ? Number(match[1]) : 0;
     const frame = frameIndex === 0 ? page.mainFrame() : page.frames()[frameIndex];
     if (!frame) throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
+    return frame;
+  }
+
+  async #locate(page, ref, request) {
+    const frame = this.#frameOf(page, ref);
     const locator = frame.locator(`[${REF_ATTRIBUTE}="${ref}"]`);
     if ((await within(locator.count(), request.actionTimeoutMs, 0)) !== 1)
       throw new BrowserError("BROWSER_REF_UNKNOWN", ref);

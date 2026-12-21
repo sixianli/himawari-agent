@@ -42,6 +42,7 @@ import {
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
   TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
+  TOOL_RESULT_BROWSER_STEP_FAILED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_RESULT_BROWSER_UNFINISHED,
   TOOL_RESULT_BROWSER_USER_IN_CONTROL,
@@ -121,6 +122,8 @@ const DEFAULT_PORTS = ["443", "80"] as const;
 const CLICK_NEEDS_APPROVAL = "BROWSER_CLICK_NEEDS_APPROVAL";
 const ELEMENT_CHARACTERS = 200;
 const LAST_PAGES_LIMIT = 64;
+const DETAIL_CHARACTERS = 1_500;
+const STEP_FAILURES = new Set(["BROWSER_ACTION_FAILED", "BROWSER_REF_UNKNOWN"]);
 const DOWNLOAD_ENVELOPE_BYTES = 1024;
 
 interface LastPage {
@@ -246,7 +249,7 @@ export class BrowserToolError extends Error {
     super(code);
     this.code = code;
     this.detail = detail;
-    this.note = detail ? `${note}（${detail.slice(0, 200)}）` : note;
+    this.note = detail ? `${note}（${detail.slice(0, DETAIL_CHARACTERS)}）` : note;
   }
 }
 
@@ -1499,6 +1502,8 @@ export class ProductionBrowserTools {
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_NO_PAGE.text);
     if (code === "BROWSER_POP_UP_OPEN")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_POP_UP.text, detail);
+    if (STEP_FAILURES.has(code))
+      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_STEP_FAILED.text, detail);
     if (code === "BROWSER_OWNER_STOPPED")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_MAC_STOPPED.text);
     if (code === "BROWSER_USER_IN_CONTROL")
