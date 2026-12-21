@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "e4602531dd9b"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrWJSnGupo9hcZA7anmGhGPH"
+approved_at: "2026-12-21T23:33:33Z"
+approved_choice: "同意（e4602531dd9b）"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0298-where-tools-run.md, docs/adr/0350-the-signed-out-browser-asks-only-before-actions-with-consequences.md"
