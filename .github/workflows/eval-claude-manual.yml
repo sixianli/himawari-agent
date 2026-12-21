@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: 跑哪个经真实产品路径的题集脚本
+        description: 跑哪个经真实产品路径的题集脚本；integrity-exam.mjs 是评测保护裁判的上岗考试（ADR 0371）
         required: true
         type: choice
         options:
@@ -11,6 +11,7 @@ on:
           - scripts/evals/task-tree-live.eval.ts
           - scripts/evals/compaction-summary-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
+          - scripts/evals/integrity-exam.mjs
       model:
         description: Anthropic 模型名（照 Anthropic 文档原样填）
         required: true
@@ -42,9 +43,39 @@ defaults:
   run:
     shell: bash
 jobs:
+  integrity-exam:
+    name: eval/integrity-exam
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite == 'scripts/evals/integrity-exam.mjs' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 评测保护的裁判考试
+        env:
+          EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
+          EVAL_MODEL: ${{ inputs.model }}
+          EVAL_MODEL_COST: ${{ inputs.cost }}
+          EVAL_ONLY: ${{ inputs.only }}
+          EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
+          EVAL_OUT: ${{ github.workspace }}/.ci-output/integrity-exam
+        run: node scripts/evals/integrity-exam.mjs
+      - name: 留下考卷和裁判的理由
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: integrity-exam-${{ github.run_id }}
+          path: .ci-output/integrity-exam
+          if-no-files-found: warn
+          retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite != 'scripts/evals/integrity-exam.mjs' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:

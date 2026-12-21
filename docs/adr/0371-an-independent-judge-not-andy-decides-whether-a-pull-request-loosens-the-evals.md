@@ -1,13 +1,17 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "42899145a23e"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrCFVd1BgNpzxRjx5uZfzrD6"
+approved_at: "2026-12-21T21:52:02Z"
+approved_choice: "同意(版本 42899145a23e)"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-22"
-covers: "scripts/evals/integrity.mjs, .github/workflows/eval-integrity.yml, .claude/rules/owner-standing-rules.md"
+covers: "scripts/evals/integrity.mjs, scripts/evals/integrity-judge.mjs, scripts/evals/integrity-judge.md, scripts/evals/integrity-exam.mjs, scripts/evals/integrity-exam-cases.json, .github/workflows/eval-integrity.yml, .claude/rules/owner-standing-rules.md"
 verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ---
 
