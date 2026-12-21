@@ -139,10 +139,25 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "chat.capabilities.skill-line": {
+    "sha256": "2b0ed7b02f0fb760bde066897e1419a56a146b912861e7abe7dbdca6e6bf93a0",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.capabilities.skill-line-version": {
+    "sha256": "c69299ab51318f0ab411e1f7c851219dd73cffd3e45e6b0e4711c7c228643f9a",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
   "chat.capabilities.skills": {
-    "sha256": "b9ed7ec59c9da5d53b5882d9a3863ff990ce5ca70e54185320a8cb94babfd9a6",
-    "changedIn": "ADR 0323",
-    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+    "sha256": "d0bd7509d39c334859658111df20df6aba70bc8370d441f85c1be09c438ac46e",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.capabilities.skills-not-listed": {
+    "sha256": "f3ea5ac7ec5b35a6fe7becf5906665e9e20c01f567930c3539d5064f536fa511",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
   },
   "chat.capabilities.workspace": {
     "sha256": "8f798d739f5c75151d20c02fac9cba88333710e68f7e859b3eee1c0a196d3ecf",
@@ -343,6 +358,26 @@
     "sha256": "8d774f874e6bda6716390596c778e1d8e7c160d0c4656ce69ca3a822bb786510",
     "changedIn": "ADR 0166",
     "reason": "W-21：运行环境说明的标记改中文；老对话上线后第一轮会再附一次运行环境说明，是末尾追加"
+  },
+  "chat.turn.skill-changes-gone": {
+    "sha256": "31f9a0a7f3d38017d091a42d842ae7a513028631ce917fcece0b5c79b5b43840",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.turn.skill-changes-listed": {
+    "sha256": "3f1528fe57469a05e62d423e8d3bccd9d47ef7ef264de9b75b98163b56f21649",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.turn.skill-changes-marker": {
+    "sha256": "3cc6f331543c006246d7c2b3b851e53ccb7b303896325b2e19de0a99c3ee9f1c",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.turn.skill-changes-none": {
+    "sha256": "416e3116482c6598effaba06a667fc7955765d1d5a39e4d25d64ef70267972da",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
   },
   "chat.turn.time": {
     "sha256": "bb247998f7bbc43c91dfe8e29e276863576c7cbb34e2b1de8aa143065778b882",
@@ -1449,6 +1484,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tool-result.skill-digest": {
+    "sha256": "f4e15697fdd328e6ef26f67c55c578df6e7d6239aea9d8f2ae13e902d18ddbe9",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
   "tool-result.skill-invalid": {
     "sha256": "c19fa1c38d84619288ef2272979163f20bf35ff24e85b80b1e70a09a53f1a153",
     "changedIn": "ADR 0323",
@@ -1459,10 +1499,40 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tool-result.skill-not-placed": {
+    "sha256": "b989dce499710bb590e647ff24afd2b4dfad96ec4ab7f63b94d5d231e92a3c24",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
   "tool-result.skill-unknown": {
     "sha256": "e143054624f7a72f44413d197c07e87e11fea823bfe7924888a42365c333cf0f",
     "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
+  "tool-result.skill-write-changed": {
+    "sha256": "2a186a7849361041cbfdeb14dae21ceb9ed05ac6e2a97750c9a9a085e59b8210",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "tool-result.skill-write-exists": {
+    "sha256": "60053362f5f9a6f7892cbc3f8e37d02b716dfd4adc922180eb4d00812683d23c",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "tool-result.skill-write-invalid": {
+    "sha256": "2289ed35c1791b07ee413c1ae46650f77d57178cf936fb6f88996ac150b0b6cb",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "tool-result.skill-write-missing": {
+    "sha256": "9449ed2c4ec6f61dcb7edf4632e8c8aea437104d47b740a3d9b1e22231e9902f",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "tool-result.skill-write-quote": {
+    "sha256": "a53103d20295388a46f3676153851a26bf05490cea0be0f719a4187323f37037",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
   },
   "tool-result.vault-unavailable": {
     "sha256": "5fc20f1a5797f0bd9a4f0257ccda97c771d34b599a24ec9769cb39c4a3d148f1",
@@ -2323,6 +2393,11 @@
     "sha256": "13783bb57381a694dd5d771ef9c06c7e0384d52eb4c3962fdb69fbdf56880180",
     "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
+  "tools.skill-write": {
+    "sha256": "c2487630c6ee5959ea133846f176b8c19f2c7c1cd0dc737cc817139238f8923d",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
   },
   "tools.stop-condition-task": {
     "sha256": "d5dff854516a1d89c09302789dbbf3a8fc34298a8837307be10b73abfd0ec01f",

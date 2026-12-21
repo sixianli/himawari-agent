@@ -56,6 +56,7 @@ export * from "./observability.js";
 export * from "./owner-intent-check.js";
 export * from "./owner-preferences.js";
 export * from "./owner-rules.js";
+export * from "./owner-skills.js";
 export * from "./owner-time-zones.js";
 export * from "./paired-devices.js";
 export * from "./pending-authorizations.js";

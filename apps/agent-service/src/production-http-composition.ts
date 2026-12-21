@@ -11,6 +11,7 @@ import type {
   PayloadProtectionRequest,
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
+  ThreadSkillNoticesPort,
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
@@ -244,6 +245,10 @@ import {
   type OwnerSettingsGatewayPort,
   ProductionOwnerSettingsGateway,
 } from "./production-settings-gateway.js";
+import {
+  PRODUCTION_SKILL_OPERATIONS,
+  type ProductionSkillControl,
+} from "./production-skill-control.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -339,6 +344,8 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
+  readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
+  readonly skillNotices?: ThreadSkillNoticesPort;
   readonly actionHolds?: ActionHoldHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
@@ -783,6 +790,7 @@ function routeOptions(
   capabilityReactivationAvailable: boolean,
   timersAvailable: boolean,
   actionsAvailable: boolean,
+  skillsAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
   const operatorInstance = configuration.runPolicy?.operator === true;
@@ -822,6 +830,7 @@ function routeOptions(
         ...PRODUCTION_PERCEPTION_OPERATIONS,
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
+        ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
       deploymentId: configuration.deploymentId,
@@ -980,6 +989,7 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
+    ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     messageFiles: threadMessageFilesReader(repository.threadArtifacts(), threads),
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
@@ -1676,6 +1686,7 @@ export async function createProductionHttpComposition(
       clock: { now: clock },
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),
+    ...(options.skillControl ? { skillControl: options.skillControl } : {}),
     ...(options.inbox?.mainThread?.subthreads
       ? {
           timerControl: new ProductionTimerControl({
@@ -1854,6 +1865,7 @@ export async function createProductionHttpComposition(
       options.capabilityReactivation !== undefined,
       Boolean(options.inbox?.mainThread?.subthreads),
       Boolean(options.actionControl),
+      Boolean(options.skillControl),
     ),
     gatewayV2,
     files,

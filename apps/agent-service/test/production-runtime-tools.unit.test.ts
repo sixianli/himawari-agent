@@ -11,6 +11,7 @@ import {
   piFileRecoveryOperationKey,
   SANDBOX_TOOL_MEMORY_LIMIT_BYTES,
 } from "@himawari-agent/execution-contracts";
+import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
@@ -25,8 +26,10 @@ import {
   type ProductionRuntimeToolsOptions,
   settingsTierRow,
 } from "../src/production-runtime-tools.js";
-import { loadSkillCatalog, ProductionSkillTools } from "../src/production-skills.js";
+import { ProductionSkillBook } from "../src/production-skill-book.js";
+import { ProductionSkillTools } from "../src/production-skills.js";
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
+import { loadSkillCatalog } from "../src/skill-catalog.js";
 import {
   runtimeToolFixture as fixture,
   identities,
@@ -2353,6 +2356,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "scheduled_task_create",
     "settings_change",
     "settings_undo",
+    "skill_write",
     "subthread_open",
     "subthread_return",
     "subthread_send",
@@ -2360,7 +2364,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(49);
+  expect(builtin).toHaveLength(50);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -2552,8 +2556,25 @@ const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
   "724d90c21b363bf4b493ca3e4bf5b6ac0faa630f02c85fa45f029444e90da98e";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
-  const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>
-    new ProductionSkillTools({ catalog: loadSkillCatalog(), commandPath });
+  const skillTools = (commandPath: (directory: string) => Promise<string | null>) => {
+    const { payloads, protector } = fixture().options;
+    return new ProductionSkillTools({
+      book: new ProductionSkillBook({
+        scope: { ownerId: identities.owner.id, agentId: identities.agent.id },
+        store: {
+          list: async () => [],
+          recordRead: async () => undefined,
+        } as unknown as ReturnType<SqliteProductStateRepository["ownerSkills"]>,
+        payloads,
+        protector,
+        bundled: loadSkillCatalog(),
+        indexWindowShare: 0.02,
+      }),
+      commandPath,
+      place: async () => null,
+      now: () => now,
+    });
+  };
 
   it("offers one fixed skill tool, describes every skill and returns the full text with the directory as commands see it", async () => {
     const f = fixture();
@@ -2577,7 +2598,7 @@ describe("[ADR-0323] the skill tool lists and reads skills without the authoriza
     });
     expect(described.outcome).toBe("succeeded");
     expect(JSON.parse(described.modelContent).skills).toEqual(
-      loadSkillCatalog().map(({ name, description }) => ({ name, description })),
+      loadSkillCatalog().map(({ name, title, description }) => ({ name, title, description })),
     );
     const read = await tools.execute({
       ...call,

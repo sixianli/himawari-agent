@@ -110,7 +110,6 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { observeCacheFields } from "./cache-usage-observation.js";
-import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
   approximateTokens,
   compactionModelOverrides,
@@ -152,6 +151,7 @@ import {
   runtimeEnvironmentAfterCompaction,
   splitRuntimeEnvironment,
 } from "./runtime-environment-block.js";
+import { skillChangesToAttach } from "./skill-changes.js";
 import {
   carriesToolActivity,
   processIconsSection,
@@ -165,6 +165,7 @@ import {
   toolsDeclaredSinceCompaction,
   withoutRequestHead,
 } from "./tool-loadout.js";
+import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
   clearToolResults,
   DEFAULT_KEEP_TOOL_USES,
@@ -775,6 +776,11 @@ function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPromp
   const material = onlyChanged
     ? materialToAttach(blocks, projection.nativeHistory?.messages ?? [], timeZone)
     : blocks.map((block) => sentMaterial(block, timeZone));
+  const skills = skillChangesToAttach({
+    current: projection.systemInstruction,
+    frozen: systemPrompt,
+    messages: projection.nativeHistory?.messages ?? [],
+  });
   return [
     "<himawari-context>",
     ...(onlyChanged ? [] : [CHAT_TURN_CONTEXT_PREFACE.text]),
@@ -785,6 +791,7 @@ function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPromp
     }),
     ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
     ...material,
+    ...(skills === undefined ? [] : [skills]),
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
     ...(environment ? [sentMaterial(environment, timeZone)] : []),
     "</himawari-context>",
@@ -2644,12 +2651,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       Date.parse(this.now()) - TOOL_USAGE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
     ).toISOString();
     const usage = await stats({ ownerId: request.ownerId, agentId: request.agentId, since });
+    const always = new Set(
+      descriptors
+        .filter((descriptor) => "alwaysResident" in descriptor && descriptor.alwaysResident)
+        .map(({ name }) => name),
+    );
     const resident = residentToolNames({
       tools: definitions
         .filter(({ name }) => name !== TOOL_SEARCH_TOOL_NAME)
         .map((definition) => ({
           name: definition.name,
           tokens: approximateTokens(JSON.stringify(frozenToolText(definition))),
+          always: always.has(definition.name),
         })),
       stats: usage,
       cost: model.cost,

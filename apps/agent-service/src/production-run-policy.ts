@@ -19,7 +19,6 @@ import {
   webProviderChain,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import {
   CHAT_CAPABILITIES_HEADER,
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
@@ -44,7 +43,7 @@ import {
   renderPrompt,
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
-import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
+import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
 export function createProductionRunPolicy(options: {
@@ -70,7 +69,7 @@ export function createProductionRunPolicy(options: {
   readonly unhandledBoard?: (threadId: string) => Promise<string | undefined>;
   readonly missedBoard?: (threadId: string) => Promise<string | undefined>;
   readonly reviewBoard?: (threadId: string) => Promise<string | undefined>;
-  readonly skills?: readonly SkillCatalogEntry[];
+  readonly skillIndex?: (contextWindow: number | undefined) => Promise<string | undefined>;
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
@@ -101,9 +100,12 @@ export function createProductionRunPolicy(options: {
         PORT_ERROR_CODES.INVALID_OPERATION,
         "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
       );
+    const skillIndex = options.skillIndex
+      ? await options.skillIndex("contextWindow" in selected ? selected.contextWindow : undefined)
+      : undefined;
     const capabilities = runCapabilityNotice({
       coding: policy.coding !== undefined,
-      skills: options.skills ?? [],
+      ...(skillIndex === undefined ? {} : { skillIndex }),
     });
     const board =
       source.threadId && options.statusBoard
@@ -239,7 +241,7 @@ export const HIMAWARI_IDENTITY = CHAT_IDENTITY.text;
 
 export function runCapabilityNotice(input: {
   readonly coding: boolean;
-  readonly skills?: readonly SkillCatalogEntry[];
+  readonly skillIndex?: string;
 }): string {
   return [
     CHAT_CAPABILITIES_HEADER.text,
@@ -253,7 +255,7 @@ export function runCapabilityNotice(input: {
           CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS.text,
         ]
       : []),
-    ...(input.skills && input.skills.length > 0 ? [skillIndexText(input.skills)] : []),
+    ...(input.skillIndex ? [input.skillIndex] : []),
     CHAT_CAPABILITIES_SEARCH.text,
   ].join("\n");
 }

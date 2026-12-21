@@ -67,7 +67,7 @@ struct MacMainView: View {
     private func detail(chat: ChatStore) -> some View {
         switch main.selection ?? .chat {
         case .chat:
-            MainChatPane(model: main.app, chat: chat, draft: main.draft.text)
+            MainChatPane(model: main.app, chat: chat, draft: main.draft.text, openSkill: { main.openSkill($0) })
                 .id(main.draft.id)
                 .frame(maxWidth: DesignTokens.Mac.chatColumnMaxWidth)
                 .frame(maxWidth: .infinity)
@@ -79,7 +79,8 @@ struct MacMainView: View {
                     section: section,
                     workspace: workspace,
                     talk: { main.talk($0) },
-                    openChat: { main.selection = .chat }
+                    openChat: { main.selection = .chat },
+                    opensSkill: main.openedSkill
                 )
             }
         }

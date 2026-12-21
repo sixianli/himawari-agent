@@ -56,6 +56,7 @@ import type {
   ModelUsageStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
@@ -697,6 +698,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   mainThreadReviews(): MainThreadReviewStorePort {
     return this.durable.mainThreadReviews();
+  }
+
+  ownerSkills(): OwnerSkillStorePort {
+    return this.durable.ownerSkills();
   }
 
   missedRecords(): MissedRecordStorePort {

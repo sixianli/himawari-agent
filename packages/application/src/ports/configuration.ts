@@ -482,11 +482,24 @@ export interface RunPolicyConfiguration {
   readonly operator?: boolean;
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly fileDiff?: FileDiffConfiguration;
+  readonly skills?: SkillsConfiguration;
   readonly requestTextRetentionDays?: number;
   readonly machineSampleRetentionDays?: number;
   readonly dailySpendBudgetMicros?: number;
   readonly memoryLimit: number;
 }
+
+export interface SkillsConfiguration {
+  readonly indexWindowShare: number;
+  readonly maximumFiles: number;
+  readonly maximumBytes: number;
+}
+
+export const SKILLS_CONFIGURATION_DEFAULTS: SkillsConfiguration = Object.freeze({
+  indexWindowShare: 0.02,
+  maximumFiles: 40,
+  maximumBytes: 256 * 1024,
+});
 
 export const FILE_DIFF_CONFIGURATION_DEFAULTS: FileDiffConfiguration = Object.freeze({
   maximumBytes: 1024 * 1024,

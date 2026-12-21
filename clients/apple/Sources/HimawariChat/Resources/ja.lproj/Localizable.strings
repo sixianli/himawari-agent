@@ -156,6 +156,8 @@
 "chat.memory.separator" = "、";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "見る";
+"chat.skill.saved" = "スキル「%@」として保存しました";
+"chat.skill.changed" = "スキル「%@」を直しました（バージョン %d）";
 "process.file.writing" = "書いています";
 "process.file.open" = "書けた部分を開きます";
 "held.bar" = "%1$d 秒後に %2$d 件を送ります";

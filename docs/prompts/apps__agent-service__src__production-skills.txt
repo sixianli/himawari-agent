@@ -1,11 +1,23 @@
 调用点：apps/agent-service/src/production-skills.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
+== tool-result.skill-digest ==
+用途：技能全文和存下时的内容摘要对不上，不给读
+位置：tool-result　输出：free-text
+----
+这个技能的内容和存下时的不一样，为了安全不给读。按你自己的判断做，并告诉用户这个技能坏了，可以在技能页换回以前的版本。
+
 == tool-result.skill-no-commands ==
 用途：skill read 的结果附注：本轮不能运行命令，技能目录里的脚本用不了
 位置：tool-result　输出：free-text
 ----
 本轮不能运行命令，技能目录里的脚本和模板用不了；只按全文里的做法要点做，做不到的如实告诉用户。
+
+== tool-result.skill-not-placed ==
+用途：技能的脚本没能放进用户的电脑
+位置：tool-result　输出：free-text
+----
+技能里的脚本和模板这次没能放进电脑，用不了；只按全文里的做法要点做，或者过一会儿再读一次。
 
 == tools.skill ==
 用途：skill 工具的描述：先 describe 看有哪些技能，做某类事前 read 读全文

@@ -1,4 +1,5 @@
 export {
+  approximateTokens,
   compactionTriggerTokens,
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
@@ -62,4 +63,7 @@ export {
   loadPiSkillDirectory,
   type PiSkillDirectory,
   type PiSkillEntry,
+  type PiSkillText,
+  parsePiSkillText,
+  SKILL_TITLE_METADATA_KEY,
 } from "./skill-directory.js";

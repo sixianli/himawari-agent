@@ -20,6 +20,7 @@ import {
   CONVERSATION_OPEN_CAPABILITY_REF,
   CONVERSATION_SEARCH_CAPABILITY_REF,
 } from "./production-conversation-tools.js";
+import { FILE_APPLY_CAPABILITY_REF } from "./production-file-changes.js";
 import { MAIL_READ_CAPABILITY_REF } from "./production-mail-read.js";
 import { MAIL_SEND_CAPABILITY_REF } from "./production-mail-send.js";
 import { MANAGED_TASK_ACTIONS } from "./production-managed-tasks.js";
@@ -41,7 +42,6 @@ import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
-import { FILE_APPLY_CAPABILITY_REF } from "./production-file-changes.js";
 import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
@@ -54,6 +54,7 @@ import {
   SETTINGS_LIST_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
 } from "./production-settings-tools.js";
+import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
 import { SKILL_CAPABILITY_REF } from "./production-skills.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 import { TELL_OWNER_CAPABILITY_REF } from "./production-tell-owner.js";
@@ -72,6 +73,23 @@ function clip(value: unknown): string {
   const text = typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
   return text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}…` : text;
 }
+
+const SKILL_WRITE_WORDING: Readonly<Record<string, Wording>> = {
+  create: { zh: "存技能", en: "Save a skill", ja: "スキルを保存" },
+  change: { zh: "改技能", en: "Change a skill", ja: "スキルを変更" },
+  disable: { zh: "停用技能", en: "Turn a skill off", ja: "スキルを無効化" },
+  enable: { zh: "启用技能", en: "Turn a skill on", ja: "スキルを有効化" },
+  restore: { zh: "换回技能的旧版本", en: "Restore a skill version", ja: "スキルの版を戻す" },
+};
+
+const skillWriteDetail: ToolActionRow["detail"] = (input, locale) => {
+  const wording = SKILL_WRITE_WORDING[String(input["action"])] ?? {
+    zh: "写技能",
+    en: "Write a skill",
+    ja: "スキルを書く",
+  };
+  return detail(wording, input["title"] === undefined ? "name" : "title")(input, locale);
+};
 
 function detail(wording: Wording, field?: string): ToolActionRow["detail"] {
   return (input: JsonObject, locale: ToolActionLocale) => {
@@ -373,6 +391,17 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-review",
     standingRuleChange: false,
     detail: detail({ zh: "给自己定回顾", en: "Set herself a review", ja: "見直しを予定" }, "about"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "skill_write",
+    undo: "program",
+    himawariSideOnly: true,
+    capabilityRef: SKILL_WRITE_CAPABILITY_REF,
+    operation: "write",
+    targetType: "owner-skill",
+    standingRuleChange: false,
+    detail: skillWriteDetail,
   },
   {
     ...OWNER_WRITE_DEFAULTS,

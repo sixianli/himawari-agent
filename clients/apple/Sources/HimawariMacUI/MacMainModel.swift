@@ -20,8 +20,11 @@ struct ChatDraft: Equatable {
 @MainActor
 @Observable
 public final class MacMainModel {
-    public var selection: MacDestination? = .chat
+    public var selection: MacDestination? = .chat {
+        didSet { if selection != .her(.personalization) { openedSkill = nil } }
+    }
     private(set) var draft = ChatDraft()
+    private(set) var openedSkill: String?
     public private(set) var workspace: HerWorkspace?
     public private(set) var passkeys: PasskeyStore?
     @ObservationIgnored let app: AppModel
@@ -67,6 +70,11 @@ public final class MacMainModel {
     func talk(_ text: String) {
         draft = ChatDraft(text: text)
         selection = .chat
+    }
+
+    func openSkill(_ name: String) {
+        openedSkill = name
+        selection = .her(.personalization)
     }
 
     func go(to destination: MacDestination) {

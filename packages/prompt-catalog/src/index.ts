@@ -15,6 +15,7 @@ export * from "./proactive.js";
 export * from "./review.js";
 export * from "./runtime.js";
 export * from "./settings.js";
+export * from "./skills.js";
 export * from "./subthreads.js";
 export * from "./tools.js";
 export * from "./trusted.js";

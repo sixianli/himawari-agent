@@ -15,7 +15,15 @@ interface ManifestRow {
   readonly reason: string;
 }
 
-const SYSTEM_LAYER_SLOTS = new Set(["capabilityRef", "operation", "skills"]);
+const SYSTEM_LAYER_SLOTS = new Set([
+  "capabilityRef",
+  "operation",
+  "skills",
+  "skillName",
+  "skillVersion",
+  "skillDescription",
+  "skillCount",
+]);
 
 const VOLATILE_TEXT = [/\b20\d{2}-\d{2}-\d{2}\b/u, /\bT\d{2}:\d{2}/u, /\b[0-9a-f]{32,}\b/u];
 

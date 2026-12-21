@@ -45,6 +45,7 @@ import type {
   ModelUsageStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
@@ -1166,6 +1167,21 @@ export class SqliteDurableAdapters {
       listOpen: (input) => this.context.read("mainThreadReview.listOpen", input),
       read: (input) => this.context.read("mainThreadReview.read", input),
       change: (input) => this.context.write("mainThreadReview.change", input),
+    });
+  }
+
+  ownerSkills(): OwnerSkillStorePort {
+    return Object.freeze<OwnerSkillStorePort>({
+      list: (input) => this.context.read("ownerSkill.list", input),
+      read: (input) => this.context.read("ownerSkill.read", input),
+      listVersions: (input) => this.context.read("ownerSkill.listVersions", input),
+      versionsOfRuns: (input) => this.context.read("ownerSkill.versionsOfRuns", input),
+      readVersion: (input) => this.context.read("ownerSkill.readVersion", input),
+      saveVersion: (input) => this.context.write("ownerSkill.saveVersion", input),
+      set: (input) => this.context.write("ownerSkill.set", input),
+      remove: (input) => this.context.write("ownerSkill.remove", input),
+      recordRead: (input) => this.context.write("ownerSkill.recordRead", input),
+      readCounts: (input) => this.context.read("ownerSkill.readCounts", input),
     });
   }
 

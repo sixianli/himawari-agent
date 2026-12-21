@@ -22,9 +22,13 @@ import {
   type ModelUsageObservation,
 } from "@himawari-agent/application/runtime-port";
 import {
+  CHAT_CAPABILITIES_SKILLS,
   CHAT_MATERIAL_NOW_EMPTY,
+  CHAT_SKILL_CHANGES_MARKER,
+  CHAT_SKILL_CHANGES_NONE,
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
+  renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -1178,6 +1182,57 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       ["reminder_create"],
       ["reminder_create"],
     ]);
+  });
+
+  describe("[ADR-0368] a skill saved during a conversation leaves the request head alone", () => {
+    const instruction = (...lines: readonly string[]) =>
+      `你是 Himawari。\n${renderPrompt(CHAT_CAPABILITIES_SKILLS, { skills: lines.join("\n") })}\n- 联网搜索照常。`;
+    const documents = "  - documents：做文档时使用。";
+    const report = (version: number) => `  - expense-report（第 ${version} 版）：做报销表时使用。`;
+    const run = async (instructions: readonly string[]) => {
+      const { bodies } = await conversation(
+        instructions.map((systemInstruction, index) => ({
+          prompt: `第${index}轮`,
+          blocks: [ownerProfile],
+          systemInstruction,
+        })),
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+        { promptBundles: new FrozenPromptBundles() },
+      );
+      return {
+        bodies,
+        last: bodies.map((body) =>
+          JSON.stringify((JSON.parse(body) as { messages: unknown[] }).messages.at(-1)),
+        ),
+      };
+    };
+
+    it("attaches the new skill once at the end, the next version once, and says once when it is gone", async () => {
+      const { bodies, last } = await run([
+        instruction(documents),
+        instruction(documents, report(1)),
+        instruction(documents, report(1)),
+        instruction(documents, report(2)),
+        instruction(documents),
+        instruction(documents),
+        instruction(report(2)),
+      ]);
+      expect(findConversationBreak(bodies)).toBeNull();
+      const marked = last.map((text) => (text ?? "").includes(CHAT_SKILL_CHANGES_MARKER.text));
+      expect(marked).toEqual([false, true, false, true, true, false, true]);
+      expect(last[1]).toContain(report(1));
+      expect(last[1]).not.toContain(documents);
+      expect(last[3]).toContain(report(2));
+      expect(last[4]).toContain(CHAT_SKILL_CHANGES_NONE.text);
+      expect(last[6]).toContain("不再列出的技能");
+      expect(last[6]).toContain("  - documents");
+    });
+
+    it("REVERSE: an unchanged list attaches nothing", async () => {
+      const { last } = await run([instruction(documents), instruction(documents)]);
+      for (const text of last) expect(text).not.toContain(CHAT_SKILL_CHANGES_MARKER.text);
+    });
   });
 
   it("[ADR-0321] marks the compaction point from the saved history, and keeps it until the next compaction", async () => {

@@ -85,6 +85,7 @@ import {
   TOOL_RESULT_RULE_REJECTED,
   TOOL_RESULT_SETTINGS_REJECTED,
   TOOL_RESULT_SKILL_INVALID,
+  TOOL_RESULT_SKILL_WRITE_INVALID,
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
   TOOL_RESULT_VAULT_UNAVAILABLE,
@@ -236,6 +237,12 @@ import {
   settingsToolDescriptors,
 } from "./production-settings-tools.js";
 import {
+  type ProductionSkillWriter,
+  type SkillWriteApproval,
+  SkillWriteError,
+  skillWriteDescriptor,
+} from "./production-skill-writer.js";
+import {
   type ProductionSkillTools,
   SkillToolError,
   skillToolDescriptors,
@@ -301,6 +308,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-perception": { prefix: "perception", reasonCode: "PERCEPTION_OWNER_SCOPE" },
   "owner-vault": { prefix: "vault", reasonCode: "VAULT_OWNER_SCOPE" },
   "himawari-skill": { prefix: "skill", reasonCode: "SKILL_READ" },
+  "owner-skill": { prefix: "skill-write", reasonCode: "SKILL_WRITE_OWNER_SCOPE" },
   "conversation-context": { prefix: "context-recall", reasonCode: "CONTEXT_RECALL_RUNTIME" },
 });
 const PERCEPTION_EXTERNAL_ORIGIN = "perception_read";
@@ -522,6 +530,27 @@ function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
   };
 }
 
+function skillApproval(approval: SkillWriteApproval): OwnerScopeIntentExtras {
+  const { name, title, body, askFor } = approval;
+  return {
+    ...(askFor === null ? {} : { step: `skill:${askFor}`, alwaysAsk: true as const }),
+    targets: [{ type: "skill", ref: name }],
+    display: async () => ({
+      displayTitle: title,
+      bodyPreview:
+        body === null
+          ? null
+          : approvalBodyPreview(
+              body,
+              askFor === null
+                ? APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS
+                : MAIL_APPROVAL_BODY_PREVIEW_MAXIMUM_CHARACTERS,
+            ),
+      origin: null,
+    }),
+  };
+}
+
 export function subthreadLedgerRow(
   invocation: Pick<RuntimeToolInvocation, "capabilityRef" | "arguments">,
   row: ToolActionRow,
@@ -715,6 +744,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly browser?: Pick<ProductionBrowserTools, "run">;
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
+  readonly skillWriter?: Pick<ProductionSkillWriter, "run">;
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
   readonly toolActions?: ToolActionRegistry;
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
@@ -722,7 +752,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly ledger?: Pick<ActionLedgerStorePort, "settle">;
   readonly externalContent?: Pick<
     ContextExternalContent,
-    "mark" | "read" | "readThread" | "markWorkspace" | "readWorkspace"
+    "mark" | "read" | "readThread" | "markWorkspace" | "readWorkspace" | "originsOfRuns"
   >;
   readonly taskHandle?: (handle: GovernedCapabilityExecutionHandle) => Promise<boolean>;
   readonly fileRead?: ProductionFileReadServices;
@@ -958,6 +988,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       descriptors.push(...mainSubthreadDescriptors());
     if (this.#options.reviews && kind === "main")
       descriptors.push(reviewScheduleDescriptor(), missedRecordDescriptor());
+    if (this.#options.skillWriter && kind !== "subthread") descriptors.push(skillWriteDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
       descriptors.push(...subthreadSideDescriptors());
       if (conversation && (await this.#options.subthreads.canOpenSubthreads(conversation.threadId)))
@@ -1146,6 +1177,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         );
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
+    if (row.targetType === "owner-skill" && this.#options.skillWriter)
+      return (invocation, gate) => this.#skillWrite(invocation, gate);
     if (row.targetType === "himawari-skill" && this.#options.skills)
       return (invocation, gate) => this.#skill(invocation, gate);
     return undefined;
@@ -1437,6 +1470,37 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         error instanceof SkillToolError
           ? { errorCode: error.code, note: error.note }
           : { errorCode: "SKILL_INPUT_INVALID", note: TOOL_RESULT_SKILL_INVALID.text },
+    );
+  }
+  async #skillWrite(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const writer = this.#options.skillWriter;
+    return this.#ownerScoped(
+      invocation,
+      "skill-write",
+      undefined,
+      writer
+        ? async (call) => ({
+            value: await writer.run(call, {
+              externalOrigins: async (runIds, mainThreadId) => {
+                const content = this.#options.externalContent;
+                if (!content) reject();
+                return content.originsOfRuns(runIds as (typeof call.runId)[], mainThreadId);
+              },
+              authorize: async (approval) => {
+                if (!gate) reject();
+                const stopped = await gate(skillApproval(approval));
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+            }),
+          })
+        : undefined,
+      (error) =>
+        error instanceof SkillWriteError
+          ? { errorCode: error.code, note: error.note }
+          : { errorCode: "SKILL_WRITE_FAILED", note: TOOL_RESULT_SKILL_WRITE_INVALID.text },
     );
   }
   async #vault(
@@ -1758,7 +1822,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "browser"
       | "memory-write"
       | "settings"
-      | "skill",
+      | "skill"
+      | "skill-write",
     gate: OwnerScopeGate,
     run:
       | ((call: RuntimeToolInvocation) => Promise<{
@@ -1805,7 +1870,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "browser"
       | "memory-write"
       | "settings"
-      | "skill",
+      | "skill"
+      | "skill-write",
     gate: OwnerScopeGate,
     run: (call: RuntimeToolInvocation) => Promise<{
       readonly value: unknown;

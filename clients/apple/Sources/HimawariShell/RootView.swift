@@ -110,6 +110,7 @@ struct MainShell: View {
     @State private var herListenOpen = false
     @State private var herOpensDevices = false
     @State private var herOpensMemoryBatch: [String]?
+    @State private var herOpensSkill: String?
     @State private var herHighlightsDevice: String?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
@@ -136,10 +137,10 @@ struct MainShell: View {
         Group {
             if let threadId = fixedThreadId ?? lookup.threadId {
                 #if os(iOS)
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, dictation: dictation)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, skill: $herOpensSkill, dictation: dictation)
                     .id(draft.nonce)
                 #else
-                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch)
+                MainChat(model: model, chat: chat, actions: actions, threadId: threadId, draft: draft.text, covered: herOpen, herOpen: $herOpen, memoryBatch: $herOpensMemoryBatch, skill: $herOpensSkill)
                     .id(draft.nonce)
                 #endif
             } else {
@@ -220,6 +221,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensSkill: herOpensSkill,
             threadId: fixedThreadId ?? lookup.threadId
         )
     }
@@ -259,6 +261,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensSkill: herOpensSkill,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
             messageOpener: { [chat] threadId, messageId in
                 guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
@@ -269,6 +272,7 @@ struct MainShell: View {
             herOpensDevices = false
             herHighlightsDevice = nil
             herOpensMemoryBatch = nil
+            herOpensSkill = nil
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
@@ -294,6 +298,7 @@ struct MainChat: View {
     let covered: Bool
     @Binding var herOpen: Bool
     @Binding var memoryBatch: [String]?
+    @Binding var skill: String?
     #if os(iOS)
     let dictation: ChatDictation
     #endif
@@ -315,6 +320,10 @@ struct MainChat: View {
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatOpensMemoryBatch, { batchIds in
                 memoryBatch = batchIds
+                herOpen = true
+            })
+            .environment(\.chatOpensSkill, { name in
+                skill = name
                 herOpen = true
             })
             .environment(\.chatAttachLimits, model.configuration?.attachments)

@@ -29,6 +29,7 @@ import {
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
 } from "./production-settings-tools.js";
+import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 
 export interface ActionUndoTarget {
@@ -168,6 +169,7 @@ export const ONE_TAP_UNDO_CAPABILITY_REFS: ReadonlySet<string> = new Set([
   SETTINGS_CHANGE_CAPABILITY_REF,
   SETTINGS_UNDO_CAPABILITY_REF,
   FILE_CHANGE_CAPABILITY_REF,
+  SKILL_WRITE_CAPABILITY_REF,
 ]);
 
 export function actionUndoHandlers(options: {
@@ -205,12 +207,17 @@ export function actionUndoHandlers(options: {
       readonly sessionId: string | undefined;
     }): Promise<ActionUndoResult>;
   };
+  readonly skills?: {
+    undo(output: unknown): Promise<ActionUndoResult>;
+  };
   readonly files?: {
     undo(entry: ActionLedgerEntry, undoId: string): Promise<ActionUndoResult>;
   };
 }): ReadonlyMap<string, ActionUndoHandler> {
   const handlers = new Map<string, ActionUndoHandler>();
-  const { memory, reminders, rules, tasks, devices, settings, files } = options;
+  const { memory, reminders, rules, tasks, devices, settings, files, skills } = options;
+  if (skills)
+    handlers.set(SKILL_WRITE_CAPABILITY_REF, async ({ output }) => skills.undo(await output()));
   if (files)
     handlers.set(FILE_CHANGE_CAPABILITY_REF, async ({ entry }) =>
       files.undo(entry, undoEntryId(entry.id)),

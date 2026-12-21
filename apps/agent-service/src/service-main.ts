@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
-import { realpath, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   ApprovalRequest,
@@ -284,7 +284,8 @@ import {
   ProductionSettingsTools,
   scopedSettingsChangeRecords,
 } from "./production-settings-tools.js";
-import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
+import { createProductionSkills } from "./production-skill-composition.js";
+import { skillNoticesReader } from "./production-skill-notices.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
@@ -1490,15 +1491,6 @@ export async function startTenantRuntime(
         writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
     });
     const computer = createConfiguredComputerTools(configuration);
-    const skillCatalog = loadSkillCatalog();
-    const skillTools = new ProductionSkillTools({
-      catalog: skillCatalog,
-      commandPath: async (directory) => {
-        if (!configuration.runPolicy?.coding) return null;
-        const real = await realpath(directory);
-        return computer?.computerPath ? computer.computerPath(real) : real;
-      },
-    });
     let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
     let fileChangeAsker: FileChangeAsker | undefined;
@@ -2030,6 +2022,17 @@ export async function startTenantRuntime(
             }),
         }),
       };
+      const skills = createProductionSkills({
+        configuration,
+        repository,
+        threads: repository.threadRepository(),
+        payloads,
+        protector: recallProtector,
+        clock: { now: () => clock.now() },
+        computer,
+        diagnostic: (event) =>
+          writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
+      });
       const ownerRuleWriter = new ProductionOwnerRuleWriter({
         configuration,
         rules: repository.ownerRules(),
@@ -2516,7 +2519,8 @@ export async function startTenantRuntime(
           },
           ...(appCode === undefined ? {} : { code: appCode }),
         }),
-        skills: skillTools,
+        skills: skills.tools,
+        skillWriter: skills.writer,
         vault: new ProductionVaultTools({
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
@@ -4206,7 +4210,7 @@ export async function startTenantRuntime(
           unhandledBoard: (threadId) => unhandledBoard.board(threadId),
           missedBoard: (threadId) => missedRecords.board(threadId),
           reviewBoard: (threadId) => requireValue(reviews).board(threadId),
-          skills: skillCatalog,
+          skillIndex: (contextWindow) => skills.book.indexText(contextWindow),
           runsInSubthread: async (runId) =>
             (await subthreads.conversation(runId))?.kind === "subthread",
         }),
@@ -4262,6 +4266,7 @@ export async function startTenantRuntime(
             tasks: subthreads,
             ...(deviceActions ? { devices: deviceActions.service } : {}),
             settings: settingsTools,
+            skills: skills.writer,
             ...(computer?.files
               ? {
                   files: new ProductionFileChangeUndo({
@@ -4317,6 +4322,8 @@ export async function startTenantRuntime(
       http = await createProductionHttpComposition({
         ownerTimeZone,
         actionControl,
+        skillControl: skills.control,
+        skillNotices: skillNoticesReader(skills.book),
         ...(computer?.placeFile ? { computer } : {}),
         actionHolds: actionHoldHub,
         actionTryUndo,

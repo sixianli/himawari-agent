@@ -42,6 +42,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
 public final class HerWorkspace {
     let settings: SettingsStore
     let memory: MemoryStore
+    let skills: SkillsStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let personal: PersonalStore
@@ -59,6 +60,7 @@ public final class HerWorkspace {
         server = api.http.currentCredentials?.origin.absoluteString
         settings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         memory = MemoryStore(gateway: gateway)
+        skills = SkillsStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
@@ -69,12 +71,13 @@ public final class HerWorkspace {
     public func load() async {
         async let settingsLoaded: Void = settings.load()
         async let memoryLoaded: Void = memory.load()
+        async let skillsLoaded: Void = skills.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
         async let personalLoaded: Void = personal.load()
         async let developerLoaded: Void = developer.load()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
     }
 
     public func isAvailable(_ section: HerSection, actions: DeviceActionsModel?) -> Bool {
@@ -120,7 +123,7 @@ public struct HerSectionView: View {
     private let removedThisDevice: () -> Void
     private let unsentMessages: () -> Int?
     private let messageOpener: DeveloperMessageOpener?
-    @State private var path: [HerPage.Page] = []
+    @State private var path: [HerPage.Page]
 
     public init(
         section: HerSection,
@@ -130,8 +133,10 @@ public struct HerSectionView: View {
         openChat: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
-        messageOpener: DeveloperMessageOpener? = nil
+        messageOpener: DeveloperMessageOpener? = nil,
+        opensSkill: String? = nil
     ) {
+        _path = State(initialValue: opensSkill.map { [.skills, .skill($0)] } ?? [])
         self.section = section
         self.workspace = workspace
         self.actions = actions
@@ -161,7 +166,7 @@ public struct HerSectionView: View {
                 ApprovalsView(model: actions, openThread: { _ in openChat() }, close: openChat)
             }
         case .personalization:
-            PersonalizationPage(personal: workspace.personal)
+            PersonalizationPage(personal: workspace.personal, skills: workspace.skills)
         case .notifications:
             NotificationsPage(store: workspace.quietHours, back: openChat)
         case .timers:
@@ -199,6 +204,8 @@ public struct HerSectionView: View {
                 rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+            SkillPages(store: workspace.skills, page: page, talk: talk) { path.removeLast() }
         case .timers:
             TimersPage(store: workspace.timers) { path.removeLast() }
         case .notifications:

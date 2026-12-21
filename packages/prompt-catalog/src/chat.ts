@@ -216,20 +216,6 @@ export const CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS = fixedPrompt({
   text: "- 你在工作目录里写出或改动的文件，界面会自动在回答下方显示文件卡片，用户点开就能预览和下载。回答里提到这些文件时只写文件名，不要写服务器上的完整路径，也不要让用户自己去服务器上找。",
 });
 
-export const CHAT_CAPABILITIES_SKILLS = templatePrompt({
-  id: "chat.capabilities.skills",
-  purpose: "列出现有技能的名字和一行简介，告诉模型做这类事前先用 skill 读全文",
-  usedBy: ["apps/agent-service/src/production-run-policy.ts"],
-  layer: "system",
-  output: "free-text",
-  segments: [
-    text(
-      "- 技能是某一类事情的做法：要点、容易踩的坑，有的还带写好的脚本。要做下面某一类事时，先用 skill 的 read 读那个技能的全文，读完再动手；和手上的事无关的技能不要读。下面是对话开始时的技能（名字：什么时候用），之后新加的用 skill 的 describe 看：\n",
-    ),
-    slot("skills"),
-  ],
-});
-
 export const CHAT_CAPABILITIES_SEARCH = fixedPrompt({
   id: "chat.capabilities.search",
   purpose: "说明怎么用联网搜索、没开时怎么回答（开没开见运行环境说明）",
