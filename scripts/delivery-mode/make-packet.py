@@ -640,7 +640,7 @@ def base_parameters(instance, commit, date, discovered):
 def schema_parameters(parameters, s0):
     schema = s0.get('schema', {})
     current, writer = schema.get('current'), schema.get('minimumWriter')
-    if type(current) is not int or current <= 1 or writer != current:
+    if type(current) is not int or current <= 1 or type(writer) is not int or not 0 < writer <= current:
         refuse('PACKET_S0_SCHEMA_INVALID', schema)
     target = parameters['TARGET_SCHEMA']
     if target < current:

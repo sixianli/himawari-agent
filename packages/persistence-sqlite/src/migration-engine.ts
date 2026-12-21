@@ -80,6 +80,11 @@ export interface MigrationResult {
   readonly currentSequence: number;
 }
 
+export interface MigrationIdentity {
+  readonly id: string;
+  readonly digest: string;
+}
+
 export interface SchemaIdentity {
   readonly count: number;
   readonly ids: readonly string[];
@@ -769,16 +774,16 @@ export const LATEST_MIGRATION_SEQUENCE: number =
   readdirSync(MIGRATION_FILE_SYNC_DIRECTORY).filter((name) => TIMESTAMPED_MIGRATION_FILE.test(name))
     .length;
 
-export function migrationSetFingerprint(
-  entries: readonly { readonly id: string; readonly digest: string }[],
-): string {
+export function migrationSetFingerprint(entries: readonly MigrationIdentity[]): string {
   const lines = [...entries]
     .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
     .map((entry) => `${entry.id} ${entry.digest}\n`);
   return sha256(`himawari.migration-set.v1\n${lines.join("")}`);
 }
 
-export function bundledSchemaFingerprint(directory: URL = MIGRATION_FILE_SYNC_DIRECTORY): string {
+export function bundledMigrationIdentities(
+  directory: URL = MIGRATION_FILE_SYNC_DIRECTORY,
+): readonly MigrationIdentity[] {
   const entries = [
     ...bundledMigrationFiles.map((metadata) => ({
       id: legacyMigrationId(metadata.sequence),
@@ -798,12 +803,14 @@ export function bundledSchemaFingerprint(directory: URL = MIGRATION_FILE_SYNC_DI
       return [{ id: match[1] as string, file }];
     }),
   ];
-  return migrationSetFingerprint(
-    entries.map((entry) => ({
-      id: entry.id,
-      digest: sha256(readFileSync(new URL(entry.file, directory), "utf8")),
-    })),
-  );
+  return entries.map((entry) => ({
+    id: entry.id,
+    digest: sha256(readFileSync(new URL(entry.file, directory), "utf8")),
+  }));
+}
+
+export function bundledSchemaFingerprint(directory: URL = MIGRATION_FILE_SYNC_DIRECTORY): string {
+  return migrationSetFingerprint(bundledMigrationIdentities(directory));
 }
 
 export function describeMigrationSet(migrations: readonly MigrationDefinition[]): SchemaIdentity {
@@ -986,8 +993,11 @@ export function readSchemaIdentity(database: SqliteDatabase): SchemaIdentity {
 function validateLedger(
   ledger: readonly MigrationLedgerRecord[],
   migrations: readonly MigrationDefinition[],
+  minimumWriterSequence: number,
 ): void {
   const definitions = new Map(migrations.map((migration) => [migration.id, migration]));
+  const applied = new Set(ledger.map((record) => record.id));
+  const everyDefinitionApplied = migrations.every((migration) => applied.has(migration.id));
   for (const [index, record] of ledger.entries()) {
     const expectedSequence = index + 1;
     if (record.sequence !== expectedSequence) {
@@ -999,6 +1009,7 @@ function validateLedger(
     }
     const definition = definitions.get(record.id);
     if (!definition) {
+      if (everyDefinitionApplied && record.sequence > minimumWriterSequence) continue;
       throw new SqliteMigrationError(
         SQLITE_MIGRATION_ERROR_CODES.UNKNOWN_APPLIED_MIGRATION,
         `Database contains unknown migration ${record.sequence}`,
@@ -1031,14 +1042,108 @@ function readMetadataNumber(database: SqliteDatabase, key: string): number {
   return value === undefined ? 0 : Number(value);
 }
 
-function writeSchemaMetadata(database: SqliteDatabase, sequence: number, updatedAt: string): void {
+function writeSchemaMetadata(
+  database: SqliteDatabase,
+  sequence: number,
+  minimumWriterSequence: number,
+  updatedAt: string,
+): void {
   const statement = database.prepare(`
     INSERT INTO schema_metadata (key, value, updated_at)
     VALUES (?, ?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
   `);
   statement.run("current_sequence", String(sequence), updatedAt);
-  statement.run("minimum_writer_sequence", String(sequence), updatedAt);
+  statement.run("minimum_writer_sequence", String(minimumWriterSequence), updatedAt);
+}
+
+const CHANGES_EXISTING_SCHEMA = /\b(?:DROP|ALTER)\b/iu;
+
+interface ColumnShape {
+  readonly tableName: string;
+  readonly columnName: string;
+  readonly type: string;
+  readonly required: number;
+  readonly defaultValue: string | null;
+  readonly primaryKey: number;
+  readonly hidden: number;
+}
+
+interface UniqueKeyShape {
+  readonly tableName: string;
+  readonly columnNames: string;
+  readonly sql: string | null;
+}
+
+interface SchemaShape {
+  readonly tables: ReadonlyMap<string, ReadonlyMap<string, ColumnShape>>;
+  readonly uniqueKeys: ReadonlySet<string>;
+}
+
+function readSchemaShape(database: SqliteDatabase): SchemaShape {
+  const columns = database
+    .prepare(
+      `SELECT tables.name AS tableName, columns.name AS columnName, upper(columns.type) AS type, columns."notnull" AS required,
+        columns.dflt_value AS defaultValue, columns.pk AS primaryKey, columns.hidden AS hidden
+       FROM sqlite_schema AS tables JOIN pragma_table_xinfo(tables.name) AS columns
+       WHERE tables.type = 'table' AND tables.name NOT LIKE 'sqlite_%'`,
+    )
+    .all() as ColumnShape[];
+  const tables = new Map<string, Map<string, ColumnShape>>();
+  for (const column of columns) {
+    const table = tables.get(column.tableName) ?? new Map<string, ColumnShape>();
+    table.set(column.columnName, column);
+    tables.set(column.tableName, table);
+  }
+  const uniqueKeys = database
+    .prepare(
+      `SELECT tables.name AS tableName,
+        (SELECT group_concat(name) FROM (SELECT name FROM pragma_index_info(indexes.name) ORDER BY name)) AS columnNames,
+        (SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = indexes.name) AS sql
+       FROM sqlite_schema AS tables JOIN pragma_index_list(tables.name) AS indexes
+       WHERE tables.type = 'table' AND tables.name NOT LIKE 'sqlite_%' AND indexes."unique" = 1`,
+    )
+    .all() as UniqueKeyShape[];
+  return {
+    tables,
+    uniqueKeys: new Set(
+      uniqueKeys.map(({ tableName, columnNames, sql }) => {
+        const condition = sql
+          ?.replace(/\s+/gu, " ")
+          .split(/ WHERE /iu)
+          .slice(1)
+          .join(" WHERE ");
+        return `${tableName}(${columnNames}) ${condition ?? ""}`.trim();
+      }),
+    ),
+  };
+}
+
+function mustBeWritten(column: ColumnShape): boolean {
+  return column.required === 1 && column.defaultValue === null && column.hidden === 0;
+}
+
+function olderWritersKeepWorking(before: SchemaShape, after: SchemaShape): boolean {
+  for (const uniqueKey of before.uniqueKeys) if (!after.uniqueKeys.has(uniqueKey)) return false;
+  for (const [tableName, oldColumns] of before.tables) {
+    const newColumns = after.tables.get(tableName);
+    if (!newColumns) return false;
+    for (const [columnName, old] of oldColumns) {
+      const next = newColumns.get(columnName);
+      if (
+        !next ||
+        next.type !== old.type ||
+        next.primaryKey !== old.primaryKey ||
+        next.hidden !== old.hidden ||
+        next.required > old.required ||
+        (mustBeWritten(next) && !mustBeWritten(old))
+      )
+        return false;
+    }
+    for (const [columnName, next] of newColumns)
+      if (!oldColumns.has(columnName) && (next.primaryKey > 0 || mustBeWritten(next))) return false;
+  }
+  return true;
 }
 
 function verifySnapshot(
@@ -1120,14 +1225,14 @@ export function applyMigrations(
   validateDefinitions(migrations);
   ensureInternalSchema(database);
   const ledger = readMigrationLedger(database);
-  validateLedger(ledger, migrations);
+  let minimumWriterSequence = readMetadataNumber(database, "minimum_writer_sequence");
+  validateLedger(ledger, migrations, minimumWriterSequence);
   const currentSequence = ledger.length;
   const appliedIds = new Set(ledger.map((record) => record.id));
   const pending = migrations.filter((migration) => !appliedIds.has(migration.id));
-  const expectedFingerprint = migrationSetFingerprint(migrations);
 
   if (pending.length === 0) {
-    assertWritableSchema(database, migrations.length, expectedFingerprint);
+    assertWritableSchema(database, migrations.length, migrations);
     return { appliedSequences: [], currentSequence };
   }
   if (currentSequence > 0) verifySnapshot(database, options.snapshot, currentSequence);
@@ -1142,6 +1247,10 @@ export function applyMigrations(
     assertReferencedDropsAreRebuilds(database, migration);
     const applyOne = database.transaction(() => {
       ensureLedgerIdColumn(database);
+      const shapeBefore =
+        currentSequence > 0 && CHANGES_EXISTING_SCHEMA.test(migration.sql)
+          ? readSchemaShape(database)
+          : undefined;
       database.exec(migration.sql);
       if (rebuilding) assertRebuildKeptForeignKeys(database, migration);
       const appliedAt = new Date().toISOString();
@@ -1159,7 +1268,12 @@ export function applyMigrations(
           migration.id.length === 4 ? null : migration.id,
         );
       applied.push({ id: migration.id, digest: migration.digest });
-      writeSchemaMetadata(database, sequence, appliedAt);
+      if (
+        currentSequence === 0 ||
+        (shapeBefore && !olderWritersKeepWorking(shapeBefore, readSchemaShape(database)))
+      )
+        minimumWriterSequence = sequence;
+      writeSchemaMetadata(database, sequence, minimumWriterSequence, appliedAt);
       return sequence;
     });
     if (!rebuilding) {
@@ -1180,7 +1294,7 @@ export function applyMigrations(
     }
   }
 
-  assertWritableSchema(database, migrations.length, expectedFingerprint);
+  assertWritableSchema(database, migrations.length, migrations);
   return { appliedSequences, currentSequence: migrations.length };
 }
 
@@ -1254,12 +1368,13 @@ function assertRebuildKeptForeignKeys(
 export function assertWritableSchema(
   database: SqliteDatabase,
   writerSequence: number,
-  expectedFingerprint?: string,
+  known?: readonly MigrationIdentity[],
 ): void {
   ensureInternalSchema(database);
-  const currentSequence = readMigrationLedger(database).at(-1)?.sequence ?? 0;
+  const ledger = readMigrationLedger(database);
+  const currentSequence = ledger.at(-1)?.sequence ?? 0;
   const minimumWriterSequence = readMetadataNumber(database, "minimum_writer_sequence");
-  if (currentSequence > writerSequence || minimumWriterSequence > writerSequence) {
+  if (minimumWriterSequence > writerSequence) {
     throw new SqliteMigrationError(
       SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
       "This binary is older than the database minimum writer sequence",
@@ -1270,21 +1385,23 @@ export function assertWritableSchema(
       },
     );
   }
+  if (currentSequence < writerSequence) {
+    throw new SqliteMigrationError(
+      SQLITE_MIGRATION_ERROR_CODES.SCHEMA_NOT_CURRENT,
+      "Writes are forbidden until every known migration is applied",
+      { writerSequence: String(writerSequence), currentSequence: String(currentSequence) },
+    );
+  }
+  if (!known) return;
+  const applied = new Map(ledger.map((record) => [record.id, record.digest]));
+  const knownIds = new Set(known.map(({ id }) => id));
   if (
-    currentSequence === writerSequence &&
-    expectedFingerprint !== undefined &&
-    readSchemaIdentity(database).fingerprint !== expectedFingerprint
+    known.some(({ id, digest }) => applied.get(id) !== digest) ||
+    ledger.some(({ id, sequence }) => sequence <= minimumWriterSequence && !knownIds.has(id))
   ) {
     throw new SqliteMigrationError(
       SQLITE_MIGRATION_ERROR_CODES.SCHEMA_NOT_CURRENT,
       "The applied migrations are a different set from the ones this binary knows",
-      { writerSequence: String(writerSequence), currentSequence: String(currentSequence) },
-    );
-  }
-  if (currentSequence !== writerSequence) {
-    throw new SqliteMigrationError(
-      SQLITE_MIGRATION_ERROR_CODES.SCHEMA_NOT_CURRENT,
-      "Writes are forbidden until every known migration is applied",
       { writerSequence: String(writerSequence), currentSequence: String(currentSequence) },
     );
   }

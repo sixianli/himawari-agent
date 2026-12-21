@@ -324,10 +324,11 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
       try {
         const migrations = await loadBundledMigrations();
         const database = openQualifiedDatabase(databasePath);
+        let schemaSequence: number;
         try {
-          applyMigrations(database, migrations, {
+          ({ currentSequence: schemaSequence } = applyMigrations(database, migrations, {
             ...(options.migrationSnapshot ? { snapshot: options.migrationSnapshot } : {}),
-          });
+          }));
         } finally {
           database.close();
         }
@@ -337,7 +338,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
         };
         const settings = {
           databasePath,
-          writerSequence: migrations.length,
+          writerSequence: schemaSequence,
           busyTimeoutMs,
           minimumFreeBytes,
           warningFreeBytes,
