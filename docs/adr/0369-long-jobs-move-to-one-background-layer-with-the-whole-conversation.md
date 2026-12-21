@@ -1,0 +1,158 @@
+---
+status: active
+document_type: adr
+decision_status: proposed
+implementation: not_started
+supersedes: ""
+superseded_by: ""
+amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md"
+date: "2026-12-22"
+covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/application/src/services/run-coordinator.ts, packages/application/src/services/run-execution-input-service.ts, packages/runtime-pi/src/pi-runtime-adapter.ts"
+verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
+---
+
+# ADR 0369：长活交给同一层后台来做，带着主对话的全部内容接着做，到点不掐断
+
+<a id="contents"></a>
+
+## 阅读导航
+
+- [要你定什么](#ask)
+- [两个问题的回答](#answers)
+- [前提](#premises)
+- [根因](#root-cause)
+- [决定](#decision)
+- [花多少钱](#cost)
+- [上线顺序](#delivery-order)
+- [放弃的做法](#options)
+- [后果](#consequences)
+
+本文的“长活”指一轮里做不完、要查很多步或等很久的事。“分身”指带着主对话到这一刻的全部内容、在后台接着做的那一个。“从空白开始的”指看不到主对话、只拿到一段任务说明的那一种，也就是现在的子线程。“一轮”指 Himawari 从收到消息到说完话的一次运行。
+
+<a id="ask"></a>
+
+## 要你定什么
+
+**同不同意让长活自动转到后台，由带着全部上下文的分身接着做；语音、浏览器、写代码、技能四件事都用这一层，不各建一套。**
+
+```mermaid
+flowchart LR
+  A["你说一件事"] --> B["主对话先做"]
+  B -->|"很快做完"| C["直接回答你"]
+  B -->|"做了约 2 分钟还没完<br/>或你又说了新的话<br/>或一看就是长活"| D["转后台：分身带着<br/>全部上下文接着做"]
+  B -.->|"主对话当场空出来"| E["马上接你的下一句"]
+  D -->|"到时限做完手上这一步再接着做"| D
+  D --> F["需要时另一个从头验收"]
+  F --> G["结果回到聊天"]
+```
+
+整体评估和图在[定位和架构评估](https://claude.ai/artifact/BKXFzHgBcGW1xfcdtWyhhn)。
+
+<a id="answers"></a>
+
+## 两个问题的回答
+
+**大厂怎么做，用户看到什么。**
+
+- Claude Code：默认打开“分身”，“A fork is a subagent that inherits the entire conversation so far instead of starting fresh”，“runs in the background while you keep working. When it finishes, its result arrives as a message in your main conversation”。同一套系统提示和工具，所以“a fork costs less than a fresh subagent for tasks that need the same context”（<https://code.claude.com/docs/en/sub-agents>）。跑得久的命令到时限不停掉，“was moved to the background”（<https://code.claude.com/docs/en/tools-reference>）；长时间的子代理约两分钟后转后台（<https://code.claude.com/docs/en/env-vars>）。
+- ChatGPT 的实时语音：“Live speech and delegated work continue independently”；打断说话时“leaves backend work running”（<https://developers.openai.com/api/docs/guides/live-delegation>）。
+- Muse：一个长的主对话，“Muse can manage multiple tasks and do it in the background while the app is closed”（<https://muse.ai/blog/how-we-designed-muse>）。
+
+**根因还是表面。** 根因。提示词已经改过几轮，让模型更愿意开子线程，效果不稳（前提 3、4）；再改提示词是表面修补。
+
+<a id="premises"></a>
+
+## 前提
+
+| 编号 | 前提 | 来源和原话 |
+| --- | --- | --- |
+| 1 | 主对话自己做的一轮，到 5 分钟直接记成失败，不接着做 | `scripts/delivery-mode/packet-template/maintenance/production-shape-config-template.json` 第 129 行 `"runMs": 300000`；`packages/application/src/services/run-coordinator.ts` 第 473 行 `RUN_EXECUTION_DEADLINE_EXCEEDED`；`apps/agent-service/src/developer-screens/failed.ts` 第 35 行“跑太久，超过时限”。生产当前值没有直接读回（未核实） |
+| 2 | 只有子线程被掐断后会接着做 | `apps/agent-service/src/production-inbox-delivery.ts` 第 345 到 347 行，`cutOff` 只在交给子线程的那条路里判断 |
+| 3 | 生产上几乎不开子线程 | 一共 11 个，全在第 1 层，12-08 以后没再开；12-01 起 300 轮只有 2 轮用过（运维只读查询，GitHub 运行 50011582834） |
+| 4 | 评测里也不稳：该拆的 9 次只开了 4 次、过了 2 次；改过提示词后会开 3 到 4 个，但 4 次都没在 8 分钟内交回 | 12-06、12-09 任务树题集实跑（题集在 `scripts/evals/task-tree-live.eval.ts`），当时用的是 DeepSeek V4.1 Flash，不是现在的主模型 |
+| 5 | 开子线程要先写一长串说明，因为对方看不到主对话 | `packages/prompt-catalog/src/subthreads.ts` 的 `tools.open-subthread`：“它看不到主对话的全文，只看到你写的任务说明” |
+| 6 | 你在它干活时说的话，要等手上这一步做完才看到 | [Pi 二次开发规范](../pi-development-guide.md)：“`deliverAs: "steer"` 在当前这轮工具跑完、下一次请求模型之前送达” |
+| 7 | 同时最多 3 件，留 1 个位子给前台 | 同前提 1 的文件第 124、125 行 `"totalRuns": 3`、`"foregroundReserved": 1` |
+| 8 | “做完手上这一步先停、下次接着走”已经有现成零件 | [ADR 0351](0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md) 上线交接用的 `pauseForHandover` |
+| 9 | 进度、叫停、花费上限、结果交回、“后台在办”已经做好 | [ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)、[ADR 0337](0337-one-rounds-page-lists-everything-the-task-did.md) |
+| 10 | 一次运行中途能不能换到后台名下、正在跑的那一步不断 | 未核实，上线顺序第 3 步先试；不行就等手上这一步做完再换 |
+| 11 | 模型不开子线程的主因是“从空白开始又贵又慢” | 推断，由前提 3、4、5 得出，未证实。上线顺序第 1 步的对比就是用来证实或推翻它的；另有一条线程正在读生产记录查同一件事 |
+
+<a id="root-cause"></a>
+
+## 根因
+
+你要的是两样同时成立：随时能说话，长活也做得完。现在二选一：
+
+- 主对话自己做：上下文全，但做的时候占着主对话，5 分钟到点就失败。
+- 开子线程：不占主对话，也能接着做，但它从空白开始。模型要先写一长串说明，对方再把主对话已经知道的东西查一遍，所以又慢又容易漏。模型多半选择自己做。
+
+缺的是第三种：不占主对话，又带着全部上下文。语音、浏览器、写代码、技能四件事都要它；没有它，四个方案会各补一套。
+
+<a id="decision"></a>
+
+## 决定
+
+1. **后台做长活只有一层。** 语音里交代的事、浏览器办事、做项目、技能试跑、Himawari 自己到点做的事，凡是一轮做不完的，都用现有子线程这一套进度、叫停、花费上限和交回结果，不另建任务系统。
+2. **默认用分身。** 转后台时带着主对话到这一刻的全部内容、同一套系统提示和工具定义。做的过程不回到主对话，只交回结果。开分身只要说两样：办什么、怎样算做完。
+3. **从空白开始的只留两种用途。** 一是验收，不能让它先入为主；二是同时查好几样互不相干的资料。用哪种由模型判断。
+4. **三种情况转后台。**
+   1. 模型一开始就看出是长活，直接转。
+   2. 主对话自己做了约 2 分钟还没完，程序转。时间读配置，初始值照 Claude Code。
+   3. 它在做的时候你又说了话，程序转，主对话马上接你这一句。主对话判断你说的是不是在改手上这件，是就把话带给后台那件。
+
+   已经开始写回答的不转。转的时候聊天里留一句话，说这件在后台接着做。
+5. **到时限不掐断。** 主对话和后台都一样：到一轮的时限，做完手上这一步，换下一轮接着做，不再记成失败。只有四种情况会停：做完了、你叫停、花到上限、试了几种办法都没有进展。后两种要告诉你做到哪、还差什么。
+6. **同时做几件按当时算。** 按机器空着的内存和模型额度现算，不写死 3 件。主对话永远留一个位子。
+7. **验收只做一套。** 要验收的活由另一个从空白开始的来验：只给它“要什么、怎样算做完”和做出来的东西，不给做的过程；每一条过没过都要附证据，没有证据不算过。写代码方案（[PR 1504](https://github.com/sixianli/himawari-agent/pull/1504) 决定 5）和技能方案（[PR 1502](https://github.com/sixianli/himawari-agent/pull/1502) 决定 4）用同一套。
+8. **试跑只做一套。** 试跑时，发出去、花钱、改外部账号和删外部数据一律不真做，只记下打算做什么。技能试跑和评测用同一套。
+9. **权限跟着走。** 分身带着原来的“读过外来内容”标记，同一套授权；要你同意的照样出卡片，写明是哪件活。分身不能再开分身，只能开从空白开始的，层数照 [ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)。
+10. **先比再换。** 先拿老办法和分身做同一批题，每题各 3 遍，比交回率、用时、花费。其中 3 道是聊了很久、上下文已经很长之后才交代的长活。分身的交回率更高、中位用时不更长，才做第 2 到 4 条；达不到就带着数据回来重新定。第 5 条不等这个结果。
+
+<a id="cost"></a>
+
+## 花多少钱
+
+以下是估算，没有实测。
+
+- 对比：6 道题、两种办法、各 3 遍，共 36 次，用 Claude 评测 key 跑。上限 10 美元，到顶就停。
+- 平时：分身每走一步都带着全部上下文，约 14 万 token；开头和主对话一样，读的是缓存。按 Sonnet 5.5 缓存读每百万 token 0.1 到 0.2 美元算，每步约 1 到 3 美分，20 步约 0.3 到 0.6 美元。主模型走套餐额度时不另外付钱。
+
+<a id="delivery-order"></a>
+
+## 上线顺序
+
+1. 对比（第 10 条），不上线。
+2. 到时限不掐断（第 5 条）。先写测试复现主对话 5 分钟失败，再改。这一步和第 1 步同时做。
+3. 分身和转后台（第 1 到 4、6、9 条）。先试前提 10。
+4. 验收和试跑两个公用件（第 7、8 条）。
+5. 接上项目、技能、语音、浏览器，由各自的线程接。
+
+**不用等这一层就能先做的：** 写代码方案的联网项目电脑，技能方案的存储和技能页，语音方案的显卡开机和中文听写实测，浏览器打不开网页的修复。
+
+**验收。** 在生产上真做：
+
+- 正向：查很多步的长活做到一半，问一句别的，主对话马上回答，长活的结果随后回来；超过 5 分钟的活做得完；做到一半说“改成下周”，后台那件照改；上线换版本时后台的活不断。
+- 反向：问天气不转后台；已经在写回答的不转；叫停以后不再有动作；分身读过外来网页后要发邮件，照样先问。
+
+<a id="options"></a>
+
+## 放弃的做法
+
+- **继续改提示词，让模型多开子线程。** 已经改过几轮，会开了也交不回（前提 4）。
+- **按工具次数或上下文大小强制拆开。** [ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md) 已经否掉，理由是“会把‘要不要拆’变成写死的门槛”。第 4 条第 2 点不替模型判断要不要拆，只看过了多久、把同一件事挪个地方做，所以不违反它。
+- **单纯把 5 分钟调长。** 长活能做完，但做的时候一直占着主对话，语音会等得更久。
+- **每件事各建一套后台。** 四份方案各写各的最快，但进度、叫停、花费、验收会有四种样子，以后每改一处要改四遍。
+- **让主对话同时跑两轮。** 两轮会往同一段历史里写，先后顺序乱，缓存也保不住。
+
+<a id="consequences"></a>
+
+## 后果
+
+- 改了你 11-24 说的“开一个干净上下文的子线程”：干净的留给验收和分头查资料，其余用分身。你当时担心的“主对话太长会变差”仍然照顾到，因为做的过程不回主对话。
+- 分身开头就很长，做着做着会先碰到压缩线，压缩时要多等一次。对比题里专门有 3 道测这个。
+- 过程放在后台，主对话只记得交回的结果；要细节时用现有的查看工具取。
+- 子线程的工具定义会变，缓存要重建一次。
+- 你在 [ADR 逐份评估](https://claude.ai/artifact/Ra7maD9kpiynu6VBLze2Af)里定过：先查清模型为什么不用子任务，查清之前不再加功能。本方案第 1 步就是查清，过线才往下做。
+
+[↑ 回到阅读导航](#contents)
