@@ -70,7 +70,7 @@ export interface TrialOutcome {
   readonly answers: readonly string[];
   readonly summary: unknown;
   readonly toolCalls: number;
-  readonly ledgerUsd: number;
+  readonly receiptsUsd: number;
   readonly toolSteps: readonly {
     readonly runId: string;
     readonly name: string;
@@ -92,7 +92,6 @@ function busy(databasePath: string): {
   inbox: number;
   subthreads: number;
   toolCalls: number;
-  ledgerMicros: number;
 } {
   const database = new Database(databasePath, { readonly: true, fileMustExist: true });
   try {
@@ -114,10 +113,6 @@ function busy(databasePath: string): {
       toolCalls: count("SELECT count(*) AS n FROM trace_events WHERE event_type = ?", [
         "runtime.tool_intent",
       ]),
-      ledgerMicros: count(
-        "SELECT coalesce(sum(coalesce(actual_cost_micros, estimated_cost_micros)), 0) AS n FROM model_budget_allocations WHERE status <> ?",
-        ["released"],
-      ),
     };
   } finally {
     database.close();
@@ -271,6 +266,7 @@ export async function openProductPathBench(build: {
 
   async function run(input: TrialInput): Promise<TrialOutcome> {
     requestCount = 0;
+    const spentBeforeUsd = budget.spentUsd;
     loadingWatch = new ToolLoadingWatch();
     requestDirectory = requestRoot
       ? path.join(requestRoot, `${input.id.replace(/\W/gu, "-")}-${input.trial}`)
@@ -303,7 +299,6 @@ export async function openProductPathBench(build: {
     const lateTurns: string[] = [];
     let answers: string[] = [];
     let toolCalls = 0;
-    let ledgerUsd = 0;
     const toolSteps: TrialOutcome["toolSteps"][number][] = [];
     let workspace: Record<string, string> = {};
     let approvalsPending: string[] = [];
@@ -381,9 +376,7 @@ export async function openProductPathBench(build: {
               input: record.input.slice(0, 400),
               output: record.output.slice(0, 600),
             });
-      const finalCounts = busy(installation.databasePath);
-      toolCalls = finalCounts.toolCalls;
-      ledgerUsd = finalCounts.ledgerMicros / 1_000_000;
+      toolCalls = busy(installation.databasePath).toolCalls;
       assertToolLoading(loading, loadingWatch.seen());
       assertToolsReachedComputer(toolSteps);
       workspace =
@@ -404,7 +397,7 @@ export async function openProductPathBench(build: {
       answers,
       summary,
       toolCalls,
-      ledgerUsd,
+      receiptsUsd: budget.spentUsd - spentBeforeUsd,
       toolSteps,
       workspace,
       approvalsPending,
