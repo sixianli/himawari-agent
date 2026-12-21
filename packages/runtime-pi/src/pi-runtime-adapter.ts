@@ -51,6 +51,7 @@ import type {
   ModelInvocationPricing,
   ModelInvocationUsage,
   ModelRequestTextKeeperPort,
+  ModelToolLoading,
   ModelUsageStorePort,
   OwnerTimeZoneReader,
   PayloadRef,
@@ -110,7 +111,6 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { observeCacheFields } from "./cache-usage-observation.js";
-import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
   approximateTokens,
   compactionModelOverrides,
@@ -165,6 +165,7 @@ import {
   toolsDeclaredSinceCompaction,
   withoutRequestHead,
 } from "./tool-loadout.js";
+import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
   clearToolResults,
   DEFAULT_KEEP_TOOL_USES,
@@ -1195,6 +1196,7 @@ async function admitPiStream(
   usagePurpose: "chat" | "compaction",
   onRequestRejected: PiAgentRuntimeAdapterDependencies["onModelRequestRejected"],
   runCancelled: () => boolean,
+  toolLoadingOf: (messages: readonly { readonly role: string }[]) => ModelToolLoading | undefined,
 ): Promise<AssistantMessageEventStream> {
   let permit: ModelInvocationPermit | undefined;
   let started = false;
@@ -1363,6 +1365,7 @@ async function admitPiStream(
       const shape = requestShape.latest();
       const parts = requestShape.latestParts();
       const texts = requestShape.latestTexts();
+      const toolLoading = toolLoadingOf(transcript.messages);
       const occurredAt = new Date().toISOString();
       const tiers = cacheReported ? await cacheFields.writeTiers() : undefined;
       try {
@@ -1384,6 +1387,7 @@ async function admitPiStream(
           occurredAt,
           ...(shape === undefined ? {} : { requestShape: shape }),
           ...(parts === undefined ? {} : { requestParts: parts }),
+          ...(toolLoading === undefined ? {} : { toolLoading }),
           ...(firstChunkAt === undefined ? {} : { firstChunkAt }),
         });
       } catch (error) {
@@ -1626,27 +1630,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       this.#assertModelVisible(projection.contentClassification ?? request.dataClassification);
       const timeZone = this.#dependencies.timeZone.current();
       const authorizedFrozen = authorized.filter((descriptor) => !isHandleTool(descriptor));
+      const authorizedDefinitions = authorizedFrozen.map((descriptor) =>
+        this.toolDefinition(descriptor),
+      );
       const residentNames = await this.#residentToolNames(
         request,
         binding.model,
         authorizedFrozen,
-        authorizedFrozen.map((descriptor) => this.toolDefinition(descriptor)),
+        authorizedDefinitions,
       );
-      const descriptors = residentNames?.has(TOOL_SEARCH_TOOL_NAME)
-        ? authorized
-        : authorized.filter(({ definition }) => definition !== "tool-search");
-      const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
-      const handleDescriptors = descriptors.filter(isHandleTool);
-      const frozenDefinitions = frozenDescriptors.map((descriptor) =>
-        this.toolDefinition(descriptor),
-      );
-      const residentDefinitions = frozenDefinitions.filter(
-        ({ name }) => residentNames === undefined || residentNames.has(name),
+      const residentDefinitions = authorizedDefinitions.filter(({ name }) =>
+        residentNames === undefined ? name !== TOOL_SEARCH_TOOL_NAME : residentNames.has(name),
       );
       const bundle = await this.#dependencies.promptBundles?.resolve({
         request,
         identity: {
-          toolNames: frozenDescriptors.map(({ name }) => name),
+          toolNames: authorizedFrozen.map(({ name }) => name),
           modelRef: request.modelRef,
           thinkingLevel: request.thinkingLevel ?? "off",
           answerLocale: projection.answerLocaleRef ?? null,
@@ -1659,12 +1658,29 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           systemPrompt: productSystemPrompt(
             projection.systemInstruction,
             residentDefinitions,
-            frozenDefinitions.filter((definition) => !residentDefinitions.includes(definition)),
+            authorizedDefinitions.filter(
+              (definition) =>
+                definition.name !== TOOL_SEARCH_TOOL_NAME &&
+                !residentDefinitions.includes(definition),
+            ),
           ),
           tools: JSON.stringify(residentDefinitions.map(frozenToolText)),
         },
         hasHistory: projection.nativeHistory !== undefined || projection.history.length > 0,
       });
+      const searchOffered =
+        bundle !== undefined &&
+        (JSON.parse(bundle.tools) as { readonly name: string }[]).some(
+          ({ name }) => name === TOOL_SEARCH_TOOL_NAME,
+        );
+      const descriptors = searchOffered
+        ? authorized
+        : authorized.filter(({ definition }) => definition !== "tool-search");
+      const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
+      const handleDescriptors = descriptors.filter(isHandleTool);
+      const frozenDefinitions = frozenDescriptors.map((descriptor) =>
+        this.toolDefinition(descriptor),
+      );
       const handleToolsCarryActivity =
         !bundle ||
         (JSON.parse(bundle.tools) as { readonly parameters: unknown }[]).some(({ parameters }) =>
@@ -1689,6 +1705,24 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const purposes = new Map(
         frozenDefinitions.map((definition) => [definition.name, toolPurpose(definition)]),
       );
+      const deferredTools = frozenDescriptors
+        .filter(({ name }) => deferredNames.has(name))
+        .map((descriptor) => ({
+          name: descriptor.name,
+          weight: approximateTokens(JSON.stringify(providerTool(runToolDefinition(descriptor)))),
+        }));
+      const toolLoadingOf = (
+        messages: readonly { readonly role: string }[],
+      ): ModelToolLoading | undefined => {
+        if (!searchOffered) return undefined;
+        const appended = this.#toolChangeSupport.appendable(binding.model);
+        return {
+          opening: [...headNames],
+          deferred: deferredTools,
+          appended,
+          reloads: appended ? 0 : messages.slice(1).filter(isToolChange).length,
+        };
+      };
       let piToolSearch: ToolDefinition | undefined;
       const persistedHistory = (messages: AgentSession["messages"]) => withoutRequestHead(messages);
       if (handleDescriptors.length > 0)
@@ -2103,6 +2137,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             summaryContext ? "compaction" : "chat",
             this.#dependencies.onModelRequestRejected,
             () => this.#runsCancelledForGood.has(request.runId),
+            toolLoadingOf,
           );
         },
       );
