@@ -193,16 +193,16 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     expect(broken[0]).toMatch(/^::warning::CAPACITY_RETRY_FAILED run=7 boom/u);
   });
 
-  it("工作流盯着的名字和 Apple、TestFlight 工作流的名字一致，并且带 actions: write", () => {
+  it("工作流盯着的名字和脚本里每个工作流文件的名字一致，并且带 actions: write", () => {
     const workflow = parse(
       readFileSync(path.join(repositoryRoot, ".github/workflows/capacity-retry.yml"), "utf8"),
     );
-    const names = ["apple.yml", "testflight.yml"].map(
+    const names = WATCHED_WORKFLOWS.map(
       (file) =>
         parse(readFileSync(path.join(repositoryRoot, ".github/workflows", file), "utf8")).name,
     );
     expect(workflow.on.workflow_run.workflows).toEqual(names);
-    expect(WATCHED_WORKFLOWS).toEqual(["apple.yml", "testflight.yml"]);
+    expect(WATCHED_WORKFLOWS).toEqual(["apple.yml", "main-iphone.yml", "testflight.yml"]);
     expect(workflow.permissions.actions).toBe("write");
   });
 });

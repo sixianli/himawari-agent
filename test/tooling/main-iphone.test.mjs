@@ -1,0 +1,617 @@
+import { execFileSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { parseDocument } from "yaml";
+import { checkCommitMessage, checkIncidentGates } from "../../scripts/check-incident-gates.mjs";
+import {
+  concludeRound,
+  gitIn,
+  lastGreen,
+  locateUnits,
+  mergesBetween,
+  planRound,
+  revertsByProgram,
+  suspectsFor,
+  unitsToRerun,
+} from "../../scripts/ci/main-iphone.mjs";
+import {
+  commitIn,
+  prepareIncident,
+  prepareRevert,
+  roundSummary,
+  settleRound,
+  whyNotReverted,
+} from "../../scripts/ci/main-iphone-settle.mjs";
+import {
+  createStateStore,
+  emptyState,
+  recentFlaky,
+  STATE_BRANCH,
+} from "../../scripts/ci/main-iphone-state.mjs";
+
+const root = path.resolve(import.meta.dirname, "../..");
+const made = [];
+afterEach(() => {
+  for (const directory of made.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+const scratch = () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "main-iphone-test-"));
+  made.push(directory);
+  return directory;
+};
+
+function repository() {
+  const directory = scratch();
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: directory,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  git("init", "--quiet", "-b", "main");
+  git("config", "user.name", "t");
+  git("config", "user.email", "t@example.com");
+  const write = (file, text) => {
+    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    writeFileSync(path.join(directory, file), text);
+  };
+  write("clients/apple/Sources/HimawariManage/Changes/.gitkeep", "");
+  write("clients/apple/App/Page.swift", "let title = 1\n");
+  write("package.json", "{}\n");
+  write(
+    "docs/incidents-and-gates.md",
+    "| 编号 | 日期 | 现象 | 根因 | 次数 | 门槛（文件或命令） | 状态 |\n| --- | --- | --- | --- | --- | --- | --- |\n| I-01 | 2026-01-01 | 旧 | 旧 | 1 | 待定 | 缺门槛 |\n",
+  );
+  mkdirSync(path.join(directory, ".github/workflows"), { recursive: true });
+  cpSync(
+    path.join(root, ".github/workflows/main-iphone.yml"),
+    path.join(directory, ".github/workflows/main-iphone.yml"),
+  );
+  git("add", "-A");
+  git("commit", "--quiet", "-m", "start");
+  const start = git("rev-parse", "HEAD");
+  const merge = (number, files) => {
+    git("checkout", "--quiet", "-b", `pr-${number}`);
+    for (const [file, text] of Object.entries(files)) write(file, text);
+    git("add", "-A");
+    git("commit", "--quiet", "-m", `change ${number}`);
+    git("checkout", "--quiet", "main");
+    git(
+      "merge",
+      "--quiet",
+      "--no-ff",
+      "-m",
+      `Merge pull request #${number} from o/pr-${number}`,
+      `pr-${number}`,
+    );
+    return git("rev-parse", "HEAD");
+  };
+  return { directory, git, merge, start };
+}
+
+const unitA = "ui:HimawariUITests/ApprovalsTests/testA";
+const unitB = "e2e:HimawariUITests/EndToEndTests/testB";
+const run = {
+  id: "1",
+  url: "https://github.com/o/r/actions/runs/1",
+  startedAt: "2026-12-22T00:00:00Z",
+};
+const now = Date.parse("2026-12-22T01:00:00Z");
+
+describe("这一轮测什么", () => {
+  it("从上次全绿的提交算起；没有全绿过就全跑；没碰到就一条不跑", async () => {
+    const { directory, git, merge, start } = repository();
+    const seen = [];
+    const scope = async (files) => {
+      seen.push(files);
+      return { client: files === null, e2e: files === null };
+    };
+    const state = emptyState();
+    const head = merge(7, { "docs/a.md": "x\n" });
+    const first = await planRound({ state, head, git: gitIn(directory), root, scope });
+    expect(first.base).toBe(null);
+    expect(first.units.length).toBeGreaterThan(100);
+    expect(first.parts.flatMap((part) => part.units).sort()).toEqual([...first.units].sort());
+
+    state.rounds.push({ sha: "f".repeat(40), state: "green" }, { sha: start, state: "green" });
+    state.rounds.push({ sha: head, state: "red" });
+    const later = merge(8, { "docs/b.md": "x\n" });
+    expect(lastGreen(state, later, gitIn(directory))).toBe(start);
+    const second = await planRound({ state, head: later, git: gitIn(directory), root, scope });
+    expect(second.units).toEqual([]);
+    expect(second.parts).toEqual([]);
+    expect(seen).toEqual([null, ["docs/a.md", "docs/b.md"]]);
+    expect(git("rev-parse", "HEAD")).toBe(later);
+  });
+
+  it("改了这套测试自己的程序，就整套再跑一遍", async () => {
+    const { directory, merge, start } = repository();
+    const head = merge(9, { "scripts/ci/main-iphone-locate.mjs": "1\n" });
+    const state = { ...emptyState(), rounds: [{ sha: start, state: "green" }] };
+    const plan = await planRound({
+      state,
+      head,
+      git: gitIn(directory),
+      root,
+      scope: async () => ({ client: false, e2e: false }),
+    });
+    expect(plan.units.length).toBeGreaterThan(100);
+  });
+});
+
+describe("找出是哪次合并弄坏的", () => {
+  const merges = Array.from({ length: 9 }, (_, index) => ({
+    sha: `m${index}`,
+    pull: 100 + index,
+    files: [],
+  }));
+  const world = (brokenAt) => {
+    const asked = [];
+    return {
+      asked,
+      probe: async (commit, units) => {
+        asked.push(commit);
+        const parent = commit.endsWith("~1");
+        const index =
+          commit === "base" ? -1 : Number(commit.replace("~1", "").slice(1)) - (parent ? 1 : 0);
+        return new Set(units.filter((unit) => index >= brokenAt[unit]));
+      },
+    };
+  };
+
+  it("两条测试被两次不同的合并弄坏，各找各的", async () => {
+    const { probe, asked } = world({ [unitA]: 3, [unitB]: 7 });
+    const found = await locateUnits({ units: [unitA, unitB], base: "base", merges, probe });
+    expect(Object.fromEntries(found.map((entry) => [entry.unit, entry.culprit?.pull]))).toEqual({
+      [unitA]: 103,
+      [unitB]: 107,
+    });
+    expect(asked.length).toBeLessThan(10);
+  });
+
+  it("上次全绿的提交现在也红，就不怪任何一次合并", async () => {
+    const { probe } = world({ [unitA]: -1 });
+    const [entry] = await locateUnits({ units: [unitA], base: "base", merges, probe });
+    expect(entry).toMatchObject({ culprit: null, why: "red-on-the-last-green-too" });
+  });
+
+  it("回头再测一次它的前一个合并也红，说明时好时坏，不怪它", async () => {
+    let calls = 0;
+    const probe = async (_commit, units) => {
+      calls += 1;
+      return new Set(calls === 1 ? [] : units);
+    };
+    const [entry] = await locateUnits({
+      units: [unitA],
+      base: "base",
+      merges: merges.slice(0, 1),
+      probe,
+    });
+    expect(entry).toMatchObject({ culprit: null, why: "comes-and-goes" });
+  });
+
+  it("时间不够、编不过、没有嫌疑时都不乱指", async () => {
+    const { probe } = world({ [unitA]: 3 });
+    const base = { units: [unitA], base: "base", merges, probe };
+    let left = 1;
+    expect((await locateUnits({ ...base, timeLeft: () => left-- > 0 }))[0]).toMatchObject({
+      culprit: null,
+      why: "out-of-time",
+    });
+    const broken = async () => {
+      throw new Error("no build");
+    };
+    expect((await locateUnits({ ...base, probe: broken }))[0]).toMatchObject({ culprit: null });
+    expect((await locateUnits({ ...base, merges: [] }))[0].why).toBe("no-suspect");
+    expect((await locateUnits({ ...base, base: null }))[0].why).toBe("no-green-base");
+  });
+
+  it("界面测试只怀疑碰了 App 的合并，端到端也怀疑服务器的", () => {
+    const { directory, merge, start } = repository();
+    merge(1, { "clients/apple/App/Page.swift": "let title = 2\n" });
+    merge(2, { "apps/agent-service/src/a.ts": "1\n" });
+    const head = merge(3, { "docs/a.md": "1\n" });
+    const between = mergesBetween(start, head, gitIn(directory));
+    expect(between.map((each) => each.pull)).toEqual([1, 2, 3]);
+    expect(suspectsFor([unitA], between).map((each) => each.pull)).toEqual([1]);
+    expect(suspectsFor([unitB], between).map((each) => each.pull)).toEqual([1, 2]);
+  });
+});
+
+describe("一轮的结论", () => {
+  const plan = {
+    base: "base",
+    head: "h".repeat(40),
+    known: [],
+    units: [unitA, unitB],
+    parts: [
+      { name: "1", units: [unitA] },
+      { name: "2", units: [unitB] },
+    ],
+  };
+  const passed = (unit) => ({ unit, state: "passed", seconds: 5 });
+  const failed = (unit) => ({ unit, state: "failed" });
+
+  it("全过是全绿，用时记下来给下一轮分份用", () => {
+    const result = concludeRound({
+      plan,
+      parts: new Map([
+        ["1", [passed(unitA)]],
+        ["2", [passed(unitB)]],
+      ]),
+      rerun: null,
+      located: null,
+    });
+    expect(result).toMatchObject({ state: "green", red: [], flaky: [], seconds: { [unitA]: 5 } });
+  });
+
+  it("重跑就过的算时好时坏，整轮仍算绿", () => {
+    const result = concludeRound({
+      plan,
+      parts: new Map([
+        ["1", [failed(unitA)]],
+        ["2", [passed(unitB)]],
+      ]),
+      rerun: [passed(unitA)],
+      located: null,
+    });
+    expect(result).toMatchObject({ state: "green", flaky: [unitA] });
+  });
+
+  it("一份没有结果时不能算绿", () => {
+    const parts = new Map([
+      ["1", [passed(unitA)]],
+      ["2", null],
+    ]);
+    expect(concludeRound({ plan, parts, rerun: null, located: null })).toMatchObject({
+      state: "undecided",
+      unrun: [unitB],
+    });
+    expect(unitsToRerun({ plan, parts })).toEqual([unitB]);
+  });
+
+  it("已知在修的那条不再重跑和定位，但整轮仍算红；修好了就划掉", () => {
+    const known = { ...plan, known: [unitA] };
+    const red = new Map([
+      ["1", [failed(unitA)]],
+      ["2", [passed(unitB)]],
+    ]);
+    expect(unitsToRerun({ plan: known, parts: red })).toEqual([]);
+    expect(concludeRound({ plan: known, parts: red })).toMatchObject({ state: "red", broken: [] });
+    const green = new Map([
+      ["1", [passed(unitA)]],
+      ["2", [passed(unitB)]],
+    ]);
+    expect(concludeRound({ plan: known, parts: green })).toMatchObject({ fixed: [unitA] });
+  });
+});
+
+describe("红了以后做什么", () => {
+  const plan = { base: "b", head: "h", known: [], units: [unitA, unitB], parts: [] };
+  const appMerge = { sha: "a".repeat(40), pull: 41, files: ["clients/apple/App/Page.swift"] };
+  const serverMerge = {
+    sha: "b".repeat(40),
+    pull: 42,
+    files: ["clients/apple/App/Page.swift", "apps/agent-service/src/a.ts"],
+  };
+  const result = (over) => ({
+    state: "red",
+    red: [],
+    broken: [],
+    fixed: [],
+    flaky: [],
+    unrun: [],
+    seconds: {},
+    ...over,
+  });
+  const recorder = (over = {}) => {
+    const calls = [];
+    return {
+      calls,
+      mergesSince: () => [],
+      revertState: async () => "waiting",
+      revert: async (value) => {
+        calls.push(["revert", value.merge.pull, value.units]);
+        return 900;
+      },
+      comment: async (number, body) => {
+        calls.push(["comment", number, body]);
+        return {};
+      },
+      incident: async ({ symptom }) => {
+        calls.push(["incident", symptom]);
+        return { id: "I-261222-aaaa", pull: 901 };
+      },
+      incidentClosed: () => false,
+      ...over,
+    };
+  };
+
+  it("只改了 App 的自动撤回并留言；连着服务器改的不撤，只留言让它马上修", async () => {
+    const actions = recorder();
+    const { next } = await settleRound({
+      state: emptyState(),
+      plan,
+      result: result({
+        red: [unitA, unitB],
+        broken: [
+          { unit: unitA, culprit: appMerge, why: "located" },
+          { unit: unitB, culprit: serverMerge, why: "located" },
+        ],
+      }),
+      now,
+      run,
+      actions,
+    });
+    expect(actions.calls.map((call) => call.slice(0, 2))).toEqual([
+      ["revert", 41],
+      ["comment", 41],
+      ["comment", 42],
+    ]);
+    expect(actions.calls[1][2]).toContain("#900");
+    expect(actions.calls[2][2]).toContain("没有自动撤回");
+    expect(next.broken.map((entry) => [entry.unit, entry.pull, entry.revert])).toEqual([
+      [unitA, 41, 900],
+      [unitB, 42, null],
+    ]);
+    expect(next.rounds.at(-1).red).toEqual([
+      { unit: unitA, pull: 41, revert: 900 },
+      { unit: unitB, pull: 42, revert: null },
+    ]);
+  });
+
+  it("后面的合并已经又改过同样的文件、或者它自己就是撤回，不自动撤", () => {
+    const later = [{ sha: "c".repeat(40), pull: 50, files: ["clients/apple/App/Page.swift"] }];
+    expect(whyNotReverted({ merge: appMerge, later, reverts: [] })).toContain("#50");
+    expect(whyNotReverted({ merge: appMerge, later: [], reverts: [41] })).toContain("来回打转");
+    expect(whyNotReverted({ merge: appMerge, later: [], reverts: [] })).toBe(null);
+    expect(revertsByProgram(["clients/apple/a.swift", "docs/a.md"])).toBe(true);
+    expect(revertsByProgram(["docs/a.md"])).toBe(false);
+    expect(revertsByProgram(["clients/apple/a.swift", "packages/x/src/a.ts"])).toBe(false);
+  });
+
+  it("没定位出来的不记成已知，下一轮会再找；全绿以后把已知的都划掉", async () => {
+    const { next } = await settleRound({
+      state: emptyState(),
+      plan,
+      result: result({
+        red: [unitA],
+        broken: [{ unit: unitA, culprit: null, why: "out-of-time" }],
+      }),
+      now,
+      run,
+      actions: recorder(),
+    });
+    expect(next.broken).toEqual([]);
+    const cleared = await settleRound({
+      state: { ...emptyState(), broken: [{ unit: unitA, at: run.startedAt, pull: 1 }] },
+      plan,
+      result: result({ state: "green" }),
+      now,
+      run,
+      actions: recorder(),
+    });
+    expect(cleared.next.broken).toEqual([]);
+  });
+
+  it("撤回合进去以后还红，就不再当已知，下一轮重新定位；三小时没合进去就催一次", async () => {
+    const entry = { unit: unitA, at: "2026-12-21T20:00:00Z", pull: 41, revert: 900 };
+    const state = { ...emptyState(), broken: [entry] };
+    const red = result({ red: [unitA] });
+    const merged = await settleRound({
+      state,
+      plan,
+      result: red,
+      now,
+      run,
+      actions: recorder({ revertState: async () => "in-this-round" }),
+    });
+    expect(merged.next.broken).toEqual([]);
+    const actions = recorder();
+    const waiting = await settleRound({ state, plan, result: red, now, run, actions });
+    expect(actions.calls.map((call) => call.slice(0, 2))).toEqual([["comment", 41]]);
+    const again = recorder();
+    await settleRound({ state: waiting.next, plan, result: red, now, run, actions: again });
+    expect(again.calls).toEqual([]);
+  });
+
+  it("同一条一周内第二次时好时坏才开事故，开过的不重复开", async () => {
+    const flaky = result({ state: "green", flaky: [unitA] });
+    const first = recorder();
+    const one = await settleRound({
+      state: emptyState(),
+      plan,
+      result: flaky,
+      now,
+      run,
+      actions: first,
+    });
+    expect(first.calls).toEqual([]);
+    const second = recorder();
+    const later = now + 24 * 3600_000;
+    const two = await settleRound({
+      state: one.next,
+      plan,
+      result: flaky,
+      now: later,
+      run,
+      actions: second,
+    });
+    expect(second.calls.map((call) => call[0])).toEqual(["incident"]);
+    const third = recorder();
+    await settleRound({ state: two.next, plan, result: flaky, now: later, run, actions: third });
+    expect(third.calls).toEqual([]);
+    expect(recentFlaky(one.next, unitA, now + 8 * 24 * 3600_000)).toEqual([]);
+  });
+
+  it("GitHub 接口出错时如实报错，状态照样留下", async () => {
+    const { next, errors } = await settleRound({
+      state: emptyState(),
+      plan,
+      result: result({
+        red: [unitA],
+        broken: [{ unit: unitA, culprit: appMerge, why: "located" }],
+      }),
+      now,
+      run,
+      actions: recorder({
+        revert: async () => {
+          throw new Error("502");
+        },
+      }),
+    });
+    expect(errors).toEqual(["撤回 #41: 502"]);
+    expect(next.broken[0]).toMatchObject({ pull: 41, revert: null });
+    const text = roundSummary({
+      plan: { ...plan, head: "h".repeat(40), base: null },
+      result: result({ red: [unitA] }),
+      next,
+      errors,
+      useless: [],
+      minutes: 70,
+    });
+    expect(text).toContain("ApprovalsTests/testA");
+    expect(text).toContain("程序没做成");
+  });
+});
+
+describe("真的在 git 里撤回", () => {
+  it("代码退回去，文档和事故记录留着，带一条事故和一条“无”的更新说明，提交说明过得了钩子", () => {
+    const { directory, git, merge } = repository();
+    const sha = merge(41, {
+      "clients/apple/App/Page.swift": "let title = 2\n",
+      "clients/apple/App/New.swift": "let new = 1\n",
+      "docs/incidents/I-261222-zzzz.md":
+        "| 编号 | 日期 | 现象 | 根因 | 次数 | 门槛（文件或命令） | 状态 |\n| --- | --- | --- | --- | --- | --- | --- |\n| I-261222-zzzz | 2026-12-22 | 别的事故 | 待查 | 1 | 待定 | 缺门槛 |\n",
+    });
+    const base = merge(43, { "apps/a.ts": "1\n" });
+    const [found] = mergesBetween(`${sha}~1`, sha, gitIn(directory));
+    const commit = commitIn({
+      root: directory,
+      base,
+      branch: "main-iphone/revert-41",
+      prepare: prepareRevert({ merge: found, units: [unitA], runUrl: run.url, now: new Date(now) }),
+    });
+    const show = (file) => git("show", `${commit}:${file}`);
+    expect(show("clients/apple/App/Page.swift")).toBe("let title = 1");
+    expect(() => show("clients/apple/App/New.swift")).toThrow();
+    expect(show("docs/incidents/I-261222-zzzz.md")).toContain("I-261222-zzzz");
+    expect(show("apps/a.ts")).toBe("1");
+    expect(show("clients/apple/Sources/HimawariManage/Changes/2026-12-22-revert-41.txt")).toBe(
+      "无",
+    );
+    expect(git("rev-parse", "main")).toBe(base);
+
+    git("checkout", "--quiet", "--detach", commit);
+    const { incidents, errors } = checkIncidentGates({ root: directory });
+    const added = incidents.find((incident) => incident.symptom.includes("#41"));
+    expect(errors.filter((error) => error.includes(added.id))).toEqual([]);
+    expect(added.state).toBe("已落门槛");
+    const counts = new Map(incidents.map((incident) => [incident.id, incident.count]));
+    expect(checkCommitMessage(git("show", "-s", "--format=%B", commit), counts)).toEqual([]);
+    expect(existsSync(path.join(directory, ".git/REVERT_HEAD"))).toBe(false);
+  });
+
+  it("和后来的改动冲突时不硬撤", () => {
+    const { directory, merge } = repository();
+    const sha = merge(41, { "clients/apple/App/Page.swift": "let title = 2\n" });
+    const base = merge(42, { "clients/apple/App/Page.swift": "let title = 3\n" });
+    const [found] = mergesBetween(`${sha}~1`, sha, gitIn(directory));
+    expect(
+      commitIn({
+        root: directory,
+        base,
+        branch: "x",
+        prepare: prepareRevert({
+          merge: found,
+          units: [unitA],
+          runUrl: run.url,
+          now: new Date(now),
+        }),
+      }),
+    ).toBe(null);
+  });
+
+  it("时好时坏的事故登记也是一个过得了检查的提交", () => {
+    const { directory, git, start } = repository();
+    const ids = [];
+    const commit = commitIn({
+      root: directory,
+      base: start,
+      branch: "main-iphone/incident-1",
+      prepare: prepareIncident({ symptom: "某条时好时坏", cause: "待查", now: new Date(now), ids }),
+    });
+    expect(git("show", `${commit}:docs/incidents/${ids[0]}.md`)).toContain("某条时好时坏");
+    expect(git("show", "-s", "--format=%B", commit)).toContain(`Incident: ${ids[0]}`);
+  });
+});
+
+it("每一轮的结果存在单独的分支上，下一轮读得回来", () => {
+  const { directory, git } = repository();
+  const remote = scratch();
+  execFileSync("git", ["init", "--quiet", "--bare", remote]);
+  git("remote", "add", "origin", remote);
+  const store = createStateStore({ cwd: directory });
+  const empty = store.load();
+  expect(empty).toEqual({ state: emptyState(), parent: null });
+  const state = { ...emptyState(), seconds: { [unitA]: 3 } };
+  store.save(state, empty.parent);
+  const loaded = store.load();
+  expect(loaded.state).toEqual(state);
+  store.save({ ...state, seconds: { [unitA]: 4 } }, loaded.parent);
+  expect(store.load().state.seconds[unitA]).toBe(4);
+  expect(() => store.save(state, loaded.parent)).toThrow(/MAIN_IPHONE_GIT_FAILED push/u);
+  expect(git("ls-remote", "origin", `refs/heads/${STATE_BRANCH}`)).not.toBe("");
+});
+
+describe("main-iphone.yml", () => {
+  const text = readFileSync(path.join(root, ".github/workflows/main-iphone.yml"), "utf8");
+  const workflow = parseDocument(text, { uniqueKeys: true }).toJS();
+  const mac = Object.entries(workflow.jobs).filter(([, job]) => job["runs-on"] === "macos-26");
+
+  it("只在合并后跑，一次只跑一轮、排队只留最新，最多同时占两台 Mac", () => {
+    expect(workflow.on).toEqual({ push: { branches: ["main"] }, workflow_dispatch: null });
+    expect(workflow.concurrency.group).toMatch(/^main-iphone-\$\{\{ github\.ref \}\}$/u);
+    expect(workflow.concurrency["cancel-in-progress"]).toContain("github.ref != 'refs/heads/main'");
+    expect(mac.map(([id]) => id)).toEqual(["build", "parts", "rerun", "locate"]);
+    expect(workflow.jobs.parts.strategy).toMatchObject({ "max-parallel": 2, "fail-fast": false });
+    expect(workflow.jobs.parts.needs).toContain("build");
+    expect(workflow.jobs.rerun.needs).toContain("parts");
+    expect(workflow.jobs.locate.needs).toContain("rerun");
+  });
+
+  it("每台开模拟器的机器都先关 Spotlight、等安静，跑端到端的装好真浏览器", () => {
+    for (const [, job] of mac.filter(([id]) => id !== "build")) {
+      const runs = job.steps.map((step) => String(step.run ?? ""));
+      const at = (part) => runs.findIndex((each) => each.includes(part));
+      expect(at("ready-simulator.sh")).toBeGreaterThan(-1);
+      expect(at("playwright install chromium")).toBeGreaterThan(at("ready-simulator.sh"));
+      expect(at("suite-machine.sh")).toBeGreaterThan(at("playwright install chromium"));
+      expect(Math.max(at("iphone-suite.mjs"), at("main-iphone-locate.mjs"))).toBeGreaterThan(
+        at("suite-machine.sh"),
+      );
+    }
+    const ready = readFileSync(path.join(root, "clients/apple/scripts/ready-simulator.sh"), "utf8");
+    expect(ready).toContain("spotlight-off.sh");
+    const machine = readFileSync(path.join(root, "clients/apple/scripts/suite-machine.sh"), "utf8");
+    expect(machine).toContain("wait-host-settled.sh");
+  });
+
+  it("签名参数和 PR 上那一步一样，测的是同一种 App", () => {
+    const build = readFileSync(path.join(root, "clients/apple/scripts/suite-build.sh"), "utf8");
+    const apple = readFileSync(path.join(root, ".github/workflows/apple.yml"), "utf8");
+    const settings = build.match(/^ {4}[A-Z_]+=\S*/gmu).map((each) => each.trim());
+    expect(settings.length).toBe(7);
+    for (const setting of settings) expect(apple).toContain(setting);
+  });
+});

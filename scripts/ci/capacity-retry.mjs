@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { isCapacityCancel } from "../check-incident-runs.mjs";
 
 export const TESTFLIGHT_WORKFLOW = "testflight.yml";
-export const WATCHED_WORKFLOWS = ["apple.yml", TESTFLIGHT_WORKFLOW];
+export const WATCHED_WORKFLOWS = ["apple.yml", "main-iphone.yml", TESTFLIGHT_WORKFLOW];
 export const MAX_ATTEMPTS = 13;
 const RETRYABLE_CONCLUSIONS = new Set(["cancelled", "failure"]);
 export const LOOK_BACK_MS = 24 * 3600 * 1000;

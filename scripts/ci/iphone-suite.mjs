@@ -1,0 +1,343 @@
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { APPLE_ROOT } from "./apple-audit-scenes.mjs";
+import { featureUiTests, functionsOf, UI_TEST_TARGET } from "./apple-ui-tests.mjs";
+
+export const END_TO_END_FILE = "clients/apple/App/UITests/EndToEndTests.swift";
+export const SCROLL_UNIT = "scroll";
+export const BUILD_UNIT = "build";
+export const WHOLE_END_TO_END = "e2e:*";
+const END_TO_END_PREFIX = "e2e:";
+const UI_PREFIX = "ui:";
+
+export function kindOf(unit) {
+  if (unit === SCROLL_UNIT || unit === BUILD_UNIT) return unit;
+  if (unit.startsWith(END_TO_END_PREFIX)) return "e2e";
+  if (unit.startsWith(UI_PREFIX)) return "ui";
+  throw new Error(`IPHONE_SUITE_UNKNOWN_UNIT ${unit}`);
+}
+
+export const testId = (unit) => unit.slice(unit.indexOf(":") + 1);
+
+export function allUnits(files, read, { client = true, e2e = true } = {}) {
+  const units = [];
+  if (client) {
+    for (const test of featureUiTests(files, read)) units.push(`${UI_PREFIX}${test.id}`);
+    units.push(SCROLL_UNIT);
+  }
+  if (e2e)
+    for (const name of functionsOf(read(END_TO_END_FILE)).keys())
+      if (name.startsWith("test"))
+        units.push(`${END_TO_END_PREFIX}${UI_TEST_TARGET}/EndToEndTests/${name}`);
+  return units;
+}
+
+export function splitUnits(units, seconds = {}) {
+  const known = Object.values(seconds).filter(Number.isFinite);
+  const typical = known.length > 0 ? known.sort((a, b) => a - b)[Math.floor(known.length / 2)] : 0;
+  const cost = (unit) => seconds[unit] ?? typical;
+  const total = (list) => list.reduce((sum, unit) => sum + cost(unit), 0);
+  const backend = units.filter((unit) => kindOf(unit) === "e2e");
+  const rest = units.filter((unit) => kindOf(unit) !== "e2e");
+  if (backend.length === 0) return balance([], rest, cost);
+  if (rest.length === 0) return [backend];
+  if (known.length === 0) return [rest, backend];
+  return balance(backend, rest, cost, total(backend));
+}
+
+function balance(second, rest, cost, already = 0) {
+  if (rest.length < 2 || rest.every((unit) => cost(unit) === 0))
+    return [rest, second].filter((part) => part.length > 0);
+  const parts = [[], [...second]];
+  const loads = [0, already];
+  const longestFirst = [...rest].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b));
+  for (const unit of longestFirst) {
+    const lighter = loads[0] <= loads[1] ? 0 : 1;
+    parts[lighter].push(unit);
+    loads[lighter] += cost(unit);
+  }
+  return parts.filter((part) => part.length > 0);
+}
+
+const CASE =
+  /Test Case '-\[(\w+)\.(\w+) (\w+)\]' (started|passed|failed|skipped)(?:.*?\(([\d.]+) seconds\))?/gu;
+
+export function testOutcomes(log) {
+  const outcomes = new Map();
+  for (const [, target, owner, name, event, seconds] of log.matchAll(CASE)) {
+    const id = `${target}/${owner}/${name}`;
+    const before = outcomes.get(id);
+    if (event === "started") {
+      if (!before) outcomes.set(id, { state: "failed", why: "没有跑完" });
+      continue;
+    }
+    if (before && before.state === "failed" && before.why === undefined) continue;
+    outcomes.set(id, {
+      state: event,
+      ...(seconds === undefined ? {} : { seconds: Number(seconds) }),
+    });
+  }
+  return outcomes;
+}
+
+export function judgeTests(units, log, status) {
+  const outcomes = testOutcomes(log);
+  const results = units.map((unit) => ({
+    unit,
+    ...(outcomes.get(testId(unit)) ??
+      (status === 0 ? { state: "absent" } : { state: "failed", why: "没有轮到跑" })),
+  }));
+  return results;
+}
+
+export function judgeEndToEnd(units, log, status) {
+  const whole = units.includes(WHOLE_END_TO_END);
+  const results = whole
+    ? [...testOutcomes(log)].map(([id, outcome]) => ({
+        unit: `${END_TO_END_PREFIX}${id}`,
+        ...outcome,
+      }))
+    : judgeTests(units, log, status);
+  if (whole)
+    results.push(
+      status === 0
+        ? { unit: WHOLE_END_TO_END, state: "passed" }
+        : { unit: WHOLE_END_TO_END, state: "failed", why: "整步检查没过" },
+    );
+  else if (status !== 0 && results.every((result) => result.state !== "failed"))
+    results.push({
+      unit: WHOLE_END_TO_END,
+      state: "failed",
+      why: "每条用例都过了，但整步的检查没过（主线程卡顿、证书校验或浏览器请求超时）",
+    });
+  return results;
+}
+
+export const SCROLL_ARGUMENTS = [
+  "--loads",
+  "baseline,realistic,sheet-memory,sheet-memory-still,sheet-models-still,idle-realistic-still,idle-background",
+  "--runs",
+  "3",
+  "--max-worst-ms",
+  "2000",
+  "--baseline",
+  "baseline",
+  "--max-over-baseline",
+  "realistic=600,sheet-memory-still=100,sheet-models-still=150",
+  "--max-main-cpu",
+  "idle-realistic-still=30,idle-background=120",
+  "--max-count",
+  "realistic.answerLayoutsBuiltWhileShowing=0,realistic.mostSizingsOfOneRow=1,sheet-memory.cellConfigures=0,sheet-memory.cellSizings=0",
+];
+
+const INTERESTING =
+  /UI_|error:|Test Case .* (?:passed|failed)|\*\* TEST|IOS_E2E|SCROLL_|E2E_[A-Z_]+_MS/u;
+
+export function stream(command, args, { cwd, env, logFile, limitMs }) {
+  if (limitMs !== undefined && limitMs <= 0)
+    return Promise.resolve({ status: 1, log: "IPHONE_SUITE_NO_TIME_LEFT\n" });
+  return new Promise((resolve) => {
+    let log = "";
+    let line = "";
+    const child = spawn(command, args, {
+      cwd,
+      env: { ...process.env, ...env },
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
+    });
+    const alarm =
+      limitMs === undefined
+        ? null
+        : setTimeout(() => {
+            process.stdout.write(`IPHONE_SUITE_OUT_OF_TIME ${command} ${args[0]}\n`);
+            try {
+              process.kill(-child.pid, "SIGKILL");
+            } catch {
+              child.kill("SIGKILL");
+            }
+          }, limitMs);
+    const take = (chunk) => {
+      const text = chunk.toString("utf8");
+      log += text;
+      const lines = (line + text).split("\n");
+      line = lines.pop();
+      for (const each of lines) if (INTERESTING.test(each)) process.stdout.write(`${each}\n`);
+    };
+    child.stdout.on("data", take);
+    child.stderr.on("data", take);
+    child.on("error", (error) => resolve({ status: 1, log: `${log}${error.message}\n` }));
+    child.on("close", (code) => {
+      clearTimeout(alarm);
+      if (logFile) writeFileSync(logFile, log);
+      resolve({ status: code ?? 1, log });
+    });
+  });
+}
+
+export function xctestrunIn(products) {
+  const found = spawnSync("find", [products, "-maxdepth", "1", "-name", "Himawari_*.xctestrun"], {
+    encoding: "utf8",
+  })
+    .stdout.split("\n")
+    .filter(Boolean);
+  if (found.length === 0) throw new Error(`IPHONE_SUITE_NO_XCTESTRUN ${products}`);
+  return found[0];
+}
+
+export function failureMessages(bundle, run = spawnSync) {
+  const read = run(
+    "xcrun",
+    ["xcresulttool", "get", "test-results", "tests", "--path", bundle, "--compact"],
+    { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+  );
+  if (read.status !== 0) return [];
+  const messages = new Set();
+  const walk = (node, name) => {
+    for (const child of node.children ?? []) {
+      if (child.nodeType === "Failure Message") messages.add(`${name} :: ${child.name}`);
+      walk(child, child.nodeType === "Test Case" ? child.name : name);
+    }
+  };
+  try {
+    for (const plan of JSON.parse(read.stdout).testNodes ?? []) walk(plan, "");
+  } catch {
+    return [];
+  }
+  return [...messages].sort().slice(0, 100);
+}
+
+export async function runUnits({ units, root, derived, simulator, work, run = stream, limitMs }) {
+  const deadline = limitMs === undefined ? undefined : Date.now() + limitMs;
+  const left = () => (deadline === undefined ? undefined : deadline - Date.now());
+  mkdirSync(work, { recursive: true });
+  const products = path.join(derived, "Build/Products");
+  const xctestrun = xctestrunIn(products);
+  const results = [];
+  const timed = async (go) => {
+    const started = Date.now();
+    const outcome = await go();
+    return { ...outcome, seconds: Math.round((Date.now() - started) / 1000) };
+  };
+  const ui = units.filter((unit) => kindOf(unit) === "ui");
+  if (ui.length > 0) {
+    const { status, log } = await run(
+      "xcodebuild",
+      [
+        "test-without-building",
+        "-xctestrun",
+        xctestrun,
+        "-destination",
+        `id=${simulator}`,
+        ...ui.map((unit) => `-only-testing:${testId(unit)}`),
+        "-resultBundlePath",
+        path.join(work, "ui.xcresult"),
+      ],
+      { cwd: root, logFile: path.join(work, "ui.log"), limitMs: left() },
+    );
+    results.push(...judgeTests(ui, log, status));
+    if (status !== 0)
+      for (const message of failureMessages(path.join(work, "ui.xcresult")))
+        process.stdout.write(`UI_TEST_FAILURE ${message}\n`);
+  }
+  if (units.includes(SCROLL_UNIT)) {
+    const { status, seconds } = await timed(() =>
+      run(
+        "bash",
+        [
+          "clients/apple/scripts/scroll-bench.sh",
+          "--app",
+          path.join(products, "Debug-iphonesimulator/Himawari.app"),
+          ...SCROLL_ARGUMENTS,
+          "--out",
+          path.join(work, "scroll"),
+        ],
+        { cwd: root, logFile: path.join(work, "scroll.log"), limitMs: left() },
+      ),
+    );
+    results.push({ unit: SCROLL_UNIT, state: status === 0 ? "passed" : "failed", seconds });
+  }
+  const e2e = units.filter((unit) => kindOf(unit) === "e2e");
+  if (e2e.length > 0) {
+    const whole = e2e.includes(WHOLE_END_TO_END);
+    const { status, log } = await run("bash", ["clients/apple/scripts/e2e.sh"], {
+      cwd: root,
+      env: {
+        HIMAWARI_E2E_SIMULATOR: simulator,
+        HIMAWARI_E2E_DERIVED: derived,
+        HIMAWARI_E2E_XCTESTRUN: xctestrun,
+        HIMAWARI_E2E_WORK: work,
+        ...(whole ? {} : { HIMAWARI_E2E_ONLY: e2e.map(testId).join(" ") }),
+      },
+      logFile: path.join(work, "e2e.log"),
+      limitMs: left(),
+    });
+    results.push(...judgeEndToEnd(e2e, log, status));
+  }
+  return results;
+}
+
+export const failing = (results) =>
+  results.filter((result) => result.state === "failed").map((result) => result.unit);
+
+export function reader(root) {
+  return (file) => {
+    try {
+      return readFileSync(path.join(root, file), "utf8");
+    } catch {
+      return "";
+    }
+  };
+}
+
+export function trackedAppleFiles(root) {
+  return spawnSync("git", ["ls-files", "-z", "--", APPLE_ROOT], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .stdout.split("\0")
+    .filter(Boolean);
+}
+
+function option(name) {
+  const at = process.argv.indexOf(name);
+  return at > 0 ? process.argv[at + 1] : undefined;
+}
+
+async function main() {
+  const units = JSON.parse(option("--units") ?? "[]");
+  const known = new Set(JSON.parse(option("--known") ?? "[]"));
+  const out = option("--out");
+  const derived = option("--derived");
+  const simulator = option("--simulator");
+  if (units.length === 0 || !out || !derived || !simulator) {
+    process.stderr.write(
+      "usage: iphone-suite.mjs --units <json> --derived <dir> --simulator <udid> --out <dir> [--known <json>] [--minutes <n>]\n",
+    );
+    process.exit(64);
+  }
+  if (!existsSync(out)) mkdirSync(out, { recursive: true });
+  const minutes = Number(option("--minutes") ?? Number.NaN);
+  const results = await runUnits({
+    units,
+    root: process.cwd(),
+    derived,
+    simulator,
+    work: out,
+    ...(Number.isFinite(minutes) ? { limitMs: minutes * 60_000 } : {}),
+  });
+  writeFileSync(path.join(out, "results.json"), `${JSON.stringify(results, null, 2)}\n`);
+  const failed = failing(results);
+  for (const result of results.filter((each) => each.state === "failed"))
+    process.stdout.write(
+      `IPHONE_SUITE_FAILED ${result.unit} ${result.why ?? ""}${known.has(result.unit) ? "（已知，等修）" : ""}\n`,
+    );
+  process.stdout.write(
+    `IPHONE_SUITE ran=${results.length} failed=${failed.length} known=${failed.filter((unit) => known.has(unit)).length}\n`,
+  );
+  process.exitCode = failed.every((unit) => known.has(unit)) ? 0 : 1;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();
