@@ -639,6 +639,7 @@ productDescribe(
       await scenario("accept-run-longer-than-a-round", async () => {
         await installation.stop();
         await installation.setRunDeadline(LONG_RUN_ROUND_MS);
+        await installation.setCodingApproval("workspace_auto");
         await installation.start();
         await until(
           () =>
