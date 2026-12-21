@@ -120,12 +120,14 @@ interface LastPage {
   readonly text: string;
 }
 
-function publicStepOf(
+function browserStepOf(
+  isPublic: boolean,
   args: RuntimeToolInvocation["arguments"],
   last: LastPage | undefined,
   element: string | undefined,
-): PublicBrowserStep {
+): BrowserStep {
   return {
+    isPublic,
     parameters: {
       ...args,
       ...(last ? { page: { url: last.page.url, title: last.page.title } } : {}),
@@ -169,7 +171,8 @@ export function browserHandOverOutcome(
   return undefined;
 }
 
-export interface PublicBrowserStep {
+export interface BrowserStep {
+  readonly isPublic: boolean;
   readonly parameters: Readonly<Record<string, unknown>>;
 }
 
@@ -177,7 +180,7 @@ export interface BrowserToolHooks {
   readonly authorizeSites: (
     sites: readonly string[],
     display: () => Promise<ApprovalDisplayInput>,
-    publicStep?: PublicBrowserStep,
+    step?: BrowserStep,
   ) => Promise<void>;
   readonly handOver: (
     handOver: {
@@ -629,12 +632,11 @@ export class ProductionBrowserTools {
     const readOnly = isPublic && PUBLIC_READ_ACTIONS.includes(action);
     const linkOnly = isPublic && action === "click";
     const element = this.#elementOf(siteKey, args["ref"]);
-    const publicStep =
-      isPublic && !VAULT_ACTIONS.includes(action)
-        ? publicStepOf(args, this.#lastPages.get(siteKey), element)
-        : undefined;
+    const step = VAULT_ACTIONS.includes(action)
+      ? undefined
+      : browserStepOf(isPublic, args, this.#lastPages.get(siteKey), element);
     if (sites.length > 0 && !readOnly && !linkOnly)
-      await hooks.authorizeSites(sites, this.#display(action, sites, onMac, element), publicStep);
+      await hooks.authorizeSites(sites, this.#display(action, sites, onMac, element), step);
     if (VAULT_ACTIONS.includes(action)) {
       if (sites.length === 0)
         throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
@@ -668,7 +670,7 @@ export class ProductionBrowserTools {
     } catch (error) {
       if (!linkOnly || !(error instanceof BrowserToolError) || error.code !== CLICK_NEEDS_APPROVAL)
         throw error;
-      await hooks.authorizeSites(sites, this.#display(action, sites, false, element), publicStep);
+      await hooks.authorizeSites(sites, this.#display(action, sites, false, element), step);
       response = await this.#exec(
         {
           ...request,

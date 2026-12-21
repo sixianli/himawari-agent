@@ -119,6 +119,7 @@ import {
 } from "./production-background-commands.js";
 import {
   BROWSER_SITE_TARGET,
+  type BrowserStep,
   BrowserToolError,
   browserHandOverOutcome,
   browserToolDescriptors,
@@ -260,8 +261,8 @@ import {
 } from "./production-thread-tasks.js";
 import {
   browserHandOverRow,
+  browserStepRow,
   productionToolActionRegistry,
-  publicBrowserRow,
 } from "./production-tool-actions.js";
 import {
   type ProductionVaultTools,
@@ -1136,12 +1137,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-app" && this.#options.apps)
       return (invocation, gate) => this.#app(invocation, gate);
     if (row.targetType === "owner-browser" && this.#options.browser)
-      return (invocation, gate, gateFor, signal) =>
+      return (invocation, _gate, gateFor, signal) =>
         this.#browser(
           invocation,
-          gate,
+          (step) => gateFor?.(browserStepRow(row, step)),
           gateFor?.(browserHandOverRow(row)),
-          gateFor?.(publicBrowserRow(row)),
           signal,
         );
     if (row.targetType === "owner-settings" && this.#options.settings)
@@ -1294,9 +1294,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
   async #browser(
     invocation: RuntimeToolInvocation,
-    gate: OwnerScopeGate,
+    gateForStep: (step: BrowserStep | undefined) => OwnerScopeGate,
     handOverGate: OwnerScopeGate,
-    publicGate: OwnerScopeGate,
     signal?: AbortSignal,
   ): Promise<RuntimeToolExecutionResult> {
     const browser = this.#options.browser;
@@ -1307,13 +1306,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       browser
         ? async (call) =>
             browser.run(call, {
-              authorizeSites: async (sites, display, publicStep) => {
-                const chosen = publicStep ? publicGate : gate;
+              authorizeSites: async (sites, display, step) => {
+                const chosen = gateForStep(step);
                 if (!chosen) reject();
                 const stopped = await chosen({
                   targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
                   display,
-                  ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
+                  ...(step ? { intentParameters: step.parameters } : {}),
                 });
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
