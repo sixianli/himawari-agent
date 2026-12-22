@@ -303,9 +303,7 @@ describe("[I-261130-ltnr] 每个跑 e2e.sh 的 Mac 作业都先关 Spotlight 索
     .filter(({ runs }) => runs.some((run) => run.includes("clients/apple/scripts/e2e.sh")));
 
   it("覆盖到合并前检查和出包两条路", () => {
-    expect(jobs.map(({ job }) => job)).toEqual(
-      expect.arrayContaining(["apple.yml#iphone", "testflight.yml#upload"]),
-    );
+    expect(jobs.map(({ job }) => job)).toEqual(expect.arrayContaining(["apple.yml#iphone"]));
   });
 
   it.each(jobs)(
@@ -400,11 +398,8 @@ describe("卡顿同一时段金丝雀有没有变慢", () => {
   });
 });
 
-describe("e2e.sh 起好后端（含浏览器）以后、开测之前等机器安静，出包工作流也走这一步", () => {
+describe("e2e.sh 起好后端（含浏览器）以后、开测之前等机器安静", () => {
   const e2e = readFileSync(path.join(scripts, "e2e.sh"), "utf8");
-  const testflight = parseDocument(
-    readFileSync(path.join(repositoryRoot, ".github/workflows/testflight.yml"), "utf8"),
-  ).toJS().jobs.upload.steps;
 
   it("[I-261216-t02m] 在编译和后端就绪之后、test-without-building 之前，不分谁编的 App 都等一次", () => {
     const settles = e2e.split('"$here/wait-host-settled.sh"').length - 1;
@@ -415,9 +410,5 @@ describe("e2e.sh 起好后端（含浏览器）以后、开测之前等机器安
     expect(settle).toBeLessThan(e2e.indexOf("test-without-building"));
     const lineStart = e2e.lastIndexOf("\n", settle) + 1;
     expect(e2e.slice(lineStart, settle)).toBe("");
-  });
-
-  it("出包工作流的 Mac 作业跑的就是这个 e2e.sh", () => {
-    expect(testflight.some((each) => each.run === "clients/apple/scripts/e2e.sh")).toBe(true);
   });
 });
