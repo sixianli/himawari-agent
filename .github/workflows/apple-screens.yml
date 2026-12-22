@@ -3,13 +3,19 @@ on:
   workflow_dispatch:
     inputs:
       scenes:
-        description: 示例场景名，逗号分隔（见 DemoScenes.swift）
+        description: 这个临时版本不用，随便填
         required: true
         default: 04-chat
       text_size:
-        description: 可选，文字大小，例如 UICTContentSizeCategoryAccessibilityXXXL；留空用默认大小
+        description: 这个临时版本不用
         required: false
         default: ""
+      old:
+        description: 只有重现测试、没有修复的提交
+        required: true
+      new:
+        description: 加上修复的提交
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -22,21 +28,71 @@ jobs:
   screens:
     name: apple/screens
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 100
+    env:
+      OLD: ${{ inputs.old }}
+      NEW: ${{ inputs.new }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: 在模拟器里按深浅两种外观截示例场景
-        env:
-          SCENES: ${{ inputs.scenes }}
-          TEXT_SIZE: ${{ inputs.text_size }}
-          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
-        run: bash clients/apple/scripts/ui-review.sh --only "$SCENES" ${TEXT_SIZE:+--text-size "$TEXT_SIZE"} --out "$RUNNER_TEMP/screens"
+          fetch-depth: 0
+      - run: xcodebuild -version && clients/apple/scripts/spotlight-off.sh
+      - name: 选一台最新系统的 iPhone 模拟器，编译期间先让它开机
+        id: simulator
+        run: |
+          udid="$(xcrun simctl list devices available --json | python3 -c '
+          import json, re, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          def version(key):
+              return [int(part) for part in re.findall(r"\d+", key.rsplit(".", 1)[-1])]
+          ios = sorted((key for key in runtimes if ".SimRuntime.iOS-" in key), key=version)
+          phones = [device for device in runtimes[ios[-1]] if device["name"].startswith("iPhone")]
+          print(phones[0]["udid"])
+          ')"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          clients/apple/scripts/block-trust-store-updates.sh
+          xcrun simctl boot "$udid"
+      - name: 写好编译和测试两条命令，旧代码和新代码用同一套
+        run: |
+          cat > "$RUNNER_TEMP/round.sh" <<'SH'
+          set -uo pipefail
+          round="$1"; commit="$2"; udid="$3"
+          git checkout --quiet --force --detach "$commit" || exit 90
+          sed -i '' 's/continueAfterFailure = false/continueAfterFailure = true/' clients/apple/App/UITests/ChatMessageMenuTests.swift || exit 92
+          xcodebuild build-for-testing \
+            -project clients/apple/App/Himawari.xcodeproj -scheme Himawari -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER= HIMAWARI_APP_GROUP= HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only -quiet || exit 91
+          xcrun simctl bootstatus "$udid" -b
+          clients/apple/scripts/wait-host-settled.sh || true
+          xcodebuild test-without-building \
+            -project clients/apple/App/Himawari.xcodeproj -scheme Himawari -configuration Debug \
+            -destination "id=$udid" -derivedDataPath "$RUNNER_TEMP/dd" \
+            -only-testing:HimawariUITests/ChatMessageMenuTests/testOpeningTheLongPressMenuNeverRebuildsTheChatBehindIt \
+            -only-testing:HimawariUITests/ChatMessageMenuTests/testAShortAnswerYourOwnMessageAndACodeBlockAllLiftIntoTheSameLayerAndMenu \
+            -resultBundlePath "$RUNNER_TEMP/out/$round.xcresult" \
+            | tee "$RUNNER_TEMP/out/$round.log" | grep -E "error:|LIFT_OPENING|Test Case .* (passed|failed)|\*\* TEST"
+          SH
+          mkdir -p "$RUNNER_TEMP/out"
+      - name: 旧代码：弹菜单时聊天列表会重算，应当红
+        id: old
+        run: |
+          status=0
+          bash "$RUNNER_TEMP/round.sh" old "$OLD" "${{ steps.simulator.outputs.udid }}" || status=$?
+          echo "LIFT_OLD exit=$status failed=$(grep -cE "Test Case .* failed" "$RUNNER_TEMP/out/old.log")"
+          [ "$status" -lt 90 ]
+      - name: 新代码：一次都不重算，应当绿
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/round.sh" new "$NEW" "${{ steps.simulator.outputs.udid }}"
+      - name: 新代码：浮起位置的单元测试
+        if: ${{ !cancelled() }}
+        working-directory: clients/apple
+        run: git checkout --quiet --force --detach "$NEW" && swift test --filter LiftPlacementTests
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: apple-screens
-          path: ${{ runner.temp }}/screens
-          if-no-files-found: ignore
+          name: lift-menu
+          path: ${{ runner.temp }}/out
           retention-days: 7
