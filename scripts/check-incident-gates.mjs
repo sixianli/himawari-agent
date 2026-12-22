@@ -89,46 +89,52 @@ function combineIncidents(table, files) {
 
 const blobTexts = new Map();
 
-function readBlobs(root, ids) {
-  const missing = [...new Set(ids)].filter((id) => !blobTexts.has(id));
-  if (missing.length === 0) return;
-  const listed = execFileSync("git", ["cat-file", "--batch"], {
-    cwd: root,
-    input: `${missing.join("\n")}\n`,
-    stdio: ["pipe", "pipe", "pipe"],
-    maxBuffer: 256 * 1024 * 1024,
-  });
-  let at = 0;
-  for (const id of missing) {
-    const end = listed.indexOf("\n", at);
-    const [found, type, size] = listed.toString("utf8", at, end).split(" ");
-    if (found !== id || type !== "blob") throw new Error(`INCIDENT_BLOB_UNREADABLE ${id}`);
-    const start = end + 1;
-    blobTexts.set(id, listed.toString("utf8", start, start + Number(size)));
-    at = start + Number(size) + 1;
+function readBlobs(root, objects) {
+  const missing = [...new Set(objects)].filter((object) => !blobTexts.has(object));
+  if (missing.length > 0) {
+    const answer = execFileSync("git", ["cat-file", "--batch"], {
+      cwd: root,
+      input: `${missing.join("\n")}\n`,
+      stdio: ["pipe", "pipe", "pipe"],
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    let at = 0;
+    for (const object of missing) {
+      const lineEnd = answer.indexOf(10, at);
+      const [found, type, size] = answer.toString("utf8", at, lineEnd).split(" ");
+      if (found !== object || type !== "blob")
+        throw new Error(`INCIDENT_BLOB_UNREADABLE ${object}`);
+      const end = lineEnd + 1 + Number(size);
+      blobTexts.set(object, answer.toString("utf8", lineEnd + 1, end));
+      at = end + 1;
+    }
   }
+  return objects.map((object) => blobTexts.get(object));
 }
 
 export function readIncidentsAt(root, ref) {
   const entries = git(root, ["ls-tree", "-z", ref, INCIDENT_LIST, `${INCIDENT_DIRECTORY}/`])
     .split("\0")
     .filter(Boolean)
-    .map((line) => {
-      const [, id, name] = /^\d+ \w+ ([0-9a-f]+)\t(.+)$/su.exec(line) ?? [];
-      return { id, name };
+    .map((entry) => {
+      const [description, name] = entry.split("\t");
+      const [, type, object] = description.split(" ");
+      return { type, object, name };
     });
-  const table = entries.find((entry) => entry.name === INCIDENT_LIST);
-  if (!table) throw new Error(`INCIDENT_LIST_MISSING ${ref}:${INCIDENT_LIST}`);
-  const files = entries.filter((entry) => entry !== table && entry.name.endsWith(".md"));
-  readBlobs(
+  const list = entries.find((entry) => entry.name === INCIDENT_LIST);
+  if (!list) throw new Error(`INCIDENT_LIST_MISSING ${ref}`);
+  const files = entries.filter(
+    (entry) => entry !== list && entry.type === "blob" && entry.name.endsWith(".md"),
+  );
+  const [table, ...texts] = readBlobs(
     root,
-    [table, ...files].map((entry) => entry.id),
+    [list, ...files].map((entry) => entry.object),
   );
   return combineIncidents(
-    readIncidents(blobTexts.get(table.id)),
-    files.map((entry) => ({
+    readIncidents(table),
+    files.map((entry, index) => ({
       name: path.posix.basename(entry.name),
-      text: blobTexts.get(entry.id),
+      text: texts[index],
     })),
   );
 }
