@@ -1008,6 +1008,7 @@ function web() {
       stop: vi.fn(async () => ({ drained: true })),
     },
     titles: { stop: vi.fn() },
+    cacheKeepalive: { start: vi.fn(async () => undefined), stop: vi.fn(async () => undefined) },
   };
   boundary.runs.mockReturnValue(runs);
   const http = {
@@ -1114,6 +1115,8 @@ describe("web service composition and readiness", () => {
     await settle();
     expect(await exit).toBe(1);
     expect(f.runs.titles.stop).toHaveBeenCalledOnce();
+    expect(f.runs.cacheKeepalive.start).toHaveBeenCalledOnce();
+    expect(f.runs.cacheKeepalive.stop).toHaveBeenCalled();
     expect(repository.close).toHaveBeenCalledOnce();
     expect(f.model.composition.close).toHaveBeenCalledOnce();
   });
