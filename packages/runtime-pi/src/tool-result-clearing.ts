@@ -6,6 +6,7 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { namesRememberedValue } from "@himawari-agent/sensitive-capture";
 import { approximateTokens } from "./compaction-prefix.js";
+import { summaryPoint } from "./history-kept-since.js";
 import { TOOL_RESULT_RECALL_TOOL_NAME, toolResultSegment } from "./tool-result-segments.js";
 import { clearRecalledConversations, recalledConversations } from "./turn-material.js";
 
@@ -224,7 +225,7 @@ function clearAlong(
       turnStartedAt = timestampOf(message);
       requestsThisTurn = 0;
     }
-    if (message.role === "compactionSummary") {
+    if (summaryPoint(message)?.kind === "compactionSummary") {
       compactedAt = timestampOf(message) ?? compactedAt;
       measured = undefined;
       sinceMeasured = 0;
