@@ -28,6 +28,27 @@ function entry(
 
 export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
+    "chat_deletions",
+    "ChatDeletionStorePort",
+    "one row per deletion of chat rounds: in the trash until its purge time, then restored or purged",
+    "payload_reference",
+    "the sealed bundle is removed on restore or purge; ids and times stay so that a restored backup can be cleaned again",
+  ),
+  entry(
+    "chat_deletion_rounds",
+    "ChatDeletionStorePort",
+    "the runs one deletion covers",
+    "metadata_only",
+    "kept with its deletion so that a restored backup can be cleaned again",
+  ),
+  entry(
+    "chat_deletion_payloads",
+    "ChatDeletionStorePort",
+    "the encrypted texts only the trash still needs",
+    "payload_reference",
+    "removed when the deletion is restored or purged",
+  ),
+  entry(
     "sandbox_queue_authority_bindings",
     "SandboxExecutionPreparationPort",
     "append-only authority bindings for an immutable unadmitted request",

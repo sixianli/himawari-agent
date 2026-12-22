@@ -1,0 +1,79 @@
+CREATE TABLE chat_deletions (
+  id TEXT PRIMARY KEY CHECK (length(id) BETWEEN 1 AND 128),
+  owner_id TEXT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK (length(state) BETWEEN 1 AND 32),
+  round_count INTEGER NOT NULL CHECK (round_count >= 1),
+  first_sequence INTEGER NOT NULL CHECK (first_sequence >= 1),
+  bundle_ref TEXT REFERENCES payloads(ref) ON DELETE SET NULL,
+  requested_at TEXT NOT NULL CHECK (requested_at GLOB '????-??-??T??:??:??.???Z'),
+  purge_at TEXT NOT NULL CHECK (purge_at GLOB '????-??-??T??:??:??.???Z'),
+  settled_at TEXT CHECK (settled_at IS NULL OR settled_at GLOB '????-??-??T??:??:??.???Z')
+) STRICT;
+CREATE INDEX chat_deletions_scope_index ON chat_deletions(owner_id, agent_id, state, purge_at);
+CREATE INDEX chat_deletions_fk_agent_id ON chat_deletions(agent_id);
+CREATE INDEX chat_deletions_fk_thread_id ON chat_deletions(thread_id);
+CREATE INDEX chat_deletions_fk_bundle_ref ON chat_deletions(bundle_ref);
+
+CREATE TABLE chat_deletion_rounds (
+  deletion_id TEXT NOT NULL REFERENCES chat_deletions(id) ON DELETE CASCADE,
+  run_id TEXT NOT NULL CHECK (length(run_id) BETWEEN 1 AND 256),
+  owner_id TEXT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  PRIMARY KEY (deletion_id, run_id)
+) STRICT;
+CREATE INDEX chat_deletion_rounds_run_index ON chat_deletion_rounds(owner_id, agent_id, run_id);
+CREATE INDEX chat_deletion_rounds_fk_agent_id ON chat_deletion_rounds(agent_id);
+
+CREATE TABLE chat_deletion_payloads (
+  deletion_id TEXT NOT NULL REFERENCES chat_deletions(id) ON DELETE CASCADE,
+  payload_ref TEXT NOT NULL REFERENCES payloads(ref) ON DELETE RESTRICT,
+  PRIMARY KEY (deletion_id, payload_ref)
+) STRICT;
+CREATE INDEX chat_deletion_payloads_fk_payload_ref ON chat_deletion_payloads(payload_ref);
+
+DROP TRIGGER action_ledger_only_moves_forward;
+CREATE TRIGGER action_ledger_only_moves_forward BEFORE UPDATE ON action_ledger
+WHEN NOT (
+  NEW.id IS OLD.id
+  AND NEW.owner_id IS OLD.owner_id
+  AND NEW.agent_id IS OLD.agent_id
+  AND NEW.run_id IS OLD.run_id
+  AND NEW.tool_call_id IS OLD.tool_call_id
+  AND NEW.step IS OLD.step
+  AND NEW.thread_id IS OLD.thread_id
+  AND NEW.tool IS OLD.tool
+  AND NEW.capability_ref IS OLD.capability_ref
+  AND NEW.undo IS OLD.undo
+  AND NEW.undo_of IS OLD.undo_of
+  AND NEW.created_at IS OLD.created_at
+  AND (
+    (
+      NEW.state IS OLD.state
+      AND NEW.basis IS OLD.basis
+      AND NEW.basis_ref IS OLD.basis_ref
+      AND NEW.error_code IS OLD.error_code
+      AND NEW.started_at IS OLD.started_at
+      AND NEW.settled_at IS OLD.settled_at
+      AND NEW.hold_until IS OLD.hold_until
+      AND EXISTS (
+        SELECT 1 FROM chat_deletion_rounds round
+        WHERE round.owner_id = OLD.owner_id AND round.agent_id = OLD.agent_id
+          AND round.run_id = OLD.run_id
+      )
+    )
+    OR (OLD.state = 'asked' AND NEW.state = 'started' AND OLD.hold_until IS NULL
+      AND NEW.detail IS OLD.detail AND NEW.title IS OLD.title AND NEW.preview IS OLD.preview)
+    OR (
+      OLD.state = 'started'
+      AND NEW.detail IS OLD.detail AND NEW.title IS OLD.title AND NEW.preview IS OLD.preview
+      AND NEW.state IN ('done', 'not_done', 'unknown')
+      AND NEW.basis IS OLD.basis
+      AND NEW.basis_ref IS OLD.basis_ref
+      AND NEW.started_at IS OLD.started_at
+      AND NEW.hold_until IS OLD.hold_until
+    )
+  )
+)
+BEGIN SELECT RAISE(ABORT, 'ACTION_LEDGER_APPEND_ONLY'); END;
