@@ -1,7 +1,12 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+implementation: in_progress
+approved_version: "159b4b62395d"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrNLNafijK75iiJdoeHnRbMg"
+approved_at: "2026-12-22T05:48:39Z"
+approved_choice: "同意，照方案改"
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md, docs/adr/0361-each-round-attaches-only-new-or-changed-material-and-old-recalled-conversations-shrink-at-clearing.md"
@@ -30,6 +35,8 @@ verified_at: "aa96d6e6381865341c04149b711415e566fedc9a"
 <a id="ask"></a>
 
 ## 要定什么
+
+Andy 2026-12-22 14:48 JST 在卡上同意（卡上写的是撞号前的旧编号 0385）。
 
 **把整理旧对话挪到你歇下来的时候做；聊天中途的压缩线从 15 万放宽到 30 万，只当保险。** 顺带修掉三处让旧对话虚胖、让压缩提前、让回答变差的缺陷。
 
