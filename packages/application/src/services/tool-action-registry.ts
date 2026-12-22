@@ -51,6 +51,7 @@ export interface ToolActionRow {
   readonly himawariSideOnly?: true;
   readonly outsideEffectUnknown?: true;
   readonly givesFile?: true;
+  readonly asksWithCard?: true;
   readonly resultOrigin: ToolContentOrigin;
   readonly mayFollowExternalContent: boolean;
   readonly authorization: ToolAuthorizationPath;

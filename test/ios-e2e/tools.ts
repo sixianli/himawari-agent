@@ -15,9 +15,13 @@ import {
 } from "@himawari-agent/application";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.ts";
-import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.ts";
+import {
+  CARD_WANTED_REASON,
+  OwnerScopeAuthorization,
+} from "../../apps/agent-service/src/owner-scope-authorization.ts";
 import {
   BROWSER_CAPABILITY_REF,
+  BROWSER_CARD_STEP,
   BrowserToolError,
   browserHandOverOutcome,
   browserToolDescriptors,
@@ -32,6 +36,7 @@ import {
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadArtifacts } from "../../apps/agent-service/src/production-thread-artifacts.ts";
 import {
+  browserCardRow,
   browserHandOverRow,
   browserStepRow,
   productionToolActionRegistry,
@@ -400,6 +405,23 @@ export function e2eTools(input: {
     try {
       const outcome = await browserTools.run(invocation, {
         sendOut: async () => ({ approved: false }),
+        refuseSecrets: async () => undefined,
+        approveCard: async (site, isPublic, display) => {
+          const decision = await ownerScope.authorize(
+            invocation,
+            browserCardRow(browserRow, isPublic),
+            freeze,
+            signal,
+            {
+              alwaysAsk: true,
+              step: BROWSER_CARD_STEP,
+              targets: [{ type: "browser-site", ref: site }],
+              display,
+            },
+          );
+          if (decision.decision !== "ALLOW")
+            throw new GateStopped(runtimeToolAuthorizationResult(decision));
+        },
         authorizeSites: async (sites, display, step) => {
           const decision = await ownerScope.authorize(
             invocation,
@@ -412,8 +434,11 @@ export function e2eTools(input: {
               ...(step ? { intentParameters: step.parameters } : {}),
             },
           );
+          if (decision.decision === "DENY" && decision.reasonCode === CARD_WANTED_REASON)
+            return "card_wanted";
           if (decision.decision !== "ALLOW")
             throw new GateStopped(runtimeToolAuthorizationResult(decision));
+          return undefined;
         },
         handOver: async (handOver, display) => {
           const decision = await ownerScope.authorize(

@@ -19,6 +19,8 @@ import {
 import {
   TOOL_BROWSER,
   TOOL_BROWSER_ACTION,
+  TOOL_BROWSER_CARD,
+  TOOL_BROWSER_ENTRIES,
   TOOL_BROWSER_FIELDS,
   TOOL_BROWSER_FILE,
   TOOL_BROWSER_HOSTS,
@@ -32,6 +34,11 @@ import {
   TOOL_BROWSER_SUBMIT,
   TOOL_BROWSER_TEXT,
   TOOL_BROWSER_URL,
+  TOOL_RESULT_BROWSER_CARD_DIFFERS,
+  TOOL_RESULT_BROWSER_CARD_NOT_CHECKED,
+  TOOL_RESULT_BROWSER_CARD_OWNERS_STEP,
+  TOOL_RESULT_BROWSER_CARD_PAGE_INSTRUCTS,
+  TOOL_RESULT_BROWSER_CARD_WANTED,
   TOOL_RESULT_BROWSER_FILE_NOT_READ,
   TOOL_RESULT_BROWSER_FILE_ON_MAC,
   TOOL_RESULT_BROWSER_FILE_WANTED,
@@ -40,6 +47,7 @@ import {
   TOOL_RESULT_BROWSER_HAND_OVER_NOT_TAKEN,
   TOOL_RESULT_BROWSER_HANDED_BACK,
   TOOL_RESULT_BROWSER_MAC_CHROME_GONE,
+  TOOL_RESULT_BROWSER_MAC_CHROME_OUTDATED,
   TOOL_RESULT_BROWSER_MAC_SIGN_IN,
   TOOL_RESULT_BROWSER_MAC_STOPPED,
   TOOL_RESULT_BROWSER_NO_PAGE,
@@ -48,7 +56,9 @@ import {
   TOOL_RESULT_BROWSER_SIGNED_IN_FROM_APP,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_STEP_FAILED,
+  TOOL_RESULT_BROWSER_SUBMITTED,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
+  TOOL_RESULT_BROWSER_UNFILLED,
   TOOL_RESULT_BROWSER_UNFINISHED,
   TOOL_RESULT_BROWSER_USER_IN_CONTROL,
   TOOL_RESULT_BROWSER_VAULT_DECLINED,
@@ -61,6 +71,17 @@ import {
   UserComputerClient,
   type UserComputerLiveChannel,
 } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  type BrowserEntry,
+  type BrowserField,
+  type BrowserSubmissionCheck,
+  judgeSubmission,
+  SubmissionCards,
+  submissionCardOf,
+  submissionDisplay,
+  submissionPage,
+  wordsOf,
+} from "./browser-submission.js";
 import { BrowserFileError, type BrowserUpload } from "./production-browser-files.js";
 import {
   type MacChromeBridge,
@@ -71,12 +92,15 @@ import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.
 
 export const BROWSER_CAPABILITY_REF = "browser.use";
 export const BROWSER_SITE_TARGET = "browser-site";
+export const BROWSER_CARD_STEP = "browser:card";
 
 const MODEL_ACTIONS = [
   "open",
   "read",
   "click",
   "type",
+  "fill",
+  "submit",
   "press",
   "back",
   "screenshot",
@@ -94,6 +118,8 @@ const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freez
   read: ["action", "browser", "offset"],
   click: ["action", "browser", "ref", "file"],
   type: ["action", "browser", "ref", "text", "submit"],
+  fill: ["action", "browser", "entries", "card"],
+  submit: ["action", "browser", "entries", "ref", "card"],
   press: ["action", "browser", "key"],
   back: ["action", "browser"],
   screenshot: ["action", "browser"],
@@ -113,6 +139,7 @@ const MAC_CHROME_ACTIONS = new Set([
   "read",
   "click",
   "type",
+  "fill",
   "press",
   "back",
   "screenshot",
@@ -135,9 +162,45 @@ const FILE_ENVELOPE_BYTES = 4096;
 const FILE_PATH_CHARACTERS = 1_024;
 const BASE64_SHARE = 3 / 4;
 
+const NEARBY_CHARACTERS = 600;
+const BROWSER_INPUT_INVALID = "BROWSER_INPUT_INVALID";
+
 interface LastPage {
   readonly page: { readonly url: string; readonly title: string };
   readonly text: string;
+  readonly focused?: string;
+}
+
+function elementIn(text: string, ref: unknown): string | undefined {
+  if (typeof ref !== "string" || !(REF.test(ref) || POP_UP_REF.test(ref))) return undefined;
+  const found = text.indexOf(`[${ref} `);
+  const end = found < 0 ? -1 : text.indexOf("]", found);
+  if (end < 0) return undefined;
+  return text.slice(found + ref.length + 2, Math.min(end, found + ELEMENT_CHARACTERS));
+}
+
+function nearbyIn(text: string, ref: unknown): string | undefined {
+  if (typeof ref !== "string") return undefined;
+  const found = text.indexOf(`[${ref} `);
+  if (found < 0) return undefined;
+  const start = Math.max(0, found - NEARBY_CHARACTERS / 2);
+  return text.slice(start, start + NEARBY_CHARACTERS);
+}
+
+function entriesOf(raw: unknown): readonly BrowserEntry[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const entries = raw as readonly Readonly<Record<string, unknown>>[];
+  const valid = entries.every(
+    (entry) =>
+      entry !== null &&
+      typeof entry === "object" &&
+      Object.keys(entry).length === 2 &&
+      typeof entry["ref"] === "string" &&
+      REF.test(entry["ref"]) &&
+      (typeof entry["text"] === "string" || typeof entry["checked"] === "boolean"),
+  );
+  const refs = new Set(entries.map((entry) => entry?.["ref"]));
+  return valid && refs.size === entries.length ? (raw as readonly BrowserEntry[]) : undefined;
 }
 
 function browserStepOf(
@@ -147,11 +210,24 @@ function browserStepOf(
   element: string | undefined,
   upload: BrowserUpload | undefined,
 ): BrowserStep {
+  const { entries, ...plainArguments } = args;
+  const filled = entriesOf(entries);
+  const text = last?.text ?? "";
+  const nearby = nearbyIn(text, args["ref"] ?? filled?.[0]?.ref ?? last?.focused);
   return {
     isPublic,
     givesFile: upload !== undefined,
     parameters: {
-      ...args,
+      ...plainArguments,
+      ...(filled
+        ? {
+            fields: filled.map(({ ref, ...put }) => ({
+              field: elementIn(text, ref) ?? ref,
+              ...put,
+            })),
+          }
+        : {}),
+      ...(nearby ? { nearby } : {}),
       ...(last ? { page: { url: last.page.url, title: last.page.title } } : {}),
       ...(element ? { element } : {}),
       ...(upload ? { upload: { name: upload.name, bytes: upload.bytes.byteLength } } : {}),
@@ -167,12 +243,19 @@ function outgoingOf(
   const url = args["url"];
   if (action === "open" && typeof url === "string")
     return { kind: "web_address", to: new URL(url).hostname, content: url };
-  const written =
-    action === "type" ? args["text"] : action === "press" ? characterOf(args["key"]) : undefined;
+  const written = writtenOf(action, args);
   const to = sites[0];
   return typeof written === "string" && written.trim().length > 0 && to !== undefined
     ? { kind: "typed_text", to, content: written }
     : undefined;
+}
+
+function writtenOf(action: ModelAction, args: RuntimeToolInvocation["arguments"]): unknown {
+  if (action === "type") return args["text"];
+  if (action === "press") return characterOf(args["key"]);
+  if (action === "fill" || action === "submit")
+    return (entriesOf(args["entries"]) ?? []).flatMap(({ text }) => text ?? []).join("\n");
+  return undefined;
 }
 
 function characterOf(key: unknown): string | undefined {
@@ -224,10 +307,16 @@ export interface BrowserStep {
 
 export interface BrowserToolHooks {
   readonly sendOut: (outgoing: OutgoingContent) => Promise<{ readonly approved: boolean }>;
+  readonly refuseSecrets: (outgoing: OutgoingContent) => Promise<void>;
   readonly authorizeSites: (
     sites: readonly string[],
     display: () => Promise<ApprovalDisplayInput>,
     step?: BrowserStep,
+  ) => Promise<"card_wanted" | undefined>;
+  readonly approveCard: (
+    site: string,
+    isPublic: boolean,
+    display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<void>;
   readonly handOver: (
     handOver: {
@@ -279,6 +368,7 @@ export interface ProductionBrowserToolsOptions {
   readonly timeZone: Pick<OwnerTimeZoneReader, "current">;
   readonly vault?: BrowserVault;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
+  readonly submissionCheck?: BrowserSubmissionCheck;
 }
 
 export class BrowserToolError extends Error {
@@ -294,7 +384,7 @@ export class BrowserToolError extends Error {
 }
 
 const invalid = (detail: string) =>
-  new BrowserToolError("BROWSER_INPUT_INVALID", TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail);
+  new BrowserToolError(BROWSER_INPUT_INVALID, TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail);
 
 export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
@@ -321,6 +411,40 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
           ref: { type: "string", description: TOOL_BROWSER_REF.text },
           text: { type: "string", description: TOOL_BROWSER_TEXT.text },
           submit: { type: "boolean", description: TOOL_BROWSER_SUBMIT.text },
+          entries: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                ref: { type: "string" },
+                text: { type: "string" },
+                checked: { type: "boolean" },
+              },
+              required: ["ref"],
+              additionalProperties: false,
+            },
+            description: TOOL_BROWSER_ENTRIES.text,
+          },
+          card: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              rows: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: { label: { type: "string" }, value: { type: "string" } },
+                  required: ["label", "value"],
+                  additionalProperties: false,
+                },
+              },
+              shares: { type: "array", items: { type: "string" } },
+              also: { type: "array", items: { type: "string" } },
+            },
+            required: ["title", "rows", "shares", "also"],
+            additionalProperties: false,
+            description: TOOL_BROWSER_CARD.text,
+          },
           key: { type: "string", description: TOOL_BROWSER_KEY.text },
           offset: { type: "integer", minimum: 0, description: TOOL_BROWSER_OFFSET.text },
           file: { type: "string", description: TOOL_BROWSER_FILE.text },
@@ -397,6 +521,8 @@ const BODIES: Readonly<Record<ModelAction, Readonly<Record<BrowserLocale, string
     read: { "zh-CN": "读页面", en: "Read the page", ja: "ページを読む" },
     click: { "zh-CN": "点击", en: "Click", ja: "クリック" },
     type: { "zh-CN": "输入", en: "Type", ja: "入力" },
+    fill: { "zh-CN": "填写", en: "Fill in", ja: "まとめて入力" },
+    submit: { "zh-CN": "填写并提交", en: "Fill in and submit", ja: "入力して送信" },
     press: { "zh-CN": "按键", en: "Press a key", ja: "キーを押す" },
     back: { "zh-CN": "后退", en: "Go back", ja: "戻る" },
     screenshot: { "zh-CN": "截图", en: "Screenshot", ja: "スクリーンショット" },
@@ -440,11 +566,36 @@ interface ProgramResponse {
   readonly origin?: string;
   readonly pageVersion?: string;
   readonly filled?: readonly string[];
+  readonly unfilled?: readonly { readonly ref: string; readonly problem: string }[];
+  readonly focused?: string;
+  readonly described?: Readonly<Record<string, string | null>>;
   readonly inControl?: boolean;
   readonly operatedSeconds?: number;
   readonly sites?: unknown;
   readonly error?: { readonly code: string; readonly detail?: string };
 }
+
+interface ReportedStep {
+  readonly invocation: RuntimeToolInvocation;
+  readonly action: ModelAction;
+  readonly target: BrowserTarget;
+  readonly siteKey: string;
+  readonly onMac: boolean;
+  readonly deadline: string;
+  readonly hooks: BrowserToolHooks;
+}
+
+interface CardStep extends ReportedStep {
+  readonly sites: readonly string[];
+}
+
+const CARD_KEEPING_ACTIONS: readonly ModelAction[] = ["read", "screenshot", "submit"];
+const CARD_REFUSALS = Object.freeze({
+  differs: ["BROWSER_CARD_DIFFERS", TOOL_RESULT_BROWSER_CARD_DIFFERS.text],
+  owners_step: ["BROWSER_CARD_OWNERS_STEP", TOOL_RESULT_BROWSER_CARD_OWNERS_STEP.text],
+  page_instructs: ["BROWSER_CARD_PAGE_INSTRUCTS", TOOL_RESULT_BROWSER_CARD_PAGE_INSTRUCTS.text],
+  not_checked: ["BROWSER_CARD_NOT_CHECKED", TOOL_RESULT_BROWSER_CARD_NOT_CHECKED.text],
+} as const);
 
 interface PendingSignIn {
   readonly runId: string;
@@ -632,13 +783,16 @@ function targetFields(target: BrowserTarget): Record<string, unknown> {
   return target.profile === "owner" ? {} : { profile: target.profile, session: target.session };
 }
 
-function noteOf(response: ProgramResponse): Record<string, unknown> {
+function noteOf(response: ProgramResponse, more: readonly string[] = []): Record<string, unknown> {
   const notes = [
     ...(response.popUp ? [TOOL_RESULT_BROWSER_POP_UP.text] : []),
     ...(response.unfinished ? [TOOL_RESULT_BROWSER_UNFINISHED.text] : []),
     ...(response.downloads?.length ? [TOOL_RESULT_BROWSER_FILES.text] : []),
+    ...(response.unfilled?.length ? [TOOL_RESULT_BROWSER_UNFILLED.text] : []),
+    ...more,
   ];
   return {
+    ...(response.unfilled ? { unfilled: response.unfilled } : {}),
     ...(response.unfinished ? { unfinished: response.unfinished } : {}),
     ...(notes.length > 0 ? { note: notes.join("\n") } : {}),
   };
@@ -660,6 +814,7 @@ export class ProductionBrowserTools {
   readonly #heldCodes = new Map<string, HeldCodes>();
   readonly #signIns = new Map<string, PendingSignIn>();
   readonly #macRuns = new Set<string>();
+  readonly #cards = new SubmissionCards();
   readonly #stopping = new AsyncLocalStorage<AbortSignal | undefined>();
   #ownerRoute: "cloud" | "mac" = "cloud";
 
@@ -734,7 +889,11 @@ export class ProductionBrowserTools {
       const current = this.#sites.get(siteKey) ?? (await this.#currentSite(target, deadline));
       sites = current ? [current] : [];
     }
+    if (!CARD_KEEPING_ACTIONS.includes(action))
+      this.#cards.movedOn(siteKey, action === "hand_over");
     if (action === "hand_over") return this.#handOver(invocation, target, sites, hooks);
+    if (args["card"] !== undefined || action === "submit")
+      return this.#submit({ invocation, action, target, siteKey, onMac, sites, deadline, hooks });
     const isPublic = target.profile === "public";
     const readOnly = isPublic && PUBLIC_READ_ACTIONS.includes(action);
     const file = args["file"] as string | undefined;
@@ -742,14 +901,19 @@ export class ProductionBrowserTools {
       throw new BrowserToolError("BROWSER_FILE_ON_MAC", TOOL_RESULT_BROWSER_FILE_ON_MAC.text);
     const upload = file === undefined ? undefined : await this.#readUpload(file, hooks);
     const linkOnly = isPublic && action === "click" && !upload;
-    const element = this.#elementOf(siteKey, args["ref"]);
+    const last = this.#lastPages.get(siteKey);
+    const element = elementIn(last?.text ?? "", action === "press" ? last?.focused : args["ref"]);
     const step = VAULT_ACTIONS.includes(action)
       ? undefined
-      : browserStepOf(isPublic, args, this.#lastPages.get(siteKey), element, upload);
+      : browserStepOf(isPublic, args, last, element, upload);
     const outgoing = isPublic ? outgoingOf(action, args, sites) : undefined;
     const sentOut = outgoing ? await hooks.sendOut(outgoing) : undefined;
-    if (sites.length > 0 && !readOnly && !linkOnly && !sentOut?.approved)
-      await hooks.authorizeSites(sites, this.#display(action, sites, onMac, element, upload), step);
+    const authorize = async () => {
+      const display = this.#display(action, sites, onMac, element, upload);
+      if ((await hooks.authorizeSites(sites, display, step)) === "card_wanted")
+        throw new BrowserToolError("BROWSER_CARD_WANTED", TOOL_RESULT_BROWSER_CARD_WANTED.text);
+    };
+    if (sites.length > 0 && !readOnly && !linkOnly && !sentOut?.approved) await authorize();
     if (VAULT_ACTIONS.includes(action)) {
       if (sites.length === 0)
         throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
@@ -787,7 +951,7 @@ export class ProductionBrowserTools {
     } catch (error) {
       if (!linkOnly || !(error instanceof BrowserToolError) || error.code !== CLICK_NEEDS_APPROVAL)
         throw error;
-      await hooks.authorizeSites(sites, this.#display(action, sites, false, element), step);
+      await authorize();
       response = await this.#exec(
         {
           ...request,
@@ -799,9 +963,127 @@ export class ProductionBrowserTools {
         deadline,
       );
     }
+    return this.#report({ invocation, action, target, siteKey, onMac, deadline, hooks }, response);
+  }
+
+  async #submit(step: CardStep): Promise<BrowserToolResult> {
+    const { invocation, action, target, siteKey, onMac, sites, deadline, hooks } = step;
+    const { runId, toolCallId, arguments: args } = invocation;
+    const isPublic = target.profile === "public";
+    const card = submissionCardOf(args["card"]);
+    if (!card) throw invalid("card");
+    const entries = entriesOf(args["entries"] ?? []);
+    if (!entries) throw invalid("entries");
+    const press = action === "submit" ? (args["ref"] as string) : null;
+    const around = press ?? entries[0]?.ref;
+    if (around === undefined) throw invalid("entries");
+    const [site] = sites;
+    if (site === undefined)
+      throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
+    const words = entries.map(wordsOf);
+    const describe = [...entries.map(({ ref }) => ref), ...(press === null ? [] : [press])];
+    const exec = (request: Record<string, unknown>) =>
+      this.#exec(
+        {
+          ...request,
+          ...targetFields(target),
+          ...this.#limits(deadline),
+          ...(onMac
+            ? {
+                timeoutMs: this.#options.navigationTimeoutMs,
+                run: runId,
+                allowedHosts: sites,
+              }
+            : {}),
+          maxDownloadBytes: this.#options.maxDownloadBytes,
+          stepImageQuality: this.#options.stepImageQuality,
+        },
+        isPublic ? [ANY_PUBLIC_SITE] : browserAllowedDomains(sites),
+        deadline,
+        onMac,
+      );
+    const fieldsOn = ({ described }: ProgramResponse): readonly BrowserField[] => {
+      if (!described)
+        throw new BrowserToolError(
+          "BROWSER_MAC_CHROME_OUTDATED",
+          TOOL_RESULT_BROWSER_MAC_CHROME_OUTDATED.text,
+        );
+      const missing = describe.find((ref) => typeof described[ref] !== "string");
+      if (missing !== undefined)
+        throw new BrowserToolError(
+          "BROWSER_REF_UNKNOWN",
+          TOOL_RESULT_BROWSER_STEP_FAILED.text,
+          missing,
+        );
+      return entries.map((entry) => ({
+        field: described[entry.ref] as string,
+        words: wordsOf(entry),
+        ...(entry.checked === undefined ? {} : { checked: entry.checked }),
+      }));
+    };
+    const judge = async (response: ProgramResponse, filled: boolean) => {
+      const fields = fieldsOn(response);
+      const finding = await judgeSubmission(
+        this.#options.submissionCheck,
+        {
+          card,
+          fields,
+          press: press === null ? null : (response.described?.[press] ?? null),
+          filled,
+          page: submissionPage(
+            response.page ?? { url: "", title: "" },
+            response.text ?? "",
+            around,
+          ),
+        },
+        this.#stopping.getStore(),
+      );
+      if (finding !== "go") {
+        const [code, note] = CARD_REFUSALS[finding];
+        throw new BrowserToolError(code, note);
+      }
+      return fields;
+    };
+    const approve = async (display: ApprovalDisplayInput) => {
+      this.#cards.show(runId, toolCallId, display);
+      await hooks.approveCard(site, isPublic, async () => display);
+      this.#cards.agree(siteKey, runId, site, card, words);
+    };
+    const shown = this.#cards.shown(runId, toolCallId);
+    if (shown) await approve(shown);
+    const outgoing = outgoingOf(action, args, sites);
+    if (outgoing) await hooks.refuseSecrets(outgoing);
+    const before = await exec({ action: "read", describe, around });
+    const fields = await judge(before, entries.length === 0);
+    if (!this.#cards.covers(siteKey, runId, site, card, words)) {
+      const locale = await this.#locale();
+      await approve(submissionDisplay(locale, site, card, fields, press !== null));
+    }
+    if (entries.length > 0) {
+      const filled = await exec({ action: "fill", entries, describe, around });
+      if (press === null || filled.unfilled) return this.#report(step, filled);
+      await judge(filled, true);
+    }
+    this.#cards.pressed(siteKey);
+    return this.#report(step, await exec({ action: "click", ref: press }), [
+      TOOL_RESULT_BROWSER_SUBMITTED.text,
+    ]);
+  }
+
+  async #report(
+    { invocation, action, target, siteKey, onMac, deadline, hooks }: ReportedStep,
+    response: ProgramResponse,
+    notes: readonly string[] = [],
+  ): Promise<BrowserToolResult> {
     if (response.page) this.#sites.set(siteKey, siteOf(response.page.url)?.host ?? null);
     if (response.page)
-      this.#rememberPage(siteKey, response.page, response.text, args["offset"] !== undefined);
+      this.#rememberPage(
+        siteKey,
+        response.page,
+        response.text,
+        invocation.arguments["offset"] !== undefined,
+        response.focused,
+      );
     if (response.text !== undefined) await hooks.markExternalContent();
     const files = await this.#bringFiles(response.downloads ?? [], target, deadline, hooks);
     const value: Record<string, unknown> = {
@@ -809,7 +1091,7 @@ export class ProductionBrowserTools {
       ...textOf(response),
       ...(files.length > 0 ? { files } : {}),
       blockedHosts: response.blockedHosts ?? [],
-      ...noteOf(response),
+      ...noteOf(response, notes),
       ...(onMac ? { where: MAC_CHROME } : {}),
     };
     const shown = response.stepImage
@@ -1196,6 +1478,13 @@ export class ProductionBrowserTools {
         if (typeof ref !== "string" || typeof text !== "string") throw invalid("ref/text");
         if (submit !== undefined && typeof submit !== "boolean") throw invalid("submit");
         return { action, ref, text, ...(submit === undefined ? {} : { submit }) };
+      case "fill":
+        if (!entriesOf(args["entries"])?.length) throw invalid("entries");
+        return { action, entries: args["entries"] };
+      case "submit":
+        if (typeof ref !== "string" || !(REF.test(ref) || POP_UP_REF.test(ref)))
+          throw invalid("ref");
+        return { action };
       case "press":
         if (typeof key !== "string") throw invalid("key");
         return { action, key };
@@ -1481,6 +1770,7 @@ export class ProductionBrowserTools {
   }
 
   settled(runId: string, status: "completed" | "failed" | "cancelled"): void {
+    this.#cards.settled(runId);
     if (!this.#macRuns.delete(runId)) return;
     this.#options.macChrome?.release(runId, status === "completed");
   }
@@ -1508,12 +1798,14 @@ export class ProductionBrowserTools {
     page: { readonly url: string; readonly title: string },
     text: string | undefined,
     further = false,
+    focused?: string,
   ) {
     const earlier = this.#lastPages.get(siteKey);
     const known = earlier?.text ?? "";
     this.#lastPages.delete(siteKey);
     this.#lastPages.set(siteKey, {
       page,
+      ...(focused ? { focused } : {}),
       text:
         text === undefined
           ? known
@@ -1526,16 +1818,6 @@ export class ProductionBrowserTools {
       this.#lastPages.delete(key);
     }
   }
-  #elementOf(siteKey: string, ref: unknown): string | undefined {
-    if (typeof ref !== "string" || !(REF.test(ref) || POP_UP_REF.test(ref))) return undefined;
-    const text = this.#lastPages.get(siteKey)?.text ?? "";
-    const found = text.indexOf(`[${ref} `);
-    if (found < 0) return undefined;
-    const end = text.indexOf("]", found);
-    if (end < 0) return undefined;
-    return text.slice(found + ref.length + 2, Math.min(end, found + ELEMENT_CHARACTERS));
-  }
-
   async #locale(): Promise<BrowserLocale> {
     return (await this.#options.readLocale?.()) ?? "zh-CN";
   }
@@ -1612,6 +1894,11 @@ export class ProductionBrowserTools {
     if (response.ok) return response;
     const code = response.error?.code ?? "BROWSER_FAILED";
     const detail = response.error?.detail;
+    if (code === BROWSER_INPUT_INVALID && detail === "action")
+      throw new BrowserToolError(
+        "BROWSER_MAC_CHROME_OUTDATED",
+        TOOL_RESULT_BROWSER_MAC_CHROME_OUTDATED.text,
+      );
     if (code === "BROWSER_SITE_NOT_ALLOWED")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail);
     if (code === "BROWSER_NO_PAGE")
@@ -1636,7 +1923,7 @@ export function createConfiguredBrowserTools(
   configuration: Pick<ProductConfiguration, "ownerId" | "runPolicy">,
   options: Pick<
     ProductionBrowserToolsOptions,
-    "acceptsImages" | "now" | "readLocale" | "timeZone" | "vault" | "macChrome"
+    "acceptsImages" | "now" | "readLocale" | "timeZone" | "vault" | "macChrome" | "submissionCheck"
   >,
 ): ProductionBrowserTools | undefined {
   const computers = configuration.runPolicy?.userComputers;

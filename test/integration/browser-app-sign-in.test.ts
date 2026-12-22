@@ -87,6 +87,10 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
 function hooks(owner: () => Promise<"taken" | "declined">) {
   return {
     sendOut: async () => ({ approved: false }),
+    refuseSecrets: async () => undefined,
+    approveCard: async (): Promise<never> => {
+      throw new Error("UNEXPECTED_CARD");
+    },
     authorizeSites: async () => undefined,
     handOver: async (handOver: {
       browser: string;

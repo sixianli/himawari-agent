@@ -86,6 +86,14 @@
       ]
     },
     {
+      "feature": "浏览器里有后果的一步，提交前一张卡写清楚（ADR 0383）",
+      "scenes": ["next-20-chat-booking-card"],
+      "checks": "订位那一轮下面有“提交这个预约？”卡：时间、人数和价钱、交出哪些资料各一行，橙色写“提交后会顺带注册成这个网站的会员。”，按钮是“提交”和“先不提交”，没有“以后都行”；聊天里的卡不写电话号码本身，点开卡片那一页才看到每一格要填什么",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testABookingShowsOneCardWithWhatIsHandedOverAndWhatElseHappens"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框上方显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",

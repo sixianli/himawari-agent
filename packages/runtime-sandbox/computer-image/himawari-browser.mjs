@@ -7,8 +7,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import {
+  describedIn,
   describeVaultTarget,
+  focusedRef,
   isPlainLink,
+  offsetAround,
   onElement,
   snapshotScript,
   textWindow,
@@ -19,6 +22,7 @@ const ACTIONS = new Set([
   "read",
   "click",
   "type",
+  "fill",
   "press",
   "back",
   "screenshot",
@@ -658,6 +662,22 @@ const launchAt = (place) => ({
 const isFileName = (name) =>
   typeof name === "string" && name !== "" && !/[/\0]/.test(name) && ![".", ".."].includes(name);
 
+const isRef = (ref) => REF_PATTERN.test(String(ref));
+
+const isShown = (ref) => isRef(ref) || Object.values(POP_UP_REFS).includes(ref);
+
+const isEntry = (entry) =>
+  entry !== null &&
+  typeof entry === "object" &&
+  isRef(entry.ref) &&
+  (typeof entry.text === "string") !== (typeof entry.checked === "boolean");
+
+const isFilling = (entries) =>
+  Array.isArray(entries) &&
+  entries.length > 0 &&
+  entries.every(isEntry) &&
+  new Set(entries.map(({ ref }) => ref)).size === entries.length;
+
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
     throw new BrowserError("BROWSER_INPUT_INVALID");
@@ -725,6 +745,18 @@ export function validateRequest(request) {
     throw new BrowserError("BROWSER_INPUT_INVALID", "text");
   if (action === "type" && request.submit !== undefined && typeof request.submit !== "boolean")
     throw new BrowserError("BROWSER_INPUT_INVALID", "submit");
+  if (action === "fill" && !isFilling(request.entries))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "entries");
+  if (
+    (request.describe !== undefined || request.around !== undefined) &&
+    !(
+      (action === "read" || action === "fill") &&
+      Array.isArray(request.describe) &&
+      request.describe.every(isShown) &&
+      (request.around === undefined || isShown(request.around))
+    )
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "describe");
   if (action === "press" && !KEY_PATTERN.test(String(request.key)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "key");
   const profile = request.profile ?? "owner";
@@ -1419,15 +1451,42 @@ class BrowserSession {
       await this.#acting(page, request, () => page.keyboard.press(request.key));
       return this.#result(request, true);
     }
+    if (request.action === "fill") {
+      const unfilled = await this.#fill(this.page(), request);
+      return {
+        ...(await this.#result(request, true)),
+        ...(unfilled.length > 0 ? { unfilled } : {}),
+      };
+    }
     const page = this.page();
     const target = await this.#locate(page, request.ref, request);
     if (request.linkOnly && !(await target.evaluate(isPlainLink)))
       throw new BrowserError("BROWSER_CLICK_NEEDS_APPROVAL", request.ref);
-    const frame = this.#frameOf(page, request.ref);
-    const ask = async (step, more = {}) => {
-      const { attribute, ref, text } = { attribute: REF_ATTRIBUTE, ...request };
+    const ask = this.#asker(page, request, request);
+    if (request.action === "click") {
+      await this.#click(page, request, target, ask);
+      return this.#result(request, true);
+    }
+    await this.#acting(page, request, async () => {
+      await this.#write(target, request, request, ask);
+      if (request.submit)
+        await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
+    });
+    return this.#result(request, true);
+  }
+
+  #asker(page, request, { ref, text, checked }) {
+    const frame = this.#frameOf(page, ref);
+    return async (step, more = {}) => {
       const answer = await within(
-        frame.evaluate(onElement, { attribute, ref, text, step, ...more }),
+        frame.evaluate(onElement, {
+          attribute: REF_ATTRIBUTE,
+          ref,
+          text,
+          checked,
+          step,
+          ...more,
+        }),
         request.actionTimeoutMs,
         { problem: "the page is not responding" },
       );
@@ -1435,33 +1494,77 @@ class BrowserSession {
       if (answer.problem) throw new BrowserError("BROWSER_ACTION_FAILED", answer.problem);
       return answer;
     };
-    if (request.action === "click") {
-      await this.#click(page, request, target, ask);
-      return this.#result(request, true);
-    }
+  }
+
+  async #write(target, request, { text }, ask) {
+    const timeout = request.actionTimeoutMs;
     const field = await ask("field");
     if (field.chooses) throw new BrowserError("BROWSER_FILE_WANTED");
-    await this.#acting(page, request, async () => {
-      if (field.option !== undefined)
-        await target.selectOption(
-          { index: field.option },
-          { timeout: request.actionTimeoutMs, noWaitAfter: true },
-        );
-      else {
-        const timeout = request.actionTimeoutMs;
-        await target.fill(request.text, { timeout });
-        let kept = await ask("kept", field);
-        if (kept.lost && !kept.covered) {
-          await target.press("ControlOrMeta+a", { timeout });
-          await target.pressSequentially(request.text, { timeout });
-          kept = await ask("kept", field);
-        }
-        if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
+    if (field.option !== undefined) {
+      await target.selectOption({ index: field.option }, { timeout, noWaitAfter: true });
+      return;
+    }
+    await target.fill(text, { timeout });
+    let kept = await ask("kept", field);
+    if (kept.lost && !kept.covered) {
+      await target.press("ControlOrMeta+a", { timeout });
+      await target.pressSequentially(text, { timeout });
+      kept = await ask("kept", field);
+    }
+    if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
+  }
+
+  async #fill(page, request) {
+    const put = async (entry) => {
+      const target = await this.#locate(page, entry.ref, request);
+      const ask = this.#asker(page, request, entry);
+      if (entry.checked === undefined) return this.#write(target, request, entry, ask);
+      if ((await ask("tick")).done) return;
+      await this.#press(target, request, ask);
+    };
+    const holds = async (entry) => {
+      const { lost } = await this.#asker(page, request, entry)("holds");
+      if (lost) throw new BrowserError("BROWSER_ACTION_FAILED", lost);
+    };
+    const problems = async (entries, work) => {
+      const found = [];
+      for (const entry of entries) {
+        this.#hold(request);
+        await work(entry).catch((error) => {
+          found.push({
+            entry,
+            problem:
+              error instanceof BrowserError ? (error.detail ?? error.code) : firstLine(error),
+          });
+        });
       }
-      if (request.submit)
-        await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
+      return found;
+    };
+    await this.#acting(page, request, () => problems(request.entries, put));
+    const missed = (await problems(request.entries, holds)).map(({ entry }) => entry);
+    if (missed.length === 0) return [];
+    let refused = [];
+    await this.#acting(page, request, async () => {
+      refused = await problems(missed, put);
     });
-    return this.#result(request, true);
+    const lost = await problems(missed, holds);
+    return lost.map(({ entry, problem }) => ({
+      ref: entry.ref,
+      problem: refused.find((one) => one.entry === entry)?.problem ?? problem,
+    }));
+  }
+
+  async #press(target, request, ask, how) {
+    const timeout = request.actionTimeoutMs;
+    const { chooses, pressed, behind } = how ?? (await ask("press"));
+    if (chooses) throw new BrowserError("BROWSER_FILE_WANTED");
+    if (pressed) return;
+    await target
+      .click({ timeout, noWaitAfter: true, force: Boolean(behind) })
+      .catch(async (error) => {
+        await within(ask("inTheWay"), timeout);
+        throw error;
+      });
   }
 
   async #click(page, request, target, ask) {
@@ -1475,16 +1578,9 @@ class BrowserSession {
     page.on("filechooser", heard);
     try {
       await this.#acting(page, request, async () => {
-        const { chooses, pressed, behind } = await ask("press");
-        if (chooses && !file) throw new BrowserError("BROWSER_FILE_WANTED");
-        if (chooses) return target.setInputFiles(file, { timeout });
-        if (!pressed)
-          await target
-            .click({ timeout, noWaitAfter: true, force: Boolean(behind) })
-            .catch(async (error) => {
-              await within(ask("inTheWay"), timeout);
-              throw error;
-            });
+        const how = await ask("press");
+        if (file && how.chooses) return target.setInputFiles(file, { timeout });
+        await this.#press(target, request, ask, how);
         if (!file) return;
         if (!(await this.#navigations.until(() => choice !== null, timeout)))
           throw new BrowserError(
@@ -1779,15 +1875,39 @@ class BrowserSession {
         }
       text = parts.join("\n");
     }
+    const offset = request.around
+      ? offsetAround(text, request.around, request.maxTextChars)
+      : (request.offset ?? 0);
+    const focused = withText && !asking ? await this.#focused(page, request) : null;
     return {
       ok: true,
       page: await this.#facts(page, request),
-      ...(withText ? textWindow(text, request.offset ?? 0, request.maxTextChars) : {}),
+      ...(withText ? textWindow(text, offset, request.maxTextChars) : {}),
+      ...(focused ? { focused } : {}),
+      ...(request.describe
+        ? {
+            described: Object.fromEntries(
+              request.describe.map((ref) => [ref, describedIn(text, ref)]),
+            ),
+          }
+        : {}),
       ...(asking ? { popUp: true } : {}),
       ...(downloads.length > 0 ? { downloads } : {}),
       ...(this.#unfinished ? { unfinished: this.#unfinished } : {}),
       blockedHosts: [...this.#blocked].sort(),
     };
+  }
+
+  async #focused(page, request) {
+    for (const frame of page.frames()) {
+      const { ref, inFrame } = await within(
+        frame.evaluate(focusedRef, { attribute: REF_ATTRIBUTE }).catch(() => ({ ref: null })),
+        request.settleMs,
+        { ref: null },
+      );
+      if (ref || (frame === page.mainFrame() && !inFrame)) return ref;
+    }
+    return null;
   }
 
   async #snapshot(frame, index, request) {

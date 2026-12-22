@@ -986,7 +986,7 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
 }
 
 export function ownerBrowserStepRow(row: ToolActionRow): ToolActionRow {
-  return { ...row, outsideEffectUnknown: true };
+  return { ...row, outsideEffectUnknown: true, asksWithCard: true };
 }
 
 export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
@@ -1008,8 +1008,22 @@ export function browserStepRow(
   step: { readonly isPublic: boolean; readonly givesFile: boolean } | undefined,
 ): ToolActionRow {
   if (!step) return row;
-  if (!step.isPublic) return ownerBrowserStepRow(row);
-  return step.givesFile ? { ...publicBrowserRow(row), givesFile: true } : publicBrowserRow(row);
+  const stepRow = step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
+  if (!step.givesFile) return stepRow;
+  const { asksWithCard: _, ...withoutCard } = stepRow;
+  return step.isPublic ? { ...withoutCard, givesFile: true } : withoutCard;
+}
+
+export function browserCardRow(row: ToolActionRow, isPublic: boolean): ToolActionRow {
+  return {
+    ...row,
+    ...(isPublic ? { reversible: true, sideEffect: "none" as const } : {}),
+    detail: detail({
+      zh: "在网页上填写并提交",
+      en: "Fill in and submit a page",
+      ja: "ページに記入して送信する",
+    }),
+  };
 }
 
 export function productionToolActionRegistry(

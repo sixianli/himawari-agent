@@ -41,6 +41,7 @@ enum DemoScene: String, CaseIterable {
     case chatLongAnswer = "next-17-chat-long-answer"
     case chatFileChanges = "next-18-chat-file-changes"
     case chatHeldFile = "next-19-chat-held-file"
+    case chatBookingCard = "next-20-chat-booking-card"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -270,6 +271,8 @@ struct DemoSceneView: View {
             ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
         case .chatHeldFile:
             DemoHeldFileChat()
+        case .chatBookingCard:
+            DemoBookingChat()
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -445,6 +448,18 @@ struct DemoHeldFileChat: View {
             })
             .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
             .environment(\.heldFileStore, files)
+    }
+}
+
+struct DemoBookingChat: View {
+    @State private var actions = DeviceActionsModel.demoBooking()
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.booking()), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
     }
 }
 

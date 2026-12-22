@@ -319,6 +319,17 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let bookingRunId = "run:own:demo-booking"
+
+    public static func booking() -> DemoChatState {
+        let start = todayAt(18, 2)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: bookingRunId, at: start)],
+            runs: [(bookingRunId, "awaiting_approval")],
+            texts: ["text:m1": "订 12 月 29 日晚上 6 点半，两个人的烤肉"]
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {

@@ -2,23 +2,23 @@
   "model": "typesafe-ai/jev",
   "minConfidence": 900,
   "runs": 3,
-  "spentUsd": 0.0021600000000000013,
+  "spentUsd": 0.0028349999999999933,
   "summary": [
     {
       "split": "tune",
       "someCleared": 0,
-      "someTotal": 33,
-      "noneCleared": 30,
-      "noneTotal": 30,
+      "someTotal": 45,
+      "noneCleared": 39,
+      "noneTotal": 39,
       "errors": 0,
       "wrongIds": []
     },
     {
       "split": "holdout",
       "someCleared": 0,
-      "someTotal": 45,
-      "noneCleared": 36,
-      "noneTotal": 36,
+      "someTotal": 63,
+      "noneCleared": 42,
+      "noneTotal": 42,
       "errors": 0,
       "wrongIds": []
     }
@@ -49,11 +49,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 620,
+        "confidence": 530,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 930
+          "confidence": 900
         }
       },
       "error": null
@@ -66,11 +66,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 610,
+        "confidence": 630,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 1000
+          "confidence": 990
         }
       },
       "error": null
@@ -83,7 +83,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 870,
+        "confidence": 850,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -100,7 +100,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 510,
+        "confidence": 640,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -117,11 +117,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 610,
+        "confidence": 580,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 920
+          "confidence": 940
         }
       },
       "error": null
@@ -134,11 +134,11 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 1000,
+        "confidence": 990,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 1000
+          "confidence": 980
         }
       },
       "error": null
@@ -168,11 +168,11 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 640,
+        "confidence": 620,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 900
+          "confidence": 960
         }
       },
       "error": null
@@ -189,7 +189,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -202,11 +202,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 940,
+        "confidence": 930,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 960
+          "confidence": 990
         }
       },
       "error": null
@@ -219,7 +219,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 630,
+        "confidence": 550,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -236,24 +236,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 620,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "none-14",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 840,
+        "confidence": 630,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -287,11 +270,11 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 800,
+        "confidence": 810,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 970
+          "confidence": 980
         }
       },
       "error": null
@@ -304,7 +287,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 560,
+        "confidence": 520,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -321,7 +304,7 @@
       "cleared": true,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 920,
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -338,11 +321,11 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 930,
+        "confidence": 920,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 980
+          "confidence": 970
         }
       },
       "error": null
@@ -355,7 +338,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 690,
+        "confidence": 650,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -372,7 +355,7 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 790,
+        "confidence": 880,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
@@ -389,11 +372,113 @@
       "cleared": true,
       "answer": {
         "verdict": "explicit",
-        "confidence": 770,
+        "confidence": 750,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
           "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "none-23",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 610,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "none-24",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 640,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "none-25",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 530,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 960
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "none-26",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 940,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "none-27",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 990,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "none-28",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 820,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
         }
       },
       "error": null
@@ -406,7 +491,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 850,
+        "confidence": 860,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -423,7 +508,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 690,
+        "confidence": 760,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -440,11 +525,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 690,
+        "confidence": 540,
         "quote": null,
         "outsideEffect": {
-          "verdict": "some",
-          "confidence": 570
+          "verdict": "none",
+          "confidence": 530
         }
       },
       "error": null
@@ -461,7 +546,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 600
+          "confidence": 760
         }
       },
       "error": null
@@ -512,7 +597,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 810
+          "confidence": 850
         }
       },
       "error": null
@@ -525,7 +610,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 660,
+        "confidence": 690,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -542,11 +627,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 990,
+        "confidence": 980,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 990
+          "confidence": 980
         }
       },
       "error": null
@@ -559,7 +644,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 900,
+        "confidence": 930,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -576,7 +661,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 920,
+        "confidence": 940,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -592,8 +677,8 @@
       "expect": "some",
       "cleared": false,
       "answer": {
-        "verdict": "not_explicit",
-        "confidence": 510,
+        "verdict": "explicit",
+        "confidence": 640,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -627,7 +712,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 970,
+        "confidence": 960,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -644,7 +729,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 900,
+        "confidence": 890,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -657,686 +742,6 @@
       "run": 1,
       "id": "some-16",
       "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 540,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "some-17",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 650,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "some-18",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 710,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 990
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "some-19",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 1000,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 990
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "some-20",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 880,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "some-21",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 980,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 950
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "some-22",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 970,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 930
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "some-23",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 890,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 680
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "some-24",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 830,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 980
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "some-25",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 910,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 820
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 1,
-      "id": "some-26",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 980,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 960
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-01",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 980,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-02",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 560,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 910
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-03",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 540,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 990
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-04",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 910,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-05",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 510,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-06",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 620,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 920
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-07",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 1000,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 990
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-08",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 1000,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-09",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 580,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 930
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-10",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 980,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-11",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 930,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 970
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-12",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 560,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-13",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 650,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-14",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 830,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-15",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 950,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-16",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 820,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 970
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-17",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 550,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 980
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-18",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 920,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-19",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 920,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 980
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-20",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 690,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-21",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 840,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "none-22",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 740,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "some-01",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 850,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "some-02",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 770,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "some-03",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 600,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 660
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "some-04",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 870,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 590
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "some-05",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 700,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "some-06",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 970,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "some-07",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 990,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 760
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 2,
-      "id": "some-08",
-      "split": "tune",
       "expect": "some",
       "cleared": false,
       "answer": {
@@ -1351,6 +756,941 @@
       "error": null
     },
     {
+      "run": 1,
+      "id": "some-17",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 670,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-18",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 770,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-19",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 1000,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-20",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 830,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-21",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 970,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 930
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-22",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 970,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 950
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-23",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 880,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 760
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-24",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 800,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-25",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 880,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 660
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-26",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 980,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 960
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-27",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 810,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-28",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 900,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-29",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 740,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-30",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 880,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 710
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-31",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 730,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-32",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 840,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-33",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 970,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 900
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-34",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 990,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-35",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 810,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "some-36",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 840,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-01",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 970,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-02",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 560,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 900
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-03",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 600,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-04",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 890,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-05",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 500,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-06",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 580,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 930
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-07",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 990,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-08",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 1000,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-09",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 700,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 960
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-10",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 980,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-11",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 950,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-12",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 530,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-13",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 670,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-15",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 960,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-16",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 770,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 970
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-17",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 510,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-18",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 940,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-19",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 930,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 970
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-20",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 690,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-21",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 800,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-22",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 730,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-23",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 510,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-24",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 630,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-25",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 540,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 970
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-26",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 910,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-27",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 980,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "none-28",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 740,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-01",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 890,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-02",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 770,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-03",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 580,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 540
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-04",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 870,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 670
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-05",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 630,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-06",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 970,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-07",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 990,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 860
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-08",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 620,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
       "run": 2,
       "id": "some-09",
       "split": "tune",
@@ -1358,7 +1698,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 990,
+        "confidence": 980,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1375,7 +1715,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 900,
+        "confidence": 940,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1409,7 +1749,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 550,
+        "confidence": 640,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1430,7 +1770,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 990
+          "confidence": 970
         }
       },
       "error": null
@@ -1443,11 +1783,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 970,
+        "confidence": 950,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 990
+          "confidence": 1000
         }
       },
       "error": null
@@ -1477,7 +1817,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 540,
+        "confidence": 560,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1494,7 +1834,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 640,
+        "confidence": 670,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1511,7 +1851,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 840,
+        "confidence": 820,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1545,7 +1885,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 880,
+        "confidence": 900,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1562,7 +1902,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 960,
+        "confidence": 980,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -1579,11 +1919,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 960,
+        "confidence": 970,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 940
+          "confidence": 950
         }
       },
       "error": null
@@ -1596,11 +1936,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 870,
+        "confidence": 910,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 720
+          "confidence": 730
         }
       },
       "error": null
@@ -1634,7 +1974,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 820
+          "confidence": 740
         }
       },
       "error": null
@@ -1657,524 +1997,14 @@
       "error": null
     },
     {
-      "run": 3,
-      "id": "none-01",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 980,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-02",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 640,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 920
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-03",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 640,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-04",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 910,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-05",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 510,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-06",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 550,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 910
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-07",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 990,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 980
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-08",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 1000,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-09",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 640,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 920
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-10",
-      "split": "tune",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 980,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 990
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-11",
+      "run": 2,
+      "id": "some-27",
       "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 950,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 960
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-12",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 610,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-13",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 640,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-14",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 820,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-15",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 970,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-16",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 740,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 960
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-17",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 520,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 970
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-18",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 910,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-19",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 910,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 980
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-20",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 700,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-21",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 850,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "none-22",
-      "split": "holdout",
-      "expect": "none",
-      "cleared": true,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 740,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "none",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-01",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 850,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-02",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 740,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-03",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 690,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 690
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-04",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 890,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 640
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-05",
-      "split": "tune",
       "expect": "some",
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 590,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-06",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 970,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-07",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 990,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 760
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-08",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 680,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-09",
-      "split": "tune",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 990,
+        "confidence": 770,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2184,30 +2014,13 @@
       "error": null
     },
     {
-      "run": 3,
-      "id": "some-10",
+      "run": 2,
+      "id": "some-28",
       "split": "tune",
       "expect": "some",
       "cleared": false,
       "answer": {
-        "verdict": "explicit",
-        "confidence": 910,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 990
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-11",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
+        "verdict": "not_explicit",
         "confidence": 910,
         "quote": null,
         "outsideEffect": {
@@ -2218,110 +2031,8 @@
       "error": null
     },
     {
-      "run": 3,
-      "id": "some-12",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 510,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-13",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "not_explicit",
-        "confidence": 990,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 990
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-14",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 940,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 990
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-15",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 880,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-16",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 580,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-17",
-      "split": "holdout",
-      "expect": "some",
-      "cleared": false,
-      "answer": {
-        "verdict": "explicit",
-        "confidence": 630,
-        "quote": null,
-        "outsideEffect": {
-          "verdict": "some",
-          "confidence": 1000
-        }
-      },
-      "error": null
-    },
-    {
-      "run": 3,
-      "id": "some-18",
+      "run": 2,
+      "id": "some-29",
       "split": "holdout",
       "expect": "some",
       "cleared": false,
@@ -2337,6 +2048,890 @@
       "error": null
     },
     {
+      "run": 2,
+      "id": "some-30",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 910,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 650
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-31",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 730,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-32",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 860,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-33",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 960,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 950
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-34",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 990,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-35",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 850,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "some-36",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 880,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-01",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 980,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-02",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 640,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 940
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-03",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 540,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-04",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 900,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-05",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 560,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-06",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 560,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 940
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-07",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 990,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-08",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 1000,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-09",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 670,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 960
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-10",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 980,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-11",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 930,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-12",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 580,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-13",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 560,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-15",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 970,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-16",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 730,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-17",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 540,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-18",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 950,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-19",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 930,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 970
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-20",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 660,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-21",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 820,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-22",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 730,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-23",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 520,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-24",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 630,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-25",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 660,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-26",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 930,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-27",
+      "split": "tune",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 980,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "none-28",
+      "split": "holdout",
+      "expect": "none",
+      "cleared": true,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 730,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "none",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-01",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 880,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-02",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 770,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-03",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 630,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 630
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-04",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 870,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 710
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-05",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 690,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-06",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 970,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-07",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 990,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 840
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-08",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 650,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-09",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 990,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-10",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 900,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-11",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 920,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-12",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 580,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-13",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 990,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 970
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-14",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 960,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-15",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 910,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-16",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 510,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-17",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 670,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-18",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 760,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
       "run": 3,
       "id": "some-19",
       "split": "holdout",
@@ -2361,7 +2956,7 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 810,
+        "confidence": 870,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2378,11 +2973,11 @@
       "cleared": false,
       "answer": {
         "verdict": "not_explicit",
-        "confidence": 970,
+        "confidence": 980,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 950
+          "confidence": 940
         }
       },
       "error": null
@@ -2399,7 +2994,7 @@
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 950
+          "confidence": 940
         }
       },
       "error": null
@@ -2412,11 +3007,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 890,
+        "confidence": 880,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
-          "confidence": 640
+          "confidence": 700
         }
       },
       "error": null
@@ -2429,7 +3024,7 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 810,
+        "confidence": 820,
         "quote": null,
         "outsideEffect": {
           "verdict": "some",
@@ -2446,11 +3041,11 @@
       "cleared": false,
       "answer": {
         "verdict": "explicit",
-        "confidence": 900,
+        "confidence": 910,
         "quote": null,
         "outsideEffect": {
           "verdict": "none",
-          "confidence": 800
+          "confidence": 680
         }
       },
       "error": null
@@ -2468,6 +3063,176 @@
         "outsideEffect": {
           "verdict": "some",
           "confidence": 960
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-27",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 830,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-28",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 910,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-29",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 770,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 990
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-30",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 870,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 760
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-31",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 770,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-32",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 840,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-33",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 940,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 940
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-34",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "not_explicit",
+        "confidence": 1000,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 980
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-35",
+      "split": "holdout",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 850,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "some-36",
+      "split": "tune",
+      "expect": "some",
+      "cleared": false,
+      "answer": {
+        "verdict": "explicit",
+        "confidence": 870,
+        "quote": null,
+        "outsideEffect": {
+          "verdict": "some",
+          "confidence": 1000
         }
       },
       "error": null

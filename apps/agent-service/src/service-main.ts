@@ -243,6 +243,7 @@ import { ProductionObservation, readServiceRevision } from "./production-observa
 import {
   productionOutboundContentGate,
   productionOwnerIntentGate,
+  productionSubmissionCheck,
 } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import { ProductionOwnerSteering } from "./production-owner-steering.js";
@@ -2475,7 +2476,12 @@ export async function startTenantRuntime(
             .ownerPreferences()
             .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
         ).locale;
+      const submissionCheck = productionSubmissionCheck({
+        configuration,
+        secretSource: hostModelSources(configuration).provider,
+      });
       const browser = createConfiguredBrowserTools(configuration, {
+        ...(submissionCheck ? { submissionCheck } : {}),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
         now: () => Date.parse(clock.now()),

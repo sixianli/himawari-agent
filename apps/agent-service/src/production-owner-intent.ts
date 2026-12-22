@@ -17,7 +17,9 @@ import {
   type HostProviderSecretSource,
   OutboundContentDecision,
   OwnerIntentDecision,
+  SubmissionDecision,
 } from "@himawari-agent/platform-node";
+import type { BrowserSubmissionCheck } from "./browser-submission.js";
 import {
   OutboundContentGate,
   type OutboundContentGateOptions,
@@ -249,6 +251,18 @@ export function productionOutboundContentGate(
     },
     readLocale: options.readLocale,
   });
+}
+
+export function productionSubmissionCheck(
+  options: Pick<
+    ProductionOwnerIntentOptions,
+    "configuration" | "secretSource" | "fetch" | "baseUrl"
+  >,
+): BrowserSubmissionCheck | undefined {
+  const judge = configuredDecision(options);
+  if (!judge) return undefined;
+  const { minConfidence, timeoutMs } = judge.settings;
+  return { check: new SubmissionDecision(judge.decision), minConfidence, timeoutMs };
 }
 
 export function productionOwnerIntentGate(
