@@ -9,6 +9,7 @@ import {
   DEFAULT_VOICE_GATES,
   DEVICE_CONFIGURATION_DEFAULTS,
   type DeviceActionAuthorizationPort,
+  type DeviceActionLateRead,
   type DeviceActionOpenRequestPort,
   type DeviceActionReadFailure,
   type DeviceActionRecord,
@@ -189,6 +190,7 @@ export interface Harness {
     readonly hub: DeviceActionHub;
     readonly authorization: { current: DeviceActionAuthorizationPort | undefined };
     readonly openRequests: DeviceActionRecord[];
+    readonly lateReads: DeviceActionLateRead[];
   };
   readonly vault: VaultService;
   readonly vaultNotified: string[];
@@ -506,7 +508,9 @@ export async function harness(
     protector,
     clock: () => clock.now(),
   });
-  const perceptionConfiguration = { current: PERCEPTION_CONFIGURATION_DEFAULTS };
+  const perceptionConfiguration = {
+    current: { ...PERCEPTION_CONFIGURATION_DEFAULTS, actionReconnectSeconds: 0 },
+  };
   const timeZone = await OwnerTimeZoneBook.open({
     store: repository.ownerTimeZones(),
     scope: { ownerId, agentId },
@@ -573,6 +577,7 @@ export async function harness(
     authority: () => authorityLease,
     clock,
   });
+  const lateReads: DeviceActionLateRead[] = [];
   const actionReadFailures: DeviceActionReadFailure[] = [];
   const actions = createProductionDeviceActions({
     scope: { ownerId, agentId },
@@ -587,6 +592,11 @@ export async function harness(
     timeZone,
     now: () => clock.now(),
     openRequests: requestOpen,
+    lateReads: {
+      arrived: async (late) => {
+        lateReads.push(late);
+      },
+    },
     authorization: {
       authorize: async (intent) =>
         (authorization.current ?? new ReadOnlyDeviceActionAuthorization()).authorize(intent),
@@ -837,7 +847,7 @@ export async function harness(
     limitWarnings,
     protector,
     externalContent,
-    actions: { ...actions, hub, authorization, openRequests },
+    actions: { ...actions, hub, authorization, openRequests, lateReads },
     vault,
     vaultNotified,
     notifications,
