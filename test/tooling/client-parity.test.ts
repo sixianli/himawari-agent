@@ -22,7 +22,7 @@ import {
   SERVER_FILLED_PAYLOAD_KEYS,
 } from "../../packages/platform-node/src/device-gateway.ts";
 import { PLAIN_TEXT_MAXIMUM_CHARACTERS } from "../../packages/platform-node/src/text-admission.ts";
-import { settleGenerated } from "../../scripts/ci/generated-files.mjs";
+import { settleGenerated } from "../../packages/testing/src/generated-files.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SWIFT_FILE = "clients/apple/Sources/HimawariManage/Generated/ClientCapabilities.swift";
@@ -186,7 +186,7 @@ describe("[第11批] check:client-parity 客户端能力表和合约、Swift 生
   it("Swift 的消息清单和原生页清单由能力表生成，没有手改", () => {
     const expected = renderSwift(CLIENT_CAPABILITY_TABLE, CLIENT_PAGE_TABLE);
     expect(
-      settleGenerated([[SWIFT_FILE, expected]], { write: WRITE }),
+      settleGenerated([[SWIFT_FILE, expected]], { root, write: WRITE }),
       "用 npm run generate:client-capabilities 重新生成",
     ).toEqual([]);
   });

@@ -12,15 +12,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { githubExpression, repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
   generatedFilesVariable,
-  generatedFromLogs,
   leftToQueue,
-  loadGenerators,
-  packGenerated,
   sentToQueue,
   settleGenerated,
+} from "../../packages/testing/src/generated-files.mjs";
+import { githubExpression, repositoryRoot } from "../../scripts/ci/contracts.mjs";
+import {
+  generatedFromLogs,
+  generatedOutbox,
+  loadGenerators,
+  packGenerated,
 } from "../../scripts/ci/generated-files.mjs";
 import { passedThroughEnvironment } from "../../scripts/ci/run.mjs";
 
@@ -61,7 +64,7 @@ describe("自动生成的文件对不上时怎么办", () => {
     expect(existsSync(path.join(root, ".ci-output"))).toBe(false);
 
     expect(settleGenerated(wanted, { root, mode: sentToQueue })).toEqual(stale);
-    const line = packGenerated(path.join(root, ".ci-output/generated"));
+    const line = packGenerated(path.join(root, generatedOutbox));
     const received = generatedFromLogs(
       [`2026-12-22T00:00:00Z ${line}\n别的\n`, line],
       loadGenerators(),
@@ -72,12 +75,12 @@ describe("自动生成的文件对不上时怎么办", () => {
   it("都一致时什么都不交", () => {
     const same = new Map([["docs/prompts/same.txt", "同\n"]]);
     expect(settleGenerated(same, { root, mode: sentToQueue })).toEqual([]);
-    expect(packGenerated(path.join(root, ".ci-output/generated"))).toBeNull();
+    expect(packGenerated(path.join(root, generatedOutbox))).toBeNull();
   });
 
   it("两个作业交来的内容不一样时停下，不随便选一个", () => {
     const pack = (content) => {
-      const outbox = path.join(root, ".ci-output/generated");
+      const outbox = path.join(root, generatedOutbox);
       rmSync(outbox, { recursive: true, force: true });
       settleGenerated([["docs/prompts/old.txt", content]], { root, mode: sentToQueue });
       return packGenerated(outbox);

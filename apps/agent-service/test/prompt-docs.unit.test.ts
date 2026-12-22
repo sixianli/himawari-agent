@@ -6,8 +6,8 @@ import {
   promptCatalogEntries,
   renderPromptCallSites,
 } from "@himawari-agent/prompt-catalog";
+import { settleGenerated } from "@himawari-agent/testing/generated-files";
 import { describe, expect, it } from "vitest";
-import { settleGenerated } from "../../../scripts/ci/generated-files.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const directory = path.join(repositoryRoot, PROMPT_DOCS_DIRECTORY);
@@ -55,7 +55,10 @@ describe("[PROMPT-DOCS] docs/prompts holds the finished text of every call site"
         expected.get(file) ?? null,
       ]),
     );
-    const stale = settleGenerated(files, { write: process.env["PROMPT_DOCS_WRITE"] === "1" });
+    const stale = settleGenerated(files, {
+      root: repositoryRoot,
+      write: process.env["PROMPT_DOCS_WRITE"] === "1",
+    });
     expect(stale, promptDocsProblems(expected, actual).join("\n")).toEqual([]);
   });
 

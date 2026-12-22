@@ -29,10 +29,10 @@ import {
   generateDeviceTestKeyPair,
   SoftwarePasskey,
 } from "@himawari-agent/testing";
+import { settleGenerated } from "@himawari-agent/testing/generated-files";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { settleGenerated } from "../../scripts/ci/generated-files.mjs";
 import { isAgentRequest } from "../fixtures/agent-request.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 import { readRequestBody } from "../fixtures/request-body.ts";
@@ -2004,7 +2004,10 @@ async function sentMainThreadPrompt(coding: boolean) {
 function expectReviewedFile(file: string, sent: string) {
   const name = `docs/prompts/${file}`;
   expect(
-    settleGenerated([[name, sent]], { write: process.env["PROMPT_DOCS_WRITE"] === "1" }),
+    settleGenerated([[name, sent]], {
+      root: repositoryRoot,
+      write: process.env["PROMPT_DOCS_WRITE"] === "1",
+    }),
     `${name} 和主对话实际发给模型的不一致：用 PROMPT_DOCS_WRITE=1 重跑这条测试重新生成，再在 PR 里看差异`,
   ).toEqual([]);
 }

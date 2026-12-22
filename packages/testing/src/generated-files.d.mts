@@ -1,3 +1,5 @@
+export const generatedFilesVariable: string;
+
 export function settleGenerated(
   files: Iterable<readonly [file: string, content: string | null]>,
   options?: {
