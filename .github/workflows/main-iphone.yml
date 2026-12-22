@@ -1,0 +1,315 @@
+name: Main iPhone suite
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: main-iphone-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
+defaults:
+  run:
+    shell: bash
+jobs:
+  start:
+    name: main-iphone/start
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      go: ${{ steps.turn.outputs.go }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 前面有一轮还没跑完（包括在等 GitHub 补 Mac 的）就不开新的一轮，它跑完会接着测最新的 main
+        id: turn
+        if: ${{ github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/main-iphone-turns.mjs start
+  plan:
+    name: main-iphone/plan
+    needs: start
+    if: ${{ !cancelled() && needs.start.outputs.go != 'false' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      parts: ${{ steps.plan.outputs.parts }}
+      run: ${{ steps.plan.outputs.run }}
+      started: ${{ steps.plan.outputs.started }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 装依赖，用来算端到端测试的后端实际引用到哪些文件
+        run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: 从上次全绿的提交算起，这次合并碰没碰 App 和端到端会用的代码；碰了就按上次记下的每条用时分成两份
+        id: plan
+        run: |
+          echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          node scripts/ci/main-iphone.mjs plan "$GITHUB_SHA"
+  build:
+    name: main-iphone/build
+    needs: plan
+    if: ${{ needs.plan.outputs.run == 'true' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: 关掉 Spotlight 索引，编译期间它会抢 CPU（事故 I-261130-ltnr）
+        run: clients/apple/scripts/spotlight-off.sh
+      - name: 编译一次 App 和它的全部 UI 测试，后面每台机器共用
+        run: clients/apple/scripts/suite-build.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dd"
+      - name: 打包编译结果
+        run: tar -C "$RUNNER_TEMP/dd/Build" -czf "$RUNNER_TEMP/suite-build.tgz" Products
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: suite-build
+          path: ${{ runner.temp }}/suite-build.tgz
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+  parts:
+    name: main-iphone/part ${{ matrix.part.name }}
+    needs: [plan, build]
+    runs-on: macos-26
+    timeout-minutes: 175
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    env:
+      UNITS: ${{ toJSON(matrix.part.units) }}
+      KNOWN: ${{ toJSON(fromJSON(needs.plan.outputs.plan).known) }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 关掉 Spotlight 索引，让一台最新系统的 iPhone 模拟器先开机
+        id: simulator
+        run: clients/apple/scripts/ready-simulator.sh
+      - name: 装端到端测试的后端和它要用的真浏览器
+        if: ${{ contains(env.UNITS, 'e2e:') }}
+        run: npm ci --no-audit --no-fund && npx playwright install chromium
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: suite-build
+          path: ${{ runner.temp }}
+      - name: 解开编好的 App，等模拟器开完机、机器安静下来（事故 I-261130-ltnr）
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: clients/apple/scripts/suite-machine.sh "$UDID" "$RUNNER_TEMP/suite-build.tgz" "$RUNNER_TEMP/dd"
+      - name: 跑分到这台机器的界面测试、滚动测速和端到端，只有已经知道在修的那几条红时不算红
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: node scripts/ci/iphone-suite.mjs --units "$UNITS" --known "$KNOWN" --derived "$RUNNER_TEMP/dd" --simulator "$UDID" --out "$RUNNER_TEMP/suite" --minutes 120
+      - name: 保存每条测试的结果
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: part-${{ matrix.part.name }}
+          path: ${{ runner.temp }}/suite/results.json
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
+      - name: 红了就保存测试结果包和日志
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: failure-part-${{ matrix.part.name }}
+          path: ${{ runner.temp }}/suite
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
+  rerun:
+    name: main-iphone/rerun
+    needs: [plan, build, parts]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.parts.result == 'failure' }}
+    runs-on: macos-26
+    timeout-minutes: 175
+    outputs:
+      still: ${{ steps.still.outputs.units }}
+    env:
+      PLAN: ${{ needs.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: part-*
+          path: ${{ runner.temp }}/results
+      - name: 列出红的和没轮到跑的
+        id: units
+        run: node scripts/ci/main-iphone.mjs rerun-units "$RUNNER_TEMP/results"
+      - name: 关掉 Spotlight 索引，让一台最新系统的 iPhone 模拟器先开机
+        id: simulator
+        run: clients/apple/scripts/ready-simulator.sh
+      - name: 装端到端测试的后端和它要用的真浏览器
+        if: ${{ contains(steps.units.outputs.units, 'e2e:') }}
+        run: npm ci --no-audit --no-fund && npx playwright install chromium
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: suite-build
+          path: ${{ runner.temp }}
+      - name: 解开编好的 App，等模拟器开完机、机器安静下来（事故 I-261130-ltnr）
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: clients/apple/scripts/suite-machine.sh "$UDID" "$RUNNER_TEMP/suite-build.tgz" "$RUNNER_TEMP/dd"
+      - name: 在这台新机器上只重跑红的那几条
+        env:
+          UNITS: ${{ steps.units.outputs.units }}
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: node scripts/ci/iphone-suite.mjs --units "$UNITS" --derived "$RUNNER_TEMP/dd" --simulator "$UDID" --out "$RUNNER_TEMP/suite" --minutes 120
+      - name: 记下重跑以后还红的
+        id: still
+        if: ${{ failure() }}
+        run: node scripts/ci/main-iphone.mjs still-red "$RUNNER_TEMP/suite/results.json"
+      - name: 保存每条测试的结果
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rerun
+          path: ${{ runner.temp }}/suite/results.json
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
+      - name: 红了就保存测试结果包和日志
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: failure-rerun
+          path: ${{ runner.temp }}/suite
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
+  locate:
+    name: main-iphone/locate
+    needs: [plan, build, rerun]
+    if: ${{ !cancelled() && (needs.build.result == 'failure' || needs.rerun.result == 'failure' && needs.rerun.outputs.still != '') }}
+    runs-on: macos-26
+    timeout-minutes: 300
+    env:
+      PLAN: ${{ needs.plan.outputs.plan }}
+      UNITS: ${{ needs.build.result == 'failure' && '["build"]' || needs.rerun.outputs.still }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 关掉 Spotlight 索引，让一台最新系统的 iPhone 模拟器先开机
+        id: simulator
+        run: clients/apple/scripts/ready-simulator.sh
+      - name: 装端到端测试的后端和它要用的真浏览器
+        if: ${{ contains(env.UNITS, 'e2e:') }}
+        run: npm ci --no-audit --no-fund && npx playwright install chromium
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: ${{ needs.build.result == 'success' }}
+        with:
+          name: suite-build
+          path: ${{ runner.temp }}
+      - name: 解开编好的 App，等模拟器开完机、机器安静下来（事故 I-261130-ltnr）
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: clients/apple/scripts/suite-machine.sh "$UDID" "$RUNNER_TEMP/suite-build.tgz" "$RUNNER_TEMP/dd"
+      - name: 第三台机器上再重跑一次；还红就从上次全绿的提交起，一个合并一个合并重编重跑，找出是哪次弄坏的
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+          LOCATE_MINUTES: "210"
+        run: node scripts/ci/main-iphone-locate.mjs "$UNITS" "$RUNNER_TEMP/located" "$RUNNER_TEMP/dd" "$UDID"
+      - name: 保存定位结果
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: located
+          path: ${{ runner.temp }}/located/results.json
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
+  verdict:
+    name: main-iphone/verdict
+    needs: [plan, build, parts, rerun, locate]
+    if: ${{ always() && needs.plan.result == 'success' && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      waiting: ${{ steps.settle.outputs.waiting }}
+    env:
+      PLAN: ${{ needs.plan.outputs.plan }}
+    steps:
+      - name: 换取合并队列 App 的令牌，撤回要用它推分支和开 PR，这样撤回的 PR 会自己跑检查
+        id: app
+        if: ${{ github.ref == 'refs/heads/main' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.MERGE_QUEUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_QUEUE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token || github.token }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: ${{ needs.plan.outputs.run == 'true' }}
+        with:
+          path: ${{ runner.temp }}/results
+          pattern: "{part-*,rerun,located}"
+      - name: 记下这一轮：全绿、时好时坏还是真坏；真坏且只改了 App 的自动开撤回 PR，并在弄坏它的 PR 上留言
+        id: settle
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          ROUND_STARTED_AT: ${{ needs.plan.outputs.started }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          node scripts/ci/main-iphone-settle.mjs "$RUNNER_TEMP/results"
+  next:
+    name: main-iphone/next
+    needs: [start, plan, build, parts, rerun, locate, verdict]
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.start.outputs.go != 'false' && needs.verdict.outputs.waiting != 'true' && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 这一轮期间又有合并，就接着测最新的 main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/main-iphone-turns.mjs next

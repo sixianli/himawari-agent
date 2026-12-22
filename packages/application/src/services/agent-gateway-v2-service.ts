@@ -1,7 +1,7 @@
+import type { GatewayV2Snapshot } from "@himawari-agent/gateway-contracts";
 import {
-  PORT_ERROR_CODES,
-  ApplicationPortError,
   type AgentGatewayV2Port,
+  ApplicationPortError,
   type GatewayAuthenticationContext,
   type GatewayCommandResult,
   type GatewayV2AccessPolicyPort,
@@ -9,8 +9,8 @@ import {
   type GatewayV2InboundMessage,
   type GatewayV2ReadModelPort,
   type GatewayV2StreamItem,
+  PORT_ERROR_CODES,
 } from "../ports/index.js";
-import type { GatewayV2Snapshot } from "@himawari-agent/gateway-contracts";
 
 export interface AgentGatewayV2ServiceDependencies {
   readonly installedOperations?: readonly GatewayV2InboundMessage["type"][];

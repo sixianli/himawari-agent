@@ -148,18 +148,14 @@ describe("端到端脚本", () => {
     }
   });
 
-  it("跑端到端的工作流里，模拟器第一次开机之前就挡掉信任库更新", () => {
-    const workflows = readdirSync(path.join(repositoryRoot, ".github/workflows"))
-      .map((name) => readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8"))
-      .filter((text) => text.includes("clients/apple/scripts/e2e.sh"));
-    expect(workflows.length).toBeGreaterThan(0);
-    for (const text of workflows) {
-      const boot = text.indexOf("xcrun simctl boot");
-      if (boot === -1) continue;
-      const block = text.indexOf("clients/apple/scripts/block-trust-store-updates.sh");
-      expect(block).toBeGreaterThan(-1);
-      expect(block).toBeLessThan(boot);
-    }
+  it("跑端到端的机器在模拟器第一次开机之前就挡掉信任库更新", () => {
+    const ready = readFileSync(
+      path.join(repositoryRoot, "clients/apple/scripts/ready-simulator.sh"),
+      "utf8",
+    );
+    const block = ready.indexOf("block-trust-store-updates.sh");
+    expect(block).toBeGreaterThan(-1);
+    expect(block).toBeLessThan(ready.indexOf("xcrun simctl boot "));
   });
 
   it("跑测试之前先给 App 动作与健身权限，免得系统弹窗在打字时抢走输入框", () => {
@@ -258,20 +254,28 @@ describe("模拟器的推送服务 apsd 不停重连，把证书校验服务占�
     expect(booting).toEqual(
       expect.arrayContaining(["e2e.sh", "ui-review.sh", "scroll-bench.sh", "send-bench.sh"]),
     );
-    for (const name of booting.filter((name) => name !== "e2e.sh")) {
+    for (const name of booting.filter((name) => !["e2e.sh", "suite-machine.sh"].includes(name))) {
       expect(readFileSync(path.join(scripts, name), "utf8"), name).not.toContain(
         "pause-simulator-push-daemon",
       );
     }
   });
 
-  it("Apple 工作流里每次等模拟器开机完成后都暂停 apsd", () => {
-    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
-    const waits = [
-      ...text.matchAll(
+  it("工作流和整套测试的机器每次等模拟器开机完成后都暂停 apsd", () => {
+    const read = (name) => readFileSync(path.join(repositoryRoot, name), "utf8");
+    for (const [name, pattern] of [
+      [
+        ".github/workflows/apple.yml",
         /xcrun simctl bootstatus "([^"]+)" -b\n\s*clients\/apple\/scripts\/pause-simulator-push-daemon\.sh "\1"/gu,
-      ),
-    ];
-    expect(waits.length).toBe(text.match(/xcrun simctl bootstatus/gu).length);
+      ],
+      [
+        "clients/apple/scripts/suite-machine.sh",
+        /xcrun simctl bootstatus "([^"]+)" -b\n"\$here\/pause-simulator-push-daemon\.sh" "\1"/gu,
+      ],
+    ]) {
+      const text = read(name);
+      const booted = text.match(/xcrun simctl bootstatus/gu).length;
+      expect([...text.matchAll(pattern)].length, name).toBe(booted);
+    }
   });
 });

@@ -1,9 +1,9 @@
 import {
   ApplicationPortError,
-  PORT_ERROR_CODES,
   type CommitExecutionHandle,
   type CommitPreview,
   type HostFileDigestPort,
+  PORT_ERROR_CODES,
   type WorkspacePlatformPort,
   type WorkspaceStatePort,
 } from "../ports/index.js";

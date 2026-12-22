@@ -1,0 +1,10 @@
+调用点：apps/agent-service/src/production-device-late-reads.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== inbox.device-late-read ==
+用途：设备读取的结果在发起它的那一轮结束后才到时，送进对话的那件事的正文：动作名、发起时间和结果
+位置：last-user-message　输出：free-text
+运行时填入：at、action、result（下面用 ⟦名字⟧ 标出）
+----
+你 ⟦at⟧ 用 device_action 发起的 ⟦action⟧ 现在有结果了：
+⟦result⟧

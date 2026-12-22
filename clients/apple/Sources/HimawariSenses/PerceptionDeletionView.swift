@@ -30,9 +30,7 @@ public struct PerceptionDeletionView: View {
                 }
             }
             .navigationDestination(for: String.self) { episodeId in
-                PerceptionEpisodeDeletionView(model: model, episodeId: episodeId) {
-                    if !path.isEmpty { path.removeLast() }
-                }
+                PerceptionEpisodeDeletionView(model: model, episodeId: episodeId) { path.leave(episodeId) }
             }
         }
         .task { await model.keepLoaded() }

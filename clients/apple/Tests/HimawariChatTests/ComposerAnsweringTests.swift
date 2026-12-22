@@ -49,21 +49,21 @@ struct ComposerAnsweringTests {
         }
     }
 
-    private func trailing(_ chat: ChatStore) -> ComposerTrailing {
-        ComposerTrailing.choose(hasContent: false, answering: chat.isAnswering(in: "t"))
+    private func primary(_ chat: ChatStore) -> ComposerButtons.Primary? {
+        ComposerButtons(hasContent: false, answering: chat.isAnswering(in: "t")).primary
     }
 
     @Test func theRightButtonStaysStopFromSendUntilTheRunAppears() async throws {
         let exchange = HeldMessages()
         let chat = try store(exchange)
-        #expect(trailing(chat) == .idle)
+        #expect(primary(chat) == nil)
         let sending = Task { await chat.send("明天去镰仓", in: "t", messageId: "m-1") }
         await until { exchange.waiting() == 1 }
-        #expect(trailing(chat) == .stop)
+        #expect(primary(chat) == .stop)
         exchange.accept()
         await sending.value
         #expect(chat.acceptedMessages(in: "t").map(\.messageId) == ["m-1"])
         #expect(chat.workingRun(in: "t") == nil)
-        #expect(trailing(chat) == .stop)
+        #expect(primary(chat) == .stop)
     }
 }

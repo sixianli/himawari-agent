@@ -68,4 +68,13 @@ final class SlowFinish {
         dictation.begin(draft: "")
         #expect(await dictation.submit(draft: "已经显示的字") { "" } == "已经显示的字")
     }
+
+    @Test func discardingBringsBackWhatWasTypedBeforeAndDropsLateWords() async {
+        let dictation = DictationDraft()
+        dictation.begin(draft: "明天")
+        #expect(dictation.live("去上课") == "明天 去上课")
+        #expect(dictation.discard() == "明天")
+        #expect(dictation.live("去上课吧") == nil)
+        #expect(await dictation.stop { "去上课吧" } == nil)
+    }
 }

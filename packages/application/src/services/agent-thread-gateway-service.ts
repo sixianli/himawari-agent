@@ -1,20 +1,20 @@
 import type {
-  ThreadExecutionStreamEvent,
   ThreadExecutionEventsSubscription,
+  ThreadExecutionStreamEvent,
   ThreadGatewayEvent,
   ThreadGatewayRequestResult,
   ThreadGatewaySubscription,
 } from "@himawari-agent/gateway-contracts";
 import {
-  ApplicationPortError,
-  PORT_ERROR_CODES,
   type AgentThreadGatewayPort,
+  ApplicationPortError,
   type GatewayAuthenticationContext,
+  PORT_ERROR_CODES,
   type ThreadGatewayAccessPolicyPort,
   type ThreadGatewayControlPlanePort,
   type ThreadGatewayInboundMessage,
-  type ThreadGatewayRequestMessage,
   type ThreadGatewayReadModelPort,
+  type ThreadGatewayRequestMessage,
 } from "../ports/index.js";
 
 export interface AgentThreadGatewayServiceDependencies {

@@ -1,6 +1,7 @@
 #if DEBUG && os(iOS)
 import HimawariChat
 import HimawariCore
+import HimawariDesign
 import HimawariManage
 import SwiftUI
 import UIKit

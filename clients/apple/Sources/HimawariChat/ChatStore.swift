@@ -5,22 +5,6 @@ import Observation
 import os
 #endif
 
-public enum TranscriptItem: Identifiable, Equatable {
-    case message(ThreadMessage)
-    case process(runId: String)
-
-    public static func id(ofMessage messageId: String) -> String {
-        "message:\(messageId)"
-    }
-
-    public var id: String {
-        switch self {
-        case let .message(message): Self.id(ofMessage: message.messageId)
-        case let .process(runId): "process:\(runId)"
-        }
-    }
-}
-
 public struct MessageReveal: Sendable, Equatable {
     public let threadId: String
     public let messageId: String
@@ -78,7 +62,9 @@ public final class ChatStore {
     public private(set) var pendingReveal: MessageReveal?
 
     @ObservationIgnored private let api: DeviceAPI
-    @ObservationIgnored private var stepImages: [String: Data] = [:]
+    @ObservationIgnored private var stepImages = ImageMemory()
+    @ObservationIgnored private var indexes: [String: TranscriptIndex] = [:]
+    @ObservationIgnored private(set) var readings = RunReadings()
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private let cache: ThreadCache
     @ObservationIgnored private let cacheWriter: ThreadCacheWriter
@@ -91,23 +77,24 @@ public final class ChatStore {
     @ObservationIgnored var frozen = false
     #if DEBUG
     @ObservationIgnored public var demoSend: (@MainActor (String) async -> Void)?
+    @ObservationIgnored public var demoBrowserLive: BrowserLiveConnect?
     #endif
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryFailures = 0
-    @ObservationIgnored private var createdRevisions: [String: Int] = [:]
+    @ObservationIgnored private var knownRevisions: [String: Int] = [:]
+    @ObservationIgnored private var readWhole: Set<String> = []
     @ObservationIgnored private var textLoads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var executionLoads = ReloadGate<String>()
     @ObservationIgnored private var executionShownThrough: [String: Int] = [:]
     @ObservationIgnored private var executionsLoadedAfterEnd: Set<String> = []
     @ObservationIgnored private var backgroundLoads = ReloadGate<String>()
     @ObservationIgnored private var threadLoads = ReloadGate<String>()
-    @ObservationIgnored private var loadOrder = LoadOrder()
     @ObservationIgnored private var listLoads = ReloadGate<Bool>()
     @ObservationIgnored private let heartbeatSeconds: @Sendable () -> TimeInterval
     @ObservationIgnored private var watched: (threadId: String, stream: DeviceEventStream, task: Task<Void, Never>)?
     @ObservationIgnored private let answerLocale: AnswerLocale
     @ObservationIgnored private let images: ImageFitting?
-    @ObservationIgnored private var attachmentImages: [String: Data] = [:]
+    @ObservationIgnored var attachmentImages = ImageMemory()
     @ObservationIgnored private var preparingWork: [String: PreparedSend] = [:]
     @ObservationIgnored private var preparingTasks: [String: Task<String, Error>] = [:]
     @ObservationIgnored private var preparingWithdrawn: Set<String> = []
@@ -116,6 +103,7 @@ public final class ChatStore {
     @ObservationIgnored private var sentFileRefs: [String: String] = [:]
     @ObservationIgnored private let localStore: LocalStore
     @ObservationIgnored private let files: ChatFileShelf?
+    @ObservationIgnored public let drafts: DraftKeeper
     @ObservationIgnored private var wantedThreadId: String?
     @ObservationIgnored private var streamConnections: Int?
     @ObservationIgnored private var notice: OfflineNotice?
@@ -139,6 +127,7 @@ public final class ChatStore {
         self.api = api
         self.localStore = store
         self.files = files
+        drafts = DraftKeeper(store: store, files: files)
         self.images = images
         self.heartbeatSeconds = heartbeatSeconds
         self.answerLocale = answerLocale
@@ -280,8 +269,31 @@ public final class ChatStore {
         details[threadId]?.messages ?? []
     }
 
+    func transcriptIndex(in threadId: String) -> TranscriptIndex {
+        guard let detail = details[threadId] else { return .empty }
+        if let held = indexes[threadId], held.covers(messages: detail.messages, runs: detail.runs) { return held }
+        let made = TranscriptIndex(messages: detail.messages, runs: detail.runs)
+        indexes[threadId] = made
+        return made
+    }
+
+    public func message(_ messageId: String, in threadId: String) -> ThreadMessage? {
+        transcriptIndex(in: threadId).message(messageId)
+    }
+
+    func whyNotChosen(_ error: Error, item: MessageOptions.Item, of messageId: String, in threadId: String) async -> OptionProblem? {
+        let problem = OptionProblem(error)
+        guard problem != .turnedDown, item.launch == nil else { return problem }
+        await load(threadId)
+        guard let asked = message(messageId, in: threadId), let options = asked.options else { return problem }
+        let answers = details[threadId]?.messages.filter { $0.role == .owner && $0.sequence > asked.sequence } ?? []
+        let state = options.items.first { $0.optionId == item.optionId }?.state
+        if state == .chosen || answers.contains(where: { $0.chosenFrom?.setId == options.setId && $0.chosenFrom?.optionId == item.optionId }) { return nil }
+        return state == .open && answers.isEmpty ? problem : .outdated
+    }
+
     public func canReveal(messageId: String, in threadId: String) -> Bool {
-        messages(in: threadId).contains { $0.messageId == messageId }
+        message(messageId, in: threadId) != nil
     }
 
     public func reveal(messageId: String, in threadId: String) {
@@ -315,13 +327,13 @@ public final class ChatStore {
     }
 
     private func isShown(runId: String?, in threadId: String) -> Bool {
-        guard let runId, let run = details[threadId]?.runs.first(where: { $0.runId == runId }) else { return false }
+        guard let runId, let run = run(runId, in: threadId) else { return false }
         return !ProcessLine.terminalRunStatuses.contains(run.status)
     }
 
     public func showsStreaming(in threadId: String) -> Bool {
         guard let runId = streamingVisibleRuns[threadId] else { return false }
-        return details[threadId]?.runs.contains { $0.runId == runId } ?? false
+        return run(runId, in: threadId) != nil
     }
 
     static func handsOver(_ reply: StreamingReply, to detail: ThreadDetail) -> Bool {
@@ -329,7 +341,7 @@ public final class ChatStore {
     }
 
     public func isBusy(in threadId: String) -> Bool {
-        isShown(runId: streamingRuns[threadId], in: threadId) || (details[threadId]?.runs ?? []).contains(where: \.isWorking)
+        isShown(runId: streamingRuns[threadId], in: threadId) || workingRun(in: threadId) != nil
     }
 
     public func acceptedMessages(in threadId: String) -> [OutgoingMessage] {
@@ -337,8 +349,7 @@ public final class ChatStore {
     }
 
     public func awaitsReply(in threadId: String) -> Bool {
-        !showsStreaming(in: threadId)
-            && TranscriptLayout.awaitsReply(runs: details[threadId]?.runs ?? [], acceptedNotShown: !acceptedMessages(in: threadId).isEmpty)
+        !acceptedMessages(in: threadId).isEmpty && !showsStreaming(in: threadId) && !transcriptIndex(in: threadId).hasOpenRun
     }
 
     public func isAnswering(in threadId: String) -> Bool {
@@ -349,7 +360,7 @@ public final class ChatStore {
     }
 
     public func workingRun(in threadId: String) -> ThreadRunSummary? {
-        details[threadId]?.runs.last(where: \.isWorking)
+        transcriptIndex(in: threadId).workingRun
     }
 
     public func streamingText(in threadId: String) -> String? {
@@ -383,13 +394,26 @@ public final class ChatStore {
 
     @discardableResult
     public func load(_ threadId: String) async -> Bool {
+        if details[threadId] != nil {
+            guard await loadRecent(threadId) else { return false }
+            if readWhole.contains(threadId) { return true }
+        }
+        return await read(threadId, afterSequence: 0)
+    }
+
+    private func loadRecent(_ threadId: String) async -> Bool {
+        await read(threadId, afterSequence: HeldMessages.recentStart(details[threadId]))
+    }
+
+    private func read(_ threadId: String, afterSequence start: Int) async -> Bool {
         guard !frozen else { return false }
         let acceptedBefore = Set(accepted.filter { $0.threadId == threadId }.map(\.messageId))
-        let turn = loadOrder.started(threadId)
         do {
-            let fetched = try await api.fullThread(threadId)
-            guard loadOrder.accept(turn, for: threadId) else { return true }
+            var fetched = try await api.fullThread(threadId, afterSequence: start)
+            let readsWhole = start == 0 || HeldMessages.changedWhatIsLeft(since: details[threadId], in: fetched)
+            if readsWhole, start > 0 { fetched = try await api.fullThread(threadId) }
             await take(fetched, in: threadId, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
+            if readsWhole { readWhole.insert(threadId) }
             persist()
             return true
         } catch {
@@ -425,10 +449,9 @@ public final class ChatStore {
         guard !gone.isEmpty else { return }
         let runs = Set(gone.compactMap(\.runId)).subtracting(detail.messages.compactMap(\.runId))
         for message in gone {
-            for ref in texts[message.contentRef].map({ MessageAttachments.shown($0).attachments.map(\.ref) }) ?? [] {
-                attachmentImages[ref] = nil
-                fileStages[ref] = nil
-            }
+            let attached = Set(texts[message.contentRef].map { MessageAttachments.shown($0).attachments.map(\.ref) } ?? [])
+            attachmentImages.forget(where: attached.contains)
+            for ref in attached { fileStages[ref] = nil }
             texts[message.contentRef] = nil
         }
         let files = Set(gone.flatMap { $0.files.map(\.fileId) }).subtracting(detail.messages.flatMap { $0.files.map(\.fileId) })
@@ -439,14 +462,14 @@ public final class ChatStore {
             executionsLoadedAfterEnd.remove(runId)
             roundSummaries[runId] = nil
             taskTrees[runId] = nil
-            stepImages = stepImages.filter { !$0.key.hasPrefix("\(runId)#") }
+            stepImages.forget { $0.hasPrefix("\(runId)#") }
         }
     }
 
     private func reload(_ threadId: String) async {
         guard threadLoads.begin(threadId) else { return }
         while true {
-            guard await load(threadId) else {
+            guard await loadRecent(threadId) else {
                 threadLoads.cancel(threadId)
                 return
             }
@@ -463,7 +486,7 @@ public final class ChatStore {
     }
 
     public func run(_ runId: String, in threadId: String) -> ThreadRunSummary? {
-        details[threadId]?.runs.first { $0.runId == runId }
+        transcriptIndex(in: threadId).run(runId)
     }
 
     public func resendableText(forRun runId: String, in threadId: String) -> String? {
@@ -479,40 +502,40 @@ public final class ChatStore {
         await send(text, in: threadId)
     }
 
+    var shownBackgroundWork: BackgroundWork? {
+        guard let work = backgroundWork, work.showsEntry else { return nil }
+        return work
+    }
+
     public func latestProcessLine(in threadId: String) -> ProcessLine? {
         guard let run = details[threadId]?.runs.last else { return nil }
-        return TranscriptLayout.line(records: executions[run.runId], runStatus: run.status)
+        return readings.line(of: run.runId, records: executions[run.runId], status: run.status)
     }
 
     public func processLine(for runId: String, in threadId: String) -> ProcessLine? {
         guard let run = run(runId, in: threadId) else { return nil }
-        return TranscriptLayout.line(records: executions[runId], runStatus: run.status)
+        return readings.line(of: runId, records: executions[runId], status: run.status)
     }
 
     public func recalledConversations(for runId: String) -> [RecalledConversation] {
-        RecalledConversation.used(in: executions[runId] ?? [])
-    }
-
-    public func transcript(in threadId: String) -> [TranscriptItem] {
-        TranscriptLayout.entries(messages: messages(in: threadId), runs: details[threadId]?.runs ?? []).map { entry in
-            switch entry {
-            case let .message(message): .message(message)
-            case let .process(runId): .process(runId: runId)
-            }
-        }
+        guard let records = executions[runId] else { return [] }
+        return readings.recalledConversations(of: runId, records: records)
     }
 
     public var browserLiveConnect: BrowserLiveConnect {
+        #if DEBUG
+        if let demoBrowserLive { return demoBrowserLive }
+        #endif
         let api = api
         return { threadId, browser, size in try await api.browserLive(threadId: threadId, browser: browser, size: size) }
     }
 
     public func stepImage(threadId: String, runId: String, sequence: Int) async -> StepImage {
         let key = "\(runId)#\(sequence)"
-        if let cached = stepImages[key] { return .shown(cached) }
+        if let cached = stepImages.image(key) { return .shown(cached) }
         do {
             let data = try await api.executionImage(threadId: threadId, runId: runId, sequence: sequence)
-            stepImages[key] = data
+            stepImages.keep(data, for: key)
             return .shown(data)
         } catch let DeviceAPIError.server(status, _, _, _) where status == 404 {
             return .gone
@@ -639,9 +662,13 @@ public final class ChatStore {
             await handle(error)
             throw error
         }
-        createdRevisions[created.threadId] = created.threadRevision
+        knownRevisions[created.threadId] = created.threadRevision
         await refreshThreads()
         return created.threadId
+    }
+
+    private func latestRevision(of threadId: String) -> Int {
+        [details[threadId]?.thread.revision, threads.first { $0.threadId == threadId }?.revision, knownRevisions[threadId]].compactMap { $0 }.max() ?? 1
     }
 
     public func send(_ text: String, in threadId: String, spoken: Bool = false, messageId: String = OutgoingMessage.newId()) async {
@@ -654,7 +681,7 @@ public final class ChatStore {
             return
         }
         onOwnerSent?()
-        let revision = details[threadId]?.thread.revision ?? threads.first(where: { $0.threadId == threadId })?.revision ?? createdRevisions[threadId] ?? 1
+        let revision = latestRevision(of: threadId)
         let message = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: trimmed, createdAt: Date(), spoken: spoken)
         sending[messageId] = message
         await outbox.enqueue(message)
@@ -670,8 +697,8 @@ public final class ChatStore {
         onOwnerSent?()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let early = MessageAttachments.provisional(text: trimmed, attachments: attachments)
-        for (ref, data) in early.images { attachmentImages[ref] = data }
-        let revision = details[threadId]?.thread.revision ?? threads.first(where: { $0.threadId == threadId })?.revision ?? createdRevisions[threadId] ?? 1
+        for (ref, data) in early.images { attachmentImages.keep(data, for: ref) }
+        let revision = latestRevision(of: threadId)
         let shown = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: early.text, createdAt: Date(), spoken: spoken)
         preparingWork[messageId] = PreparedSend(text: trimmed, attachments: attachments, requestId: requestId, spoken: spoken)
         preparing.append(OutboxItem(message: shown, state: .sending, attempts: 0, lastErrorCode: nil))
@@ -720,7 +747,7 @@ public final class ChatStore {
             }
             let refs = MessageAttachments.shown(composed).attachments.filter { $0.kind == .image }.map(\.ref)
             if refs.count == sentImages.count {
-                for (ref, data) in zip(refs, sentImages) { attachmentImages[ref] = data }
+                for (ref, data) in zip(refs, sentImages) { attachmentImages.keep(data, for: ref) }
             }
             let uploaded = work.attachments.filter { $0.place == nil }
             let finalRefs = MessageAttachments.shown(composed).attachments.map(\.ref)
@@ -759,6 +786,21 @@ public final class ChatStore {
         }
     }
 
+    #if DEBUG
+    func demoShow(_ upload: DemoPhotoUpload) {
+        guard let data = DemoPhoto.data(.photo) else { return }
+        let photo = ChatAttachment(id: "demo-photo", name: L.text("attach.photos"), content: .image(data: data, mimeType: "image/jpeg"))
+        let early = MessageAttachments.provisional(text: upload.text, attachments: [photo])
+        let message = OutgoingMessage(messageId: "demo-photo-message", threadId: upload.threadId, expectedRevision: 1, text: early.text, createdAt: DemoChatFixtures.now)
+        for (ref, data) in early.images {
+            attachmentImages.keep(data, for: ref)
+            fileStages[ref] = .uploading(received: upload.received, total: upload.total)
+        }
+        preparingWork[message.messageId] = PreparedSend(text: upload.text, attachments: [photo], requestId: "demo-photo-request", spoken: false)
+        preparing = [OutboxItem(message: message, state: upload.paused ? .failed : .sending, attempts: upload.paused ? 1 : 0, lastErrorCode: nil)]
+    }
+    #endif
+
     public func fileStatus(_ ref: String) -> ChatFileStatus? {
         let stage = fileStages[ref]
         guard ref.hasPrefix(MessageAttachments.localRefPrefix) else { return stage.map { ChatFileStatus(stage: $0, paused: false) } }
@@ -769,6 +811,17 @@ public final class ChatStore {
 
     private func showStage(_ stage: ChatFileStage, for attachmentId: String, messageId: String) {
         let local = MessageAttachments.localRefPrefix + attachmentId
+        if case let .uploading(now, _) = stage {
+            switch fileStages[local] {
+            case let .uploading(before, _):
+                if now == 0, before > 0 { return }
+                if now > before { preparingFailures[messageId] = nil }
+            case .done where now == 0:
+                return
+            default:
+                break
+            }
+        }
         fileStages[local] = stage
         if let sent = sentFileRefs[local] { fileStages[sent] = stage }
     }
@@ -811,13 +864,13 @@ public final class ChatStore {
         for entry in saved where preparingWork[entry.item.id] == nil {
             var item = entry.item
             item.state = .failed
-            preparingWork[item.id] = entry.work
+            preparingWork[item.id] = files.map(entry.work.found) ?? entry.work
             preparing.append(item)
         }
     }
 
     private func pruneShelf() {
-        let kept = Set(preparingWork.values.flatMap { $0.attachments.map(\.id) })
+        let kept = drafts.attachmentIds.union(preparingWork.values.flatMap { $0.attachments.map(\.id) })
         files?.prune(keeping: kept)
     }
 
@@ -844,12 +897,20 @@ public final class ChatStore {
     }
 
     public func attachmentImage(_ ref: String) async -> Data? {
-        if let known = attachmentImages[ref] { return known }
-        guard let text = try? await api.texts(for: [ref])[ref], let comma = text.firstIndex(of: ","), text.hasPrefix("data:image/"),
-              let data = Data(base64Encoded: String(text[text.index(after: comma)...]))
-        else { return nil }
-        attachmentImages[ref] = data
+        if let known = attachmentImages.image(ref) { return known }
+        if ref.hasPrefix(MessageAttachments.localRefPrefix) { return waitingImage(ref) }
+        guard let text = try? await api.texts(for: [ref])[ref], let data = await Data.decodedImage(from: text) else { return nil }
+        attachmentImages.keep(data, for: ref)
         return data
+    }
+
+    private func waitingImage(_ ref: String) -> Data? {
+        for work in preparingWork.values {
+            for attachment in work.attachments where MessageAttachments.localRefPrefix + attachment.id == ref {
+                if case let .image(data, _, _) = attachment.content { return data }
+            }
+        }
+        return nil
     }
 
     public func retry(_ messageId: String) async {
@@ -875,22 +936,35 @@ public final class ChatStore {
     }
 
     func flush() async {
-        guard !frozen else { return }
+        let delivered = await deliverWaiting()
+        for threadId in delivered { await reload(threadId) }
+        if !delivered.isEmpty { await refreshThreadList() }
+    }
+
+    private func deliverWaiting() async -> [String] {
+        guard !frozen else { return [] }
         guard !flushing else {
             flushAgain = true
-            return
+            return []
         }
         flushing = true
         defer { flushing = false }
+        var delivered: [String] = []
         while true {
             flushAgain = false
-            let results = await outbox.flush(using: api) { [weak self] threadId in
+            let results = await outbox.flush(using: api, latestRevision: { [weak self] threadId in
                 await self?.details[threadId]?.thread.revision
+            }, settled: { [weak self] result in
+                await self?.settle(result)
+            })
+            for case let .delivered(messageId, _) in results {
+                guard let threadId = accepted.first(where: { $0.messageId == messageId })?.threadId, !delivered.contains(threadId) else { continue }
+                delivered.append(threadId)
             }
             let deferred = results.contains(.retryLater)
             if results.contains(where: { $0.deviceRevoked }) {
                 onSessionInvalid()
-                return
+                return delivered
             }
             if deferred {
                 scheduleRetry()
@@ -899,26 +973,22 @@ public final class ChatStore {
                 retryTask?.cancel()
                 retryTask = nil
             }
-            var deliveredThreads: [String] = []
-            for result in results {
-                switch result {
-                case let .delivered(messageId, _):
-                    settlePreparing([messageId])
-                    guard let message = sending.removeValue(forKey: messageId) else { continue }
-                    accepted.append(message)
-                    if !deliveredThreads.contains(message.threadId) { deliveredThreads.append(message.threadId) }
-                case let .rejected(messageId, _):
-                    settlePreparing([messageId])
-                    sending[messageId] = nil
-                case .retryLater:
-                    break
-                }
-            }
-            for threadId in deliveredThreads { await load(threadId) }
-            if results.contains(where: { if case .delivered = $0 { true } else { false } }) {
-                await refreshThreads()
-            }
-            if deferred || !flushAgain { return }
+            if deferred || !flushAgain { return delivered }
+        }
+    }
+
+    private func settle(_ result: OutboxSendResult) {
+        switch result {
+        case let .delivered(messageId, revision):
+            settlePreparing([messageId])
+            guard let message = sending.removeValue(forKey: messageId) ?? queued.first(where: { $0.id == messageId })?.message else { return }
+            accepted.append(message)
+            knownRevisions[message.threadId] = max(revision, knownRevisions[message.threadId] ?? 0)
+        case let .rejected(messageId, _):
+            settlePreparing([messageId])
+            sending[messageId] = nil
+        case .retryLater:
+            break
         }
     }
 
@@ -943,9 +1013,12 @@ public final class ChatStore {
             connection = .online
             resumePreparing()
             onDeviceActions()
-            if let wantedThreadId { await refreshHeld(wantedThreadId) }
-            await flush()
-            await refreshBackgroundWork()
+            Task { [weak self] in
+                guard let self else { return }
+                if let wantedThreadId { await refreshHeld(wantedThreadId) }
+                await refreshBackgroundWork()
+            }
+            Task { [weak self] in await self?.flush() }
         case .deviceActions:
             onDeviceActions()
         case let .actionsHeld(threadId):
@@ -994,9 +1067,13 @@ public final class ChatStore {
         case .unavailable:
             break
         case .resyncRequired:
-            await refreshThreads()
-            for threadId in details.keys { await load(threadId) }
-            await refreshBackgroundWork()
+            readWhole.removeAll()
+            Task { [weak self] in
+                guard let self else { return }
+                for threadId in details.keys { await load(threadId) }
+                await refreshThreadList()
+                await refreshBackgroundWork()
+            }
         case .sessionInvalid:
             connection = .offline
             onSessionInvalid()
@@ -1012,6 +1089,14 @@ public final class ChatStore {
         let kept = LocalFileName.location(fileId: file.fileId, name: file.name, mediaType: file.mediaType)
         if FileManager.default.fileExists(atPath: kept.path) { return kept }
         return try await localCopy(of: file)
+    }
+
+    public func openSent(_ attachment: ShownAttachment) async throws -> URL {
+        guard let original = attachment.original else { throw ChatSentFileError.notKept }
+        let kept = LocalFileName.location(fileId: original, name: attachment.name, mediaType: "")
+        if FileManager.default.fileExists(atPath: kept.path) { return kept }
+        let data = try await api.http.send(DeviceRequest(method: "GET", path: "files/sent/\(original)"))
+        return try LocalFileName.write(data, fileId: original, name: attachment.name, mediaType: "")
     }
 
     public func previewCopy(of file: MessageFile) async -> URL? {
@@ -1090,4 +1175,8 @@ struct PreparedSend: Codable {
     let attachments: [ChatAttachment]
     let requestId: String
     let spoken: Bool
+
+    func found(in files: ChatFileShelf) -> PreparedSend {
+        PreparedSend(text: text, attachments: attachments.map(files.found), requestId: requestId, spoken: spoken)
+    }
 }

@@ -291,8 +291,8 @@ import Testing
         #expect(mimeType == "image/jpeg")
         #expect(name == "截图")
         #expect(data.count == (123 - "data:image/jpeg;base64,".count) / 4 * 3)
-        guard case let .conversation(.image(url, _)) = try HandoverPlanner.plan(fitted, configuration: config) else { Issue.record("no plan"); return }
-        #expect(url.utf16.count <= 123)
+        guard case let .conversation(.image(planned, _)) = try HandoverPlanner.plan(fitted, configuration: config) else { Issue.record("no plan"); return }
+        #expect(planned == data)
     }
 
     @Test func whatTheSafariPanelReadsBecomesAPageOnlyForWebAddresses() {

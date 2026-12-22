@@ -214,6 +214,7 @@ function threadSummary(thread: ProductThread) {
     pinOrder: thread.pinOrder,
     answerLocale: thread.answerLocale,
     messageWatermark: thread.messageWatermark,
+    removalRevision: thread.removalRevision ?? 0,
     sourceThreadId: thread.lineage?.sourceThreadId ?? null,
     sourceWatermark: thread.lineage?.sourceWatermark ?? null,
     createdAt: thread.createdAt,

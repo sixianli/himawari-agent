@@ -418,8 +418,22 @@ export function onElement({ attribute, ref, step, text, option, before }) {
     }
     return found;
   };
+  const written = (field) =>
+    field.isContentEditable ? field.innerText : String(field.value ?? "");
+  const focused = () => {
+    let at = document.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    return at;
+  };
+  const tookOver = () => {
+    const field = focused();
+    return !!field && tidy(text) !== "" && tidy(written(field)) === tidy(text);
+  };
   const element = find(document);
-  if (!element) return { missing: true };
+  if (!element)
+    return (step === "kept" || step === "enter") && tookOver()
+      ? { focused: true }
+      : { missing: true };
   const tag = element.tagName;
   const type = tag === "INPUT" ? element.type : "";
   const middle = () => {
@@ -457,7 +471,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
     return {};
   };
   const secret = type === "password";
-  const held = () => (element.isContentEditable ? element.innerText : (element.value ?? ""));
+  const held = () => written(element);
   const optionFor = () => {
     const options = [...element.options];
     const found = options.findIndex(
@@ -490,6 +504,7 @@ export function onElement({ attribute, ref, step, text, option, before }) {
       const range = element.min && element.max ? ` ${element.min} to ${element.max}` : "";
       return { problem: `this field takes ${WRITTEN_AS[type] ?? `number${range}`}` };
     },
+    enter: () => ({ focused: focused() === element || tookOver() }),
     kept: async () => {
       await new Promise((resolve) => setTimeout(resolve, KEPT_AFTER_MS));
       if (text === "" || !element.isConnected) return {};

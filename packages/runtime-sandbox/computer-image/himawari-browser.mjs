@@ -13,6 +13,7 @@ import {
   snapshotScript,
   textWindow,
 } from "./browser-page-scripts.mjs";
+import { openProxyWithoutPassword } from "./browser-proxy.mjs";
 
 const ACTIONS = new Set([
   "open",
@@ -260,22 +261,42 @@ class Navigations {
 
 class Loading {
   #open = new Map();
+  #pending = new Set();
   #lastAsked = new WeakMap();
+  #lastMoved = new WeakMap();
   #changed;
 
   constructor(context, changed) {
     this.#changed = changed;
     context.on("request", (request) => {
-      if (!PAGE_CONTENT_TYPES.has(request.resourceType())) return;
       const now = Date.now();
+      this.#pending.add(request);
+      this.#moved(request, now);
+      if (!PAGE_CONTENT_TYPES.has(request.resourceType())) return;
       this.#open.set(request, now);
       const page = frameOf(request)?.page();
       if (page) this.#lastAsked.set(page, now);
     });
+    context.on("response", (response) => this.#moved(response.request(), Date.now()));
     for (const over of ["requestfinished", "requestfailed"])
       context.on(over, (request) => {
+        this.#pending.delete(request);
+        this.#moved(request, Date.now());
         if (this.#open.delete(request)) this.#changed();
       });
+  }
+
+  #moved(request, at) {
+    const page = frameOf(request)?.page();
+    if (page) this.#lastMoved.set(page, at);
+  }
+
+  movedAt(page) {
+    return this.#lastMoved.get(page) ?? 0;
+  }
+
+  pendingOf(page) {
+    return [...this.#pending].filter((request) => frameOf(request)?.page() === page);
   }
 
   askedNothingSince(page, at) {
@@ -291,6 +312,14 @@ class Loading {
   anyOf(requests) {
     return requests.some((request) => this.#open.has(request));
   }
+}
+
+function describeStillLoading(pending) {
+  const waiting = pending
+    .slice(0, REQUEST_SUMMARY_LIMIT)
+    .map((request) => `${hostOf(request.url())} ${request.resourceType()}`);
+  const waitingFor = waiting.length > 0 ? ` (waiting for ${waiting.join(", ")})` : "";
+  return `[this page has not finished loading${waitingFor}; below is what it shows so far, read it again for more]`;
 }
 
 function oneLine(words) {
@@ -971,9 +1000,11 @@ class BrowserSession {
   #signIns;
   #context = null;
   #proxyKey = null;
+  #relay = null;
   #navigations = null;
   #loading = null;
   #unfinished = null;
+  #stillLoading = null;
   #popUps = null;
   #downloads = null;
   #uploads = null;
@@ -1033,6 +1064,7 @@ class BrowserSession {
       await rm(folder, { recursive: true, force: true });
     await openPdfsAsFiles(this.#directory);
     const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
+    if (effective.username) this.#relay = await openProxyWithoutPassword(effective);
     this.#context = await chromium.launchPersistentContext(this.#directory, {
       headless: true,
       acceptDownloads: true,
@@ -1042,7 +1074,7 @@ class BrowserSession {
       handleSIGHUP: false,
       ...(executablePath ? { executablePath } : {}),
       chromiumSandbox: process.env["HIMAWARI_BROWSER_CHROMIUM_SANDBOX"] === "1",
-      proxy: effective,
+      proxy: { server: this.#relay?.server ?? effective.server },
       env,
       args: [
         "--proxy-bypass-list=<-loopback>",
@@ -1080,11 +1112,14 @@ class BrowserSession {
 
   async close() {
     const context = this.#context;
+    const relay = this.#relay;
     this.#context = null;
+    this.#relay = null;
     this.#page = null;
     this.#proxyKey = null;
     for (const watcher of [...this.#watchers]) watcher.end("browser_closed");
     if (context) await context.close().catch(() => undefined);
+    await relay?.close();
   }
 
   watched() {
@@ -1320,6 +1355,7 @@ class BrowserSession {
     this.#blocked = new Set();
     this.#deniedNavigation = null;
     this.#unfinished = null;
+    this.#stillLoading = null;
     if (request.action === "status") return this.#result(request, false);
     await this.#downloads.forgetTold();
     const popUps = this.#popUps;
@@ -1384,7 +1420,7 @@ class BrowserSession {
         this.#page && !this.#page.isClosed() ? this.#page : await this.#context.newPage();
       this.#page = page;
       await this.#navigate(page, request, (timeout) =>
-        page.goto(request.url, { waitUntil: "domcontentloaded", timeout }),
+        page.goto(request.url, { waitUntil: "commit", timeout }),
       );
       return this.#result(request, true);
     }
@@ -1410,7 +1446,7 @@ class BrowserSession {
     if (request.action === "back") {
       const page = this.page();
       await this.#navigate(page, request, (timeout) =>
-        page.goBack({ waitUntil: "domcontentloaded", timeout }),
+        page.goBack({ waitUntil: "commit", timeout }),
       );
       return this.#result(request, true);
     }
@@ -1458,8 +1494,10 @@ class BrowserSession {
         }
         if (kept.lost) throw new BrowserError("BROWSER_ACTION_FAILED", kept.lost);
       }
-      if (request.submit)
-        await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
+      if (!request.submit) return;
+      const { focused } = await ask("enter");
+      if (focused) await page.keyboard.press("Enter");
+      else await target.press("Enter", { timeout: request.actionTimeoutMs, noWaitAfter: true });
     });
     return this.#result(request, true);
   }
@@ -1709,6 +1747,7 @@ class BrowserSession {
     const since = Date.now();
     try {
       await this.#goPast(page, request, go);
+      await this.#parsed(page, request, since);
       await this.#ready(request, since);
     } catch (error) {
       const summary = watch.summary();
@@ -1720,6 +1759,38 @@ class BrowserSession {
       watch.stop();
     }
     this.#throwIfDenied();
+  }
+
+  async #parsed(page, request, since) {
+    const navigations = this.#navigations;
+    const loading = this.#loading;
+    const giveUpAt = since + request.navigationTimeoutMs;
+    let parsed = false;
+    void page.waitForLoadState("domcontentloaded", { timeout: request.navigationTimeoutMs }).then(
+      () => {
+        parsed = true;
+        navigations.look();
+      },
+      () => undefined,
+    );
+    const over = () => parsed || page.isClosed();
+    for (;;) {
+      const now = Date.now();
+      const pending = loading.pendingOf(page);
+      const arriving = pending.some(
+        (asked) => asked.isNavigationRequest() && frameOf(asked) === page.mainFrame(),
+      );
+      const lookAgainAt = arriving
+        ? giveUpAt
+        : Math.min(giveUpAt, loading.movedAt(page) + request.actionTimeoutMs);
+      if (over()) return;
+      if (now >= lookAgainAt) {
+        this.#stillLoading = pending;
+        return;
+      }
+      await navigations.until(over, Math.min(lookAgainAt - now, request.settleMs));
+      this.#hold(request);
+    }
   }
 
   async #goPast(page, request, go) {
@@ -1769,6 +1840,7 @@ class BrowserSession {
       if (!asking) await this.#downloads.settle(limitBytes, request.navigationTimeoutMs);
       downloads = await this.#downloads.tell(limitBytes);
       const parts = popUps.takeNotices();
+      if (this.#stillLoading) parts.push(describeStillLoading(this.#stillLoading));
       if (asking) parts.push(popUps.describe());
       else
         for (const [index, frame] of page.frames().entries()) {

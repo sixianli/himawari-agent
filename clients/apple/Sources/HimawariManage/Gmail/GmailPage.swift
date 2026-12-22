@@ -133,18 +133,17 @@ struct GmailPage: View {
                     icon: nil,
                     title: M.gmailWatch,
                     detail: watching.on ? M.gmailWatchOn : M.gmailWatchOff,
-                    switchState: Binding(get: { watching.on }, set: { on in setWatching(on) }))
+                    isOn: watching.on,
+                    change: setWatching)
             }
         }
     }
 
-    private func setWatching(_ on: Bool) {
-        Task {
-            do {
-                try await store.setWatching(on, reason: on ? M.gmailWatchStart : M.gmailWatchStop)
-            } catch {
-                problem = .failed
-            }
+    private func setWatching(_ on: Bool) async {
+        do {
+            try await store.setWatching(on, reason: on ? M.gmailWatchStart : M.gmailWatchStop)
+        } catch {
+            problem = .failed
         }
     }
 

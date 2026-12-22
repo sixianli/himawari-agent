@@ -227,7 +227,7 @@
             "required": ["role", "platform", "path", "sha256"],
             "properties": {
               "role": {
-                "enum": ["produced", "consumed"]
+                "const": "produced"
               },
               "platform": {
                 "enum": ["linux-x64", "linux-arm64", "macos-arm64"]
@@ -243,15 +243,6 @@
             }
           },
           "minItems": 0
-        },
-        "relatedProjects": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
         }
       }
     },
@@ -410,9 +401,6 @@
             }
           },
           "minItems": 0
-        },
-        "scope": {
-          "enum": ["full", "related"]
         }
       }
     },

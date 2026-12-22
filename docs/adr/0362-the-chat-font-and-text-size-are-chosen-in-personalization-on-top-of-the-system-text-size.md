@@ -6,12 +6,12 @@ approved_version: "bbcbeab575d1"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrU25Avxyq8Q8nrw4vhDwRRU"
 approved_at: "2026-12-19T00:56:36Z"
 approved_choice: "同意，照 v5 做"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-18"
-covers: "clients/apple/Sources/HimawariChat/AnswerFont.swift, clients/apple/Sources/HimawariDesign/AppearancePreferences.swift, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariManage/Settings/AppearancePages.swift"
+covers: "clients/apple/Sources/HimawariDesign/ChatFont.swift, clients/apple/Sources/HimawariDesign/AppearancePreferences.swift, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariManage/Settings/AppearancePages.swift"
 verified_at: b204f88de1a1c08f90087cdd1f8c23c0d361d864
 ---
 
@@ -49,7 +49,7 @@ verified_at: b204f88de1a1c08f90087cdd1f8c23c0d361d864
 1. 现在回答正文是衬线：“英文和数字是苹果系统自带的 New York，中文是随 App 打包的思源宋体（Noto Serif SC）”，自己的气泡是“SF Pro 和苹方”。来源：`docs/ui-ux-design-guide.md` 第 56 条（第 83 行）。
 2. “所有字都跟系统的‘动态字体’走……iPhone App 不给动态字体封顶”。来源：`docs/ui-ux-design-guide.md` 第 73 条（第 119 行）。
 3. 聊天大字号门槛是 `ChatComposerTests.testEveryLineOfTheChatGrowsWithTheTextSize`：系统字号调大后每行字面积要放大 1.5 倍以上。来源：`clients/apple/App/UITests/ChatComposerTests.swift` 第 133 行。
-4. `AnswerFont` 只把 New York 和思源宋体简体级联在一起，并把排版语言固定成英文：`static let fullWidthPunctuationTypesetting = "en"`。来源：`clients/apple/Sources/HimawariChat/AnswerFont.swift`。
+4. `AnswerFont` 只把 New York 和思源宋体简体级联在一起，并把排版语言固定成英文：`static let fullWidthPunctuationTypesetting = "en"`。来源：[当时的 AnswerFont.swift](https://github.com/sixianli/himawari-agent/blob/b204f88de1a1c08f90087cdd1f8c23c0d361d864/clients/apple/Sources/HimawariChat/AnswerFont.swift)（编码后它的内容挪进了 `clients/apple/Sources/HimawariDesign/ChatFont.swift`）。
 5. “个性化”页已有“外观”“气泡颜色”两行，存在 `AppearancePreferences`。来源：`clients/apple/Sources/HimawariManage/HerHubPages.swift` 的 `PersonalizationPage`。
 6. Andy 2026-12-18 原话：字体“最好是像苹果一样的”；“简体中文，还有日文，还有英语三种……都能优雅好看”；字号滑杆“要带震动，并且要有默认大小的一个指示位”；刻度“也太大了吧”。
 7. iPhone 是否预装冬青黑体（Hiragino Sans）、冬青明朝（Hiragino Mincho ProN）：未核实，苹果只找到 macOS 的字体清单。编码时用 UIFont.familyNames 在模拟器上读出来再定。

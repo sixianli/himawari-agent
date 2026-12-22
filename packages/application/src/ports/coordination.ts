@@ -7,12 +7,12 @@ import type {
   SessionId,
   ThreadId,
 } from "@himawari-agent/domain";
-import type { AdmitTriggerCommand } from "@himawari-agent/gateway-contracts";
 import type {
   ExecutionV2Event,
   ExecutionV2Request,
   ExecutionV2Response,
 } from "@himawari-agent/execution-contracts";
+import type { AdmitTriggerCommand } from "@himawari-agent/gateway-contracts";
 import type { DataClassification, JsonObject, PayloadRef } from "./common.js";
 
 export interface WorkerRunBudget {

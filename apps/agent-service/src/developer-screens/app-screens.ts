@@ -24,6 +24,7 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   model: "模型",
   appearance: "外观",
   "bubble-color": "气泡颜色",
+  "chat-text": "聊天文字",
   "server-status": "服务器状态",
   "memory-background": "记忆后台整理",
   developer: "开发者",

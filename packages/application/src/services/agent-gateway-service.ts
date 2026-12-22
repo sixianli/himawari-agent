@@ -1,8 +1,7 @@
 import type { EventSubscription, StreamEvent } from "@himawari-agent/gateway-contracts";
 import {
-  PORT_ERROR_CODES,
-  ApplicationPortError,
   type AgentGatewayPort,
+  ApplicationPortError,
   type GatewayAccessPolicyPort,
   type GatewayAuthenticationContext,
   type GatewayControlPlanePort,
@@ -10,6 +9,7 @@ import {
   type GatewayReadModelPort,
   type GatewayRequestMessage,
   type GatewayRequestResult,
+  PORT_ERROR_CODES,
 } from "../ports/index.js";
 
 export interface AgentGatewayServiceDependencies {

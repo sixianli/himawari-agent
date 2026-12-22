@@ -14,6 +14,8 @@ import {
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const RUN_RULE_FILE = "scripts/check-incident-runs.mjs";
+export const SUITE_WORKFLOW = ".github/workflows/main-iphone.yml";
+export const SUITE_STATE_BRANCH = "main-iphone-state";
 export const RUN_RULE_MARK = "INCIDENT_RUNS_UNCLAIMED";
 const PAGE_SIZE = 100;
 const CLAIM_LINE = /^Incident-run:[ \t]*(.*?)[ \t]*$/gm;
@@ -95,7 +97,7 @@ export function readHistory(root) {
   return { since, claims, errors };
 }
 
-export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
+export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000, 30_000, 60_000];
 
 function retryDelays() {
   const configured = process.env.INCIDENT_RUNS_RETRY_DELAYS_MS;
@@ -213,6 +215,23 @@ export async function withoutCapacityCancels({
     (capacity ? dropped : kept).push(run);
   }
   return { kept, dropped };
+}
+
+export async function runsHandledByProgram({ api, token, repository, runs }) {
+  if (!runs.some((run) => run.path === SUITE_WORKFLOW)) return new Set();
+  let file;
+  try {
+    file = await getJson(
+      api,
+      token,
+      `/repos/${repository}/contents/state.json?ref=${encodeURIComponent(SUITE_STATE_BRANCH)}`,
+    );
+  } catch (error) {
+    if (error.message.includes("status=404")) return new Set();
+    throw error;
+  }
+  const { settledRuns = [] } = JSON.parse(Buffer.from(file.content, "base64").toString("utf8"));
+  return new Set(settledRuns.map(String));
 }
 
 export function workflowScope(root, workflowPath) {
@@ -366,6 +385,8 @@ export async function checkIncidentRuns({
   let runs;
   try {
     runs = await failedRuns({ api, token, repository, since: history.since });
+    const handled = await runsHandledByProgram({ api, token, repository, runs });
+    runs = runs.filter((run) => run.path !== SUITE_WORKFLOW || !handled.has(run.id));
   } catch (error) {
     return { errors: [...history.errors, error.message], notices: [] };
   }

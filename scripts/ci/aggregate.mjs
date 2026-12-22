@@ -1,4 +1,4 @@
-import { validatePolicy } from "./check-policy.mjs";
+import { memberProjects, validatePolicy } from "./check-policy.mjs";
 import {
   contextIdentity,
   deferredMembers,
@@ -9,7 +9,6 @@ import {
   safeRelativePath,
   validateRecord,
 } from "./contracts.mjs";
-import { relatedEligibleProjects, zeroCounts } from "./test-scope.mjs";
 
 const countsProblems = (counts) => {
   const problems = [];
@@ -33,25 +32,29 @@ export function aggregate({ policy, context, needs, reports, toolchainLock }) {
   const failures = [];
   const observed = [];
   const entries = new Map();
-  let relatedScope = false;
   const fail = (checkId, matrixKey, source, reason) =>
     failures.push({ checkId, matrixKey, source, reason });
-  const expectedJobs = policy.checks
-    .filter((check) => check.id !== "required")
-    .map((check) => check.id);
+  const expectedJobs = new Map(
+    policy.checks
+      .filter((check) => check.id !== "required")
+      .map((check) => [
+        check.id,
+        expected.some((entry) => entry.check.id === check.id) ? "success" : "skipped",
+      ]),
+  );
   if (!needs || typeof needs !== "object" || Array.isArray(needs))
     fail("required", "default", "needs", "Missing or invalid needs data");
   else {
-    for (const id of expectedJobs)
-      if (needs[id]?.result !== "success")
+    for (const [id, result] of expectedJobs)
+      if (needs[id]?.result !== result)
         fail(
           id,
           "*",
           "needs",
-          `Upstream result is ${needs[id]?.result ?? "missing"}; only success is accepted`,
+          `Upstream result is ${needs[id]?.result ?? "missing"}; only ${result} is accepted on ${context.event}`,
         );
     for (const id of Object.keys(needs))
-      if (!expectedJobs.includes(id)) fail(id, "*", "needs", "Unknown upstream job");
+      if (!expectedJobs.has(id)) fail(id, "*", "needs", "Unknown upstream job");
   }
   if (!Array.isArray(reports)) fail("required", "default", "reports", "Reports must be an array");
   for (const [index, envelope] of (Array.isArray(reports) ? reports : []).entries()) {
@@ -94,20 +97,7 @@ export function aggregate({ policy, context, needs, reports, toolchainLock }) {
     if (result.exitCode !== 0)
       fail(checkId, matrixKey, source, `Command exit code is ${result.exitCode}`);
     const { check, member } = expectation;
-    const memberProjects = member.projects ?? check.projects;
-    const related = new Set(result.relatedProjects ?? []);
-    if (related.size) {
-      relatedScope = true;
-      if (context.event !== "pull_request")
-        fail(checkId, matrixKey, source, "Related test scope outside pull_request");
-      for (const id of related)
-        if (!memberProjects.includes(id) || !relatedEligibleProjects.includes(id))
-          fail(checkId, matrixKey, source, `Related test scope for ${id} is not allowed`);
-    }
-    const skipped = (counts) =>
-      related.size > 0 && JSON.stringify(counts) === JSON.stringify(zeroCounts());
-    if (!(skipped(result.counts) && memberProjects.every((id) => related.has(id))))
-      for (const reason of countsProblems(result.counts)) fail(checkId, matrixKey, source, reason);
+    for (const reason of countsProblems(result.counts)) fail(checkId, matrixKey, source, reason);
     for (const field of ["node", "os"])
       if (result.toolchain[field] !== member[field])
         fail(checkId, matrixKey, source, `Actual toolchain differs from matrix: ${field}`);
@@ -120,12 +110,14 @@ export function aggregate({ policy, context, needs, reports, toolchainLock }) {
     const projectIds = result.projects.map((project) => project.id);
     if (new Set(projectIds).size !== projectIds.length)
       fail(checkId, matrixKey, source, "Duplicate project counts");
-    if (JSON.stringify([...projectIds].sort()) !== JSON.stringify([...memberProjects].sort()))
+    if (
+      JSON.stringify([...projectIds].sort()) !==
+      JSON.stringify([...memberProjects(check, member)].sort())
+    )
       fail(checkId, matrixKey, source, "Project count set differs from policy");
     for (const project of result.projects)
-      if (!(related.has(project.id) && skipped(project.counts)))
-        for (const reason of countsProblems(project.counts))
-          fail(checkId, matrixKey, source, `${project.id}: ${reason}`);
+      for (const reason of countsProblems(project.counts))
+        fail(checkId, matrixKey, source, `${project.id}: ${reason}`);
     if (result.projects.length)
       for (const field of ["files", "executed", "passed", "failed", "skipped"]) {
         const sum = result.projects.reduce((total, project) => total + project.counts[field], 0);
@@ -165,54 +157,27 @@ export function aggregate({ policy, context, needs, reports, toolchainLock }) {
     const { check, member } = byId.get(id);
     fail(check.id, member.key, "reports", "Missing required matrix member report");
   }
-  const builds = new Map();
   for (const { check, member, id } of expected) {
     const entry = entries.get(id);
     if (!entry) continue;
     const { result, source } = entry;
-    if (check.id === "build") {
-      const matching = result.artifacts.filter(
-        (artifact) => artifact.role === "produced" && artifact.platform === member.key,
+    const produced = result.artifacts.filter(
+      (artifact) => artifact.role === "produced" && artifact.platform === member.key,
+    );
+    if (check.id === "build" && (produced.length !== 1 || result.artifacts.length !== 1))
+      fail(
+        check.id,
+        member.key,
+        source,
+        "Build must produce exactly one matching platform artifact",
       );
-      if (matching.length !== 1 || result.artifacts.length !== 1)
-        fail(
-          check.id,
-          member.key,
-          source,
-          "Build must produce exactly one matching platform artifact",
-        );
-      else builds.set(member.key, matching[0].sha256);
-    }
-  }
-  for (const { check, member, id } of expected) {
-    const entry = entries.get(id);
-    if (!entry) continue;
-    const { result, source } = entry;
-    if (check.id === "tests") {
-      const platform = "linux-x64";
-      const matching = result.artifacts.filter(
-        (artifact) => artifact.role === "consumed" && artifact.platform === platform,
-      );
-      if (
-        matching.length !== 1 ||
-        result.artifacts.length !== 1 ||
-        !builds.has(platform) ||
-        matching[0].sha256 !== builds.get(platform)
-      )
-        fail(
-          check.id,
-          member.key,
-          source,
-          "Consumer artifact differs from this attempt's platform build",
-        );
-    } else if (check.id !== "build" && result.artifacts.length !== 0)
-      fail(check.id, member.key, source, "Unexpected cross-job artifact claim");
+    if (check.id !== "build" && result.artifacts.length !== 0)
+      fail(check.id, member.key, source, "Unexpected artifact claim");
   }
   const summary = {
     schemaVersion: 1,
     ...contextIdentity(context),
     status: failures.length ? "failed" : "passed",
-    scope: relatedScope ? "related" : "full",
     expected: expected.map(({ id }) => id),
     deferred,
     observed,

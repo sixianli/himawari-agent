@@ -230,11 +230,20 @@ export const TOOL_RESULT_DEVICE_ACTION_UNSUPPORTED = fixedPrompt({
 
 export const TOOL_RESULT_DEVICE_ACTION_QUEUED = fixedPrompt({
   id: "tools.result.device-action.queued",
-  purpose: "device_action 已交给设备、还没回报时的说明",
+  purpose: "device_action 设备没领走、动作还排着时的说明",
   usedBy: [TOOLS_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "已经交给设备，还没有收到结果。设备不在线时要等用户点开通知才会做；过了有效期没送到就作废。现在不能说已经做好了。",
+  text: "设备现在不在线，这件事先排着，等用户在设备上打开 Himawari 或点开通知才会做；过了有效期没送到就作废。读取类的结果到了，系统会自动送进这个对话。现在不能说已经做好了，也不要承诺自己过一会儿再试。",
+});
+
+export const TOOL_RESULT_DEVICE_ACTION_AWAITING_DEVICE = fixedPrompt({
+  id: "tools.result.device-action.awaiting-device",
+  purpose: "device_action 设备已经领走、还没回结果时的说明",
+  usedBy: [TOOLS_FILE],
+  layer: "tool-result",
+  output: "free-text",
+  text: "设备在线，已经领走这件事，只是还没有回结果。读取类的结果一到，系统会自动送进这个对话，到时你接着回答。现在照实告诉用户还在等设备回结果；不要说设备不在线，不要让用户打开 App、点通知或检查网络，也不要承诺自己过一会儿再试。现在不能说已经做好了。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_SUCCEEDED = fixedPrompt({
@@ -460,7 +469,7 @@ export const TOOL_RESULT_DEVICE_ACTION_USAGE_LOCATION_CURRENT = fixedPrompt({
   usedBy: [REGISTRY_FILE],
   layer: "tool-result",
   output: "free-text",
-  text: "让这台设备现在定一次位，拿到用户此刻在哪。用户问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，直接使用，不要先去翻感知记录；不用先问用户。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示用户只给了大概位置，误差可能有几公里）、at（定位时间）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。",
+  text: "让这台设备现在定一次位，拿到用户此刻在哪。用户问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，直接使用，不要先去翻感知记录；不用先问用户。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示用户只给了大概位置，误差可能有几公里）、at（这个位置是什么时候定的；离现在超过一两分钟时，告诉用户这是几分钟前的位置）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。",
 });
 
 export const TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ = fixedPrompt({

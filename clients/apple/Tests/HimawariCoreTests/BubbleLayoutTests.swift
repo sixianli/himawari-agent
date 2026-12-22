@@ -94,4 +94,17 @@ import Testing
         ])
         #expect(placed["queued"]?.gapAbove == .inGroup)
     }
+
+    @Test func aCardKeepsItsOwnGapUnderItsStepWhoeverSpokeLastAndTheUsualGapElsewhere() {
+        for speaker in [BubbleSpeaker.owner, .her] {
+            let placed = BubbleLayout.place([
+                BubbleEntry(id: "said", speaker: speaker, at: nil),
+                .step(id: "process:run"),
+                .card(id: "approvals:run", ofStep: "process:run"),
+            ])
+            #expect(placed["approvals:run"]?.gapAbove == .underItsStep)
+        }
+        let apart = BubbleLayout.place([BubbleEntry(id: "said", speaker: .her, at: nil), .card(id: "approvals:run", ofStep: "process:run")])
+        #expect(apart["approvals:run"]?.gapAbove == .aroundStep)
+    }
 }

@@ -405,6 +405,7 @@ export const threadSummaryV3Schema = object({
   pinOrder: nullable(integer(0)),
   answerLocale: answerLocaleSchema,
   messageWatermark: integer(0),
+  removalRevision: integer(0),
   sourceThreadId: nullable(machineString),
   sourceWatermark: nullable(integer(1)),
   createdAt: timestamp,

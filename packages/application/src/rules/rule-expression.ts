@@ -1,9 +1,9 @@
 import {
   type ASTNode,
+  TypeError as CelTypeError,
   Environment,
   ParseError,
   type ParseResult,
-  TypeError as CelTypeError,
 } from "@marcbachmann/cel-js";
 import { RULE_GATES, type RuleGate, ruleFields } from "./field-catalog.js";
 

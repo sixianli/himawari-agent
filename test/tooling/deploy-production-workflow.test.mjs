@@ -130,7 +130,7 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-describe("合进 main 就上线：只认内容一模一样、通过了完整 CI 的合并队列候选", () => {
+describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合并队列候选", () => {
   it("main 一有推送就触发，不等合并后的重复确认，也没有固定等待", () => {
     expect(workflow.on.push).toEqual({ branches: ["main"] });
     expect(workflow.on.workflow_run).toBeUndefined();

@@ -27,4 +27,12 @@ struct MessageReplyTests {
         #expect(MessageReply.quoteLine("## 明天\n**大阪**晴，见[天气](https://example.com)") == "明天 大阪晴，见天气")
         #expect(MessageReply.quoteLine("<file name=\"a.pdf\" ref=\"r\" bytes=\"3\" kind=\"pdf\"/>") == "a.pdf")
     }
+
+    @Test func quotingALongAnswerReadsOnlyItsBeginning() {
+        let answer = String(repeating: "**大阪**晴，记得带伞。", count: 5000)
+        let line = MessageReply.quoteLine(answer)
+        #expect(line.hasPrefix("大阪晴，记得带伞。大阪晴"))
+        #expect(line.count <= MessageReply.quotedCharacters)
+        #expect(line.count > 300)
+    }
 }

@@ -11,6 +11,6 @@
 
 两步先后运行，不叠加，峰值约为上限的八分之一。写盘产生的文件缓存算在内存池里，但内核可以随时回收，不会触发杀进程。
 
-没有量的：收报告（`run-share.mjs collect`）和汇总（`required.mjs`）两步需要 CI 服务器上的报告目录，本地量不了；它们各是一个 Node 进程，读最多 8 份报告。检出和 `actions/setup-node` 也没有量。
+没有量的：收报告（当时的 [run-share.mjs](https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/scripts/ci/run-share.mjs) 的 `collect`）和汇总（`required.mjs`）两步需要 CI 服务器上的报告目录，本地量不了；它们各是一个 Node 进程，读最多 8 份报告。检出和 `actions/setup-node` 也没有量。
 
 局限：这是容器里的数，不是 CI 服务器上的数。真机上的峰值在第一次完整运行后用 `systemctl show ghgate.slice -p MemoryPeak` 读（运行手册排错表“汇总作业被系统杀掉”一行）。真机上已经看到的只有：草稿运行的汇总作业在 `ci-vps-gate` 上 7 秒结束（运行 43257576947）。

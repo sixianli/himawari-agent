@@ -43,7 +43,7 @@ export function gateSummaryMarkdown(summary) {
     "",
     ...(summary.deferred?.length
       ? [
-          `这次是 ${cell(summary.event)}，${summary.deferred.map(cell).join("、")} 不在这里跑，留给合并队列候选跑完整 CI（ADR 0353）。`,
+          `这次是 ${cell(summary.event)}，${summary.deferred.map(cell).join("、")} 不在这里跑：PR 上跑静态检查、编译、安全、工具测试和单元测试，合并队列候选跑静态检查、单元测试和集成测试（ADR 0373）。`,
           "",
         ]
       : []),

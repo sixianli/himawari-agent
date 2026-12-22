@@ -4,12 +4,11 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { changedEntries, pullBase } from "../../../scripts/check-core-change-tests.mjs";
+import { CHANGES_DIRECTORY, NO_CHANGE } from "./changelog-fragment-files.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
-export const CHANGES_DIRECTORY = "clients/apple/Sources/HimawariManage/Changes";
 export const FRAGMENT_NAME = /^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.txt$/u;
-export const NO_CHANGE = "无";
 const MAX_LENGTH = 80;
 const APP_SOURCE =
   /^clients\/apple\/(?:Sources|App)\/.+\.(?:swift|plist|xcassets|json|strings|stringsdict|png|pdf|svg)$/u;

@@ -102,13 +102,24 @@ public final class DoneActionsStore {
 
     public func load() async {
         do {
-            apply(try await read(Page(threadId: nil, before: nil)))
+            apply(try await readAsFarAs(entries.last))
             phase = .loaded
         } catch let error as ManageGatewayError where TimersStore.isUnsupported(error) {
             phase = .unsupported
         } catch {
             if phase != .loaded { phase = .failed }
         }
+    }
+
+    private func readAsFarAs(_ oldest: DoneAction?) async throws -> DoneActionsSnapshot {
+        var snapshot = try await read(Page(threadId: nil, before: nil))
+        while let oldest, snapshot.more, let last = snapshot.entries.last,
+              last.createdAt >= oldest.createdAt, last.entryId != oldest.entryId {
+            let next = snapshot.followed(by: try await read(Page(threadId: nil, before: last)))
+            guard next.entries.count > snapshot.entries.count else { break }
+            snapshot = next
+        }
+        return snapshot
     }
 
     public func loadMore() async {

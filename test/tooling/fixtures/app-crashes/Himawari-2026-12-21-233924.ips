@@ -1,0 +1,555 @@
+{"app_name": "Himawari", "timestamp": "2026-12-21 23:40:05.00 +0000", "bundleID": "win.siyi.himawari.app", "bug_type": "309", "name": "Himawari"}
+{
+ "captureTime": "2026-12-21 23:39:24.5784 +0000",
+ "exception": {
+  "codes": "0x0000000000000001, 0x0000000000000010",
+  "rawCodes": [
+   1,
+   16
+  ],
+  "type": "EXC_BAD_ACCESS",
+  "signal": "SIGSEGV",
+  "subtype": "KERN_INVALID_ADDRESS at 0x0000000000000010"
+ },
+ "faultingThread": 0,
+ "usedImages": [
+  {
+   "name": "libobjc.A.dylib"
+  },
+  {
+   "name": "libswiftCore.dylib"
+  },
+  {
+   "name": "Himawari.debug.dylib"
+  },
+  {
+   "name": "SwiftUI"
+  },
+  {
+   "name": "SwiftUICore"
+  },
+  {
+   "name": "AttributeGraph"
+  },
+  {
+   "name": "UIKitCore"
+  },
+  {
+   "name": "UpdateCycle"
+  },
+  {
+   "name": "CoreFoundation"
+  },
+  {
+   "name": "GraphicsServices"
+  },
+  {
+   "name": "dyld_sim"
+  },
+  {
+   "name": "dyld"
+  },
+  {
+   "name": "libsystem_kernel.dylib"
+  },
+  {
+   "name": "Foundation"
+  },
+  {
+   "name": "SceneKit"
+  },
+  {
+   "name": "libsystem_pthread.dylib"
+  },
+  {
+   "name": "libsystem_platform.dylib"
+  },
+  {
+   "name": "libsystem_malloc.dylib"
+  },
+  {
+   "name": "CoreGraphics"
+  },
+  {
+   "name": "libdispatch.dylib"
+  }
+ ],
+ "threads": [
+  {
+   "frames": [
+    {
+     "imageIndex": 0,
+     "symbol": "objc_msgSend"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "Dictionary._Variant.setValue(_:forKey:)"
+    },
+    {
+     "imageIndex": 1,
+     "symbol": "Dictionary.subscript.setter"
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "AvatarScene.showFace(_:)",
+     "sourceFile": "AvatarScene.swift",
+     "sourceLine": 569
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "AvatarScene.apply(_:)",
+     "sourceFile": "AvatarScene.swift",
+     "sourceLine": 514
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "AvatarDriver.holdStill()",
+     "sourceFile": "AvatarView.swift",
+     "sourceLine": 47
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "static AvatarPlayback.run(_:driver:still:shown:)",
+     "sourceFile": "AvatarView.swift",
+     "sourceLine": 78
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "AvatarCanvas.updateUIView(_:context:)",
+     "sourceFile": "AvatarView.swift",
+     "sourceLine": 141
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "protocol witness for UIViewRepresentable.updateUIView(_:context:) in conformance AvatarCanvas",
+     "sourceFile": "/<compiler-generated>"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "PlatformViewRepresentableAdaptor.updateViewProvider(_:context:)"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "closure #1 in closure #1 in closure #7 in closure #1 in PlatformViewChild.updateValue()"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "ViewRendererHost.performExternalUpdate(_:)"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "closure #1 in closure #7 in closure #1 in PlatformViewChild.updateValue()"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "closure #1 in PlatformViewChild.updateValue()"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "partial apply for implicit closure #1 in closure #1 in closure #1 in Attribute.init<A>(_:)"
+    },
+    {
+     "imageIndex": 5,
+     "symbol": "AG::Graph::UpdateStack::update()"
+    },
+    {
+     "imageIndex": 5,
+     "symbol": "AG::Subgraph::update(unsigned int)"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "specialized GraphHost.runTransaction(_:do:id:)"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "GraphHost.flushTransactions()"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "<deduplicated_symbol>"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "<deduplicated_symbol>"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "ViewGraphRootValueUpdater._updateViewGraph<A>(body:)"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "ViewGraphRootValueUpdater.updateGraph<A>(body:)"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "closure #1 in closure #1 in closure #1 in _UIHostingView.beginTransaction()"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "partial apply for closure #1 in closure #1 in closure #1 in _UIHostingView.beginTransaction()"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "closure #1 in static Update.ensure<A>(_:)"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "static Update.ensure<A>(_:)"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "partial apply for closure #1 in closure #1 in _UIHostingView.beginTransaction()"
+    },
+    {
+     "imageIndex": 6
+    },
+    {
+     "imageIndex": 6
+    },
+    {
+     "imageIndex": 6
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "static Update.dispatchImmediately<A>(reason:_:)"
+    },
+    {
+     "imageIndex": 4,
+     "symbol": "static ViewGraphHostUpdate.dispatchImmediately<A>(_:)"
+    },
+    {
+     "imageIndex": 6
+    },
+    {
+     "imageIndex": 6
+    },
+    {
+     "imageIndex": 6,
+     "symbol": "_UIUpdateSequenceRunNext"
+    },
+    {
+     "imageIndex": 6,
+     "symbol": "schedulerStepScheduledMainSectionContinue"
+    },
+    {
+     "imageIndex": 7,
+     "symbol": "UC::DriverCore::continueProcessing()"
+    },
+    {
+     "imageIndex": 8,
+     "symbol": "__CFMachPortPerform"
+    },
+    {
+     "imageIndex": 8,
+     "symbol": "__CFRUNLOOP_IS_CALLING_OUT_TO_A_SOURCE1_PERFORM_FUNCTION__"
+    },
+    {
+     "imageIndex": 8,
+     "symbol": "__CFRunLoopDoSource1"
+    },
+    {
+     "imageIndex": 8,
+     "symbol": "__CFRunLoopRun"
+    },
+    {
+     "imageIndex": 8,
+     "symbol": "_CFRunLoopRunSpecificWithOptions"
+    },
+    {
+     "imageIndex": 9,
+     "symbol": "GSEventRunModal"
+    },
+    {
+     "imageIndex": 6,
+     "symbol": "-[UIApplication _run]"
+    },
+    {
+     "imageIndex": 6,
+     "symbol": "UIApplicationMain"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "closure #1 in KitRendererCommon(_:)"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "runApp<A>(_:)"
+    },
+    {
+     "imageIndex": 3,
+     "symbol": "static App.main()"
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "static HimawariApp.$main()",
+     "sourceFile": "/<compiler-generated>"
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "__debug_main_executable_dylib_entry_point",
+     "sourceFile": "HimawariApp.swift"
+    },
+    {
+     "imageIndex": 10,
+     "symbol": "start_sim"
+    },
+    {
+     "imageIndex": 11,
+     "symbol": "start"
+    }
+   ],
+   "queue": "com.apple.main-thread"
+  },
+  {
+   "frames": []
+  },
+  {
+   "frames": [],
+   "queue": "com.apple.root.utility-qos"
+  },
+  {
+   "frames": []
+  },
+  {
+   "frames": []
+  },
+  {
+   "frames": []
+  },
+  {
+   "frames": [],
+   "name": "com.apple.uikit.eventfetch-thread"
+  },
+  {
+   "frames": []
+  },
+  {
+   "frames": [],
+   "name": "AXSpeech"
+  },
+  {
+   "frames": []
+  },
+  {
+   "frames": [],
+   "name": "com.apple.NSURLConnectionLoader"
+  },
+  {
+   "frames": []
+  },
+  {
+   "frames": [
+    {
+     "imageIndex": 12,
+     "symbol": "mach_msg2_trap"
+    },
+    {
+     "imageIndex": 12,
+     "symbol": "mach_msg2_internal"
+    },
+    {
+     "imageIndex": 12,
+     "symbol": "mach_msg_overwrite"
+    },
+    {
+     "imageIndex": 12,
+     "symbol": "mach_msg"
+    },
+    {
+     "imageIndex": 8,
+     "symbol": "__CFRunLoopServiceMachPort"
+    },
+    {
+     "imageIndex": 8,
+     "symbol": "__CFRunLoopRun"
+    },
+    {
+     "imageIndex": 8,
+     "symbol": "_CFRunLoopRunSpecificWithOptions"
+    },
+    {
+     "imageIndex": 13,
+     "symbol": "-[NSRunLoop(NSRunLoop) runMode:beforeDate:]"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "__85-[SCNView(SCNDisplayLink) _initializeDisplayLinkWithScreen:policy:completionHandler:]_block_invoke"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "__SCNRenderThread_start__"
+    },
+    {
+     "imageIndex": 15,
+     "symbol": "_pthread_start"
+    },
+    {
+     "imageIndex": 15,
+     "symbol": "thread_start"
+    }
+   ],
+   "name": "com.apple.scenekit.scnview-renderer"
+  },
+  {
+   "frames": []
+  },
+  {
+   "frames": []
+  },
+  {
+   "frames": []
+  },
+  {
+   "frames": [
+    {
+     "imageIndex": 16,
+     "symbol": "__bzero"
+    },
+    {
+     "imageIndex": 17,
+     "symbol": "_xzm_segment_group_clear_chunk"
+    },
+    {
+     "imageIndex": 17,
+     "symbol": "xzm_segment_group_alloc_chunk"
+    },
+    {
+     "imageIndex": 17,
+     "symbol": "_xzm_malloc_large_huge"
+    },
+    {
+     "imageIndex": 18,
+     "symbol": "create_image_data_handle"
+    },
+    {
+     "imageIndex": 18,
+     "symbol": "img_data_lock"
+    },
+    {
+     "imageIndex": 18,
+     "symbol": "CGSImageDataLock"
+    },
+    {
+     "imageIndex": 18,
+     "symbol": "ripc_AcquireRIPImageData"
+    },
+    {
+     "imageIndex": 18,
+     "symbol": "ripc_DrawImage"
+    },
+    {
+     "imageIndex": 18,
+     "symbol": "CGContextDrawImageWithOptions"
+    },
+    {
+     "imageIndex": 18,
+     "symbol": "CGContextDrawImage"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "C3DCreateCGBitmapContextRefFromCGImageRef"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "C3DImageCacheBitmap"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "-[SCNMaterialProperty _updateC3DImageWithContents:]"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "-[SCNMaterialProperty setImage:]"
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "AvatarScene.showFace(_:)",
+     "sourceFile": "AvatarScene.swift",
+     "sourceLine": 570
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "AvatarScene.apply(_:)",
+     "sourceFile": "AvatarScene.swift",
+     "sourceLine": 514
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "AvatarDriver.renderer(_:updateAtTime:)",
+     "sourceFile": "AvatarView.swift",
+     "sourceLine": 54
+    },
+    {
+     "imageIndex": 2,
+     "symbol": "@objc AvatarDriver.renderer(_:updateAtTime:)",
+     "sourceFile": "/<compiler-generated>"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "-[SCNRenderer _update:]"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "-[SCNRenderer _drawSceneWithNewRenderer:]"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "-[SCNRenderer _drawScene:]"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "-[SCNRenderer _drawAtTime:]"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "-[SCNView _drawAtTime:]"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "__83-[NSObject(SCN_DisplayLinkExtensions) SCN_setupDisplayLinkWithQueue:screen:policy:]_block_invoke"
+    },
+    {
+     "imageIndex": 14,
+     "symbol": "-[SCNDisplayLink _displayLinkCallbackReturningImmediately]"
+    },
+    {
+     "imageIndex": 19,
+     "symbol": "_dispatch_client_callout"
+    },
+    {
+     "imageIndex": 19,
+     "symbol": "_dispatch_continuation_pop"
+    },
+    {
+     "imageIndex": 19,
+     "symbol": "_dispatch_source_invoke"
+    },
+    {
+     "imageIndex": 19,
+     "symbol": "_dispatch_lane_serial_drain"
+    },
+    {
+     "imageIndex": 19,
+     "symbol": "_dispatch_lane_invoke"
+    },
+    {
+     "imageIndex": 19,
+     "symbol": "_dispatch_root_queue_drain_deferred_wlh"
+    },
+    {
+     "imageIndex": 19,
+     "symbol": "_dispatch_workloop_worker_thread"
+    },
+    {
+     "imageIndex": 15,
+     "symbol": "_pthread_wqthread"
+    },
+    {
+     "imageIndex": 15,
+     "symbol": "start_wqthread"
+    }
+   ],
+   "queue": "com.apple.scenekit.renderingQueue.HimawariDesign.AvatarSurface0x105a6a300"
+  }
+ ]
+}

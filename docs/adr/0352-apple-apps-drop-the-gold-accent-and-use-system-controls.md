@@ -151,3 +151,4 @@ verified_at: afe8ac679bf8862d8dc70fc8b2f432a4f91b2777
 - 金色只剩在标志和形象里，App 其他地方是黑白灰加系统绿、红。
 - 以前按“金色是唯一强调色”写的测试和检查（例如 `HimawariDesign` 里删掉绿色状态色的那条）要跟着改。
 - Mac App 和分享面板一起去掉金色（它们也在最外层设了 `.tint(Color.hmSun)`）；Apple Watch App 以后做界面时照同一条。
+- 第 7 条里“右边只有一个圆钮，空的时候是麦克风，有字是发送”已由 [ADR 0384](0384-the-chat-input-is-one-thin-bar-whose-buttons-appear-only-when-they-can-act.md) 改掉：麦克风只画线条，单独在圆钮左边，有东西可发时才出现发送；“发送原地变停止、不闪不跳”不变。

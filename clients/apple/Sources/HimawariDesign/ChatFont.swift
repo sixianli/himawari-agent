@@ -1,0 +1,250 @@
+import CoreText
+import Foundation
+import SwiftUI
+#if canImport(UIKit)
+import UIKit
+typealias PlatformFont = UIFont
+typealias PlatformFontDescriptor = UIFontDescriptor
+#elseif canImport(AppKit)
+import AppKit
+typealias PlatformFont = NSFont
+typealias PlatformFontDescriptor = NSFontDescriptor
+#endif
+
+public enum ChatScript: String, Hashable, Sendable {
+    case chinese
+    case japanese
+
+    public var language: String {
+        switch self {
+        case .chinese: "zh-Hans"
+        case .japanese: "ja"
+        }
+    }
+
+    public static func of(_ text: String) -> ChatScript {
+        text.unicodeScalars.contains(where: isKana) ? .japanese : .chinese
+    }
+
+    static func isKana(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x3041...0x30FF, 0x31F0...0x31FF, 0xFF66...0xFF9F: true
+        default: false
+        }
+    }
+}
+
+public enum ChatFontChoice: Hashable, Sendable {
+    case system
+    case serif
+    case family(String)
+
+    private static let familyPrefix = "family:"
+
+    public init(stored: String?) {
+        switch stored {
+        case "serif":
+            self = .serif
+        case let value? where value.hasPrefix(Self.familyPrefix) && value.count > Self.familyPrefix.count:
+            self = .family(String(value.dropFirst(Self.familyPrefix.count)))
+        default:
+            self = .system
+        }
+    }
+
+    public var stored: String {
+        switch self {
+        case .system: "system"
+        case .serif: "serif"
+        case let .family(name): Self.familyPrefix + name
+        }
+    }
+
+    public var familyName: String? {
+        if case let .family(name) = self { return name }
+        return nil
+    }
+}
+
+public enum ChatTextSize {
+    public static let steps = -3...4
+    public static let standard = 0
+
+    public static func clamped(_ step: Int) -> Int {
+        min(max(step, steps.lowerBound), steps.upperBound)
+    }
+
+    public static func shifted(_ size: DynamicTypeSize, by step: Int) -> DynamicTypeSize {
+        let all = DynamicTypeSize.allCases
+        guard let index = all.firstIndex(of: size) else { return size }
+        return all[min(max(index + clamped(step), 0), all.count - 1)]
+    }
+}
+
+extension EnvironmentValues {
+    @Entry public var chatFont: ChatFontChoice = .system
+    @Entry public var chatSizeStep: Int = ChatTextSize.standard
+}
+
+public enum ChatFont {
+    public static let fullWidthPunctuationTypesetting = "en"
+    public static let chineseSerifRegular = "NotoSerifSC-Regular"
+    public static let chineseSerifSemibold = "NotoSerifSC-SemiBold"
+    public static let japaneseSerifRegular = "NotoSerifJP-Regular"
+    public static let japaneseSerifSemibold = "NotoSerifJP-SemiBold"
+
+    public static let registered: Bool = {
+        let names = [chineseSerifRegular, chineseSerifSemibold, japaneseSerifRegular, japaneseSerifSemibold]
+        let urls = names.compactMap {
+            Bundle.module.url(forResource: $0, withExtension: "otf", subdirectory: "Fonts") ?? Bundle.module.url(forResource: $0, withExtension: "otf")
+        }
+        return urls.count == names.count && urls.allSatisfy { CTFontManagerRegisterFontsForURL($0 as CFURL, .process, nil) }
+    }()
+
+    private static let madeLock = NSLock()
+    nonisolated(unsafe) private static var made: [String: PlatformFont] = [:]
+
+    public static func make(size: CGFloat, semibold: Bool, choice: ChatFontChoice = .system, script: ChatScript = .chinese) -> CTFont {
+        platform(size: size, semibold: semibold, choice: choice, script: script) as CTFont
+    }
+
+    #if canImport(UIKit)
+    public static func uiFont(size: CGFloat, semibold: Bool, choice: ChatFontChoice, script: ChatScript) -> UIFont {
+        platform(size: size, semibold: semibold, choice: choice, script: script)
+    }
+    #endif
+
+    static func platform(size: CGFloat, semibold: Bool, choice: ChatFontChoice, script: ChatScript) -> PlatformFont {
+        cached("\(size)|\(semibold)|\(choice.stored)|\(script.rawValue)") {
+            build(size: size, semibold: semibold, choice: choice, script: script, styled: nil)
+        }
+    }
+
+    @MainActor
+    static func platform(size: CGFloat, semibold: Bool, choice: ChatFontChoice, script: ChatScript, following style: ChatTextStyle) -> PlatformFont {
+        cached("\(size)|\(semibold)|\(choice.stored)|\(script.rawValue)|\(style.style)|\(style.textSize)|\(style.boldText)") {
+            build(size: size, semibold: semibold, choice: choice, script: script, styled: style.descriptor(semibold: semibold))
+        }
+    }
+
+    private static func cached(_ key: String, _ build: () -> PlatformFont) -> PlatformFont {
+        if let font = madeLock.withLock({ made[key] }) { return font }
+        let font = build()
+        madeLock.withLock { made[key] = font }
+        return font
+    }
+
+    public static func serifName(for script: ChatScript, semibold: Bool) -> String {
+        switch script {
+        case .chinese: semibold ? chineseSerifSemibold : chineseSerifRegular
+        case .japanese: semibold ? japaneseSerifSemibold : japaneseSerifRegular
+        }
+    }
+
+    public static func familyExists(_ name: String) -> Bool {
+        let descriptor = PlatformFontDescriptor(fontAttributes: [.family: name])
+        return !descriptor.matchingFontDescriptors(withMandatoryKeys: [.family]).isEmpty
+    }
+
+    private static func build(size: CGFloat, semibold: Bool, choice: ChatFontChoice, script: ChatScript, styled: PlatformFontDescriptor?) -> PlatformFont {
+        let weight: PlatformFont.Weight = semibold ? .semibold : .regular
+        let system = PlatformFont.systemFont(ofSize: size, weight: weight)
+        #if DEBUG && canImport(UIKit)
+        if AnswerFontBench.systemFont { return system }
+        #endif
+        let systemDescriptor = styled ?? system.fontDescriptor
+        var drawnSize = styled == nil ? size : 0
+        let latin: PlatformFontDescriptor
+        var cascade: [Any] = []
+        switch choice {
+        case .system:
+            latin = systemDescriptor
+        case .serif:
+            _ = registered
+            latin = systemDescriptor.withDesign(.serif) ?? systemDescriptor
+            cascade.append(PlatformFontDescriptor(name: serifName(for: script, semibold: semibold), size: size))
+        case let .family(name):
+            if familyExists(name) {
+                latin = PlatformFontDescriptor(fontAttributes: [.family: name, .traits: [PlatformFontDescriptor.TraitKey.weight: weight.rawValue]])
+                drawnSize = size
+            } else {
+                latin = systemDescriptor
+            }
+        }
+        cascade += systemCascade(for: system, script: script)
+        let descriptor = latin.addingAttributes([.cascadeList: cascade])
+        #if canImport(UIKit)
+        return UIFont(descriptor: descriptor, size: drawnSize)
+        #else
+        return NSFont(descriptor: descriptor, size: drawnSize) ?? system
+        #endif
+    }
+
+    private static func systemCascade(for system: PlatformFont, script: ChatScript) -> [Any] {
+        (CTFontCopyDefaultCascadeListForLanguages(system as CTFont, [script.language] as CFArray) as? [CTFontDescriptor]) ?? []
+    }
+}
+
+#if DEBUG
+public enum AnswerFontBench {
+    nonisolated(unsafe) public static var systemFont = false
+}
+#endif
+
+struct ChatTextStyle {
+    let style: Font.TextStyle
+    let textSize: DynamicTypeSize
+    let boldText: Bool
+
+    init?(_ token: TypeToken, textSize: DynamicTypeSize, boldText: Bool) {
+        guard let style = token.textStyle else { return nil }
+        self.style = style
+        self.textSize = textSize
+        self.boldText = boldText
+    }
+
+    @MainActor
+    func descriptor(semibold: Bool) -> PlatformFontDescriptor? {
+        #if os(iOS)
+        let traits = UITraitCollection { traits in
+            traits.preferredContentSizeCategory = UIContentSizeCategory(textSize)
+            traits.legibilityWeight = boldText ? .bold : .regular
+        }
+        let regular = UIFontDescriptor.preferredFontDescriptor(withTextStyle: TextScale.uiStyle(style), compatibleWith: traits)
+        return semibold ? regular.withSymbolicTraits(.traitBold) : regular
+        #else
+        return nil
+        #endif
+    }
+}
+
+struct ChatType: ViewModifier {
+    let token: TypeToken
+    let semibold: Bool
+    let script: ChatScript
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.chatFont) private var choice
+
+    func body(content: Content) -> some View {
+        let ratio = TextScale.ratio(for: dynamicTypeSize, style: token.textStyle)
+        content
+            .font(Font(font(size: token.size * ratio) as CTFont))
+            .tracking(token.tracking)
+            .typesettingLanguage(Locale.Language(identifier: ChatFont.fullWidthPunctuationTypesetting))
+            .hmLineHeight(token.lineHeight.map { $0 * ratio })
+    }
+
+    private func font(size: CGFloat) -> PlatformFont {
+        guard let style = ChatTextStyle(token, textSize: dynamicTypeSize, boldText: legibilityWeight == .bold) else {
+            return ChatFont.platform(size: size, semibold: semibold, choice: choice, script: script)
+        }
+        return ChatFont.platform(size: size, semibold: semibold, choice: choice, script: script, following: style)
+    }
+}
+
+extension View {
+    public func chatType(_ token: TypeToken, semibold: Bool = false, script: ChatScript = .chinese) -> some View {
+        modifier(ChatType(token: token, semibold: semibold, script: script))
+    }
+}

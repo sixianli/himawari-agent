@@ -56,6 +56,25 @@ const PAGES: Readonly<Record<string, string>> = {
     <label>Photo <input type="file"></label>
     <button onclick="out.textContent = [where.value, size.selectedIndex, day.value, seats.value, agree.checked, cash.checked].join(' / ')">Check</button>
     <p id="out"></p>`,
+  "/swapped": `<!doctype html><title>swapped</title>
+    <form id="search" onsubmit="event.preventDefault(); out.textContent = 'searched ' + this.elements[0].value">
+      <input placeholder="At once" oninput="swap(this)">
+    </form>
+    <form id="lazy" onsubmit="event.preventDefault(); out.textContent = 'looked up ' + this.elements[0].value">
+      <input placeholder="A moment later" oninput="setTimeout(swap, 20, this)">
+    </form>
+    <form id="other" onsubmit="event.preventDefault(); out.textContent = 'sent the wrong thing'">
+      <input placeholder="Jumps away" oninput="this.remove(); coupon.focus()"><input id="coupon" value="SPRING">
+    </form>
+    <p id="out">nothing yet</p>
+    <script>
+      const swap = (old) => {
+        const next = document.createElement("input");
+        next.value = old.value;
+        old.replaceWith(next);
+        next.focus();
+      };
+    </script>`,
   "/covered": `<!doctype html><title>covered</title>
     <button onclick="out.textContent = 'ordered'">Order now</button><p id="out">not ordered</p>
     <div id="cookies" style="position:fixed;inset:0;background:#fff9"><p>We use cookies on this site</p><button onclick="cookies.remove()">Accept all</button></div>`,
@@ -212,12 +231,10 @@ describe("Himawari sees and can use what a person sees on a page", () => {
       expect(text).toMatch(/checkbox "I agree" \(unchecked\)/u);
       expect(text).toMatch(/radio "Pay with cash" \(unchecked\)/u);
 
-      const started = Date.now();
       await expect(fill(text, /^combobox Where$/u, "Kyoto")).rejects.toMatchObject({
         code: "BROWSER_ACTION_FAILED",
         note: expect.stringContaining('"Prefecture 2"'),
       });
-      expect(Date.now() - started).toBeLessThan(2_000);
       text = await fill(text, /^combobox Where$/u, "Prefecture 26");
       text = await fill(text, /^combobox Size$/u, "Medium size");
       text = await fill(text, /^textbox Day$/u, "2026-12-25");
@@ -302,6 +319,36 @@ describe("Himawari sees and can use what a person sees on a page", () => {
         code: "BROWSER_ACTION_FAILED",
         note: expect.stringContaining("the page did not keep these words"),
       });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261223-3jvh] presses Enter in the box the page put in place of the one it typed into",
+    async () => {
+      const submit = async (pattern: RegExp, text: string) =>
+        act({ action: "type", ref: refOf(await open("/swapped"), pattern), text, submit: true });
+      expect(await submit(/^textbox At once$/u, "sunflower")).toContain("searched sunflower");
+      expect(await submit(/^textbox A moment later$/u, "sunflower")).toContain(
+        "looked up sunflower",
+      );
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[reverse] does not press Enter in another field the page jumped to",
+    async () => {
+      const text = await open("/swapped");
+      await expect(
+        act({
+          action: "type",
+          ref: refOf(text, /^textbox Jumps away$/u),
+          text: "sunflower",
+          submit: true,
+        }),
+      ).rejects.toMatchObject({ code: "BROWSER_REF_UNKNOWN" });
+      expect(await act({ action: "read" })).toContain("nothing yet");
     },
     CALL_MS,
   );

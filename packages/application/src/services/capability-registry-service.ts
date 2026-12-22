@@ -6,7 +6,7 @@ import type {
   CapabilityRegistryStorePort,
   IssueCapabilityExecutionHandleInput,
 } from "../ports/capabilities.js";
-import { PORT_ERROR_CODES, ApplicationPortError } from "../ports/common.js";
+import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;

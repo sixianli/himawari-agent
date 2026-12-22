@@ -7,6 +7,7 @@ import {
   DEVICE_ACTION_REGISTRATIONS,
   type DeviceActionRegistration,
   DeviceActionRegistry,
+  PERCEPTION_CONFIGURATION_DEFAULTS,
 } from "@himawari-agent/application";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -95,6 +96,20 @@ describe("[iOS-9B] the iPhone and the server name device actions the same way", 
     expect([...server].filter((name) => !iphone.has(name)).sort()).toEqual([]);
     const known = new Set(DEVICE_ACTION_REGISTRATIONS.map((registration) => registration.name));
     expect([...iphone].filter((name) => !known.has(name)).sort()).toEqual([]);
+  });
+});
+
+describe("[I-261222-gmc4] the iPhone answers where it is before the server stops waiting", () => {
+  it("leaves at least five seconds of the server's wait for the round trip", () => {
+    const source = readFileSync(
+      path.join(packagePath, "Sources/HimawariCore/DeviceActions/LocationReading.swift"),
+      "utf8",
+    );
+    const seconds = (name: string) =>
+      Number(new RegExp(`static let ${name} = (\\d+)`, "u").exec(source)?.[1]);
+    expect(seconds("locateSeconds") + seconds("addressSeconds") + 5).toBeLessThanOrEqual(
+      PERCEPTION_CONFIGURATION_DEFAULTS.actionWaitSeconds,
+    );
   });
 });
 

@@ -1,7 +1,8 @@
 import type { AgentId, OwnerId, SessionId } from "@himawari-agent/domain";
+import { ApplicationPortError, PORT_ERROR_CODES } from "../ports/common.js";
 import {
-  DELETION_TARGETS,
   type AuditLedgerPort,
+  DELETION_TARGETS,
   type DeletionTarget,
   type DeletionTargetState,
   type SessionDeletionRecord,
@@ -9,7 +10,6 @@ import {
   type SessionDeletionTargetPort,
 } from "../ports/observability.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
-import { PORT_ERROR_CODES, ApplicationPortError } from "../ports/common.js";
 
 export interface SessionDeletionCoordinatorDependencies {
   readonly state: SessionDeletionStatePort;

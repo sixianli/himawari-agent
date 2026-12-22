@@ -186,13 +186,15 @@ public struct HerSectionView: View {
     private func destination(_ page: HerPage.Page) -> some View {
         switch page {
         case .name:
-            NamePage(store: workspace.personal) { path.removeLast() }
+            NamePage(store: workspace.personal) { path.leave(page) }
         case .model:
-            ModelPage(store: workspace.personal) { path.removeLast() }
+            ModelPage(store: workspace.personal) { path.leave(page) }
         case .appearance:
             AppearancePage()
         case .bubbleColor:
             BubbleColorPage()
+        case .chatText:
+            ChatTextPage()
         case .memory:
             MemoryRootView(
                 store: workspace.memory,
@@ -200,17 +202,17 @@ public struct HerSectionView: View {
                 talk: talk
             )
         case .timers:
-            TimersPage(store: workspace.timers) { path.removeLast() }
+            TimersPage(store: workspace.timers) { path.leave(page) }
         case .notifications:
-            NotificationsPage(store: workspace.quietHours) { path.removeLast() }
+            NotificationsPage(store: workspace.quietHours) { path.leave(page) }
         case .timer(let id):
-            TimerDetailPage(store: workspace.timers, timerId: id) { path.removeLast() }
+            TimerDetailPage(store: workspace.timers, timerId: id) { path.leave(page) }
         case .device(let id):
-            DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.removeLast() }
+            DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.leave(page) }
         case .serverStatus:
-            ServerStatusPage(store: workspace.serverStatus, opensMemoryBackground: true) { path.removeLast() }
+            ServerStatusPage(store: workspace.serverStatus, opensMemoryBackground: true) { path.leave(page) }
         case .memoryBackground:
-            MemoryBackgroundPage(store: workspace.serverStatus) { path.removeLast() }
+            MemoryBackgroundPage(store: workspace.serverStatus) { path.leave(page) }
         case .changelog:
             ChangelogPage()
         case .developerScreen(let route):

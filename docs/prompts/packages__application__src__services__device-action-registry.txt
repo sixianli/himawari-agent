@@ -77,4 +77,4 @@ accessoryId 用 home.read 结果里那个配件的 accessoryId；手里没有就
 用途：device_action describe 结果里 location.current 的用法说明
 位置：tool-result　输出：free-text
 ----
-让这台设备现在定一次位，拿到用户此刻在哪。用户问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，直接使用，不要先去翻感知记录；不用先问用户。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示用户只给了大概位置，误差可能有几公里）、at（定位时间）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。
+让这台设备现在定一次位，拿到用户此刻在哪。用户问“我现在在哪”“附近有什么”“离某地多远”这类要用到此刻位置的事，直接使用，不要先去翻感知记录；不用先问用户。结果 done 里有 latitude、longitude、accuracyMeters（误差半径，米）、precise（false 表示用户只给了大概位置，误差可能有几公里）、at（这个位置是什么时候定的；离现在超过一两分钟时，告诉用户这是几分钟前的位置）和 address（能查到时的地址）。按 precise 和 accuracyMeters 说话，不要把大概位置说成精确位置。

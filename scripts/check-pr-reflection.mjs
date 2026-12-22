@@ -7,6 +7,7 @@ import { getJson } from "./check-incident-runs.mjs";
 
 export const REFLECTION_HEADING = /^#{2,3}[ \t]*复盘[ \t]*$/m;
 const PAGE_SIZE = 100;
+const DRAFT_JOB = "ci/draft";
 
 export function reflectionSection(body) {
   const text = (body ?? "").replace(/\r\n/g, "\n");
@@ -47,7 +48,9 @@ export async function redRuns({ api, token, repository, branch, since, aggregate
       `/repos/${repository}/actions/runs/${run.id}/jobs?per_page=${PAGE_SIZE}`,
     );
     const failed = (jobs.jobs ?? [])
-      .filter((job) => job.conclusion === "failure" && job.name !== aggregateJob)
+      .filter(
+        (job) => job.conclusion === "failure" && ![aggregateJob, DRAFT_JOB].includes(job.name),
+      )
       .map((job) => job.name);
     if (failed.length > 0)
       red.push({ id: String(run.id), workflow: run.name, jobs: failed.sort() });

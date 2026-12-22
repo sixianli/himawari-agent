@@ -178,7 +178,7 @@ describe("点停时停掉电脑里正在跑的命令", () => {
     expect(stops.map((entry) => entry.execId)).toEqual([run.execId]);
     expect(run.execId).toMatch(/^[0-9a-f-]{36}$/);
     expect(stops[0]?.script).toContain("HIMAWARI_EXEC_ID=");
-    expect(alive(run.pid ?? 0)).toBe(false);
+    await waitFor(async () => (alive(run.pid ?? 0) ? undefined : true));
   }, 20_000);
 
   it("已经点停就不再开始执行", async () => {

@@ -431,6 +431,8 @@ export interface PerceptionConfiguration {
   readonly actionExpirySeconds: number;
   readonly actionPresenceExpirySeconds: number;
   readonly actionWaitSeconds: number;
+  readonly actionReconnectSeconds: number;
+  readonly actionRecentSeconds: number;
   readonly actionClaimBatch: number;
   readonly healthBackfillDays: number;
   readonly healthSettleHours: number;
@@ -470,6 +472,8 @@ export const PERCEPTION_CONFIGURATION_DEFAULTS: PerceptionConfiguration = Object
   actionExpirySeconds: 600,
   actionPresenceExpirySeconds: 120,
   actionWaitSeconds: 20,
+  actionReconnectSeconds: 10,
+  actionRecentSeconds: 60,
   actionClaimBatch: 20,
   healthBackfillDays: 30,
   healthSettleHours: 6,
@@ -511,6 +515,8 @@ export const PERCEPTION_CONFIGURATION_RANGES: Readonly<
   actionExpirySeconds: [30, 86_400],
   actionPresenceExpirySeconds: [30, 3600],
   actionWaitSeconds: [0, 120],
+  actionReconnectSeconds: [0, 60],
+  actionRecentSeconds: [0, 3600],
   actionClaimBatch: [1, 200],
   healthBackfillDays: [1, 366],
   healthSettleHours: [0, 48],

@@ -9,6 +9,10 @@ import UIKit
 @Observable
 final class TimeReveal {
     var offset: CGFloat = 0
+
+    static func travel(labelWidth: CGFloat) -> CGFloat {
+        labelWidth + DesignTokens.Chat.bubbleEdge
+    }
 }
 
 extension EnvironmentValues {
@@ -29,7 +33,7 @@ struct SentTimeLabel: ViewModifier {
                     .lineLimit(1)
                     .fixedSize()
                     .frame(width: width, alignment: .trailing)
-                    .offset(x: width)
+                    .offset(x: TimeReveal.travel(labelWidth: width))
                     .accessibilityHidden(true)
             }
         }
@@ -53,7 +57,7 @@ struct TimeRevealOffset: ViewModifier {
 #if os(iOS)
 struct TimeRevealGesture: UIGestureRecognizerRepresentable {
     let reveal: TimeReveal
-    let width: CGFloat
+    let travel: CGFloat
     let reduceMotion: Bool
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
@@ -70,7 +74,7 @@ struct TimeRevealGesture: UIGestureRecognizerRepresentable {
         switch recognizer.state {
         case .began, .changed:
             let pulled = max(0, -recognizer.translation(in: recognizer.view).x)
-            reveal.offset = pulled <= width ? pulled : width + (pulled - width) * 0.2
+            reveal.offset = pulled <= travel ? pulled : travel + (pulled - travel) * 0.2
         default:
             withAnimation(reduceMotion ? nil : .spring(duration: 0.3)) { reveal.offset = 0 }
         }

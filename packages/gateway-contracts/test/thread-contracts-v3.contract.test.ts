@@ -523,6 +523,7 @@ describe("Thread Gateway v3 contracts", () => {
       pinOrder: 0,
       answerLocale: "ja",
       messageWatermark: 2,
+      removalRevision: 3,
       sourceThreadId: null,
       sourceWatermark: null,
       createdAt: "2026-08-28T00:00:00.000Z",

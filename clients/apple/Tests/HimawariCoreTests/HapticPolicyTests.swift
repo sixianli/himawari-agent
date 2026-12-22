@@ -17,6 +17,15 @@ import Testing
         #expect(HapticEvent.taskFailed.pattern == .warning)
     }
 
+    @Test func theTextSizeSliderTicksOnEachStepAndKnocksHarderOnTheDefault() {
+        var policy = HapticPolicy()
+        #expect(policy.decide(.textSizeStep, in: HapticSituation(), at: now) == .selection)
+        #expect(policy.decide(.textSizeStep, in: HapticSituation(), at: now) == .selection)
+        #expect(policy.decide(.textSizeStandard, in: HapticSituation(), at: now) == .impactMedium)
+        #expect(policy.decide(.textSizeStep, in: HapticSituation(level: .off), at: now) == nil)
+        #expect(policy.decide(.textSizeStep, in: HapticSituation(level: .essential), at: now) == nil)
+    }
+
     @Test func nothingWhileRecordingExceptTheStartCue() {
         var policy = HapticPolicy()
         let recording = HapticSituation(recording: true)

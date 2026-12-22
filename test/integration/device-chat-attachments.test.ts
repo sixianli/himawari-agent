@@ -103,6 +103,32 @@ describe("[ATTACH] iPhone chat attachments", () => {
     await h.repository.close();
   });
 
+  it("takes a photo that fills imageCharacters when the phone writes / as \\/, and still refuses one character more (I-261222-lc2c)", async () => {
+    const h = await harness({ chatAttachments: { images: true } });
+    const client = await pairAndConfirm(h);
+    const { imageCharacters } = (await config(h, client))["attachments"] as {
+      imageCharacters: number;
+    };
+    const prefix = "data:image/jpeg;base64,";
+    const characters = Math.floor((imageCharacters - prefix.length) / 4) * 4;
+    const upload = (requestId: string, content: string) =>
+      send(
+        h,
+        signedRequest(h, client, {
+          method: "POST",
+          path: "/api/device/v1/attachments",
+          body: JSON.stringify({ requestId, content, as: "image" }).replaceAll("/", "\\/"),
+        }),
+      );
+    const full = prefix + "/".repeat(characters);
+    const taken = await upload(`${REQUEST}-full`, full);
+    expect(taken.statusCode, taken.body).toBe(201);
+    expect((await stored(h, taken.json()["ref"] as string)).content).toBe(full);
+    const over = await upload(`${REQUEST}-over`, `${prefix}${"/".repeat(characters + 4)}`);
+    expect(over.statusCode).toBe(413);
+    await h.repository.close();
+  });
+
   it("does not offer or take photos when the chat model cannot read images", async () => {
     const h = await harness({ chatAttachments: { images: false } });
     const client = await pairAndConfirm(h);

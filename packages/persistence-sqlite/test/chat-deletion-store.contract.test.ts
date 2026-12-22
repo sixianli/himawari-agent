@@ -419,10 +419,14 @@ describe("[ADR-0375] deleting a round", () => {
     ];
     const unnumbered = (tables: Record<string, string[]>) => ({
       ...tables,
-      threads: (tables["threads"] ?? []).map((row) => ({ ...JSON.parse(row), revision: null })),
+      threads: (tables["threads"] ?? []).map((row) => ({
+        ...JSON.parse(row),
+        revision: null,
+        removal_revision: null,
+      })),
     });
     const revision = () =>
-      Number(database.prepare("SELECT revision FROM threads WHERE id = 't'").pluck().get());
+      database.prepare("SELECT revision, removal_revision FROM threads WHERE id = 't'").raw().get();
     const before = dump(rebuilt);
     const shown = [revision()];
     const { bundle } = trash(["message-gone-owner"]);
@@ -436,7 +440,11 @@ describe("[ADR-0375] deleting a round", () => {
     });
     expect(record).toMatchObject({ state: "restored", bundleRef: null });
     shown.push(revision());
-    expect(shown).toEqual([1, 2, 3]);
+    expect(shown).toEqual([
+      [1, 0],
+      [2, 2],
+      [3, 3],
+    ]);
     expect(unnumbered(dump(rebuilt))).toEqual(unnumbered(before));
     expect(
       database

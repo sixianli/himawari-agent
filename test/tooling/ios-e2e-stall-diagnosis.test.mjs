@@ -270,9 +270,13 @@ describe("e2e.sh 接上现场记录", () => {
     expect(e2e).toContain('node "$here/stall-diagnosis.mjs" "$work"');
   });
 
-  it("记录文件都以 .log 结尾，工作流上传结果包时一并带走", () => {
-    expect(readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8")).toMatch(
-      /runner\.temp \}\}\/ios-e2e\/\*\.log/u,
-    );
+  it("记录写进每台机器自己的结果目录，合并前和合并后都整个目录上传", () => {
+    const suite = readFileSync(path.join(repositoryRoot, "scripts/ci/iphone-suite.mjs"), "utf8");
+    expect(suite).toContain("HIMAWARI_E2E_WORK: work");
+    for (const name of ["apple.yml", "main-iphone.yml"]) {
+      const text = readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8");
+      expect(text).toContain('--out "$RUNNER_TEMP/suite"');
+      expect(text).toMatch(/path: \$\{\{ runner\.temp \}\}\/suite$/mu);
+    }
   });
 });

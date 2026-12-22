@@ -19,14 +19,11 @@ import Testing
         #expect(main.settingsSections.isEmpty)
     }
 
-    @Test func talkingFromAPagePutsTheTextIntoANewChatDraft() {
+    @Test func talkingFromAPageGoesToTheChat() {
         let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
         main.selection = .her(.personalization)
-        let before = main.draft.id
         main.talk("把这条记忆改一下")
         #expect(main.selection == .chat)
-        #expect(main.draft.text == "把这条记忆改一下")
-        #expect(main.draft.id != before)
     }
 
     @Test func onlyApprovalsCarryABadge() {

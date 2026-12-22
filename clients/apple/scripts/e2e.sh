@@ -81,6 +81,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
+if [ -n "${HIMAWARI_E2E_XCTESTRUN:-}" ]; then
+  tested=(-xctestrun "$HIMAWARI_E2E_XCTESTRUN")
+else
+  tested=(-project "$project" -scheme Himawari -configuration Debug -derivedDataPath "$derived")
+fi
+selected=()
+for each in $only; do
+  selected+=("-only-testing:$each")
+done
+
 (
   cd "$repo"
   HIMAWARI_IOS_E2E_READY="$ready" HIMAWARI_IOS_E2E_STOP="$stop" \
@@ -123,12 +133,9 @@ stall_watch_pid=$!
 set +e
 tests_started=$SECONDS
 TEST_RUNNER_HIMAWARI_E2E_CONTROL="$control" xcodebuild test-without-building \
-  -project "$project" \
-  -scheme Himawari \
-  -configuration Debug \
+  "${tested[@]}" \
   -destination "id=$udid" \
-  -derivedDataPath "$derived" \
-  -only-testing:"$only" \
+  "${selected[@]}" \
   -resultBundlePath "$result" \
   -test-timeouts-enabled YES \
   -default-test-execution-time-allowance 300 \

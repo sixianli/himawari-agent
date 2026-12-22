@@ -23,7 +23,7 @@ jobs:
   changes:
     name: testflight/changes
     if: ${{ github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read
@@ -103,7 +103,7 @@ jobs:
     name: testflight/symbols
     needs: upload
     if: ${{ needs.upload.outputs.symbols == 'true' && github.repository == 'sixianli/himawari-agent' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     environment: production
     steps:
@@ -146,7 +146,7 @@ jobs:
     name: testflight/installable
     needs: [changes, upload]
     if: ${{ needs.upload.result == 'success' && github.repository == 'sixianli/himawari-agent' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     environment: testflight
     permissions:
@@ -177,7 +177,7 @@ jobs:
     name: testflight/claim
     needs: [changes, upload, installable, symbols]
     if: ${{ failure() && inputs.daily }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read

@@ -10,6 +10,10 @@ struct AnswerText: View {
 
     private static let voice = DesignTokens.TypeScale.answer
 
+    private var script: ChatScript {
+        ChatScript.of(text)
+    }
+
     var body: some View {
         let blocks = AnswerMarkdown.blocks(text, streaming: streaming)
         VStack(alignment: .leading, spacing: DesignTokens.Chat.answerBlockGap) {
@@ -112,10 +116,10 @@ struct AnswerText: View {
         switch block {
         case let .paragraph(source):
             line(source, dot: trailingDot)
-                .answerType(Self.voice)
+                .chatType(Self.voice, script: script)
         case let .heading(_, source):
             line(source, dot: trailingDot)
-                .answerType(Self.voice, semibold: true)
+                .chatType(Self.voice, semibold: true, script: script)
                 .accessibilityAddTraits(.isHeader)
         case let .bullets(items):
             list(items.map { ("•", $0) })
@@ -127,7 +131,7 @@ struct AnswerText: View {
                     .fill(Color.hmSeparator)
                     .frame(width: DesignTokens.Chat.quoteBar)
                 Self.styled(source)
-                    .answerType(Self.voice)
+                    .chatType(Self.voice, script: script)
                     .foregroundStyle(Color.hmMuted)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -146,9 +150,9 @@ struct AnswerText: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Chat.listMarkerGap) {
                     Text(verbatim: item.0)
-                        .answerType(Self.voice)
+                        .chatType(Self.voice, script: script)
                     Self.styled(item.1)
-                        .answerType(Self.voice)
+                        .chatType(Self.voice, script: script)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }

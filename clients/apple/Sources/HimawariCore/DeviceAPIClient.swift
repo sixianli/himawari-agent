@@ -44,6 +44,7 @@ public struct DeviceRequest: Sendable {
     public let nonce: String?
     public let confirmSigner: DeviceKeySigner?
     public let confirmReason: String?
+    public let idleTimeout: TimeInterval?
 
     public init(
         method: String,
@@ -54,7 +55,8 @@ public struct DeviceRequest: Sendable {
         extraHeaders: [String: String] = [:],
         nonce: String? = nil,
         confirmSigner: DeviceKeySigner? = nil,
-        confirmReason: String? = nil
+        confirmReason: String? = nil,
+        idleTimeout: TimeInterval? = nil
     ) {
         self.method = method
         self.path = path
@@ -65,6 +67,7 @@ public struct DeviceRequest: Sendable {
         self.nonce = nonce
         self.confirmSigner = confirmSigner
         self.confirmReason = confirmReason
+        self.idleTimeout = idleTimeout
     }
 }
 
@@ -221,6 +224,7 @@ public final class DeviceHTTPClient: @unchecked Sendable {
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = target.method
         urlRequest.httpBody = target.body
+        if let idleTimeout = request.idleTimeout { urlRequest.timeoutInterval = idleTimeout }
         for (name, value) in headers { urlRequest.setValue(value, forHTTPHeaderField: name) }
         for (name, value) in request.extraHeaders { urlRequest.setValue(value, forHTTPHeaderField: name) }
         return urlRequest

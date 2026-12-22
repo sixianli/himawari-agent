@@ -54,6 +54,13 @@ jobs:
             ~/.cache/himawari-ci/native
             .ci-output/browsers
           key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
+      - name: 查本周的 Ubuntu 软件包缓存是否已经存在
+        id: apt
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          lookup-only: true
+          path: ~/.cache/himawari-ci/apt
+          key: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/prepare-hosted.sh', 'scripts/ci/saved-packages.sh') }}-${{ steps.week.outputs.week }}
       - name: 查记忆评测用的本机向量模型缓存是否已经存在
         if: ${{ matrix.runner == 'ubuntu-24.04-arm' }}
         id: embedding-model
@@ -72,14 +79,17 @@ jobs:
           path: .ci-output/embedding-state
           key: embedding-model-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/embedding-models/build-artifact.py') }}
       - name: 下载并核验固定工具
-        if: ${{ steps.tools.outputs.cache-hit != 'true' || steps.deps.outputs.cache-hit != 'true' }}
+        if: ${{ steps.tools.outputs.cache-hit != 'true' || steps.deps.outputs.cache-hit != 'true' || steps.apt.outputs.cache-hit != 'true' }}
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 按锁文件下载并核验依赖
-        if: ${{ steps.deps.outputs.cache-hit != 'true' }}
+        if: ${{ steps.deps.outputs.cache-hit != 'true' || steps.apt.outputs.cache-hit != 'true' }}
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
       - name: 下载测试用的 Chromium
         if: ${{ steps.deps.outputs.cache-hit != 'true' }}
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
+      - name: 下载沙箱和浏览器要用的 Ubuntu 软件包
+        if: ${{ steps.apt.outputs.cache-hit != 'true' }}
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
       - name: 存工具缓存
         if: ${{ steps.tools.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -95,3 +105,9 @@ jobs:
             ~/.cache/himawari-ci/native
             .ci-output/browsers
           key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
+      - name: 存 Ubuntu 软件包
+        if: ${{ steps.apt.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/apt
+          key: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/prepare-hosted.sh', 'scripts/ci/saved-packages.sh') }}-${{ steps.week.outputs.week }}

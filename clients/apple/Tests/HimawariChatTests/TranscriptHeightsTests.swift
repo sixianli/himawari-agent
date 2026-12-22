@@ -1,21 +1,16 @@
-#if os(iOS)
 import Foundation
 import HimawariCore
 import Testing
-import UIKit
 @testable import HimawariChat
 
 @MainActor
 struct TranscriptHeightsTests {
     private func model(_ row: ChatRow, width: CGFloat = 300) -> ChatRowModel {
-        ChatRowModel(row: row, text: nil, quote: nil, placement: ChatRow.lone, herWidth: width, ownerWidth: width, flashing: false, online: true, why: .none, recalled: [], hasSteps: false)
+        ChatRowModel(row: row, text: nil, quote: nil, placement: ChatRow.lone, herWidth: width, ownerWidth: width, flashing: false, online: true, hasSteps: false)
     }
 
-    private func fit(_ width: CGFloat, _ size: UIContentSizeCategory = .large, bold: UILegibilityWeight = .regular) -> TranscriptHeights.Fit {
-        TranscriptHeights.Fit(width: width, traits: UITraitCollection { traits in
-            traits.preferredContentSizeCategory = size
-            traits.legibilityWeight = bold
-        })
+    private func fit(_ width: CGFloat, _ size: String = "large", bold: Bool = false) -> TranscriptHeights.Fit {
+        TranscriptHeights.Fit(width: width, textSize: size, boldText: bold)
     }
 
     @Test func aRowWhoseLookIsFixedByItsModelIsMeasuredOnceForTheSameWidth() {
@@ -44,8 +39,7 @@ struct TranscriptHeightsTests {
         let finished = model(.process(runId: "run-3", line: .finished(steps: [], seconds: 3), failed: false, since: nil, resendable: false))
         heights.remember(48, of: "row", model: finished, fit: fit(390))
         #expect(heights.height(of: "row", model: finished, fit: fit(390)) == 48)
-        #expect(heights.height(of: "row", model: finished, fit: fit(390, .accessibilityExtraExtraExtraLarge)) == nil)
-        #expect(heights.height(of: "row", model: finished, fit: fit(390, bold: .bold)) == nil)
+        #expect(heights.height(of: "row", model: finished, fit: fit(390, "accessibility")) == nil)
+        #expect(heights.height(of: "row", model: finished, fit: fit(390, bold: true)) == nil)
     }
 }
-#endif

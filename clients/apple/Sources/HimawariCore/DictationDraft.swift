@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 public final class DictationDraft {
     public private(set) var listening = false
+    private var before = ""
     private var prefix = ""
     private var session = 0
 
@@ -11,6 +12,7 @@ public final class DictationDraft {
     public func begin(draft: String) {
         listening = true
         session += 1
+        before = draft
         prefix = draft.isEmpty ? "" : draft + " "
     }
 
@@ -26,6 +28,12 @@ public final class DictationDraft {
         let said = await finish()
         guard mine == session, !said.isEmpty else { return nil }
         return prefix + said
+    }
+
+    public func discard() -> String {
+        listening = false
+        session += 1
+        return before
     }
 
     public func discardPending() {

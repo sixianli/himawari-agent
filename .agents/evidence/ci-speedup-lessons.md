@@ -87,7 +87,7 @@
 - 发现：run 43675431801（共 46 分钟）里，ARM 在第 25 分钟跑完自己的四项，最后约 21 分钟 ARM 上没有这次运行的作业；run 43678751781（共 50 分钟）里是第 31 分钟跑完、最后约 20 分钟空着。同一时间 CI 服务器三个 runner 要排 7 个作业（build、三份 tests、三个 browser），integration-1 在两次运行里分别等了 15 分钟和 9 分钟才拿到 runner。24 GB 内存基本没用上（未实测内存，按 runner 只有两个推断）。
 - 计划：把 integration 挪一部分到 ARM。收益比最初估的小，要先量：按这两次运行的时间，ARM 在 build 结束后并没有马上空出来（run 43675431801 里 ARM 最早 04:45:14 空出，integration-1 实际 04:48:50 开始，最多提前约 4 分钟；run 43678751781 里 ARM 05:32:59 才空出，比 integration-1 实际开始还晚）。更可能有用的做法是把 integration 分成三份，第三份放 ARM，每份变短（估算，未实测）。要先解决三件事：
   1. integration 测试在 ARM 上能不能过（沙箱等和系统相关的用例没在 ARM 上跑过）。
-  2. tests 作业要拿本次的 build 产物核对，现在只能从 CI 服务器本机取（`scripts/ci/run-share.mjs` 的 `get` 只读本机目录），`scripts/ci/run.mjs` 也要求产物的平台和本机一致；ARM 上的作业需要新的取产物办法。让 ARM 自己出产物也不简单：`scripts/ci/platforms.mjs` 的产物平台清单只有 `macos-arm64`、`linux-x64`，要先加上 `linux-arm64` 和对应的 build 作业。
+  2. tests 作业要拿本次的 build 产物核对，现在只能从 CI 服务器本机取（当时的 [run-share.mjs](https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/scripts/ci/run-share.mjs) 的 `get` 只读本机目录），`scripts/ci/run.mjs` 也要求产物的平台和本机一致；ARM 上的作业需要新的取产物办法。让 ARM 自己出产物也不简单：`scripts/ci/platforms.mjs` 的产物平台清单只有 `macos-arm64`、`linux-x64`，要先加上 `linux-arm64` 和对应的 build 作业。
   3. ARM 只有 4 核，tooling 和 static 同时跑时每核负载已到 1.45；再加 integration 可能更挤，要先量。
 - 结果：待补。
 

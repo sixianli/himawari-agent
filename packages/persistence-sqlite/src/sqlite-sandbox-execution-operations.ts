@@ -24,11 +24,11 @@ import {
   piFileRecoveryOperationKey,
   type SandboxExecutionPlanV2,
   type SandboxJobIdentity,
+  sandboxBackendKind,
   sandboxExecutionFactsSchema,
   sandboxExecutionPlanCandidateV2Schema,
   sandboxExecutionPlanV2Schema,
   sandboxExecutionReservationSchema,
-  sandboxBackendKind,
   sandboxJobIdentitySchema,
   sandboxLostResultOperationKey,
   validateSandboxExecutionFacts,
@@ -36,10 +36,10 @@ import {
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 import { capabilityInvocationOutputOperationKey } from "./sqlite-run-payload-artifact-operations.ts";
+import { RUN_SANDBOX_RESOURCES_ABSENT_SQL } from "./sqlite-run-resource-guard.ts";
 import { SANDBOX_AUTHORITY_WITHDRAWN_SQL } from "./sqlite-sandbox-authority-withdrawal.ts";
 import { SqliteSandboxRecoveryOperations } from "./sqlite-sandbox-recovery-operations.ts";
 import { SqliteSandboxRecoveryScheduling } from "./sqlite-sandbox-recovery-scheduling.ts";
-import { RUN_SANDBOX_RESOURCES_ABSENT_SQL } from "./sqlite-run-resource-guard.ts";
 import { SqliteSandboxReleaseOperations } from "./sqlite-sandbox-release-operations.ts";
 import { SqliteSandboxReservationRelease } from "./sqlite-sandbox-reservation-release.ts";
 import { SqliteWorkspaceAdmissionQueue } from "./sqlite-workspace-admission-queue.ts";

@@ -14,15 +14,17 @@ enum AttachFailure: Error, Equatable {
     case imagesUnsupported
 }
 
-enum AttachReader {
+public enum AttachReader {
     static let jpegQuality: CGFloat = 0.85
 
-    static func image(_ image: UIImage, name: String) -> ChatAttachment? {
+    @concurrent
+    static func image(_ image: UIImage, name: String) async -> ChatAttachment? {
         guard let data = image.jpegData(compressionQuality: jpegQuality) else { return nil }
         return ChatAttachment(name: name, content: .image(data: data, mimeType: "image/jpeg"))
     }
 
-    static func image(data: Data, name: String, id: String = OutgoingMessage.newId()) -> ChatAttachment? {
+    @concurrent
+    public static func image(data: Data, name: String, id: String = OutgoingMessage.newId()) async -> ChatAttachment? {
         guard let jpeg = ImageDownsampling.jpeg(data, quality: jpegQuality) else { return nil }
         let original = try? ChatFileShelf.applicationSupport().keep(data, named: originalName(data, base: name), id: id)
         return ChatAttachment(id: id, name: name, content: .image(data: jpeg, mimeType: "image/jpeg", original: original), originalBytes: data.count)
@@ -36,7 +38,8 @@ enum AttachReader {
         return "\(base).\(ext)"
     }
 
-    static func file(at url: URL, limits: AttachmentLimits) throws -> ChatAttachment {
+    @concurrent
+    static func file(at url: URL, limits: AttachmentLimits) async throws -> ChatAttachment {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let name = url.lastPathComponent
@@ -45,7 +48,8 @@ enum AttachReader {
             throw problem == .fileUnreadable ? AttachFailure.unreadable : AttachFailure.problem(problem)
         }
         let type = UTType(filenameExtension: url.pathExtension) ?? .data
-        if type.conforms(to: .image), let data = try? Data(contentsOf: url), let attachment = image(data: data, name: name) {
+        if type.conforms(to: .image), limits.imageCharacters == 0 { throw AttachFailure.imagesUnsupported }
+        if type.conforms(to: .image), let data = try? Data(contentsOf: url), let attachment = await image(data: data, name: name) {
             return attachment
         }
         let id = OutgoingMessage.newId()

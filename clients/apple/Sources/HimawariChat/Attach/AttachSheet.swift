@@ -6,19 +6,27 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
+private enum AttachSource {
+    case library
+    case camera
+    case files
+    case location
+}
+
 struct AttachSheet: View {
     let limits: AttachmentLimits
     let chosen: [ChatAttachment]
     var readsPhotoLibrary = true
     let add: ([ChatAttachment]) -> Void
     let remove: (String) -> Void
-    let failed: (AttachFailure) -> Void
     let close: () -> Void
     @State private var cameraOpen = false
     @State private var libraryOpen = false
     @State private var filesOpen = false
     @State private var photos: [PhotosPickerItem] = []
-    @State private var locating = false
+    @State private var reading: AttachSource?
+    @State private var problem: AttachFailure?
+    @State private var closesAfterProblem = false
     @State private var place = CurrentPlace()
     @State private var recent = RecentPhotos()
     @State private var loading: Set<String> = []
@@ -45,22 +53,12 @@ struct AttachSheet: View {
                 }
                 Section {
                     if allowsImages {
-                        Button { libraryOpen = true } label: { row(.photo, L.text("attach.library")) }
-                            .disabled(full)
+                        row(.library, .photo, L.text("attach.library")) { libraryOpen = true }
                             .accessibilityIdentifier("attach.library")
-                        Button { cameraOpen = true } label: { row(.camera, L.text("attach.camera")) }
-                            .disabled(full)
+                        row(.camera, .camera, L.text("attach.camera")) { cameraOpen = true }
                     }
-                    Button { filesOpen = true } label: { row(.fileText, L.text("attach.files")) }
-                        .disabled(full)
-                    Button(action: locate) {
-                        HStack {
-                            row(.mapPin, L.text("attach.location"))
-                            Spacer()
-                            if locating { ProgressView() }
-                        }
-                    }
-                    .disabled(full || locating)
+                    row(.files, .fileText, L.text("attach.files")) { filesOpen = true }
+                    row(.location, .mapPin, L.text("attach.location"), action: locate)
                 } footer: {
                     if full, !allowsImages { Text(L.format("attach.problem.tooMany", limits.perMessage)).foregroundStyle(Color.hmMuted) }
                 }
@@ -77,7 +75,7 @@ struct AttachSheet: View {
                 if pending > 0 {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(L.format("attach.done", pending), action: close)
-                            .disabled(!loading.subtracting(dropped).isEmpty)
+                            .disabled(reading != nil || !loading.subtracting(dropped).isEmpty)
                             .accessibilityIdentifier("attach.done")
                     }
                 }
@@ -91,62 +89,95 @@ struct AttachSheet: View {
         .fullScreenCover(isPresented: $cameraOpen) {
             CameraPicker { image in
                 cameraOpen = false
-                if let image, let attachment = AttachReader.image(image, name: L.text("attach.camera")) {
-                    add([attachment])
-                    close()
+                let name = L.text("attach.camera")
+                if let image {
+                    bring(.camera, [image]) { image in
+                        guard let attachment = await AttachReader.image(image, name: name) else { throw AttachFailure.unreadable }
+                        return attachment
+                    }
                 }
             }
             .ignoresSafeArea()
         }
         .fileImporter(isPresented: $filesOpen, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            guard case let .success(urls) = result else { return }
-            var picked: [ChatAttachment] = []
-            for url in urls.prefix(max(1, room)) {
-                do {
-                    let attachment = try AttachReader.file(at: url, limits: limits)
-                    if attachment.isImage, !allowsImages {
-                        failed(.imagesUnsupported)
-                    } else {
-                        picked.append(attachment)
-                    }
-                } catch let failure as AttachFailure {
-                    failed(failure)
-                } catch {
-                    failed(.unreadable)
-                }
+            guard case let .success(urls) = result else {
+                say(.unreadable)
+                return
             }
-            if !picked.isEmpty {
-                add(picked)
-                close()
+            bring(.files, Array(urls.prefix(max(1, room)))) { [limits] url in
+                try await AttachReader.file(at: url, limits: limits)
             }
         }
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []
-            Task {
-                var picked: [ChatAttachment] = []
-                for item in items {
-                    if let data = try? await item.loadTransferable(type: Data.self), let attachment = AttachReader.image(data: data, name: L.text("attach.photos")) {
-                        picked.append(attachment)
-                    } else {
-                        failed(.unreadable)
-                    }
-                }
-                if !picked.isEmpty {
-                    add(picked)
-                    close()
-                }
+            let name = L.text("attach.photos")
+            bring(.library, items) { item in
+                guard let data = try await item.loadTransferable(type: Data.self),
+                      let attachment = await AttachReader.image(data: data, name: name)
+                else { throw AttachFailure.unreadable }
+                return attachment
             }
+        }
+        .alert(problemTitle, isPresented: problemShown) {
+            Button(L.text("common.ok"), role: .cancel) {
+                if closesAfterProblem { close() }
+            }
+        } message: {
+            if let problemDetail { Text(problemDetail) }
         }
     }
 
-    private func row(_ icon: IconName, _ title: String) -> some View {
-        Label {
-            Text(title).hmType(DesignTokens.TypeScale.body)
-        } icon: {
-            Icon(icon, size: DesignTokens.Chat.attachRowIcon)
+    private var problemShown: Binding<Bool> {
+        Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })
+    }
+
+    private var problemTitle: String {
+        guard let problem else { return "" }
+        if case let .problem(cause) = problem, let title = ChatView.title(cause) { return title }
+        return ChatView.describe(problem)
+    }
+
+    private var problemDetail: String? {
+        guard case let .problem(cause)? = problem, ChatView.title(cause) != nil else { return nil }
+        return ChatView.describe(cause)
+    }
+
+    private func bring<Item: Sendable>(_ source: AttachSource, _ items: [Item], read: @escaping @Sendable (Item) async throws -> ChatAttachment) {
+        guard reading == nil, !items.isEmpty else { return }
+        reading = source
+        Task {
+            let outcome = await AttachReads.all(items, read: read)
+            reading = nil
+            if !outcome.read.isEmpty { add(outcome.read) }
+            guard let failure = outcome.failures.first else {
+                close()
+                return
+            }
+            say(failure as? AttachFailure ?? .unreadable, thenClose: !outcome.read.isEmpty)
         }
-        .foregroundStyle(Color.hmText)
+    }
+
+    private func say(_ failure: AttachFailure, thenClose: Bool = false) {
+        closesAfterProblem = thenClose
+        problem = failure
+    }
+
+    private func row(_ source: AttachSource, _ icon: IconName, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Label {
+                    Text(title).hmType(DesignTokens.TypeScale.body)
+                } icon: {
+                    Icon(icon, size: DesignTokens.Chat.attachRowIcon)
+                }
+                .foregroundStyle(Color.hmText)
+                Spacer()
+                if reading == source { ProgressView() }
+            }
+        }
+        .disabled(full || reading != nil)
+        .accessibilityValue(reading == source ? L.text("attach.reading") : "")
     }
 
     @ViewBuilder
@@ -183,10 +214,10 @@ struct AttachSheet: View {
                     ForEach(recent.assets, id: \.localIdentifier) { asset in
                         let id = RecentPhotos.id(of: asset)
                         let selected = chosenIds.contains(id) || (loading.contains(id) && !dropped.contains(id))
-                        RecentPhotoTile(asset: asset, photos: recent, selected: selected) {
+                        RecentPhotoTile(asset: asset, photos: recent, selected: selected, reading: loading.contains(id)) {
                             toggle(asset)
                         }
-                        .disabled(full && !selected)
+                        .disabled((full || reading != nil) && !selected)
                         .opacity(full && !selected ? DesignTokens.Options.staleOpacity : 1)
                     }
                     if recent.access == .limited {
@@ -233,22 +264,14 @@ struct AttachSheet: View {
             if let attachment {
                 add([attachment])
             } else {
-                failed(.unreadable)
+                say(.unreadable)
             }
         }
     }
 
     private func locate() {
-        locating = true
-        Task {
-            defer { locating = false }
-            do {
-                add([try await place.attachment(name: L.text("attach.location"))])
-                close()
-            } catch {
-                failed(.noLocation)
-            }
-        }
+        let name = L.text("attach.location")
+        bring(.location, [place]) { try await $0.attachment(name: name) }
     }
 }
 
@@ -256,6 +279,7 @@ private struct RecentPhotoTile: View {
     let asset: PHAsset
     let photos: RecentPhotos
     let selected: Bool
+    let reading: Bool
     let toggle: () -> Void
     @State private var image: UIImage?
     @Environment(\.displayScale) private var scale
@@ -276,8 +300,7 @@ private struct RecentPhotoTile: View {
                 .frame(width: width, height: height)
                 .clipShape(shape)
                 if selected {
-                    Icon(.check, size: DesignTokens.Chat.attachRowIcon)
-                        .foregroundStyle(Color.hmOnText)
+                    chosenMark
                         .frame(width: DesignTokens.Chat.attachRecentCheck, height: DesignTokens.Chat.attachRecentCheck)
                         .background(Color.hmText, in: Circle())
                         .padding(DesignTokens.Chat.listMarkerGap)
@@ -292,56 +315,13 @@ private struct RecentPhotoTile: View {
             image = await photos.thumbnail(for: asset, height: height, scale: scale)
         }
     }
-}
-
-struct AttachmentChips: View {
-    let attachments: [ChatAttachment]
-    let remove: (String) -> Void
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: DesignTokens.Chat.attachTileGap) {
-                ForEach(attachments) { attachment in
-                    HStack(spacing: DesignTokens.Chat.listMarkerGap) {
-                        preview(attachment)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(attachment.name)
-                                .hmType(DesignTokens.TypeScale.caption)
-                                .lineLimit(1)
-                            if let file = attachment.file {
-                                Text(ChatFileSize.text(file.count))
-                                    .hmType(DesignTokens.TypeScale.caption)
-                                    .foregroundStyle(Color.hmMuted)
-                            }
-                        }
-                        Button { remove(attachment.id) } label: {
-                            Icon(.x, size: DesignTokens.Chat.attachRowIcon)
-                                .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget)
-                        }
-                        .buttonStyle(.pressable)
-                        .accessibilityLabel(Text(L.format("attach.remove", attachment.name)))
-                    }
-                    .foregroundStyle(Color.hmText)
-                    .padding(.horizontal, DesignTokens.Chat.listMarkerGap)
-                    .frame(minHeight: DesignTokens.Chat.attachRowTile + DesignTokens.Chat.listMarkerGap)
-                    .glassEffect(.regular, in: Capsule())
-                }
-            }
-            .padding(.horizontal, DesignTokens.Size.composerInsetX)
-        }
-        .scrollIndicators(.hidden)
-    }
 
     @ViewBuilder
-    private func preview(_ attachment: ChatAttachment) -> some View {
-        if case let .image(data, _, _) = attachment.content, let image = UIImage(data: data) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: DesignTokens.Chat.attachRowTile, height: DesignTokens.Chat.attachRowTile)
-                .clipShape(Circle())
+    private var chosenMark: some View {
+        if reading {
+            ProgressView().controlSize(.small).tint(Color.hmOnText)
         } else {
-            Icon(attachment.place != nil ? .mapPin : FileType.icon(forName: attachment.name), size: DesignTokens.Chat.attachRowIcon)
+            Icon(.check, size: DesignTokens.Chat.attachRowIcon).foregroundStyle(Color.hmOnText)
         }
     }
 }

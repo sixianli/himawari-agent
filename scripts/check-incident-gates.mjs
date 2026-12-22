@@ -87,56 +87,102 @@ function combineIncidents(table, files) {
   return { incidents, errors };
 }
 
-const blobTexts = new Map();
+const gitObjects = new Map();
 
-function readBlobs(root, objects) {
-  const missing = [...new Set(objects)].filter((object) => !blobTexts.has(object));
+function readObjects(root, objects) {
+  const missing = [...new Set(objects)].filter((object) => !gitObjects.has(object));
   if (missing.length > 0) {
     const answer = execFileSync("git", ["cat-file", "--batch"], {
       cwd: root,
       input: `${missing.join("\n")}\n`,
       stdio: ["pipe", "pipe", "pipe"],
-      maxBuffer: 256 * 1024 * 1024,
+      maxBuffer: 1024 * 1024 * 1024,
     });
     let at = 0;
     for (const object of missing) {
       const lineEnd = answer.indexOf(10, at);
-      const [found, type, size] = answer.toString("utf8", at, lineEnd).split(" ");
-      if (found !== object || type !== "blob")
+      const [found, , size] = answer.toString("utf8", at, lineEnd).split(" ");
+      if (found !== object || size === undefined)
         throw new Error(`INCIDENT_BLOB_UNREADABLE ${object}`);
       const end = lineEnd + 1 + Number(size);
-      blobTexts.set(object, answer.toString("utf8", lineEnd + 1, end));
+      gitObjects.set(object, Buffer.from(answer.subarray(lineEnd + 1, end)));
       at = end + 1;
     }
   }
-  return objects.map((object) => blobTexts.get(object));
+  return objects.map((object) => gitObjects.get(object));
+}
+
+function resolveObjects(root, names) {
+  if (names.length === 0) return [];
+  return execFileSync("git", ["cat-file", "--batch-check=%(objectname) %(objecttype)"], {
+    cwd: root,
+    encoding: "utf8",
+    input: `${names.join("\n")}\n`,
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: 256 * 1024 * 1024,
+  })
+    .trimEnd()
+    .split("\n")
+    .map((line) => /^([0-9a-f]{40,64}) (blob|tree)$/.exec(line))
+    .map((found) => (found ? { object: found[1], type: found[2] } : null));
+}
+
+function treeEntries(tree) {
+  const idBytes = 20;
+  const entries = [];
+  for (let at = 0; at < tree.length; ) {
+    const space = tree.indexOf(32, at);
+    const nameEnd = tree.indexOf(0, space);
+    entries.push({
+      directory: tree.toString("utf8", at, space) === "40000",
+      name: tree.toString("utf8", space + 1, nameEnd),
+      object: tree.toString("hex", nameEnd + 1, nameEnd + 1 + idBytes),
+    });
+    at = nameEnd + 1 + idBytes;
+  }
+  return entries;
+}
+
+export function readIncidentsAtEach(root, refs) {
+  const found = resolveObjects(
+    root,
+    refs.flatMap((ref) => [`${ref}:${INCIDENT_LIST}`, `${ref}:${INCIDENT_DIRECTORY}`]),
+  );
+  const lists = refs.map((_, index) => found[index * 2]?.object);
+  const directories = refs.map((_, index) =>
+    found[index * 2 + 1]?.type === "tree" ? found[index * 2 + 1].object : undefined,
+  );
+  readObjects(root, directories.filter(Boolean));
+  const trees = new Map(
+    [...new Set(directories.filter(Boolean))].map((object) => [
+      object,
+      treeEntries(gitObjects.get(object)).filter(
+        ({ directory, name }) => !directory && name.endsWith(".md"),
+      ),
+    ]),
+  );
+  readObjects(root, [
+    ...lists.filter(Boolean),
+    ...[...trees.values()].flat().map(({ object }) => object),
+  ]);
+  const text = (object) => gitObjects.get(object).toString("utf8");
+  return refs.map((_, index) =>
+    lists[index]
+      ? combineIncidents(
+          readIncidents(text(lists[index])),
+          (trees.get(directories[index]) ?? []).map(({ name, object }) => ({
+            name,
+            text: text(object),
+          })),
+        )
+      : null,
+  );
 }
 
 export function readIncidentsAt(root, ref) {
-  const entries = git(root, ["ls-tree", "-z", ref, INCIDENT_LIST, `${INCIDENT_DIRECTORY}/`])
-    .split("\0")
-    .filter(Boolean)
-    .map((entry) => {
-      const [description, name] = entry.split("\t");
-      const [, type, object] = description.split(" ");
-      return { type, object, name };
-    });
-  const list = entries.find((entry) => entry.name === INCIDENT_LIST);
-  if (!list) throw new Error(`INCIDENT_LIST_MISSING ${ref}`);
-  const files = entries.filter(
-    (entry) => entry !== list && entry.type === "blob" && entry.name.endsWith(".md"),
-  );
-  const [table, ...texts] = readBlobs(
-    root,
-    [list, ...files].map((entry) => entry.object),
-  );
-  return combineIncidents(
-    readIncidents(table),
-    files.map((entry, index) => ({
-      name: path.posix.basename(entry.name),
-      text: texts[index],
-    })),
-  );
+  const [read] = readIncidentsAtEach(root, [ref]);
+  if (!read) throw new Error(`INCIDENT_LIST_MISSING ${ref}`);
+  return read;
 }
 
 function readIncidentFiles(root) {
@@ -321,54 +367,64 @@ function requiredCommits(root, activation) {
   );
 }
 
-function countsAt(root, sha) {
-  try {
-    return new Map(
-      readIncidentsAt(root, sha).incidents.map((incident) => [incident.id, incident.count]),
-    );
-  } catch {
-    return new Map();
-  }
-}
+const countsOf = (read) =>
+  new Map((read?.incidents ?? []).map((incident) => [incident.id, incident.count]));
 
-function commitsAddingRow(root, id) {
-  return [
-    ...new Set(
-      git(root, [
-        "log",
-        "-m",
-        "--format=%H",
-        "-S",
-        `| ${id} |`,
-        "HEAD",
-        "--",
-        INCIDENT_LIST,
-        INCIDENT_DIRECTORY,
-      ])
-        .split("\n")
-        .filter(Boolean),
-    ),
-  ];
-}
-
-function isAncestor(root, ancestor, descendant) {
-  try {
-    git(root, ["merge-base", "--is-ancestor", ancestor, descendant]);
-    return true;
-  } catch {
-    return false;
+function commitsAddingRows(root, ids) {
+  const adding = new Map(ids.map((id) => [id, new Set()]));
+  if (ids.length === 0) return adding;
+  const row = `\\| (${ids.join("|")}) \\|`;
+  const history = git(root, [
+    "log",
+    "-m",
+    "-p",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-renames",
+    "--format=%x1e%H",
+    "--extended-regexp",
+    "-G",
+    row,
+    "HEAD",
+    "--",
+    INCIDENT_LIST,
+    INCIDENT_DIRECTORY,
+  ]);
+  for (const record of history.split("\x1e").slice(1)) {
+    const commit = record.slice(0, record.indexOf("\n"));
+    for (const file of record.split(/^diff --git /m).slice(1)) {
+      const balance = new Map();
+      for (const line of file.split("\n")) {
+        const sign = line[0] === "+" ? 1 : line[0] === "-" ? -1 : 0;
+        if (sign === 0) continue;
+        for (const [, id] of line.matchAll(new RegExp(`\\| (${ids.join("|")}) (?=\\|)`, "g")))
+          balance.set(id, (balance.get(id) ?? 0) + sign);
+      }
+      for (const [id, change] of balance) if (change !== 0) adding.get(id).add(commit);
+    }
   }
+  return adding;
 }
 
 export function handPickedIds({ root = repositoryRoot, incidents } = {}) {
   const activation = ruleActivation(root, HAND_PICKED_MARK);
   if (!activation) return [];
-  const legacy = countsAt(root, activation);
+  const legacy = countsOf(readIncidentsAtEach(root, [activation])[0]);
+  const handPicked = incidents
+    .map(({ id }) => id)
+    .filter((id) => id && !GENERATED_INCIDENT_ID.test(id) && !legacy.has(id));
   const errors = [];
-  for (const { id } of incidents) {
-    if (!id || GENERATED_INCIDENT_ID.test(id) || legacy.has(id)) continue;
-    if (commitsAddingRow(root, id).some((commit) => !isAncestor(root, activation, commit)))
-      continue;
+  const adding = commitsAddingRows(root, handPicked);
+  const later = new Set(
+    git(root, ["rev-list", "--ancestry-path", `${activation}..HEAD`])
+      .split("\n")
+      .filter(Boolean)
+      .concat(activation),
+  );
+  for (const id of handPicked) {
+    if ([...adding.get(id)].some((commit) => !later.has(commit))) continue;
     errors.push(
       `${HAND_PICKED_MARK} ${id} new incidents take an id from npm run incident:new -- <现象>, so two threads never pick the same number`,
     );
@@ -413,22 +469,29 @@ export function checkIncidentHistory({ root = repositoryRoot, incidents } = {}) 
     }
   const counted = [];
   const renumberings = [];
-  for (const [sha, committer, original] of records) {
-    const message = amendedMessage(original, amended.get(sha) ?? []);
+  const commits = records.map(([sha, committer, original]) => ({
+    sha,
+    committer,
+    read: readCommitIncidents(amendedMessage(original, amended.get(sha) ?? [])),
+  }));
+  const owesPremise = ({ sha, committer, read }) =>
+    premiseRequired.has(sha) &&
+    committer !== GITHUB_COMMITTER &&
+    read.occurrences.length > 0 &&
+    !read.premise;
+  const owing = commits.filter(owesPremise).map(({ sha }) => sha);
+  const listsAt = new Map(
+    readIncidentsAtEach(root, owing).map((read, index) => [owing[index], countsOf(read)]),
+  );
+  for (const { sha, committer, read } of commits) {
     const short = sha.slice(0, 12);
-    const { declared, occurrences, followUps, renumbered, invalid, premise } =
-      readCommitIncidents(message);
+    const { declared, occurrences, followUps, renumbered, invalid, premise } = read;
     if (required.has(sha) && committer !== GITHUB_COMMITTER) {
       if (!declared) errors.push(`${RULE_MARK} ${short}`);
       for (const value of invalid) errors.push(`INCIDENT_TRAILER_INVALID ${short} ${value}`);
     }
-    if (
-      premiseRequired.has(sha) &&
-      committer !== GITHUB_COMMITTER &&
-      occurrences.length > 0 &&
-      !premise
-    )
-      for (const id of repeatsWithoutPremise(occurrences, premise, countsAt(root, sha)))
+    if (listsAt.has(sha))
+      for (const id of repeatsWithoutPremise(occurrences, premise, listsAt.get(sha)))
         errors.push(`${PREMISE_MARK} ${short} ${id}`);
     for (const id of [...occurrences, ...followUps, ...renumbered.map(({ to }) => to)])
       if (!table.has(id)) errors.push(`INCIDENT_TRAILER_UNKNOWN ${short} ${id}`);

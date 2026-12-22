@@ -10,15 +10,21 @@ public struct BubbleEntry: Sendable, Equatable {
     public let id: String
     public let speaker: BubbleSpeaker?
     public let at: Date?
+    public let stepAbove: String?
 
-    public init(id: String, speaker: BubbleSpeaker?, at: Date?) {
+    public init(id: String, speaker: BubbleSpeaker?, at: Date?, stepAbove: String? = nil) {
         self.id = id
         self.speaker = speaker
         self.at = at
+        self.stepAbove = stepAbove
     }
 
     public static func step(id: String) -> BubbleEntry {
         BubbleEntry(id: id, speaker: nil, at: nil)
+    }
+
+    public static func card(id: String, ofStep step: String) -> BubbleEntry {
+        BubbleEntry(id: id, speaker: nil, at: nil, stepAbove: step)
     }
 }
 
@@ -27,6 +33,7 @@ public enum BubbleGap: Sendable, Equatable {
     case inGroup
     case newSpeaker
     case aroundStep
+    case underItsStep
 }
 
 public struct BubblePlacement: Sendable, Equatable {
@@ -52,6 +59,8 @@ public enum BubbleLayout {
                 gap = .none
             } else if times[index] != nil {
                 gap = .newSpeaker
+            } else if let step = entry.stepAbove, entries[index - 1].id == step {
+                gap = .underItsStep
             } else if entry.speaker == nil {
                 gap = lastSpeaker == .her ? .aroundStep : .newSpeaker
             } else if entries[index - 1].speaker == nil {

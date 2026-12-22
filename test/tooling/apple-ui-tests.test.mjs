@@ -2,116 +2,203 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { ciTestRuns, runByCi } from "../../clients/apple/scripts/check-ui-test-map.mjs";
 import {
-  enumCases,
+  BACKEND_START_SECONDS,
+  changedTests,
   featureUiTests,
+  fitInTime,
   maskSource,
+  membersOf,
   OWN_STEP_CLASSES,
-  selectUiTests,
-  testScenes,
+  PULL_REQUEST_TEST_SECONDS,
+  SECONDS_WHEN_NEVER_MEASURED,
+  smokeTest,
+  UI_TESTS_DIR,
 } from "../../scripts/ci/apple-ui-tests.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
-const root = repositoryRoot;
-const files = String(execFileSync("git", ["ls-files", "-z", "--", "clients/apple/"], { cwd: root }))
+const files = String(
+  execFileSync("git", ["ls-files", "-z", "--", "clients/apple/"], { cwd: repositoryRoot }),
+)
   .split("\0")
   .filter(Boolean);
 const read = (file) => {
   try {
-    return readFileSync(path.join(root, file), "utf8");
+    return readFileSync(path.join(repositoryRoot, file), "utf8");
   } catch {
     return "";
   }
 };
-const pick = (changed) => selectUiTests({ changed, files, read });
-const ids = (tests) => tests.map((test) => test.id);
-const tests = featureUiTests(files, read);
+const chat = `${UI_TESTS_DIR}ChatComposerTests.swift`;
+const support = `${UI_TESTS_DIR}DemoSceneSupport.swift`;
+const endToEnd = `${UI_TESTS_DIR}EndToEndTests.swift`;
+const pick = (changed, was) =>
+  changedTests({ changed, files, read, before: (file) => was[file] ?? read(file) });
+const units = (tests) => tests.map((test) => `${test.why} ${test.unit}`);
+const typing = "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton";
 
-describe("PR 上的示例场景 UI 测试只跑改动牵动到的", () => {
-  it("每条示例场景 UI 测试都读出它打开的场景，读不出的只有不开示例场景的那条", () => {
+describe("合并前只跑这个 PR 新增或改动的界面测试（ADR 0373）", () => {
+  it("改 App 代码、说明或后端，一条界面测试也不跑，留给合并后的整套测试", () => {
+    expect(
+      pick(
+        [
+          "clients/apple/Sources/HimawariManage/Timers/TimerDetailPage.swift",
+          "clients/apple/App/Himawari.xcodeproj/project.pbxproj",
+          "docs/glossary.md",
+          "packages/domain/src/index.ts",
+        ],
+        {},
+      ),
+    ).toEqual([]);
+  });
+
+  it("新加的一条只跑这一条，同文件里没动的不跑", () => {
+    const without = read(chat).replace("func testTypingBringsUpTheSendButton(", "func notHereYet(");
+    expect(units(pick([chat], { [chat]: without }))).toEqual([`new ui:${typing}`]);
+  });
+
+  it("改了一条测试的内容就跑这一条，只改注释或空白不算", () => {
+    const at = read(chat).indexOf("func testTypingBringsUpTheSendButton(");
+    const open = read(chat).indexOf("{", at) + 1;
+    const edited = (text) => `${read(chat).slice(0, open)}${text}${read(chat).slice(open)}`;
+    expect(units(pick([chat], { [chat]: edited("\n        _ = 1\n") }))).toEqual([
+      `changed ui:${typing}`,
+    ]);
+    expect(pick([chat], { [chat]: edited("\n        // 说明\n\n") })).toEqual([]);
+  });
+
+  it("改了同文件或公用文件里的辅助函数，跑用到它的测试，不跑没用到的", () => {
+    const text = [
+      "final class XTests: XCTestCase {",
+      '    private let wanted = "a"',
+      "    override func setUp() { ready() }",
+      "    func testA() { open(); _ = wanted }",
+      "    func testB() { shared() }",
+      "    func testC() {}",
+      "    private func open() { deeper() }",
+      "    private func deeper() { _ = 1 }",
+      "}",
+    ].join("\n");
+    const own = `${UI_TESTS_DIR}XTests.swift`;
+    const helper = `${UI_TESTS_DIR}XSupport.swift`;
+    const now = { [own]: text, [helper]: "func shared() { _ = 1 }\nfunc ready() { _ = 1 }" };
+    const run = (was, changed) =>
+      changedTests({
+        changed,
+        files: Object.keys(now),
+        read: (file) => now[file],
+        before: (file) => ({ ...now, ...was })[file],
+      }).map((test) => `${test.why} ${test.unit.split("/").at(-1)}`);
+    expect(run({ [own]: text.replace("deeper() { _ = 1 }", "deeper() { _ = 2 }") }, [own])).toEqual(
+      ["helper testA"],
+    );
+    expect(run({ [own]: text.replace('"a"', '"b"') }, [own])).toEqual(["helper testA"]);
+    expect(
+      run({ [helper]: now[helper].replace("shared() { _ = 1 }", "shared() { _ = 2 }") }, [helper]),
+    ).toEqual(["helper testB"]);
+    expect(
+      run({ [helper]: now[helper].replace("ready() { _ = 1 }", "ready() { _ = 2 }") }, [helper]),
+    ).toEqual(["helper testA", "helper testB", "helper testC"]);
+  });
+
+  it("公用文件里给审计写的自查不算到别的测试类头上，只挑真的存在的测试", () => {
+    const checks = `${UI_TESTS_DIR}ScreenContrastChecks.swift`;
+    expect([...membersOf(read(checks)).keys()].some((name) => name.startsWith("test"))).toBe(true);
+    const real = new Set(featureUiTests(files, read).map((test) => `ui:${test.id}`));
+    const invented = (file, was) =>
+      pick([file], { [file]: was })
+        .map((test) => test.unit)
+        .filter((unit) => unit.startsWith("ui:") && !real.has(unit));
+    expect(invented(checks, "")).toEqual([]);
+    expect(invented(support, read(support).replaceAll("{", "{ _ = 1;"))).toEqual([]);
+  });
+
+  it("端到端用例也一样；无障碍审计的改动不在合并前跑", () => {
+    const first = /func (test\w+)\(/u.exec(read(endToEnd))[1];
+    const was = read(endToEnd).replace(`func ${first}(`, "func notHereYet(");
+    expect(units(pick([endToEnd], { [endToEnd]: was }))).toEqual([
+      `new e2e:HimawariUITests/EndToEndTests/${first}`,
+    ]);
+    const audit = `${UI_TESTS_DIR}AccessibilityAuditTests.swift`;
+    expect(pick([audit], { [audit]: "" })).toEqual([]);
+  });
+
+  it("真实历史：提交 734e7dd9a 改了数颜色的辅助函数，只挑出用到它的气泡颜色测试", () => {
+    const show = (ref, file) => {
+      try {
+        return String(
+          execFileSync("git", ["show", `${ref}:${file}`], {
+            cwd: repositoryRoot,
+            maxBuffer: 64 * 1024 * 1024,
+            stdio: ["ignore", "pipe", "ignore"],
+          }),
+        );
+      } catch {
+        return undefined;
+      }
+    };
+    const commit = "734e7dd9a";
+    if (show(commit, chat) === undefined) return;
+    const picked = changedTests({
+      changed: [chat],
+      files: [chat, support],
+      read: (file) => show(commit, file),
+      before: (file) => show(`${commit}^`, file),
+    });
+    expect(units(picked)).toEqual([
+      "helper ui:HimawariUITests/ChatComposerTests/testAChosenBubbleColorShowsOnYourMessageAndNoChoiceKeepsTheDefault",
+    ]);
+  });
+
+  it("字符串和注释里的花括号不影响切分", () => {
+    expect(maskSource('a "{" b').length).toBe(7);
+    const members = membersOf('func a() { _ = "}" /* } */ }\nvar b: Int { 1 }\nlet c = 2\n');
+    expect([...members.keys()]).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("挑出来的测试按 main 上量到的用时装进 8 分钟", () => {
+  const test = (unit, why = "changed") => ({ unit, why });
+
+  it("新增的排最前，装不下的列出来留给合并后，不悄悄丢", () => {
+    const many = Array.from({ length: 30 }, (_, index) => test(`ui:T/C/test${index}`));
+    const { run, left, seconds } = fitInTime(many);
+    expect(run.length).toBe(Math.floor(PULL_REQUEST_TEST_SECONDS / SECONDS_WHEN_NEVER_MEASURED.ui));
+    expect(run.length + left.length).toBe(30);
+    expect(seconds).toBeLessThanOrEqual(PULL_REQUEST_TEST_SECONDS);
+  });
+
+  it("量过的按量到的算；第一条端到端加上起后端的时间；只有一条也超时照样跑这一条", () => {
+    expect(fitInTime([test("ui:a")], { "ui:a": 7 }).seconds).toBe(7);
+    expect(fitInTime([test("e2e:a"), test("e2e:b")], { "e2e:a": 10, "e2e:b": 10 }).seconds).toBe(
+      20 + BACKEND_START_SECONDS,
+    );
+    const slow = fitInTime([test("e2e:a"), test("ui:b")], { "e2e:a": 5000, "ui:b": 1 });
+    expect(slow.run.map((each) => each.unit)).toEqual(["e2e:a"]);
+    expect(slow.left.map((each) => each.unit)).toEqual(["ui:b"]);
+  });
+});
+
+describe("改了跑界面测试这一步自己的脚本时，跑一条最短的证明它还能用", () => {
+  const sources = { files, read };
+  it("改脚本才跑，改别的不跑；有实测用时就选最短的", () => {
+    expect(smokeTest({ changed: ["clients/apple/Sources/A.swift"], ...sources })).toEqual([]);
+    for (const file of [
+      ".github/workflows/apple.yml",
+      "scripts/ci/iphone-suite.mjs",
+      "clients/apple/scripts/suite-machine.sh",
+    ])
+      expect(smokeTest({ changed: [file], ...sources })).toHaveLength(1);
+    expect(
+      smokeTest({ changed: ["scripts/ci/iphone-suite.mjs"], ...sources }, { [`ui:${typing}`]: 3 }),
+    ).toEqual([{ unit: `ui:${typing}`, why: "smoke" }]);
+  });
+
+  it("界面测试清单不含审计和端到端，它们各有自己的跑法", () => {
+    const tests = featureUiTests(files, read);
     expect(tests.length).toBeGreaterThan(50);
     expect(
       tests.some((test) => OWN_STEP_CLASSES.some((name) => test.id.includes(`/${name}/`))),
     ).toBe(false);
-    expect(ids(tests.filter((test) => test.scenes === null))).toEqual([
-      "HimawariUITests/ApprovalsTests/testTappingANotificationBannerKeepsTheAppRunning",
-    ]);
-    const scrolling = tests.find((test) =>
-      test.id.endsWith("/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"),
-    );
-    expect([...scrolling.scenes]).toEqual(
-      enumCases(read("clients/apple/Sources/HimawariManage/ManageDemo.swift"), "ManageDemoScreen"),
-    );
-    expect(scrolling.scenes.has("05-memory")).toBe(true);
-  });
-
-  it("测试调用的同文件辅助函数里打开的场景也算这条测试的", () => {
-    const source = [
-      "final class XTests: XCTestCase {",
-      "    func testA() { open() }",
-      '    private func open() { _ = DemoApp.launch("04-chat") // "05-memory"',
-      "    }",
-      "}",
-    ].join("\n");
-    const [only] = testScenes("XTests", source, new Set(["04-chat", "05-memory"]));
-    expect(only.id).toBe("HimawariUITests/XTests/testA");
-    expect([...only.scenes]).toEqual(["04-chat"]);
-    expect(maskSource('a "{" b').length).toBe(7);
-  });
-
-  it("改定时提醒详情页，跑打开定时提醒页的测试，不跑聊天输入框的测试", () => {
-    const { run, skip, reason } = pick([
-      "clients/apple/Sources/HimawariManage/Timers/TimerDetailPage.swift",
-    ]);
-    expect(reason).toBe("affected");
-    expect(run.length).toBeGreaterThan(0);
-    expect(ids(run)).toContain(
-      "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
-    );
-    expect(ids(run).some((id) => id.includes("/ChatComposerTests/"))).toBe(false);
-    expect(ids(skip)).toContain(
-      "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton",
-    );
-  });
-
-  it("只改了某个测试文件，就跑这个文件里的全部测试", () => {
-    const { run } = pick(["clients/apple/App/UITests/ChatOptionsTests.swift"]);
-    expect(run.length).toBe(tests.filter((test) => test.id.includes("/ChatOptionsTests/")).length);
-    expect(run.every((test) => test.id.includes("/ChatOptionsTests/"))).toBe(true);
-  });
-
-  it.each([
-    ["clients/apple/App/Himawari.xcodeproj/project.pbxproj", "all:project"],
-    [
-      "clients/apple/App/UITests/DemoSceneSupport.swift",
-      "all:clients/apple/App/UITests/DemoSceneSupport.swift",
-    ],
-    ["clients/apple/Sources/HimawariShell/Resources/Assets.xcassets/Contents.json", "all:"],
-  ])("改了 %s 认不出牵动哪些场景，全跑", (file, reason) => {
-    const picked = pick([file]);
-    expect(picked.reason.startsWith(reason)).toBe(true);
-    expect(picked.run.length).toBe(tests.length);
-    expect(picked.skip).toEqual([]);
-  });
-
-  it("只改了说明文字、更新记录或后端，就一条也不跑", () => {
-    expect(
-      pick(["docs/glossary.md", "clients/apple/Sources/HimawariManage/Changes/x.txt"]).run,
-    ).toEqual([]);
-    expect(pick(["packages/domain/src/index.ts"]).run).toEqual([]);
-  });
-
-  it("工作流里的示例场景 UI 测试步骤把挑剩的用 -skip-testing 跳过，每条测试仍登记在 CI 里会跑", () => {
-    const workflow = readFileSync(path.join(root, ".github/workflows/apple.yml"), "utf8");
-    expect(workflow).toContain('node scripts/ci/apple-ui-tests.mjs "$PR_BASE" "$GITHUB_SHA"');
-    expect(workflow).toContain("node scripts/ci/apple-ui-tests.mjs --all");
-    expect(workflow).toContain("$UI_TESTS_SKIP");
-    expect(workflow).toContain("needs.changes.outputs.ui_tests_run == 'true'");
-    const runs = ciTestRuns({
-      workflows: [{ file: "apple.yml", source: workflow }],
-      readScript: read,
-    });
-    for (const test of tests) expect(runByCi(test.id, runs), test.id).toBe(true);
   });
 });
