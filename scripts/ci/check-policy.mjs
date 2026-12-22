@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
@@ -22,6 +22,7 @@ import {
 } from "./contracts.mjs";
 import { inCoverageScope } from "./coverage-model.mjs";
 import { validateDraftRounds } from "./draft-rounds.mjs";
+import { validateJobPackages } from "./job-packages.mjs";
 import { validateQualityWorkflow } from "./quality-policy.mjs";
 import { testWorkerCount } from "./test-concurrency.mjs";
 
@@ -1599,6 +1600,10 @@ export function validateWorkflowsAgainstPolicy({ root, source, proposed }) {
   );
   validateHostedRunners(workflows);
   validateManualMacRunsSupersede(workflows);
+  validateJobPackages(workflows, (file) => {
+    const absolute = path.join(root, file);
+    return existsSync(absolute) ? readFileSync(absolute, "utf8") : undefined;
+  });
   validateCacheSaves(workflows);
   validateDraftRounds(workflows);
 }
