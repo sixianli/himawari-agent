@@ -8,11 +8,13 @@ import {
   blameCrashes,
   failing,
   judgeEndToEnd,
+  judgePullRequestTests,
   judgeTests,
   kindOf,
   reader,
   runUnits,
   SCROLL_ARGUMENTS,
+  sampleBusyApp,
   splitUnits,
   stream,
   testOutcomes,
@@ -84,9 +86,17 @@ describe("整套 iPhone 测试的清单", () => {
     expect(splitUnits([], {})).toEqual([]);
   });
 
-  it("滚动测速的场景和上限与 PR 上那一步一样", () => {
-    const apple = readFileSync(path.join(root, ".github/workflows/apple.yml"), "utf8");
-    for (const argument of SCROLL_ARGUMENTS) expect(apple).toContain(argument);
+  it("滚动测速仍然挡住数得清的次数，时间类数字只在有对照时比（PR 1187 的病根）", () => {
+    const joined = SCROLL_ARGUMENTS.join(" ");
+    for (const count of [
+      "realistic.answerLayoutsBuiltWhileShowing=0",
+      "sheet-memory.cellConfigures=0",
+      "sheet-memory.cellSizings=0",
+      "realistic.mostSizingsOfOneRow=1",
+    ])
+      expect(joined).toContain(count);
+    for (const measured of ["--max-over-baseline", "--max-main-cpu", "--max-worst-ms"])
+      expect(joined).toContain(measured);
   });
 });
 
@@ -133,6 +143,60 @@ describe("从 xcodebuild 的输出判每一条", () => {
     expect(failing(judgeEndToEnd([unit], log, 0))).toEqual([]);
     expect(failing(judgeEndToEnd([unit], log, 1))).toEqual(["e2e:*"]);
     expect(failing(judgeEndToEnd(["e2e:*"], log, 0))).toEqual([]);
+  });
+});
+
+describe("合并前只跑本 PR 改到的几条", () => {
+  const asked = [
+    "ui:HimawariUITests/ApprovalsTests/testA",
+    "ui:HimawariUITests/ApprovalsTests/testB",
+    "ui:HimawariUITests/ApprovalsTests/testC",
+  ];
+
+  it("时间到了还没跑完的留给合并后，不算红；时间到之前已经红的照样拦", () => {
+    const log = [
+      line("ApprovalsTests testA", "failed", "9"),
+      line("ApprovalsTests testB", "started"),
+    ].join("\n");
+    const results = judgePullRequestTests(asked, log, { status: 137, outOfTime: true });
+    expect(results.map((result) => result.state)).toEqual(["failed", "left", "left"]);
+    expect(failing(results)).toEqual([asked[0]]);
+  });
+
+  it("不是因为时间到了而断掉的，没跑到的仍然算红，不会当成通过", () => {
+    const log = line("ApprovalsTests testA", "passed", "9");
+    const results = judgePullRequestTests(asked, log, { status: 65, outOfTime: false });
+    expect(results.map((result) => result.state)).toEqual(["passed", "failed", "failed"]);
+  });
+
+  it("轮到它时已经没有时间，一条都不跑、全部留给合并后", async () => {
+    const outcome = await stream("bash", ["-c", "exit 0"], { cwd: root, limitMs: 0 });
+    expect(judgePullRequestTests(asked, outcome.log, outcome).map(({ state }) => state)).toEqual([
+      "left",
+      "left",
+      "left",
+    ]);
+  });
+});
+
+describe("App 主线程长时间忙时留下调用栈（9 月那次忙 30 秒没抓到原因）", () => {
+  it("界面测试期间在 Mac 上一直看着，写进这台机器的结果目录；测完停掉，别的系统上不起", () => {
+    const started = [];
+    const killed = [];
+    const start = (command, args, options) => {
+      started.push({ command, args, options });
+      return { pid: 4_194_304, on: () => {}, kill: (signal) => killed.push(signal) };
+    };
+    const stop = sampleBusyApp({ root, work: "/work", platform: "darwin", start });
+    expect(started).toHaveLength(1);
+    expect(started[0].args).toEqual([
+      "clients/apple/scripts/sample-busy-app.sh",
+      "/work/busy-samples",
+    ]);
+    stop();
+    expect(killed).toEqual(["SIGKILL"]);
+    sampleBusyApp({ root, work: "/work", platform: "linux", start })();
+    expect(started).toHaveLength(1);
   });
 });
 
