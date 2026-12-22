@@ -836,7 +836,7 @@ const main = read(process.argv[2]);
 const policy = main.runPolicy ?? {};
 console.log(`OPS_COMPUTERS_RUN_POLICY ${JSON.stringify(main.error ? { error: main.error } : { capabilityDeployment: Boolean(main.capabilityDeployment), coding: Boolean(policy.coding), userComputers: policy.userComputers ?? null, browser: policy.browser ?? null })}`);
 const computers = read(process.argv[3]);
-console.log(`OPS_COMPUTERS_CONFIG ${JSON.stringify(computers.error ? { error: computers.error } : { schemaVersion: computers.schemaVersion ?? null, image: computers.image ?? null, runtime: computers.runtime ?? null, disk: computers.disk ?? null, idle: computers.idle ?? null })}`);
+console.log(`OPS_COMPUTERS_CONFIG ${JSON.stringify(computers.error ? { error: computers.error } : { schemaVersion: computers.schemaVersion ?? null, image: computers.image ?? null, runtime: computers.runtime ?? null, resources: computers.resources ?? null, disk: computers.disk ?? null, idle: computers.idle ?? null })}`);
 if (typeof computers.stateDirectory === "string") {
   const { existsSync, readdirSync, statSync } = require("node:fs");
   const path = require("node:path");

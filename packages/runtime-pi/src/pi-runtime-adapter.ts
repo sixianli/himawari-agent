@@ -84,6 +84,7 @@ import {
   toolResultOutcome,
 } from "@himawari-agent/application/runtime-port";
 import {
+  CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_DEFERRED_TOOLS_HEADER,
   CHAT_TOOL_GUIDELINES_HEADER,
   CHAT_TOOL_LOOP_REJECTED,
@@ -113,6 +114,7 @@ import {
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import {
   CACHE_KEEPALIVE_REQUEST_VERSION,
+  type CacheKeepaliveRequest,
   type CacheKeepaliveSnapshot,
   cacheKeepaliveDelayMs,
   cacheKeepaliveModelIdentity,
@@ -130,7 +132,9 @@ import {
   compactionModelOverrides,
   compactionTriggerTokens,
   fullSummaryContext,
+  idleCompactionTokens,
   keptMessageCount,
+  summaryReply,
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
 import { restoreModelStream, withPlaceholderLegend } from "./egress-context.js";
@@ -138,6 +142,7 @@ import { gatewayPayload, observeGatewayFetch } from "./gateway-observation.js";
 import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 import { lastSummaryId } from "./history-kept-since.js";
+import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
 import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
 import { nativeHistoryMessages } from "./pi-native-history.js";
@@ -164,6 +169,7 @@ import {
 } from "./provider-response-observation.js";
 import { observeRequestShape } from "./request-shape-observation.js";
 import {
+  type RuntimeEnvironmentSending,
   runtimeEnvironmentAfterCompaction,
   splitRuntimeEnvironment,
 } from "./runtime-environment-block.js";
@@ -182,9 +188,10 @@ import {
 } from "./tool-loadout.js";
 import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
-  clearToolResults,
+  clearOldContext,
   DEFAULT_KEEP_TOOL_USES,
   recallToolResult,
+  sentContextTokens,
   TOOL_RESULT_RECALL_TOOL_NAME,
 } from "./tool-result-clearing.js";
 import { capToolResults } from "./tool-result-segments.js";
@@ -244,7 +251,18 @@ export interface CacheWarmInput {
   readonly modelRef: string;
   readonly request: unknown;
   readonly admission: ModelInvocationAdmissionResolver;
+  readonly signal?: AbortSignal;
 }
+
+export interface IdleCompactionInput extends CacheWarmInput {
+  readonly history: readonly unknown[];
+  readonly promptTokens: number;
+}
+
+export type IdleCompactionOutcome =
+  | { readonly outcome: "not_needed" | "abandoned" }
+  | { readonly outcome: "failed"; readonly reason: string }
+  | { readonly outcome: "compacted"; readonly messages: readonly unknown[] };
 
 export type CacheWarmOutcome =
   | { readonly outcome: "warmed"; readonly costMicros: number }
@@ -343,6 +361,7 @@ export interface PiAgentRuntimeAdapterDependencies {
   ) => void;
   readonly cacheRetention?: (request: RuntimeRequest) => Promise<CacheRetention | undefined>;
   readonly cacheKeepalive?: {
+    readonly turnStarted: (request: RuntimeRequest) => () => void;
     readonly remember: (request: RuntimeRequest, snapshot: CacheKeepaliveSnapshot) => Promise<void>;
     readonly onFailure: (error: unknown) => void;
   };
@@ -892,8 +911,18 @@ function localWeekday(occurredAt: string, timeZone: string): string {
   );
 }
 
+function environmentSending(systemPrompt: string, timeZone: string): RuntimeEnvironmentSending {
+  return {
+    timeZone,
+    bySection: systemPrompt.includes(CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT.text),
+  };
+}
+
 function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPrompt: string): string {
-  const { blocks: withoutEnvironment, environment } = splitRuntimeEnvironment(projection, timeZone);
+  const { blocks: withoutEnvironment, environment } = splitRuntimeEnvironment(
+    projection,
+    environmentSending(systemPrompt, timeZone),
+  );
   const { blocks, snapshot, changes } = splitMemorySnapshot({
     ...projection,
     contextBlocks: withoutEnvironment,
@@ -913,7 +942,7 @@ function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPromp
     ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
     ...material,
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
-    ...(environment ? [sentMaterial(environment, timeZone)] : []),
+    ...(environment ? [environment] : []),
     "</himawari-context>",
     "",
     ...(projection.prompt.from === "outside"
@@ -963,6 +992,18 @@ function himawariSummaryContext(requested: TranscriptContext): Context | undefin
     tools: [],
     messages: rest.filter((message) => message.role !== "system"),
   };
+}
+
+function compactionSettings(model: Model<Api>): SettingsManager {
+  return SettingsManager.inMemory(
+    {
+      compaction: { enabled: true, modelOverrides: compactionModelOverrides(model) },
+      retry: { enabled: false, maxRetries: 0 },
+      cacheWarming: "streaming",
+      defaultTools: [],
+    },
+    { projectTrusted: false },
+  );
 }
 
 function piSessionId(request: RuntimeRequest): string {
@@ -1727,21 +1768,16 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     this.#dependencies = dependencies;
   }
 
-  async #rememberKeptRequest(
-    request: RuntimeRequest,
+  #keptSnapshot(
+    threadId: string,
     kept: KeptRequest,
-    redactionRuleset: number | undefined,
-  ): Promise<void> {
+    redactionRuleset: number | null,
+  ): CacheKeepaliveSnapshot | undefined {
     const { binding } = kept;
-    const keepalive = this.#dependencies.cacheKeepalive;
-    if (keepalive === undefined || request.threadId === null || binding.descriptor === undefined)
-      return;
-    const retentionMs = cacheRetentionFromReceipt(
-      kept.usage,
-      this.#keptRetention.get(request.threadId),
-    );
-    if (retentionMs === undefined) return;
-    this.#keptRetention.set(request.threadId, retentionMs);
+    if (binding.descriptor === undefined) return undefined;
+    const retentionMs = cacheRetentionFromReceipt(kept.usage, this.#keptRetention.get(threadId));
+    if (retentionMs === undefined) return undefined;
+    this.#keptRetention.set(threadId, retentionMs);
     const delayMs = cacheKeepaliveDelayMs(retentionMs);
     const promptTokens = kept.usage.input + kept.usage.cacheRead + kept.usage.cacheWrite;
     if (
@@ -1749,40 +1785,59 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       promptTokens < 1 ||
       !cacheKeepaliveReplayable(binding.model, kept.options)
     )
-      return;
+      return undefined;
+    return {
+      modelRef: binding.descriptor.ref,
+      provider: binding.descriptor.provider,
+      model: binding.descriptor.model,
+      retentionMs,
+      promptTokens,
+      sentAt: kept.sentAt,
+      nextAt: new Date(Date.parse(kept.sentAt) + delayMs).toISOString(),
+      rewriteCostMicros: cacheRewriteCostMicros(binding.model, promptTokens, retentionMs),
+      request: {
+        version: CACHE_KEEPALIVE_REQUEST_VERSION,
+        model: cacheKeepaliveModelIdentity(binding.model),
+        context: JSON.parse(JSON.stringify(kept.context)) as Context,
+        options: replayableOptions(kept.options),
+        redactionRuleset,
+      },
+    };
+  }
+
+  async #rememberKeptRequest(
+    request: RuntimeRequest,
+    kept: KeptRequest,
+    redactionRuleset: number | undefined,
+  ): Promise<void> {
+    const keepalive = this.#dependencies.cacheKeepalive;
+    if (keepalive === undefined || request.threadId === null) return;
+    const snapshot = this.#keptSnapshot(request.threadId, kept, redactionRuleset ?? null);
+    if (snapshot === undefined) return;
     try {
-      await keepalive.remember(request, {
-        modelRef: binding.descriptor.ref,
-        provider: binding.descriptor.provider,
-        model: binding.descriptor.model,
-        retentionMs,
-        promptTokens,
-        sentAt: kept.sentAt,
-        nextAt: new Date(Date.parse(kept.sentAt) + delayMs).toISOString(),
-        rewriteCostMicros: cacheRewriteCostMicros(binding.model, promptTokens, retentionMs),
-        request: {
-          version: CACHE_KEEPALIVE_REQUEST_VERSION,
-          model: cacheKeepaliveModelIdentity(binding.model),
-          context: JSON.parse(JSON.stringify(kept.context)) as Context,
-          options: replayableOptions(kept.options),
-          redactionRuleset: redactionRuleset ?? null,
-        },
-      });
+      await keepalive.remember(request, snapshot);
     } catch (error) {
       keepalive.onFailure(error);
     }
   }
 
-  async warmCache(input: CacheWarmInput): Promise<CacheWarmOutcome> {
-    const request = parseCacheKeepaliveRequest(input.request);
+  async #keptBinding(
+    input: CacheWarmInput,
+    request: CacheKeepaliveRequest,
+  ): Promise<PiModelBinding | undefined> {
     const binding = await this.#dependencies.models.resolve(input.modelRef);
-    if (
-      binding.descriptor?.ref !== input.modelRef ||
-      !sameCacheKeepaliveModel(request.model, binding.model)
-    )
-      return { outcome: "stop", reason: "model_changed" };
-    if (!cacheKeepaliveReplayable(binding.model, request.options))
-      return { outcome: "stop", reason: "cannot_replay" };
+    return binding.descriptor?.ref === input.modelRef &&
+      sameCacheKeepaliveModel(request.model, binding.model)
+      ? binding
+      : undefined;
+  }
+
+  async #sendWhileIdle(
+    input: CacheWarmInput,
+    binding: PiModelBinding,
+    request: CacheKeepaliveRequest,
+    purpose: "compaction" | "cache-keepalive",
+  ): Promise<AssistantMessage> {
     const admitted: AdmittedRequest = {
       ownerId: input.ownerId,
       agentId: input.agentId,
@@ -1797,19 +1852,34 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       input.admission,
       binding.model,
       request.context,
-      { ...request.options, maxTokens: 1 },
+      {
+        ...request.options,
+        ...(purpose === "cache-keepalive" ? { maxTokens: 1 } : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
+      },
       1,
-      (model, context, options) => binding.modelRuntime.streamSimple(model, context, options),
-      () => "cache-keepalive:1",
+      this.#toolChangeSupport.forward((model, context, options) =>
+        binding.modelRuntime.streamSimple(model, context, options),
+      ),
+      () => `${purpose}:1`,
       this.#dependencies.egress,
       undefined,
       this.#dependencies.usage,
       request.redactionRuleset ?? undefined,
-      "cache-keepalive",
+      purpose,
       this.#dependencies.onModelResponse,
-      () => false,
+      () => input.signal?.aborted ?? false,
     );
-    const message = await stream.result();
+    return stream.result();
+  }
+
+  async warmCache(input: CacheWarmInput): Promise<CacheWarmOutcome> {
+    const request = parseCacheKeepaliveRequest(input.request);
+    const binding = await this.#keptBinding(input, request);
+    if (binding === undefined) return { outcome: "stop", reason: "model_changed" };
+    if (!cacheKeepaliveReplayable(binding.model, request.options))
+      return { outcome: "stop", reason: "cannot_replay" };
+    const message = await this.#sendWhileIdle(input, binding, request, "cache-keepalive");
     if (message.stopReason === "error" || message.stopReason === "aborted")
       return { outcome: "stop", reason: "failed" };
     const costMicros = cacheKeepaliveSpentMicros(binding.model, message.usage);
@@ -1818,7 +1888,63 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     return { outcome: "warmed", costMicros };
   }
 
+  async compactWhileIdle(input: IdleCompactionInput): Promise<IdleCompactionOutcome> {
+    const request = parseCacheKeepaliveRequest(input.request);
+    const binding = await this.#keptBinding(input, request);
+    if (binding === undefined) return { outcome: "not_needed" };
+    const plan = planIdleCompaction({
+      lastRequest: request.context,
+      history: input.history,
+      promptTokens: input.promptTokens,
+      keepRecentTokens: compactionSettings(binding.model).getCompactionKeepRecentTokens(
+        binding.model,
+      ),
+      contextWindow: binding.model.contextWindow,
+      maxTokens: request.options.maxTokens ?? binding.model.maxTokens,
+      cwd: this.#dependencies.cwd,
+    });
+    if (plan === undefined) return { outcome: "not_needed" };
+    const reply = await this.#sendWhileIdle(
+      input,
+      binding,
+      { ...request, context: plan.summaryRequest },
+      "compaction",
+    );
+    if (input.signal?.aborted) return { outcome: "abandoned" };
+    const outcome = summaryReply(reply);
+    if ("failure" in outcome)
+      return { outcome: "failed", reason: loggableModelFailure(outcome.failure) };
+    return { outcome: "compacted", messages: plan.compacted(outcome.summary, reply.usage) };
+  }
+
+  async cacheAfterCompaction(
+    input: CacheWarmInput & { readonly history: readonly unknown[] },
+  ): Promise<CacheKeepaliveSnapshot | undefined> {
+    const request = parseCacheKeepaliveRequest(input.request);
+    const binding = await this.#keptBinding(input, request);
+    if (binding === undefined) return undefined;
+    const context = requestAfterCompaction(
+      request.context,
+      input.history,
+      compactionSettings(binding.model).getCompactionKeepRecentTokens(binding.model),
+    );
+    const sentAt = this.now();
+    const message = await this.#sendWhileIdle(
+      input,
+      binding,
+      { ...request, context },
+      "cache-keepalive",
+    );
+    if (message.stopReason === "error" || message.stopReason === "aborted") return undefined;
+    return this.#keptSnapshot(
+      input.threadId,
+      { binding, context, options: request.options, usage: message.usage, sentAt },
+      request.redactionRuleset,
+    );
+  }
+
   async *run(request: RuntimeRequest): AsyncIterable<RuntimeEvent> {
+    const turnEnded = this.#dependencies.cacheKeepalive?.turnStarted(request);
     const queue = new RuntimeEventQueue();
     const producer = this.produce(request, (event) => queue.push(event)).finally(() =>
       queue.close(),
@@ -1836,6 +1962,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       await producer.catch(() => undefined);
       this.#cancelledRuns.delete(request.runId);
       this.#runsCancelledForGood.delete(request.runId);
+      turnEnded?.();
     }
   }
 
@@ -2168,15 +2295,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                   .map((descriptor) => descriptor.name),
               ),
             };
-      const settingsManager = SettingsManager.inMemory(
-        {
-          compaction: { enabled: true, modelOverrides: compactionModelOverrides(binding.model) },
-          retry: { enabled: false, maxRetries: 0 },
-          cacheWarming: "streaming",
-          defaultTools: [],
-        },
-        { projectTrusted: false },
-      );
+      const settingsManager = compactionSettings(binding.model);
       const resultCapTokens = settingsManager.getCompactionKeepRecentTokens(binding.model);
       const resourceLoader = new DefaultResourceLoader({
         cwd: this.#dependencies.cwd,
@@ -2205,6 +2324,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               pi.on("session_before_compact", async (event) => {
                 if (event.reason === "overflow") return undefined;
                 const session = this.#activeSessions.get(request.runId);
+                if (event.reason === "threshold" && clearing && session) {
+                  const sent = capToolResults(session.messages, resultCapTokens);
+                  const headTokens =
+                    approximateTokens(lastRequest?.context.systemPrompt ?? "") +
+                    approximateTokens(JSON.stringify(lastRequest?.context.tools ?? []));
+                  if (
+                    sentContextTokens(sent ?? session.messages, clearing, headTokens) <=
+                    clearing.compactionTokens
+                  )
+                    return { cancel: true };
+                }
                 let context: Context | undefined;
                 try {
                   const since = (session?.messages ?? []).slice(lastRequest?.messageCount ?? 0);
@@ -2231,29 +2361,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                     signal: event.signal,
                   })
                   .result();
-                const failure =
-                  reply.stopReason === "error" || reply.stopReason === "aborted"
-                    ? (reply.errorMessage ?? reply.stopReason)
-                    : reply.stopReason === "length"
-                      ? "summary_hit_token_cap"
-                      : reply.content.some((block) => block.type === "toolCall")
-                        ? "summary_called_a_tool"
-                        : undefined;
-                const summary = reply.content
-                  .flatMap((block) => (block.type === "text" ? [block.text] : []))
-                  .join("")
-                  .trim();
-                if (failure !== undefined || summary.length === 0) {
+                const outcome = summaryReply(reply);
+                if ("failure" in outcome) {
                   if (!event.signal.aborted)
                     this.#dependencies.onModelStreamFailed?.(request, {
                       code: "PI_COMPACTION_FAILED",
-                      message: loggableModelFailure(failure ?? "summary_empty"),
+                      message: loggableModelFailure(outcome.failure),
                     });
                   return { cancel: true };
                 }
                 return {
                   compaction: {
-                    summary,
+                    summary: outcome.summary,
                     firstKeptEntryId: event.preparation.firstKeptEntryId,
                     tokensBefore: event.preparation.tokensBefore,
                     usage: reply.usage,
@@ -2269,7 +2388,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               pi.on("context_with_system", (event) => {
                 const capped = capToolResults(event.messages, resultCapTokens);
                 const visible = capped ?? event.messages;
-                const messages = clearing ? clearToolResults(visible, clearing) : undefined;
+                const messages = clearing ? clearOldContext(visible, clearing) : undefined;
                 return messages || capped ? { messages: messages ?? visible } : undefined;
               });
             },
@@ -2781,7 +2900,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const environment = runtimeEnvironmentAfterCompaction(
             session.messages,
             projection,
-            timeZone,
+            environmentSending(systemPrompt, timeZone),
           );
           if (environment)
             void session
@@ -3142,7 +3261,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       stats: usage,
       cost: model.cost,
       appendable: this.#toolChangeSupport.appendable(model),
-      compactionTrigger: compactionTriggerTokens(model.contextWindow) ?? 0,
+      compactionTrigger: idleCompactionTokens(model.contextWindow) ?? 0,
     });
     if (definitions.some(({ name }) => name !== TOOL_SEARCH_TOOL_NAME && !resident.has(name)))
       resident.add(TOOL_SEARCH_TOOL_NAME);
