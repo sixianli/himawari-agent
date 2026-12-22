@@ -12,8 +12,15 @@ final class ChatDeletionStore {
         case ready(ChatDeletionPreview)
     }
 
+    enum Mentions: Equatable {
+        case looking
+        case unreachable
+        case found([ChatMention])
+    }
+
     enum Problem: Equatable {
         case failed
+        case notCounted
         case stillRunning
     }
 
@@ -21,6 +28,9 @@ final class ChatDeletionStore {
     var forgetsMemories = true
     var deletesFiles = true
     private(set) var phase: Phase = .loading
+    private(set) var mentions: Mentions = .looking
+    private(set) var picked: Set<String> = []
+    private(set) var counting = false
     private(set) var deleting = false
     var problem: Problem?
 
@@ -54,13 +64,42 @@ final class ChatDeletionStore {
         }
     }
 
+    func findMentions() async {
+        mentions = .looking
+        do {
+            mentions = .found(try await client.mentions(pick))
+        } catch where !Task.isCancelled {
+            mentions = .unreachable
+        } catch {}
+    }
+
+    func toggle(_ mention: ChatMention) async {
+        guard case .ready = phase, !counting, !deleting else { return }
+        counting = true
+        defer { counting = false }
+        problem = nil
+        let before = picked
+        picked.formSymmetricDifference([mention.id])
+        do {
+            phase = .ready(try await client.preview(pick, with: pickedMentions))
+        } catch {
+            picked = before
+            if ManageGateway.wasAsked(error) { problem = .notCounted }
+        }
+    }
+
+    private var pickedMentions: [ChatMention] {
+        guard case .found(let mentions) = mentions else { return [] }
+        return mentions.filter { picked.contains($0.id) }
+    }
+
     func delete(reason: String) async -> DeletedRounds? {
-        guard case .ready(let preview) = phase, !deleting else { return nil }
+        guard case .ready(let preview) = phase, !deleting, !counting else { return nil }
         deleting = true
         defer { deleting = false }
         problem = nil
         do {
-            try await client.delete(pick, forgetMemories: forgetsMemories, deleteFiles: deletesFiles, reason: reason)
+            try await client.delete(pick, with: pickedMentions, forgetMemories: forgetsMemories, deleteFiles: deletesFiles, reason: reason)
             return DeletedRounds(pick: pick, rounds: preview.rounds)
         } catch ManageGatewayError.rejected(let status, _, _) where status == 404 {
             phase = .gone

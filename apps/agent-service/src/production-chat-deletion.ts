@@ -18,11 +18,12 @@ import {
   NO_FILE_CHANGES,
   type PayloadProtectorPort,
   type PayloadStorePort,
+  type ProductMemoryRecord,
   type ProductMemoryStatePort,
   planFileDeletion,
   planMemoryDeletion,
+  type ThreadCreateInput,
 } from "@himawari-agent/application";
-import type { AgentId, MemoryId, OwnerId, ProductAuthorityFence } from "@himawari-agent/domain";
 import type { ChatDeletionList } from "./chat-deletion-list-file.js";
 import { type ProductionChatFiles, placedPathsOfCard } from "./production-chat-files.js";
 import type { ProductionComputerTrash } from "./production-computer-tools.js";
@@ -43,7 +44,7 @@ export interface ChatDeletionStops {
 }
 
 export interface ProductionChatDeletionOptions {
-  readonly configuration: { readonly ownerId: OwnerId; readonly agentId: AgentId };
+  readonly configuration: Pick<ProductMemoryRecord, "ownerId" | "agentId">;
   readonly store: ChatDeletionStorePort;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
@@ -52,7 +53,7 @@ export interface ProductionChatDeletionOptions {
   readonly book: Pick<MemoryBookStorePort, "directGeneration">;
   readonly uploads: Pick<ProductionChatFiles, "stored" | "forget">;
   readonly computer?: () => ProductionComputerTrash;
-  readonly authority: () => ProductAuthorityFence;
+  readonly authority: () => ThreadCreateInput["authority"];
   readonly stops?: ChatDeletionStops;
   readonly list?: ChatDeletionList;
   readonly clock: ClockPort;
@@ -407,7 +408,7 @@ export class ProductionChatDeletion {
   }
 
   async #apply(change: ChatDeletionMemoryChange): Promise<void> {
-    const memoryId = change.memoryId as MemoryId;
+    const memoryId = change.memoryId as ProductMemoryRecord["id"];
     const current = await this.#options.state.read(memoryId);
     if (!current) return;
     const live = current.status === "active" || current.status === "archived";

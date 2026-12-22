@@ -47,6 +47,8 @@ struct ManageDemoChatDeletions: Sendable {
         switch type {
         case "chat.deletion.preview.read":
             return #"{"payload":{"threadId":"demo","messageIds":[],"rounds":\#(rounds),"running":false,"memories":[{"memoryId":"m1","text":"周五去大阪见田中"},{"memoryId":"m2","text":"不喜欢太早的新干线"}],"files":[{"name":"大阪行程.pdf","kind":"document","sizeBytes":48213}],"kept":[{"kind":"reminder","text":"周五 8:50 出门"}],"trashDays":\#(Self.trashDays),"generatedAt":"\#(Self.iso(Date()))"}}"#
+        case "chat.deletion.mentions.read":
+            return #"{"payload":{"threadId":"demo","messageIds":[],"mentions":[{"threadId":"demo","messageIds":["demo-mention"],"saidAt":"\#(Self.iso(Date()))","quote":"大阪那趟改成周六去了"}],"generatedAt":"\#(Self.iso(Date()))"}}"#
         case "chat.deletion.trash.read":
             let list = (try? JSONEncoder().encode(trash)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
             return #"{"payload":{"deletions":\#(list),"generatedAt":"\#(Self.iso(Date()))"}}"#

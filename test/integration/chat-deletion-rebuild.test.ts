@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -19,7 +19,9 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { BudgetedModel } from "../../apps/agent-service/src/budgeted-model.js";
+import { ProductionChatMentions } from "../../apps/agent-service/src/production-chat-mentions.js";
 import { ChatDeletionStore } from "../../packages/persistence-sqlite/src/chat-deletion/chat-deletion-store.ts";
 
 const OWNER_ID = createOwnerId("owner-rebuild");
@@ -36,6 +38,7 @@ const ROUNDS = [
   ["五", "2026-12-20"],
 ] as const;
 
+let templateRoot: string;
 let stateRoot: string;
 let repository: SqliteProductStateRepository;
 let bundles: Map<string, string>;
@@ -237,11 +240,20 @@ const indexed = () =>
         .all() as string[],
   );
 
+beforeAll(async () => {
+  templateRoot = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-template-"));
+  const migrations = await loadBundledMigrations();
+  const connection = openQualifiedDatabase(path.join(templateRoot, "product.sqlite"));
+  applyMigrations(connection, migrations);
+  connection.close();
+});
+
+afterAll(() => rm(templateRoot, { recursive: true }));
+
 beforeEach(async () => {
   stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-rebuild-"));
-  const migrations = await loadBundledMigrations();
+  await copyFile(path.join(templateRoot, "product.sqlite"), path.join(stateRoot, "product.sqlite"));
   sql((connection) => {
-    applyMigrations(connection, migrations);
     connection.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     connection
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -356,5 +368,98 @@ describe("[ADR-0375] working out summaries and search again after a deletion", (
           .all(),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("[ADR-0375] finding later rounds about the same thing before deleting", () => {
+  const PRESENT = "给妈妈的生日礼物订了一条蓝色羊毛围巾";
+  const FOLLOW_UP = "妈妈的生日礼物到了，蓝色羊毛围巾很好看";
+  const OTHER = "妈妈的生日蛋糕要不要放水果";
+
+  interface Asked {
+    readonly deleted: readonly string[];
+    readonly later: readonly { readonly id: string; readonly text: string }[];
+  }
+
+  function mentions(
+    answer: (asked: Asked) => readonly { readonly id: string; readonly quote: string }[],
+  ) {
+    const asked: Asked[] = [];
+    const finder = new ProductionChatMentions({
+      configuration: SCOPE,
+      store: repository.chatDeletions(),
+      threads: repository.threadRepository(),
+      turns,
+      readText: (ref) => readText({ ref }),
+      model: new BudgetedModel({
+        model: {
+          estimateMicros: () => 10,
+          generate: async ({ prompt }) => {
+            const question = JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1)) as Asked;
+            asked.push(question);
+            return { output: JSON.stringify({ mentions: answer(question) }), costMicros: 10 };
+          },
+        },
+        dailyLimitMicros: 1_000,
+        timeZone: fixedTimeZone("Asia/Tokyo"),
+        now: () => NOW,
+      }),
+      embedOutsideRun: (_context, operation) => operation(),
+      requestTimeoutMs: 1_000,
+      newId: () => "mentions",
+      clock: { now: () => NOW },
+    });
+    return { asked, find: (round: number) => finder.find(TALK, [`owner-${round}`]) };
+  }
+
+  const idOf = ({ later }: Asked, text: string) =>
+    later.find((round) => round.text.includes(text))?.id ?? "missing";
+
+  async function talkAboutPresent() {
+    addRound(6, OTHER, "2026-12-20");
+    addRound(7, PRESENT, "2026-12-21");
+    addRound(8, `${FOLLOW_UP}\n密码是 hunter2-Blue`, "2026-12-21");
+    addRound(9, OTHER, "2026-12-21");
+    await indexAll();
+  }
+
+  it("lists the round the model names, with words that were really said", async () => {
+    await talkAboutPresent();
+    const { asked, find } = mentions((question) => [
+      { id: idOf(question, FOLLOW_UP), quote: "蓝色羊毛围巾很好看" },
+    ]);
+    expect(await find(7)).toEqual([
+      {
+        threadId: TALK,
+        messageIds: ["owner-8"],
+        saidAt: "2026-12-21T08:00:00.000Z",
+        quote: "蓝色羊毛围巾很好看",
+      },
+    ]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.deleted).toEqual([`问${PRESENT}\n答${PRESENT}`]);
+    expect(asked[0]?.later.map(({ text }) => text).sort()).toEqual([
+      `问${FOLLOW_UP}\n答${FOLLOW_UP}`,
+      `问${OTHER}\n答${OTHER}`,
+    ]);
+  });
+
+  it("shows the round's own words when the quote was made up, and drops unknown rounds", async () => {
+    await talkAboutPresent();
+    const { find } = mentions((question) => [
+      { id: idOf(question, FOLLOW_UP), quote: "围巾是红色的" },
+      { id: "99", quote: PRESENT },
+    ]);
+    const found = await find(7);
+    expect(found.map(({ messageIds }) => messageIds)).toEqual([["owner-8"]]);
+    expect(found[0]?.quote.startsWith(`问${FOLLOW_UP}`)).toBe(true);
+  });
+
+  it("lists nothing when the model finds nothing, and asks nothing when nothing came later", async () => {
+    await talkAboutPresent();
+    const { asked, find } = mentions(() => []);
+    expect(await find(7)).toEqual([]);
+    expect(await find(9)).toEqual([]);
+    expect(asked).toHaveLength(1);
   });
 });

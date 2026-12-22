@@ -22,8 +22,10 @@ public struct ChatDeletionSheet: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
         }
         .task { await store.load() }
+        .task { await store.findMentions() }
         .alert(M.deletionFailed, isPresented: shows(.failed)) {}
         .alert(M.deletionStillRunning, isPresented: shows(.stillRunning)) {}
+        .alert(M.deletionNotCounted, isPresented: shows(.notCounted)) {}
         .interactiveDismissDisabled(store.deleting)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -52,6 +54,7 @@ public struct ChatDeletionSheet: View {
                     }
                 }
             }
+            mentions
             Text(footer(preview))
                 .hmType(DesignTokens.TypeScale.caption)
                 .foregroundStyle(Color.hmMuted)
@@ -59,6 +62,49 @@ public struct ChatDeletionSheet: View {
                 .outsideRowCard()
                 .accessibilityIdentifier("chat.deletion.footer")
         }
+    }
+
+    @ViewBuilder private var mentions: some View {
+        switch store.mentions {
+        case .looking:
+            Section {
+                HStack(spacing: SL.rowGap) {
+                    ProgressView()
+                    Text(M.lookingForMentions).foregroundStyle(Color.hmMuted)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        case .unreachable:
+            Section {
+                Button {
+                    Task { await store.findMentions() }
+                } label: {
+                    VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                        Text(M.lookAgain).foregroundStyle(Color.hmText)
+                        Text(M.mentionsUnreachable)
+                            .hmType(DesignTokens.TypeScale.caption)
+                            .foregroundStyle(Color.hmMuted)
+                    }
+                }
+            }
+        case .found(let found):
+            if found.count == 1, let only = found.first {
+                Section { row(only, title: M.mentionedLater(1)) }
+            } else if !found.isEmpty {
+                Section {
+                    ForEach(found) { row($0, title: nil) }
+                } header: {
+                    Text(M.mentionedLater(found.count)).foregroundStyle(Color.hmMuted)
+                }
+            }
+        }
+    }
+
+    private func row(_ mention: ChatMention, title: String?) -> some View {
+        ChatMentionRow(mention: mention, title: title, picked: store.picked.contains(mention.id)) {
+            Task { await store.toggle(mention) }
+        }
+        .disabled(store.counting || store.deleting)
     }
 
     private func footer(_ preview: ChatDeletionPreview) -> String {
@@ -97,7 +143,7 @@ public struct ChatDeletionSheet: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .disabled(!ready || store.deleting)
+            .disabled(!ready || store.deleting || store.counting)
             .accessibilityLabel(Text(M.deletionConfirm))
             .accessibilityIdentifier("chat.deletion.confirm")
         }
@@ -131,5 +177,35 @@ private struct ChatDeletionChoice: View {
             Toggle(title, isOn: $isOn)
                 .foregroundStyle(Color.hmText)
         }
+    }
+}
+
+private struct ChatMentionRow: View {
+    let mention: ChatMention
+    let title: String?
+    let picked: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: SL.rowGap) {
+                PickCircle(picked: picked)
+                VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                    Text(title ?? mention.quote).foregroundStyle(Color.hmText)
+                    Text(detail)
+                        .hmType(DesignTokens.TypeScale.caption)
+                        .foregroundStyle(Color.hmMuted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(picked ? .isSelected : [])
+        .accessibilityIdentifier("chat.deletion.mention")
+    }
+
+    private var detail: String {
+        let day = Timestamp.parse(mention.saidAt).map { SystemDate.day($0, now: Date()) }
+        return [title == nil ? nil : mention.quote, day].compactMap { $0 }.joined(separator: " · ")
     }
 }

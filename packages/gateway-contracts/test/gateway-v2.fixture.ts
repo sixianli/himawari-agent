@@ -489,6 +489,23 @@ export const governanceMessages = [
     trashDays: 7,
     generatedAt: "2026-12-22T00:00:00.000Z",
   }),
+  fixture("query", "chat.deletion.mentions.read", {
+    threadId: "thread-1",
+    messageIds: ["message-1"],
+  }),
+  fixture("snapshot", "chat.deletion.mentions.snapshot", {
+    threadId: "thread-1",
+    messageIds: ["message-1"],
+    mentions: [
+      {
+        threadId: "thread-1",
+        messageIds: ["message-9"],
+        saidAt: "2026-12-21T23:30:00.000Z",
+        quote: "那家店的花生酱我还是不能吃",
+      },
+    ],
+    generatedAt: "2026-12-22T00:00:01.000Z",
+  }),
   fixture("query", "chat.deletion.trash.read", {}),
   fixture("snapshot", "chat.deletion.trash.snapshot", {
     deletions: [

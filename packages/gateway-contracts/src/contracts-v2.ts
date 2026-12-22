@@ -9,9 +9,9 @@ import {
   boundedString,
   ContractValidationError,
   codePointString,
+  describeSchema,
   enumeration,
   gmailMessageId,
-  describeSchema,
   type InferSchema,
   integer,
   literal,
@@ -194,6 +194,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.status.snapshot",
   "chat.deletion.preview.read",
   "chat.deletion.preview.snapshot",
+  "chat.deletion.mentions.read",
+  "chat.deletion.mentions.snapshot",
   "chat.deletion.trash.read",
   "chat.deletion.trash.snapshot",
   "chat.deletion.delete",
@@ -1590,6 +1592,26 @@ const chatDeletionPreviewSnapshotSchema = object({
       object({ kind: enumeration(CHAT_DELETION_KEPT_KINDS), text: boundedString(65_536) }),
     ),
     trashDays: integer(1),
+    generatedAt: timestamp,
+  }),
+});
+const chatDeletionMentionsQuerySchema = object({
+  ...envelope("query", "chat.deletion.mentions.read"),
+  payload: object({ threadId: machineString, messageIds: chatDeletionMessagesSchema }),
+});
+const chatDeletionMentionsSnapshotSchema = object({
+  ...envelope("snapshot", "chat.deletion.mentions.snapshot"),
+  payload: object({
+    threadId: machineString,
+    messageIds: chatDeletionMessagesSchema,
+    mentions: array(
+      object({
+        threadId: machineString,
+        messageIds: chatDeletionMessagesSchema,
+        saidAt: timestamp,
+        quote: boundedString(1024),
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
@@ -4197,6 +4219,8 @@ const schemasByType = {
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
   "chat.deletion.preview.read": chatDeletionPreviewQuerySchema,
   "chat.deletion.preview.snapshot": chatDeletionPreviewSnapshotSchema,
+  "chat.deletion.mentions.read": chatDeletionMentionsQuerySchema,
+  "chat.deletion.mentions.snapshot": chatDeletionMentionsSnapshotSchema,
   "chat.deletion.trash.read": chatDeletionTrashQuerySchema,
   "chat.deletion.trash.snapshot": chatDeletionTrashSnapshotSchema,
   "chat.deletion.delete": chatDeletionDeleteCommandSchema,

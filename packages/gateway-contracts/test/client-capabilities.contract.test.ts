@@ -159,6 +159,7 @@ describe("[第11批] 客户端能力表", () => {
       "files.versions.read",
       "data.export.status.read",
       "chat.deletion.preview.read",
+      "chat.deletion.mentions.read",
       "chat.deletion.trash.read",
       "home.read",
     ])

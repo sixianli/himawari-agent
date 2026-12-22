@@ -18,9 +18,8 @@ export function readRoundScope(
     WHERE owner_id = @ownerId AND agent_id = @agentId AND id IN (SELECT value FROM json_each(@values))`,
     input.messageIds,
   ) as { id: string; threadId: string; runId: string | null }[];
-  const [first] = chosen;
+  const first = chosen.find(({ id }) => id === input.messageIds[0]);
   if (first === undefined || chosen.length !== new Set(input.messageIds).size) return undefined;
-  if (chosen.some(({ threadId }) => threadId !== first.threadId)) return undefined;
   const working = new Set(
     database
       .prepare(
@@ -120,10 +119,14 @@ export function readRoundScope(
   const visible = database
     .prepare(
       `SELECT COUNT(DISTINCT COALESCE(run_id, id)) FROM thread_messages
-      WHERE thread_id = ? AND internal = 0 AND id IN (SELECT value FROM json_each(?))`,
+      WHERE thread_id IN (SELECT value FROM json_each(?)) AND internal = 0
+        AND id IN (SELECT value FROM json_each(?))`,
     )
     .pluck()
-    .get(first.threadId, JSON.stringify([...messageIds])) as number;
+    .get(
+      JSON.stringify([...new Set(chosen.map(({ threadId }) => threadId))]),
+      JSON.stringify([...messageIds]),
+    ) as number;
   return {
     threadId: first.threadId,
     runIds: [...runs].sort(),

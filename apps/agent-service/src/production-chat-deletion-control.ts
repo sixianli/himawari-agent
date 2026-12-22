@@ -13,9 +13,11 @@ import {
   CHAT_TRASH_RETENTION_DAYS,
   type ProductionChatDeletion,
 } from "./production-chat-deletion.js";
+import type { ProductionChatMentions } from "./production-chat-mentions.js";
 
 export const PRODUCTION_CHAT_DELETION_OPERATIONS = Object.freeze([
   "chat.deletion.preview.read",
+  "chat.deletion.mentions.read",
   "chat.deletion.trash.read",
   "chat.deletion.delete",
   "chat.deletion.restore",
@@ -28,6 +30,7 @@ export interface ProductionChatDeletionControlOptions {
     ProductionChatDeletion,
     "preview" | "trashed" | "delete" | "restore" | "purge"
   >;
+  readonly mentions?: Pick<ProductionChatMentions, "find">;
   readonly clock: ClockPort;
 }
 
@@ -63,6 +66,25 @@ export class ProductionChatDeletionControl {
           files: preview.files.map(({ name, kind, sizeBytes }) => ({ name, kind, sizeBytes })),
           kept,
           trashDays: CHAT_TRASH_RETENTION_DAYS,
+          generatedAt: clock.now(),
+        },
+      };
+    }
+    if (query.type === "chat.deletion.mentions.read") {
+      const { threadId, messageIds } = query.payload;
+      if (!this.#options.mentions)
+        throw new ApplicationPortError(
+          PORT_ERROR_CODES.OPERATION_NOT_INSTALLED,
+          "CHAT_MENTIONS_NOT_CONFIGURED",
+        );
+      return {
+        ...query,
+        ...answer,
+        type: "chat.deletion.mentions.snapshot",
+        payload: {
+          threadId,
+          messageIds,
+          mentions: await this.#options.mentions.find(threadId, messageIds),
           generatedAt: clock.now(),
         },
       };

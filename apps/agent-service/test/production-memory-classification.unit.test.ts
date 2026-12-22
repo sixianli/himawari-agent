@@ -1,5 +1,6 @@
 import { fixedTimeZone } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
+import { BudgetedModel } from "../src/budgeted-model.js";
 import {
   memoryClassificationFailureCode,
   ProductionMemoryClassifier,
@@ -10,26 +11,28 @@ function harness(input: { dailyLimitMicros: number; batchCharacters: number; now
   const failures: unknown[] = [];
   const times = input.now ?? [];
   const classifier = new ProductionMemoryClassifier({
-    model: {
-      estimateMicros: () => 100,
-      generate: async ({ prompt }) => {
-        prompts.push(prompt);
-        const items = (
-          JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1)) as {
-            items: { id: string }[];
-          }
-        ).items.map(({ id }) => ({
-          id,
-          category: "preference",
-        }));
-        return { output: JSON.stringify({ items }), costMicros: 40 };
+    model: new BudgetedModel({
+      model: {
+        estimateMicros: () => 100,
+        generate: async ({ prompt }) => {
+          prompts.push(prompt);
+          const items = (
+            JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1)) as {
+              items: { id: string }[];
+            }
+          ).items.map(({ id }) => ({
+            id,
+            category: "preference",
+          }));
+          return { output: JSON.stringify({ items }), costMicros: 40 };
+        },
       },
-    },
-    dailyLimitMicros: input.dailyLimitMicros,
+      dailyLimitMicros: input.dailyLimitMicros,
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      now: () => times.shift() ?? "2026-11-13T03:00:00.000Z",
+    }),
     batchCharacters: input.batchCharacters,
     outputTokensPerItem: 60,
-    timeZone: fixedTimeZone("Asia/Tokyo"),
-    now: () => times.shift() ?? "2026-11-13T03:00:00.000Z",
     newId: () => "classify",
     onFailure: (error) => failures.push(error),
   });
@@ -64,9 +67,7 @@ describe("[T5] memory classifier", () => {
       failed: true,
     });
     expect(prompts).toHaveLength(1);
-    expect(failures.map(memoryClassificationFailureCode)).toEqual([
-      "MEMORY_CLASSIFICATION_DAILY_LIMIT",
-    ]);
+    expect(failures.map(memoryClassificationFailureCode)).toEqual(["BACKGROUND_MODEL_DAILY_LIMIT"]);
     expect((await classifier.classify(["我喜欢爬山"]))[0]?.failed).toBe(false);
     expect(prompts).toHaveLength(2);
   });

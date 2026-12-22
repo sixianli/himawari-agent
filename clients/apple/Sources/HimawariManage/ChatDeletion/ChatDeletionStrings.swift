@@ -13,6 +13,13 @@ extension M {
     static func deleteFilesToo(_ count: Int) -> String {
         text("一起删 \(count) 个文件", ja: "ファイル \(count) 件もいっしょに削除", en: "Also delete \(count) \(count == 1 ? "file" : "files")")
     }
+    static func mentionedLater(_ count: Int) -> String {
+        text("后面还有 \(count) 处说到同一件事", ja: "この後にも同じ話が \(count) 件あります", en: "\(count) later \(count == 1 ? "mention" : "mentions") of the same thing")
+    }
+    static var lookingForMentions: String { text("在找后面有没有又说到同一件事", ja: "この後に同じ話がないか探しています", en: "Looking for later mentions") }
+    static var mentionsUnreachable: String { text("没查成后面有没有又说到同一件事", ja: "この後に同じ話があるか確認できませんでした", en: "Couldn't check for later mentions") }
+    static var lookAgain: String { text("再查一次", ja: "もう一度探す", en: "Check Again") }
+    static var deletionNotCounted: String { text("没算出会一起删掉什么，请再试一次。", ja: "いっしょに削除されるものを確認できませんでした。もう一度お試しください。", en: "Couldn't work out what else goes with it. Try again.") }
     static func deletionKeeps(_ kept: [ChatDeletionPreview.Kept]) -> String? {
         let rules = kept.count { $0.kind == "rule" }
         let timers = kept.count - rules

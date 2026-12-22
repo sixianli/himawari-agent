@@ -8,9 +8,9 @@ import type {
   ChatDeletionScope,
   ChatDeletionSelection,
   ChatDeletionState,
-  ComputerFileRemoval,
   CollectedRounds,
   CollectRoundsInput,
+  ComputerFileRemoval,
   ListedChatDeletion,
   PayloadRecord,
   RoundScope,
@@ -18,12 +18,12 @@ import type {
 } from "@himawari-agent/application";
 import { createThreadId, type ProductAuthorityFence } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { appendThreadGatewayEventInTransaction } from "../sqlite-thread-operations.ts";
 import {
   CHAT_CONTENT_REGISTRY,
   type ChatContentHandling,
   type RoundColumn,
 } from "./chat-content-registry.ts";
-import { appendThreadGatewayEventInTransaction } from "../sqlite-thread-operations.ts";
 import { keptUploadUses, makeRoomForVersions, readFileEvidence } from "./file-evidence.ts";
 import { readMemoryEvidence } from "./memory-evidence.ts";
 import {
@@ -51,11 +51,17 @@ export class ChatDeletionError extends Error {
   }
 }
 
+interface ChatTitle {
+  readonly threadId: string;
+  readonly titleRef: string;
+}
+
 interface SealedRounds {
   readonly version: 1;
   readonly rows: RowBundle;
   readonly cleared: readonly DetachedReference[];
   readonly quotes: readonly DetachedReference[];
+  readonly titles: readonly ChatTitle[];
 }
 
 const DELETED_LABEL = JSON.stringify({
@@ -119,6 +125,7 @@ export class ChatDeletionStore {
           ...this.#quotes(input.memories.clearQuoteEventIds),
           ...this.#standingQuotes(scope.standingThreadIds),
         ],
+        titles: this.#titlesFrom(scope),
       };
       const bundle = JSON.stringify(sealed);
       const digest = createHash("sha256")
@@ -183,6 +190,7 @@ export class ChatDeletionStore {
       this.#dropBatchOutputs(input, said.from);
       this.#rows.remove(sealed.rows);
       for (const { table, key, columns } of sealed.quotes) this.#clearQuote(table, key, columns);
+      for (const title of sealed.titles) this.#setTitle({ ...title, titleRef: null });
       for (const { table, key } of sealed.cleared) this.#clear(table, key, input.emptyPayload.ref);
       for (const place of this.#places(scope))
         this.#rebuildDerived({ ...input, threadId: place.threadId }, place.sequences);
@@ -234,6 +242,7 @@ export class ChatDeletionStore {
         tables: sealed.rows.tables,
         detached: [...sealed.rows.detached, ...sealed.cleared, ...sealed.quotes],
       });
+      for (const title of sealed.titles) this.#setTitle(title);
       this.#markSources(this.#restoredMessageIds(sealed), 0);
       this.#database
         .prepare("UPDATE chat_deletion_memories SET applied_at = NULL WHERE deletion_id = ?")
@@ -443,6 +452,54 @@ export class ChatDeletionStore {
     );
   }
 
+  #titlesFrom(scope: RoundScope): readonly ChatTitle[] {
+    return this.#database
+      .prepare(
+        `SELECT id AS threadId, title_ref AS titleRef FROM threads
+        WHERE id IN (SELECT value FROM json_each(@places))
+          AND id NOT IN (SELECT value FROM json_each(@dispatched))
+          AND title_source = 'automatic' AND title_ref IS NOT NULL
+          AND (
+            SELECT id FROM thread_messages
+            WHERE thread_id = threads.id AND role = 'owner' AND message_status = 'committed'
+            ORDER BY sequence LIMIT 1
+          ) IN (SELECT value FROM json_each(@messages))
+        ORDER BY id`,
+      )
+      .all({
+        places: JSON.stringify(this.#places(scope).map(({ threadId }) => threadId)),
+        dispatched: JSON.stringify(scope.dispatchedThreadIds),
+        messages: JSON.stringify(scope.messageIds),
+      }) as ChatTitle[];
+  }
+
+  #setTitle({
+    threadId,
+    titleRef,
+  }: {
+    readonly threadId: string;
+    readonly titleRef: string | null;
+  }) {
+    const current = this.#database
+      .prepare("SELECT title_ref AS titleRef, title_source AS source FROM threads WHERE id = ?")
+      .get(threadId) as { titleRef: string | null; source: string | null } | undefined;
+    if (current?.source !== "owner") {
+      this.#database
+        .prepare(
+          `UPDATE threads SET title_ref = ?, title_source = ?, title_revision = title_revision + 1
+          WHERE id = ?`,
+        )
+        .run(titleRef, titleRef === null ? null : "automatic", threadId);
+      this.#database
+        .prepare("DELETE FROM thread_title_search_projection WHERE thread_id = ?")
+        .run(threadId);
+    }
+    const unused =
+      titleRef === null ? null : current?.source === "owner" ? titleRef : current?.titleRef;
+    if (unused && !this.#stillUsed(unused))
+      this.#database.prepare("DELETE FROM payloads WHERE ref = ?").run(unused);
+  }
+
   #clearQuote(table: string, key: StoredRow, columns: StoredRow): void {
     const assign = Object.keys(columns).map((name) => `${quoted(name)} = NULL`);
     const match = Object.keys(key).map((name) => `${quoted(name)} = ?`);
@@ -550,7 +607,7 @@ export class ChatDeletionStore {
     ]);
     const refs = new Set([
       ...changes.map(({ contentRef }) => contentRef),
-      ...this.#payloadRefs({ version: 1, rows, cleared: [], quotes: [] }),
+      ...this.#payloadRefs({ version: 1, rows, cleared: [], quotes: [], titles: [] }),
     ]);
     this.#rows.remove(rows);
     this.#database
@@ -665,7 +722,6 @@ export class ChatDeletionStore {
     const values = {
       run: scope.runIds,
       message: scope.messageIds,
-      thread: [scope.threadId],
       "dispatched-thread": scope.dispatchedThreadIds,
     }[found.holds];
     return {
@@ -780,6 +836,7 @@ export class ChatDeletionStore {
     };
     for (const { rows } of sealed.rows.tables) rows.forEach(add);
     for (const { columns } of [...sealed.cleared, ...sealed.quotes]) add(columns);
+    for (const { titleRef } of sealed.titles) texts.add(titleRef);
     return this.#database
       .prepare(
         "SELECT ref FROM payloads WHERE ref IN (SELECT value FROM json_each(?)) ORDER BY ref",

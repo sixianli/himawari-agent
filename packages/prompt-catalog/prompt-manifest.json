@@ -189,6 +189,11 @@
     "changedIn": "首字慢方案一",
     "reason": "多步任务第一次调工具前先用一句话说打算怎么做"
   },
+  "chat.mentions": {
+    "sha256": "e88a4b5d6d90f0987ba88f5ccde9ef990e6bf5dd4114ccc5d90a100a64faa10b",
+    "changedIn": "ADR 0375",
+    "reason": "新增：删几轮聊天前，从后来的对话里找出又说到同一件事的那几轮"
+  },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
     "changedIn": "提示词改版 PR②",

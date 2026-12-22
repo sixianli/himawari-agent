@@ -49,6 +49,8 @@ private actor DeletionServer: DeviceTransport {
 }
 
 private let previewed = #"{"payload":{"threadId":"t","messageIds":["m1","m2","m3"],"rounds":2,"running":false,"memories":[{"memoryId":"k1","text":"周五去大阪"}],"files":[{"name":"行程.pdf","kind":"document","sizeBytes":12}],"kept":[{"kind":"reminder","text":"交房租"}],"trashDays":7,"generatedAt":"2026-12-22T01:00:00.000Z"}}"#
+private let recounted = previewed.replacingOccurrences(of: #""rounds":2"#, with: #""rounds":3"#)
+private let mentioned = #"{"payload":{"threadId":"t","messageIds":["m1","m3"],"mentions":[{"threadId":"t","messageIds":["m9"],"saidAt":"2026-12-21T03:00:00.000Z","quote":"大阪改成周六"},{"threadId":"other","messageIds":["x1"],"saidAt":"2026-12-21T04:00:00.000Z","quote":"酒店订好了"}],"generatedAt":"2026-12-22T01:00:00.000Z"}}"#
 private let settled = #"{"resultRef":"chat-deletion:AAAAAAAAAAAAAAAAAAAAAA","replayed":false}"#
 
 private func trash(_ ids: [String]) -> String {
@@ -104,6 +106,54 @@ final class ChatDeletionStoreTests: XCTestCase {
         let sent = await server.payloads("chat.deletion.delete")
         XCTAssertEqual(sent.first?["forgetMemories"], .bool(false))
         XCTAssertEqual(sent.first?["deleteFiles"], .bool(false))
+    }
+
+    func testLaterMentionsAreOnlyDeletedOnceTicked() async throws {
+        let server = DeletionServer(["chat.deletion.preview.read": [.ok(previewed), .ok(recounted)], "chat.deletion.mentions.read": [.ok(mentioned)], "chat.deletion.delete": [.ok(settled)]])
+        let store = try sheet(server)
+        await store.load()
+        await store.findMentions()
+        guard case .found(let found) = store.mentions else { return XCTFail("no mentions: \(store.mentions)") }
+        XCTAssertEqual(found.map(\.quote), ["大阪改成周六", "酒店订好了"])
+        XCTAssertTrue(store.picked.isEmpty, "a later mention was ticked without asking")
+        await store.toggle(found[1])
+        XCTAssertEqual(store.picked, ["x1"])
+        XCTAssertEqual(store.rounds, 3)
+        _ = await store.delete(reason: "r")
+        let asked = await server.payloads("chat.deletion.preview.read").compactMap { $0["messageIds"] }
+        XCTAssertEqual(asked, [.array([.string("m1"), .string("m3")]), .array([.string("m1"), .string("m3"), .string("x1")])])
+        let sent = await server.payloads("chat.deletion.delete").compactMap { $0["messageIds"] }
+        XCTAssertEqual(sent, [.array([.string("m1"), .string("m3"), .string("x1")])])
+    }
+
+    func testAMentionThatCannotBeCountedIsNotTicked() async throws {
+        let server = DeletionServer(["chat.deletion.preview.read": [.ok(previewed), .unreachable, .ok(recounted), .ok(previewed)], "chat.deletion.mentions.read": [.ok(mentioned)]])
+        let store = try sheet(server)
+        await store.load()
+        await store.findMentions()
+        guard case .found(let found) = store.mentions else { return XCTFail("no mentions: \(store.mentions)") }
+        await store.toggle(found[0])
+        XCTAssertEqual(store.problem, .notCounted)
+        XCTAssertTrue(store.picked.isEmpty)
+        XCTAssertEqual(store.rounds, 2)
+        await store.toggle(found[0])
+        XCTAssertEqual(store.rounds, 3)
+        XCTAssertNil(store.problem)
+        await store.toggle(found[0])
+        XCTAssertTrue(store.picked.isEmpty)
+        XCTAssertEqual(store.rounds, 2)
+    }
+
+    func testNotBeingAbleToLookIsSaidAndDoesNotStopDeleting() async throws {
+        let server = DeletionServer(["chat.deletion.preview.read": [.ok(previewed)], "chat.deletion.mentions.read": [.refused(500, "INTERNAL"), .ok(mentioned)], "chat.deletion.delete": [.ok(settled)]])
+        let store = try sheet(server)
+        await store.load()
+        await store.findMentions()
+        XCTAssertEqual(store.mentions, .unreachable)
+        let deleted = await store.delete(reason: "r")
+        XCTAssertNotNil(deleted)
+        await store.findMentions()
+        guard case .found = store.mentions else { return XCTFail("looking again found nothing: \(store.mentions)") }
     }
 
     func testNothingIsDeletedBeforeTheSheetHasLoaded() async throws {

@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,6 +106,7 @@ import {
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import type { FastifyInstance } from "fastify";
 import type { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
+import { chatDeletionListFile } from "./chat-deletion-list-file.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import type { ContextExternalContent } from "./context-external-content.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
@@ -133,11 +134,14 @@ import {
   deviceBrowserLive,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
-import { productionChatFiles } from "./production-chat-files.js";
-import type { ProductionComputerTools } from "./production-computer-tools.js";
-import { chatDeletionListFile } from "./chat-deletion-list-file.js";
 import { ProductionChatDeletion } from "./production-chat-deletion.js";
 import { ProductionChatDeletionControl } from "./production-chat-deletion-control.js";
+import { productionChatFiles } from "./production-chat-files.js";
+import {
+  ProductionChatMentions,
+  type ProductionChatMentionsOptions,
+} from "./production-chat-mentions.js";
+import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
   deviceExportArchive,
   PRODUCTION_DATA_EXPORT_OPERATIONS,
@@ -392,6 +396,7 @@ export interface ProductionHttpCompositionOptions {
     readonly actionRules?: Pick<BuiltInActionRuleSwitches, "list" | "setAskFirst">;
     readonly allowances?: Pick<OwnerAllowances, "list" | "days">;
     readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
+    readonly mentions?: Pick<ProductionChatMentionsOptions, "turns" | "model">;
     readonly importDuplicates?: NonNullable<
       ConstructorParameters<typeof ProductionMemoryControl>[0]["importDuplicates"]
     >;
@@ -1496,7 +1501,7 @@ export async function createProductionHttpComposition(
                 const spoken =
                   record.contentRef === null
                     ? undefined
-                    : await readPerceptionText(record.contentRef).catch(() => undefined);
+                    : await readTextPayload(record.contentRef).catch(() => undefined);
                 const written = perceptionSearchEvidenceText(record.type, record.evidence);
                 const text =
                   [spoken ?? "", written].filter((part) => part !== "").join(" · ") || undefined;
@@ -1546,7 +1551,7 @@ export async function createProductionHttpComposition(
         clock: { now: clock },
       })
     : undefined;
-  const readPerceptionText = async (contentRef: string) => {
+  const readTextPayload = async (contentRef: string) => {
     const payload = await repository.payloadStore(ownerId, agentId).get(contentRef);
     if (!payload || payload.contentType !== "text/plain") return undefined;
     return new TextDecoder("utf-8", { fatal: true }).decode(
@@ -1616,6 +1621,20 @@ export async function createProductionHttpComposition(
         clock: { now: clock },
       })
     : undefined;
+  const chatMentions =
+    options.memory?.mentions && options.memory.search
+      ? new ProductionChatMentions({
+          ...options.memory.mentions,
+          configuration,
+          store: repository.chatDeletions(),
+          threads: repository.threadRepository(),
+          readText: readTextPayload,
+          embedOutsideRun: options.memory.search.embedOutsideRun,
+          requestTimeoutMs: configuration.deadlines.providerRequestMs,
+          newId: () => `chat-mentions:${randomUUID()}`,
+          clock: { now: clock },
+        })
+      : undefined;
   const perceptionConfiguration =
     configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS;
   const proactiveConfiguration = configuration.runPolicy?.proactive;
@@ -1631,7 +1650,7 @@ export async function createProductionHttpComposition(
       version: `${searchTokenizer.projectionVersion}:${PERCEPTION_SEARCH_INDEX_RULES}:${perceptionSearchSettings.indexTermLimit}`,
       rebuildBatch: perceptionSearchSettings.indexRebuildBatch,
       termLimit: perceptionSearchSettings.indexTermLimit,
-      readText: readPerceptionText,
+      readText: readTextPayload,
       document: (scope, text) =>
         searchTokenizer.tokenizeDocument({
           ownerId: scope.ownerId,
@@ -1865,6 +1884,7 @@ export async function createProductionHttpComposition(
           chatDeletionControl: new ProductionChatDeletionControl({
             configuration,
             deletion: chatDeletion,
+            ...(chatMentions ? { mentions: chatMentions } : {}),
             clock: { now: clock },
           }),
         }

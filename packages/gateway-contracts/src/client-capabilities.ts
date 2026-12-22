@@ -232,6 +232,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   routine("v2", "data.export.cancel"),
   query("v2", "data.export.status.read"),
   query("v2", "chat.deletion.preview.read"),
+  query("v2", "chat.deletion.mentions.read"),
   query("v2", "chat.deletion.trash.read"),
   change("v2", "chat.deletion.delete"),
   routine("v2", "chat.deletion.restore"),

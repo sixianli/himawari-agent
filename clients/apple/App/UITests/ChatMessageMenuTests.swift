@@ -259,6 +259,16 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertTrue(footer.label.contains("7 天内可以从回收站放回"), "the sheet does not say it can be put back, it reads \(footer.label)")
         XCTAssertTrue(footer.label.contains("提醒会留着"), "the sheet does not say the reminder stays, it reads \(footer.label)")
         attachScreenshot("chat-deletion-sheet", app: app)
+        let mention = app.buttons["chat.deletion.mention"].firstMatch
+        XCTAssertTrue(mention.waitForExistence(timeout: 5), "the later mention is not listed")
+        XCTAssertTrue(mention.label.contains("后面还有 1 处说到同一件事") && mention.label.contains("大阪那趟改成周六去了"), "the later mention does not say what it is, it reads \(mention.label)")
+        XCTAssertFalse(mention.isSelected, "the later mention is ticked before anyone chose it")
+        mention.tap()
+        XCTAssertTrue(app.staticTexts["删除这 2 轮聊天"].firstMatch.waitForExistence(timeout: 5), "ticking the later mention did not add its round")
+        XCTAssertTrue(mention.isSelected, "the ticked mention does not read as ticked")
+        attachScreenshot("chat-deletion-mention-ticked", app: app)
+        mention.tap()
+        XCTAssertTrue(app.staticTexts["删除这一轮聊天"].firstMatch.waitForExistence(timeout: 5), "unticking the later mention still deletes its round")
         app.buttons["chat.deletion.confirm"].firstMatch.tap()
         let putBack = app.buttons["chat.deleted.putBack"].firstMatch
         XCTAssertTrue(putBack.waitForExistence(timeout: 5), "deleting left no way to put it back")

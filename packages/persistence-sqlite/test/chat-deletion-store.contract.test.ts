@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -8,7 +8,7 @@ import {
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ChatDeletionStore } from "../src/chat-deletion/chat-deletion-store.ts";
 import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
 
@@ -18,6 +18,7 @@ const AUTHORITY = { deploymentId: "d", authorityEpoch: 1, fencingToken: 1 } as n
 const PURGE = "2026-12-29T00:00:00.000Z";
 const WORD = "zyxquartz";
 const SCOPE = { ownerId: createOwnerId("o"), agentId: createAgentId("a") };
+let templateDirectory: string;
 let directory: string;
 let database: Database.Database;
 let store: ChatDeletionStore;
@@ -240,10 +241,22 @@ function trash(messageIds: readonly string[], deletionId = "deletion-1") {
   return { ...collected, record };
 }
 
+beforeAll(async () => {
+  templateDirectory = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-template-"));
+  const template = openQualifiedDatabase(path.join(templateDirectory, "product.sqlite"));
+  applyMigrations(template, await loadBundledMigrations());
+  template.close();
+});
+
+afterAll(() => rm(templateDirectory, { recursive: true }));
+
 beforeEach(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-"));
+  await copyFile(
+    path.join(templateDirectory, "product.sqlite"),
+    path.join(directory, "product.sqlite"),
+  );
   database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
   insert("owners", { id: "o", revision: 0 });
   insert("agents", { id: "a", owner_id: "o", revision: 0 });
   thread("t", "owner");
@@ -296,6 +309,63 @@ describe("[ADR-0375] deleting a round", () => {
         sequences: [3, 4],
         unfinishedRunIds: [],
       });
+  });
+
+  it("takes a later round from another chat along, and puts both back", () => {
+    thread("other", "owner");
+    round("later", "other", 1, WORD);
+    round("other-kept", "other", 3, "kept-other");
+    const messageIds = ["message-gone-owner", "message-later-owner"];
+    expect(store.scope({ ...SCOPE, messageIds })).toMatchObject({ threadId: "t", roundCount: 2 });
+    const titles = () =>
+      database
+        .prepare("SELECT title_ref FROM threads WHERE id IN ('other', 't') ORDER BY id")
+        .pluck()
+        .all();
+    const before = database.prepare("SELECT id FROM thread_messages ORDER BY id").pluck().all();
+    const { record, bundle } = trash(messageIds);
+    expect(titles()).toEqual([null, "p-title-t"]);
+    expect(record).toMatchObject({ threadId: "t", roundCount: 2 });
+    expect(placesHolding(WORD)).toEqual([]);
+    expect(
+      database
+        .prepare("SELECT id FROM thread_messages WHERE thread_id = 'other' ORDER BY id")
+        .pluck()
+        .all(),
+    ).toEqual(["message-other-kept-agent", "message-other-kept-owner"]);
+    store.restore({
+      ...SCOPE,
+      deletionId: record.id,
+      bundle,
+      authority: AUTHORITY,
+      settledAt: AT,
+    });
+    expect(database.prepare("SELECT id FROM thread_messages ORDER BY id").pluck().all()).toEqual(
+      before,
+    );
+    expect(titles()).toEqual(["p-title-other", "p-title-t"]);
+  });
+
+  it("keeps the name the owner gave a chat in the meantime when a round is put back", () => {
+    thread("other", "owner");
+    round("later", "other", 1, WORD);
+    const { record, bundle } = trash(["message-later-owner"]);
+    database
+      .prepare("UPDATE threads SET title_ref = ?, title_source = 'owner' WHERE id = 'other'")
+      .run(payload("p-own-title", "own name"));
+    store.restore({
+      ...SCOPE,
+      deletionId: record.id,
+      bundle,
+      authority: AUTHORITY,
+      settledAt: AT,
+    });
+    expect(database.prepare("SELECT title_ref FROM threads WHERE id = 'other'").pluck().get()).toBe(
+      "p-own-title",
+    );
+    expect(
+      database.prepare("SELECT ref FROM payloads WHERE ref = 'p-title-other'").pluck().get(),
+    ).toBeUndefined();
   });
 
   it("leaves the deleted word nowhere but in the trash, and keeps the other rounds", () => {

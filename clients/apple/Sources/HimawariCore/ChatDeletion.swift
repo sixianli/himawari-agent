@@ -26,6 +26,14 @@ public struct ChatDeletionPreview: Decodable, Sendable, Equatable {
     public let trashDays: Int
 }
 
+public struct ChatMention: Decodable, Sendable, Equatable, Identifiable {
+    public let threadId: String
+    public let messageIds: [String]
+    public let saidAt: String
+    public let quote: String
+    public var id: String { messageIds.first ?? saidAt }
+}
+
 public struct TrashedChat: Decodable, Sendable, Equatable, Hashable, Identifiable {
     public let deletionId: String
     public let threadId: String

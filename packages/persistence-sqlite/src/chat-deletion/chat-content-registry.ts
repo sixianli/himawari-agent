@@ -1,4 +1,4 @@
-export type RoundKey = "run" | "message" | "thread" | "dispatched-thread";
+export type RoundKey = "run" | "message" | "dispatched-thread";
 
 export interface RoundColumn {
   readonly column: string;

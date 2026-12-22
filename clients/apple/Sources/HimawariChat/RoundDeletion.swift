@@ -60,7 +60,7 @@ struct RoundMarkedRow<Content: View>: View {
             pick(mark.round)
         } label: {
             HStack(alignment: .center, spacing: DesignTokens.Chat.replyQuoteGap) {
-                circle.opacity(mark.leads ? 1 : 0)
+                PickCircle(picked: mark.picked).opacity(mark.leads ? 1 : 0)
                 content.allowsHitTesting(false)
             }
             .contentShape(Rectangle())
@@ -68,19 +68,6 @@ struct RoundMarkedRow<Content: View>: View {
         .buttonStyle(.pressable)
         .accessibilityAddTraits(mark.picked ? .isSelected : [])
         .accessibilityIdentifier(mark.leads ? "chat.round.pick" : "chat.round.part")
-    }
-
-    private var circle: some View {
-        ZStack {
-            if mark.picked {
-                Circle().fill(Color.hmText)
-                Icon(.check, size: DesignTokens.Chat.attachRowIcon).foregroundStyle(Color.hmOnText)
-            } else {
-                Circle().strokeBorder(Color.hmMuted)
-            }
-        }
-        .frame(width: DesignTokens.Chat.attachRecentCheck, height: DesignTokens.Chat.attachRecentCheck)
-        .accessibilityHidden(true)
     }
 }
 

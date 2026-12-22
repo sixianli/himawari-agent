@@ -122,6 +122,7 @@ import {
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
+import { BudgetedModel } from "./budgeted-model.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { COMMAND_SILENCE_CHECK_INTERVAL_MS, CommandSilenceWatch } from "./command-silence-watch.js";
@@ -888,6 +889,8 @@ export async function startTenantRuntime(
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
   let memoryClassifier: ProductionMemoryClassifier | undefined;
+  let backgroundModel: BudgetedModel | undefined;
+  let mentionedTurns: ConversationTurnService | undefined;
   let memoryImportDuplicates: ReturnType<typeof productionImportDuplicateChecker>;
   let mcpRead: ProductionMcpRead | undefined;
   let mcpAuthorization: ProductionMcpAuthorization | undefined;
@@ -1893,6 +1896,7 @@ export async function startTenantRuntime(
             now: () => clock.now(),
           })
         : undefined;
+      mentionedTurns = conversationTurns;
       const recallEmbedWithin = <T>(
         invocation: RuntimeToolInvocation,
         slot: string,
@@ -2833,7 +2837,7 @@ export async function startTenantRuntime(
       );
       const classifierModels = modelComposition;
       if (proactiveConfiguration && proactiveDescriptor && classifierModels)
-        memoryClassifier = new ProductionMemoryClassifier({
+        backgroundModel = new BudgetedModel({
           model: createRealEvalModel({
             modelRef: proactiveConfiguration.modelRef,
             invoker: (maxOutputTokens) =>
@@ -2847,10 +2851,14 @@ export async function startTenantRuntime(
             now: () => clock.now(),
           }),
           dailyLimitMicros: proactiveConfiguration.dailyCostMicros,
-          batchCharacters: MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
-          outputTokensPerItem: MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
           timeZone: ownerTimeZone,
           now: () => clock.now(),
+        });
+      if (backgroundModel)
+        memoryClassifier = new ProductionMemoryClassifier({
+          model: backgroundModel,
+          batchCharacters: MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
+          outputTokensPerItem: MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
           newId: () => ids.next("memory-classify"),
           onFailure: (error) =>
             writeServiceDiagnostic(errorOutput, {
@@ -4439,6 +4447,9 @@ export async function startTenantRuntime(
               approvalThreadTitle ? approvalThreadTitle(threadId) : null,
           }),
           ...(memoryClassifier ? { classifier: memoryClassifier } : {}),
+          ...(mentionedTurns && backgroundModel
+            ? { mentions: { turns: mentionedTurns, model: backgroundModel } }
+            : {}),
           ...(memoryImportDuplicates ? { importDuplicates: memoryImportDuplicates } : {}),
           onAudit: (record) => {
             writeServiceDiagnostic(errorOutput, {
