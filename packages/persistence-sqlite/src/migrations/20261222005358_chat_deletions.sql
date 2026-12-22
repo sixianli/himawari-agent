@@ -134,3 +134,7 @@ WHEN NOT (
   )
 )
 BEGIN SELECT RAISE(ABORT, 'ACTION_LEDGER_APPEND_ONLY'); END;
+
+CREATE INDEX memory_people_fk_merged_into ON memory_people(merged_into);
+CREATE INDEX memory_person_links_fk_other_person_id ON memory_person_links(other_person_id);
+CREATE INDEX memory_person_suggestions_fk_candidate_id ON memory_person_suggestions(candidate_id);
