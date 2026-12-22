@@ -2021,7 +2021,7 @@ for (const coding of [false, true])
     await expectReviewedFile(`main-thread-tools${suffix}.json`, sent.tools);
   }, 120_000);
 
-it("[PR-B] renews the frozen prompt once when web search is turned on and once when the model changes, and the next turn can call web_search", async () => {
+it("[PR-B] renews the frozen prompt once when web search is turned on and once when the model changes, and web_search, turned on with no use yet, is offered through tool_search [ADR-0360]", async () => {
   const service = await openInstalledMain();
   const threadId = "thread-frozen-renewal";
   try {
@@ -2053,8 +2053,13 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
     );
     const third = agentRequests(start).at(-1);
     if (!first || !second || !third) throw new Error("AGENT_REQUEST_MISSING");
+    const systemText = (request: { readonly body: ChatBody }) =>
+      JSON.stringify(request.body.messages[0]?.content ?? "");
     expect(toolNames(first)).not.toContain("web_search");
-    expect(toolNames(second)).toContain("web_search");
+    expect(systemText(first)).not.toContain("- web_search:");
+    expect(toolNames(second)).not.toContain("web_search");
+    expect(toolNames(second)).toContain("tool_search");
+    expect(systemText(second)).toContain("- web_search:");
     expect(requestHead(second)).not.toEqual(requestHead(first));
     expect(requestHead(third)).toEqual(requestHead(second));
     expectAppendOnly(second, third);

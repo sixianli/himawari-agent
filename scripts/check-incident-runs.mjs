@@ -97,7 +97,7 @@ export function readHistory(root) {
   return { since, claims, errors };
 }
 
-export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000];
+export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15_000, 30_000, 60_000];
 
 function retryDelays() {
   const configured = process.env.INCIDENT_RUNS_RETRY_DELAYS_MS;

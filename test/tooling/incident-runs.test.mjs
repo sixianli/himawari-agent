@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { INCIDENT_DIRECTORY, INCIDENT_LIST } from "../../scripts/check-incident-gates.mjs";
 import {
+  RETRY_DELAYS_MS,
   RUN_RULE_FILE,
   readRunClaims,
   withMainCounts,
@@ -155,6 +156,12 @@ function check(root, api, { event = "", args = [] } = {}) {
     child.on("close", (status) => done({ status, stdout, stderr }));
   });
 }
+
+it("GitHub 连着一分钟回 503 也等得过去，但总共不超过两分钟半，作业还有时间报错", () => {
+  const waited = RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0);
+  expect(waited).toBeGreaterThanOrEqual(60_000);
+  expect(waited).toBeLessThanOrEqual(150_000);
+});
 
 describe("failed runs on the default branch are counted without anyone remembering to", () => {
   it("合并后整套 iPhone 测试红了、程序已经处理过的运行不用人认领；程序自己没跑完的仍要认领", async () => {
