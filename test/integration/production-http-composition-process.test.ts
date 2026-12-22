@@ -2001,14 +2001,13 @@ async function sentMainThreadPrompt(coding: boolean) {
   }
 }
 
-function expectReviewedFile(file: string, sent: string) {
-  const name = `docs/prompts/${file}`;
+function expectReviewedFiles(files: ReadonlyArray<readonly [string, string]>) {
   expect(
-    settleGenerated([[name, sent]], {
-      root: repositoryRoot,
-      write: process.env["PROMPT_DOCS_WRITE"] === "1",
-    }),
-    `${name} 和主对话实际发给模型的不一致：用 PROMPT_DOCS_WRITE=1 重跑这条测试重新生成，再在 PR 里看差异`,
+    settleGenerated(
+      files.map(([file, sent]) => [`docs/prompts/${file}`, sent] as const),
+      { root: repositoryRoot, write: process.env["PROMPT_DOCS_WRITE"] === "1" },
+    ),
+    "这些文件和主对话实际发给模型的不一致：用 PROMPT_DOCS_WRITE=1 重跑这条测试重新生成，再在 PR 里看差异",
   ).toEqual([]);
 }
 
@@ -2016,8 +2015,10 @@ for (const coding of [false, true])
   it(`[F9] docs/prompts holds byte for byte the system prompt and tools the main conversation sends${coding ? " with files and commands" : ""}`, async () => {
     const sent = await sentMainThreadPrompt(coding);
     const suffix = coding ? ".coding" : "";
-    expectReviewedFile(`main-thread-system-prompt${suffix}.txt`, sent.systemPrompt);
-    expectReviewedFile(`main-thread-tools${suffix}.json`, sent.tools);
+    expectReviewedFiles([
+      [`main-thread-system-prompt${suffix}.txt`, sent.systemPrompt],
+      [`main-thread-tools${suffix}.json`, sent.tools],
+    ]);
   }, 120_000);
 
 it("[PR-B] renews the frozen prompt once when web search is turned on and once when the model changes, and the next turn can call web_search", async () => {

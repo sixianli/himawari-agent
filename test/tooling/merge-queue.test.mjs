@@ -836,7 +836,7 @@ describe("合并队列 [ADR-0268]", () => {
         ],
         checks: [
           [157225804157, "tooling", draftCi, "skipped", at],
-          [157225803997, "ci/required", draftCi, "failure", "2026-12-22T00:21:27Z"],
+          [157225803997, "ci/draft", draftCi, "failure", "2026-12-22T00:21:27Z"],
           [157225817692, "apple/changes", draft, "skipped", at],
           [157225817990, "apple/iphone", draft, "skipped", at],
           [157225791741, "apple/changes", ready, changes, at],
@@ -863,6 +863,7 @@ describe("合并队列 [ADR-0268]", () => {
             conclusion,
             completed_at,
             head_sha: sha,
+            check_suite: { id: run },
             details_url: `${page(run)}/job/${id}`,
             html_url: `${page(run)}/job/${id}`,
           })),
@@ -893,6 +894,44 @@ describe("合并队列 [ADR-0268]", () => {
             iphone: iphone("cancelled", 157225808642),
           }),
         ).toMatchObject({ candidates: 0 });
+      });
+
+      it("草稿那一轮建得更晚、又红在 ci/required 上时，GitHub 会拒绝合并：先说明白，不白跑一个候选（I-261211-8fk6，PR 1533）", async () => {
+        const env = setup();
+        env.fake.addPr(1, { "one.txt": "1\n" });
+        const page = "https://github.com/sixianli/himawari-agent/actions/runs";
+        const refused = (names) => (sha) => ({
+          runs: [],
+          checks: [
+            [157208953572, names.draft, 50926029649, 137591291862, "failure"],
+            [157276114720, "ci/required", 50926029091, 137591290315, "success"],
+            [157208953001, "tooling", 50926029649, 137591291862, "skipped"],
+            [157206303001, "apple/changes", 50926029700, 137591292020, "success"],
+            [157206303008, "apple/iphone", 50926029700, 137591292020, "skipped"],
+          ].map(([id, name, run, suite, conclusion]) => ({
+            id,
+            name,
+            conclusion,
+            status: "completed",
+            completed_at: "2026-12-22T01:48:25Z",
+            head_sha: sha,
+            check_suite: { id: suite },
+            details_url: `${page}/${run}/job/${id}`,
+            html_url: `${page}/${run}/job/${id}`,
+          })),
+        });
+        real(env.fake, refused({ draft: "ci/required" }));
+        const logs = [];
+        await step(env, { log: (line) => logs.push(line) });
+        await step(env);
+        expect(logs.join("\n")).toContain("MQ_WAIT_CHECKS #1 ci/required=failure");
+        expect(dispatches(env)).toHaveLength(0);
+        expect(comments(env)).toHaveLength(1);
+        expect(comments(env)[0].join(" ")).toContain("50926029649");
+        expect(comments(env)[0].join(" ")).toContain("合一次最新 main 再推");
+        real(env.fake, refused({ draft: "ci/draft" }));
+        await step(env);
+        expect(dispatches(env)).toHaveLength(1);
       });
 
       it("真正那一轮有结果了就按它的算：过了或按改动跳过就进候选，没过就留言", async () => {
