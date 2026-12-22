@@ -76,13 +76,14 @@ struct DataTransferPage: View {
         ) { result in
             let source = picking
             guard case .success(let urls) = result, !urls.isEmpty else { return }
-            guard let files = Self.read(urls) else {
-                importer.unreadable(source)
-                openPreview()
-                return
-            }
             openPreview()
-            Task { await importer.preview(source, files: files) }
+            Task {
+                guard let files = await Self.read(urls) else {
+                    importer.unreadable(source)
+                    return
+                }
+                await importer.preview(source, files: files)
+            }
         }
     }
 
@@ -104,7 +105,8 @@ struct DataTransferPage: View {
         }
     }
 
-    static func read(_ urls: [URL]) -> [MemoryImportFile]? {
+    @concurrent
+    static func read(_ urls: [URL]) async -> [MemoryImportFile]? {
         var files: [MemoryImportFile] = []
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
