@@ -546,12 +546,13 @@ export function blockingChecks(states) {
 export const describeChecks = (states) =>
   states.map((entry) => `${entry.name}=${entry.state}`).join(",");
 
-const describeHidden = (failing) => {
-  const names = failing.filter((entry) => entry.hidden).map((entry) => `\`${entry.name}\``);
-  return names.length === 0
-    ? ""
-    : `其中 ${names.join("、")} 真正那一轮已经过了，但同一个提交上更晚建的另一轮是红的（多半是草稿那一轮）；GitHub 只认最晚建的，进了候选也会被它拒绝合并。合一次最新 main 再推，换一个提交就好。`;
-};
+const withHiddenRound = (entry) =>
+  entry.hidden
+    ? {
+        ...entry,
+        url: `${entry.url}；真正那一轮已经过了，但同一个提交上更晚建的另一轮是红的，多半是草稿那一轮。GitHub 只认最晚建的，进了候选也会被它拒绝合并。合一次最新 main 再推，换一个提交就好`,
+      }
+    : entry;
 
 export function describeRefusal({ status, message }, evidence) {
   const lines = [`GitHub 回的原话（HTTP ${status}）：${message || "（没有内容）"}`];
@@ -736,11 +737,11 @@ export async function processQueue({
     const waiting = blockingChecks(await github.requiredStates(head));
     if (waiting.length > 0) {
       log(`MQ_WAIT_CHECKS #${number} ${describeChecks(waiting)}`);
-      const failing = waiting.filter((entry) => entry.state === "failure");
+      const failing = waiting.filter((entry) => entry.state === "failure").map(withHiddenRound);
       if (failing.length > 0 && !(await github.hasComment(number, blockedMarker(head)))) {
         await github.comment(
           number,
-          `${blockedMarker(head)}\n合并队列在等这个提交上的 ${failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、")}，但它们的结果是失败，队列在它们变成功之前不会往下走。\`apple/iphone\` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送；\`eval-integrity\` 要有人在 PR 里回复 \`/eval-ok\`。${describeHidden(failing)}这条提示每个提交只发一次。`,
+          `${blockedMarker(head)}\n合并队列在等这个提交上的 ${failing.map((entry) => `\`${entry.name}\`（${entry.url}）`).join("、")}，但它们的结果是失败，队列在它们变成功之前不会往下走。\`apple/iphone\` 因为 Mac 机器容量不够、排队超时被取消的，系统会自动重跑，不用处理；测试真的失败，请修好后重新推送；\`eval-integrity\` 要有人在 PR 里回复 \`/eval-ok\`。这条提示每个提交只发一次。`,
         );
       }
       return { skip: true };
