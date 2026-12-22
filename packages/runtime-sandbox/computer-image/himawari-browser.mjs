@@ -13,6 +13,7 @@ import {
   snapshotScript,
   textWindow,
 } from "./browser-page-scripts.mjs";
+import { openProxyWithoutPassword } from "./browser-proxy.mjs";
 
 const ACTIONS = new Set([
   "open",
@@ -971,6 +972,7 @@ class BrowserSession {
   #signIns;
   #context = null;
   #proxyKey = null;
+  #relay = null;
   #navigations = null;
   #loading = null;
   #unfinished = null;
@@ -1033,6 +1035,7 @@ class BrowserSession {
       await rm(folder, { recursive: true, force: true });
     await openPdfsAsFiles(this.#directory);
     const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
+    if (effective.username) this.#relay = await openProxyWithoutPassword(effective);
     this.#context = await chromium.launchPersistentContext(this.#directory, {
       headless: true,
       acceptDownloads: true,
@@ -1042,7 +1045,7 @@ class BrowserSession {
       handleSIGHUP: false,
       ...(executablePath ? { executablePath } : {}),
       chromiumSandbox: process.env["HIMAWARI_BROWSER_CHROMIUM_SANDBOX"] === "1",
-      proxy: effective,
+      proxy: { server: this.#relay?.server ?? effective.server },
       env,
       args: [
         "--proxy-bypass-list=<-loopback>",
@@ -1080,11 +1083,14 @@ class BrowserSession {
 
   async close() {
     const context = this.#context;
+    const relay = this.#relay;
     this.#context = null;
+    this.#relay = null;
     this.#page = null;
     this.#proxyKey = null;
     for (const watcher of [...this.#watchers]) watcher.end("browser_closed");
     if (context) await context.close().catch(() => undefined);
+    await relay?.close();
   }
 
   watched() {
