@@ -196,6 +196,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var output: String? = nil
     public var imageSequence: Int? = nil
     public var browser: BrowserProfile? = nil
+    public var tool: String? = nil
 }
 
 public struct RunFailure: Sendable, Equatable {
@@ -306,7 +307,8 @@ public enum ProcessLine: Sendable, Equatable {
                 input: last.input,
                 output: last.output,
                 imageSequence: images[itemId],
-                browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil
+                browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil,
+                tool: last.kind == .tool ? last.name : nil
             )
         }
     }
