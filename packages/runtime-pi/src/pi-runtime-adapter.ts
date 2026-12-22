@@ -122,7 +122,7 @@ import {
   replayableOptions,
   sameCacheKeepaliveModel,
 } from "./cache-keepalive.js";
-import { observeCacheFields } from "./cache-usage-observation.js";
+import { type CacheFieldObservation, observeCacheFields } from "./cache-usage-observation.js";
 import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
   approximateTokens,
@@ -1085,7 +1085,7 @@ function relayAdmittedPiStream(
     cacheReported: boolean,
     firstChunkAt: string | undefined,
   ) => Promise<void>,
-  cacheReported: () => Promise<boolean>,
+  cacheFields: Pick<CacheFieldObservation, "reported" | "writeTiers">,
   transcript: TranscriptContext,
   runCancelled: () => boolean,
   rejectedBeforeOutput: ProviderAcceptance["rejectedBeforeOutput"],
@@ -1151,6 +1151,14 @@ function relayAdmittedPiStream(
             }
             usage = { ...usage, reportedCostMicros: observation.billing.costMicros };
           }
+          if (usage !== undefined) {
+            const oneHourTokens = (await cacheFields.writeTiers())?.oneHourTokens ?? 0;
+            if (oneHourTokens > 0)
+              usage = {
+                ...usage,
+                cacheWriteOneHourTokens: Math.min(oneHourTokens, usage.cacheWriteTokens),
+              };
+          }
           if (usage === undefined) {
             const accountedUnknown = await markUnknown("provider_unresolved");
             output.push(
@@ -1165,7 +1173,7 @@ function relayAdmittedPiStream(
             try {
               await permit.settle(usage);
               accounted = true;
-              await recordUsage(usage, await cacheReported(), firstChunkAt);
+              await recordUsage(usage, await cacheFields.reported(), firstChunkAt);
               output.push(event);
             } catch {
               const accountedUnknown = await markUnknown("transport_unresolved");
@@ -1458,7 +1466,7 @@ async function admitPiStream<R extends AdmittedRequest>(
       options?.signal,
       gateway,
       recordUsage,
-      cacheFields.reported,
+      cacheFields,
       transcript,
       runCancelled,
       acceptance.rejectedBeforeOutput,
