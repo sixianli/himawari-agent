@@ -22,17 +22,49 @@ jobs:
   screens:
     name: apple/screens
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: 在模拟器里按深浅两种外观截示例场景
+      - run: xcodebuild -version && clients/apple/scripts/spotlight-off.sh
+      - name: 健康种类清单和这台机器的苹果开发包一致
+        working-directory: clients/apple
+        run: node scripts/make-health-catalog.mjs --check
+      - name: 编译 App，截健康页四个场景，再用最大字号截一遍主页面
+        if: ${{ !cancelled() }}
         env:
           SCENES: ${{ inputs.scenes }}
-          TEXT_SIZE: ${{ inputs.text_size }}
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
-        run: bash clients/apple/scripts/ui-review.sh --only "$SCENES" ${TEXT_SIZE:+--text-size "$TEXT_SIZE"} --out "$RUNNER_TEMP/screens"
+        run: |
+          bash clients/apple/scripts/ui-review.sh --only "$SCENES" --out "$RUNNER_TEMP/screens"
+          bash clients/apple/scripts/ui-review.sh --only 19-senses-8-health --text-size UICTContentSizeCategoryAccessibilityXXXL --out "$RUNNER_TEMP/screens/xxxl"
+      - name: 健康页和共用列表的界面测试，全程录屏
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          udid="$(xcrun simctl list devices available | grep -F "Himawari 390pt (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
+          args=(-project clients/apple/App/Himawari.xcodeproj -scheme Himawari -configuration Debug -derivedDataPath "$RUNNER_TEMP/himawari/DerivedData/ios")
+          xcodebuild build-for-testing "${args[@]}" -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= \
+            PROVISIONING_PROFILE_SPECIFIER= HIMAWARI_APP_GROUP= HIMAWARI_ENTITLEMENTS_SUFFIX=.keychain-only -quiet
+          xcrun simctl boot "$udid" 2>/dev/null || true
+          xcrun simctl bootstatus "$udid" -b
+          clients/apple/scripts/wait-host-settled.sh || true
+          mkdir -p "$RUNNER_TEMP/screens"
+          xcrun simctl io "$udid" recordVideo --codec h264 --force "$RUNNER_TEMP/screens/ui-tests.mp4" &
+          recorder=$!
+          status=0
+          xcodebuild test-without-building "${args[@]}" -destination "id=$udid" \
+            -only-testing:HimawariUITests/SensesPageTests -only-testing:HimawariUITests/PerceptionDeletionTests \
+            -resultBundlePath "$RUNNER_TEMP/screens/ui-tests.xcresult" \
+            | tee "$RUNNER_TEMP/screens/ui-tests.log" | grep -E "error:|Test Case .* (passed|failed)|\*\* TEST" || status=$?
+          kill -INT "$recorder" && wait "$recorder" || true
+          exit "$status"
+      - name: Swift 单元测试
+        if: ${{ !cancelled() }}
+        working-directory: clients/apple
+        run: set -o pipefail; swift test 2>&1 | tee "$RUNNER_TEMP/screens/swift-test.log" | grep -E "error:|✘|Test run|failed" || exit 1
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
