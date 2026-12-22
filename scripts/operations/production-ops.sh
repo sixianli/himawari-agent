@@ -61,7 +61,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == model-accounts || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, tool-context, sandbox-operations, developer-numbers, db-size, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -355,6 +355,43 @@ if [[ "$action" == testflight-daily-status ]]; then
   for name in trigger verify; do
     "$journalctl_bin" -u "himawari-testflight-daily-$name.service" -n 5 --no-pager -o cat 2>&1 | grep -oE 'TESTFLIGHT_DAILY_[A-Z0-9_]+' | sed "s/^/OPS_TESTFLIGHT_DAILY_LOG $name /" || true
   done
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == model-accounts ]]; then
+  [[ -x "$node_bin" ]] || refuse MODEL_ACCOUNTS_NODE_MISSING "$node_bin is not executable" 70
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
+import { readFileSync } from "node:fs";
+const [configPath, secretDir] = process.argv.slice(1);
+const say = (name, value) => console.log(`OPS_MODEL_ACCOUNTS ${name} ${typeof value === "string" ? value : JSON.stringify(value)}`);
+const word = (value) => (typeof value === "string" && /^[a-z0-9][a-z0-9._-]{0,39}$/u.test(value) ? value : "withheld");
+try {
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  const primary = (config.modelDescriptors ?? []).find((entry) => entry.role === "primary" && entry.provider === "magpie" && typeof entry.baseUrl === "string");
+  const reference = (config.secretReferences ?? []).find((entry) => entry.ref === primary?.secretRef);
+  if (!primary || !reference) {
+    say("config", "magpie_primary_missing");
+    process.exit(1);
+  }
+  const key = readFileSync(`${secretDir}/${reference.ref}.${reference.version}`, "utf8").trim();
+  const ask = async (name, address) => {
+    const response = await fetch(new URL(address, primary.baseUrl), { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20000) });
+    const body = await response.json().catch(() => ({}));
+    const listed = response.ok && Array.isArray(body.data) ? body.data : null;
+    say(`${name}_read`, { status: response.status, entries: listed?.length ?? null });
+    if (!listed) process.exitCode = 1;
+    return listed ?? [];
+  };
+  for (const entry of await ask("accounts", "/v1/magpie/accounts"))
+    say("account", { provider: word(entry.provider), kind: ["account", "key"].includes(entry.kind) ? entry.kind : "withheld", on: entry.on === true });
+  for (const entry of await ask("quotas", "/v1/magpie/quotas?kept=1"))
+    say("quota", { provider: word(entry.provider), kind: ["subscription", "plan", "balance"].includes(entry.kind) ? entry.kind : "withheld", balance_told: typeof entry.balance === "string" && entry.balance !== "", windows: Array.isArray(entry.windows) ? entry.windows.length : 0 });
+} catch (error) {
+  say("failed", /^[A-Za-z]{1,40}$/u.test(error?.name ?? "") ? error.name : "Error");
+  process.exit(1);
+}
+' "$config" "$state_root/state/secrets" 2> /dev/null || refuse MODEL_ACCOUNTS_READ_FAILED "Magpie did not tell its accounts and quotas; see the OPS_MODEL_ACCOUNTS lines above" 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

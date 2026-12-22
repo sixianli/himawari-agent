@@ -3002,6 +3002,126 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(result.stdout).not.toContain(key);
   });
 
+  async function askModelAccounts(answers) {
+    const directory = temporary();
+    const key = `magpie-key-${"a".repeat(20)}`;
+    const asked = [];
+    const server = createHttpServer((request, response) => {
+      asked.push([request.method, request.url, request.headers.authorization]);
+      const answer = answers[request.url] ?? { status: 404, body: { error: "not here" } };
+      response.statusCode = answer.status ?? 200;
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify(answer.body));
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const config = path.join(directory, "config.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        modelDescriptors: [
+          {
+            role: "primary",
+            provider: "magpie",
+            model: "group/himawari-main",
+            baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+            secretRef: "magpie-key",
+          },
+        ],
+        secretReferences: [{ ref: "magpie-key", version: "v1" }],
+      }),
+    );
+    const state = path.join(directory, "state");
+    mkdirSync(path.join(state, "state/secrets"), { recursive: true });
+    writeFileSync(path.join(state, "state/secrets/magpie-key.v1"), `${key}\n`);
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+    chmodSync(runuser, 0o755);
+    const result = await runAsync("model-accounts", directory, {
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_CONFIG: config,
+      HIMAWARI_OPS_STATE_ROOT: state,
+    });
+    server.close();
+    return { result, asked, key };
+  }
+
+  it("model-accounts tells which channels are sign-ins and which are API keys, and prints no name, amount or key", async () => {
+    const { result, asked, key } = await askModelAccounts({
+      "/v1/magpie/accounts": {
+        body: {
+          data: [
+            {
+              provider: "claude-2",
+              providerName: "Andy private",
+              id: "fingerprint-1234",
+              pin: "claude-2/fingerprint-1234",
+              kind: "key",
+              label: "sk-ant-…9xYz",
+              on: true,
+            },
+            {
+              provider: "opencode-go",
+              id: "owner@example.com",
+              kind: "account",
+              label: "owner@example.com",
+              user: "owner@example.com",
+              plan: "Go",
+              on: false,
+            },
+            { provider: "owner@example.com", id: "x", kind: "sk-ant-leak", on: true },
+          ],
+        },
+      },
+      "/v1/magpie/quotas?kept=1": {
+        body: {
+          data: [
+            {
+              provider: "qwen",
+              name: "Qwen",
+              kind: "balance",
+              user: "owner@example.com",
+              balance: "$41.27",
+              windows: [],
+            },
+            {
+              provider: "opencode-go",
+              kind: "subscription",
+              windows: [{ name: "5h", used: 12, display: "1.2k / 3k" }],
+            },
+          ],
+        },
+      },
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(asked).toEqual([
+      ["GET", "/v1/magpie/accounts", `Bearer ${key}`],
+      ["GET", "/v1/magpie/quotas?kept=1", `Bearer ${key}`],
+    ]);
+    expect(
+      result.stdout.split("\n").filter((line) => line.startsWith("OPS_MODEL_ACCOUNTS")),
+    ).toEqual([
+      'OPS_MODEL_ACCOUNTS accounts_read {"status":200,"entries":3}',
+      'OPS_MODEL_ACCOUNTS account {"provider":"claude-2","kind":"key","on":true}',
+      'OPS_MODEL_ACCOUNTS account {"provider":"opencode-go","kind":"account","on":false}',
+      'OPS_MODEL_ACCOUNTS account {"provider":"withheld","kind":"withheld","on":true}',
+      'OPS_MODEL_ACCOUNTS quotas_read {"status":200,"entries":2}',
+      'OPS_MODEL_ACCOUNTS quota {"provider":"qwen","kind":"balance","balance_told":true,"windows":0}',
+      'OPS_MODEL_ACCOUNTS quota {"provider":"opencode-go","kind":"subscription","balance_told":false,"windows":1}',
+    ]);
+    for (const hidden of ["example.com", "41.27", "sk-ant", "fingerprint", "private", key])
+      expect(result.stdout).not.toContain(hidden);
+  });
+
+  it("model-accounts fails with the status when the gateway does not tell its accounts", async () => {
+    const { result } = await askModelAccounts({
+      "/v1/magpie/quotas?kept=1": { body: { data: [] } },
+    });
+    expect(result.status).toBe(70);
+    expect(result.stdout).toContain('accounts_read {"status":404,"entries":null}');
+    expect(result.stderr).toContain("OPS_REFUSED MODEL_ACCOUNTS_READ_FAILED");
+    expect(result.stdout).not.toContain("OPS_DONE");
+  });
   it("refuses the connection probe when the server's node is missing", () => {
     const directory = temporary();
     const { child } = run("connection-probe", directory, {
