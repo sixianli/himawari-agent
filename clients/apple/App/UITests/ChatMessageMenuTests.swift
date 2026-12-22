@@ -181,6 +181,36 @@ final class ChatMessageMenuTests: XCTestCase {
         rich.terminate()
     }
 
+    func testALiftedMessageKeepsTheChatFontAndSizeYouChose() {
+        let words = "8:50 出门"
+        let usual = DemoApp.launch("04-chat")
+        let byDefault = usual.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        XCTAssertTrue(byDefault.waitForExistence(timeout: 10), "the answer is not on screen")
+        let usualHeight = byDefault.frame.height
+        usual.terminate()
+        let app = DemoApp.launch("04-chat", arguments: ["-himawari.appearance.chatSizeStep", "2", "-himawari.appearance.chatFont", "serif"])
+        for (name, text) in [("answer", words), ("own-message", "帮我看下几点出门")] {
+            let label = NSPredicate(format: "label CONTAINS %@", text)
+            let resting = app.staticTexts.matching(label).firstMatch
+            XCTAssertTrue(resting.waitForExistence(timeout: 10), "\(name) is not on screen")
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { resting.isHittable }, "\(name) cannot be touched")
+            let before = resting.frame
+            if name == "answer" {
+                XCTAssertGreaterThan(before.height, usualHeight * 1.1, "the chosen chat text size did not reach the chat: \(usualHeight) points tall by default, \(before.height) two steps larger")
+            }
+            let menu = app.descendants(matching: .any)["chat.lift.menu"].firstMatch
+            XCTAssertTrue(DemoApp.longPress(resting, for: 1.5, until: menu), "long-pressing \(name) did not open its menu")
+            let lifted = app.descendants(matching: .any)["chat.lift.bubble"].firstMatch.staticTexts.matching(label).firstMatch
+            XCTAssertTrue(lifted.waitForExistence(timeout: 5), "the lifted \(name) does not show its words")
+            attachScreenshot("\(name)-lifted-with-chosen-text", app: app)
+            XCTAssertEqual(lifted.frame.height, before.height, accuracy: 1, "\(name) changed size when lifted: \(before) became \(lifted.frame)")
+            XCTAssertEqual(lifted.frame.width, before.width, accuracy: 1, "\(name) changed font when lifted: \(before) became \(lifted.frame)")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.minX + 6, dy: app.frame.minY + 120)).tap()
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !menu.exists }, "tapping the edge of the screen did not put \(name) down")
+        }
+        app.terminate()
+    }
+
     func testATapOnAMessageDoesNotLiftIt() {
         let app = DemoApp.launch("04-chat")
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch

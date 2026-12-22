@@ -1369,7 +1369,7 @@ extension OwnerBubble {
             }
             if !shown.isEmpty {
                 if lifted {
-                    Text(shown).hmType(DesignTokens.TypeScale.bubble)
+                    Text(shown).chatType(DesignTokens.TypeScale.bubble, script: ChatScript.of(shown))
                 } else {
                     ownerText(shown)
                 }

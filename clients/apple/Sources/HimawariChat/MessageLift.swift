@@ -127,6 +127,7 @@ struct MessageLiftLayer: View {
                 ZStack(alignment: .topLeading) {
                     ScrollView(.vertical) {
                         lifted.bubble
+                            .chatTextSetting()
                             .frame(width: lifted.frame.width, height: lifted.frame.height)
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("chat.lift.bubble")
