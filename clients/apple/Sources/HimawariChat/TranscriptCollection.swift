@@ -184,6 +184,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
         guard let view, let source else { return }
+        #if DEBUG
+        LiftTiming.shared.chatRebuilt()
+        #endif
         if threadId != transcript.threadId {
             threadId = transcript.threadId
             pinned = true

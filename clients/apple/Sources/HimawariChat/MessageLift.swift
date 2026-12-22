@@ -56,6 +56,9 @@ struct LiftsOnLongPress: ViewModifier {
 
     private func start() {
         guard let lift else { return }
+        #if DEBUG
+        LiftTiming.shared.pressed()
+        #endif
         let pressed = PressedPoint.peek().map { $0.y - frame.minY }
         Haptics.shared.report(.messageLifted)
         lift(LiftedMessage(bubble: bubble, frame: frame, pressedY: pressed, trailing: trailing, actions: actions))

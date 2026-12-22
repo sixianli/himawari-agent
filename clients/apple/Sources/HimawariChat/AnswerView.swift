@@ -444,6 +444,9 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
 
     @objc private func pressed(_ press: UILongPressGestureRecognizer) {
         guard press.state == .began, let actions = menu(box.source) else { return }
+        #if DEBUG
+        LiftTiming.shared.pressed()
+        #endif
         let picture = UIGraphicsImageRenderer(bounds: bounds).image { _ in
             drawHierarchy(in: bounds, afterScreenUpdates: false)
         }

@@ -120,6 +120,10 @@ public struct ChatView: View {
             E2ETimingProbe()
                 .allowsHitTesting(false)
             #endif
+            #if DEBUG && os(iOS)
+            LiftTimingProbe()
+                .allowsHitTesting(false)
+            #endif
             #if os(iOS)
             if let lifted {
                 MessageLiftLayer(lifted: lifted) { self.lifted = nil }
