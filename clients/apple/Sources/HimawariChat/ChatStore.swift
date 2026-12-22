@@ -5,22 +5,6 @@ import Observation
 import os
 #endif
 
-public enum TranscriptItem: Identifiable, Equatable {
-    case message(ThreadMessage)
-    case process(runId: String)
-
-    public static func id(ofMessage messageId: String) -> String {
-        "message:\(messageId)"
-    }
-
-    public var id: String {
-        switch self {
-        case let .message(message): Self.id(ofMessage: message.messageId)
-        case let .process(runId): "process:\(runId)"
-        }
-    }
-}
-
 public struct MessageReveal: Sendable, Equatable {
     public let threadId: String
     public let messageId: String
@@ -79,6 +63,8 @@ public final class ChatStore {
 
     @ObservationIgnored private let api: DeviceAPI
     @ObservationIgnored private var stepImages: [String: Data] = [:]
+    @ObservationIgnored private var indexes: [String: TranscriptIndex] = [:]
+    @ObservationIgnored private(set) var readings = RunReadings()
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private let cache: ThreadCache
     @ObservationIgnored private let cacheWriter: ThreadCacheWriter
@@ -280,8 +266,20 @@ public final class ChatStore {
         details[threadId]?.messages ?? []
     }
 
+    func transcriptIndex(in threadId: String) -> TranscriptIndex {
+        guard let detail = details[threadId] else { return .empty }
+        if let held = indexes[threadId], held.covers(messages: detail.messages, runs: detail.runs) { return held }
+        let made = TranscriptIndex(messages: detail.messages, runs: detail.runs)
+        indexes[threadId] = made
+        return made
+    }
+
+    public func message(_ messageId: String, in threadId: String) -> ThreadMessage? {
+        transcriptIndex(in: threadId).message(messageId)
+    }
+
     public func canReveal(messageId: String, in threadId: String) -> Bool {
-        messages(in: threadId).contains { $0.messageId == messageId }
+        message(messageId, in: threadId) != nil
     }
 
     public func reveal(messageId: String, in threadId: String) {
@@ -315,13 +313,13 @@ public final class ChatStore {
     }
 
     private func isShown(runId: String?, in threadId: String) -> Bool {
-        guard let runId, let run = details[threadId]?.runs.first(where: { $0.runId == runId }) else { return false }
+        guard let runId, let run = run(runId, in: threadId) else { return false }
         return !ProcessLine.terminalRunStatuses.contains(run.status)
     }
 
     public func showsStreaming(in threadId: String) -> Bool {
         guard let runId = streamingVisibleRuns[threadId] else { return false }
-        return details[threadId]?.runs.contains { $0.runId == runId } ?? false
+        return run(runId, in: threadId) != nil
     }
 
     static func handsOver(_ reply: StreamingReply, to detail: ThreadDetail) -> Bool {
@@ -329,7 +327,7 @@ public final class ChatStore {
     }
 
     public func isBusy(in threadId: String) -> Bool {
-        isShown(runId: streamingRuns[threadId], in: threadId) || (details[threadId]?.runs ?? []).contains(where: \.isWorking)
+        isShown(runId: streamingRuns[threadId], in: threadId) || workingRun(in: threadId) != nil
     }
 
     public func acceptedMessages(in threadId: String) -> [OutgoingMessage] {
@@ -337,8 +335,7 @@ public final class ChatStore {
     }
 
     public func awaitsReply(in threadId: String) -> Bool {
-        !showsStreaming(in: threadId)
-            && TranscriptLayout.awaitsReply(runs: details[threadId]?.runs ?? [], acceptedNotShown: !acceptedMessages(in: threadId).isEmpty)
+        !acceptedMessages(in: threadId).isEmpty && !showsStreaming(in: threadId) && !transcriptIndex(in: threadId).hasOpenRun
     }
 
     public func isAnswering(in threadId: String) -> Bool {
@@ -349,7 +346,7 @@ public final class ChatStore {
     }
 
     public func workingRun(in threadId: String) -> ThreadRunSummary? {
-        details[threadId]?.runs.last(where: \.isWorking)
+        transcriptIndex(in: threadId).workingRun
     }
 
     public func streamingText(in threadId: String) -> String? {
@@ -452,7 +449,7 @@ public final class ChatStore {
     }
 
     public func run(_ runId: String, in threadId: String) -> ThreadRunSummary? {
-        details[threadId]?.runs.first { $0.runId == runId }
+        transcriptIndex(in: threadId).run(runId)
     }
 
     public func resendableText(forRun runId: String, in threadId: String) -> String? {
@@ -468,27 +465,24 @@ public final class ChatStore {
         await send(text, in: threadId)
     }
 
+    var shownBackgroundWork: BackgroundWork? {
+        guard let work = backgroundWork, work.showsEntry else { return nil }
+        return work
+    }
+
     public func latestProcessLine(in threadId: String) -> ProcessLine? {
         guard let run = details[threadId]?.runs.last else { return nil }
-        return TranscriptLayout.line(records: executions[run.runId], runStatus: run.status)
+        return readings.line(of: run.runId, records: executions[run.runId], status: run.status)
     }
 
     public func processLine(for runId: String, in threadId: String) -> ProcessLine? {
         guard let run = run(runId, in: threadId) else { return nil }
-        return TranscriptLayout.line(records: executions[runId], runStatus: run.status)
+        return readings.line(of: runId, records: executions[runId], status: run.status)
     }
 
     public func recalledConversations(for runId: String) -> [RecalledConversation] {
-        RecalledConversation.used(in: executions[runId] ?? [])
-    }
-
-    public func transcript(in threadId: String) -> [TranscriptItem] {
-        TranscriptLayout.entries(messages: messages(in: threadId), runs: details[threadId]?.runs ?? []).map { entry in
-            switch entry {
-            case let .message(message): .message(message)
-            case let .process(runId): .process(runId: runId)
-            }
-        }
+        guard let records = executions[runId] else { return [] }
+        return readings.recalledConversations(of: runId, records: records)
     }
 
     public var browserLiveConnect: BrowserLiveConnect {

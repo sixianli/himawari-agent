@@ -5,11 +5,6 @@ import os
 import SwiftUI
 import UIKit
 
-struct TranscriptJump: Equatable {
-    let rowId: String
-    let nonce: Int
-}
-
 struct TranscriptCollection: UIViewRepresentable {
     let threadId: String
     let models: [ChatRowModel]
@@ -22,7 +17,6 @@ struct TranscriptCollection: UIViewRepresentable {
     let reduceMotion: Bool
     let farFromLatest: (Bool) -> Void
     let nearTop: () -> Void
-    let userScrolled: () -> Void
     let scrollsToTopAfter: Double?
 
     func makeCoordinator() -> TranscriptCoordinator {
@@ -93,7 +87,6 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private var reduceMotion = false
     private var farFromLatest: (Bool) -> Void = { _ in }
     private var nearTop: () -> Void = {}
-    private var userScrolled: () -> Void = {}
     private var wasFar = false
     private var sizeWatch: NSKeyValueObservation?
     private var nearTopHeight: CGFloat?
@@ -184,6 +177,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
         guard let view, let source else { return }
+        #if DEBUG
+        TranscriptBuilds.shared.listUpdated()
+        #endif
         if threadId != transcript.threadId {
             threadId = transcript.threadId
             pinned = true
@@ -200,7 +196,6 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         reduceMotion = transcript.reduceMotion
         farFromLatest = transcript.farFromLatest
         nearTop = transcript.nearTop
-        userScrolled = transcript.userScrolled
         let insets = UIEdgeInsets(top: transcript.topInset, left: 0, bottom: transcript.bottomInset, right: 0)
         if view.contentInset != insets {
             view.contentInset = insets
@@ -412,7 +407,6 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         AnswerPainter.moving = true
         userTouched = true
         userHasScrolled = true
-        userScrolled()
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -493,59 +487,6 @@ public final class TranscriptCost {
     func configured(since started: CFTimeInterval) {
         configureSeconds += CACurrentMediaTime() - started
         configures += 1
-    }
-}
-
-@MainActor
-final class TranscriptHeights {
-    struct Fit: Equatable {
-        let width: CGFloat
-        let textSize: UIContentSizeCategory
-        let boldText: UILegibilityWeight
-
-        init(width: CGFloat, traits: UITraitCollection) {
-            self.width = width
-            textSize = traits.preferredContentSizeCategory
-            boldText = traits.legibilityWeight
-        }
-    }
-
-    private struct Entry {
-        let model: ChatRowModel
-        let fit: Fit
-        let height: CGFloat
-    }
-
-    private var entries: [String: Entry] = [:]
-
-    func height(of key: String, model: ChatRowModel, fit: Fit) -> CGFloat? {
-        guard let entry = entries[key], entry.fit == fit, entry.model == model else { return nil }
-        return entry.height
-    }
-
-    func remember(_ height: CGFloat, of key: String, model: ChatRowModel, fit: Fit) {
-        guard Self.fixedByModel(model) else {
-            entries[key] = nil
-            return
-        }
-        entries[key] = Entry(model: model, fit: fit, height: height)
-    }
-
-    func removeAll() {
-        entries.removeAll()
-    }
-
-    static func fixedByModel(_ model: ChatRowModel) -> Bool {
-        switch model.row {
-        case let .message(message):
-            message.files.isEmpty && (message.options == nil || model.optionsAnswered)
-        case .sent, .queued:
-            true
-        case let .process(_, line, _, since, _):
-            if case .waiting = line { false } else { since == nil }
-        case .streaming, .awaiting, .approvals:
-            false
-        }
     }
 }
 

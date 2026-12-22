@@ -1,0 +1,184 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import HimawariCore
+import Testing
+@testable import HimawariChat
+
+@MainActor
+struct ChatRowsTests {
+    private let threadId = "t"
+    private let screenful = 60
+    private let look = ChatRowLook(herWidth: 300, ownerWidth: 240)
+
+    private func store() throws -> ChatStore {
+        struct NoServer: HTTPExchange {
+            func send(_ request: URLRequest) async throws -> HTTPExchangeResponse { HTTPExchangeResponse(status: 503, body: Data()) }
+            func stream(_ request: URLRequest) async throws -> (status: Int, chunks: AsyncThrowingStream<String, Error>) { throw HTTPExchangeError.streamingUnsupported }
+        }
+        let http = DeviceHTTPClient(exchange: NoServer())
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test/")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
+        return ChatStore(api: DeviceAPI(http: http), store: MemoryLocalStore(), heartbeatSeconds: { .infinity }, onSessionInvalid: {})
+    }
+
+    private func message(_ id: String, _ sequence: Int, _ role: MessageRole, run: String? = nil) -> ThreadMessage {
+        ThreadMessage(messageId: id, sequence: sequence, role: role, contentRef: "ref-\(id)", status: .committed, turnId: nil, runId: run, committedAt: "2026-12-22T02:00:00Z")
+    }
+
+    private func outgoing(_ id: String, text: String = "明天提醒我") -> OutgoingMessage {
+        OutgoingMessage(messageId: id, threadId: threadId, expectedRevision: 1, text: text, createdAt: Date(timeIntervalSince1970: 1_797_000_000))
+    }
+
+    private func step(_ runId: String, _ sequence: Int, _ phase: ExecutionPhase) -> ExecutionRecord {
+        ExecutionRecord(id: "\(runId)-\(sequence)", sequence: sequence, itemId: "\(runId)-tool", kind: .tool, phase: phase, name: "web_search", occurredAt: Date(timeIntervalSince1970: 1_797_000_000 + Double(sequence)), activity: "查新干线")
+    }
+
+    private func fill(_ store: ChatStore, messages: [ThreadMessage], runs: [ThreadRunSummary]) throws {
+        let json = #"{"threadId":"t","revision":1,"status":"active","titleRef":null,"pinOrder":null,"answerLocale":"zh-Hans","messageWatermark":1,"createdAt":"2026-12-22T00:00:00Z","updatedAt":"2026-12-22T00:00:00Z"}"#
+        let thread = try JSONDecoder().decode(ThreadSummary.self, from: Data(json.utf8))
+        store.details[threadId] = ThreadDetail(thread: thread, messages: messages, runs: runs, nextSequence: nil)
+        for message in messages { store.texts[message.contentRef] = "说的话 \(message.messageId)" }
+    }
+
+    private func talk(_ store: ChatStore, rounds: Int) throws {
+        var messages: [ThreadMessage] = []
+        var runs: [ThreadRunSummary] = []
+        for round in 0..<rounds {
+            messages.append(message("q\(round)", round * 2 + 1, .owner, run: "r\(round)"))
+            messages.append(message("a\(round)", round * 2 + 2, .agent, run: "r\(round)"))
+            runs.append(ThreadRunSummary(runId: "r\(round)", revision: 1, status: "completed"))
+            store.executions["r\(round)"] = [step("r\(round)", 1, .started), step("r\(round)", 2, .completed)]
+        }
+        try fill(store, messages: messages, runs: runs)
+    }
+
+    private func draw(_ store: ChatStore, limit: Int, approvalRuns: Set<String> = []) -> [ChatRowModel] {
+        store.rowModels(of: store.rowPage(in: threadId, approvalRuns: approvalRuns, limit: limit).rows, in: threadId, look: look)
+    }
+
+    private func ids(_ store: ChatStore, approvalRuns: Set<String> = [], limit: Int = 60) -> [String] {
+        store.rowPage(in: threadId, approvalRuns: approvalRuns, limit: limit).rows.map(\.id)
+    }
+
+    @Test func drawingALongChatOnlyReadsTheRunsThatAreShownHoweverLongTheChatIs() throws {
+        for rounds in [100, 3000] {
+            let store = try store()
+            try talk(store, rounds: rounds)
+            #expect(draw(store, limit: screenful).count == screenful)
+            #expect(store.readings.worked <= screenful, "\(rounds) rounds: read \(store.readings.worked) runs to draw \(screenful) rows")
+        }
+    }
+
+    @Test func drawingAgainWithNothingNewReadsNothingAndOneNewStepReadsOneRun() throws {
+        let store = try store()
+        try talk(store, rounds: 500)
+        _ = draw(store, limit: screenful)
+        let first = store.readings.worked
+        _ = draw(store, limit: screenful)
+        #expect(store.readings.worked == first)
+        store.executions["r499"]?.append(step("r499", 3, .updated))
+        _ = draw(store, limit: screenful)
+        #expect(store.readings.worked == first + 1)
+    }
+
+    @Test func aPageShowsTheNewestRowsAndSaysWhetherOlderOnesAreHidden() throws {
+        let store = try store()
+        try talk(store, rounds: 3)
+        #expect(store.rowPage(in: threadId, approvalRuns: [], limit: 4) == ChatRowPage(rows: [.message(message("q1", 3, .owner, run: "r1")), .message(message("a1", 4, .agent, run: "r1")), .message(message("q2", 5, .owner, run: "r2")), .message(message("a2", 6, .agent, run: "r2"))], hidesOlder: true))
+        #expect(!store.rowPage(in: threadId, approvalRuns: [], limit: 6).hidesOlder)
+        #expect(ids(store) == ["message:q0", "message:a0", "message:q1", "message:a1", "message:q2", "message:a2"])
+    }
+
+    @Test func goingOnlineOrOfflineOnlyChangesMessagesStillWaitingToBeSent() throws {
+        let store = try store()
+        try talk(store, rounds: 5)
+        store.queued = [OutboxItem(message: outgoing("m-9"), state: .waiting, attempts: 0, lastErrorCode: nil)]
+        store.connection = .offline
+        let offline = draw(store, limit: screenful)
+        store.connection = .online
+        let online = draw(store, limit: screenful)
+        #expect(zip(offline, online).filter { $0 != $1 }.map(\.0.row.id) == ["message:m-9"])
+    }
+
+    @Test func pickingARowToSelectOrFlashChangesOnlyThatRow() throws {
+        let store = try store()
+        try talk(store, rounds: 5)
+        let rows = store.rowPage(in: threadId, approvalRuns: [], limit: screenful).rows
+        let before = store.rowModels(of: rows, in: threadId, look: look)
+        var picked = look
+        picked.selecting = "a2"
+        picked.flashing = "q4"
+        let after = store.rowModels(of: rows, in: threadId, look: picked)
+        #expect(zip(before, after).filter { $0 != $1 }.map(\.0.row.id) == ["message:a2", "message:q4"])
+    }
+
+    @Test func aReplyQuotesAMessageThatIsTooFarBackToBeShown() throws {
+        let store = try store()
+        try talk(store, rounds: 200)
+        store.accepted = [outgoing("m-9", text: MessageReply.compose(replyingTo: "q0", text: "还记得吗")), outgoing("m-10", text: MessageReply.compose(replyingTo: "gone", text: "这条呢"))]
+        let shown = draw(store, limit: 4)
+        #expect(shown.first { $0.row.id == "message:m-9" }?.quote == BubbleQuote(targetId: "q0", fromAgent: false, line: "说的话 q0"))
+        #expect(shown.first { $0.row.id == "message:m-10" }?.quote == .missing())
+    }
+
+    @Test func reachingAMessageCountsExactlyTheRowsFromItToTheLatest() throws {
+        let store = try store()
+        try talk(store, rounds: 200)
+        store.accepted = [outgoing("m-9")]
+        let needed = try #require(store.rowsFromEnd(ofMessage: "q3", in: threadId, approvalRuns: []))
+        #expect(ids(store, limit: needed).first == "message:q3")
+        #expect(store.rowsFromEnd(ofMessage: "m-9", in: threadId, approvalRuns: []) == 2)
+        #expect(store.rowsFromEnd(ofMessage: "gone", in: threadId, approvalRuns: []) == nil)
+    }
+
+    @Test func aCardForAFinishedRunSitsRightUnderWhatThatRunSaidEvenWhenOlderRowsAreHidden() throws {
+        let store = try store()
+        try fill(store, messages: [message("owner-1", 1, .owner, run: "run-own"), message("wps", 2, .agent, run: "run-inbox"), message("owner-2", 3, .owner, run: "run-later")], runs: [ThreadRunSummary(runId: "run-inbox", revision: 1, status: "completed")])
+        #expect(ids(store, approvalRuns: ["run-inbox"]) == ["message:owner-1", "message:wps", "approvals:run-inbox", "message:owner-2"])
+        #expect(ids(store, approvalRuns: ["run-inbox"], limit: 2) == ["approvals:run-inbox", "message:owner-2"])
+        #expect(ids(store, approvalRuns: ["run-inbox"], limit: 1) == ["message:owner-2"])
+        #expect(ids(store, approvalRuns: ["run-unknown"]) == ["message:owner-1", "message:wps", "message:owner-2"])
+    }
+
+    @Test func aCardForARunThatSaidNothingGoesLastAndNoPendingRunAddsNothing() throws {
+        let store = try store()
+        try fill(store, messages: [message("wps", 1, .agent, run: "run-inbox")], runs: [ThreadRunSummary(runId: "run-inbox", revision: 1, status: "completed"), ThreadRunSummary(runId: "run-silent", revision: 1, status: "completed")])
+        #expect(ids(store) == ["message:wps"])
+        #expect(ids(store, approvalRuns: ["run-silent"]) == ["message:wps", "approvals:run-silent"])
+    }
+
+    @Test func aRunAlreadyShownAsWaitingGetsNoSecondCard() throws {
+        let store = try store()
+        try fill(store, messages: [message("q", 1, .owner, run: "r")], runs: [ThreadRunSummary(runId: "r", revision: 1, status: "waiting_for_owner")])
+        store.executions["r"] = [step("r", 1, .waiting)]
+        #expect(ids(store, approvalRuns: ["r"]) == ["message:q", "process:r"])
+    }
+
+    @Test func aMessageTheServerAcceptedShowsThinkingUntilItsRunIsListed() throws {
+        let store = try store()
+        try fill(store, messages: [message("a0", 1, .agent, run: "r0")], runs: [ThreadRunSummary(runId: "r0", revision: 1, status: "completed")])
+        #expect(ids(store) == ["message:a0"])
+        store.accepted = [outgoing("m-9")]
+        #expect(ids(store) == ["message:a0", "message:m-9", "awaiting"])
+        for status in ["accepted", "waiting_for_owner"] {
+            try fill(store, messages: [message("a0", 1, .agent, run: "r0")], runs: [ThreadRunSummary(runId: "r0", revision: 1, status: "completed"), ThreadRunSummary(runId: "r1", revision: 1, status: status)])
+            #expect(!ids(store).contains("awaiting"))
+        }
+    }
+
+    @Test func aMessageSavedOnTheServerIsNotShownAgainFromWhatIsStillBeingSent() throws {
+        let store = try store()
+        try fill(store, messages: [message("m-1", 1, .owner)], runs: [])
+        store.accepted = [outgoing("m-1"), outgoing("m-2")]
+        store.queued = [outgoing("m-2"), outgoing("m-3")].map { OutboxItem(message: $0, state: .waiting, attempts: 0, lastErrorCode: nil) }
+        #expect(ids(store) == ["message:m-1", "message:m-2", "awaiting", "message:m-3"])
+    }
+
+    @Test func anEmptyChatStopsBeingEmptyWithTheFirstQueuedMessage() throws {
+        let store = try store()
+        #expect(store.isEmptyChat(threadId))
+        store.queued = [OutboxItem(message: outgoing("m-1"), state: .waiting, attempts: 0, lastErrorCode: nil)]
+        #expect(!store.isEmptyChat(threadId))
+    }
+}

@@ -98,7 +98,7 @@ struct HistoryReadsTests {
         let first = Task { await chat.send("一", in: "t", messageId: "sent-1") }
         await until { server.waitingForHistory() == 1 }
         let second = Task { await chat.send("二", in: "t", messageId: "sent-2") }
-        await until { server.posts == 2 }
+        await until { chat.acceptedMessages(in: "t").count == 2 }
         #expect(server.posts == 2, "the second message waited for the history the first one asked for")
         #expect(chat.acceptedMessages(in: "t").map(\.messageId) == ["sent-1", "sent-2"])
         server.releaseHistory()

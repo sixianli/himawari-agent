@@ -2,21 +2,6 @@ import HimawariCore
 import HimawariDesign
 import SwiftUI
 
-struct BubbleQuote: Equatable {
-    let targetId: String?
-    let fromAgent: Bool
-    let line: String
-
-    static func missing() -> BubbleQuote {
-        BubbleQuote(targetId: nil, fromAgent: false, line: L.text("chat.reply.missing"))
-    }
-
-    var label: String? {
-        guard targetId != nil else { return nil }
-        return L.text(fromAgent ? "chat.reply.toAgent" : "chat.reply.toOwner")
-    }
-}
-
 struct ReplyQuoteView: View {
     let quote: BubbleQuote
     let lines: Int

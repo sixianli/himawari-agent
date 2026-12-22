@@ -6,6 +6,7 @@ import {
   applyBaseline,
   checkDesign,
   contrastRatio,
+  findChatListRebuilds,
   findContrastProblems,
   findDrillInViolations,
   findEmptyStateViolations,
@@ -850,6 +851,26 @@ it("catches a copy button that says nothing", () => {
         withAnimation(.easeIn(duration: 0.15)) { copiedShown = true }`;
   expect(findSilentCopies(fixed, file)).toEqual([]);
   expect(findSilentCopies("let shared = UIPasteboard.general.string == nil", file)).toEqual([]);
+});
+
+it("catches a chat page that rebuilds the whole list on every key", () => {
+  const file = "Sources/HimawariChat/ChatView.swift";
+  const shipped = `            ChatTranscript(store: store, actions: rowActions)
+            .environment(\\.processOffline, store.offlineShown)
+            .environment(\\.writtenSoFar, { [store] itemId in store.written[itemId]?.text })
+            .environment(\\.openURL, OpenURLAction { url in .handled })
+        let models = store.rowModels(of: rows, in: threadId, look: look)`;
+  expect(findChatListRebuilds(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["chat-list-rebuilt", 1],
+    ["chat-list-rebuilt", 3],
+    ["chat-list-rebuilt", 4],
+    ["chat-list-rebuilt", 5],
+  ]);
+  const fixed = `            ChatTranscript(store: store, actions: rowActions)
+                .equatable()
+            .environment(\\.processOffline, store.offlineShown)`;
+  expect(findChatListRebuilds(fixed, file)).toEqual([]);
+  expect(findChatListRebuilds(shipped, "Sources/HimawariChat/ChatTranscript.swift")).toEqual([]);
 });
 
 it("catches the listening page's capsule built in a static func with a fixed font size", () => {

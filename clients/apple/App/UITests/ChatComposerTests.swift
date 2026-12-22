@@ -20,6 +20,47 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(send.isHittable, "the send button is covered")
     }
 
+    func testTypingAndOpeningTheAttachSheetNeverRebuildTheMessageList() {
+        let app = DemoApp.launch("next-2-chat-attach", arguments: ["-himawari.chat.builds", "1"])
+        let title = app.navigationBars[SourceText.zh("HimawariChat", "attach.title")]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "the attach sheet did not open")
+        title.buttons[SourceText.zh("HimawariChat", "common.close")].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close the attach sheet")
+        let field = input(in: app)
+        field.tap()
+        let before = settledBuilds(in: app)
+        XCTAssertFalse(before.hasPrefix("rows=0"), "the chat never counted how often it built its messages, so this test proves nothing: \(before)")
+        field.typeText("几点出门去车站")
+        XCTAssertTrue(sendButton(in: app).waitForExistence(timeout: 5), "typing did not bring up the send button")
+        let typed = settledBuilds(in: app)
+        XCTAssertEqual(typed, before, "typing rebuilt the list of messages")
+        app.buttons[SourceText.zh("HimawariChat", "attach.add")].firstMatch.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "the attach sheet did not open again")
+        title.buttons[SourceText.zh("HimawariChat", "common.close")].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close the attach sheet")
+        XCTAssertEqual(rowsBuilt(settledBuilds(in: app)), rowsBuilt(before), "opening and closing the attach sheet rebuilt the messages behind it")
+    }
+
+    private func settledBuilds(in app: XCUIApplication) -> String {
+        let probe = app.descendants(matching: .any)["chat.transcript.builds"].firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 10), "the chat does not report how often it builds its messages")
+        var last = ""
+        var unchangedSince = Date()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 10) {
+            let now = (probe.value as? String) ?? ""
+            if now != last {
+                last = now
+                unchangedSince = Date()
+            }
+            return Date().timeIntervalSince(unchangedSince) > 1
+        }, "the chat keeps rebuilding its messages with nothing happening: \(last)")
+        return last
+    }
+
+    private func rowsBuilt(_ builds: String) -> Substring? {
+        builds.split(separator: " ").first
+    }
+
     func testLongPressingTheEmptyInputOffersPaste() {
         let copied = "周五 9:30 的新干线，12:03 到"
         UIPasteboard.general.string = copied

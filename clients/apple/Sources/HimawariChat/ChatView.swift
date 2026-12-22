@@ -13,9 +13,9 @@ public struct ChatView: View {
     private let openHerPage: (() -> Void)?
     private let threadId: String
     @State private var draft = ""
+    @State private var transcriptState = TranscriptState()
     @FocusState private var inputFocused: Bool
     @PuckSide private var puckSide: CGFloat
-    @Environment(\.transcriptScrollsToTopAfter) private var scrollToTopAfter
     @Environment(\.chatVoice) private var voice
     @Environment(\.chatOpensAttachSheet) private var opensAttachSheet
     @Environment(\.chatReadsPhotoLibrary) private var readsPhotoLibrary
@@ -37,35 +37,18 @@ public struct ChatView: View {
     @State private var stopWanted = false
     @State private var attachments: [ChatAttachment] = []
     @State private var attachOpen = false
-    @State private var aboveComposerHeight: CGFloat = 0
     @State private var attachProblem: String?
     @State private var attachProblemDetail: String?
     @State private var sendRequestId = OutgoingMessage.newId()
     @State private var dictating = false
     @State private var dictation = DictationDraft()
-    @State private var selecting: SelectableMessage?
-    @State private var timeReveal = TimeReveal()
-    @ScaledMetric(relativeTo: .caption) private var timeRevealWidth: CGFloat = 64
     @State private var shownSteps: ShownSteps?
-    @State private var farFromLatest = false
-    @State private var latestJumps = 0
     @State private var copiedCount = 0
     @State private var copiedShown = false
     @State private var replyingTo: ThreadMessage?
-    @State private var flashing: String?
     @State private var backgroundOpen = false
-    @State private var screenWidth: CGFloat = 0
-    @State private var screenHeight: CGFloat = 1000
-    @State private var olderSteps = 0
-    @State private var showsWholeHistory = false
-    @State private var userHasScrolled = false
-    @State private var atLatest = false
-    @State private var landedOnLatest = false
-    @ScaledMetric(relativeTo: .body) private var minRowHeight: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var transcriptPosition = ScrollPosition(edge: .bottom)
     #if os(iOS)
-    @State private var transcriptJump: TranscriptJump?
     @State private var safari: SafariLink?
     @State private var viewing: FileViewerSession?
     @State private var lifted: LiftedMessage?
@@ -91,24 +74,15 @@ public struct ChatView: View {
         _draft = State(initialValue: draft)
     }
 
-    private static let transcriptEnd = "transcript.end"
-    static let landingSettle = Duration.milliseconds(600)
-
     public var body: some View {
         withFeed
     }
 
     private var layers: some View {
         ZStack {
-            transcript
-                .environment(\.chatAttachmentImage, { [store] ref in await store.attachmentImage(ref) })
-                .environment(\.chatFileStatus, { [store] ref in store.fileStatus(ref) })
-                .environment(\.chatPreparingProblem, { [store] messageId in store.preparingProblems[messageId].map { Self.describe($0) } })
-                .environment(\.chatFilePreview, { [store] file in await store.previewCopy(of: file) })
-                #if os(iOS)
-                .environment(\.liftMessage, { lifted = $0 })
-                #endif
-            if showsEmptyFlower {
+            ChatTranscript(store: store, threadId: threadId, state: transcriptState, approvalRuns: approvalRuns, actions: rowActions, doors: doors)
+                .equatable()
+            if store.isEmptyChat(threadId) {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
@@ -120,6 +94,8 @@ public struct ChatView: View {
             #if DEBUG
             E2ETimingProbe()
                 .allowsHitTesting(false)
+            TranscriptBuildsProbe()
+                .allowsHitTesting(false)
             #endif
             #if os(iOS)
             if let lifted {
@@ -130,7 +106,7 @@ public struct ChatView: View {
             #endif
         }
         #if os(iOS)
-        .simultaneousGesture(TapGesture().onEnded { selecting = nil }, including: selecting == nil ? .subviews : .all)
+        .simultaneousGesture(TapGesture().onEnded { transcriptState.selecting = nil }, including: transcriptState.selecting == nil ? .subviews : .all)
         #endif
     }
 
@@ -147,23 +123,11 @@ public struct ChatView: View {
     }
     #endif
 
-    private var showsEmptyFlower: Bool {
-        store.transcript(in: threadId).isEmpty
-            && store.queuedMessages(in: threadId).isEmpty
-            && !store.showsStreaming(in: threadId)
-    }
-
     private var chrome: some View {
         VStack(spacing: 0) {
             header
             Spacer(minLength: 0)
-            if farFromLatest {
-                JumpToLatestButton { latestJumps += 1 }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, DesignTokens.Size.composerInsetX)
-                    .padding(.bottom, DesignTokens.Chat.listMarkerGap)
-                    .transition(reduceMotion ? .identity : .opacity)
-            }
+            JumpToLatestSpot(state: transcriptState)
             if copiedShown {
                 CopiedToast()
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
@@ -187,13 +151,13 @@ public struct ChatView: View {
                     .transition(reduceMotion ? .identity : .opacity)
                 }
                 if let replyingTo {
-                    ReplyComposerBar(quote: quote(of: replyingTo)) { self.replyingTo = nil }
+                    ReplyComposerBar(quote: store.quote(of: replyingTo)) { self.replyingTo = nil }
                         .padding(.horizontal, DesignTokens.Size.composerInsetX)
                         .padding(.bottom, DesignTokens.Chat.listMarkerGap)
                         .transition(reduceMotion ? .identity : .opacity)
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveComposerHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.aboveComposer = $0 }
             composer
                 .padding(.horizontal, DesignTokens.Size.composerInsetX)
                 .padding(.bottom, DesignTokens.Size.composerBottom)
@@ -238,16 +202,11 @@ public struct ChatView: View {
 
     private var withLifecycle: some View {
         layers
-            .environment(\.processOffline, store.offlineShown)
-            .environment(\.writtenSoFar, { [store] itemId in store.written[itemId]?.text })
             .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
             .alert(L.text("held.failed"), isPresented: Binding(get: { store.failedWithdraw }, set: { store.failedWithdraw = $0 })) {}
             .himawariScreenBackground()
             .task(id: threadId) {
-                olderSteps = 0
-                showsWholeHistory = false
-                userHasScrolled = false
-                landedOnLatest = false
+                transcriptState.showOnlyTheLatest()
                 MainThreadWatch.start()
                 store.watch(threadId)
                 await store.load(threadId)
@@ -261,10 +220,8 @@ public struct ChatView: View {
                 if attachments.isEmpty { attachments = startsWithAttachments }
                 if opensAttachSheet, attachLimits != nil { attachOpen = true }
                 if showsCopied { copiedShown = true }
-                if let startsReplyTo { replyingTo = store.messages(in: threadId).first { $0.messageId == startsReplyTo } }
-                if let opensSelectText, let message = store.messages(in: threadId).first(where: { $0.messageId == opensSelectText }) {
-                    selecting = SelectableMessage(id: message.messageId, text: store.texts[message.contentRef] ?? "", fromAgent: message.role == .agent)
-                }
+                if let startsReplyTo { replyingTo = store.message(startsReplyTo, in: threadId) }
+                if let opensSelectText { transcriptState.selecting = opensSelectText }
             }
     }
 
@@ -360,18 +317,12 @@ public struct ChatView: View {
                 BrowserLiveView(opening: opening, connect: store.browserLiveConnect, handBack: browserHandBack)
             }
             .fileViewer($viewing)
-            .environment(\.openURL, OpenURLAction { url in
-                guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }
-                safari = SafariLink(url: url)
-                return .handled
-            })
             #endif
             #if os(macOS)
             .sheet(item: $liveOpening) { opening in
                 BrowserLiveView(opening: opening, connect: store.browserLiveConnect, handBack: browserHandBack)
             }
             #endif
-            .environment(\.openBrowserLive, { opening in liveOpening = opening })
     }
 
     private func copyToPasteboard(_ text: String) {
@@ -389,7 +340,7 @@ public struct ChatView: View {
         return MessageMenuActions(
             reply: { startReply(to: message) },
             copy: { copyToPasteboard(MessageCopy.text(raw, fromAgent: fromAgent)) },
-            select: { selecting = SelectableMessage(id: message.messageId, text: raw, fromAgent: fromAgent) },
+            select: { transcriptState.selecting = message.messageId },
             why: explains(message) ? { shownWhy = ShownWhy(message: message, spoken: explainsSpoken(message)) } : nil,
             steps: stepsAction(for: message),
             sentAt: BubbleDates.date(message.committedAt)
@@ -397,13 +348,8 @@ public struct ChatView: View {
     }
 
     private func stepsAction(for message: ThreadMessage) -> (() -> Void)? {
-        guard finishedSteps(of: message) != nil, let runId = message.runId else { return nil }
+        guard store.finishedSteps(of: message, in: threadId) != nil, let runId = message.runId else { return nil }
         return { shownSteps = ShownSteps(id: message.messageId, runId: runId) }
-    }
-
-    private func finishedSteps(of message: ThreadMessage) -> [ProcessStep]? {
-        guard message.role == .agent, let runId = message.runId else { return nil }
-        return store.processLine(for: runId, in: threadId)?.finishedSteps
     }
 
     private func explains(_ message: ThreadMessage) -> Bool {
@@ -436,23 +382,6 @@ public struct ChatView: View {
         inputFocused = true
     }
 
-    private func quote(of message: ThreadMessage) -> BubbleQuote {
-        BubbleQuote(
-            targetId: message.messageId,
-            fromAgent: message.role == .agent,
-            line: MessageReply.quoteLine(store.texts[message.contentRef] ?? "")
-        )
-    }
-
-    private func quote(inside raw: String?) -> BubbleQuote? {
-        guard let raw, let target = MessageReply.split(raw).replyTo else { return nil }
-        guard let original = store.messages(in: threadId).first(where: { $0.messageId == target }),
-              original.role != .system,
-              store.texts[original.contentRef] != nil
-        else { return .missing() }
-        return quote(of: original)
-    }
-
     private func codeMenu(for message: ThreadMessage) -> (String) -> MessageMenuActions? {
         let whole = menu(for: message)
         return { code in
@@ -476,7 +405,7 @@ public struct ChatView: View {
                     ConnectionCapsule.reconnecting
                         .transition(reduceMotion ? .identity : .opacity)
                 }
-                if let work = shownBackgroundWork {
+                if let work = store.shownBackgroundWork {
                     BackgroundWorkCapsule(work: work) { backgroundOpen = true }
                         .transition(reduceMotion ? .identity : .opacity)
                 }
@@ -492,278 +421,45 @@ public struct ChatView: View {
         }
     }
 
-    private var headerHeight: CGFloat {
-        DesignTokens.Chat.puckTop + puckSide
-            + (store.offlineShown ? DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight : 0)
-            + (shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
+    private var doors: TranscriptDoors {
+        #if os(iOS)
+        TranscriptDoors(
+            openLink: { url in
+                guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .systemAction }
+                safari = SafariLink(url: url)
+                return .handled
+            },
+            openBrowser: { liveOpening = $0 },
+            lift: { lifted = $0 }
+        )
+        #else
+        TranscriptDoors(openLink: { _ in .systemAction }, openBrowser: { liveOpening = $0 })
+        #endif
     }
 
-    private var shownBackgroundWork: BackgroundWork? {
-        guard let work = store.backgroundWork, work.showsEntry else { return nil }
-        return work
+    private func jump(to messageId: String) {
+        guard let rows = store.rowsFromEnd(ofMessage: messageId, in: threadId, approvalRuns: approvalRuns) else { return }
+        transcriptState.jump(to: messageId, rowsFromEnd: rows)
     }
 
     #if os(iOS)
-    private var transcript: some View {
-        let allRows = chatRows
-        let window = transcriptWindow
-        let rows = Array(window.shown(allRows))
-        MainThreadWatch.setContext("rows=\(rows.count)/\(allRows.count)")
-        let placed = BubbleLayout.place(rows.map(\.entry))
-        let answered = ChatRow.answeredOptions(in: allRows)
-        let actions = rowActions(jump: { jumpInCollection(to: $0, shown: rows) })
-        let models = rows.map { model(of: $0, placed: placed[$0.id] ?? ChatRow.lone, answered: answered) }
-        let hidesOlder = window.hidesRows(of: allRows.count)
-        return TranscriptCollection(
-            threadId: threadId,
-            models: models,
-            actions: actions,
-            topInset: headerHeight + DesignTokens.Chat.puckContentGap,
-            bottomInset: 110 + aboveComposerHeight,
-            timeReveal: timeReveal,
-            jump: transcriptJump,
-            latestJumps: latestJumps,
-            reduceMotion: reduceMotion,
-            farFromLatest: { far in withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { farFromLatest = far } },
-            nearTop: { if hidesOlder { olderSteps += 1 } },
-            userScrolled: { userHasScrolled = true },
-            scrollsToTopAfter: scrollToTopAfter
-        )
-        .environment(\.timeRevealWidth, timeRevealWidth)
-        .ignoresSafeArea(.container)
-        .gesture(TimeRevealGesture(reveal: timeReveal, width: timeRevealWidth, reduceMotion: reduceMotion))
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
-        .onChange(of: latestJumps) { _, _ in
-            olderSteps = 0
-            showsWholeHistory = false
-        }
-        .onChange(of: store.revealRequest) { _, request in
-            if let request { reveal(request) { jumpInCollection(to: $0, shown: Array(transcriptWindow.shown(chatRows))) } }
-        }
-        .onAppear {
-            if let request = store.pendingReveal { reveal(request) { jumpInCollection(to: $0, shown: Array(transcriptWindow.shown(chatRows))) } }
-        }
-    }
-
     private var whyJump: ((String) -> Void)? {
         { id in
             shownWhy = nil
-            jumpInCollection(to: id, shown: Array(transcriptWindow.shown(chatRows)))
+            jump(to: id)
         }
-    }
-
-    private func jumpInCollection(to messageId: String, shown: [ChatRow]) {
-        let target = TranscriptItem.id(ofMessage: messageId)
-        if !shown.contains(where: { $0.id == target }) { showsWholeHistory = true }
-        transcriptJump = TranscriptJump(rowId: target, nonce: (transcriptJump?.nonce ?? 0) + 1)
-        flash(messageId)
     }
     #else
-    private var transcript: some View {
-        ScrollViewReader { proxy in
-            transcriptScroll(jump: { target in jump(to: target, with: proxy) })
-                .task {
-                    guard let scrollToTopAfter else { return }
-                    try? await Task.sleep(for: .seconds(scrollToTopAfter))
-                    guard let first = transcriptWindow.shown(chatRows).first else { return }
-                    withAnimation(.easeInOut(duration: 3)) { proxy.scrollTo(first.id, anchor: .top) }
-                }
-                .onChange(of: store.revealRequest) { _, request in
-                    if let request { reveal(request) { jump(to: $0, with: proxy) } }
-                }
-                .onAppear {
-                    if let request = store.pendingReveal { reveal(request) { jump(to: $0, with: proxy) } }
-                }
-                .onChange(of: latestJumps) { _, _ in
-                    let collapses = olderSteps > 0 || showsWholeHistory
-                    olderSteps = 0
-                    showsWholeHistory = false
-                    Task {
-                        for delay in collapses ? [80, 400, 1000] : [0] {
-                            if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(Self.transcriptEnd, anchor: .bottom) }
-                        }
-                    }
-                }
-        }
-    }
-    #endif
-
-    private var transcriptWindow: TranscriptWindow {
-        var window = TranscriptWindow(screenHeight: screenHeight, minRowHeight: minRowHeight)
-        window.steps = olderSteps
-        window.showsAll = showsWholeHistory
-        return window
-    }
-
-    #if os(macOS)
     private var whyJump: ((String) -> Void)? { nil }
-
-    private func jump(to messageId: String, with proxy: ScrollViewProxy) {
-        let target = TranscriptItem.id(ofMessage: messageId)
-        if !transcriptWindow.shown(chatRows).contains(where: { $0.id == target }) {
-            showsWholeHistory = true
-            Task {
-                try? await Task.sleep(for: .milliseconds(80))
-                scrollTo(messageId, with: proxy)
-            }
-            return
-        }
-        scrollTo(messageId, with: proxy)
-    }
-
-    private func scrollTo(_ messageId: String, with proxy: ScrollViewProxy) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
-            proxy.scrollTo(TranscriptItem.id(ofMessage: messageId), anchor: .center)
-        }
-        flash(messageId)
-    }
     #endif
 
-    private func reveal(_ request: MessageReveal, jump: (String) -> Void) {
-        guard request.threadId == threadId else { return }
-        jump(request.messageId)
-        store.revealShown(request)
-    }
-
-    private func flash(_ messageId: String) {
-        flashing = messageId
-        Task {
-            try? await Task.sleep(for: .seconds(DesignTokens.Chat.replyFlashSeconds))
-            if flashing == messageId {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { flashing = nil }
-            }
-        }
-    }
-
-    #if os(macOS)
-    private func transcriptScroll(jump: @escaping (String) -> Void) -> some View {
-        let allRows = chatRows
-        let window = transcriptWindow
-        let rows = Array(window.shown(allRows))
-        MainThreadWatch.setContext("rows=\(rows.count)/\(allRows.count)")
-        let placed = BubbleLayout.place(rows.map(\.entry))
-        let answered = ChatRow.answeredOptions(in: allRows)
-        let actions = rowActions(jump: jump)
-        return ScrollView {
-            VStack(spacing: 0) {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(rows) { row in
-                        ChatRowView(model: model(of: row, placed: placed[row.id] ?? ChatRow.lone, answered: answered), actions: actions)
-                            .equatable()
-                    }
-                }
-                .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
-                .padding(.top, headerHeight + DesignTokens.Chat.puckContentGap)
-                .padding(.bottom, 110 + aboveComposerHeight)
-                Color.clear
-                    .frame(height: .zero)
-                    .id(Self.transcriptEnd)
-            }
-        }
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
-        .onScrollGeometryChange(for: NearTop.self) { geometry in
-            NearTop(isNear: geometry.visibleRect.minY < geometry.containerSize.height, contentHeight: geometry.contentSize.height)
-        } action: { _, top in
-            if userHasScrolled, top.isNear, window.hidesRows(of: allRows.count) { olderSteps += 1 }
-        }
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentSize.height - geometry.visibleRect.maxY > geometry.containerSize.height
-        } action: { _, far in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { farFromLatest = far }
-        }
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-            max(0, (geometry.contentSize.height - geometry.visibleRect.maxY).rounded())
-        } action: { _, gap in
-            if atLatest != (gap <= 1) { atLatest = gap <= 1 }
-            if !atLatest, !userHasScrolled, !landedOnLatest { transcriptPosition.scrollTo(edge: .bottom) }
-        }
-        .task(id: atLatest && !allRows.isEmpty) {
-            guard atLatest, !allRows.isEmpty, !landedOnLatest else { return }
-            try? await Task.sleep(for: Self.landingSettle)
-            if !Task.isCancelled { landedOnLatest = true }
-        }
-        .scrollPosition($transcriptPosition)
-        .onScrollPhaseChange { _, phase in
-            if phase == .interacting || phase == .decelerating { userHasScrolled = true }
-        }
-        .defaultScrollAnchor(.bottom, for: .alignment)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        .scrollDismissesKeyboard(.interactively)
-        .scrollIndicators(.hidden)
-    }
-
-    private struct NearTop: Equatable {
-        let isNear: Bool
-        let contentHeight: CGFloat
-    }
-    #endif
-
-    private var chatRows: [ChatRow] {
-        var rows: [ChatRow] = []
-        for item in store.transcript(in: threadId) {
-            switch item {
-            case let .message(message):
-                rows.append(.message(message))
-            case let .process(runId):
-                if let line = store.processLine(for: runId, in: threadId), line.showsInTranscript, !(line == .answering && store.streamingVisibleRuns[threadId] == runId) {
-                    rows.append(.process(runId: runId, line: line, failed: store.run(runId, in: threadId)?.status == "failed", since: line.isInProgress ? ProcessLine.startedAt(records: store.executions[runId] ?? []) : nil, resendable: line.offersRetry && store.resendableText(forRun: runId, in: threadId) != nil))
-                }
-            }
-        }
-        rows = ChatRow.placingApprovals(in: rows, runs: approvalRuns.filter { store.run($0, in: threadId) != nil })
-        var shown = Set(rows.map(\.id))
-        for message in store.acceptedMessages(in: threadId) where shown.insert(TranscriptItem.id(ofMessage: message.messageId)).inserted {
-            rows.append(.sent(message))
-        }
-        if store.awaitsReply(in: threadId) { rows.append(.awaiting) }
-        if store.showsStreaming(in: threadId) { rows.append(.streaming) }
-        for item in store.queuedMessages(in: threadId) where shown.insert(TranscriptItem.id(ofMessage: item.id)).inserted {
-            rows.append(.queued(item))
-        }
-        return rows
-    }
-
-    private var herWidth: CGFloat {
-        screenWidth > 0 ? screenWidth - 2 * DesignTokens.Chat.bubbleEdge : .infinity
-    }
-
-    private var ownerWidth: CGFloat {
-        screenWidth > 0 ? screenWidth * DesignTokens.Chat.bubbleOwnerShare : DesignTokens.Size.bubbleMaxWidth
-    }
-
-    private func model(of row: ChatRow, placed: BubblePlacement, answered: Set<String>) -> ChatRowModel {
-        var text: String?
-        var quote: BubbleQuote?
-        var flashes = false
-        var hasSteps = false
-        switch row {
-        case let .message(message):
-            text = store.texts[message.contentRef]
-            hasSteps = finishedSteps(of: message) != nil
-            if message.role == .owner, message.chosenFrom == nil { quote = self.quote(inside: text) }
-            flashes = flashing == message.messageId
-        case let .queued(item):
-            quote = self.quote(inside: item.message.text)
-        case let .sent(message):
-            quote = self.quote(inside: message.text)
-        default:
-            break
-        }
-        return ChatRowModel(row: row, text: text, quote: quote, placement: placed, herWidth: herWidth, ownerWidth: ownerWidth, flashing: flashes, online: store.connection == .online, hasSteps: hasSteps, optionsAnswered: row.messageId.map(answered.contains) ?? false, selecting: row.messageId != nil && row.messageId == selecting?.id)
-    }
-
-    private func rowActions(jump: @escaping (String) -> Void) -> ChatRowActions {
+    private var rowActions: ChatRowActions {
         ChatRowActions(
             menu: { menu(for: $0) },
             codeMenu: { codeMenu(for: $0) },
             copyCode: copyToPasteboard,
             choose: { choose(for: $0) },
-            jump: jump,
+            jump: { jump(to: $0) },
             retry: { id in Task { await store.retry(id) } },
             resend: { [store, threadId] runId in Task { await store.resend(run: runId, in: threadId) } },
             discard: { id in Task { await store.discard(id) } },
@@ -780,7 +476,7 @@ public struct ChatView: View {
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
             streamingBubble: { [store, threadId] width in AnyView(StreamingBubble(store: store, threadId: threadId, maxWidth: width)) },
-            endSelect: { selecting = nil }
+            endSelect: { transcriptState.selecting = nil }
         )
     }
 
@@ -880,7 +576,7 @@ public struct ChatView: View {
         if clearDraft { replyingTo = nil }
         let text = MessageReply.compose(replyingTo: replyTo, text: text)
         if clearDraft { draft = "" }
-        latestJumps += 1
+        transcriptState.goToLatest()
         if carried.isEmpty {
             Task { await store.send(text, in: threadId, messageId: messageId) }
             return
@@ -969,20 +665,6 @@ public struct ChatView: View {
     }
 }
 
-struct ChatRowModel: Equatable {
-    let row: ChatRow
-    let text: String?
-    let quote: BubbleQuote?
-    var placement: BubblePlacement
-    let herWidth: CGFloat
-    let ownerWidth: CGFloat
-    let flashing: Bool
-    let online: Bool
-    let hasSteps: Bool
-    var optionsAnswered = false
-    var selecting = false
-}
-
 struct ChatRowActions {
     let menu: (ThreadMessage) -> MessageMenuActions?
     let codeMenu: (ThreadMessage) -> (String) -> MessageMenuActions?
@@ -1002,6 +684,24 @@ struct ChatRowActions {
     let openSteps: (String) -> Void
     let streamingBubble: (CGFloat) -> AnyView
     let endSelect: () -> Void
+
+    struct Offers: Equatable {
+        let fileChanges: Bool
+        let openFileChanges: Bool
+        let openApprovals: Bool
+        let approvalCard: Bool
+        let browserPreview: Bool
+    }
+
+    var offers: Offers {
+        Offers(
+            fileChanges: fileChanges != nil,
+            openFileChanges: openFileChanges != nil,
+            openApprovals: openApprovals != nil,
+            approvalCard: approvalCard != nil,
+            browserPreview: browserPreview != nil
+        )
+    }
 }
 
 struct ChatRowView: View, @MainActor Equatable {
@@ -1149,91 +849,6 @@ struct ChatRowView: View, @MainActor Equatable {
                 .hmType(DesignTokens.TypeScale.caption)
                 .foregroundStyle(Color.hmMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-enum ChatRow: Identifiable, Equatable {
-    case message(ThreadMessage)
-    case process(runId: String, line: ProcessLine, failed: Bool, since: Date?, resendable: Bool)
-    case streaming
-    case queued(OutboxItem)
-    case sent(OutgoingMessage)
-    case awaiting
-    case approvals(runId: String)
-
-    static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newSpeaker)
-
-    static func placingApprovals(in rows: [ChatRow], runs: Set<String>) -> [ChatRow] {
-        var placed = rows
-        for runId in runs.sorted() {
-            if placed.contains(where: { if case let .process(id, .waiting(_), _, _, _) = $0 { id == runId } else { false } }) { continue }
-            let last = placed.lastIndex { row in
-                switch row {
-                case let .message(message): message.role == .agent && message.runId == runId
-                case let .process(id, _, _, _, _): id == runId
-                default: false
-                }
-            }
-            placed.insert(.approvals(runId: runId), at: last.map { $0 + 1 } ?? placed.endIndex)
-        }
-        return placed
-    }
-
-    var messageId: String? {
-        if case let .message(message) = self { message.messageId } else { nil }
-    }
-
-    static func answeredOptions(in rows: [ChatRow]) -> Set<String> {
-        var answered: Set<String> = []
-        var ownerSpokeLater = false
-        for row in rows.reversed() {
-            switch row {
-            case let .message(message) where message.role == .owner:
-                ownerSpokeLater = true
-            case .sent, .queued:
-                ownerSpokeLater = true
-            case let .message(message) where message.role == .agent:
-                guard let options = message.options else { continue }
-                if ownerSpokeLater || options.items.contains(where: { !$0.isOpen }) {
-                    answered.insert(message.messageId)
-                }
-            default:
-                continue
-            }
-        }
-        return answered
-    }
-
-    var id: String {
-        switch self {
-        case let .message(message): TranscriptItem.id(ofMessage: message.messageId)
-        case let .process(runId, _, _, _, _): "process:\(runId)"
-        case .streaming: "streaming"
-        case let .queued(item): TranscriptItem.id(ofMessage: item.id)
-        case let .sent(message): TranscriptItem.id(ofMessage: message.messageId)
-        case .awaiting: "awaiting"
-        case let .approvals(runId): "approvals:\(runId)"
-        }
-    }
-
-    var entry: BubbleEntry {
-        switch self {
-        case let .message(message):
-            let speaker: BubbleSpeaker = switch message.role {
-            case .agent: .her
-            case .owner: .owner
-            case .system: .other
-            }
-            return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
-        case .process, .awaiting, .approvals:
-            return .step(id: id)
-        case .streaming:
-            return BubbleEntry(id: id, speaker: .her, at: nil)
-        case let .queued(item):
-            return BubbleEntry(id: id, speaker: .owner, at: item.message.createdAt)
-        case let .sent(message):
-            return BubbleEntry(id: id, speaker: .owner, at: message.createdAt)
         }
     }
 }

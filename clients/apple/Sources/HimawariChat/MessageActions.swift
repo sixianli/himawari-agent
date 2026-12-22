@@ -52,12 +52,6 @@ struct MessageMenuItems: View {
 }
 #endif
 
-struct SelectableMessage: Identifiable, Equatable {
-    let id: String
-    let text: String
-    let fromAgent: Bool
-}
-
 struct JumpToLatestButton: View {
     let action: () -> Void
 

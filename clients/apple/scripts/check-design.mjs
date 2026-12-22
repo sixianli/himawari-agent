@@ -393,6 +393,26 @@ export function findSilentCopies(source, file) {
   });
 }
 
+export const CHAT_DIRECTORY = "Sources/HimawariChat";
+const CHAT_LIST_FILES = new Set(["ChatTranscript.swift", "ChatRows.swift"]);
+const DRAWS_ROWS = /\.(?:rowPage|rowModels)\(/u;
+const CLOSURE_ABOVE_THE_LIST = /\.environment\(\\\.\w+,\s*(?:\{|\w+(?:\([^)]*\))?\s*\{)/u;
+const CHAT_LIST = /\bChatTranscript\(/u;
+const HOLDS_THE_LIST = /\b(?:ChatTranscript|TranscriptCollection)\(/u;
+
+export function findChatListRebuilds(source, file) {
+  if (CHAT_LIST_FILES.has(path.basename(file))) return [];
+  const lines = source.split("\n");
+  const holdsTheList = HOLDS_THE_LIST.test(source);
+  return lines.flatMap((line, index) => {
+    const alwaysRebuilt = CHAT_LIST.test(line) && !/\.equatable\(\)/u.test(lines[index + 1] ?? "");
+    const closureAbove = holdsTheList && CLOSURE_ABOVE_THE_LIST.test(line);
+    return DRAWS_ROWS.test(line) || alwaysRebuilt || closureAbove
+      ? [{ file, line: index + 1, code: "chat-list-rebuilt", text: line.trim() }]
+      : [];
+  });
+}
+
 export const EMPTY_STATE_DIRECTORIES = ["Sources/HimawariManage", "Sources/HimawariSenses"];
 const EMPTY_STATE = /\bEmptyState(?:View)?\(/u;
 
@@ -597,6 +617,9 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
       problems.push(...findSilentCopies(source, relative));
     }
   }
+  for (const file of swiftFiles(path.join(root, CHAT_DIRECTORY))) {
+    problems.push(...findChatListRebuilds(readFileSync(file, "utf8"), path.relative(root, file)));
+  }
   for (const directory of SWITCH_DIRECTORIES) {
     for (const file of swiftFiles(path.join(root, directory))) {
       problems.push(
@@ -688,7 +711,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file or shrinking a picture freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; silent-copy: say that it was copied (toast, copied label or Haptics .copied); fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) for delete, and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file or shrinking a picture freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; silent-copy: say that it was copied (toast, copied label or Haptics .copied); chat-list-rebuilt: the page around the chat list redraws on every key, so rows are built only inside ChatTranscript, which is followed by .equatable(), and closures the rows need go in through TranscriptDoors, because a new closure in .environment above the list redraws every bubble; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }
