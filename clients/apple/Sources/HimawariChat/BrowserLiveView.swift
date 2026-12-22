@@ -13,12 +13,28 @@ struct BrowserLiveView: View {
     @State private var anchor: BrowserLiveAnchor?
     @AppStorage("browser.live.privacySeen") private var privacySeen = false
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private let standing: BrowserLiveStanding
+    private let room: CGSize
+    private let stop: (() -> Void)?
+    private let close: () -> Void
     #if os(macOS)
     @State private var typed = ""
     #endif
 
-    init(opening: BrowserLiveOpening, connect: @escaping BrowserLiveConnect, handBack: BrowserHandBack?) {
+    init(
+        opening: BrowserLiveOpening,
+        connect: @escaping BrowserLiveConnect,
+        handBack: BrowserHandBack?,
+        standing: BrowserLiveStanding,
+        room: CGSize,
+        stop: (() -> Void)?,
+        close: @escaping () -> Void
+    ) {
+        self.standing = standing
+        self.room = room
+        self.stop = stop
+        self.close = close
         _model = State(initialValue: BrowserLiveModel(opening: opening, connect: connect, handBack: handBack))
     }
 
@@ -26,6 +42,7 @@ struct BrowserLiveView: View {
         VStack(spacing: 8) {
             header
             page
+                .frame(height: pageHeight)
             #if os(macOS)
             typing
             #endif
@@ -49,16 +66,42 @@ struct BrowserLiveView: View {
         BrowserLiveSize(width: area.width, height: area.height, scale: displayScale, quality: Int(quality))
     }
 
+    private var pageHeight: CGFloat {
+        let most = room.height * DesignTokens.Chat.livePageShare
+        guard model.mode == .view else { return most }
+        let ratio = model.frame.map { CGFloat($0.height) / CGFloat(max($0.width, 1)) } ?? DesignTokens.Chat.livePageRatio
+        return min(most, room.width * ratio)
+    }
+
     private var header: some View {
-        HStack(spacing: 8) {
-            GlassCircleButton(Text(L.text("browser.live.close")), size: DesignTokens.Size.minTapTarget, action: { dismiss() }) {
-                Icon(.chevronDown, size: DesignTokens.IconSize.listRow)
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        collapse
+                        status
+                    }
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        controls
+                    }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    collapse
+                    status
+                    controls
+                }
             }
-            .accessibilityIdentifier("browser.live.close")
-            status
-            trailing
         }
         .padding(.top, 8)
+    }
+
+    private var collapse: some View {
+        GlassCircleButton(Text(L.text("browser.live.close")), size: DesignTokens.Size.minTapTarget, action: close) {
+            Icon(.chevronDown, size: DesignTokens.IconSize.listRow)
+        }
+        .accessibilityIdentifier("browser.live.close")
     }
 
     private var status: some View {
@@ -100,24 +143,43 @@ struct BrowserLiveView: View {
             }
         }
         if model.phase == .connecting { return L.text("browser.live.connecting") }
-        let place = L.text(model.mode == .takeover ? "browser.live.driving" : "browser.live.watching")
+        let place = L.text(model.mode == .takeover ? "browser.live.driving" : Self.standingKey(standing))
         guard let host = model.host else { return place }
         return "\(host) · \(place)"
     }
 
+    static func standingKey(_ standing: BrowserLiveStanding) -> String {
+        switch standing {
+        case .working: "browser.live.watching"
+        case .waitingForOwner: "browser.live.waiting"
+        case .stopped: "browser.live.stopped"
+        case .idle: "browser.live.idle"
+        }
+    }
+
     @ViewBuilder
-    private var trailing: some View {
+    private var controls: some View {
+        if standing.isUnderWay, let stop {
+            Button(L.text("chat.stop")) {
+                stop()
+                Task { await model.letGo() }
+            }
+            .prominentButton(.secondary)
+            .fixedSize()
+            .accessibilityIdentifier("browser.live.stop")
+        }
         if model.mode == .takeover {
             Button(L.text("browser.live.giveBackShort")) { Task { await model.giveBack() } }
                 .prominentButton()
                 .fixedSize()
                 .accessibilityLabel(Text(L.text("browser.live.giveBack")))
                 .accessibilityIdentifier("browser.live.giveBack")
-        } else if !model.ended {
-            Button(L.text("browser.live.takeOver")) { Task { await model.takeOver() } }
+        } else if !model.ended, standing.isUnderWay {
+            Button(L.text("browser.live.takeOverShort")) { Task { await model.takeOver() } }
                 .prominentButton()
                 .fixedSize()
                 .disabled(model.phase != .live)
+                .accessibilityLabel(Text(L.text("browser.live.takeOver")))
                 .accessibilityIdentifier("browser.live.takeOver")
         }
     }

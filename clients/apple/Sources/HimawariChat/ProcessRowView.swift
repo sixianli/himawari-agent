@@ -95,7 +95,7 @@ public struct ProcessRowView: View {
         case let .finished(steps, _):
             summary(icon: .check, text: L.format("process.didThings", steps.count), steps: steps)
         case let .stopped(steps, _):
-            summary(icon: .stop, text: L.text("process.stopped"), steps: steps)
+            summary(icon: .stop, text: line.stoppedInBrowser.map { L.format("process.stoppedAt", $0.title) } ?? L.text("process.stopped"), steps: steps)
         case let .failed(steps, _, failure):
             summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps)
         case let .unconfirmed(steps):

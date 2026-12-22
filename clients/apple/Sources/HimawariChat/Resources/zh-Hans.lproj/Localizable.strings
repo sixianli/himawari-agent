@@ -30,6 +30,7 @@
 "process.failure.PI_FINAL_ANSWER_INCOMPLETE" = "回答没写完就断了";
 "process.failure.OTHER" = "服务器内部出错";
 "process.stopped" = "停了";
+"process.stoppedAt" = "停下了，停在“%@”这一步。要接着办就说一声。";
 "process.sheet.title" = "Himawari 做了什么";
 "process.sheet.close" = "关闭";
 "chat.offline" = "没连上，写的话连上后发";
@@ -197,6 +198,9 @@
 "browser.live.publicPlace" = "你的云端电脑 · 不登录的浏览器";
 "browser.live.connecting" = "正在连上浏览器";
 "browser.live.watching" = "Himawari 在操作";
+"browser.live.waiting" = "Himawari 在等你";
+"browser.live.stopped" = "已停下";
+"browser.live.idle" = "Himawari 没在操作";
 "browser.live.driving" = "你在操作";
 "browser.live.ending" = "还剩 %@ 秒就自动交还给 Himawari";
 "browser.live.timeLimit" = "接手时间到了，已经交还给 Himawari";
@@ -206,6 +210,7 @@
 "browser.live.onMac" = "这一步在你 Mac 上的 Chrome 里，手机上没有实时小画面；步骤页里有每一步当时的截图。想停就在 Mac 上点那个标签页，或在这里点停。";
 "browser.live.ended" = "画面断开了";
 "browser.live.takeOver" = "我来接手";
+"browser.live.takeOverShort" = "我来";
 "browser.live.giveBack" = "交还给 Himawari";
 "browser.live.giveBackShort" = "交还";
 "browser.live.privacy" = "Himawari 在你操作时不看画面，也不记你按了什么。一根手指点和拖，两根手指放大、挪画面，双击看整页。";

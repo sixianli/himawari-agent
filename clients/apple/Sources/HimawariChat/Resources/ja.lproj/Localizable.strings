@@ -30,6 +30,7 @@
 "process.failure.PI_FINAL_ANSWER_INCOMPLETE" = "答えが途中で切れました";
 "process.failure.OTHER" = "サーバー内部でエラーが起きました";
 "process.stopped" = "止めました";
+"process.stoppedAt" = "「%@」のところで止めました。続けるときは声をかけてください。";
 "process.sheet.title" = "やったこと";
 "process.sheet.close" = "閉じる";
 "chat.offline" = "つながっていません。書いた内容はつながったら送ります";
@@ -197,6 +198,9 @@
 "browser.live.publicPlace" = "あなたのクラウドコンピューター · ログインなしのブラウザ";
 "browser.live.connecting" = "ブラウザに接続中";
 "browser.live.watching" = "Himawari が操作中";
+"browser.live.waiting" = "Himawari があなたを待っています";
+"browser.live.stopped" = "止めました";
+"browser.live.idle" = "Himawari は操作していません";
 "browser.live.driving" = "あなたが操作中";
 "browser.live.ending" = "あと %@ 秒で Himawari に自動で戻ります";
 "browser.live.timeLimit" = "操作時間が終わり、Himawari に戻しました";
@@ -206,6 +210,7 @@
 "browser.live.onMac" = "この手順はあなたの Mac の Chrome で行っているので、iPhone にはライブ画面がありません。各手順の画面は手順ページで見られます。止めるには Mac でそのタブをクリックするか、ここで停止をタップしてください。";
 "browser.live.ended" = "画面の接続が切れました";
 "browser.live.takeOver" = "代わる";
+"browser.live.takeOverShort" = "代わる";
 "browser.live.giveBack" = "Himawari に戻す";
 "browser.live.giveBackShort" = "返す";
 "browser.live.privacy" = "操作中、Himawari は画面を見ず、操作内容も記録しません。1 本指でタップとドラッグ、2 本指で拡大と移動、ダブルタップでページ全体。";

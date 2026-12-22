@@ -30,6 +30,7 @@
 "process.failure.PI_FINAL_ANSWER_INCOMPLETE" = "the answer was cut off";
 "process.failure.OTHER" = "something went wrong on the server";
 "process.stopped" = "Stopped";
+"process.stoppedAt" = "Stopped at “%@”. Say the word to pick it up again.";
 "process.sheet.title" = "What it did";
 "process.sheet.close" = "Close";
 "chat.offline" = "Not connected. What you write will be sent once connected";
@@ -197,6 +198,9 @@
 "browser.live.publicPlace" = "your cloud computer · signed-out browser";
 "browser.live.connecting" = "Connecting to the browser";
 "browser.live.watching" = "Himawari is using the browser";
+"browser.live.waiting" = "Himawari is waiting for you";
+"browser.live.stopped" = "Stopped";
+"browser.live.idle" = "Himawari isn’t using the browser";
 "browser.live.driving" = "You're in control";
 "browser.live.ending" = "Control goes back to Himawari in %@ seconds";
 "browser.live.timeLimit" = "Time's up, control went back to Himawari";
@@ -206,6 +210,7 @@
 "browser.live.onMac" = "This step is in Chrome on your Mac, so there is no live view on the phone; the steps page has a picture of each step. To stop it, click that tab on your Mac or tap Stop here.";
 "browser.live.ended" = "The browser view disconnected";
 "browser.live.takeOver" = "Take over";
+"browser.live.takeOverShort" = "Take over";
 "browser.live.giveBack" = "Give back to Himawari";
 "browser.live.giveBackShort" = "Give back";
 "browser.live.privacy" = "Himawari doesn't watch or record what you do while you're in control. Tap and drag with one finger; pinch or move with two; double-tap to see the whole page.";

@@ -211,11 +211,16 @@ public final class BrowserLiveModel {
     }
 
     public func giveBack() async {
+        await letGo()
+        await returnToHimawari()
+    }
+
+    public func letGo() async {
+        guard mode == .takeover else { return }
         try? await channel?.send(.control(.view))
         mode = .view
         leaveDriving()
         if let channel { await askForFrames(on: channel) }
-        await returnToHimawari()
     }
 
     private func leaveDriving() {
