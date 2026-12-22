@@ -1,0 +1,130 @@
+name: Avatar Mac try
+on:
+  push:
+    branches: [claude/project-thread-qjws2w]
+permissions:
+  contents: read
+concurrency:
+  group: avatar-mac-try
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  try:
+    name: avatar/mac-try
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 模拟器里的 App 闪退时，崩溃报告是不是落在脚本找的地方
+        run: |
+          mkdir -p "$RUNNER_TEMP/crash/Himawari.app"
+          cd "$RUNNER_TEMP/crash"
+          cat > main.swift <<'S'
+          import Foundation
+          func tearsDownBadly() { Thread.sleep(forTimeInterval: 1); unsafeBitCast(16, to: UnsafeMutablePointer<Int>.self).pointee = 1 }
+          tearsDownBadly()
+          S
+          xcrun -sdk iphonesimulator swiftc -Onone -target arm64-apple-ios26.0-simulator main.swift -o Himawari.app/Himawari
+          cat > Himawari.app/Info.plist <<'P'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>CFBundleIdentifier</key><string>win.siyi.himawari.app</string>
+          <key>CFBundleExecutable</key><string>Himawari</string>
+          <key>CFBundleName</key><string>Himawari</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleVersion</key><string>1</string>
+          <key>CFBundleShortVersionString</key><string>0.1</string>
+          <key>MinimumOSVersion</key><string>26.0</string>
+          </dict></plist>
+          P
+          codesign -s - Himawari.app
+          udid="$(xcrun simctl list devices available --json | python3 -c 'import json,sys; print([d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if ".iOS-26" in k for d in v if d["name"].startswith("iPhone")][0])')"
+          xcrun simctl bootstatus "$udid" -b
+          node "$GITHUB_WORKSPACE/clients/apple/scripts/app-crashes.mjs" --out "$RUNNER_TEMP/none"
+          xcrun simctl install "$udid" Himawari.app
+          xcrun simctl launch "$udid" win.siyi.himawari.app || true
+          started=$SECONDS; status=0
+          node "$GITHUB_WORKSPACE/clients/apple/scripts/app-crashes.mjs" --out "$RUNNER_TEMP/app-crashes" --wait 90 || status=$?
+          echo "TRY_CRASH_REPORT status=$status after $((SECONDS - started))s"; ls -la ~/Library/Logs/DiagnosticReports "$RUNNER_TEMP/app-crashes"
+          xcrun simctl shutdown "$udid"
+          test "$status" = 1
+      - name: 真的 SceneKit 视图：要静止以后画完静止那帧就停，再动起来还会动
+        if: ${{ !cancelled() }}
+        working-directory: clients/apple
+        run: |
+          cat > Tests/HimawariChatTests/AvatarOnScreenTests.swift <<'S'
+          import AppKit
+          @testable import HimawariDesign
+          import SceneKit
+          import SwiftUI
+          import Testing
+
+          @MainActor
+          struct AvatarOnScreenTests {
+              private func scene(in view: NSView) -> SCNView? {
+                  if let view = view as? SCNView { return view }
+                  return view.subviews.lazy.compactMap { self.scene(in: $0) }.first
+              }
+              private func root(_ still: Bool) -> AnyView {
+                  AnyView(AvatarView(mood: .thinking, side: 87).environment(\.stillFrames, still))
+              }
+              private func angles(_ view: SCNView) -> SIMD3<Float> { view.scene!.rootNode.childNodes.last!.simdEulerAngles }
+
+              @Test func stopsAndMovesAgain() async throws {
+                  _ = NSApplication.shared
+                  let host = NSHostingView(rootView: root(true))
+                  host.frame = NSRect(x: 0, y: 0, width: 200, height: 200)
+                  let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+                  window.contentView = host
+                  window.makeKeyAndOrderFront(nil)
+                  try await Task.sleep(for: .milliseconds(500))
+                  let view = try #require(scene(in: host))
+                  for still in [true, false, true, false, true] {
+                      let from = ContinuousClock.now
+                      host.rootView = root(still)
+                      host.layoutSubtreeIfNeeded()
+                      var stopped: Duration?
+                      var seen: Set<SIMD3<Float>> = []
+                      while ContinuousClock.now - from < .seconds(3) {
+                          seen.insert(angles(view))
+                          if stopped == nil, !view.isPlaying { stopped = ContinuousClock.now - from }
+                          try await Task.sleep(for: .milliseconds(10))
+                      }
+                      let first = view.snapshot().tiffRepresentation
+                      let second = view.snapshot().tiffRepresentation
+                      print("TRY_ON_SCREEN still=\(still) playing=\(view.isPlaying) stoppedAfter=\(String(describing: stopped)) poses=\(seen.count) sameTwice=\(first == second) bytes=\(first?.count ?? 0) device=\(String(describing: view.device?.name))")
+                      #expect(view.isPlaying == !still)
+                      #expect(still ? seen.count <= 2 : seen.count > 20)
+                  }
+              }
+          }
+          S
+          swift build --build-tests 2>&1 | tail -40
+          swift test --skip-build --filter AvatarOnScreenTests 2>&1 | grep -E "TRY_|✘|✔|error" || true
+          rm Tests/HimawariChatTests/AvatarOnScreenTests.swift
+      - name: 新代码在真 SceneKit 上连跑 20 遍
+        if: ${{ !cancelled() }}
+        working-directory: clients/apple
+        run: |
+          swift build --build-tests 2>&1 | grep -E "error|warning: .*Avatar|Compiling|Build" | tail -20
+          swift test --skip-build --filter 'AvatarTests|AvatarPlaybackTests' 2>&1 | grep -E "✘|✔|error"
+          bad=0
+          for _ in $(seq 20); do swift test --skip-build --filter AvatarPlaybackTests > "$RUNNER_TEMP/again.log" 2>&1 || { bad=$((bad + 1)); grep -E "✘|error|signal" "$RUNNER_TEMP/again.log"; }; done
+          echo "TRY_NEW_CODE failed $bad of 20"
+          test "$bad" = 0
+      - name: 旧代码在同样的测试上要崩
+        if: ${{ !cancelled() }}
+        working-directory: clients/apple
+        run: |
+          git checkout -q origin/main -- Sources/HimawariDesign/Avatar/AvatarView.swift
+          swift build --build-tests 2>&1 | grep -E "error|Build" | tail
+          for name in askingForAStillFlower openingAndClosingPages; do
+            status=0
+            swift test --skip-build --filter "$name" > "$RUNNER_TEMP/old.log" 2>&1 || status=$?
+            echo "TRY_OLD_CODE $name exit=$status"; grep -E "✘|error|signal" "$RUNNER_TEMP/old.log" | head
+          done
