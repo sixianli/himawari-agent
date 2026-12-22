@@ -94,7 +94,8 @@ public final class ChatStore {
     #endif
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryFailures = 0
-    @ObservationIgnored private var createdRevisions: [String: Int] = [:]
+    @ObservationIgnored private var knownRevisions: [String: Int] = [:]
+    @ObservationIgnored private var readWhole: Set<String> = []
     @ObservationIgnored private var pendingTextRefs: Set<String> = []
     @ObservationIgnored private var executionLoads = ReloadGate<String>()
     @ObservationIgnored private var executionShownThrough: [String: Int] = [:]
@@ -382,10 +383,24 @@ public final class ChatStore {
 
     @discardableResult
     public func load(_ threadId: String) async -> Bool {
+        if details[threadId] != nil {
+            guard await loadRecent(threadId) else { return false }
+            if readWhole.contains(threadId) { return true }
+        }
+        guard await read(threadId, afterSequence: 0) else { return false }
+        readWhole.insert(threadId)
+        return true
+    }
+
+    private func loadRecent(_ threadId: String) async -> Bool {
+        await read(threadId, afterSequence: HeldMessages.recentStart(details[threadId]))
+    }
+
+    private func read(_ threadId: String, afterSequence start: Int) async -> Bool {
         guard !frozen else { return false }
         let acceptedBefore = Set(accepted.filter { $0.threadId == threadId }.map(\.messageId))
         do {
-            let fetched = try await api.fullThread(threadId)
+            let fetched = try await api.fullThread(threadId, afterSequence: start)
             await take(fetched, in: threadId, acceptedBefore: acceptedBefore) { await self.loadTexts($0) }
             persist()
             return true
@@ -420,7 +435,7 @@ public final class ChatStore {
     private func reload(_ threadId: String) async {
         guard threadLoads.begin(threadId) else { return }
         while true {
-            guard await load(threadId) else {
+            guard await loadRecent(threadId) else {
                 threadLoads.cancel(threadId)
                 return
             }
@@ -613,9 +628,13 @@ public final class ChatStore {
             await handle(error)
             throw error
         }
-        createdRevisions[created.threadId] = created.threadRevision
+        knownRevisions[created.threadId] = created.threadRevision
         await refreshThreads()
         return created.threadId
+    }
+
+    private func latestRevision(of threadId: String) -> Int {
+        [details[threadId]?.thread.revision, threads.first { $0.threadId == threadId }?.revision, knownRevisions[threadId]].compactMap { $0 }.max() ?? 1
     }
 
     public func send(_ text: String, in threadId: String, spoken: Bool = false, messageId: String = OutgoingMessage.newId()) async {
@@ -628,7 +647,7 @@ public final class ChatStore {
             return
         }
         onOwnerSent?()
-        let revision = details[threadId]?.thread.revision ?? threads.first(where: { $0.threadId == threadId })?.revision ?? createdRevisions[threadId] ?? 1
+        let revision = latestRevision(of: threadId)
         let message = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: trimmed, createdAt: Date(), spoken: spoken)
         sending[messageId] = message
         await outbox.enqueue(message)
@@ -645,7 +664,7 @@ public final class ChatStore {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let early = MessageAttachments.provisional(text: trimmed, attachments: attachments)
         for (ref, data) in early.images { attachmentImages[ref] = data }
-        let revision = details[threadId]?.thread.revision ?? threads.first(where: { $0.threadId == threadId })?.revision ?? createdRevisions[threadId] ?? 1
+        let revision = latestRevision(of: threadId)
         let shown = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: early.text, createdAt: Date(), spoken: spoken)
         preparingWork[messageId] = PreparedSend(text: trimmed, attachments: attachments, requestId: requestId, spoken: spoken)
         preparing.append(OutboxItem(message: shown, state: .sending, attempts: 0, lastErrorCode: nil))
@@ -849,22 +868,35 @@ public final class ChatStore {
     }
 
     func flush() async {
-        guard !frozen else { return }
+        let delivered = await deliverWaiting()
+        for threadId in delivered { await reload(threadId) }
+        if !delivered.isEmpty { await refreshThreadList() }
+    }
+
+    private func deliverWaiting() async -> [String] {
+        guard !frozen else { return [] }
         guard !flushing else {
             flushAgain = true
-            return
+            return []
         }
         flushing = true
         defer { flushing = false }
+        var delivered: [String] = []
         while true {
             flushAgain = false
-            let results = await outbox.flush(using: api) { [weak self] threadId in
+            let results = await outbox.flush(using: api, latestRevision: { [weak self] threadId in
                 await self?.details[threadId]?.thread.revision
+            }, settled: { [weak self] result in
+                await self?.settle(result)
+            })
+            for case let .delivered(messageId, _) in results {
+                guard let threadId = accepted.first(where: { $0.messageId == messageId })?.threadId, !delivered.contains(threadId) else { continue }
+                delivered.append(threadId)
             }
             let deferred = results.contains(.retryLater)
             if results.contains(where: { $0.deviceRevoked }) {
                 onSessionInvalid()
-                return
+                return delivered
             }
             if deferred {
                 scheduleRetry()
@@ -873,26 +905,22 @@ public final class ChatStore {
                 retryTask?.cancel()
                 retryTask = nil
             }
-            var deliveredThreads: [String] = []
-            for result in results {
-                switch result {
-                case let .delivered(messageId, _):
-                    settlePreparing([messageId])
-                    guard let message = sending.removeValue(forKey: messageId) else { continue }
-                    accepted.append(message)
-                    if !deliveredThreads.contains(message.threadId) { deliveredThreads.append(message.threadId) }
-                case let .rejected(messageId, _):
-                    settlePreparing([messageId])
-                    sending[messageId] = nil
-                case .retryLater:
-                    break
-                }
-            }
-            for threadId in deliveredThreads { await load(threadId) }
-            if results.contains(where: { if case .delivered = $0 { true } else { false } }) {
-                await refreshThreads()
-            }
-            if deferred || !flushAgain { return }
+            if deferred || !flushAgain { return delivered }
+        }
+    }
+
+    private func settle(_ result: OutboxSendResult) {
+        switch result {
+        case let .delivered(messageId, revision):
+            settlePreparing([messageId])
+            guard let message = sending.removeValue(forKey: messageId) ?? queued.first(where: { $0.id == messageId })?.message else { return }
+            accepted.append(message)
+            knownRevisions[message.threadId] = max(revision, knownRevisions[message.threadId] ?? 0)
+        case let .rejected(messageId, _):
+            settlePreparing([messageId])
+            sending[messageId] = nil
+        case .retryLater:
+            break
         }
     }
 
@@ -917,9 +945,12 @@ public final class ChatStore {
             connection = .online
             resumePreparing()
             onDeviceActions()
-            if let wantedThreadId { await refreshHeld(wantedThreadId) }
-            await flush()
-            await refreshBackgroundWork()
+            Task { [weak self] in
+                guard let self else { return }
+                if let wantedThreadId { await refreshHeld(wantedThreadId) }
+                await refreshBackgroundWork()
+            }
+            Task { [weak self] in await self?.flush() }
         case .deviceActions:
             onDeviceActions()
         case let .actionsHeld(threadId):
@@ -968,9 +999,13 @@ public final class ChatStore {
         case .unavailable:
             break
         case .resyncRequired:
-            await refreshThreads()
-            for threadId in details.keys { await load(threadId) }
-            await refreshBackgroundWork()
+            readWhole.removeAll()
+            Task { [weak self] in
+                guard let self else { return }
+                for threadId in details.keys { await load(threadId) }
+                await refreshThreadList()
+                await refreshBackgroundWork()
+            }
         case .sessionInvalid:
             connection = .offline
             onSessionInvalid()
