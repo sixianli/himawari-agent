@@ -61,7 +61,7 @@ import {
   unmountProjectSystem,
 } from "./project-disk.ts";
 import { isProjectLine, type ProjectLine, projectKey, projectLineKey } from "./project-line.ts";
-import { projectSubnets } from "./project-network.ts";
+import { type ProjectSubnet, projectSubnets } from "./project-network.ts";
 import { projectRelay } from "./project-relay.ts";
 import {
   BROWSER_DATA_DIRECTORY,
@@ -1623,7 +1623,7 @@ export class UserComputerManager
   ): Promise<{ readonly gateway: string; readonly subnet: string }> {
     let address = await this.networkAddress(network);
     if (address) return address;
-    const create = (subnet: string | null) =>
+    const create = (chosen: ProjectSubnet | null) =>
       this.command([
         "network",
         "create",
@@ -1632,13 +1632,13 @@ export class UserComputerManager
         "bridge",
         "--label",
         `${LABEL}=${ownerKey}`,
-        ...(subnet ? ["--subnet", subnet] : []),
+        ...(chosen ? ["--subnet", chosen.subnet, "--gateway", chosen.gateway] : []),
         network,
       ]);
     let created = line === null ? await create(null) : null;
     if (line)
-      for (const subnet of projectSubnets(this.projects.network.pool, ownerKey)) {
-        created = await create(subnet);
+      for (const chosen of projectSubnets(this.projects.network.pool, ownerKey)) {
+        created = await create(chosen);
         if (!/overlaps/iu.test(created.stderr)) break;
       }
     if (!created || (created.exitCode !== 0 && !/already exists/i.test(created.stderr)))

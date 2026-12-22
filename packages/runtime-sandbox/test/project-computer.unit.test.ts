@@ -156,12 +156,13 @@ describe("每条线自己的名字和网段", () => {
   it("网段都落在给定的内网里、互不重叠，被占了就给下一个", () => {
     const subnets = [...projectSubnets("10.231.0.0/16", "line")];
     expect(subnets).toHaveLength(4096);
-    expect(new Set(subnets).size).toBe(4096);
-    for (const subnet of subnets) {
+    expect(new Set(subnets.map(({ subnet }) => subnet)).size).toBe(4096);
+    for (const { subnet, gateway } of subnets) {
       const last = Number(/^10\.231\.\d{1,3}\.(\d{1,3})\/28$/.exec(subnet)?.[1]);
       expect(last % 16).toBe(0);
+      expect(gateway).toBe(subnet.replace(/\d+\/28$/, String(last + 1)));
     }
-    expect([...projectSubnets("10.231.0.0/16", "other")][0]).not.toBe(subnets[0]);
+    expect([...projectSubnets("10.231.0.0/16", "other")][0]).not.toEqual(subnets[0]);
   });
 
   it("写进请求头的线读回来一样；坏的、缺字段的都不认", () => {
