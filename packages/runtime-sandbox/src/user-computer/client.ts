@@ -34,6 +34,7 @@ export {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
+  USER_COMPUTER_REQUEST_BYTES,
   type UserComputerDraftApplyResult,
   type UserComputerDraftChange,
   type UserComputerDraftFile,

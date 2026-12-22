@@ -178,6 +178,7 @@ export class UserComputerError extends Error {
   }
 }
 
+export const USER_COMPUTER_REQUEST_BYTES = 8 * 1024 * 1024;
 export const COMPUTER_HOME = "/home/himawari";
 export const COMPUTER_WORKSPACE = PI_COMPUTER_WORKSPACE;
 export const COMPUTER_RUNTIME = "/opt/himawari";
